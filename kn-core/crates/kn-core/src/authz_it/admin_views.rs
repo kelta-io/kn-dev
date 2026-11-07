@@ -75,21 +75,6 @@ impl Harness {
         .map(i64::from)
         .unwrap_or_else(|| panic!("no version of {id}"))
     }
-
-    /// A copy of `kn.page-header` as the chrome's outlet: a setup block with no slot.
-    async fn outlet_component(&self, tenant: &T) {
-        self.trusted(
-            tenant,
-            &[
-                "CREATE TEMP TABLE outlet_copy AS SELECT * FROM component WHERE tenant_id = $1 AND key = 'kn.page-header'",
-                "UPDATE outlet_copy SET id = gen_random_uuid(), key = 'kn.outlet', bundle = 'setup', slots = '[]'::jsonb, \
-                   props_schema = '{\"type\":\"object\",\"properties\":{},\"additionalProperties\":false}'::jsonb \
-                 WHERE tenant_id = $1",
-                "INSERT INTO component SELECT * FROM outlet_copy WHERE tenant_id = $1",
-            ],
-        )
-        .await;
-    }
 }
 
 /// R6 (X13): a setup route cannot list a member's permission, alone or beside a setup-grade one.
@@ -172,7 +157,6 @@ async fn a_tenant_cannot_take_a_seeded_view_name(pool: PgPoolOptions, connect: P
 #[sqlx::test(migrations = false)]
 async fn the_chrome_must_keep_its_outlet(pool: PgPoolOptions, connect: PgConnectOptions) {
     let h = Harness::new(pool, connect).await;
-    h.outlet_component(&h.a).await;
     let two = json!({"name": "tenant.two", "displayName": "Two", "area": "setup",
         "definition": definition(json!([outlet(json!({})), outlet(json!({"id": "again"}))]))});
     let (status, body) = h.post(&h.a, h.a.admin, "ui-views", two).await;
@@ -183,12 +167,7 @@ async fn the_chrome_must_keep_its_outlet(pool: PgPoolOptions, connect: PgConnect
         "definition": definition(json!([header("title"), outlet(json!({}))]))});
     let (status, body) = h.post(&h.a, h.a.admin, "ui-views", chrome).await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
-    // The package's name, as a package install would give it.
-    h.trusted(
-        &h.a,
-        &["UPDATE ui_view SET name = 'core.chrome.setup' WHERE tenant_id = $1 AND name = 'tenant.chrome'"],
-    )
-    .await;
+    // The package's chrome, as seeded.
     let id = h.row_id(&h.a, "ui_view", "core.chrome.setup").await.to_string();
     for nodes in [
         json!([header("title")]),

@@ -6,6 +6,7 @@ core.config-dictionary dataModel
 core.login-history administration
 core.profiles administration
 core.quotas administration
+core.recovery userInterface
 core.resources dataModel
 core.routes userInterface
 core.search-settings dataModel
@@ -14,5 +15,6 @@ core.settings administration
 core.setup-audit administration
 core.slot-assignments userInterface
 core.tenants administration
+core.themes userInterface
 core.users administration
 core.views userInterface

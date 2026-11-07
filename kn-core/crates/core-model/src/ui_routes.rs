@@ -228,7 +228,44 @@ pub fn check(package: &Package) -> Vec<String> {
         &routes,
         &crate::registry::setup_grade_permissions(package),
     ));
+    problems.extend(setup_rows_target_views(&routes, &setup_views(package)));
     problems
+}
+
+/// The names of the package's published, active `ui-views` rows of area `setup`.
+fn setup_views(package: &Package) -> BTreeSet<String> {
+    package
+        .records_of("ui-views")
+        .into_iter()
+        .flat_map(|file| file.records.iter())
+        .filter(|view| {
+            view.get("area").and_then(Value::as_str) == Some("setup")
+                && view.get("published").and_then(Value::as_bool) == Some(true)
+                && view.get("active").and_then(Value::as_bool) != Some(false)
+        })
+        .filter_map(|view| view.get("name").and_then(Value::as_str).map(str::to_owned))
+        .collect()
+}
+
+/// Every `area: setup` row of a package targets a published, active setup view (spec p2/41 R2), or
+/// redirects: admin screens are views, so the builder opens each one. A tenant's own row may still
+/// target a component; this checks packages only.
+pub fn setup_rows_target_views(routes: &[RouteRow], views: &BTreeSet<String>) -> Vec<String> {
+    routes
+        .iter()
+        .filter(|row| row.area == Area::Setup)
+        .filter_map(|row| match row.target.kind {
+            TargetKind::View if views.contains(&row.target.reference) => None,
+            TargetKind::View => Some(format!(
+                "route {}: view {} is not a published, active setup view of the package",
+                row.name, row.target.reference
+            )),
+            TargetKind::Redirect => None,
+            TargetKind::Component | TargetKind::External => {
+                Some(format!("route {}: a setup route targets a view (spec p2/41)", row.name))
+            }
+        })
+        .collect()
 }
 
 /// A `view` target names one view, so a bound name is the generic `shell.view` route's job

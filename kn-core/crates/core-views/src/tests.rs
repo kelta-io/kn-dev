@@ -4,7 +4,8 @@ use core_formula::ValueType;
 use serde_json::{Value, json};
 
 use crate::{
-    Area, Catalog, CollectionField, Descriptor, Input, Limits, Severity, is_record_page, record_collections, validate,
+    Area, Catalog, CollectionField, Descriptor, Diagnostic, Input, Limits, Severity, is_record_page,
+    record_collections, validate,
 };
 
 const CORPUS: &str = include_str!("../../../schemas/ui/view-corpus.v1.json");
@@ -436,6 +437,13 @@ fn a_published_form_holds_every_required_field() {
         Severity::Warning,
         "a draft may keep it"
     );
+    let generated = page(node(
+        "form",
+        "kn.record-form",
+        json!({"collection": "tickets", "id": {"$route": "id"}}),
+        json!({}),
+    ));
+    assert_eq!(record_codes(&generated, true), vec![], "no layout renders every field");
 }
 
 #[test]
@@ -489,7 +497,7 @@ fn record_collections_names_each_literal_once() {
     assert_eq!(names, ["replies", "tickets"]);
 }
 
-/// The seeded views pass the validator against the seeded catalog and routes (spec p2/35).
+/// The seeded views pass the validator against the seeded catalog and routes (spec p2/35, p2/41).
 #[test]
 fn seeded_views_are_valid() {
     struct Seeded {
@@ -542,7 +550,14 @@ fn seeded_views_are_valid() {
             catalog: &catalog,
             limits: Limits::default(),
         });
-        assert_eq!(report.diagnostics, vec![], "{}", view["name"]);
+        // The record field rules need the tenant's collections, which this catalog lacks:
+        // `authz_it::views::seeded_views_validate_on_a_tenant` checks them (spec p2/41 R2).
+        let problems: Vec<_> = report
+            .diagnostics
+            .iter()
+            .filter(|item| item.code != "VIEW_FIELD_UNKNOWN")
+            .collect();
+        assert_eq!(problems, Vec::<&Diagnostic>::new(), "{}", view["name"]);
     }
 }
 

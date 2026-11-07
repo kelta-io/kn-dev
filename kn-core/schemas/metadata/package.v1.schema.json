@@ -1102,329 +1102,27 @@
         {
           "a11y": {
             "keyboard": [],
-            "notes": "One h1, the page title; focus moves to it after navigation.",
+            "notes": "No surface of its own: kn.wizard shows its outcome.",
             "pattern": "none"
           },
-          "bundle": "setup",
-          "category": "pages",
+          "authorPermission": "CUSTOMIZE_APPLICATION",
+          "category": "actions",
           "codeExport": null,
-          "description": "One collection's settings and its fields, with the field dialog, Edit and Delete.",
-          "displayName": "Collection detail",
+          "description": "kn.wizard's submit action: one collection definition create, then the draft's grants. A failed grant keeps the collection and names the profile.",
+          "displayName": "Create collection",
           "events": [],
-          "icon": "database",
-          "key": "core.collection-detail",
-          "placements": [
-            "route"
-          ],
-          "propsSchema": {
-            "additionalProperties": false,
-            "properties": {
-              "id": {
-                "description": "The record's id; a route binds it to a path parameter.",
-                "title": "Collection id",
-                "type": "string",
-                "x-kn-bindable": true,
-                "x-kn-order": 0
-              }
-            },
-            "required": [
-              "id"
-            ],
-            "type": "object"
-          },
-          "slots": [],
-          "testIds": {
-            "parts": [
-              {
-                "description": "The collection's API name.",
-                "id": "collection-api-name"
-              },
-              {
-                "description": "Deletes the collection after confirmation.",
-                "id": "delete-button"
-              },
-              {
-                "description": "Opens the edit route.",
-                "id": "edit-button"
-              }
-            ],
-            "root": "collection-detail-page"
-          },
-          "version": "1.0.0"
-        },
-        {
-          "a11y": {
-            "keyboard": [],
-            "notes": "One h1, the page title; focus moves to it after navigation. The step indicator marks the current step with aria-current; errors are announced.",
-            "pattern": "none"
-          },
-          "bundle": "setup",
-          "category": "pages",
-          "codeExport": null,
-          "description": "Creates a collection step by step: basics, fields, authorization and review.",
-          "displayName": "Collection wizard",
-          "events": [],
-          "icon": "wand",
-          "key": "core.collection-wizard",
-          "placements": [
-            "route"
-          ],
+          "icon": "plus",
+          "key": "core.collections.create",
+          "placements": [],
           "propsSchema": {
             "additionalProperties": false,
             "properties": {},
-            "type": "object"
-          },
-          "slots": [],
-          "testIds": {
-            "parts": [
-              {
-                "description": "Goes to the previous step.",
-                "id": "wizard-back-button"
-              },
-              {
-                "description": "Creates the collection on the review step.",
-                "id": "wizard-create-button"
-              },
-              {
-                "description": "Goes to the next step.",
-                "id": "wizard-next-button"
-              },
-              {
-                "description": "The steps and the current one.",
-                "id": "wizard-step-indicator"
-              }
-            ],
-            "root": "collection-wizard-page"
-          },
-          "version": "1.0.0"
-        },
-        {
-          "a11y": {
-            "keyboard": [],
-            "notes": "One h1, the page title; focus moves to it after navigation. Each section is a section with an h2; each table has header cells.",
-            "pattern": "none"
-          },
-          "bundle": "setup",
-          "category": "pages",
-          "codeExport": null,
-          "description": "One component's descriptor as a reference: summary, import line, props, events, slots, test ids, accessibility and what uses it.",
-          "displayName": "Component detail",
-          "events": [],
-          "icon": "blocks",
-          "key": "core.component-detail",
-          "placements": [
-            "route"
-          ],
-          "propsSchema": {
-            "additionalProperties": false,
-            "properties": {
-              "id": {
-                "description": "The record's id; a route binds it to a path parameter.",
-                "title": "Component id",
-                "type": "string",
-                "x-kn-bindable": true,
-                "x-kn-order": 0
-              }
-            },
-            "required": [
-              "id"
-            ],
-            "type": "object"
-          },
-          "slots": [],
-          "testIds": {
-            "parts": [
-              {
-                "description": "The ARIA pattern, keyboard table and notes.",
-                "id": "component-a11y"
-              },
-              {
-                "description": "The events table.",
-                "id": "component-events"
-              },
-              {
-                "description": "The props table.",
-                "id": "component-props"
-              },
-              {
-                "description": "The slots table.",
-                "id": "component-slots"
-              },
-              {
-                "description": "Key, version, category, placements, description and import line.",
-                "id": "component-summary"
-              },
-              {
-                "description": "The root and part test ids.",
-                "id": "component-test-ids"
-              },
-              {
-                "description": "The config items that depend on the component.",
-                "id": "component-used-by"
-              },
-              {
-                "description": "An event's row.",
-                "id": "event-{name}"
-              },
-              {
-                "description": "A prop's row; a nested prop's name is its dotted path.",
-                "id": "prop-{name}"
-              },
-              {
-                "description": "A slot's row.",
-                "id": "slot-{name}"
-              }
-            ],
-            "root": "component-detail-page"
-          },
-          "version": "1.0.0"
-        },
-        {
-          "a11y": {
-            "keyboard": [
-              {
-                "action": "Moves between the tabs.",
-                "keys": "Left Arrow, Right Arrow"
-              }
-            ],
-            "notes": "One h1, the page title; focus moves to it after navigation. The grant tabs are a WAI-ARIA tablist.",
-            "pattern": "none"
-          },
-          "bundle": "setup",
-          "category": "pages",
-          "codeExport": null,
-          "description": "One profile's system, object and field grants, each tab saved as records.",
-          "displayName": "Profile editor",
-          "events": [],
-          "icon": "user-cog",
-          "key": "core.profile-editor",
-          "placements": [
-            "route"
-          ],
-          "propsSchema": {
-            "additionalProperties": false,
-            "properties": {
-              "id": {
-                "description": "The record's id; a route binds it to a path parameter.",
-                "title": "Profile id",
-                "type": "string",
-                "x-kn-bindable": true,
-                "x-kn-order": 0
-              }
-            },
-            "required": [
-              "id"
-            ],
             "type": "object"
           },
           "slots": [],
           "testIds": {
             "parts": [],
-            "root": "profile-editor-page"
-          },
-          "version": "1.0.0"
-        },
-        {
-          "a11y": {
-            "keyboard": [],
-            "notes": "One h1, the page title; focus moves to it after navigation. The result count is a polite live region.",
-            "pattern": "none"
-          },
-          "bundle": "setup",
-          "category": "pages",
-          "codeExport": null,
-          "description": "A card per collection the caller may read, system ones included, with a search over names.",
-          "displayName": "Resource browser",
-          "events": [],
-          "icon": "folder-search",
-          "key": "core.resource-browser",
-          "placements": [
-            "route"
-          ],
-          "propsSchema": {
-            "additionalProperties": false,
-            "properties": {},
-            "type": "object"
-          },
-          "slots": [],
-          "testIds": {
-            "parts": [
-              {
-                "description": "A collection's card, which opens its records.",
-                "id": "collection-card-{index}"
-              },
-              {
-                "description": "Filters the cards.",
-                "id": "collection-search"
-              },
-              {
-                "description": "The number of cards shown, announced.",
-                "id": "results-count"
-              }
-            ],
-            "root": "resource-browser-page"
-          },
-          "version": "1.0.0"
-        },
-        {
-          "a11y": {
-            "keyboard": [],
-            "notes": "One h1, the page title; focus moves to it after navigation. Each Reindex button is named with its collection. The table is a keyboard-scrollable region.",
-            "pattern": "none"
-          },
-          "bundle": "setup",
-          "category": "pages",
-          "codeExport": null,
-          "description": "The search index's status per collection (indexable, indexed, missing, stale, orphan and failed records, last check) and the total indexed, with a reindex of one collection or of all, followed until it ends.",
-          "displayName": "Search settings",
-          "events": [],
-          "icon": "search",
-          "key": "core.search-settings",
-          "placements": [
-            "route"
-          ],
-          "propsSchema": {
-            "additionalProperties": false,
-            "properties": {},
-            "type": "object"
-          },
-          "slots": [],
-          "testIds": {
-            "parts": [
-              {
-                "description": "A collection's counts, its reindex state and its Reindex button.",
-                "id": "search-index-row-{collection}"
-              },
-              {
-                "description": "Shown when there is no user collection.",
-                "id": "search-indexes-empty"
-              },
-              {
-                "description": "The index status of every user collection.",
-                "id": "search-indexes-table"
-              },
-              {
-                "description": "The state of the collection's reindex job: Pending, Running, Done or Failed.",
-                "id": "search-job-state-{collection}"
-              },
-              {
-                "description": "The state of the reindex of every collection started from this page.",
-                "id": "search-job-state-all"
-              },
-              {
-                "description": "Starts a reindex of the collection.",
-                "id": "search-reindex-{collection}"
-              },
-              {
-                "description": "Starts a reindex of every collection.",
-                "id": "search-reindex-all"
-              },
-              {
-                "description": "The number of records indexed across every collection.",
-                "id": "search-total-indexed"
-              }
-            ],
-            "root": "search-settings-page"
+            "root": null
           },
           "version": "1.0.0"
         },
@@ -1432,90 +1130,113 @@
           "a11y": {
             "keyboard": [
               {
-                "action": "Moves focus to the search.",
-                "keys": "/"
+                "action": "Closes the dialog without a change.",
+                "keys": "Escape"
               }
             ],
-            "notes": "One h1, the page title; focus moves to it after navigation. Each category is a section with an h2.",
-            "pattern": "none"
+            "notes": "A WAI-ARIA alert dialog naming its target as the server returned it (R19); focus returns to the menu.",
+            "pattern": "alertdialog"
           },
+          "authorPermission": "CUSTOMIZE_APPLICATION",
           "bundle": "setup",
-          "category": "pages",
+          "category": "actions",
           "codeExport": null,
-          "description": "Setup's start page: the setup categories and their routes, search, pinned and recent entries, and counts of chosen collections.",
-          "displayName": "Setup hub",
+          "description": "A record action on a collection: confirms with its name, warns of the cascade, then deletes it.",
+          "displayName": "Delete collection",
           "events": [],
-          "icon": "settings",
-          "key": "core.setup-hub",
+          "icon": "trash",
+          "key": "core.collections.delete",
           "placements": [
-            "route"
+            "record-action"
           ],
           "propsSchema": {
             "additionalProperties": false,
-            "properties": {
-              "stats": {
-                "description": "Collections whose record count the hub shows.",
-                "items": {
-                  "additionalProperties": false,
-                  "properties": {
-                    "collection": {
-                      "type": "string",
-                      "x-kn-ref": {
-                        "by": "key",
-                        "onDelete": "restrict",
-                        "scope": "tenant",
-                        "type": "collections"
-                      }
-                    },
-                    "filter": {
-                      "additionalProperties": {
-                        "type": [
-                          "string",
-                          "number",
-                          "boolean"
-                        ]
-                      },
-                      "description": "Field to value, sent as filter[<field>][eq].",
-                      "type": "object"
-                    },
-                    "label": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "label",
-                    "collection"
-                  ],
-                  "type": "object"
-                },
-                "title": "Counts",
-                "type": "array",
-                "x-kn-order": 0
-              }
-            },
+            "properties": {},
             "type": "object"
           },
           "slots": [],
           "testIds": {
             "parts": [
               {
-                "description": "A setup category's section, by category name.",
-                "id": "setup-category-{name}"
+                "description": "Confirms the delete.",
+                "id": "confirm-dialog-confirm"
               },
               {
-                "description": "A setup route's entry, by route name.",
-                "id": "setup-item-{name}"
-              },
-              {
-                "description": "Filters the entries.",
-                "id": "setup-search-input"
-              },
-              {
-                "description": "The counts of params.stats.",
-                "id": "setup-stats"
+                "description": "The collection, as the server named it.",
+                "id": "confirm-dialog-target"
               }
             ],
-            "root": "setup-home-page"
+            "root": null
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
+            "keyboard": [
+              {
+                "action": "Closes the dialog without a change.",
+                "keys": "Escape"
+              }
+            ],
+            "notes": "A WAI-ARIA dialog with a labelled form.",
+            "pattern": "dialog"
+          },
+          "authorPermission": "MANAGE_USERS",
+          "bundle": "setup",
+          "category": "actions",
+          "codeExport": null,
+          "description": "A record action on a profile: a new profile with its grants, then that profile's page.",
+          "displayName": "Copy profile",
+          "events": [],
+          "icon": "copy",
+          "key": "core.profiles.copy",
+          "placements": [
+            "record-action"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {},
+            "type": "object"
+          },
+          "slots": [],
+          "testIds": {
+            "parts": [],
+            "root": null
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
+            "keyboard": [
+              {
+                "action": "Closes the dialog without a change.",
+                "keys": "Escape"
+              }
+            ],
+            "notes": "A WAI-ARIA dialog with a labelled form.",
+            "pattern": "dialog"
+          },
+          "authorPermission": "MANAGE_USERS",
+          "bundle": "setup",
+          "category": "actions",
+          "codeExport": null,
+          "description": "A record action on a profile: changes its name and description. A built-in profile is not edited.",
+          "displayName": "Edit profile",
+          "events": [],
+          "icon": "pencil",
+          "key": "core.profiles.edit",
+          "placements": [
+            "record-action"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {},
+            "type": "object"
+          },
+          "slots": [],
+          "testIds": {
+            "parts": [],
+            "root": null
           },
           "version": "1.0.0"
         },
@@ -1530,6 +1251,7 @@
             "notes": "A WAI-ARIA dialog that returns focus to the More actions menu.",
             "pattern": "dialog"
           },
+          "authorPermission": "MANAGE_USERS",
           "bundle": "setup",
           "category": "actions",
           "codeExport": null,
@@ -1581,6 +1303,7 @@
             "notes": "Returns focus to the record action menu; queued outcome is a live status.",
             "pattern": "dialog"
           },
+          "authorPermission": "MANAGE_USERS",
           "bundle": "setup",
           "category": "actions",
           "codeExport": null,
@@ -1628,6 +1351,7 @@
             "notes": "Returns focus to the record action menu; queued outcome is a live status.",
             "pattern": "dialog"
           },
+          "authorPermission": "MANAGE_USERS",
           "bundle": "setup",
           "category": "actions",
           "codeExport": null,
@@ -1675,6 +1399,7 @@
             "notes": "A WAI-ARIA dialog that returns focus to the More actions menu.",
             "pattern": "dialog"
           },
+          "authorPermission": "MANAGE_USERS",
           "bundle": "setup",
           "category": "actions",
           "codeExport": null,
@@ -1781,6 +1506,90 @@
           "testIds": {
             "parts": [],
             "root": "action-button"
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
+            "keyboard": [],
+            "notes": "A titled list; each reset is confirmed in an alert dialog that shows the difference and names the item.",
+            "pattern": "none"
+          },
+          "authorPermission": "CUSTOMIZE_APPLICATION",
+          "bundle": "setup",
+          "category": "setup",
+          "codeExport": null,
+          "description": "The admin set's package rows that were modified, deleted or have a package update, each with its difference and Reset; Reset all resets the admin UI.",
+          "displayName": "Changed setup items",
+          "events": [],
+          "icon": "history",
+          "key": "kn.admin-changes",
+          "placements": [
+            "view"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "sets": {
+                "description": "Config types, each optionally narrowed to items whose content field is one of values.",
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "configType": {
+                      "type": "string",
+                      "x-kn-writes": "configType"
+                    },
+                    "field": {
+                      "type": "string"
+                    },
+                    "values": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "configType"
+                  ],
+                  "type": "object"
+                },
+                "minItems": 1,
+                "title": "Admin set",
+                "type": "array",
+                "x-kn-order": 0
+              }
+            },
+            "required": [
+              "sets"
+            ],
+            "type": "object"
+          },
+          "slots": [],
+          "testIds": {
+            "parts": [
+              {
+                "description": "Resets one item, by config type and key.",
+                "id": "admin-change-reset-{id}"
+              },
+              {
+                "description": "A changed item, by config type and key.",
+                "id": "admin-change-{id}"
+              },
+              {
+                "description": "Shown when nothing differs from its package.",
+                "id": "admin-changes-empty"
+              },
+              {
+                "description": "The changed items.",
+                "id": "admin-changes-list"
+              },
+              {
+                "description": "Resets every admin UI item after confirmation.",
+                "id": "admin-changes-reset-all"
+              }
+            ],
+            "root": "admin-changes"
           },
           "version": "1.0.0"
         },
@@ -2035,6 +1844,49 @@
           ],
           "testIds": {
             "parts": [],
+            "root": null
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
+            "keyboard": [
+              {
+                "action": "Opens the app home.",
+                "keys": "Enter"
+              }
+            ],
+            "notes": "The logo is named by the workspace; the mark by the product.",
+            "pattern": "link"
+          },
+          "bundle": "setup",
+          "category": "setup",
+          "codeExport": null,
+          "description": "The theme's logo, or the product mark, with the workspace name; it links to the app home.",
+          "displayName": "Brand",
+          "events": [],
+          "icon": "image",
+          "key": "kn.brand",
+          "placements": [
+            "view"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {},
+            "type": "object"
+          },
+          "slots": [],
+          "testIds": {
+            "parts": [
+              {
+                "description": "The theme's logo.",
+                "id": "brand-logo"
+              },
+              {
+                "description": "The product mark.",
+                "id": "brand-mark"
+              }
+            ],
             "root": null
           },
           "version": "1.0.0"
@@ -2402,6 +2254,254 @@
         },
         {
           "a11y": {
+            "keyboard": [],
+            "notes": "Labelled inputs; errors at their inputs.",
+            "pattern": "form"
+          },
+          "bundle": "setup",
+          "category": "setup",
+          "codeExport": null,
+          "description": "Display name, API name, description and status of the wizard's new collection.",
+          "displayName": "Collection basics",
+          "events": [],
+          "icon": "form",
+          "key": "kn.collection-basics",
+          "placements": [
+            "view"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {},
+            "type": "object"
+          },
+          "slots": [],
+          "testIds": {
+            "parts": [
+              {
+                "description": "Active.",
+                "id": "wizard-active-checkbox"
+              },
+              {
+                "description": "The description.",
+                "id": "wizard-description-input"
+              },
+              {
+                "description": "The display name.",
+                "id": "wizard-display-name-input"
+              },
+              {
+                "description": "The API name, derived until typed.",
+                "id": "wizard-name-input"
+              }
+            ],
+            "root": null
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
+            "keyboard": [],
+            "notes": "A labelled search and a grid of links.",
+            "pattern": "none"
+          },
+          "bundle": "setup",
+          "category": "setup",
+          "codeExport": null,
+          "description": "A card per collection the caller may read, with a search over name and display name.",
+          "displayName": "Collection cards",
+          "events": [],
+          "icon": "database",
+          "key": "kn.collection-cards",
+          "placements": [
+            "view"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "recordsRoute": {
+                "description": "Opens a collection's records, with its name.",
+                "title": "Records route",
+                "type": "string",
+                "x-kn-order": 0,
+                "x-kn-ref": {
+                  "by": "key",
+                  "onDelete": "restrict",
+                  "scope": "tenant",
+                  "type": "ui-routes"
+                }
+              }
+            },
+            "required": [
+              "recordsRoute"
+            ],
+            "type": "object"
+          },
+          "slots": [],
+          "testIds": {
+            "parts": [
+              {
+                "description": "Clears the search.",
+                "id": "clear-search"
+              },
+              {
+                "description": "A collection.",
+                "id": "collection-card-{index}"
+              },
+              {
+                "description": "Filters the cards.",
+                "id": "collection-search"
+              },
+              {
+                "description": "The cards.",
+                "id": "collections-grid"
+              },
+              {
+                "description": "How many match.",
+                "id": "results-count"
+              }
+            ],
+            "root": "resource-browser-page"
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
+            "keyboard": [],
+            "notes": "An h1 with the display name and a description list; Delete names the collection in its confirmation.",
+            "pattern": "none"
+          },
+          "authorPermission": "CUSTOMIZE_APPLICATION",
+          "bundle": "setup",
+          "category": "setup",
+          "codeExport": null,
+          "description": "A collection's display name, API name, status and description, with Edit and a confirmed Delete.",
+          "displayName": "Collection header",
+          "events": [],
+          "icon": "database",
+          "key": "kn.collection-header",
+          "placements": [
+            "view"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "editRoute": {
+                "description": "Opened with the id.",
+                "title": "Edit route",
+                "type": "string",
+                "x-kn-order": 1,
+                "x-kn-ref": {
+                  "by": "key",
+                  "onDelete": "restrict",
+                  "scope": "tenant",
+                  "type": "ui-routes"
+                }
+              },
+              "id": {
+                "description": "The collection's id; a route binds it.",
+                "title": "Collection",
+                "type": "string",
+                "x-kn-bindable": true,
+                "x-kn-order": 0
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "type": "object"
+          },
+          "slots": [],
+          "testIds": {
+            "parts": [
+              {
+                "description": "The API name.",
+                "id": "collection-api-name"
+              },
+              {
+                "description": "The description, when set.",
+                "id": "collection-description"
+              },
+              {
+                "description": "Active or not.",
+                "id": "collection-status"
+              },
+              {
+                "description": "The display name, the h1.",
+                "id": "collection-title"
+              },
+              {
+                "description": "Deletes the collection after confirmation.",
+                "id": "delete-button"
+              },
+              {
+                "description": "Opens the edit route.",
+                "id": "edit-button"
+              }
+            ],
+            "root": null
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
+            "keyboard": [],
+            "notes": "A description list and one labelled select.",
+            "pattern": "none"
+          },
+          "bundle": "setup",
+          "category": "setup",
+          "codeExport": null,
+          "description": "The wizard draft's basics, grants and fields, and its display field choice.",
+          "displayName": "Collection review",
+          "events": [],
+          "icon": "check",
+          "key": "kn.collection-review",
+          "placements": [
+            "view"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {},
+            "type": "object"
+          },
+          "slots": [],
+          "testIds": {
+            "parts": [
+              {
+                "description": "The display field.",
+                "id": "wizard-display-field-select"
+              },
+              {
+                "description": "The description.",
+                "id": "wizard-review-description"
+              },
+              {
+                "description": "The display name.",
+                "id": "wizard-review-display-name"
+              },
+              {
+                "description": "The fields.",
+                "id": "wizard-review-fields"
+              },
+              {
+                "description": "The profiles given access.",
+                "id": "wizard-review-grants"
+              },
+              {
+                "description": "The API name.",
+                "id": "wizard-review-name"
+              },
+              {
+                "description": "Active or not.",
+                "id": "wizard-review-status"
+              }
+            ],
+            "root": null
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
             "keyboard": [
               {
                 "action": "On the Columns button, opens the chooser; on a checkbox, shows or hides; on Up or Down, moves.",
@@ -2594,6 +2694,153 @@
           "slots": [],
           "testIds": {
             "parts": [],
+            "root": null
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
+            "keyboard": [
+              {
+                "action": "Opens the palette; arrows move, Enter opens, Escape closes.",
+                "keys": "Ctrl+K, Cmd+K"
+              }
+            ],
+            "notes": "A dialog holding a combobox and its listbox.",
+            "pattern": "combobox"
+          },
+          "bundle": "setup",
+          "category": "setup",
+          "codeExport": null,
+          "description": "The search button and the palette over the pages, a region's items and favorites.",
+          "displayName": "Command palette",
+          "events": [],
+          "icon": "search",
+          "key": "kn.command-palette",
+          "placements": [
+            "view"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "region": {
+                "default": "setup",
+                "description": "The p2/22 menu region whose items it shows.",
+                "enum": [
+                  "setup",
+                  "user",
+                  "app"
+                ],
+                "title": "Region",
+                "type": "string",
+                "x-kn-order": 0
+              }
+            },
+            "type": "object"
+          },
+          "slots": [],
+          "testIds": {
+            "parts": [
+              {
+                "description": "The palette dialog.",
+                "id": "command-palette"
+              },
+              {
+                "description": "Its search input.",
+                "id": "palette-input"
+              }
+            ],
+            "root": null
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
+            "keyboard": [],
+            "notes": "A titled section; tables are labelled.",
+            "pattern": "none"
+          },
+          "bundle": "setup",
+          "category": "setup",
+          "codeExport": null,
+          "description": "One section of a component's catalog entry: summary, props, events, slots, test ids or accessibility.",
+          "displayName": "Component spec",
+          "events": [],
+          "icon": "puzzle",
+          "key": "kn.component-spec",
+          "placements": [
+            "view"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "description": "The catalog record's id; a route binds it.",
+                "title": "Component",
+                "type": "string",
+                "x-kn-bindable": true,
+                "x-kn-order": 0
+              },
+              "section": {
+                "default": "summary",
+                "enum": [
+                  "summary",
+                  "props",
+                  "events",
+                  "slots",
+                  "testIds",
+                  "a11y"
+                ],
+                "title": "Section",
+                "type": "string",
+                "x-kn-order": 1
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "type": "object"
+          },
+          "slots": [],
+          "testIds": {
+            "parts": [
+              {
+                "description": "The accessibility section.",
+                "id": "component-a11y"
+              },
+              {
+                "description": "The events section.",
+                "id": "component-events"
+              },
+              {
+                "description": "The props section.",
+                "id": "component-props"
+              },
+              {
+                "description": "The slots section.",
+                "id": "component-slots"
+              },
+              {
+                "description": "The summary section.",
+                "id": "component-summary"
+              },
+              {
+                "description": "The test ids section.",
+                "id": "component-test-ids"
+              },
+              {
+                "description": "An event.",
+                "id": "event-{name}"
+              },
+              {
+                "description": "A prop, by its path.",
+                "id": "prop-{path}"
+              },
+              {
+                "description": "A slot.",
+                "id": "slot-{name}"
+              }
+            ],
             "root": null
           },
           "version": "1.0.0"
@@ -2874,6 +3121,75 @@
               }
             ],
             "root": null
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
+            "keyboard": [],
+            "notes": "A titled list of links.",
+            "pattern": "none"
+          },
+          "bundle": "setup",
+          "category": "setup",
+          "codeExport": null,
+          "description": "The config items that depend on one item, from the dependency graph, one level deep.",
+          "displayName": "Dependants",
+          "events": [],
+          "icon": "link",
+          "key": "kn.dependants-list",
+          "placements": [
+            "view"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "configType": {
+                "title": "Config type",
+                "type": "string",
+                "x-kn-bindable": true,
+                "x-kn-order": 0
+              },
+              "id": {
+                "description": "Without key: the item record's id, whose key attribute is read.",
+                "title": "Item record",
+                "type": "string",
+                "x-kn-bindable": true,
+                "x-kn-order": 2
+              },
+              "key": {
+                "title": "Item key",
+                "type": "string",
+                "x-kn-bindable": true,
+                "x-kn-order": 1
+              },
+              "recordsRoute": {
+                "description": "Opens a dependant, with its config type as collection.",
+                "title": "Records route",
+                "type": "string",
+                "x-kn-order": 3,
+                "x-kn-ref": {
+                  "by": "key",
+                  "onDelete": "restrict",
+                  "scope": "tenant",
+                  "type": "ui-routes"
+                }
+              }
+            },
+            "required": [
+              "configType"
+            ],
+            "type": "object"
+          },
+          "slots": [],
+          "testIds": {
+            "parts": [
+              {
+                "description": "A dependant.",
+                "id": "used-by-{index}"
+              }
+            ],
+            "root": "component-used-by"
           },
           "version": "1.0.0"
         },
@@ -3351,6 +3667,118 @@
           "a11y": {
             "keyboard": [
               {
+                "action": "Moves through the rows and their actions.",
+                "keys": "Tab"
+              }
+            ],
+            "notes": "A labelled table; system fields are marked and read-only; delete names the field in its confirmation.",
+            "pattern": "table"
+          },
+          "authorPermission": "CUSTOMIZE_APPLICATION",
+          "bundle": "setup",
+          "category": "setup",
+          "codeExport": null,
+          "description": "A collection's fields with add, edit and confirmed delete, and optionally its validation rules; in draft mode, the wizard draft's fields.",
+          "displayName": "Field list editor",
+          "events": [],
+          "icon": "columns",
+          "key": "kn.field-list-editor",
+          "placements": [
+            "view"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "description": "The collection's id; a route binds it.",
+                "title": "Collection",
+                "type": "string",
+                "x-kn-bindable": true,
+                "x-kn-order": 0
+              },
+              "mode": {
+                "default": "record",
+                "enum": [
+                  "record",
+                  "draft"
+                ],
+                "title": "Mode",
+                "type": "string",
+                "x-kn-order": 1
+              },
+              "rules": {
+                "default": false,
+                "title": "Validation rules",
+                "type": "boolean",
+                "x-kn-order": 2
+              }
+            },
+            "type": "object"
+          },
+          "slots": [],
+          "testIds": {
+            "parts": [
+              {
+                "description": "The record mode.",
+                "id": "collection-detail-page"
+              },
+              {
+                "description": "Opens the field dialog.",
+                "id": "add-field-button"
+              },
+              {
+                "description": "Deletes a field after confirmation.",
+                "id": "delete-field-button-{index}"
+              },
+              {
+                "description": "Edits a field.",
+                "id": "edit-field-button-{index}"
+              },
+              {
+                "description": "A field.",
+                "id": "field-row-{index}"
+              },
+              {
+                "description": "The fields.",
+                "id": "fields-table"
+              },
+              {
+                "description": "Adds a draft field.",
+                "id": "wizard-add-field-button"
+              },
+              {
+                "description": "Edits a draft field.",
+                "id": "wizard-edit-field-{index}"
+              },
+              {
+                "description": "A draft field.",
+                "id": "wizard-field-row-{index}"
+              },
+              {
+                "description": "The draft fields.",
+                "id": "wizard-fields-table"
+              },
+              {
+                "description": "Shown with no draft field.",
+                "id": "wizard-no-fields"
+              },
+              {
+                "description": "Removes a draft field.",
+                "id": "wizard-remove-field-{index}"
+              },
+              {
+                "description": "A field template.",
+                "id": "wizard-template-{key}"
+              }
+            ],
+            "root": null
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
+            "keyboard": [
+              {
                 "action": "Reaches a link (a linked reference, phone, email, url).",
                 "keys": "Tab"
               }
@@ -3723,6 +4151,75 @@
             "root": "formula-editor"
           },
           "version": "1.2.0"
+        },
+        {
+          "a11y": {
+            "keyboard": [
+              {
+                "action": "Toggles the focused grant.",
+                "keys": "Space"
+              }
+            ],
+            "notes": "Each checkbox is labelled with its row and action; the save bar shows the unsaved count.",
+            "pattern": "table"
+          },
+          "authorPermission": "MANAGE_USERS",
+          "bundle": "setup",
+          "category": "setup",
+          "codeExport": null,
+          "description": "A profile's system, object or field grants, saved together; in draft mode, the grants the wizard gives its new collection.",
+          "displayName": "Grant matrix",
+          "events": [],
+          "icon": "shield",
+          "key": "kn.grant-matrix",
+          "placements": [
+            "view"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "mode": {
+                "default": "record",
+                "enum": [
+                  "record",
+                  "draft"
+                ],
+                "title": "Mode",
+                "type": "string",
+                "x-kn-order": 2
+              },
+              "profile": {
+                "description": "The profile's id; a route binds it.",
+                "title": "Profile",
+                "type": "string",
+                "x-kn-bindable": true,
+                "x-kn-order": 0
+              },
+              "scope": {
+                "default": "system",
+                "enum": [
+                  "system",
+                  "object",
+                  "field"
+                ],
+                "title": "Scope",
+                "type": "string",
+                "x-kn-order": 1
+              }
+            },
+            "type": "object"
+          },
+          "slots": [],
+          "testIds": {
+            "parts": [
+              {
+                "description": "The draft mode.",
+                "id": "wizard-authorization-step"
+              }
+            ],
+            "root": null
+          },
+          "version": "1.0.0"
         },
         {
           "a11y": {
@@ -4574,6 +5071,146 @@
         {
           "a11y": {
             "keyboard": [],
+            "notes": "The main landmark (id main), the target of \"Skip to content\".",
+            "pattern": "region"
+          },
+          "bundle": "setup",
+          "category": "setup",
+          "codeExport": null,
+          "description": "Where the setup page renders, then the shell overlay rows. Only in core.chrome.setup, exactly once, never hidden.",
+          "displayName": "Page outlet",
+          "events": [],
+          "icon": "square",
+          "key": "kn.outlet",
+          "placements": [
+            "view"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {},
+            "type": "object"
+          },
+          "slots": [],
+          "testIds": {
+            "parts": [],
+            "root": null
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
+            "keyboard": [],
+            "notes": "A labelled file input, plan sections, consent checkbox, and a labelled history table.",
+            "pattern": "none"
+          },
+          "authorPermission": "CUSTOMIZE_APPLICATION",
+          "bundle": "setup",
+          "category": "setup",
+          "codeExport": null,
+          "description": "Installs a bundle: reads the file in the browser, shows the plan with destructive steps and kept changes apart, and applies it. Exports a bundle and lists past applies.",
+          "displayName": "Packages",
+          "events": [],
+          "icon": "box",
+          "key": "kn.packages",
+          "placements": [
+            "view"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "environment": {
+                "description": "The overlay a bundle's tree is planned with; `default` when empty.",
+                "pattern": "^[a-z][a-z0-9-]{0,62}$",
+                "title": "Environment",
+                "type": "string",
+                "x-kn-order": 1
+              }
+            },
+            "type": "object"
+          },
+          "slots": [],
+          "testIds": {
+            "parts": [
+              {
+                "description": "Applies the plan.",
+                "id": "packages-apply"
+              },
+              {
+                "description": "Why the apply cannot run.",
+                "id": "packages-apply-block"
+              },
+              {
+                "description": "The changes the bundle keeps.",
+                "id": "packages-conflicts"
+              },
+              {
+                "description": "The destructive steps.",
+                "id": "packages-destructive"
+              },
+              {
+                "description": "Consents to the destructive steps.",
+                "id": "packages-destructive-tick"
+              },
+              {
+                "description": "Exports a bundle.",
+                "id": "packages-export"
+              },
+              {
+                "description": "The exported bundle's name.",
+                "id": "packages-export-name"
+              },
+              {
+                "description": "The exported bundle's version.",
+                "id": "packages-export-version"
+              },
+              {
+                "description": "Picks a bundle file.",
+                "id": "packages-file"
+              },
+              {
+                "description": "Past applies.",
+                "id": "packages-history"
+              },
+              {
+                "description": "Shown with no apply.",
+                "id": "packages-history-empty"
+              },
+              {
+                "description": "The plan.",
+                "id": "packages-plan"
+              },
+              {
+                "description": "Plans the bundle.",
+                "id": "packages-plan-button"
+              },
+              {
+                "description": "Why the plan failed.",
+                "id": "packages-plan-error"
+              },
+              {
+                "description": "The apply result.",
+                "id": "packages-result"
+              },
+              {
+                "description": "Why the apply failed.",
+                "id": "packages-result-error"
+              },
+              {
+                "description": "Includes the seed records.",
+                "id": "packages-seed"
+              },
+              {
+                "description": "The other steps.",
+                "id": "packages-steps"
+              }
+            ],
+            "root": "packages-page"
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
+            "keyboard": [],
             "notes": "A plain container; the page header holds the h1.",
             "pattern": "none"
           },
@@ -4726,6 +5363,47 @@
           "testIds": {
             "parts": [],
             "root": null
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
+            "keyboard": [],
+            "notes": "An h1 with the profile name; a built-in profile offers Copy only. Delete names the profile.",
+            "pattern": "none"
+          },
+          "authorPermission": "MANAGE_USERS",
+          "bundle": "setup",
+          "category": "setup",
+          "codeExport": null,
+          "description": "A profile's name and description, Built in for a system profile, and Edit, Copy and Delete as the caller may.",
+          "displayName": "Profile header",
+          "events": [],
+          "icon": "user",
+          "key": "kn.profile-header",
+          "placements": [
+            "view"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "profile": {
+                "description": "The profile's id; a route binds it.",
+                "title": "Profile",
+                "type": "string",
+                "x-kn-bindable": true,
+                "x-kn-order": 0
+              }
+            },
+            "required": [
+              "profile"
+            ],
+            "type": "object"
+          },
+          "slots": [],
+          "testIds": {
+            "parts": [],
+            "root": "profile-editor-page"
           },
           "version": "1.0.0"
         },
@@ -6395,6 +7073,74 @@
         },
         {
           "a11y": {
+            "keyboard": [
+              {
+                "action": "Moves through the rows and their actions.",
+                "keys": "Tab"
+              }
+            ],
+            "notes": "A labelled table; loading, empty and error states are distinct.",
+            "pattern": "table"
+          },
+          "authorPermission": "CUSTOMIZE_APPLICATION",
+          "bundle": "setup",
+          "category": "setup",
+          "codeExport": null,
+          "description": "Each search index with its counts and job state, and rebuilds of one or all.",
+          "displayName": "Search indexes",
+          "events": [],
+          "icon": "search",
+          "key": "kn.search-settings",
+          "placements": [
+            "view"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {},
+            "type": "object"
+          },
+          "slots": [],
+          "testIds": {
+            "parts": [
+              {
+                "description": "A collection's index.",
+                "id": "search-index-row-{collection}"
+              },
+              {
+                "description": "Shown with no index.",
+                "id": "search-indexes-empty"
+              },
+              {
+                "description": "The indexes.",
+                "id": "search-indexes-table"
+              },
+              {
+                "description": "The full rebuild state.",
+                "id": "search-job-state-all"
+              },
+              {
+                "description": "A collection's rebuild state.",
+                "id": "search-job-state-{collection}"
+              },
+              {
+                "description": "Rebuilds every index.",
+                "id": "search-reindex-all"
+              },
+              {
+                "description": "Rebuilds a collection's index.",
+                "id": "search-reindex-{collection}"
+              },
+              {
+                "description": "The total indexed.",
+                "id": "search-total-indexed"
+              }
+            ],
+            "root": "search-settings-page"
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
             "keyboard": [],
             "notes": "A section labelled by its title, which is an h2.",
             "pattern": "region"
@@ -6595,6 +7341,313 @@
           "a11y": {
             "keyboard": [
               {
+                "action": "Opens the home route.",
+                "keys": "Enter"
+              }
+            ],
+            "notes": "A labelled breadcrumb navigation; the current page is marked.",
+            "pattern": "navigation"
+          },
+          "bundle": "setup",
+          "category": "setup",
+          "codeExport": null,
+          "description": "The home route's title, then the current page's title.",
+          "displayName": "Breadcrumb",
+          "events": [],
+          "icon": "chevron-right",
+          "key": "kn.setup-breadcrumb",
+          "placements": [
+            "view"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "homeLabel": {
+                "description": "The first crumb's text; empty uses the home route's title.",
+                "maxLength": 200,
+                "title": "Home label",
+                "type": "string",
+                "x-kn-bindable": true,
+                "x-kn-order": 1
+              },
+              "homeRoute": {
+                "description": "The route the first crumb opens.",
+                "title": "Home route",
+                "type": "string",
+                "x-kn-order": 0,
+                "x-kn-ref": {
+                  "by": "key",
+                  "onDelete": "restrict",
+                  "scope": "tenant",
+                  "type": "ui-routes"
+                }
+              }
+            },
+            "required": [
+              "homeRoute"
+            ],
+            "type": "object"
+          },
+          "slots": [],
+          "testIds": {
+            "parts": [],
+            "root": null
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
+            "keyboard": [
+              {
+                "action": "Moves focus to the search.",
+                "keys": "/"
+              }
+            ],
+            "notes": "Each category is a section with an h2.",
+            "pattern": "none"
+          },
+          "bundle": "setup",
+          "category": "setup",
+          "codeExport": null,
+          "description": "The setup menu's categories and entries, with pins and a search; entries the caller cannot open are left out.",
+          "displayName": "Setup directory",
+          "events": [],
+          "icon": "grid",
+          "key": "kn.setup-directory",
+          "placements": [
+            "view"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {},
+            "type": "object"
+          },
+          "slots": [],
+          "testIds": {
+            "parts": [
+              {
+                "description": "A category's section, by menu item name.",
+                "id": "setup-category-{name}"
+              },
+              {
+                "description": "An entry, by route name.",
+                "id": "setup-item-{name}"
+              },
+              {
+                "description": "Pins or unpins an entry.",
+                "id": "setup-pin-{name}"
+              },
+              {
+                "description": "Filters the entries.",
+                "id": "setup-search-input"
+              },
+              {
+                "description": "Clears the search.",
+                "id": "setup-search-clear"
+              }
+            ],
+            "root": "setup-home-page"
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
+            "keyboard": [
+              {
+                "action": "The first stop is \"Skip to content\".",
+                "keys": "Tab"
+              }
+            ],
+            "notes": "A banner header and a labelled navigation landmark; the outlet holds the main landmark.",
+            "pattern": "region"
+          },
+          "bundle": "setup",
+          "category": "setup",
+          "codeExport": null,
+          "description": "The setup chrome: skip links, the header, the navigation sidebar and the main area.",
+          "displayName": "Setup frame",
+          "events": [],
+          "icon": "layout",
+          "key": "kn.setup-frame",
+          "placements": [
+            "view"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "navigationLabel": {
+                "description": "Names the sidebar's navigation landmark.",
+                "maxLength": 200,
+                "title": "Navigation label",
+                "type": "string",
+                "x-kn-bindable": true,
+                "x-kn-order": 0
+              }
+            },
+            "type": "object"
+          },
+          "slots": [
+            {
+              "description": "The header bar: brand, links, breadcrumb, user menu.",
+              "multiple": true,
+              "name": "header"
+            },
+            {
+              "description": "The main area: it holds the outlet.",
+              "multiple": true,
+              "name": "main"
+            },
+            {
+              "description": "The navigation sidebar; empty hides it.",
+              "multiple": true,
+              "name": "sidebar"
+            }
+          ],
+          "testIds": {
+            "parts": [],
+            "root": "setup-frame"
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
+            "keyboard": [
+              {
+                "action": "Opens a link or toggles a group.",
+                "keys": "Enter"
+              }
+            ],
+            "notes": "Groups are disclosure buttons; the current page is marked.",
+            "pattern": "navigation"
+          },
+          "bundle": "setup",
+          "category": "setup",
+          "codeExport": null,
+          "description": "A menu region's items as links and groups, or its last-resort item.",
+          "displayName": "Menu",
+          "events": [],
+          "icon": "menu",
+          "key": "kn.setup-menu",
+          "placements": [
+            "view"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "layout": {
+                "default": "sidebar",
+                "enum": [
+                  "sidebar",
+                  "bar"
+                ],
+                "title": "Layout",
+                "type": "string",
+                "x-kn-order": 1
+              },
+              "region": {
+                "default": "setup",
+                "description": "The p2/22 menu region whose items it shows.",
+                "enum": [
+                  "setup",
+                  "user",
+                  "app"
+                ],
+                "title": "Region",
+                "type": "string",
+                "x-kn-order": 0
+              }
+            },
+            "required": [
+              "region"
+            ],
+            "type": "object"
+          },
+          "slots": [],
+          "testIds": {
+            "parts": [
+              {
+                "description": "A link item.",
+                "id": "nav-item-{key}"
+              },
+              {
+                "description": "A group.",
+                "id": "nav-group-{key}"
+              }
+            ],
+            "root": null
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
+            "keyboard": [],
+            "notes": "A titled section of cards; each count has its label.",
+            "pattern": "none"
+          },
+          "bundle": "setup",
+          "category": "setup",
+          "codeExport": null,
+          "description": "A count per entry: the records of a collection, optionally filtered. An entry the caller cannot read is left out.",
+          "displayName": "Setup counts",
+          "events": [],
+          "icon": "chart",
+          "key": "kn.setup-stats",
+          "placements": [
+            "view"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "stats": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "collection": {
+                      "type": "string"
+                    },
+                    "filter": {
+                      "additionalProperties": {
+                        "type": [
+                          "string",
+                          "number",
+                          "boolean"
+                        ]
+                      },
+                      "type": "object"
+                    },
+                    "label": {
+                      "description": "A message key.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "label",
+                    "collection"
+                  ],
+                  "type": "object"
+                },
+                "maxItems": 8,
+                "title": "Counts",
+                "type": "array",
+                "x-kn-order": 0
+              }
+            },
+            "required": [
+              "stats"
+            ],
+            "type": "object"
+          },
+          "slots": [],
+          "testIds": {
+            "parts": [],
+            "root": "setup-stats"
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
+            "keyboard": [
+              {
                 "action": "Move and select.",
                 "keys": "Left, Right"
               },
@@ -6678,6 +7731,46 @@
               "name": "tab4"
             }
           ],
+          "testIds": {
+            "parts": [],
+            "root": null
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
+            "keyboard": [],
+            "notes": "Each assigned item carries its own semantics.",
+            "pattern": "none"
+          },
+          "bundle": "setup",
+          "category": "setup",
+          "codeExport": null,
+          "description": "The slot assignments of area setup for one chrome slot, each in its own error boundary.",
+          "displayName": "Shell slot",
+          "events": [],
+          "icon": "puzzle",
+          "key": "kn.shell-slot",
+          "placements": [
+            "view"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "slot": {
+                "default": "shell.header",
+                "enum": [
+                  "shell.header",
+                  "shell.overlay"
+                ],
+                "title": "Slot",
+                "type": "string",
+                "x-kn-order": 0
+              }
+            },
+            "type": "object"
+          },
+          "slots": [],
           "testIds": {
             "parts": [],
             "root": null
@@ -7455,6 +8548,100 @@
           "a11y": {
             "keyboard": [
               {
+                "action": "Moves through the colors and the buttons.",
+                "keys": "Tab"
+              }
+            ],
+            "notes": "Each color input is labelled with its token and mode; each contrast pair reads out its ratio.",
+            "pattern": "form"
+          },
+          "authorPermission": "CUSTOMIZE_APPLICATION",
+          "bundle": "setup",
+          "category": "setup",
+          "codeExport": null,
+          "description": "A theme's light and dark colors with their contrast, saved to the theme; Activate makes it the tenant's theme.",
+          "displayName": "Theme editor",
+          "events": [],
+          "icon": "palette",
+          "key": "kn.theme-editor",
+          "placements": [
+            "view"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "description": "The theme's id; empty creates one.",
+                "title": "Theme",
+                "type": "string",
+                "x-kn-bindable": true,
+                "x-kn-order": 0
+              },
+              "listRoute": {
+                "title": "List route",
+                "type": "string",
+                "x-kn-order": 2,
+                "x-kn-ref": {
+                  "by": "key",
+                  "onDelete": "restrict",
+                  "scope": "tenant",
+                  "type": "ui-routes"
+                }
+              },
+              "mode": {
+                "description": "`new` creates a theme from the built-in colors.",
+                "title": "Mode",
+                "type": "string",
+                "x-kn-bindable": true,
+                "x-kn-order": 1
+              },
+              "recordRoute": {
+                "description": "Opened with the new id after a create.",
+                "title": "Theme route",
+                "type": "string",
+                "x-kn-order": 3,
+                "x-kn-ref": {
+                  "by": "key",
+                  "onDelete": "restrict",
+                  "scope": "tenant",
+                  "type": "ui-routes"
+                }
+              }
+            },
+            "type": "object"
+          },
+          "slots": [],
+          "testIds": {
+            "parts": [
+              {
+                "description": "Makes the theme the tenant's theme.",
+                "id": "theme-editor-activate"
+              },
+              {
+                "description": "A new theme's display name.",
+                "id": "theme-editor-display-name"
+              },
+              {
+                "description": "A new theme's API name.",
+                "id": "theme-editor-name"
+              },
+              {
+                "description": "Saves the theme.",
+                "id": "theme-editor-save"
+              },
+              {
+                "description": "The color inputs and contrast readouts.",
+                "id": "theme-tokens"
+              }
+            ],
+            "root": "theme-editor"
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
+            "keyboard": [
+              {
                 "action": "Moves through the color inputs, light mode first, then the preview controls.",
                 "keys": "Tab"
               }
@@ -7730,6 +8917,129 @@
         },
         {
           "a11y": {
+            "keyboard": [
+              {
+                "action": "Opens the menu; arrows move, Escape closes.",
+                "keys": "Enter, Space"
+              }
+            ],
+            "notes": "A menu button and its menu.",
+            "pattern": "menu"
+          },
+          "bundle": "setup",
+          "category": "setup",
+          "codeExport": null,
+          "description": "The signed-in user's menu: the user region's items, with sign-out always present.",
+          "displayName": "User menu",
+          "events": [],
+          "icon": "user",
+          "key": "kn.user-menu",
+          "placements": [
+            "view"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {},
+            "type": "object"
+          },
+          "slots": [],
+          "testIds": {
+            "parts": [
+              {
+                "description": "Opens the menu.",
+                "id": "user-menu-button"
+              },
+              {
+                "description": "Signs out.",
+                "id": "user-menu-sign-out"
+              }
+            ],
+            "root": null
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
+            "keyboard": [
+              {
+                "action": "Moves through the rows and their actions.",
+                "keys": "Tab"
+              }
+            ],
+            "notes": "A labelled table; loading, empty and error states are distinct.",
+            "pattern": "table"
+          },
+          "authorPermission": "MANAGE_USERS",
+          "bundle": "setup",
+          "category": "setup",
+          "codeExport": null,
+          "description": "Lists, creates and revokes a user's personal access tokens. A new token's value shows once and never leaves the block.",
+          "displayName": "User's API tokens",
+          "events": [],
+          "icon": "key",
+          "key": "kn.user-tokens",
+          "placements": [
+            "view"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "defaultExpiry": {
+                "minimum": 1,
+                "title": "Default expiry",
+                "type": "integer",
+                "x-kn-order": 2
+              },
+              "expiryChoices": {
+                "description": "Days a new token may last; empty hides the choice.",
+                "items": {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "maxItems": 10,
+                "title": "Expiry choices",
+                "type": "array",
+                "x-kn-order": 1
+              },
+              "user": {
+                "description": "The user's id; a route binds it.",
+                "title": "User",
+                "type": "string",
+                "x-kn-bindable": true,
+                "x-kn-order": 0
+              }
+            },
+            "required": [
+              "user"
+            ],
+            "type": "object"
+          },
+          "slots": [],
+          "testIds": {
+            "parts": [
+              {
+                "description": "Opens the create form.",
+                "id": "create-user-api-token-button"
+              },
+              {
+                "description": "A token.",
+                "id": "user-api-token-row-{id}"
+              },
+              {
+                "description": "Shown with no token.",
+                "id": "user-api-tokens-empty"
+              },
+              {
+                "description": "The tokens.",
+                "id": "user-api-tokens-table"
+              }
+            ],
+            "root": "user-api-tokens-block"
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
             "keyboard": [],
             "notes": "A labelled region; every action has a button and a key (spec p2/35 R20).",
             "pattern": "none"
@@ -7862,6 +9172,165 @@
           "slots": [
             {
               "description": "The hidden text.",
+              "multiple": true,
+              "name": "children"
+            }
+          ],
+          "testIds": {
+            "parts": [],
+            "root": null
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
+            "keyboard": [],
+            "notes": "The step indicator marks the current step with aria-current; a refused submit returns to the first step with each error at its input.",
+            "pattern": "none"
+          },
+          "authorPermission": "CUSTOMIZE_APPLICATION",
+          "bundle": "setup",
+          "category": "setup",
+          "codeExport": null,
+          "description": "Steps over one draft, kept while the screen is closed. Next waits for the step's checks; the last step runs the submit action.",
+          "displayName": "Wizard",
+          "events": [],
+          "icon": "wand",
+          "key": "kn.wizard",
+          "placements": [
+            "view"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "cancelRoute": {
+                "title": "Cancel route",
+                "type": "string",
+                "x-kn-order": 1,
+                "x-kn-ref": {
+                  "by": "key",
+                  "onDelete": "restrict",
+                  "scope": "tenant",
+                  "type": "ui-routes"
+                }
+              },
+              "doneRoute": {
+                "description": "Opened with the new id.",
+                "title": "Done route",
+                "type": "string",
+                "x-kn-order": 2,
+                "x-kn-ref": {
+                  "by": "key",
+                  "onDelete": "restrict",
+                  "scope": "tenant",
+                  "type": "ui-routes"
+                }
+              },
+              "relatedRoute": {
+                "description": "Opens a profile whose grant failed, with its id.",
+                "title": "Related route",
+                "type": "string",
+                "x-kn-order": 3,
+                "x-kn-ref": {
+                  "by": "key",
+                  "onDelete": "restrict",
+                  "scope": "tenant",
+                  "type": "ui-routes"
+                }
+              },
+              "submit": {
+                "enum": [
+                  "core.collections.create"
+                ],
+                "title": "Submit action",
+                "type": "string",
+                "x-kn-order": 0
+              }
+            },
+            "required": [
+              "submit"
+            ],
+            "type": "object"
+          },
+          "slots": [
+            {
+              "description": "The wizard steps, in order.",
+              "multiple": true,
+              "name": "steps"
+            }
+          ],
+          "testIds": {
+            "parts": [
+              {
+                "description": "Goes to the previous step.",
+                "id": "wizard-back-button"
+              },
+              {
+                "description": "Leaves the wizard.",
+                "id": "wizard-cancel-button"
+              },
+              {
+                "description": "Runs the submit action on the last step.",
+                "id": "wizard-create-button"
+              },
+              {
+                "description": "The grants that failed after the create.",
+                "id": "wizard-grant-failures"
+              },
+              {
+                "description": "Goes to the next step.",
+                "id": "wizard-next-button"
+              },
+              {
+                "description": "The steps and the current one.",
+                "id": "wizard-step-indicator"
+              }
+            ],
+            "root": "collection-wizard-page"
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
+            "keyboard": [],
+            "notes": "A section with the step's title as its h2; hidden while another step is current.",
+            "pattern": "none"
+          },
+          "bundle": "setup",
+          "category": "setup",
+          "codeExport": null,
+          "description": "One titled step of a wizard. A step that needs a create the caller lacks is left out.",
+          "displayName": "Wizard step",
+          "events": [],
+          "icon": "list",
+          "key": "kn.wizard-step",
+          "placements": [
+            "view"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "requiresCreate": {
+                "description": "A collection; without create permission on it the step is left out.",
+                "title": "Requires create on",
+                "type": "string",
+                "x-kn-order": 1
+              },
+              "title": {
+                "title": "Title",
+                "type": "string",
+                "x-kn-bindable": true,
+                "x-kn-order": 0
+              }
+            },
+            "required": [
+              "title"
+            ],
+            "type": "object"
+          },
+          "slots": [
+            {
+              "description": "The step's blocks.",
               "multiple": true,
               "name": "children"
             }
@@ -11253,20 +12722,8 @@
           ],
           "sortOrder": 0,
           "target": {
-            "kind": "component",
-            "params": {
-              "stats": [
-                {
-                  "collection": "collections",
-                  "label": "Collections"
-                },
-                {
-                  "collection": "users",
-                  "label": "Users"
-                }
-              ]
-            },
-            "ref": "core.setup-hub"
+            "kind": "view",
+            "ref": "core.setup"
           },
           "title": "Setup"
         },
@@ -11284,66 +12741,11 @@
           "setupCategory": "dataModel",
           "sortOrder": 10,
           "target": {
-            "kind": "component",
+            "kind": "view",
             "params": {
-              "collection": "collections",
-              "columns": [
-                "name",
-                "displayName",
-                "active",
-                "createdAt",
-                "updatedAt"
-              ],
-              "filters": [
-                {
-                  "control": "text",
-                  "field": "name",
-                  "label": "Name",
-                  "op": "icontains"
-                },
-                {
-                  "control": "select",
-                  "field": "active",
-                  "label": "Status",
-                  "op": "eq",
-                  "options": [
-                    {
-                      "label": "All",
-                      "value": "all"
-                    },
-                    {
-                      "filterValue": true,
-                      "label": "Active",
-                      "value": "active"
-                    },
-                    {
-                      "filterValue": false,
-                      "label": "Inactive",
-                      "value": "inactive"
-                    }
-                  ]
-                },
-                {
-                  "control": "toggle",
-                  "field": "systemCollection",
-                  "label": "Show system collections",
-                  "op": "eq",
-                  "whenOff": false
-                }
-              ],
-              "routes": {
-                "detail": "core.collections.detail",
-                "edit": "core.collections.edit",
-                "list": "core.collections",
-                "new": "core.collections.new"
-              },
-              "rowActions": [
-                "edit",
-                "delete"
-              ],
               "slots": true
             },
-            "ref": "kn.record-list"
+            "ref": "core.collections"
           },
           "title": "Collections"
         },
@@ -11358,8 +12760,8 @@
           ],
           "sortOrder": 0,
           "target": {
-            "kind": "component",
-            "ref": "core.collection-wizard"
+            "kind": "view",
+            "ref": "core.collections.new"
           },
           "title": "New collection"
         },
@@ -11374,13 +12776,8 @@
           ],
           "sortOrder": 0,
           "target": {
-            "kind": "component",
-            "params": {
-              "id": {
-                "$route": "id"
-              }
-            },
-            "ref": "core.collection-detail"
+            "kind": "view",
+            "ref": "core.collections.detail"
           },
           "title": "Collection"
         },
@@ -11395,28 +12792,11 @@
           ],
           "sortOrder": 0,
           "target": {
-            "kind": "component",
+            "kind": "view",
             "params": {
-              "collection": "collections",
-              "fieldControls": {
-                "displayFieldId": {
-                  "filter": {
-                    "collectionId": {
-                      "$route": "id"
-                    }
-                  }
-                }
-              },
-              "id": {
-                "$route": "id"
-              },
-              "routes": {
-                "detail": "core.collections.detail",
-                "list": "core.collections"
-              },
               "slots": true
             },
-            "ref": "kn.record-form"
+            "ref": "core.collections.edit"
           },
           "title": "Edit collection"
         },
@@ -11434,8 +12814,8 @@
           "setupCategory": "dataModel",
           "sortOrder": 20,
           "target": {
-            "kind": "component",
-            "ref": "core.resource-browser"
+            "kind": "view",
+            "ref": "core.resources"
           },
           "title": "Resource browser"
         },
@@ -11453,7 +12833,7 @@
           "setupCategory": "dataModel",
           "sortOrder": 30,
           "target": {
-            "kind": "component",
+            "kind": "view",
             "ref": "core.search-settings"
           },
           "title": "Search"
@@ -11469,24 +12849,11 @@
           ],
           "sortOrder": 0,
           "target": {
-            "kind": "component",
+            "kind": "view",
             "params": {
-              "collection": {
-                "$route": "collection"
-              },
-              "routes": {
-                "detail": "core.resources.record",
-                "edit": "core.resources.record-edit",
-                "list": "core.resources.records",
-                "new": "core.resources.record-new"
-              },
-              "rowActions": [
-                "edit",
-                "delete"
-              ],
               "slots": true
             },
-            "ref": "kn.record-list"
+            "ref": "core.resources.records"
           },
           "title": "Records"
         },
@@ -11501,20 +12868,11 @@
           ],
           "sortOrder": 0,
           "target": {
-            "kind": "component",
+            "kind": "view",
             "params": {
-              "collection": {
-                "$route": "collection"
-              },
-              "routes": {
-                "detail": "core.resources.record",
-                "edit": "core.resources.record-edit",
-                "list": "core.resources.records",
-                "new": "core.resources.record-new"
-              },
               "slots": true
             },
-            "ref": "kn.record-form"
+            "ref": "core.resources.record-new"
           },
           "title": "New record"
         },
@@ -11529,23 +12887,11 @@
           ],
           "sortOrder": 0,
           "target": {
-            "kind": "component",
+            "kind": "view",
             "params": {
-              "collection": {
-                "$route": "collection"
-              },
-              "id": {
-                "$route": "id"
-              },
-              "routes": {
-                "detail": "core.resources.record",
-                "edit": "core.resources.record-edit",
-                "list": "core.resources.records",
-                "new": "core.resources.record-new"
-              },
               "slots": true
             },
-            "ref": "kn.record-detail"
+            "ref": "core.resources.record"
           },
           "title": "Record"
         },
@@ -11560,23 +12906,11 @@
           ],
           "sortOrder": 0,
           "target": {
-            "kind": "component",
+            "kind": "view",
             "params": {
-              "collection": {
-                "$route": "collection"
-              },
-              "id": {
-                "$route": "id"
-              },
-              "routes": {
-                "detail": "core.resources.record",
-                "edit": "core.resources.record-edit",
-                "list": "core.resources.records",
-                "new": "core.resources.record-new"
-              },
               "slots": true
             },
-            "ref": "kn.record-form"
+            "ref": "core.resources.record-edit"
           },
           "title": "Edit record"
         },
@@ -11596,17 +12930,11 @@
           "setupCategory": "administration",
           "sortOrder": 10,
           "target": {
-            "kind": "component",
+            "kind": "view",
             "params": {
-              "collection": "users",
-              "routes": {
-                "detail": "core.users.detail",
-                "list": "core.users",
-                "new": "core.users.new"
-              },
               "slots": true
             },
-            "ref": "kn.record-list"
+            "ref": "core.users"
           },
           "title": "Users"
         },
@@ -11622,16 +12950,11 @@
           ],
           "sortOrder": 0,
           "target": {
-            "kind": "component",
+            "kind": "view",
             "params": {
-              "collection": "users",
-              "routes": {
-                "detail": "core.users.detail",
-                "list": "core.users"
-              },
               "slots": true
             },
-            "ref": "kn.record-form"
+            "ref": "core.users.new"
           },
           "title": "New user"
         },
@@ -11648,24 +12971,11 @@
           ],
           "sortOrder": 0,
           "target": {
-            "kind": "component",
+            "kind": "view",
             "params": {
-              "actions": [
-                "core.users.invite",
-                "core.users.reset-password",
-                "core.users.api-tokens"
-              ],
-              "collection": "users",
-              "id": {
-                "$route": "id"
-              },
-              "routes": {
-                "detail": "core.users.detail",
-                "list": "core.users"
-              },
               "slots": true
             },
-            "ref": "kn.record-detail"
+            "ref": "core.users.detail"
           },
           "title": "User"
         },
@@ -11685,22 +12995,11 @@
           "setupCategory": "administration",
           "sortOrder": 20,
           "target": {
-            "kind": "component",
+            "kind": "view",
             "params": {
-              "collection": "profiles",
-              "columns": [
-                "name",
-                "description",
-                "isSystem"
-              ],
-              "routes": {
-                "detail": "core.profiles.detail",
-                "list": "core.profiles",
-                "new": "core.profiles.new"
-              },
               "slots": true
             },
-            "ref": "kn.record-list"
+            "ref": "core.profiles"
           },
           "title": "Profiles"
         },
@@ -11716,16 +13015,11 @@
           ],
           "sortOrder": 0,
           "target": {
-            "kind": "component",
+            "kind": "view",
             "params": {
-              "collection": "profiles",
-              "routes": {
-                "detail": "core.profiles.detail",
-                "list": "core.profiles"
-              },
               "slots": true
             },
-            "ref": "kn.record-form"
+            "ref": "core.profiles.new"
           },
           "title": "New profile"
         },
@@ -11742,13 +13036,8 @@
           ],
           "sortOrder": 0,
           "target": {
-            "kind": "component",
-            "params": {
-              "id": {
-                "$route": "id"
-              }
-            },
-            "ref": "core.profile-editor"
+            "kind": "view",
+            "ref": "core.profiles.detail"
           },
           "title": "Profile"
         },
@@ -11766,30 +13055,11 @@
           "setupCategory": "userInterface",
           "sortOrder": 40,
           "target": {
-            "kind": "component",
+            "kind": "view",
             "params": {
-              "collection": "components",
-              "columns": [
-                "displayName",
-                "key",
-                "category",
-                "version"
-              ],
-              "filters": [
-                {
-                  "control": "text",
-                  "field": "category",
-                  "label": "Category",
-                  "op": "eq"
-                }
-              ],
-              "routes": {
-                "detail": "core.components.detail",
-                "list": "core.components"
-              },
               "slots": true
             },
-            "ref": "kn.record-list"
+            "ref": "core.components"
           },
           "title": "Components"
         },
@@ -11804,13 +13074,8 @@
           ],
           "sortOrder": 0,
           "target": {
-            "kind": "component",
-            "params": {
-              "id": {
-                "$route": "id"
-              }
-            },
-            "ref": "core.component-detail"
+            "kind": "view",
+            "ref": "core.components.detail"
           },
           "title": "Component"
         },
@@ -11828,41 +13093,11 @@
           "setupCategory": "userInterface",
           "sortOrder": 41,
           "target": {
-            "kind": "component",
+            "kind": "view",
             "params": {
-              "collection": "ui-slot-assignments",
-              "columns": [
-                "name",
-                "slot",
-                "area",
-                "collection",
-                "profile",
-                "sortOrder",
-                "active"
-              ],
-              "filters": [
-                {
-                  "control": "text",
-                  "field": "collection",
-                  "label": "Collection",
-                  "op": "eq"
-                },
-                {
-                  "control": "text",
-                  "field": "slot",
-                  "label": "Slot",
-                  "op": "eq"
-                }
-              ],
-              "routes": {
-                "detail": "core.resources.record",
-                "edit": "core.resources.record-edit",
-                "list": "core.slot-assignments",
-                "new": "core.resources.record-new"
-              },
               "slots": true
             },
-            "ref": "kn.record-list"
+            "ref": "core.slot-assignments"
           },
           "title": "Slot assignments"
         },
@@ -11880,92 +13115,11 @@
           "setupCategory": "administration",
           "sortOrder": 50,
           "target": {
-            "kind": "component",
+            "kind": "view",
             "params": {
-              "collection": "audit-events",
-              "columns": [
-                "occurredAt",
-                "eventType",
-                "user",
-                "actorType",
-                "targetName",
-                "clientIp"
-              ],
-              "defaultSort": "-occurredAt",
-              "filters": [
-                {
-                  "control": "select",
-                  "field": "category",
-                  "label": "Category",
-                  "op": "eq",
-                  "options": [
-                    {
-                      "label": "sign-in",
-                      "value": "sign-in"
-                    },
-                    {
-                      "label": "session",
-                      "value": "session"
-                    },
-                    {
-                      "label": "credential",
-                      "value": "credential"
-                    },
-                    {
-                      "label": "api-token",
-                      "value": "api-token"
-                    },
-                    {
-                      "label": "user",
-                      "value": "user"
-                    },
-                    {
-                      "label": "access",
-                      "value": "access"
-                    },
-                    {
-                      "label": "platform",
-                      "value": "platform"
-                    }
-                  ]
-                },
-                {
-                  "control": "select",
-                  "field": "severity",
-                  "label": "Severity",
-                  "op": "eq",
-                  "options": [
-                    {
-                      "label": "info",
-                      "value": "info"
-                    },
-                    {
-                      "label": "warning",
-                      "value": "warning"
-                    }
-                  ]
-                },
-                {
-                  "control": "text",
-                  "field": "eventType",
-                  "label": "Event",
-                  "op": "eq"
-                },
-                {
-                  "control": "text",
-                  "field": "user",
-                  "label": "User",
-                  "op": "eq"
-                }
-              ],
-              "routes": {
-                "detail": "core.security-audit.event",
-                "list": "core.security-audit"
-              },
-              "slots": true,
-              "title": "Security audit log"
+              "slots": true
             },
-            "ref": "kn.record-list"
+            "ref": "core.security-audit"
           },
           "title": "Security audit log"
         },
@@ -11983,41 +13137,11 @@
           "setupCategory": "administration",
           "sortOrder": 60,
           "target": {
-            "kind": "component",
+            "kind": "view",
             "params": {
-              "collection": "audit-events",
-              "columns": [
-                "occurredAt",
-                "eventType",
-                "user",
-                "actorLogin",
-                "clientIp",
-                "userAgent"
-              ],
-              "defaultSort": "-occurredAt",
-              "filters": [
-                {
-                  "control": "text",
-                  "field": "user",
-                  "label": "User",
-                  "op": "eq"
-                }
-              ],
-              "fixedFilters": [
-                {
-                  "field": "category",
-                  "op": "eq",
-                  "value": "sign-in"
-                }
-              ],
-              "routes": {
-                "detail": "core.security-audit.event",
-                "list": "core.login-history"
-              },
-              "slots": true,
-              "title": "Sign-in history"
+              "slots": true
             },
-            "ref": "kn.record-list"
+            "ref": "core.login-history"
           },
           "title": "Sign-in history"
         },
@@ -12032,19 +13156,11 @@
           ],
           "sortOrder": 0,
           "target": {
-            "kind": "component",
+            "kind": "view",
             "params": {
-              "collection": "audit-events",
-              "id": {
-                "$route": "id"
-              },
-              "routes": {
-                "detail": "core.security-audit.event",
-                "list": "core.security-audit"
-              },
               "slots": true
             },
-            "ref": "kn.record-detail"
+            "ref": "core.security-audit.event"
           },
           "title": "Audit event"
         },
@@ -12311,6 +13427,79 @@
             "ref": "core.tenants"
           },
           "title": "Tenants"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "description": "Reset setup screens, routes, menus and copy to their packaged content",
+          "enabled": true,
+          "icon": "rotate-ccw",
+          "name": "core.recovery",
+          "path": "/recovery",
+          "permissions": [
+            "CUSTOMIZE_APPLICATION"
+          ],
+          "setupCategory": "userInterface",
+          "sortOrder": 90,
+          "target": {
+            "kind": "view",
+            "ref": "core.recovery"
+          },
+          "title": "Recovery"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "description": "The colors of the app and the setup area",
+          "enabled": true,
+          "icon": "palette",
+          "name": "core.themes",
+          "path": "/themes",
+          "permissions": [
+            "CUSTOMIZE_APPLICATION"
+          ],
+          "setupCategory": "userInterface",
+          "sortOrder": 30,
+          "target": {
+            "kind": "view",
+            "ref": "core.themes"
+          },
+          "title": "Themes"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.themes.new",
+          "path": "/themes/new",
+          "permissions": [
+            "CUSTOMIZE_APPLICATION"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "params": {
+              "mode": "new"
+            },
+            "ref": "core.themes.edit"
+          },
+          "title": "New theme"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.themes.edit",
+          "path": "/themes/:id",
+          "permissions": [
+            "CUSTOMIZE_APPLICATION"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "ref": "core.themes.edit"
+          },
+          "title": "Theme"
         }
       ]
     },
@@ -16917,6 +18106,1550 @@
           "description": "Every tenant of the platform.",
           "displayName": "Tenants",
           "name": "core.tenants",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "record-list",
+                "kind": "component",
+                "props": {
+                  "collection": "collections",
+                  "columns": [
+                    "name",
+                    "displayName",
+                    "active",
+                    "createdAt",
+                    "updatedAt"
+                  ],
+                  "filters": [
+                    {
+                      "control": "text",
+                      "field": "name",
+                      "label": "Name",
+                      "op": "icontains"
+                    },
+                    {
+                      "control": "select",
+                      "field": "active",
+                      "label": "Status",
+                      "op": "eq",
+                      "options": [
+                        {
+                          "label": "All",
+                          "value": "all"
+                        },
+                        {
+                          "filterValue": true,
+                          "label": "Active",
+                          "value": "active"
+                        },
+                        {
+                          "filterValue": false,
+                          "label": "Inactive",
+                          "value": "inactive"
+                        }
+                      ]
+                    },
+                    {
+                      "control": "toggle",
+                      "field": "systemCollection",
+                      "label": "Show system collections",
+                      "op": "eq",
+                      "whenOff": false
+                    }
+                  ],
+                  "routes": {
+                    "detail": "core.collections.detail",
+                    "edit": "core.collections.edit",
+                    "list": "core.collections",
+                    "new": "core.collections.new"
+                  },
+                  "rowActions": [
+                    "edit",
+                    "delete"
+                  ]
+                },
+                "slots": {},
+                "type": "kn.record-list"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "Define collections, their fields and how records are shown",
+          "displayName": "Collections",
+          "name": "core.collections",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "record-form",
+                "kind": "component",
+                "props": {
+                  "collection": "collections",
+                  "fieldControls": {
+                    "displayFieldId": {
+                      "filter": {
+                        "collectionId": {
+                          "$route": "id"
+                        }
+                      }
+                    }
+                  },
+                  "id": {
+                    "$route": "id"
+                  },
+                  "routes": {
+                    "detail": "core.collections.detail",
+                    "list": "core.collections"
+                  }
+                },
+                "slots": {},
+                "type": "kn.record-form"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "The edit collection screen.",
+          "displayName": "Edit collection",
+          "name": "core.collections.edit",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "record-list",
+                "kind": "component",
+                "props": {
+                  "collection": {
+                    "$route": "collection"
+                  },
+                  "routes": {
+                    "detail": "core.resources.record",
+                    "edit": "core.resources.record-edit",
+                    "list": "core.resources.records",
+                    "new": "core.resources.record-new"
+                  },
+                  "rowActions": [
+                    "edit",
+                    "delete"
+                  ]
+                },
+                "slots": {},
+                "type": "kn.record-list"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "The records screen.",
+          "displayName": "Records",
+          "name": "core.resources.records",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "record-form",
+                "kind": "component",
+                "props": {
+                  "collection": {
+                    "$route": "collection"
+                  },
+                  "routes": {
+                    "detail": "core.resources.record",
+                    "edit": "core.resources.record-edit",
+                    "list": "core.resources.records",
+                    "new": "core.resources.record-new"
+                  }
+                },
+                "slots": {},
+                "type": "kn.record-form"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "The new record screen.",
+          "displayName": "New record",
+          "name": "core.resources.record-new",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "record-detail",
+                "kind": "component",
+                "props": {
+                  "collection": {
+                    "$route": "collection"
+                  },
+                  "id": {
+                    "$route": "id"
+                  },
+                  "routes": {
+                    "detail": "core.resources.record",
+                    "edit": "core.resources.record-edit",
+                    "list": "core.resources.records",
+                    "new": "core.resources.record-new"
+                  }
+                },
+                "slots": {},
+                "type": "kn.record-detail"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "The record screen.",
+          "displayName": "Record",
+          "name": "core.resources.record",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "record-form",
+                "kind": "component",
+                "props": {
+                  "collection": {
+                    "$route": "collection"
+                  },
+                  "id": {
+                    "$route": "id"
+                  },
+                  "routes": {
+                    "detail": "core.resources.record",
+                    "edit": "core.resources.record-edit",
+                    "list": "core.resources.records",
+                    "new": "core.resources.record-new"
+                  }
+                },
+                "slots": {},
+                "type": "kn.record-form"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "The edit record screen.",
+          "displayName": "Edit record",
+          "name": "core.resources.record-edit",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "record-list",
+                "kind": "component",
+                "props": {
+                  "collection": "users",
+                  "routes": {
+                    "detail": "core.users.detail",
+                    "list": "core.users",
+                    "new": "core.users.new"
+                  }
+                },
+                "slots": {},
+                "type": "kn.record-list"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "Add people, choose their profile and send a first-password invitation",
+          "displayName": "Users",
+          "name": "core.users",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "record-form",
+                "kind": "component",
+                "props": {
+                  "collection": "users",
+                  "routes": {
+                    "detail": "core.users.detail",
+                    "list": "core.users"
+                  }
+                },
+                "slots": {},
+                "type": "kn.record-form"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "The new user screen.",
+          "displayName": "New user",
+          "name": "core.users.new",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "record-detail",
+                "kind": "component",
+                "props": {
+                  "actions": [
+                    "core.users.invite",
+                    "core.users.reset-password",
+                    "core.users.api-tokens"
+                  ],
+                  "collection": "users",
+                  "id": {
+                    "$route": "id"
+                  },
+                  "routes": {
+                    "detail": "core.users.detail",
+                    "list": "core.users"
+                  }
+                },
+                "slots": {},
+                "type": "kn.record-detail"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "The user screen.",
+          "displayName": "User",
+          "name": "core.users.detail",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "record-list",
+                "kind": "component",
+                "props": {
+                  "collection": "profiles",
+                  "columns": [
+                    "name",
+                    "description",
+                    "isSystem"
+                  ],
+                  "routes": {
+                    "detail": "core.profiles.detail",
+                    "list": "core.profiles",
+                    "new": "core.profiles.new"
+                  }
+                },
+                "slots": {},
+                "type": "kn.record-list"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "Decide what each profile may see and do",
+          "displayName": "Profiles",
+          "name": "core.profiles",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "record-form",
+                "kind": "component",
+                "props": {
+                  "collection": "profiles",
+                  "routes": {
+                    "detail": "core.profiles.detail",
+                    "list": "core.profiles"
+                  }
+                },
+                "slots": {},
+                "type": "kn.record-form"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "The new profile screen.",
+          "displayName": "New profile",
+          "name": "core.profiles.new",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "record-list",
+                "kind": "component",
+                "props": {
+                  "collection": "components",
+                  "columns": [
+                    "displayName",
+                    "key",
+                    "category",
+                    "version"
+                  ],
+                  "filters": [
+                    {
+                      "control": "text",
+                      "field": "category",
+                      "label": "Category",
+                      "op": "eq"
+                    }
+                  ],
+                  "routes": {
+                    "detail": "core.components.detail",
+                    "list": "core.components"
+                  }
+                },
+                "slots": {},
+                "type": "kn.record-list"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "Every component a page or record action can use, with its props, events and test ids",
+          "displayName": "Components",
+          "name": "core.components",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "record-list",
+                "kind": "component",
+                "props": {
+                  "collection": "ui-slot-assignments",
+                  "columns": [
+                    "name",
+                    "slot",
+                    "area",
+                    "collection",
+                    "profile",
+                    "sortOrder",
+                    "active"
+                  ],
+                  "filters": [
+                    {
+                      "control": "text",
+                      "field": "collection",
+                      "label": "Collection",
+                      "op": "eq"
+                    },
+                    {
+                      "control": "text",
+                      "field": "slot",
+                      "label": "Slot",
+                      "op": "eq"
+                    }
+                  ],
+                  "routes": {
+                    "detail": "core.resources.record",
+                    "edit": "core.resources.record-edit",
+                    "list": "core.slot-assignments",
+                    "new": "core.resources.record-new"
+                  }
+                },
+                "slots": {},
+                "type": "kn.record-list"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "Which view or component renders in each slot, per collection and profile.",
+          "displayName": "Slot assignments",
+          "name": "core.slot-assignments",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "record-list",
+                "kind": "component",
+                "props": {
+                  "collection": "audit-events",
+                  "columns": [
+                    "occurredAt",
+                    "eventType",
+                    "user",
+                    "actorType",
+                    "targetName",
+                    "clientIp"
+                  ],
+                  "defaultSort": "-occurredAt",
+                  "filters": [
+                    {
+                      "control": "select",
+                      "field": "category",
+                      "label": "Category",
+                      "op": "eq",
+                      "options": [
+                        {
+                          "label": "sign-in",
+                          "value": "sign-in"
+                        },
+                        {
+                          "label": "session",
+                          "value": "session"
+                        },
+                        {
+                          "label": "credential",
+                          "value": "credential"
+                        },
+                        {
+                          "label": "api-token",
+                          "value": "api-token"
+                        },
+                        {
+                          "label": "user",
+                          "value": "user"
+                        },
+                        {
+                          "label": "access",
+                          "value": "access"
+                        },
+                        {
+                          "label": "platform",
+                          "value": "platform"
+                        }
+                      ]
+                    },
+                    {
+                      "control": "select",
+                      "field": "severity",
+                      "label": "Severity",
+                      "op": "eq",
+                      "options": [
+                        {
+                          "label": "info",
+                          "value": "info"
+                        },
+                        {
+                          "label": "warning",
+                          "value": "warning"
+                        }
+                      ]
+                    },
+                    {
+                      "control": "text",
+                      "field": "eventType",
+                      "label": "Event",
+                      "op": "eq"
+                    },
+                    {
+                      "control": "text",
+                      "field": "user",
+                      "label": "User",
+                      "op": "eq"
+                    }
+                  ],
+                  "routes": {
+                    "detail": "core.security-audit.event",
+                    "list": "core.security-audit"
+                  },
+                  "title": "Security audit log"
+                },
+                "slots": {},
+                "type": "kn.record-list"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "Who did what, when and from where",
+          "displayName": "Security audit log",
+          "name": "core.security-audit",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "record-list",
+                "kind": "component",
+                "props": {
+                  "collection": "audit-events",
+                  "columns": [
+                    "occurredAt",
+                    "eventType",
+                    "user",
+                    "actorLogin",
+                    "clientIp",
+                    "userAgent"
+                  ],
+                  "defaultSort": "-occurredAt",
+                  "filters": [
+                    {
+                      "control": "text",
+                      "field": "user",
+                      "label": "User",
+                      "op": "eq"
+                    }
+                  ],
+                  "fixedFilters": [
+                    {
+                      "field": "category",
+                      "op": "eq",
+                      "value": "sign-in"
+                    }
+                  ],
+                  "routes": {
+                    "detail": "core.security-audit.event",
+                    "list": "core.login-history"
+                  },
+                  "title": "Sign-in history"
+                },
+                "slots": {},
+                "type": "kn.record-list"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "Every sign-in and failed attempt",
+          "displayName": "Sign-in history",
+          "name": "core.login-history",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "record-detail",
+                "kind": "component",
+                "props": {
+                  "collection": "audit-events",
+                  "id": {
+                    "$route": "id"
+                  },
+                  "routes": {
+                    "detail": "core.security-audit.event",
+                    "list": "core.security-audit"
+                  }
+                },
+                "slots": {},
+                "type": "kn.record-detail"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "The audit event screen.",
+          "displayName": "Audit event",
+          "name": "core.security-audit.event",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "heading",
+                "kind": "component",
+                "props": {
+                  "title": {
+                    "$message": "shell.setup.title"
+                  }
+                },
+                "slots": {},
+                "type": "kn.page-header"
+              },
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "stats",
+                "kind": "component",
+                "props": {
+                  "stats": [
+                    {
+                      "collection": "collections",
+                      "label": "shell.setup.stats.collections"
+                    },
+                    {
+                      "collection": "users",
+                      "label": "shell.setup.stats.users"
+                    }
+                  ]
+                },
+                "slots": {},
+                "type": "kn.setup-stats"
+              },
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "directory",
+                "kind": "component",
+                "props": {},
+                "slots": {},
+                "type": "kn.setup-directory"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "The setup home: counts and every setup page by category.",
+          "displayName": "Setup",
+          "name": "core.setup",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "wizard",
+                "kind": "component",
+                "props": {
+                  "cancelRoute": "core.collections",
+                  "doneRoute": "core.collections.detail",
+                  "relatedRoute": "core.profiles.detail",
+                  "submit": "core.collections.create"
+                },
+                "slots": {
+                  "steps": [
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "basics",
+                      "kind": "component",
+                      "props": {
+                        "title": {
+                          "$message": "core.wizard.basics"
+                        }
+                      },
+                      "slots": {
+                        "children": [
+                          {
+                            "componentVersion": "1.0.0",
+                            "events": {},
+                            "id": "basics-form",
+                            "kind": "component",
+                            "props": {},
+                            "slots": {},
+                            "type": "kn.collection-basics"
+                          }
+                        ]
+                      },
+                      "type": "kn.wizard-step"
+                    },
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "fields",
+                      "kind": "component",
+                      "props": {
+                        "title": {
+                          "$message": "core.wizard.fields"
+                        }
+                      },
+                      "slots": {
+                        "children": [
+                          {
+                            "componentVersion": "1.0.0",
+                            "events": {},
+                            "id": "field-list",
+                            "kind": "component",
+                            "props": {
+                              "mode": "draft"
+                            },
+                            "slots": {},
+                            "type": "kn.field-list-editor"
+                          }
+                        ]
+                      },
+                      "type": "kn.wizard-step"
+                    },
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "authorization",
+                      "kind": "component",
+                      "props": {
+                        "requiresCreate": "profile-object-permissions",
+                        "title": {
+                          "$message": "core.wizard.authorization"
+                        }
+                      },
+                      "slots": {
+                        "children": [
+                          {
+                            "componentVersion": "1.0.0",
+                            "events": {},
+                            "id": "grants",
+                            "kind": "component",
+                            "props": {
+                              "mode": "draft",
+                              "scope": "object"
+                            },
+                            "slots": {},
+                            "type": "kn.grant-matrix"
+                          }
+                        ]
+                      },
+                      "type": "kn.wizard-step"
+                    },
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "review",
+                      "kind": "component",
+                      "props": {
+                        "title": {
+                          "$message": "core.wizard.review"
+                        }
+                      },
+                      "slots": {
+                        "children": [
+                          {
+                            "componentVersion": "1.0.0",
+                            "events": {},
+                            "id": "summary",
+                            "kind": "component",
+                            "props": {},
+                            "slots": {},
+                            "type": "kn.collection-review"
+                          }
+                        ]
+                      },
+                      "type": "kn.wizard-step"
+                    }
+                  ]
+                },
+                "type": "kn.wizard"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "The new collection wizard.",
+          "displayName": "New collection",
+          "name": "core.collections.new",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "header",
+                "kind": "component",
+                "props": {
+                  "editRoute": "core.collections.edit",
+                  "id": {
+                    "$route": "id"
+                  }
+                },
+                "slots": {},
+                "type": "kn.collection-header"
+              },
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "fields",
+                "kind": "component",
+                "props": {
+                  "id": {
+                    "$route": "id"
+                  },
+                  "rules": true
+                },
+                "slots": {},
+                "type": "kn.field-list-editor"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "A collection's header and fields.",
+          "displayName": "Collection",
+          "name": "core.collections.detail",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "cards",
+                "kind": "component",
+                "props": {
+                  "recordsRoute": "core.resources.records"
+                },
+                "slots": {},
+                "type": "kn.collection-cards"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "Every collection as a card that opens its records.",
+          "displayName": "Resource browser",
+          "name": "core.resources",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "search",
+                "kind": "component",
+                "props": {},
+                "slots": {},
+                "type": "kn.search-settings"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "What the search index holds for each collection, and reindexing.",
+          "displayName": "Search settings",
+          "name": "core.search-settings",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "header",
+                "kind": "component",
+                "props": {
+                  "profile": {
+                    "$route": "id"
+                  }
+                },
+                "slots": {},
+                "type": "kn.profile-header"
+              },
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "permissions",
+                "kind": "component",
+                "props": {
+                  "label": "Permissions",
+                  "tabs": [
+                    {
+                      "label": "System permissions",
+                      "value": "system"
+                    },
+                    {
+                      "label": "Object permissions",
+                      "value": "object"
+                    },
+                    {
+                      "label": "Field permissions",
+                      "value": "field"
+                    }
+                  ]
+                },
+                "slots": {
+                  "tab1": [
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "system",
+                      "kind": "component",
+                      "props": {
+                        "profile": {
+                          "$route": "id"
+                        },
+                        "scope": "system"
+                      },
+                      "slots": {},
+                      "type": "kn.grant-matrix"
+                    }
+                  ],
+                  "tab2": [
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "object",
+                      "kind": "component",
+                      "props": {
+                        "profile": {
+                          "$route": "id"
+                        },
+                        "scope": "object"
+                      },
+                      "slots": {},
+                      "type": "kn.grant-matrix"
+                    }
+                  ],
+                  "tab3": [
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "field",
+                      "kind": "component",
+                      "props": {
+                        "profile": {
+                          "$route": "id"
+                        },
+                        "scope": "field"
+                      },
+                      "slots": {},
+                      "type": "kn.grant-matrix"
+                    }
+                  ]
+                },
+                "type": "kn.setup-tabs"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "A profile's header and its system, object and field permissions.",
+          "displayName": "Profile",
+          "name": "core.profiles.detail",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "heading",
+                "kind": "component",
+                "props": {
+                  "title": {
+                    "$source": "component",
+                    "path": [
+                      "data",
+                      "attributes",
+                      "displayName"
+                    ]
+                  },
+                  "titleTestId": "component-title"
+                },
+                "slots": {},
+                "type": "kn.page-header"
+              },
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "spec-summary",
+                "kind": "component",
+                "props": {
+                  "id": {
+                    "$route": "id"
+                  },
+                  "section": "summary"
+                },
+                "slots": {},
+                "type": "kn.component-spec"
+              },
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "spec-props",
+                "kind": "component",
+                "props": {
+                  "id": {
+                    "$route": "id"
+                  },
+                  "section": "props"
+                },
+                "slots": {},
+                "type": "kn.component-spec"
+              },
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "spec-events",
+                "kind": "component",
+                "props": {
+                  "id": {
+                    "$route": "id"
+                  },
+                  "section": "events"
+                },
+                "slots": {},
+                "type": "kn.component-spec"
+              },
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "spec-slots",
+                "kind": "component",
+                "props": {
+                  "id": {
+                    "$route": "id"
+                  },
+                  "section": "slots"
+                },
+                "slots": {},
+                "type": "kn.component-spec"
+              },
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "spec-testids",
+                "kind": "component",
+                "props": {
+                  "id": {
+                    "$route": "id"
+                  },
+                  "section": "testIds"
+                },
+                "slots": {},
+                "type": "kn.component-spec"
+              },
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "spec-a11y",
+                "kind": "component",
+                "props": {
+                  "id": {
+                    "$route": "id"
+                  },
+                  "section": "a11y"
+                },
+                "slots": {},
+                "type": "kn.component-spec"
+              },
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "used-by",
+                "kind": "component",
+                "props": {
+                  "configType": "components",
+                  "id": {
+                    "$route": "id"
+                  }
+                },
+                "slots": {},
+                "type": "kn.dependants-list"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {
+              "component": {
+                "collection": "components",
+                "id": {
+                  "$route": "id"
+                },
+                "kind": "record",
+                "select": [
+                  "key",
+                  "displayName"
+                ]
+              }
+            },
+            "state": {}
+          },
+          "description": "A component's reference: summary, props, events, slots, test ids, accessibility and use.",
+          "displayName": "Component",
+          "name": "core.components.detail",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "changes",
+                "kind": "component",
+                "props": {
+                  "sets": [
+                    {
+                      "configType": "ui-routes",
+                      "field": "area",
+                      "values": [
+                        "setup"
+                      ]
+                    },
+                    {
+                      "configType": "ui-views",
+                      "field": "area",
+                      "values": [
+                        "setup"
+                      ]
+                    },
+                    {
+                      "configType": "ui-slot-assignments",
+                      "field": "area",
+                      "values": [
+                        "setup"
+                      ]
+                    },
+                    {
+                      "configType": "ui-messages",
+                      "field": "area",
+                      "values": [
+                        "setup"
+                      ]
+                    },
+                    {
+                      "configType": "ui-menus",
+                      "field": "region",
+                      "values": [
+                        "setup",
+                        "user"
+                      ]
+                    },
+                    {
+                      "configType": "ui-setup-categories"
+                    },
+                    {
+                      "configType": "ui-themes"
+                    }
+                  ]
+                },
+                "slots": {},
+                "type": "kn.admin-changes"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "Setup items that differ from their package, each with a reset.",
+          "displayName": "Recovery",
+          "name": "core.recovery",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "editor",
+                "kind": "component",
+                "props": {
+                  "id": {
+                    "$route": "id"
+                  },
+                  "listRoute": "core.themes",
+                  "mode": {
+                    "$route": "mode"
+                  },
+                  "recordRoute": "core.themes.edit"
+                },
+                "slots": {},
+                "type": "kn.theme-editor"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "Edit a theme's colors, or create one.",
+          "displayName": "Theme",
+          "name": "core.themes.edit",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "record-list",
+                "kind": "component",
+                "props": {
+                  "collection": "ui-themes",
+                  "columns": [
+                    "displayName",
+                    "name"
+                  ],
+                  "routes": {
+                    "detail": "core.themes.edit",
+                    "list": "core.themes",
+                    "new": "core.themes.new"
+                  }
+                },
+                "slots": {},
+                "type": "kn.record-list"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "Every theme, with the active one marked.",
+          "displayName": "Themes",
+          "name": "core.themes",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "frame",
+                "kind": "component",
+                "props": {
+                  "navigationLabel": {
+                    "$message": "shell.setup.title"
+                  }
+                },
+                "slots": {
+                  "header": [
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "brand",
+                      "kind": "component",
+                      "props": {},
+                      "slots": {},
+                      "type": "kn.brand"
+                    },
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "back",
+                      "kind": "component",
+                      "props": {
+                        "icon": "arrow-left",
+                        "label": "Back to app",
+                        "route": "core.app.home"
+                      },
+                      "slots": {},
+                      "type": "kn.action-button"
+                    },
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "breadcrumb",
+                      "kind": "component",
+                      "props": {
+                        "homeRoute": "core.setup"
+                      },
+                      "slots": {},
+                      "type": "kn.setup-breadcrumb"
+                    },
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "palette",
+                      "kind": "component",
+                      "props": {
+                        "region": "setup"
+                      },
+                      "slots": {},
+                      "type": "kn.command-palette"
+                    },
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "header-slot",
+                      "kind": "component",
+                      "props": {
+                        "slot": "shell.header"
+                      },
+                      "slots": {},
+                      "type": "kn.shell-slot"
+                    },
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "user-menu",
+                      "kind": "component",
+                      "props": {},
+                      "slots": {},
+                      "type": "kn.user-menu"
+                    }
+                  ],
+                  "main": [
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "outlet",
+                      "kind": "component",
+                      "props": {},
+                      "slots": {},
+                      "type": "kn.outlet"
+                    }
+                  ],
+                  "sidebar": [
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "menu",
+                      "kind": "component",
+                      "props": {
+                        "layout": "sidebar",
+                        "region": "setup"
+                      },
+                      "slots": {},
+                      "type": "kn.setup-menu"
+                    }
+                  ]
+                },
+                "type": "kn.setup-frame"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "The setup area's header, sidebar and page outlet, around every setup screen.",
+          "displayName": "Setup chrome",
+          "name": "core.chrome.setup",
           "published": true
         }
       ]

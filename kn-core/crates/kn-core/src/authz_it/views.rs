@@ -351,3 +351,26 @@ async fn the_manifest_drops_a_denied_static_view_target(pool: PgPoolOptions, con
     assert!(!body.to_string().contains("acc.gated"));
     assert!(!body.to_string().contains("acc.static"));
 }
+
+/// Spec p2/41 R2: every seeded view validates on a provisioned tenant, against its real catalog,
+/// routes and collections, as the builder's validation route judges it.
+#[sqlx::test(migrations = false)]
+async fn seeded_views_validate_on_a_tenant(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let seeded: Value =
+        serde_json::from_str(include_str!("../../../../metadata/system/records/ui-views.json")).unwrap();
+    let path = format!("/{}/api/ui-view-validations", h.a.slug);
+    for view in seeded["records"].as_array().unwrap() {
+        let body = json!({"data": {"type": "view-validations", "attributes": {
+            "definition": view["definition"], "published": true, "area": view["area"],
+        }}});
+        let (status, answer) = h.call(Method::POST, &path, &h.a, Some(h.a.admin), Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{}: {answer}", view["name"]);
+        assert_eq!(
+            answer["data"]["attributes"]["valid"],
+            json!(true),
+            "{}: {answer}",
+            view["name"]
+        );
+    }
+}

@@ -298,6 +298,41 @@ fn seeded_hub_entries_match_the_golden() {
     );
 }
 
+#[test]
+fn setup_rows_target_views() {
+    let package = core().unwrap();
+    assert!(super::setup_rows_target_views(&core_routes(), &super::setup_views(&package)).is_empty());
+
+    let views = BTreeSet::from(["x.view".to_owned()]);
+    let view = with(
+        setup_row("x.a", "/a"),
+        "target",
+        json!({"kind": "view", "ref": "x.view"}),
+    );
+    let missing = with(
+        setup_row("x.b", "/b"),
+        "target",
+        json!({"kind": "view", "ref": "x.gone"}),
+    );
+    let component = with(
+        setup_row("x.c", "/c"),
+        "target",
+        json!({"kind": "component", "ref": "kn.record-list"}),
+    );
+    let app = with(
+        with(setup_row("x.d", "/d"), "area", json!("app")),
+        "target",
+        json!({"kind": "component", "ref": "kn.record-list"}),
+    );
+    assert_eq!(
+        super::setup_rows_target_views(&[row(view), row(missing), row(component), row(app)], &views),
+        [
+            "route x.b: view x.gone is not a published, active setup view of the package",
+            "route x.c: a setup route targets a view (spec p2/41)"
+        ]
+    );
+}
+
 /// The registry refuses a package whose routes fail a check.
 #[test]
 fn registry_build_runs_the_checks() {
@@ -316,7 +351,8 @@ fn registry_build_runs_the_checks() {
 /// Spec p2/09 replaces the exposed-key fixture with the actual generated catalog.
 #[test]
 fn component_refs_are_known_keys() {
-    assert!(crate::components::check(&core().unwrap(), &[]).is_empty());
+    let problems = crate::components::check(&core().unwrap(), &[]);
+    assert!(problems.is_empty(), "{problems:?}");
     let setup = core_routes().into_iter().find(|row| row.name == "core.setup").unwrap();
-    assert_eq!(setup.target.reference, "core.setup-hub");
+    assert_eq!(setup.target.reference, "core.setup");
 }

@@ -94,7 +94,7 @@ async fn manifest_drops_setup_rows_that_bypassed_the_validator(pool: PgPoolOptio
             "acc.code",
             "/acc-code",
             "app",
-            r#"{"kind":"component","ref":"core.setup-hub"}"#,
+            r#"{"kind":"component","ref":"kn.search-settings"}"#,
         ),
         (
             "acc.chrome",

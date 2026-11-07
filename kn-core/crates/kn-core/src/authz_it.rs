@@ -609,7 +609,7 @@ async fn the_ui_manifest_lists_what_the_caller_may_open(pool: PgPoolOptions, con
         .iter()
         .find(|resource| resource["attributes"]["name"] == "core.setup")
         .unwrap();
-    assert_eq!(setup["attributes"]["target"]["ref"], json!("core.setup-hub"));
+    assert_eq!(setup["attributes"]["target"]["ref"], json!("core.setup"));
     assert!(setup["attributes"].get("enabled").is_none());
     assert_eq!(
         setup["links"]["self"],

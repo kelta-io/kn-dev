@@ -216,10 +216,14 @@ fn block<'a>(node: &'a Value, at: &str, form: bool, walk: &mut Walk<'a>) {
         catalog,
         placed: BTreeSet::new(),
     };
-    for (inner, pointer) in children(node, at) {
+    let inner = children(node, at);
+    // A form with no layout renders the generated one, which holds every field (spec p2/41: the
+    // seeded setup forms place none).
+    let laid_out = !inner.is_empty();
+    for (inner, pointer) in inner {
         tree(inner, &pointer, None, &mut page, walk);
     }
-    if form {
+    if form && laid_out {
         for field in fields.iter().filter(|field| field.must_supply) {
             if !page.placed.contains(field.name.as_str()) {
                 walk.report.push(
