@@ -33,6 +33,7 @@ listing `p2/08`. The tag keeps them out of the Phase 1 gate by rule
 | `tests/validator.spec.ts` | for each writable type and each constraint of each plain property (type, `minLength`, `maxLength`, `pattern`, `enum`, `minimum`, `maximum`, required), a body breaking only that constraint is refused `400` at `/data/attributes/<property>`; the builder's body is accepted and becomes one more `tenant` item; a `readOnly` property is refused `systemMaintained`; an unknown attribute is refused `400 unknownAttribute` (C16) | Validator agreement |
 | `tests/graph.spec.ts` | nodes are every item, sorted, with the items' tree attributes; every reference the test finds by walking each item with its schema is an edge and every edge is one (with `onDelete`, `scope`, `missing`); `order` is the smallest topological order, recomputed; a collection's own display field is a `deferred` edge; `filter[type]`; `…/items/{key}/dependants` and `…/dependencies` (`meta.distance`, `meta.edges` at distance 1, `found`, `transitiveCount`, `maxDepth`), `404`, `400 INVALID_QUERY` on a bad `maxDepth` or an unknown filter | The walker, API, Graph shapes |
 | `tests/guards.spec.ts` | G2: a looked-up collection and a display field are `409 IN_USE` with `meta.dependants` and `meta.dependantCount`, `?confirmDestructive=true` included, nothing deleted; G3: a delete cascades to the collection's fields and frees what it referenced; G1 keeps the codes other validators report first (`enum` on an undefined setting key, `VALIDATION_FAILED` on an unknown field type) | G1, G2, G3, C5 |
+| `tests/config-history.spec.ts` | (spec p2/19, `forSlice('p2/19')`) the setup audit trail `GET /api/admin/config/audit`: each config write once, newest first, with tracked fields; pages by the opaque `filter[before]` position, bound to its filters (tampered or moved: `400`), `page[number]` `400`; a bounded range (`400` backwards or too long), `Cache-Control: no-store`; a revert is a new version; a user without `VIEW_SETUP` (`MEMBER_TOKEN`) gets `403` on the audit and on a readable config type's four history routes | p2/19 R5–R8, C1, annex §5 option A |
 | `tests/collection-schemas.spec.ts` | (spec p2/10, `forSlice('p2/10')`) every collection's JSON Schema on its `collection-definitions` resource: the definitions list (sorted, `filter[name]`, paging), a config type's equals its config type schema, each is a `collection-type-schema.v1` and compiles alone, a tenant's own collection has no `$id`, package or natural key, `schemaHash` (canonical SHA-256, changes with a field); the record API agrees with the schema (attributes, references as relationships, nullability, values) for the suite's collections and for every collection's first page; a create built from the schema alone succeeds | p2/10 R19–R24 |
 | `support/api.ts` | environment, the HTTP call and error helpers | — |
 | `support/slices.ts` | `forSlice('p2/08')` (the tag and the skip), `sliceBuilt`: acceptance/api's file, unchanged | — |
@@ -72,7 +73,7 @@ this table as `kn-acc:metadata-contract/<test>`.
 | `tests/graph.spec.ts` | `core.metadata.dependency-graph` |
 | `tests/guards.spec.ts` | `core.metadata.dependency-graph`, `core.metadata.collections` |
 | `tests/collection-schemas.spec.ts` | `sdk.client` |
-| `tests/editor-projection.spec.ts` | `core.audit.setup-audit-trail` | @p2-19 |
+| `tests/config-history.spec.ts` | `core.audit.setup-audit-trail` |
 | `tests/export.spec.ts` | `core.tenancy.packages` |
 | `tests/export-cli.spec.ts` | `core.tenancy.packages` |
 
@@ -131,9 +132,5 @@ fail-closed 403/404/503 may be polled only here; writes and assertion reads are 
 The exported collection-schema `createField` remains immediate for schemaHash assertions.
 
 
-Draft19 `editor-projection.spec.ts` adds10 real-HTTP contracts (unrun); no mocked store or
-current FLS implementation is claimed. See [19](../../specs/p2/19-generated-admin-editors.md)
-for required history/member/foreign/disposable-setting fixtures; missing selected fixtures
-fail, not skip. Stable type-qualified UUID identity does not change08 natural-key identities.
-Frozen implemented milestone identities remain unchanged. SPEC product approval (history A)
-and exact263bef independent technical/security closure are recorded2026-11-04; real runtime proof remains pending.
+P2/19 `config-history.spec.ts` needs `MEMBER_TOKEN` (a Standard User without `VIEW_SETUP`); a
+missing token fails the denial case, it does not skip. It creates `acc-p219-…` profiles and deletes them.
