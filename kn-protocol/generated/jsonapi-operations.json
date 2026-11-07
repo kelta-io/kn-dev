@@ -4,6 +4,25 @@
     {
       "server": "/{tenantSlug}",
       "method": "GET",
+      "path": "/api/_search",
+      "operationId": "search",
+      "caller": "member",
+      "body": false,
+      "families": [
+        "filter",
+        "page"
+      ],
+      "familyParameters": [
+        "filter[text]",
+        "page[size]"
+      ],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/search.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
       "path": "/api/admin/audit-events",
       "operationId": "listPlatformAuditEvents",
       "caller": "platform",
@@ -382,6 +401,45 @@
       "parameters": [],
       "success": 204,
       "file": "openapi/core/platform-admin.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/admin/search-indexes",
+      "operationId": "listSearchIndexes",
+      "caller": "admin",
+      "body": false,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/search.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/admin/search-reindexes",
+      "operationId": "startSearchReindex",
+      "caller": "admin",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 202,
+      "file": "openapi/core/search.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/admin/search-reindexes/{id}",
+      "operationId": "getSearchReindex",
+      "caller": "admin",
+      "body": false,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/search.yaml"
     },
     {
       "server": "/{tenantSlug}",

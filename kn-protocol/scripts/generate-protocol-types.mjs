@@ -101,6 +101,9 @@ const TYPES = [
   ['RealtimeClientMessage', 'schemas/realtime/realtime-client-message.v1.schema.json', ''],
   ['RealtimeServerMessage', 'schemas/realtime/realtime-server-message.v1.schema.json', ''],
   ['PersonalAccessToken', 'schemas/core/personal-access-token.v1.schema.json', ''],
+  ['SearchHit', 'schemas/core/search-hit.v1.schema.json', ''],
+  ['SearchIndex', 'schemas/core/search-index.v1.schema.json', ''],
+  ['SearchReindex', 'schemas/core/search-reindex.v1.schema.json', ''],
   [
     'ClaimLinkDocument',
     'openapi/identity/admin.yaml',
