@@ -1,0 +1,52 @@
+name: clock-provider
+
+# The rate admission clock (spec p2/18-clock-source-contract): every change builds the image and
+# proves the ABI on a fresh cluster; a push to main publishes ghcr.io/kelta-io/kn-postgres-clock:<commit>.
+# compose.p2.yaml pins that image by digest.
+
+on:
+  pull_request:
+    paths:
+      - 'clock-provider/**'
+      - 'compose/postgres/**'
+      - '.github/workflows/clock-provider.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'clock-provider/**'
+      - 'compose/postgres/**'
+      - '.github/workflows/clock-provider.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  image:
+    name: Image
+    runs-on: kn-runner
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/kelta-io/kn-postgres-clock:${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v7
+        timeout-minutes: 2
+      - name: Build and prove the ABI
+        timeout-minutes: 12
+        run: |
+          clock-provider/smoke.sh "$IMAGE" --pull \
+            --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA"
+      - name: Push
+        if: github.event_name == 'push'
+        timeout-minutes: 5
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          printf '%s' "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push "$IMAGE"
+          digest="$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE")"
+          echo "Pushed \`$digest\`" >> "$GITHUB_STEP_SUMMARY"
+          docker logout ghcr.io
