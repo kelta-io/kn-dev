@@ -905,10 +905,10 @@ Phase2 completion, including the complete cumulative gate twice on both topologi
 unrelated implementation, review and candidate validation across individual blockers; source
 CI and partial milestone integration do not lift this hold.
 
-### Draft view-runtime contracts (P2/29)
+### View-runtime contracts (P2/29)
 
-`acceptance/ui-runtime/` holds draft view admission/validation/browser cases; Craig approved
-Q1/Q2/Q3 on 2026-11-03, while independent security review remains open. CI typechecks
-and lists them; no implementation or deployed pass is implied. They are not in the closed
-implemented-platform cohort or its frozen identity. Read `specs/p2/29-view-runtime.md` for
-product Q1–Q3, protocol/security prerequisites, and the separate implementer boundary.
+`acceptance/ui-runtime/` holds the view admission, validation and browser cases. The slice is
+implemented in kn-core, kn-sdk-web and kn-shell, but CI only typechecks and lists these cases:
+no deployed pass is implied. They are not in the closed implemented-platform cohort or its
+frozen identity. `specs/p2/29-view-runtime.md` §8 records the build's departures from the
+annex and what the proof does not yet cover.

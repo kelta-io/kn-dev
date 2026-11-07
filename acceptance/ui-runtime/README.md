@@ -1,7 +1,7 @@
 # Declarative view-runtime acceptance — draft P2/29
 
-Craig approved **Q1/Q2/Q3 on 2026-11-03**. These remain draft technical contracts, not evidence
-that P2/29 is Built. See [the spec](../../specs/p2/29-view-runtime.md) for the settled choices
+Craig approved **Q1/Q2/Q3 on 2026-11-03**. The slice is implemented (spec §8), but these cases
+have not run on a stack, so they are not yet evidence that P2/29 is Built. See [the spec](../../specs/p2/29-view-runtime.md) for the settled choices
 and independent SPEC security review, closed on 2026-11-03 at
 `7e86ef83890fb82eecc1bc40029ec24fef8d8bb9`; runtime proof remains pending. The [security annex](../../specs/p2/29-security-contract.md)
 pins proposed current-read/realtime/writer contracts and G01–G20 runtime obligations; these are

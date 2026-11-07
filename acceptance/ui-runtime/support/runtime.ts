@@ -18,6 +18,8 @@ export function required(key: string): string {
   return value.trim();
 }
 export const name = () => `acc_view_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+/** A natural key in the `ui-views.name` grammar: dotted lowercase segments. */
+export const viewKey = () => `acc.${name().replaceAll('_', '-')}`;
 export function path(view: string): string { return `/${required('UI_TENANT_SLUG')}/app/views/${encodeURIComponent(view)}`; }
 export async function api(request: APIRequestContext, method: 'GET' | 'POST' | 'PATCH' | 'DELETE', route: string,
   body?: unknown, options: { token?: string; base?: string; timeout?: number; headers?: Record<string, string> } = {},
@@ -56,7 +58,7 @@ async function ready(request: APIRequestContext, id: string, key: string): Promi
   throw new Error('owned view setup exceeded five seconds');
 }
 export async function createView(request: APIRequestContext, def = definition(), extra: Json = {}): Promise<{ id: string; name: string }> {
-  const key = name();
+  const key = viewKey();
   const made = await api(request, 'POST', '/api/ui-views', { data: { type: 'ui-views', attributes: {
     name: key, displayName: 'Acceptance view', active: true, published: true, requiredPermission: null, definition: def, ...extra,
   } } });
