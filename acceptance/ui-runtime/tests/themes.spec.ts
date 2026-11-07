@@ -19,6 +19,9 @@ const dark: Record<string, string> = {
 };
 const theme = (extra: Json = {}) => ({ name: unique('theme'), displayName: 'Acceptance theme', tokens: { light, dark }, ...extra });
 
+// One worker, in order: the cases share the tenant's `ui.theme.active` and the member's own values.
+test.describe.configure({ mode: 'default' });
+
 test.describe('P2.23 themes', forSlice('p2/23'), () => {
   const owned = new Map<string, Array<() => Promise<void>>>();
   test.afterEach(async ({}, info) => {
@@ -93,9 +96,9 @@ test.describe('P2.23 themes', forSlice('p2/23'), () => {
     await make(request, info.testId, profileTheme);
     later(info.testId, await writeTenantSetting(request, 'ui.theme.active', tenantTheme.name));
     const me = await api(request, 'GET', '/api/me', undefined, { token: memberToken() });
-    const profile = (me.body.data as Json).relationships as Json;
+    const profile = ((me.body.data as Json).relationships as Json).profile as Json;
     const id = await createRow(request, '/api/admin/setting-values', 'setting-values', { key: 'ui.theme.active', scope: 'profile', value: profileTheme.name },
-      { profileId: profile.profileId as Json });
+      { profileId: { data: { type: 'profiles', id: (profile.data as Json).id } } });
     later(info.testId, () => dropRow(request, `/api/admin/setting-values/${id}`));
     expect(included(await manifest(request, memberToken()), 'ui-themes').map(row => attrs(row).name)).toEqual([profileTheme.name]);
     expect(included(await manifest(request), 'ui-themes').map(row => attrs(row).name), 'another profile keeps the tenant theme').toEqual([tenantTheme.name]);

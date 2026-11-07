@@ -23,6 +23,17 @@ export interface Builder {
   prepare(request: APIRequestContext): Promise<Prepared | null>;
 }
 
+const THEME_LIGHT = {
+  bg: '#ffffff', surface: '#ffffff', muted: '#f1f1f1', accent: '#ececec', fg: '#111111', 'muted-fg': '#444444', border: '#777777',
+  'input-border': '#777777', primary: '#1a4d8f', 'primary-hover': '#163f75', 'primary-fg': '#ffffff', danger: '#a11212',
+  'danger-fg': '#ffffff', success: '#1b6e2c', warning: '#7a4b00', ring: '#1a4d8f',
+};
+const THEME_DARK = {
+  bg: '#111111', surface: '#1b1b1b', muted: '#262626', accent: '#2c2c2c', fg: '#f5f5f5', 'muted-fg': '#c4c4c4', border: '#8a8a8a',
+  'input-border': '#8a8a8a', primary: '#9cc3f5', 'primary-hover': '#b6d3f8', 'primary-fg': '#111111', danger: '#f5a3a3',
+  'danger-fg': '#111111', success: '#9bdcaa', warning: '#f2c777', ring: '#9cc3f5',
+};
+
 const ownedCollections = new WeakMap<APIRequestContext, Map<string, { id: string; name: string; fields: Record<string, string> }>>();
 
 /** POST /api/collections with a new user collection; returns its id. */
@@ -189,6 +200,25 @@ export const builders: Readonly<Record<string, Builder>> = {
           expect(made.status, show(made)).toBe(200);
           for (const row of resourcesOf(made)) {
             const dropped = await call(request, 'DELETE', `/api/ui-routes/${row.id}`);
+            expect(dropped.status, show(dropped)).toBe(204);
+          }
+        },
+      };
+    },
+  },
+  'ui-themes': {
+    async prepare(request) {
+      const prefix = uniqueName('acc-p223').toLowerCase().replaceAll('_', '-');
+      let n = 0;
+      return {
+        // Near-black on near-white and the reverse: every contrast pair passes (spec p2/23).
+        body: () => ({ name: `${prefix}-${n++}`, displayName: 'Acceptance theme',
+          tokens: { light: THEME_LIGHT, dark: THEME_DARK } }),
+        async cleanup() {
+          const made = await call(request, 'GET', `/api/ui-themes?filter[name][starts]=${encodeURIComponent(prefix)}&page[size]=200`);
+          expect(made.status, show(made)).toBe(200);
+          for (const row of resourcesOf(made)) {
+            const dropped = await call(request, 'DELETE', `/api/ui-themes/${row.id}`);
             expect(dropped.status, show(dropped)).toBe(204);
           }
         },
