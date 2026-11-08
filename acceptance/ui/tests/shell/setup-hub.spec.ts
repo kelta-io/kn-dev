@@ -6,6 +6,7 @@
  * Status: not yet run. Environment: see ../../support/ui.ts.
  */
 import { WAITS, api, expect, isRecord, requireSlices, test } from '../../support/ui';
+import { sliceBuilt } from '../../support/slices';
 import { SetupHubPage } from '../../support/pages';
 
 test.describe('Setup Home', () => {
@@ -61,23 +62,39 @@ test.describe('Setup Home', () => {
 
   test('filter tab narrows the visible groups', async ({ page }) => {
     const categories = await api(page.request, 'GET', '/api/ui-setup-categories?page[size]=200');
-    const groups = new Set(
-      (Array.isArray(categories.body.data) ? categories.body.data : [])
-        .filter(isRecord)
-        .map((row) => (isRecord(row.attributes) ? String(row.attributes.group) : '')),
-    );
-    test.skip(groups.size < 2, WAITS.secondGroup);
-    const [first, ...others] = [...groups] as [string, ...string[]];
-
-    const hub = new SetupHubPage(page);
-    await hub.goto();
-    for (const group of groups) {
-      await expect(hub.group(group)).toBeVisible();
+    const rows = (Array.isArray(categories.body.data) ? categories.body.data : []).filter(isRecord);
+    const groupOf = (row: Record<string, unknown>) => (isRecord(row.attributes) ? String(row.attributes.group) : '');
+    const groups = new Set(rows.map(groupOf));
+    // The package seeds one group (`core`); a module adds its own. From p2/41 the categories are
+    // tenant rows (spec p2/41 C8), so the case moves one into a group of its own and puts it back.
+    const moved = groups.size < 2 && sliceBuilt('p2/41') ? rows.at(-1) : undefined;
+    test.skip(groups.size < 2 && moved === undefined, WAITS.secondGroup);
+    const regroup = async (row: Record<string, unknown>, group: string): Promise<void> => {
+      const path = `/api/ui-setup-categories/${String(row.id)}`;
+      const current = await api(page.request, 'GET', path);
+      const reply = await api(page.request, 'PATCH', path,
+        { data: { type: 'ui-setup-categories', id: String(row.id), attributes: { group } } },
+        { 'If-Match': current.headers.etag ?? '' });
+      expect(reply.status, `regroup ${String(row.id)}`).toBe(200);
+    };
+    if (moved !== undefined) {
+      await regroup(moved, 'acc-second');
+      groups.add('acc-second');
     }
-    await hub.filterTab(first).click();
-    await expect(hub.group(first)).toBeVisible();
-    for (const group of others) {
-      await expect(hub.group(group)).toBeHidden();
+    try {
+      const [first, ...others] = [...groups] as [string, ...string[]];
+      const hub = new SetupHubPage(page);
+      await hub.goto();
+      for (const group of groups) {
+        await expect(hub.group(group)).toBeVisible();
+      }
+      await hub.filterTab(first).click();
+      await expect(hub.group(first)).toBeVisible();
+      for (const group of others) {
+        await expect(hub.group(group)).toBeHidden();
+      }
+    } finally {
+      if (moved !== undefined) await regroup(moved, groupOf(moved));
     }
   });
 
