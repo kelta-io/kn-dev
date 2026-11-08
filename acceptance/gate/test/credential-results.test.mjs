@@ -24,6 +24,7 @@ const {
   credentialVariants,
   generatedPassword,
   registerGeneratedSecret,
+  requestError,
 } = await import("../../support/credential-results.ts");
 hooks.deregister();
 const url = "https://issuer.invalid/tenant/oauth2/token";
@@ -347,4 +348,24 @@ test("no suite builds a password from letters or hex", () => {
     assert.doesNotMatch(source, /(?:Kq7|Other|Pw-)(?:%s\S*\s+"\$\(rand_hex|\$\(rand_hex|\$\{(?:token|randomBytes))/, file);
     assert.doesNotMatch(source, /'Pw-%s' "\$\(od -An -N16 -tx1/, file);
   }
+});
+test("a failed non-credential request loses Playwright's call log and its bearer", async () => {
+  const log = [
+    "apiRequestContext.fetch: Timeout 5000ms exceeded.",
+    "Call log:",
+    "  - \u2192 GET https://edge.invalid/t/api/ui-views",
+    "    - Authorization: Bearer acc-not-a-real-token",
+  ].join("\n");
+  const timeout = Object.assign(new Error(log), { name: "TimeoutError" });
+  await assert.rejects(
+    credentialRequest("https://edge.invalid/t/api/ui-views", async () => {
+      throw timeout;
+    }, "GET"),
+    (error) => {
+      assert.equal(error.name, "TimeoutError");
+      assert.equal(error.message, "apiRequestContext.fetch: Timeout 5000ms exceeded.");
+      return true;
+    },
+  );
+  assert.equal(requestError("read ECONNRESET\nCall log: Bearer x").message, "read ECONNRESET");
 });
