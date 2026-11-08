@@ -298,6 +298,25 @@ async fn reset_puts_an_edited_row_back(pool: PgPoolOptions, connect: PgConnectOp
     assert_eq!(actions(&again), [one("ui-views", "core.views", "unchanged")]);
 }
 
+/// R21 on a type with a `personalField` (`ui-menus`): the reset names no owner, so the personal-row
+/// guard (spec p2/22 P1) lets the shared row back.
+#[sqlx::test(migrations = false)]
+async fn reset_puts_an_edited_menu_back(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    h.exec(
+        "UPDATE ui_menu SET display_name = 'edited by the tenant' WHERE tenant_id = $1 AND name = 'setup'",
+        &h.a,
+    )
+    .await;
+    let (status, body) = h
+        .reset(&h.a, h.a.admin, json!({"configType": "ui-menus", "key": "setup"}))
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    assert_eq!(actions(&body), [one("ui-menus", "setup", "updated")]);
+    let (status, body) = h.reset(&h.a, h.a.admin, json!({"scope": "admin-ui"})).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+}
+
 /// R29 beside R21: once a package view is deleted, a tenant still cannot take its reserved name
 /// with content of its own; only the packaged content (what a reset writes) passes.
 #[sqlx::test(migrations = false)]

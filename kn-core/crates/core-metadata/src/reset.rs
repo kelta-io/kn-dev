@@ -520,8 +520,11 @@ fn body_of(
                 format!("The packaged {field} names a row this tenant no longer has"),
             )],
         })?;
+    // Packaged rows are shared rows: the owner is the server's, and no request names it (P1).
+    let personal = collection.spec.personal_field.as_deref();
     Ok(stored
         .into_iter()
+        .filter(|(name, _)| Some(name.as_str()) != personal)
         .filter(|(name, _)| collection.field(name).is_some_and(config::in_item_form))
         .collect())
 }
