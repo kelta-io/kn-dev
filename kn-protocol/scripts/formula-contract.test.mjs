@@ -53,3 +53,27 @@ test('published formula config agrees with the actual Core-generated package def
   assert.equal(generated.$defs.FormulaSpec.properties.expression.maxLength, 1048576)
   assert.equal(read('metadata/formula.v1.schema.json').properties.expression.maxLength, 1048576)
 })
+test('a collection schema admits the formula properties kn-core generates (spec p2/16 C4)', () => {
+  const meta = new Ajv({ strict: false, allErrors: true })
+  addFormats(meta)
+  meta.addSchema(read('config/config-type-schema.v1.schema.json'))
+  const check = meta.compile(read('metadata/collection-type-schema.v1.schema.json'))
+  const computed = (order, returnType, shape) => ({ title: `f${order}`, ...shape, readOnly: true, 'x-kn-computed': true,
+    'x-kn-formula-return-type': returnType, 'x-kn-operators': [], 'x-kn-order': order, 'x-kn-field-type': 'FORMULA' })
+  const schema = {
+    $schema: 'https://json-schema.org/draft/2020-12/schema', title: 'Orders', type: 'object', additionalProperties: false, 'x-kn-type': 'orders',
+    properties: {
+      label: computed(0, 'TEXT', { type: ['string', 'null'] }),
+      paid: computed(1, 'BOOLEAN', { type: ['boolean', 'null'] }),
+      doubled: computed(2, 'NUMBER', { anyOf: [{ type: 'number' }, { type: 'string', pattern: '^-?(?:0|[1-9][0-9]*)(?:\\.[0-9]*[1-9])?$' }, { type: 'null' }], 'x-kn-numeric-string': true }),
+    },
+  }
+  assert.equal(check(schema), true, JSON.stringify(check.errors))
+  const without = (name, key) => { const copy = structuredClone(schema); delete copy.properties[name][key]; return copy }
+  assert.equal(check(without('doubled', 'readOnly')), false, 'a computed field is readOnly')
+  assert.equal(check(without('doubled', 'x-kn-computed')), false, 'anyOf is only a formula result')
+  assert.equal(check(without('label', 'x-kn-formula-return-type')), false, 'a computed field names its result type')
+  const nullOnly = structuredClone(schema)
+  nullOnly.properties.label.type = ['null', 'string']
+  assert.equal(check(nullOnly), false, 'null comes second')
+})
