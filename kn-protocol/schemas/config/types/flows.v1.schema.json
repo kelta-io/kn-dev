@@ -1629,10 +1629,11 @@
       "x-kn-order": 11
     },
     "runAs": {
-      "description": "The email of the user a run acts as: it must name a user of the tenant, and an active flow whose trigger type requiresRunAs needs an ACTIVE one.",
+      "description": "The email of the user a run acts as: it must name a user of the tenant, and an active flow whose trigger type requiresRunAs needs an ACTIVE one. An access attribute: a run acts with this user's permissions.",
       "maxLength": 320,
       "title": "runAs",
       "type": "string",
+      "x-kn-access": true,
       "x-kn-field-type": "STRING",
       "x-kn-order": 8
     },

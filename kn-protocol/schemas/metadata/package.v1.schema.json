@@ -21356,7 +21356,8 @@
           "type": "JSON"
         },
         {
-          "description": "The email of the user a run acts as: it must name a user of the tenant, and an active flow whose trigger type requiresRunAs needs an ACTIVE one.",
+          "access": true,
+          "description": "The email of the user a run acts as: it must name a user of the tenant, and an active flow whose trigger type requiresRunAs needs an ACTIVE one. An access attribute: a run acts with this user's permissions.",
           "name": "runAs",
           "type": "STRING",
           "validation": {
