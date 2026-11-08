@@ -19,6 +19,7 @@
  * depends on.
  */
 import { expect, type APIRequestContext } from '@playwright/test';
+import { requestError } from '../../support/credential-results';
 
 function optional(name: string): string | null {
   const value = process.env[name];
@@ -76,12 +77,16 @@ export async function call(
   const headers: Record<string, string> = { Accept: 'application/vnd.api+json' };
   if (client.token !== null) headers.Authorization = `Bearer ${client.token}`;
   if (body !== undefined) headers['Content-Type'] = 'application/vnd.api+json';
-  const response = await request.fetch(`${client.base}${path}`, {
-    method,
-    headers,
-    data: body === undefined ? undefined : JSON.stringify(body),
-    failOnStatusCode: false,
-  });
+  const response = await request
+    .fetch(`${client.base}${path}`, {
+      method,
+      headers,
+      data: body === undefined ? undefined : JSON.stringify(body),
+      failOnStatusCode: false,
+    })
+    .catch((error: unknown) => {
+      throw requestError(error);
+    });
   const text = await response.text();
   let parsed: unknown = {};
   if (text.trim() !== '') {

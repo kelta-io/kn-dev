@@ -124,15 +124,33 @@ function credentialPath(url: string): boolean {
     )
   );
 }
+/**
+ * A request error without Playwright's call log. The log lists every request header, the bearer
+ * token among them, and a timeout or reset would carry it into the report (the gate's secret
+ * scan then drops the whole report). Keeps the error's name and first line.
+ */
+export function requestError(error: unknown): Error {
+  const scrubbed = new Error(
+    (error instanceof Error ? error.message : String(error)).split("\n", 1)[0],
+  );
+  scrubbed.name = error instanceof Error ? error.name : "Error";
+  return scrubbed;
+}
 /** Begin before a known mint attempt, including transport rejection after a server commit. */
 export async function credentialRequest<T extends CredentialResponse>(
   url: string,
   operation: () => Promise<T>,
   method = "POST",
 ): Promise<T> {
+  if (!credentialPath(url)) {
+    try {
+      return await operation();
+    } catch (error) {
+      throw requestError(error);
+    }
+  }
   let complete: (() => void) | undefined;
   try {
-    if (!credentialPath(url)) return operation();
     complete = beginRunSecretCapture();
     const response = await operation();
     methods.set(response, method);
