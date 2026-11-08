@@ -4,13 +4,19 @@
 // hands to `<link rel="modulepreload" integrity>` before it imports anything.
 //
 // `loadExpose(key)` is memoized per key, and concurrent callers share one load. A failure goes
-// through Phase 1's reload guard (`CHUNK_RELOAD_KEY`, spec p1/11 C16): the first failure in a
-// page's life reloads it once, a later one is `BundleUnavailableError`, and a success clears the
-// guard. A failed load is forgotten, so Retry loads again (manifest included).
+// through a reload guard like Phase 1's (spec p1/11 C16) but with its own key,
+// `BUNDLE_RELOAD_KEY`: the first failure in a page's life reloads it once, a later one is
+// `BundleUnavailableError`, and a bundle success clears the guard. The key is not the shell's
+// chunk key, which every successful lazy chunk clears: after the reload a shell chunk loads before
+// the setup bundle fails, and a shared key let each failure reload again, without end (p2/41). A
+// failed load is forgotten, so Retry loads again (manifest included).
 //
 // No new Trusted Types policy: `link.href`, `link.integrity` and `import()` are not sinks, and
 // `script-src 'self'` allows the same-origin preloads and imports.
-import { CHUNK_RELOAD_KEY, type ChunkDeps } from './chunk.ts';
+import type { ChunkDeps } from './chunk.ts';
+
+/** The bundle loader's reload guard (`sessionStorage`), apart from the shell's chunk guard. */
+export const BUNDLE_RELOAD_KEY = 'kn_shell_bundle_reload';
 
 export type ExposeKind = 'page' | 'chrome' | 'action' | 'block';
 
@@ -290,7 +296,7 @@ export function createBundleLoader(
   const guarded = async (key: string): Promise<unknown> => {
     try {
       const value = await load(key);
-      deps.sessionStorage.removeItem(CHUNK_RELOAD_KEY);
+      deps.sessionStorage.removeItem(BUNDLE_RELOAD_KEY);
       return value;
     } catch (error) {
       const bundle = byKey.get(key);
@@ -298,10 +304,10 @@ export function createBundleLoader(
       if (bundle !== undefined) {
         manifests.delete(bundle.name);
       }
-      if (reloading || deps.sessionStorage.getItem(CHUNK_RELOAD_KEY) === null) {
+      if (reloading || deps.sessionStorage.getItem(BUNDLE_RELOAD_KEY) === null) {
         if (!reloading) {
           reloading = true;
-          deps.sessionStorage.setItem(CHUNK_RELOAD_KEY, 'true');
+          deps.sessionStorage.setItem(BUNDLE_RELOAD_KEY, 'true');
           deps.reload();
         }
         // The page is going away; never settle.

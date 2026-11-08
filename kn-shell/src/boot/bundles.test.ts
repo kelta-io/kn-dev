@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryStorage } from '../testing/fakes.ts';
 import {
+  BUNDLE_RELOAD_KEY,
   type BundleManifest,
   type BundleRef,
   BundleUnavailableError,
@@ -11,7 +12,7 @@ import {
   satisfies,
   sharedProblem,
 } from './bundles.ts';
-import { CHUNK_RELOAD_KEY } from './chunk.ts';
+import { CHUNK_RELOAD_KEY, lazyWithReload } from './chunk.ts';
 
 const ORIGIN = 'https://kelta.test';
 const HASH = (text: string) => `sha256-${createHash('sha256').update(text).digest('base64')}`;
@@ -100,7 +101,7 @@ describe('boot/bundles', () => {
     observer = preloads();
     const t = harness();
     const sessionStorage = t.sessionStorage;
-    sessionStorage.setItem(CHUNK_RELOAD_KEY, 'true');
+    sessionStorage.setItem(BUNDLE_RELOAD_KEY, 'true');
     await expect(t.loader.loadExpose('setup')).resolves.toBe(`chrome from ${ORIGIN}/ui/setup/assets/chrome-1.js`);
     expect(t.fetchImpl).toHaveBeenCalledWith(`${ORIGIN}/ui/setup/ui-manifest.json`, {
       integrity: HASH(JSON.stringify(MANIFEST)),
@@ -113,7 +114,7 @@ describe('boot/bundles', () => {
       [`${ORIGIN}/ui/setup/assets/shared-2.js`, FILE_HASH],
     ]);
     // A success clears the reload guard.
-    expect(sessionStorage.getItem(CHUNK_RELOAD_KEY)).toBeNull();
+    expect(sessionStorage.getItem(BUNDLE_RELOAD_KEY)).toBeNull();
   });
 
   it('one load serves concurrent callers, and one manifest serves every key of the bundle', async () => {
@@ -131,7 +132,7 @@ describe('boot/bundles', () => {
     const t = harness({ pinned: 'another manifest' });
     expect(await settled(t.loader.loadExpose('setup'))).toBe(never);
     expect(t.reload).toHaveBeenCalledTimes(1);
-    expect(t.sessionStorage.getItem(CHUNK_RELOAD_KEY)).toBe('true');
+    expect(t.sessionStorage.getItem(BUNDLE_RELOAD_KEY)).toBe('true');
     expect(links()).toEqual([]);
     expect(t.importModule).not.toHaveBeenCalled();
   });
@@ -139,7 +140,7 @@ describe('boot/bundles', () => {
   it('after the reload a failure is bundle-unavailable; Retry loads again without a reload', async () => {
     observer = preloads();
     const t = harness({ status: 503 });
-    t.sessionStorage.setItem(CHUNK_RELOAD_KEY, 'true');
+    t.sessionStorage.setItem(BUNDLE_RELOAD_KEY, 'true');
     await expect(t.loader.loadExpose('setup')).rejects.toBeInstanceOf(BundleUnavailableError);
     expect(t.reload).not.toHaveBeenCalled();
     t.fetchImpl.mockImplementation(async () => new Response(JSON.stringify(MANIFEST)));
@@ -147,10 +148,32 @@ describe('boot/bundles', () => {
     expect(t.fetchImpl).toHaveBeenCalledTimes(2);
   });
 
+  it("a shell chunk that loads after the reload does not re-arm the bundle's reload (no loop)", async () => {
+    observer = preloads();
+    // Before the reload: the first failure reloads the page once.
+    const before = harness({ status: 503 });
+    expect(await settled(before.loader.loadExpose('setup'))).toBe(never);
+    expect(before.reload).toHaveBeenCalledTimes(1);
+    // After it, in the same tab: a lazy shell chunk loads first (its guard clears on success)...
+    const after = harness({ status: 503 });
+    for (const key of before.sessionStorage.keys()) {
+      after.sessionStorage.setItem(key, before.sessionStorage.getItem(key) ?? '');
+    }
+    const chunk = lazyWithReload(
+      async () => 'chunk',
+      () => ({ sessionStorage: after.sessionStorage, reload: after.reload }),
+    );
+    await expect(chunk()).resolves.toBe('chunk');
+    // ...and the bundle's second failure is the notice, not another reload.
+    await expect(after.loader.loadExpose('setup')).rejects.toBeInstanceOf(BundleUnavailableError);
+    expect(after.reload).not.toHaveBeenCalled();
+    expect(BUNDLE_RELOAD_KEY).not.toBe(CHUNK_RELOAD_KEY);
+  });
+
   it('a manifest that breaks the schema is refused', async () => {
     const text = JSON.stringify({ ...MANIFEST, files: { 'assets/x.js': 'md5-nope' } });
     const t = harness({ manifestText: text });
-    t.sessionStorage.setItem(CHUNK_RELOAD_KEY, 'true');
+    t.sessionStorage.setItem(BUNDLE_RELOAD_KEY, 'true');
     await expect(t.loader.loadExpose('setup')).rejects.toThrow(BundleUnavailableError);
     expect(t.importModule).not.toHaveBeenCalled();
   });
@@ -158,7 +181,7 @@ describe('boot/bundles', () => {
   it('a shared module the shell cannot give is skew: refused before any preload', async () => {
     const text = JSON.stringify({ ...MANIFEST, shared: { react: { range: '^20.0', imports: ['useState'] } } });
     const t = harness({ manifestText: text });
-    t.sessionStorage.setItem(CHUNK_RELOAD_KEY, 'true');
+    t.sessionStorage.setItem(BUNDLE_RELOAD_KEY, 'true');
     await expect(t.loader.loadExpose('setup')).rejects.toThrow(BundleUnavailableError);
     expect(links()).toEqual([]);
   });
@@ -166,7 +189,7 @@ describe('boot/bundles', () => {
   it('a preload error fails the load without importing anything', async () => {
     observer = preloads(new Set([`${ORIGIN}/ui/setup/assets/shared-2.js`]));
     const t = harness();
-    t.sessionStorage.setItem(CHUNK_RELOAD_KEY, 'true');
+    t.sessionStorage.setItem(BUNDLE_RELOAD_KEY, 'true');
     await expect(t.loader.loadExpose('setup')).rejects.toThrow(BundleUnavailableError);
     expect(t.importModule).not.toHaveBeenCalled();
     // The failed link is gone, so a later attempt preloads again.
@@ -177,7 +200,7 @@ describe('boot/bundles', () => {
     observer = preloads();
     const t = harness();
     t.importModule.mockImplementation(async () => ({ Other: 1 }) as never);
-    t.sessionStorage.setItem(CHUNK_RELOAD_KEY, 'true');
+    t.sessionStorage.setItem(BUNDLE_RELOAD_KEY, 'true');
     await expect(t.loader.loadExpose('setup')).rejects.toThrow(BundleUnavailableError);
   });
 
