@@ -1,0 +1,22 @@
+# Samples
+
+Sample bundles (spec [p2/36](../specs/p2/36-bundles.md) R26): each `samples/<name>/` is a
+sealed config tree, as `kn config export` writes it, with its seed records in `seed/`
+(`seed/<collection>/k~<key>.json`, R13). [`bundles.json`](bundles.json) gives each sample's
+version, title and description. Generic only: no tenant, customer or brand (rule 0).
+
+```bash
+kn config bundle pack --dir samples/tasks --name tasks --version 1.0.0 --title Tasks \
+  --description "Projects and their tasks: a small generic sample." --out tasks.kn-bundle.tgz
+```
+
+The gate packs `tasks` with the candidate `kn` for the config suite's sample case
+(`acceptance/gate/env.sh`, `KN_SAMPLE_BUNDLE`).
+
+| Sample | Holds |
+|---|---|
+| `tasks` | collections `projects` (`name`, `description`) and `tasks` (`title`, `done`, `due_date`, `project` → `projects`); 2 projects and 3 tasks |
+
+To change a sample, apply it to an empty tenant, change it there, and export it again with the
+same roots (`projects`, `tasks`, closure `dependants-with-dependencies`): the tree's
+`config-tree.json` seals every file, so a hand edit is refused.

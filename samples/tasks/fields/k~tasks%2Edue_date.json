@@ -1,0 +1,15 @@
+{
+  "active": true,
+  "collectionId": "tasks",
+  "displayName": "Due date",
+  "encrypted": false,
+  "fieldOrder": 6,
+  "fieldType": "DATE",
+  "immutable": false,
+  "name": "due_date",
+  "required": false,
+  "searchable": false,
+  "systemMaintained": false,
+  "trackHistory": false,
+  "uniqueConstraint": false
+}

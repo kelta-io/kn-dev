@@ -1,0 +1,15 @@
+{
+  "active": true,
+  "collectionId": "projects",
+  "displayName": "Name",
+  "encrypted": false,
+  "fieldOrder": 4,
+  "fieldType": "STRING",
+  "immutable": false,
+  "name": "name",
+  "required": false,
+  "searchable": false,
+  "systemMaintained": false,
+  "trackHistory": false,
+  "uniqueConstraint": false
+}

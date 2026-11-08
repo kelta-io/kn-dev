@@ -138,6 +138,20 @@ portal() {
   [[ -n "${GATE_PORTAL_USER_ID:-}" ]] || die "$suite needs the PORTAL user (fixtures.sh with KN_PHASE=2)"
   pat PORTAL_TOKEN "$A_BASE" kn-gate-portal "/api/admin/users/$GATE_PORTAL_USER_ID/tokens"
 }
+# sample <name>: KN_SAMPLE_BUNDLE, kn-dev's samples/<name>/ packed with the candidate kn as
+# samples/bundles.json describes it (spec p2/36 R21, R26), into a new directory.
+sample() {
+  local samples="$HERE/../../samples" out version title description
+  [[ -d "$samples/$1" ]] || die "no sample $1 under samples/"
+  out="$(mktemp -d "${TMPDIR:-/tmp}/kn-sample.XXXXXX")/$1.kn-bundle.tgz"
+  jq -r --arg n "$1" '.[$n] | select(. != null) | .version, .title, .description' "$samples/bundles.json" >"$out.args"
+  (($(wc -l <"$out.args") == 3)) || die "samples/bundles.json does not describe $1"
+  { read -r version; read -r title; read -r description; } <"$out.args"
+  rm -f "$out.args"
+  "$KN_BIN" config bundle pack --dir "$samples/$1" --name "$1" --version "$version" --title "$title" \
+    --description "$description" --out "$out" >/dev/null || die "packing the sample $1 failed"
+  export KN_SAMPLE_BUNDLE="$out"
+}
 admin_a() { mint API_TOKEN "$GATE_A_ISSUER" "$GATE_A_USERNAME" GATE_A_PASSWORD "$@"; }
 member() { mint MEMBER_TOKEN "$GATE_A_ISSUER" "$GATE_MEMBER_USERNAME" GATE_MEMBER_PASSWORD; }
 minimum() { mint NO_API_ACCESS_TOKEN "$GATE_A_ISSUER" "$GATE_MINIMUM_USERNAME" GATE_MINIMUM_PASSWORD; }
@@ -233,7 +247,8 @@ case "$suite" in
     export UI_USERNAME="$GATE_A_USERNAME" UI_PASSWORD="$GATE_A_PASSWORD" ALLOW_MUTATION=1
     admin_a; member; platform
     mint EMPTY_TOKEN "$GATE_C_ISSUER" "$GATE_C_USERNAME" GATE_C_PASSWORD
-    pat PAT_TOKEN "$A_BASE" kn-gate-config ;;
+    pat PAT_TOKEN "$A_BASE" kn-gate-config
+    sample tasks ;;
   kn-ui-runtime)
     export UI_BASE_URL="$ORIGIN" UI_TENANT_SLUG="$GATE_TENANT_A" UI_SECURE_ORIGINS=1
     export UI_USERNAME="$GATE_A_USERNAME" UI_PASSWORD="$GATE_A_PASSWORD"
