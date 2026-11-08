@@ -3,8 +3,8 @@
  * (spec: kn-dev/specs/p3/01-jobs-schedules.md, §6).
  *
  * Kelta Next only. Black-box through the generic config routes and `/api/job-runs`. Status
- * (2026-11-08): written with the spec, not yet run; every case skips until slice p3/01 is built.
- * Environment: support/api.ts.
+ * (2026-11-08): slice p3/01 is built; all 16 cases passed with `KN_PHASE=3` on a local all-in-one
+ * stack. They skip on a stack below Phase 3. Environment: support/api.ts.
  *
  * Each case creates its own scheduled jobs with unique names and deletes them. The only job type
  * slice p3/01 ships is `core.job-runs.retention`; its dry-run is the setting

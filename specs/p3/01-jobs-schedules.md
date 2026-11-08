@@ -1,6 +1,6 @@
 # P3.01 — Jobs and schedules: the job queue, `job-types`, `scheduled-jobs`, `job-runs`
 
-> **Status:** 🔵 Building (implementer session, 2026-11-08; kn-sdk-rust `kn-jobs` v0.23.0 released). Spec reviewed (Craig, 2026-11-08: "i approve them all"; drafted 2026-11-08). Field errors follow the platform (2026-11-08): `400` at the
+> **Status:** 🔵 Building (implementer session, 2026-11-08). Built and green on a local all-in-one stack; kn-core's merge waits for the Phase 2 gate on candidate p2-b13. PRs: kn-sdk-rust [#65](https://github.com/kelta-io/kn-sdk-rust/pull/65) (`kn-jobs` v0.23.0, released); kn-protocol [#148](https://github.com/kelta-io/kn-protocol/pull/148), [#150](https://github.com/kelta-io/kn-protocol/pull/150), [#151](https://github.com/kelta-io/kn-protocol/pull/151) (and p3/02's [#154](https://github.com/kelta-io/kn-protocol/pull/154): `runAsNotPermitted`); kn-core [#171](https://github.com/kelta-io/kn-core/pull/171); kn-edge [#56](https://github.com/kelta-io/kn-edge/pull/56) (kn-sdk-rust v0.23.0). ✅ Built once kn-core v0.36.0 is released and `kn/Cargo.toml` pins it. Spec reviewed (Craig, 2026-11-08: "i approve them all"; drafted 2026-11-08). Field errors follow the platform (2026-11-08): `400` at the
 > field's pointer with a camelCase constraint code from `errors.yaml` → `constraints` (spec p2/08,
 > p2/33, p2/34); `422` stays for checks inside `definition` (like spec p2/29's `VIEW_INVALID`) and
 > for action refusals.
@@ -90,7 +90,7 @@ It moves no gate suite. Its cases are `acceptance/automation/tests/scheduled-job
 | C13 | **A run's output is the type's small summary** (`outputSchema`; for retention: rows matched and deleted, dry run or not), at most `jobs.run.max-output-bytes`. Never a record value or a secret. | yes | an operator sees what a run did without a log search |
 | C14 | **Fairness.** At most `jobs.max-concurrent-per-tenant` queue jobs of one tenant run at once in one service, so one tenant's backlog cannot starve the others. | no | multi-tenant queue |
 | C15 | **The job log has its own retention job type**, `core.job-runs.retention`, seeded as an active `scheduled-jobs` row in every tenant (provenance `core`, daily at 03:17 UTC, `parameters: {}`). Its window and dry-run are the settings `jobs.log-retention.max-age-days` (default 60, today's flow-log window) and `jobs.log-retention.dry-run` (default `true`), not row parameters (amended by spec p3/04 C1, D1, which gives every log its retention type). | yes | R12; the first job type proves the catalog end to end |
-| C16 | **A run acts as a principal.** Each job type declares `runsAs`: `system` (a named `PlatformWriter`, spec p2/24, `jobs.<type key>`) or `user` (the scheduled job's `runAs` user, which must be an active user of the tenant: `400` `runAsInactive` at `/data/attributes/runAs` otherwise, and `400 reference` when it names no user). `runAs` on a row of a `system` type is `400` `runAsNotAllowed`. `core.job-runs.retention` runs as `system`. Slice 03's `flow.run` runs as `user`. | yes | every write has an actor (README design call 6) |
+| C16 | **A run acts as a principal.** Each job type declares `runsAs`: `system` (a named `PlatformWriter`, spec p2/24, `jobs.<type key>`) or `user` (the scheduled job's `runAs` user, which must be an active user of the tenant: `400` `runAsInactive` at `/data/attributes/runAs` otherwise, and `400 reference` when it names no user). `runAs` on a row of a `system` type is `400` `runAsNotAllowed`. **Acting as another user needs a superset of their rights** (spec p3/06 C17 (c), Craig 2026-11-08): every write of a row whose resulting `runAs` names another user (a create, a `runAs` change, activation, any other edit) needs the writer's profile to give every system permission, object grant and field grant the `runAs` user's profile gives in the tenant's compiled Cedar bundle (spec p2/14; record-level access is not compared; the same profile always passes; a PAT applying a plan is checked as its user), else `400` `runAsNotPermitted` at `/data/attributes/runAs`. `core.job-runs.retention` runs as `system`. Slice 03's `flow.run` runs as `user`. | yes | every write has an actor (README design call 6) |
 | C17 | **`job-runs` is not config**: it is not in the tree, not in a bundle, not exported. `scheduled-jobs` is (spec p2/20), and its computed attributes (`nextRunAt`, `lastRunAt`, `lastStatus`) are not. | yes | tree membership (spec p2 → Decisions, Q2) |
 
 ## 4. Not ported
@@ -154,7 +154,24 @@ None for Craig. Design calls this spec makes, open to review:
   JSON Schema subset (`core_catalogs::json_schema`), each violation at its pointer below
   `/data/attributes/parameters` with its constraint code (`additionalProperties` at the property).
 - **A `runsAs: user` type without `runAs`** is `400 required` at `/data/attributes/runAs` (as spec
-  p3/02 catalogued `runAsInactive`); an unknown user is the reference stage's `400 reference`.
+  p3/02 catalogued `runAsInactive`); an unknown user is the validator's `400 reference`.
+- **`runAs` is an email, not a reference.** `users` is a record collection, not a config type, and
+  a config tree's tenant reference names a config type (kn-dev `metadata-contract › schemas.spec.ts`).
+  So `runAs` is a plain STRING, as p3/02 made `flows.runAs`, and the `scheduled-jobs` validator
+  checks it: `400 reference` when it names no user of the tenant, `runAsInactive` when not
+  `ACTIVE` (kn-protocol #151).
+- **The superset check (spec p3/06 C17 (c)) is one hook for both slices.** core-authz's
+  `run_as::RunAsCovered` (built with spec p3/02 on kn-core #170, the same file on #171) is a
+  validator bound on `flows` and `scheduled-jobs`. It compares the two profiles in the compiled
+  bundle's `Input`: system permissions as a subset, every collection action the target is allowed
+  (`compiler::grants_action`, so a permission that grants an action counts), and each field at
+  least as visible (the effective hidden and read-only sets). The writer itself, the same profile,
+  the typed platform writers and a platform administrator pass; a bundle that is not usable is
+  `503 DATABASE_BUSY`. PAT plan applies write as the PAT's `Actor::User`, so they take the same
+  path; no separate PAT test. Its declared reads (`users.email`, `profileId`, spec p2/24 §1) mean a
+  profile that cannot read `users` writes no scheduled job at all, even one without `runAs`: with
+  `MANAGE_WORKFLOWS` admin-grade (spec p3/06 C17 (a), (b)), a job writer reads users (as spec
+  p3/02 D15 records for flows: acting as users means seeing them).
 
 ## 6. Test map
 
@@ -197,6 +214,8 @@ None for Craig. Design calls this spec makes, open to review:
 | R8, C10 | `kn-core records_it::jobs::invalid_parameters_at_run_time_fail_with_parameters_invalid` | kn-core |
 | C15, R12 | `kn-core records_it::jobs::dry_run_counts_and_deletes_nothing`, `…::deletes_only_final_runs_older_than_max_age` | kn-core |
 | C17 | `kn-core records_it::jobs::scheduled_jobs_round_trip_without_computed_attributes` (the item form) | kn-core; `acceptance/metadata-contract/` picks the type up by rule |
+| C16 (p3/06 C17 (c)) | `kn-core authz_it::run_as::creating_a_job_as_another_user_needs_their_grants` (refused below the target's grants; self, the same profile and a covering profile pass; a writer who cannot read users is `403`), `…::every_edit_of_a_job_running_as_another_user_is_checked` (`runAs` change, activation, other edit) | kn-core |
+| C16 (p3/06 C17 (c)) | `core-authz run_as::tests::a_writer_covers_a_target_only_with_every_grant` (spec p3/02's) | kn-core |
 
 The `metadata-contract/` suite iterates every registered system collection, so `job-types`,
 `scheduled-jobs` and `job-runs` are checked there without a new case (its count moves with the
@@ -210,7 +229,10 @@ kn-protocol (one PR; as built 2026-11-08, the schemas are kn-core's generated co
   `jobType` (`x-kn-ref` to `job-types` by `key`), `parameters` (object; checked against the type's
   `parametersSchema` by the validator, not by this schema), `cron`, `timeZone`, `active` (default
   `true`), `overlap` (`skip` | `allow`), `missedRuns` (`once` | `skip`), `timeoutSeconds`
-  (optional), `runAs` (`x-kn-ref` to `users` by email; only for `runsAs: user` types),
+  (optional), `runAs` (a user's email, checked by the validator, not an `x-kn-ref`; only for
+  `runsAs: user` types; `x-kn-access`, spec p2/31 R21/R49: a `flow.run` job acts with that user's
+  permissions, so a plan that changes it lists it under `access` and a PAT needs consent to apply
+  it; spec p3/06 C16),
   `description`.
 - `schemas/config/types/job-types.v1.schema.json` (built: kn-protocol has no `schemas/catalogs/`; read-only catalogs such as `event-types` publish there): `key` (`^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$`),
   `displayName`, `description`, `owner` (`core` | `module:<id>`), `scopes` (`tenant`, `platform`),
@@ -226,7 +248,7 @@ kn-protocol (one PR; as built 2026-11-08, the schemas are kn-core's generated co
 - `errors.yaml`: `JOB_RUN_IN_PROGRESS` (409); constraints (`400`): `cronInvalid`, `timeZoneUnknown`,
   `jobTypeNotSchedulable` (a type whose `scopes` lacks the row's scope), `timeoutAboveType`,
   `runAsNotAllowed` (a `system` type), `runAsInactive` (catalogued by spec p3/02 C7, which covers both; a
-  missing `runAs` on a `user` type is `required`); `meta.runId`.
+  missing `runAs` on a `user` type is `required`), `runAsNotPermitted` (spec p3/06 C17; kn-protocol #154, p3/02); `meta.runId`.
 - Settings (core package `setting-definitions`): `jobs.scheduler.tick-seconds` (1–60, default 5,
   platform), `jobs.workers` (1–64, default 4, platform), `jobs.lease-seconds` (15–600, default 60,
   platform), `jobs.queue.poll-ms` (100–60000, default 1000, platform; built), `jobs.max-concurrent-per-tenant` (1–64, default 2, platform/tier),
