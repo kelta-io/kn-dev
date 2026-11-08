@@ -544,6 +544,35 @@ mod tests {
         assert!(matches!(verdict, Verdict::Error(_)), "{verdict:?}");
     }
 
+    /// kn-dev spec p3/05 C11: a `session-only` route (the platform credentials) answers only a
+    /// signed-in session. A personal access token, a guest and a missing `amr` are refused.
+    #[tokio::test]
+    async fn pat_and_missing_amr_are_refused_on_session_only() {
+        let policies = loaded(SEEDED_POLICIES).await;
+        let mut route = admin_route();
+        route.tags.push("session-only".to_owned());
+        let mut admin = principal(&["API_ACCESS"], "INTERNAL");
+        admin.platform_admin = true;
+        assert_eq!(policies.check_as(&route, &admin, crate::assertion::AMR_OIDC), Ok(()));
+        for amr in [crate::assertion::AMR_PAT, crate::guest::AMR, ""] {
+            let denied = policies.check_as(&route, &admin, amr).unwrap_err();
+            assert!(matches!(denied, EdgeError::PolicyDenied(_)), "amr {amr:?}: {denied:?}");
+        }
+        // Without `amr` the request does not validate: no decision, so no access.
+        let request = Request::new(
+            uid("User", "u1").unwrap(),
+            uid("Action", "route").unwrap(),
+            uid("Route", &route.id).unwrap(),
+            Context::empty(),
+            Some(schema()),
+        );
+        assert!(request.is_err(), "a context without amr is refused by the schema");
+        // The tag alone changes nothing for an access token, and a PAT keeps untagged routes.
+        let plain = testing::route("core.api", "/api/**");
+        let member = principal(&["API_ACCESS"], "INTERNAL");
+        assert_eq!(policies.check_as(&plain, &member, crate::assertion::AMR_PAT), Ok(()));
+    }
+
     #[tokio::test]
     async fn request_construction_error_denies() {
         let policies = loaded(SEEDED_POLICIES).await;
