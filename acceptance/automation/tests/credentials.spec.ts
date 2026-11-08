@@ -35,10 +35,12 @@ import {
   deleteCredential,
   deletePlatformCredential,
   expectNoLeak,
+  pointersOf,
   postCredential,
   postPlatformCredential,
   rawOf,
   testCredential,
+  testPlatformCredential,
 } from '../support/vault';
 
 test.describe('P3.05 credentials vault', forSlice('p3/05'), () => {
@@ -67,20 +69,26 @@ test.describe('P3.05 credentials vault', forSlice('p3/05'), () => {
     const token = canary();
     const credential = await createCredential(request, admin, { secret: { token } });
     created.push(credential.id);
-    expect(credential.attributes).toMatchObject({ credentialType: GITHUB_TOKEN, secretSet: true });
+    expect(credential.attributes).toMatchObject({ credentialType: GITHUB_TOKEN, secretSet: true, active: true });
     expect('secret' in credential.attributes, 'no secret attribute in the answer').toBe(false);
     expect(typeof credential.attributes.secretUpdatedAt).toBe('string');
     const reads = [
       await call(request, admin, 'GET', `/api/credentials/${credential.id}`),
       await call(request, admin, 'GET', `/api/credentials?filter[name]=${credential.attributes.name}`),
-      await call(request, admin, 'GET', `/api/credentials/${credential.id}?fields[credentials]=name,secret`),
     ];
     for (const read of reads) {
       expect(read.status, show(read)).toBe(200);
       expectNoLeak(read, token);
     }
-    const sparse = resourceOf(reads[2]);
-    expect('secret' in sparse.attributes).toBe(false);
+  });
+
+  test('secret is not a readable field', async ({ request }) => {
+    const credential = await createCredential(request, admin, { secret: { token: canary() } });
+    created.push(credential.id);
+    for (const query of ['fields[credentials]=name,secret', 'filter[secret]=x', 'sort=secret']) {
+      const result = await call(request, admin, 'GET', `/api/credentials?${query}`);
+      expectError(result, 400, 'INVALID_QUERY');
+    }
   });
 
   test('the tree export holds the credential by name without its secret', async ({ request }) => {
@@ -97,22 +105,31 @@ test.describe('P3.05 credentials vault', forSlice('p3/05'), () => {
     expect(rawOf(exported)).not.toContain('secretSet');
   });
 
-  test("a secret outside the type's secret schema is refused at its pointer", async ({ request }) => {
-    const result = await postCredential(request, admin, { secret: { token: 12345 } });
-    expect(result.status, show(result)).toBe(422);
-    const pointers = (result.body.errors as { source?: { pointer?: string } }[] | undefined ?? []).map((e) => e.source?.pointer);
-    expect(pointers, show(result)).toContain('/data/attributes/secret/token');
+  test('a refused secret is reported at its pointer without echoing it', async ({ request }) => {
+    const value = canary();
+    for (const [secret, code] of [
+      [{ token: [value] }, 'type'],
+      [{ token: `${value}-${'x'.repeat(300)}` }, 'maxLength'],
+    ] as const) {
+      const result = await postCredential(request, admin, { secret });
+      expectError(result, 400, code, '/data/attributes/secret/token');
+      expectNoLeak(result, value);
+    }
   });
 
   test("properties outside the type's schema are refused at their pointer", async ({ request }) => {
     for (const properties of [
       { apiBaseUrl: 'https://api.github.com', repository: 'not a repository' },
+      { apiBaseUrl: 'https://api.github.com', repository: 'example/..' },
       { apiBaseUrl: 'http://api.github.com', repository: 'example/config' },
+      { apiBaseUrl: 'https://user@api.github.com', repository: 'example/config' },
     ]) {
       const result = await postCredential(request, admin, { properties });
-      expect(result.status, show(result)).toBe(422);
-      const pointers = (result.body.errors as { source?: { pointer?: string } }[] | undefined ?? []).map((e) => e.source?.pointer);
-      expect(pointers.some((pointer) => pointer?.startsWith('/data/attributes/properties/')), show(result)).toBe(true);
+      expect(result.status, show(result)).toBe(400);
+      expect(
+        pointersOf(result).some((pointer) => pointer?.startsWith('/data/attributes/properties/')),
+        show(result),
+      ).toBe(true);
     }
   });
 
@@ -121,7 +138,7 @@ test.describe('P3.05 credentials vault', forSlice('p3/05'), () => {
       credentialType: SMTP_LOGIN,
       properties: { host: 'smtp.example.com', username: 'x' },
     });
-    expectError(result, 422, 'CREDENTIAL_TYPE_NOT_ALLOWED', '/data/attributes/credentialType');
+    expectError(result, 400, 'CREDENTIAL_TYPE_NOT_ALLOWED', '/data/attributes/credentialType');
   });
 
   test('the credential type cannot change after create', async ({ request }) => {
@@ -130,7 +147,7 @@ test.describe('P3.05 credentials vault', forSlice('p3/05'), () => {
     const result = await update(request, admin, `/api/credentials/${credential.id}`, 'credentials', credential.id, {
       credentialType: SMTP_LOGIN,
     });
-    expectError(result, 422, 'CREDENTIAL_TYPE_IMMUTABLE', '/data/attributes/credentialType');
+    expectError(result, 400, 'immutable', '/data/attributes/credentialType');
   });
 
   test('an update without a secret keeps it', async ({ request }) => {
@@ -146,6 +163,19 @@ test.describe('P3.05 credentials vault', forSlice('p3/05'), () => {
     });
   });
 
+  test('the same secret again is a new write', async ({ request }) => {
+    const token = canary();
+    const credential = await createCredential(request, admin, { secret: { token } });
+    created.push(credential.id);
+    const again = await update(request, admin, `/api/credentials/${credential.id}`, 'credentials', credential.id, {
+      secret: { token },
+    });
+    expect(again.status, show(again)).toBe(200);
+    expectNoLeak(again, token);
+    expect(resourceOf(again).attributes.secretSet).toBe(true);
+    expect(resourceOf(again).attributes.secretUpdatedAt).not.toBe(credential.attributes.secretUpdatedAt);
+  });
+
   test('changing a binding property without a new secret clears the secret', async ({ request }) => {
     const credential = await createCredential(request, admin, { secret: { token: canary() } });
     created.push(credential.id);
@@ -153,7 +183,7 @@ test.describe('P3.05 credentials vault', forSlice('p3/05'), () => {
       properties: { apiBaseUrl: 'https://api.github.com', repository: 'example/elsewhere' },
     });
     expect(moved.status, show(moved)).toBe(200);
-    expect(resourceOf(moved).attributes.secretSet).toBe(false);
+    expect(resourceOf(moved).attributes).toMatchObject({ secretSet: false, secretUpdatedAt: null });
     expect(moved.body.meta, show(moved)).toMatchObject({ secretCleared: true });
     const token = canary();
     const both = await update(request, admin, `/api/credentials/${credential.id}`, 'credentials', credential.id, {
@@ -178,8 +208,10 @@ test.describe('P3.05 credentials vault', forSlice('p3/05'), () => {
   test('a test without a secret fails SECRET_MISSING and is recorded', async ({ request }) => {
     const credential = await createCredential(request, admin);
     created.push(credential.id);
+    expect(credential.attributes).toMatchObject({ secretSet: false, secretUpdatedAt: null });
     const tested = await testCredential(request, admin, credential.id);
     expect(tested.status, show(tested)).toBe(201);
+    expect(tested.headers.location, show(tested)).toContain(`/api/credential-tests/${resourceOf(tested).id}`);
     expect(resourceOf(tested).attributes).toMatchObject({ status: 'FAILED', code: 'SECRET_MISSING' });
     const read = await call(request, admin, 'GET', `/api/credentials/${credential.id}`);
     expect(resourceOf(read).attributes).toMatchObject({ lastTestStatus: 'FAILED', lastTestCode: 'SECRET_MISSING' });
@@ -187,17 +219,27 @@ test.describe('P3.05 credentials vault', forSlice('p3/05'), () => {
     expect(resourcesOf(listed).map((row) => row.id)).toContain(resourceOf(tested).id);
   });
 
-  test('a test whose destination is a private address fails DESTINATION_BLOCKED', async ({ request }) => {
-    const token = canary();
-    const credential = await createCredential(request, admin, {
-      properties: { apiBaseUrl: 'https://127.0.0.1:9443', repository: 'example/config' },
-      secret: { token },
-    });
-    created.push(credential.id);
-    const tested = await testCredential(request, admin, credential.id);
-    expect(tested.status, show(tested)).toBe(201);
-    expect(resourceOf(tested).attributes).toMatchObject({ status: 'FAILED', code: 'DESTINATION_BLOCKED' });
-    expectNoLeak(tested, token);
+  test('a test whose destination is private fails DESTINATION_BLOCKED', async ({ request }) => {
+    // Default port 443, so the address check refuses, not the port list. None of these is in a
+    // stack's net.egress.allowed-hosts.
+    for (const apiBaseUrl of [
+      'https://127.0.0.1',
+      'https://localhost',
+      'https://[::ffff:127.0.0.1]',
+      'https://10.0.0.1',
+      'https://169.254.169.254',
+    ]) {
+      const token = canary();
+      const credential = await createCredential(request, admin, {
+        properties: { apiBaseUrl, repository: 'example/config' },
+        secret: { token },
+      });
+      created.push(credential.id);
+      const tested = await testCredential(request, admin, credential.id);
+      expect(tested.status, show(tested)).toBe(201);
+      expect(resourceOf(tested).attributes, apiBaseUrl).toMatchObject({ status: 'FAILED', code: 'DESTINATION_BLOCKED' });
+      expectNoLeak(tested, token);
+    }
   });
 
   test('a second test inside the cooldown is 429 CREDENTIAL_TEST_TOO_SOON', async ({ request }) => {
@@ -224,7 +266,7 @@ test.describe('P3.05 credentials vault', forSlice('p3/05'), () => {
     const first = await createCredential(request, admin, { name });
     created.push(first.id);
     const second = await postCredential(request, admin, { name });
-    expect(second.status, show(second)).toBe(409);
+    expectError(second, 400, 'unique', '/data/attributes/name');
   });
 
   test('a member can read credentials but not write or test them', async ({ request }) => {
@@ -248,8 +290,10 @@ test.describe('P3.05 credentials vault', forSlice('p3/05'), () => {
     const other = need(tenantB, 'TENANT_B_BASE_URL and TENANT_B_TOKEN are not set');
     const credential = await createCredential(request, admin);
     created.push(credential.id);
-    expect((await call(request, other, 'GET', `/api/credentials/${credential.id}`)).status).toBe(404);
-    expect((await testCredential(request, other, credential.id)).status).toBeGreaterThanOrEqual(400);
+    const read = await call(request, other, 'GET', `/api/credentials/${credential.id}`);
+    expect(read.status, show(read)).toBe(404);
+    const tested = await testCredential(request, other, credential.id);
+    expect(tested.status, show(tested)).toBe(404);
   });
 });
 
@@ -262,7 +306,11 @@ test.describe('P3.05 platform credentials', forSlice('p3/05'), () => {
     expectNoLeak(created, password);
     const id = resourceOf(created).id;
     try {
-      expect(resourceOf(created).attributes).toMatchObject({ credentialType: SMTP_LOGIN, secretSet: true });
+      expect(resourceOf(created).attributes).toMatchObject({
+        credentialType: SMTP_LOGIN,
+        secretSet: true,
+        properties: { host: 'smtp.example.com', username: 'acceptance' },
+      });
       const read = await call(request, platform, 'GET', `/api/admin/platform-credentials/${id}`);
       expect(read.status, show(read)).toBe(200);
       expectNoLeak(read, password);
@@ -279,7 +327,7 @@ test.describe('P3.05 platform credentials', forSlice('p3/05'), () => {
       credentialType: GITHUB_TOKEN,
       properties: { apiBaseUrl: 'https://api.github.com', repository: 'example/config' },
     });
-    expectError(result, 422, 'CREDENTIAL_TYPE_NOT_ALLOWED', '/data/attributes/credentialType');
+    expectError(result, 400, 'CREDENTIAL_TYPE_NOT_ALLOWED', '/data/attributes/credentialType');
   });
 
   test('a tenant admin cannot reach platform credentials', async ({ request }) => {
@@ -287,5 +335,24 @@ test.describe('P3.05 platform credentials', forSlice('p3/05'), () => {
     expect(list.status, show(list)).toBe(403);
     const write = await postPlatformCredential(request, admin, { secret: { password: canary() } });
     expect(write.status, show(write)).toBe(403);
+  });
+
+  test('a platform SMTP test over a plaintext relay fails TLS_REQUIRED', async ({ request }) => {
+    // Every stack runs notify.smtp.tls none against Mailpit (spec p2/07): the test never connects.
+    const platform = need(platformAdmin, 'PLATFORM_BASE_URL and PLATFORM_TOKEN are not set');
+    const password = canary();
+    const created = await postPlatformCredential(request, platform, { secret: { password } });
+    expect(created.status, show(created)).toBe(201);
+    const id = resourceOf(created).id;
+    try {
+      const tested = await testPlatformCredential(request, platform, id);
+      expect(tested.status, show(tested)).toBe(201);
+      expect(resourceOf(tested).attributes).toMatchObject({ status: 'FAILED', code: 'TLS_REQUIRED' });
+      expectNoLeak(tested, password);
+      const read = await call(request, platform, 'GET', `/api/admin/platform-credential-tests/${resourceOf(tested).id}`);
+      expect(read.status, show(read)).toBe(200);
+    } finally {
+      await deletePlatformCredential(request, platform, id);
+    }
   });
 });

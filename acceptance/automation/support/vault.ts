@@ -3,8 +3,8 @@
  *
  * Tenant credentials are the config type `credentials` on its generic routes; tests are
  * `/api/credential-tests`. Platform credentials are `/api/admin/platform-credentials` and
- * `/api/admin/platform-credential-tests`. The secret is the write-only attribute `secret`: no answer
- * ever carries it, so every helper here that reads a credential also checks the raw body.
+ * `/api/admin/platform-credential-tests`. The secret is `secret`, an input-only member of those
+ * routes: no answer ever carries it, so every helper here that writes one also checks the raw body.
  */
 import { expect, type APIRequestContext } from '@playwright/test';
 
@@ -31,6 +31,11 @@ export function rawOf(result: ApiResult): string {
 /** Asserts that `value` appears nowhere in `result`. */
 export function expectNoLeak(result: ApiResult, value: string): void {
   expect(rawOf(result).includes(value), `the secret leaked: ${show(result)}`).toBe(false);
+}
+
+/** The `source.pointer` of every error in `result`. */
+export function pointersOf(result: ApiResult): (string | undefined)[] {
+  return ((result.body.errors as { source?: { pointer?: string } }[] | undefined) ?? []).map((e) => e.source?.pointer);
 }
 
 export function postCredential(
@@ -63,7 +68,8 @@ export async function createCredential(
 }
 
 export async function deleteCredential(request: APIRequestContext, client: Client, id: string): Promise<void> {
-  await call(request, client, 'DELETE', `/api/credentials/${id}`);
+  const removed = await call(request, client, 'DELETE', `/api/credentials/${id}`);
+  expect(removed.status, show(removed)).toBe(204);
 }
 
 /** POST /api/credential-tests for `credentialId`; asserts nothing. */
@@ -88,5 +94,17 @@ export function postPlatformCredential(
 }
 
 export async function deletePlatformCredential(request: APIRequestContext, client: Client, id: string): Promise<void> {
-  await call(request, client, 'DELETE', `/api/admin/platform-credentials/${id}`);
+  const removed = await call(request, client, 'DELETE', `/api/admin/platform-credentials/${id}`);
+  expect(removed.status, show(removed)).toBe(204);
+}
+
+/** POST /api/admin/platform-credential-tests for `credentialId`; asserts nothing. */
+export function testPlatformCredential(
+  request: APIRequestContext,
+  client: Client,
+  credentialId: string,
+): Promise<ApiResult> {
+  return create(request, client, '/api/admin/platform-credential-tests', 'platform-credential-tests', {}, {
+    credential: { data: { type: 'platform-credentials', id: credentialId } },
+  });
 }
