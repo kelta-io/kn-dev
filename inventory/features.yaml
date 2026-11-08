@@ -1874,8 +1874,9 @@
     - "kn-acc:api/tests/endpoints/apps-flows.spec.ts › Endpoint index: flow versions, webhook and schedule › GET /api/flows/{flowId}/versions/{versionNumber}"
     - "kn-acc:api/tests/endpoints/apps-flows.spec.ts › Endpoint index: flow versions, webhook and schedule › POST /api/flows/{flowId}/publish"
     - "kn-acc:ui/tests/admin/automation/flows.spec.ts"
+    - "kn-dev:acceptance/automation/tests/flow-definitions.spec.ts"
   notes: |
-    planned: slice p3
+    planned: slice p3/02
 
 - id: core.flows.engine
   name: "Flow engine: state machine, JSONPath, retry/catch"
@@ -1895,11 +1896,12 @@
     - "kn-acc:platform/tests/flows.spec.ts › Flow runs › a launched flow branches on its input and logs each step"
     - "kn-acc:platform/tests/flows.spec.ts › Flow runs › a record-triggered flow updates the record it fired on"
     - "kn-acc:platform/tests/flows.spec.ts › Flow runs › an inactive flow is refused with FLOW_INACTIVE"
+    - "kn-dev:acceptance/automation/tests/flow-runs.spec.ts"
   notes: |
     Inputs are read as `$.input.<key>` (manual/MCP/HTTP invocation double-wraps) — keep one boundary shape only.
     finding: status.md says 8 state types; FlowDefinitionParser accepts 9 (incl. InvokeFlow), and the designer has property panels for 8 (none for InvokeFlow).
     finding: flow `TimeoutSeconds` is parsed but not enforced (ROADMAP pitfall); waits inside Parallel/Map are not resumable.
-    planned: slice p3
+    planned: slice p3/03
 
 - id: core.flows.designer
   name: "Visual flow designer"
@@ -1923,7 +1925,7 @@
   notes: |
     finding: the `ActionHandlerDescriptor` SPI is not consumed by the builder; a new handler needs hardcoded UI wiring.
     finding: INVOKE_SCRIPT and OUTBOUND_MESSAGE are offered in the step picker with no parameter form.
-    planned: slice p3
+    planned: slice p3/13
 
 - id: core.flows.step-catalog
   name: "Flow step resource list"
@@ -1940,9 +1942,10 @@
   docs: []
   tests:
     - "kn-acc:api/tests/endpoints/apps-flows.spec.ts › Endpoint index: flow runs › GET /api/flows/resources"
+    - "kn-dev:acceptance/automation/tests/flow-definitions.spec.ts"
   notes: |
     planned: api/ — flow step resource list status and shape
-    planned: slice p3
+    planned: slice p3/02
 
 - id: core.flows.executions
   name: "Flow runs: start, monitor, cancel, retry, step logs"
@@ -1979,9 +1982,10 @@
     - "kn-acc:platform/tests/flows.spec.ts › Flow runs › a launched flow branches on its input and logs each step"
     - "kn-acc:platform/tests/flows.spec.ts › Flow runs › a record-triggered flow updates the record it fired on"
     - "kn-acc:ui/tests/admin/automation/flow-step-logging.spec.ts"
+    - "kn-dev:acceptance/automation/tests/flow-runs.spec.ts"
   notes: |
     Per-flow step logging FULL / ERRORS_ONLY / NONE; FLOW_INACTIVE, FLOW_NOT_LAUNCHABLE, FLOW_HAS_ACTIVE_EXECUTIONS errors.
-    planned: slice p3
+    planned: slice p3/03
 
 - id: core.flows.record-triggers
   name: "Record-triggered flows"
@@ -2003,7 +2007,7 @@
     - "kn-acc:platform/tests/lost-events.spec.ts › Lost events › the record-triggered flow runs on every record written around the crash"
   notes: |
     A record-triggered run starts as the user who wrote the record, not the record's creator (kelta#2137).
-    planned: slice p3
+    planned: slice p3/07
 
 - id: core.flows.schedule-triggers
   name: "Scheduled (cron) flows"
@@ -2022,8 +2026,9 @@
   tests:
     - "kn-acc:api/tests/endpoints/apps-flows.spec.ts › Endpoint index: flow versions, webhook and schedule › GET /api/flows/{flowId}/runs"
     - "kn-acc:api/tests/endpoints/apps-flows.spec.ts › Endpoint index: flow versions, webhook and schedule › GET /api/flows/{flowId}/schedule"
+    - "kn-dev:acceptance/automation/tests/flow-runs.spec.ts"
   notes: |
-    planned: slice p3
+    planned: slice p3/03
 
 - id: core.flows.webhook-triggers
   name: "Inbound webhook flows"
@@ -2067,7 +2072,7 @@
   tests: []
   notes: |
     External publishers use `kelta.trigger.<tenantId>.<topic>`; keep the subject (black-box rule 2).
-    planned: slice p3
+    planned: slice p3/09
 
 - id: core.flows.member-launchable
   name: "Screen / member-launchable flows"
@@ -2102,7 +2107,7 @@
     - "harness:FlowWaitResumeScenarioTest#*"
   notes: |
     finding: event-based Wait publisher hook is still TODO (status.md).
-    planned: slice p3
+    planned: slice p3/08
 
 - id: core.flows.log-retention
   name: "Flow and job log retention"
@@ -2124,7 +2129,7 @@
     - "kn-acc:ui/tests/admin/automation/flow-retention-days.spec.ts"
   notes: |
     Dry-run by default (`kelta.flow.retention.dry-run`).
-    planned: slice p3
+    planned: slice p3/04
 
 - id: core.flows.record-actions
   name: "Record actions: create, update, delete, query, field update"
@@ -2148,7 +2153,7 @@
     - "kn-acc:platform/tests/flows.spec.ts › Flow runs › a launched flow creates a record from its input"
     - "kn-acc:platform/tests/flows.spec.ts › Flow runs › a record-triggered flow updates the record it fired on"
   notes: |
-    planned: slice p3
+    planned: slice p3/06
 
 - id: core.flows.logic-actions
   name: "Logic actions: decision, log message, trigger flow"
@@ -2221,7 +2226,7 @@
   tests: []
   notes: |
     Registered only conditionally in IntegrationModule (the extractor does not capture the condition).
-    planned: slice p3
+    planned: slice p3/06
 
 - id: core.flows.retired-actions
   name: "Retired flow actions DELAY and CREATE_TASK"
@@ -2285,9 +2290,10 @@
     - "kn-acc:api/tests/endpoints/config-scheduled-jobs.spec.ts › Endpoint index: scheduled job actions › POST /api/scheduled-jobs/{id}/pause"
     - "kn-acc:api/tests/endpoints/config-scheduled-jobs.spec.ts › Endpoint index: scheduled job actions › POST /api/scheduled-jobs/{id}/resume"
     - "kn-acc:ui/tests/admin/automation/scheduled-jobs.spec.ts"
+    - "kn-dev:acceptance/automation/tests/scheduled-jobs.spec.ts"
   notes: |
     REPORT_EXPORT emails a CSV to `config.recipients`.
-    planned: slice p3
+    planned: slice p3/01
 
 - id: core.approvals.processes
   name: "Approval process definitions"
@@ -2310,7 +2316,7 @@
     - "e2e:admin/automation/approvals.spec.ts › *"
     - "kn-acc:ui/tests/admin/automation/approvals.spec.ts"
   notes: |
-    planned: slice p3
+    planned: slice p3/11
 
 - id: core.approvals.runtime
   name: "Approval submit / approve / reject / recall + record locking"
@@ -2348,7 +2354,7 @@
     - "kn-acc:api/tests/endpoints/apps-approvals.spec.ts › Endpoint index: approvals › POST /api/approvals/{instanceId}/reject"
   notes: |
     Actor comes from X-User-Id; body ids are inert. Missing: queue-approver semantics, row-level read restriction (approvals are tenant-visible).
-    planned: slice p3
+    planned: slice p3/11
 
 - id: core.approvals.inbox
   name: "Approvals inbox (end-user app)"
@@ -2367,7 +2373,7 @@
     - "e2e:end-user/approvals-inbox.spec.ts › *"
     - "kn-acc:ui/tests/end-user/approvals-inbox.spec.ts"
   notes: |
-    planned: slice p3
+    planned: slice p3/12
 
 - id: core.scripts.scripts
   name: "Scripts: author, execute, execution logs"
@@ -2815,7 +2821,7 @@
   notes: |
     Secrets are credentials in the vault, never settings (ROADMAP Unified settings).
     planned: api/ — credential CRUD never returns the secret; typed validation
-    planned: slice p3
+    planned: slice p3/05
 
 - id: core.tenancy.config-health
   name: "Config-health governance score"
@@ -4586,7 +4592,7 @@
     - "kn-acc:platform/tests/email.spec.ts › Email › a flow's email step sends the mail and logs it as a workflow mail"
   notes: |
     planned: platform/ — email-alert flow action delivers to Mailpit
-    planned: slice p3
+    planned: slice p3/10
 
 - id: notify.in-app-notifications
   name: "In-app notifications and bell"

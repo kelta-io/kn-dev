@@ -910,6 +910,9 @@ first, plain git over HTTPS later (spec p2 → Decisions, Q4).
 - Gate: the Phase 3 slice tests: flow runs end to end, Wait/resume, scheduled jobs, inbound
   webhooks, approvals + inbox, email send. After this gate, a tenant that uses only core
   features can start its migration.
+- Slices: [`specs/p3/README.md`](specs/p3/README.md) (draft, 2026-11-08): slices 01–16, their
+  order, design calls and the questions for Craig (inbound webhooks, scripts, `SQL_QUERY`,
+  retention scope, the git credential, OAuth credentials).
 
 **Phase 4 — Module host v2 + SDKs**: everything in protocol v2 incl. the **wasm runtime mode**
 (WIT world `kn:extension`, Rust + JS guest SDKs), edge module routing incl.

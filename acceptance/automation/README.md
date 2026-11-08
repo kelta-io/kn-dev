@@ -1,0 +1,46 @@
+# acceptance/automation/ — Kelta Next automation, black-box
+
+Playwright specs for Phase 3 (Automation, [`specs/p3/README.md`](../../specs/p3/README.md)): scheduled
+jobs, flows, approvals, the vault and the git connector. Kelta Next only. Every case is declared
+with `forSlice('p3/NN')` (`support/slices.ts`, the same file as every suite's), so it is tagged
+`@p3-NN` and skips until the stack under test has built that slice.
+
+**Status (2026-11-08):** written with specs p3/01–03, before any Phase 3 slice is built; none has
+run. The suite is in no gate list yet: the Phase 1 and Phase 2 gates leave later-phase cases out by
+rule, and this suite is new, so their `cases:` counts are unchanged. Slice p3/16 adds it to
+`acceptance/gate/p3.yaml`.
+
+## Environment
+
+As [`support/api.ts`](support/api.ts) documents: `API_BASE_URL` and `API_TOKEN` (a tenant A admin
+without the platform-admin grant), optionally `MEMBER_TOKEN`, `TENANT_B_BASE_URL` with
+`TENANT_B_TOKEN`, `RUN_WAIT_MS`, and `KN_PHASE` / `KN_SLICES` (`support/slices.ts`).
+
+```bash
+cd acceptance/automation && npm ci
+KN_PHASE=3 API_BASE_URL=http://localhost:8080/dev API_TOKEN=… npx playwright test
+npm run typecheck
+```
+
+Two cases wait for a once-a-minute schedule to fire (up to three minutes each).
+
+| File | Kind | Spec rows (§6) |
+|---|---|---|
+| `support/api.ts` | environment, clients, JSON:API calls, scratch collections | — |
+| `support/flows.ts` | scheduled jobs, job runs, flows and flow runs | — |
+| `support/slices.ts` | `forSlice` (../gate/README.md → Later-phase cases) | — |
+| `tests/scheduled-jobs.spec.ts` | Playwright `request` spec | spec p3/01 §6 |
+| `tests/flow-definitions.spec.ts` | Playwright `request` spec | spec p3/02 §6 |
+| `tests/flow-runs.spec.ts` | Playwright `request` spec | spec p3/03 §6 |
+
+## Inventory rows
+
+Row ids from [`kn-dev/inventory/features.yaml`](https://github.com/kelta-io/kn-dev/blob/main/inventory/features.yaml)
+on main. Test paths are relative to `acceptance/automation/`; kn-dev's `extract_acceptance.py`
+reads this table as `kn-dev:acceptance/automation/<test>`.
+
+| Test | Inventory rows |
+|---|---|
+| `tests/scheduled-jobs.spec.ts` | `core.flows.scheduled-jobs` |
+| `tests/flow-definitions.spec.ts` | `core.flows.definitions`, `core.flows.step-catalog` |
+| `tests/flow-runs.spec.ts` | `core.flows.engine`, `core.flows.executions`, `core.flows.schedule-triggers` |
