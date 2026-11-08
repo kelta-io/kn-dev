@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/*"]
 
 [workspace.package]
-version = "0.1.2"
+version = "0.1.3"
 edition = "2024"
 rust-version = "1.99"
 license = "MIT"
@@ -39,21 +39,21 @@ kn-db = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.22.3" }
 kn-nats = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.22.3" }
 kn-outbox = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.22.3" }
 sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "postgres", "uuid", "migrate", "macros"] }
-kn-core = { git = "https://github.com/kelta-io/kn-core", tag = "v0.34.1" }
+kn-core = { git = "https://github.com/kelta-io/kn-core", tag = "v0.34.2" }
 kn-settings = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.22.3" }
 async-nats = { version = "0.51", default-features = false, features = ["crypto", "jetstream", "kv", "nkeys", "nuid", "ring", "server_2_10", "server_2_11"] }
 kn-service = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.22.3" }
 tokio-util = { version = "0.7", features = ["rt"] }
 opentelemetry = "0.33"
-core-api = { git = "https://github.com/kelta-io/kn-core", tag = "v0.34.1" }
-core-catalogs = { git = "https://github.com/kelta-io/kn-core", tag = "v0.34.1" }
-core-metadata = { git = "https://github.com/kelta-io/kn-core", tag = "v0.34.1" }
+core-api = { git = "https://github.com/kelta-io/kn-core", tag = "v0.34.2" }
+core-catalogs = { git = "https://github.com/kelta-io/kn-core", tag = "v0.34.2" }
+core-metadata = { git = "https://github.com/kelta-io/kn-core", tag = "v0.34.2" }
 kn-jsonapi = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.22.3" }
 axum = "0.8"
 jiff = { version = "0.2", features = ["serde"] }
 kn-routes = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.22.3" }
 insta = "1"
-core-settings = { git = "https://github.com/kelta-io/kn-core", tag = "v0.34.1" }
+core-settings = { git = "https://github.com/kelta-io/kn-core", tag = "v0.34.2" }
 
 kn-telemetry = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.22.3" }
 clap = { version = "4", features = ["derive"] }
