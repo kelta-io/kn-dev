@@ -48,6 +48,12 @@ export const CORE_QUOTAS = {
   'quota.api-calls-per-day': { counter: 'period', default: null },
 } as const;
 
+/**
+ * Guest budgets (spec p2/25 → Budget): `quota.` settings the edge debits at admission, with no
+ * counter (their definitions' `quota` is null), so their reads carry no `meta.usage`.
+ */
+export const GUEST_BUDGETS = ['quota.guest-api-calls-per-day', 'quota.guest-records-per-day', 'quota.guest-max-concurrent'] as const;
+
 export type QuotaKey = keyof typeof CORE_QUOTAS;
 export const QUOTA_KEYS = Object.keys(CORE_QUOTAS) as QuotaKey[];
 

@@ -29,6 +29,7 @@ import {
   writeValue,
 } from '../support/settings';
 import {
+  CORE_QUOTAS,
   QUOTA_KEYS,
   editionOf,
   patchEdition,
@@ -57,8 +58,15 @@ test.describe('P2.06 tier precedence', forSlice('p2/06'), () => {
       if (read.source.scope === 'tenant') {
         continue; // another suite's override; precedence is the next case's
       }
+      const seeded = seededValue(key, edition);
+      if (seeded === undefined) {
+        // No tier value is seeded (`quota.api-calls-per-day`, spec p2/18): the default applies.
+        expect(read.source, key).toEqual({ scope: 'default' });
+        expect(read.value, key).toEqual(CORE_QUOTAS[key].default);
+        continue;
+      }
       expect(read.source, key).toEqual({ scope: 'tier', scopeId: edition });
-      expect(read.value, key).toEqual(seededValue(key, edition));
+      expect(read.value, key).toEqual(seeded);
     }
   });
 
