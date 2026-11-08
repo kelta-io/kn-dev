@@ -5,7 +5,7 @@ jobs, flows, approvals, the vault and the git connector. Kelta Next only. Every 
 with `forSlice('p3/NN')` (`support/slices.ts`, the same file as every suite's), so it is tagged
 `@p3-NN` and skips until the stack under test has built that slice.
 
-**Status (2026-11-08):** written with specs p3/01–03, before any Phase 3 slice is built; none has
+**Status (2026-11-08):** written with specs p3/01–03 and p3/05, before any Phase 3 slice is built; none has
 run. The suite is in no gate list yet: the Phase 1 and Phase 2 gates leave later-phase cases out by
 rule, and this suite is new, so their `cases:` counts are unchanged. Slice p3/16 adds it to
 `acceptance/gate/p3.yaml`.
@@ -14,7 +14,7 @@ rule, and this suite is new, so their `cases:` counts are unchanged. Slice p3/16
 
 As [`support/api.ts`](support/api.ts) documents: `API_BASE_URL` and `API_TOKEN` (a tenant A admin
 without the platform-admin grant), optionally `MEMBER_TOKEN`, `TENANT_B_BASE_URL` with
-`TENANT_B_TOKEN`, `RUN_WAIT_MS`, and `KN_PHASE` / `KN_SLICES` (`support/slices.ts`).
+`TENANT_B_TOKEN`, `PLATFORM_BASE_URL` with `PLATFORM_TOKEN` (a platform admin's session), `RUN_WAIT_MS`, and `KN_PHASE` / `KN_SLICES` (`support/slices.ts`).
 
 ```bash
 cd acceptance/automation && npm ci
@@ -29,9 +29,11 @@ Two cases wait for a once-a-minute schedule to fire (up to three minutes each).
 | `support/api.ts` | environment, clients, JSON:API calls, scratch collections | — |
 | `support/flows.ts` | scheduled jobs, job runs, flows and flow runs | — |
 | `support/slices.ts` | `forSlice` (../gate/README.md → Later-phase cases) | — |
+| `support/vault.ts` | credentials, platform credentials, credential tests, leak checks | — |
 | `tests/scheduled-jobs.spec.ts` | Playwright `request` spec | spec p3/01 §6 |
 | `tests/flow-definitions.spec.ts` | Playwright `request` spec | spec p3/02 §6 |
 | `tests/flow-runs.spec.ts` | Playwright `request` spec | spec p3/03 §6 |
+| `tests/credentials.spec.ts` | Playwright `request` spec | spec p3/05 §6 |
 
 ## Inventory rows
 
@@ -44,3 +46,4 @@ reads this table as `kn-dev:acceptance/automation/<test>`.
 | `tests/scheduled-jobs.spec.ts` | `core.flows.scheduled-jobs` |
 | `tests/flow-definitions.spec.ts` | `core.flows.definitions`, `core.flows.step-catalog` |
 | `tests/flow-runs.spec.ts` | `core.flows.engine`, `core.flows.executions`, `core.flows.schedule-triggers` |
+| `tests/credentials.spec.ts` | `core.tenancy.credentials-vault` |

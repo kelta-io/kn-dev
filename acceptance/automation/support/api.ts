@@ -5,7 +5,7 @@
  * Kelta Next only. Every route is JSON:API (spec p2/40): requests and answers are
  * `application/vnd.api+json`.
  *
- * Status (2026-11-08): written with specs p3/01–03, before any Phase 3 slice is built. Every case
+ * Status (2026-11-08): written with specs p3/01–03 and p3/05, before any Phase 3 slice is built. Every case
  * is declared with `forSlice('p3/NN')` and skips until its slice lands.
  *
  * Environment:
@@ -17,6 +17,9 @@
  *                      member cases skip without it.
  *   TENANT_B_BASE_URL  optional. Same as API_BASE_URL for a second tenant B; the cross-tenant
  *   TENANT_B_TOKEN     cases skip without both. TENANT_B_TOKEN is a tenant B admin.
+ *   PLATFORM_BASE_URL  optional. Base URL up to "/api" for a platform admin (a signed-in user with
+ *   PLATFORM_TOKEN     an effective platform-admin grant, not a PAT); the platform-credential
+ *                      cases (spec p3/05) skip without both.
  *   RUN_WAIT_MS        optional. How long a case waits for a run to reach a final status
  *                      (default 60000). A scheduled run fires within the scheduler's tick
  *                      (`jobs.scheduler.tick-seconds`, default 5) of its due time.
@@ -49,6 +52,11 @@ export const tenantB: Client | null =
   optional('TENANT_B_BASE_URL') === null || optional('TENANT_B_TOKEN') === null
     ? null
     : { label: 'tenant B admin', base: trimBase(optional('TENANT_B_BASE_URL') ?? ''), token: optional('TENANT_B_TOKEN') };
+
+export const platformAdmin: Client | null =
+  optional('PLATFORM_BASE_URL') === null || optional('PLATFORM_TOKEN') === null
+    ? null
+    : { label: 'platform admin', base: trimBase(optional('PLATFORM_BASE_URL') ?? ''), token: optional('PLATFORM_TOKEN') };
 
 export const RUN_WAIT_MS = Number(optional('RUN_WAIT_MS') ?? '60000');
 

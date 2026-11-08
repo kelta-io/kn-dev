@@ -2819,6 +2819,7 @@
     - "kn-acc:api/tests/endpoints/config-credentials.spec.ts › Endpoint index: credentials › POST /api/credentials/test"
     - "kn-acc:api/tests/endpoints/config-credentials.spec.ts › Endpoint index: credentials › POST /api/credentials/{id}/oauth/authorize-url"
     - "kn-acc:api/tests/endpoints/config-credentials.spec.ts › Endpoint index: credentials › POST /api/credentials/{id}/test"
+    - "kn-dev:acceptance/automation/tests/credentials.spec.ts"
   notes: |
     Secrets are credentials in the vault, never settings (ROADMAP Unified settings).
     planned: api/ — credential CRUD never returns the secret; typed validation
