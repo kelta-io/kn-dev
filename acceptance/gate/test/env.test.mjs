@@ -120,7 +120,7 @@ describe("env.sh", () => {
     const suites = ["p1.yaml", "p2.yaml"].flatMap((name) => loadList(path.join(GATE_DIR, name)).list.suites);
     for (const suite of suites) {
       for (const script of suite.probes ? Object.keys(suite.probes) : [null]) {
-        const args = ["--known", suite.id, ...(script ? [script] : [])];
+        const args = ["--known", suite.fixture ?? suite.id, ...(script ? [script] : [])];
         await assert.doesNotReject(run("bash", [ENV_SH, ...args]), `env.sh ${args.join(" ")}`);
       }
     }
