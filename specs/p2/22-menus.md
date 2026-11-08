@@ -6,6 +6,11 @@
 > switcher changes the nav and the choice follows the user` (no `nav-item-second-home`) failed: open. R2–R4 and C4's user value:
 > the server side is built (spec p2/23's settings half); the shell does not write `ui.nav.menu` yet,
 > and their browser cases have not run. `shell.density` needs slice 23's density.
+> Gate run 42474510326 (2026-11-08, both topologies) failed the same two. `› sources expand` was the
+> test: it granted read to the admin's profile, not the member's, and the `collections` source lists
+> what the caller may read (no cap); the member cases now take the member grant. The switcher is
+> kn-shell: `AppChrome.tsx` keeps the choice in component state and never writes the user value, so a
+> second browser opens the first menu (§4 → App switcher: "A choice writes the user value"). Open.
 > **Repos:** kn-protocol, kn-core, kn-sdk-web, kn-shell, kn-dev · **Extractor session:** p2/22, 23, 28 extraction, 2026-11-06 · **Implementer session:** separate session required
 > **Reference:** `kelta-io/kelta` at `2b75fbd47d12b0c1af6034276c5d2af3f2c1f505` — trust the code at that SHA over any doc.
 

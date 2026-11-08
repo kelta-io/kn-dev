@@ -757,6 +757,11 @@ the save's `PATCH` before reloading.
   (rule 4): a follow-up moves them.
 - An admin-ui reset that recreates every setup row writes each through the pipeline: about 10 s for
   41 routes.
+- `kn.admin-changes` reads every config type of the admin set in parallel (`page[size]=1000`). In
+  gate run 42474510326 (split) the seven reads landed on one `kn-core` replica and each took 5.3 to
+  6 s, so `› safe mode recovers a broken admin view` missed its 5 s wait for the empty list after the
+  reset (the reset answered `201`; on all-in-one, spread over two replicas, they took 1 to 2 s). The
+  case waits 30 s; the read's latency is open in kn-core.
 - A user's locale change emits no `manifest.changed`; menu item keys with `_` cannot be overlaid; the
   managed-by-git refusal is not enforced on these types.
 - `kn` does not yet embed `kn config refresh` or `kn ui reset`, and is not pinned to this kn-core: both

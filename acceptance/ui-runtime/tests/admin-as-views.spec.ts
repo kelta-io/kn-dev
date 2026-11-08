@@ -345,7 +345,9 @@ test.describe('P2.41 admin as views', forSlice('p2/41'), () => {
       await page.goto(adminPath('/recovery'));
       await page.getByTestId('admin-changes-reset-all').click();
       await page.getByTestId('confirm-dialog-confirm').click();
-      await expect(page.getByTestId('admin-changes-empty')).toBeVisible();
+      // The list re-reads every config type of the admin set (`page[size]=1000` each, in parallel):
+      // on one loaded replica each read took over 5 s (gate 42474510326, split).
+      await expect(page.getByTestId('admin-changes-empty')).toBeVisible({ timeout: 30_000 });
       expect((await render(request, 'core.setup')).status).toBe(200);
       const audit = await api(request, 'GET', '/api/audit-events?filter[eventType][eq]=ui.safe-mode.entered');
       expect(audit.status).toBe(200);
