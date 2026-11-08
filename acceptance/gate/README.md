@@ -335,7 +335,8 @@ The selected complete checked list must exist. [`p2.yaml`](p2.yaml) is Phase 2's
 list: every Phase 1 suite again plus `metadata-contract`, `authz` (and its runtime pass),
 `config`, `ui-runtime` and the installed Node probe, with `KN_PHASE=2`. Its Phase 2 fixtures:
 tenant C (`gate-c`, empty: the config round trip's `EMPTY_*`), a PAT of tenant A's admin
-(`PAT_TOKEN`), the member's and minimum user's profile ids (`MEMBER_PROFILE`, `OTHER_PROFILE`)
+(`PAT_TOKEN`), a `PORTAL` user on Standard User and the PAT tenant A's admin mints for it
+(`PORTAL_TOKEN`, p2/25 R14, p2/33 R19), the member's and minimum user's profile ids (`MEMBER_PROFILE`, `OTHER_PROFILE`)
 and the pinned `kn` image's binary copied into the runner (`KN_CONFIG_BIN`,
 `KN_CONFIG_EXPORT_BIN`). The Phase 1 cases Phase 2 supersedes are `status: proposed` exclusions
 until Craig accepts them. Selecting a phase does not create missing acceptance.

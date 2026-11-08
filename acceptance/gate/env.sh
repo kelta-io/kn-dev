@@ -116,14 +116,14 @@ mint() {
   (umask 077 && sed -n 's/^\(ACCESS\|ID\)_TOKEN=//p' <<<"$out" >>"$file.minted")
   export "${1?}"
 }
-# pat <var> <tenant base> <name>: a one-day personal access token of the token in API_TOKEN
-# (POST /api/me/tokens), registered for ./scan-secrets.sh like the minted tokens.
+# pat <var> <tenant base> <name> [path]: a one-day personal access token, minted with API_TOKEN
+# (POST <path>, default /api/me/tokens: its own), registered for ./scan-secrets.sh like the minted tokens.
 pat() {
-  local out
+  local out path="${4:-/api/me/tokens}"
   out="$(mktemp -p "$(dirname "$file")" .env.XXXXXX)"
   jq -cn --arg n "$3-$(date +%s)" --arg e "$(date -u -d '+1 day' +%Y-%m-%dT%H:%M:%SZ)" \
       '{data: {type: "personal-access-tokens", attributes: {name: $n, expiresAt: $e}}}' \
-    | curl -sS --max-time 30 -o "$out" -w '%{http_code}' -X POST "$2/api/me/tokens" \
+    | curl -sS --max-time 30 -o "$out" -w '%{http_code}' -X POST "$2$path" \
         -H @<(printf 'Authorization: Bearer %s\n' "$API_TOKEN") \
         -H 'Content-Type: application/vnd.api+json' -H 'Accept: application/vnd.api+json' --data-binary @- \
     | grep -qx 201 || { rm -f "$out"; die "minting a PAT at $2 failed"; }
@@ -132,6 +132,11 @@ pat() {
   [[ -n "${!1}" ]] || die "the PAT answer at $2 holds no token"
   (umask 077 && printf '%s\n' "${!1}" >>"$file.minted")
   export "${1?}"
+}
+# portal: PORTAL_TOKEN, a PAT tenant A's admin mints for the fixtures' PORTAL user (after admin_a).
+portal() {
+  [[ -n "${GATE_PORTAL_USER_ID:-}" ]] || die "$suite needs the PORTAL user (fixtures.sh with KN_PHASE=2)"
+  pat PORTAL_TOKEN "$A_BASE" kn-gate-portal "/api/admin/users/$GATE_PORTAL_USER_ID/tokens"
 }
 admin_a() { mint API_TOKEN "$GATE_A_ISSUER" "$GATE_A_USERNAME" GATE_A_PASSWORD "$@"; }
 member() { mint MEMBER_TOKEN "$GATE_A_ISSUER" "$GATE_MEMBER_USERNAME" GATE_MEMBER_PASSWORD; }
@@ -237,7 +242,7 @@ case "$suite" in
     export API_BASE_URL="$A_BASE" ALLOW_MUTATION=1
     probe_common
     export PGUSER="$GATE_PG_USER" PGPASSWORD="$GATE_PG_PASSWORD"
-    admin_a; member; tenant_b ;;
+    admin_a; member; tenant_b; portal ;;
   kn-authz | kn-authz-runtime)
     export API_BASE_URL="$A_BASE" OIDC_ISSUER_BASE="$GATE_ISSUER_BASE" ALLOW_MUTATION=1
     admin_a; platform; tenant_b
@@ -280,6 +285,7 @@ case "$suite" in
       # Search (p2/32) and profile and user setting values (p2/23) are built in Phase 2.
       export SEARCH_CHECK=1 KN_PROFILE_USER_VALUES=1
       export MEMBER_USER_ID="$GATE_MEMBER_USER_ID" MEMBER_PROFILE_ID="$GATE_MEMBER_PROFILE_ID"
+      portal
       export REALTIME_ISSUER="$GATE_A_ISSUER" REALTIME_USERNAME="$GATE_A_USERNAME" REALTIME_PASSWORD="$GATE_A_PASSWORD"
       export REALTIME_CLIENT_ID="$GATE_TOKEN_CLIENT" REALTIME_EXPIRING_CLIENT_ID="$GATE_EXPIRING_CLIENT"
     fi
