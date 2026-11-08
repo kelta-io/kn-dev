@@ -193,7 +193,17 @@ are not related lists.
 `metadata/system/records/ui-views.json` seeds the setup views that routes target by name:
 `core.views`, `core.views.new` and `core.views.edit` (spec p2/35), and spec p2/19's
 generated admin screens: `core.config-editor`, `core.setup-audit`, `core.config-dictionary`,
-`core.settings`, `core.quotas` and `core.tenants`. A seeded view is an ordinary
+`core.settings`, `core.quotas` and `core.tenants`. The record page step (spec p2/35 R16): the
+collection page `core.collections.detail` holds a `kn.action-button` "Record page" to the route
+`core.collections.record-page` (`/collections/:id/record-page`, `CUSTOMIZE_APPLICATION`), whose
+view holds the setup block `kn.record-page-start`: it opens `core.views.edit` on the view of the
+collection's general `detail.page` assignment, else on the collection's own
+`tenant.record-page.<collection>` (made unpublished from `@kn/blocks`' `defaultRecordView` when
+missing); the builder offers Assign after publish. Forms work the same: the "Record form" button
+goes to `core.collections.record-form` (`/collections/:id/record-form`), whose
+`kn.record-page-start` has `slot: form.page`; a new `tenant.record-form.<collection>` starts from
+the detail page (its assigned view, else the generated one), and Assign writes `form.page`. A
+seeded view is an ordinary
 `ui-views` row: the builder edits it as it edits any other. `core-views`
 `seeded_views_are_valid` checks each one against the seeded catalog and routes.
 

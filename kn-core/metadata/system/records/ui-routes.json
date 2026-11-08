@@ -297,6 +297,38 @@
       "sortOrder": 0
     },
     {
+      "name": "core.collections.record-page",
+      "path": "/collections/:id/record-page",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.collections.record-page"
+      },
+      "title": "Record page",
+      "permissions": [
+        "CUSTOMIZE_APPLICATION"
+      ],
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.collections.record-form",
+      "path": "/collections/:id/record-form",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.collections.record-form"
+      },
+      "title": "Record form",
+      "permissions": [
+        "CUSTOMIZE_APPLICATION"
+      ],
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
       "name": "core.collections.edit",
       "path": "/collections/:id/edit",
       "area": "setup",

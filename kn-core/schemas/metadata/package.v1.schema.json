@@ -6697,6 +6697,70 @@
         },
         {
           "a11y": {
+            "keyboard": [],
+            "notes": "A busy region while it finds or creates the view; an error with Retry if it cannot.",
+            "pattern": "none"
+          },
+          "bundle": "setup",
+          "category": "builder",
+          "codeExport": null,
+          "description": "Opens the builder on the collection's assigned record page or form, or on a new one: a page from the generated page, a form from the detail page.",
+          "displayName": "Record page start",
+          "events": [],
+          "icon": "layout-grid",
+          "key": "kn.record-page-start",
+          "placements": [
+            "view"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "collection": {
+                "description": "The collection's id; a route binds it.",
+                "title": "Collection",
+                "type": "string",
+                "x-kn-bindable": true,
+                "x-kn-order": 0
+              },
+              "editRoute": {
+                "description": "The builder's route, opened with the view's name.",
+                "title": "Edit route",
+                "type": "string",
+                "x-kn-order": 1,
+                "x-kn-ref": {
+                  "by": "key",
+                  "onDelete": "restrict",
+                  "scope": "tenant",
+                  "type": "ui-routes"
+                }
+              },
+              "slot": {
+                "default": "detail.page",
+                "description": "The record page (detail.page) or the record form (form.page); a form starts from the detail page.",
+                "enum": [
+                  "detail.page",
+                  "form.page"
+                ],
+                "title": "Slot",
+                "type": "string",
+                "x-kn-order": 2
+              }
+            },
+            "required": [
+              "collection",
+              "editRoute"
+            ],
+            "type": "object"
+          },
+          "slots": [],
+          "testIds": {
+            "parts": [],
+            "root": null
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
             "keyboard": [
               {
                 "action": "On the collapse button, collapses or expands the section.",
@@ -12802,6 +12866,38 @@
           "area": "setup",
           "chrome": "setup",
           "enabled": true,
+          "name": "core.collections.record-page",
+          "path": "/collections/:id/record-page",
+          "permissions": [
+            "CUSTOMIZE_APPLICATION"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "ref": "core.collections.record-page"
+          },
+          "title": "Record page"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.collections.record-form",
+          "path": "/collections/:id/record-form",
+          "permissions": [
+            "CUSTOMIZE_APPLICATION"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "ref": "core.collections.record-form"
+          },
+          "title": "Record form"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
           "name": "core.collections.edit",
           "path": "/collections/:id/edit",
           "permissions": [
@@ -14528,6 +14624,48 @@
         },
         {
           "area": "setup",
+          "key": "core.builder.assign",
+          "locale": "en",
+          "text": "Assign"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.assignFailed",
+          "locale": "en",
+          "text": "The page is published, but it was not assigned to {collection}"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.assignFormFailed",
+          "locale": "en",
+          "text": "The form is published, but it was not assigned to {collection}"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.assignFormOffer",
+          "locale": "en",
+          "text": "Use this form for every record of {collection}?"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.assignOffer",
+          "locale": "en",
+          "text": "Show this page for every record of {collection}?"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.assigned",
+          "locale": "en",
+          "text": "Record page assigned"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.assignedForm",
+          "locale": "en",
+          "text": "Record form assigned"
+        },
+        {
+          "area": "setup",
           "key": "core.builder.bind",
           "locale": "en",
           "text": "Bind {name}"
@@ -14567,6 +14705,12 @@
           "key": "core.builder.collection",
           "locale": "en",
           "text": "Collection"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.collectionFields",
+          "locale": "en",
+          "text": "{collection} fields"
         },
         {
           "area": "setup",
@@ -14669,6 +14813,12 @@
           "key": "core.builder.failed",
           "locale": "en",
           "text": "The builder could not load this view"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.fieldPlaced",
+          "locale": "en",
+          "text": "Placed"
         },
         {
           "area": "setup",
@@ -14828,9 +14978,21 @@
         },
         {
           "area": "setup",
+          "key": "core.builder.previewNoRecord",
+          "locale": "en",
+          "text": "There is no record to show"
+        },
+        {
+          "area": "setup",
           "key": "core.builder.previewNote",
           "locale": "en",
           "text": "Preview shows your own data and permissions, not what another user sees"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.previewRecord",
+          "locale": "en",
+          "text": "Record to show"
         },
         {
           "area": "setup",
@@ -14957,6 +15119,24 @@
           "key": "core.builder.sources",
           "locale": "en",
           "text": "Data sources"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.startFromDetail",
+          "locale": "en",
+          "text": "Start from the detail page"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.startFromDetailFailed",
+          "locale": "en",
+          "text": "The detail page could not be read"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.startedFromDetail",
+          "locale": "en",
+          "text": "Started from the detail page"
         },
         {
           "area": "setup",
@@ -16460,6 +16640,42 @@
           "key": "core.quotas.used",
           "locale": "en",
           "text": "Used"
+        },
+        {
+          "area": "setup",
+          "key": "core.recordPage.failed",
+          "locale": "en",
+          "text": "The record page could not be opened"
+        },
+        {
+          "area": "setup",
+          "key": "core.recordPage.formFailed",
+          "locale": "en",
+          "text": "The record form could not be opened"
+        },
+        {
+          "area": "setup",
+          "key": "core.recordPage.formStarting",
+          "locale": "en",
+          "text": "Opening the record form…"
+        },
+        {
+          "area": "setup",
+          "key": "core.recordPage.formViewName",
+          "locale": "en",
+          "text": "{collection} form"
+        },
+        {
+          "area": "setup",
+          "key": "core.recordPage.starting",
+          "locale": "en",
+          "text": "Opening the record page…"
+        },
+        {
+          "area": "setup",
+          "key": "core.recordPage.viewName",
+          "locale": "en",
+          "text": "{collection} record page"
         },
         {
           "area": "setup",
@@ -19422,6 +19638,42 @@
               {
                 "componentVersion": "1.0.0",
                 "events": {},
+                "id": "record-page",
+                "kind": "component",
+                "props": {
+                  "icon": "layout-grid",
+                  "label": "Record page",
+                  "params": {
+                    "id": {
+                      "$route": "id"
+                    }
+                  },
+                  "route": "core.collections.record-page"
+                },
+                "slots": {},
+                "type": "kn.action-button"
+              },
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "record-form",
+                "kind": "component",
+                "props": {
+                  "icon": "layout-grid",
+                  "label": "Record form",
+                  "params": {
+                    "id": {
+                      "$route": "id"
+                    }
+                  },
+                  "route": "core.collections.record-form"
+                },
+                "slots": {},
+                "type": "kn.action-button"
+              },
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
                 "id": "fields",
                 "kind": "component",
                 "props": {
@@ -19438,9 +19690,70 @@
             "sources": {},
             "state": {}
           },
-          "description": "A collection's header and fields.",
+          "description": "A collection's header, its record page and record form links and its fields.",
           "displayName": "Collection",
           "name": "core.collections.detail",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "start",
+                "kind": "component",
+                "props": {
+                  "collection": {
+                    "$route": "id"
+                  },
+                  "editRoute": "core.views.edit"
+                },
+                "slots": {},
+                "type": "kn.record-page-start"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "Opens the builder on the collection's record page, starting one from the generated page.",
+          "displayName": "Record page",
+          "name": "core.collections.record-page",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "start",
+                "kind": "component",
+                "props": {
+                  "collection": {
+                    "$route": "id"
+                  },
+                  "editRoute": "core.views.edit",
+                  "slot": "form.page"
+                },
+                "slots": {},
+                "type": "kn.record-page-start"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "Opens the builder on the collection's record form, starting one from the detail page.",
+          "displayName": "Record form",
+          "name": "core.collections.record-form",
           "published": true
         },
         {

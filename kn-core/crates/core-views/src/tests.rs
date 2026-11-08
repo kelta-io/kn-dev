@@ -561,6 +561,106 @@ fn seeded_views_are_valid() {
     }
 }
 
+/// Spec p2/35 R16: the record page the builder starts from (`@kn/blocks`' `defaultRecordView`), and
+/// the record form derived from it, publish as `app` views against the seeded catalog and are the
+/// views a `detail.page` and a `form.page` assignment take (spec p2/34 R3, R11), so Publish and
+/// then Assign work on a fresh collection.
+#[test]
+fn the_generated_record_page_and_form_publish_and_are_record_views() {
+    let records =
+        serde_json::from_str::<Value>(include_str!("../../../metadata/system/records/components.json")).unwrap();
+    let components: BTreeMap<String, Descriptor> = records["records"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|record| {
+            let descriptor = Descriptor::from_record(record).unwrap();
+            (descriptor.key.clone(), descriptor)
+        })
+        .collect();
+    let version = |key: &str| components[key].version.clone();
+    let field = |name: &str, must_supply: bool| CollectionField {
+        name: name.to_owned(),
+        must_supply,
+        references: None,
+    };
+    let catalog = Fixture {
+        collections: BTreeMap::from([(
+            "orders".to_owned(),
+            vec![
+                field("subject", true),
+                field("createdAt", false),
+                field("updatedAt", false),
+            ],
+        )]),
+        components: components.clone(),
+    };
+    let node = |id: &str, kind: &str, props: Value, slots: Value| {
+        json!({"kind": "component", "id": id, "type": kind, "componentVersion": version(kind),
+            "props": props, "slots": slots, "events": {}})
+    };
+    // As `defaultRecordView` writes it: the header, one section of every field, audit fields last.
+    let fields: Vec<Value> = ["subject", "createdAt", "updatedAt"]
+        .iter()
+        .map(|name| {
+            node(
+                &format!("field-{name}"),
+                "kn.record-field",
+                json!({"field": name}),
+                json!({}),
+            )
+        })
+        .collect();
+    let definition = json!({"schemaVersion": 1, "state": {}, "sources": {}, "actions": {}, "nodes": [node(
+        "record",
+        "kn.record-detail",
+        json!({"collection": "orders", "id": {"$route": "id"}}),
+        json!({
+            "header": [node("header", "kn.record-header", json!({}), json!({}))],
+            "body": [node("fields", "kn.record-section", json!({}), json!({"children": fields}))],
+        }),
+    )]});
+    let report = run(&definition, &catalog, true, Area::App, Limits::default());
+    assert_eq!(report.diagnostics, Vec::<Diagnostic>::new());
+    assert!(is_record_page(&definition, "kn.record-detail", "orders"));
+
+    // "Start from the detail page" (spec p2/34 Q1): kn-shell's `formFromDetail` keeps the sections,
+    // turns each field a form can hold into a record control and leaves the audit fields out. The
+    // form publishes and is the record form a `form.page` assignment takes (R11).
+    let control = node(
+        "field-subject",
+        "kn.record-control",
+        json!({"field": "subject"}),
+        json!({}),
+    );
+    let section = node("fields", "kn.record-section", json!({}), json!({"children": [control]}));
+    let form = json!({"schemaVersion": 1, "state": {}, "sources": {}, "actions": {}, "nodes": [node(
+        "form",
+        "kn.record-form",
+        json!({"collection": "orders", "id": {"$route": "id"}}),
+        json!({"sections": [section]}),
+    )]});
+    let report = run(&form, &catalog, true, Area::App, Limits::default());
+    assert_eq!(report.diagnostics, Vec::<Diagnostic>::new());
+    assert!(is_record_page(&form, "kn.record-form", "orders"));
+    // A laid-out form without the field it must supply cannot publish, so the derivation adds it.
+    let empty = json!({"schemaVersion": 1, "state": {}, "sources": {}, "actions": {}, "nodes": [node(
+        "form",
+        "kn.record-form",
+        json!({"collection": "orders", "id": {"$route": "id"}}),
+        json!({"sections": [node("fields", "kn.record-section", json!({}), json!({"children": []}))]}),
+    )]});
+    let report = run(&empty, &catalog, true, Area::App, Limits::default());
+    assert!(
+        report
+            .diagnostics
+            .iter()
+            .any(|item| item.code == "VIEW_FORM_REQUIRED_FIELD_MISSING"),
+        "{:?}",
+        report.diagnostics
+    );
+}
+
 /// A test catalog of the chrome's blocks: a frame with plain slots, tabs whose panels mount
 /// conditionally (the descriptor says so), and the outlet.
 fn chrome_catalog() -> Fixture {
