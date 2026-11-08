@@ -11,6 +11,8 @@ const PACKAGE = /^(core|module:[a-z][a-z0-9-]*|bundle:[a-z][a-z0-9-]*)$/;
 
 test.describe('config items', forSlice('p2/08'), () => {
   test('every item is its item form and validates against its type schema', async ({ request }) => {
+    // It reads every item of every type, which a gate stack holds many of by now.
+    test.setTimeout(600_000);
     for (const t of await configTypes(request)) {
       const { schema } = await typeSchema(request, t.name);
       const validate = compileSchema(schema);

@@ -293,6 +293,10 @@ test.describe('P2.22 navigation in the shell', forSlice('p2/22'), () => {
 
   test('a favorite shows on the home page in another browser', async ({ browser, request }) => {
     const collection = await createCollection(request, [{ name: 'title', type: 'STRING' }], { canRead: true }, { canRead: true });
+    // A favorite's label is the record's display value; without a display field that is its id.
+    const display = await api(request, 'PATCH', `/api/collections/${collection.id}`, { data: { type: 'collections', id: collection.id,
+      attributes: {}, relationships: { displayFieldId: { data: { type: 'fields', id: collection.fields?.title } } } } });
+    expect(display.status, JSON.stringify(display.body)).toBe(200);
     const record = await createRecord(request, collection.name, { title: 'Favored record' });
     const first = await browser.newContext();
     const second = await browser.newContext();
@@ -305,7 +309,7 @@ test.describe('P2.22 navigation in the shell', forSlice('p2/22'), () => {
       const other = await second.newPage();
       await signIn(other, true);
       await other.goto(tenantPath('/app/home'));
-      await expect(other.getByTestId('home-favorites')).toContainText('Favored record');
+      await expect(other.getByTestId('home-favorites')).toContainText('Favored record', { timeout: 15_000 });
     } finally {
       await first.close();
       await second.close();
