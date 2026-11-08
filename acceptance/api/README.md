@@ -676,7 +676,7 @@ operation kn-protocol's OpenAPI lists against JSON:API 1.1, without a case per r
   `fields-namespace`, `reserved-member`, `relationship`, `links`, `error-object`, `duplicate`,
   `linkage`, `sparse`, `member-name`).
 - **`conformance/operations.json`**: kn-protocol's `generated/jsonapi-operations.json`
-  (`scripts/jsonapi-lint.mjs`), copied unchanged from kn-protocol `main` at `b73a335` (108
+  (`scripts/jsonapi-lint.mjs`), copied unchanged from kn-protocol `main` at `03456df` (109
   operations). Copy it again whenever kn-protocol's `/api` operations change. An operation another
   Phase 2 slice adds is probed once that slice is built too; every other one once p2/40 is. The
   owner of each is `operationOwner` in `../support/operation-owners.mjs`: audit events p2/11,

@@ -204,7 +204,9 @@ Every API route, every answer:
    `meta` stay. An unknown name is `400` `INVALID_QUERY`, `source.parameter` `fields[TYPE]`.
 10. **Pagination.** A paged collection has `links.self`, `first`, `last`, `prev`, `next`
     (`prev`/`next` `null` at the ends) and `meta.page` (`number`, `size`, `total`,
-    `totalPages`; D5). Each link repeats every other parameter of the request.
+    `totalPages`; D5). Each link repeats every other parameter of the request. A keyset list,
+    which has no count (the config audit, p2/19 D4), carries the same five links and
+    `meta.page.size` only (kn-protocol `document.schema.json` `keysetPageMeta`).
 
 ### Design calls
 
