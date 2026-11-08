@@ -39,7 +39,7 @@ export function postScheduledJob(
   return create(request, client, '/api/scheduled-jobs', 'scheduled-jobs', {
     name: uniqueName('acc-job').replace(/_/g, '-'),
     jobType: RETENTION_TYPE,
-    parameters: { dryRun: true, maxAgeDays: 60 },
+    parameters: {},
     cron: '17 3 * * *',
     timeZone: 'UTC',
     ...attributes,

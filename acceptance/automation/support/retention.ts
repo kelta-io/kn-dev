@@ -1,0 +1,74 @@
+/**
+ * Helpers for the retention spec (spec p3/04). Not a test file.
+ *
+ * Every retention type is a job type with no parameters; its window and dry-run are settings
+ * (`GET /api/admin/settings/{key}` reads the effective value, `/api/admin/setting-values` stores a
+ * tenant value, spec p2/40 → Settings). Each tenant has one seeded `scheduled-jobs` row per type.
+ */
+import { expect, type APIRequestContext } from '@playwright/test';
+
+import { call, resourceOf, resourcesOf, show, type ApiResult, type Client, type Resource } from './api';
+
+/** Each retention type, its seeded row and its dry-run setting (spec p3/04 §1, C16). */
+export const RETENTION = [
+  { type: 'core.job-runs.retention', row: 'job-runs-retention', dryRun: 'jobs.log-retention.dry-run' },
+  { type: 'core.flow-runs.retention', row: 'flow-runs-retention', dryRun: 'flows.log-retention.dry-run' },
+  { type: 'core.history.retention', row: 'history-retention', dryRun: 'history.retention.dry-run' },
+  { type: 'core.audit.retention', row: 'audit-retention', dryRun: 'audit.retention.dry-run' },
+  { type: 'core.pats.retention', row: 'pats-retention', dryRun: 'pat.retention.dry-run' },
+  { type: 'core.quota-usage.retention', row: 'quota-usage-retention', dryRun: 'quota.retention.dry-run' },
+  { type: 'notify.email-log.retention', row: 'email-log-retention', dryRun: 'notify.log-retention.dry-run' },
+] as const;
+
+/** The members of the shared retention output (spec p3/04 C3). */
+export const RETENTION_OUTPUT = ['dryRun', 'cutoff', 'matched', 'deleted', 'remaining'] as const;
+
+/** The tenant's seeded retention row of `row` (asserts it exists). */
+export async function seededRow(request: APIRequestContext, client: Client, row: string): Promise<Resource> {
+  const result = await call(request, client, 'GET', `/api/scheduled-jobs?filter[name]=${row}`);
+  expect(result.status, show(result)).toBe(200);
+  const [found] = resourcesOf(result);
+  expect(found, `${row} in ${show(result)}`).toBeDefined();
+  return found;
+}
+
+/** The effective value of a setting for the client's tenant. */
+export async function effectiveSetting(request: APIRequestContext, client: Client, key: string): Promise<unknown> {
+  const result = await call(request, client, 'GET', `/api/admin/settings/${key}`);
+  expect(result.status, show(result)).toBe(200);
+  return resourceOf(result).attributes.value;
+}
+
+/** The tenant-scope value stored for `key`: its id, or null. */
+async function storedTenantValue(request: APIRequestContext, client: Client, key: string): Promise<string | null> {
+  const result = await call(request, client, 'GET', `/api/admin/setting-values?filter%5Bkey%5D=${encodeURIComponent(key)}`);
+  expect(result.status, show(result)).toBe(200);
+  const row = resourcesOf(result).find((item) => item.attributes.key === key && item.attributes.scope === 'tenant');
+  return row === undefined ? null : row.id;
+}
+
+/** Stores `value` for `key` at tenant scope: PATCH by id (200), else POST (201). */
+export async function writeTenantSetting(
+  request: APIRequestContext,
+  client: Client,
+  key: string,
+  value: unknown,
+): Promise<ApiResult> {
+  const id = await storedTenantValue(request, client, key);
+  if (id !== null) {
+    return call(request, client, 'PATCH', `/api/admin/setting-values/${encodeURIComponent(id)}`, {
+      data: { type: 'setting-values', id, attributes: { value } },
+    });
+  }
+  return call(request, client, 'POST', '/api/admin/setting-values', {
+    data: { type: 'setting-values', attributes: { key, scope: 'tenant', value } },
+  });
+}
+
+/** Removes the tenant-scope value of `key`, if one is stored; asserts 204. */
+export async function removeTenantSetting(request: APIRequestContext, client: Client, key: string): Promise<void> {
+  const id = await storedTenantValue(request, client, key);
+  if (id === null) return;
+  const removed = await call(request, client, 'DELETE', `/api/admin/setting-values/${encodeURIComponent(id)}`);
+  expect(removed.status, show(removed)).toBe(204);
+}

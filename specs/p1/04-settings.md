@@ -1717,12 +1717,12 @@ slice (`P1·04` = Phase 1 slice 04) or phase that introduces it. A blank default
 | `kelta.flow.executor.pool-size`<br>`kelta-worker/src/main/java/io/kelta/worker/config/FlowConfig.java:106` | setting | `flows.executor.max-concurrent` | P | 10 | core · P3 |  |
 | `kelta.flow.resume.enabled`<br>`kelta-worker/src/main/java/io/kelta/worker/config/FlowResumePollerConfig.java:32` | setting (job row) | job `flow-wait-resume`: `enabled` | — | true | core · P3 | a `@ConditionalOnProperty` today |
 | `kelta.flow.resume.poll-interval-ms`<br>`kelta-worker/src/main/java/io/kelta/worker/config/FlowResumePollerConfig.java:49` | setting (job row) | job `flow-wait-resume`: `schedule` | — | every 10 s | core · P3 |  |
-| `kelta.flow.retention.batch-size`<br>env `FLOW_RETENTION_BATCH_SIZE`<br>`kelta-worker/src/main/resources/application.yml:209` | setting | `flows.log-retention.batch-size` | P | 1000 | core · P3 |  |
+| `kelta.flow.retention.batch-size`<br>env `FLOW_RETENTION_BATCH_SIZE`<br>`kelta-worker/src/main/resources/application.yml:209` | setting | `retention.batch-size` (shared, spec p3/04 C16) | P | 1000 | core · P3 |  |
 | `kelta.flow.retention.dry-run`<br>env `FLOW_RETENTION_DRY_RUN`<br>`kelta-worker/src/main/resources/application.yml:207` | setting | `flows.log-retention.dry-run` | P N | true | core · P3 |  |
-| `kelta.flow.retention.enabled`<br>env `FLOW_RETENTION_ENABLED`<br>`kelta-worker/src/main/resources/application.yml:206` | setting (job row) | job `flow-log-retention`: `enabled` | — | true | core · P3 |  |
+| `kelta.flow.retention.enabled`<br>env `FLOW_RETENTION_ENABLED`<br>`kelta-worker/src/main/resources/application.yml:206` | setting (job row) | job `flow-runs-retention`: `active` (spec p3/04) | — | true | core · P3 |  |
 | `kelta.flow.retention.max-age-days`<br>env `FLOW_RETENTION_MAX_AGE_DAYS`<br>`kelta-worker/src/main/resources/application.yml:208` | setting | `flows.log-retention.max-age-days` | P T N | 60 | core · P3 |  |
-| `kelta.flow.retention.max-batches`<br>env `FLOW_RETENTION_MAX_BATCHES`<br>`kelta-worker/src/main/resources/application.yml:213` | setting | `flows.log-retention.max-batches` | P | 20 | core · P3 |  |
-| `kelta.flow.retention.poll-interval-ms`<br>env `FLOW_RETENTION_POLL_INTERVAL_MS`<br>`kelta-worker/src/main/resources/application.yml:214` | setting (job row) | job `flow-log-retention`: `schedule` | — | every 1 h | core · P3 |  |
+| `kelta.flow.retention.max-batches`<br>env `FLOW_RETENTION_MAX_BATCHES`<br>`kelta-worker/src/main/resources/application.yml:213` | setting | `retention.max-batches` (shared, spec p3/04 C16) | P | 20 | core · P3 |  |
+| `kelta.flow.retention.poll-interval-ms`<br>env `FLOW_RETENTION_POLL_INTERVAL_MS`<br>`kelta-worker/src/main/resources/application.yml:214` | setting (job row) | job `flow-runs-retention`: `cron` (spec p3/04: daily) | — | every 1 h | core · P3 |  |
 | `kelta.flow.stale-running-hours`<br>env `FLOW_STALE_RUNNING_HOURS`<br>`kelta-worker/src/main/resources/application.yml:225` | setting | `flows.stale-running-hours` | P | 24 | core · P3 |  |
 | `kelta.flow.step-log.max-snapshot-bytes`<br>env `FLOW_STEP_LOG_MAX_SNAPSHOT_BYTES`<br>`kelta-worker/src/main/resources/application.yml:233` | setting | `flows.step-log.max-snapshot-bytes` | P T | 65536 | core · P3 |  |
 | `kelta.script.timeout-seconds`<br>`kelta-worker/src/main/java/io/kelta/worker/config/FlowConfig.java:177` | setting | `scripts.timeout-ms` | P T | 30000 | core · P3 |  |
@@ -1795,12 +1795,12 @@ slice (`P1·04` = Phase 1 slice 04) or phase that introduces it. A blank default
 
 | Item | Class | Becomes | Scopes | Default | Owner · lands | Note |
 |---|---|---|---|---|---|---|
-| `kelta.record-version.retention.batch-size`<br>env `RECORD_VERSION_RETENTION_BATCH_SIZE`<br>`kelta-worker/src/main/resources/application.yml:254` | setting | `history.retention.batch-size` | P | 1000 | core · P2 | slice 03 Q7; Q22 |
-| `kelta.record-version.retention.dry-run`<br>env `RECORD_VERSION_RETENTION_DRY_RUN`<br>`kelta-worker/src/main/resources/application.yml:244` | setting | `history.retention.dry-run` | P N | true | core · P2 | slice 03 Q7; Q22 |
+| `kelta.record-version.retention.batch-size`<br>env `RECORD_VERSION_RETENTION_BATCH_SIZE`<br>`kelta-worker/src/main/resources/application.yml:254` | setting | `retention.batch-size` (shared, spec p3/04 C16) | P | 1000 | core · P3 | slice 03 Q7; Q22 |
+| `kelta.record-version.retention.dry-run`<br>env `RECORD_VERSION_RETENTION_DRY_RUN`<br>`kelta-worker/src/main/resources/application.yml:244` | setting | `history.retention.dry-run` | P N | true | core · P3 (spec p3/04) | slice 03 Q7; Q22 |
 | `kelta.record-version.retention.enabled`<br>env `RECORD_VERSION_RETENTION_ENABLED`<br>`kelta-worker/src/main/resources/application.yml:243` | setting (job row) | job `history-retention`: `enabled` | — | true | core · P2 | slice 03 Q7; Q22 |
-| `kelta.record-version.retention.max-age-days`<br>env `RECORD_VERSION_RETENTION_MAX_AGE_DAYS`<br>`kelta-worker/src/main/resources/application.yml:249` | setting | `history.retention.max-age-days` | P T N | 365 | core · P2 | slice 03 Q7; Q22 |
-| `kelta.record-version.retention.max-batches`<br>env `RECORD_VERSION_RETENTION_MAX_BATCHES`<br>`kelta-worker/src/main/resources/application.yml:257` | setting | `history.retention.max-batches` | P | 20 | core · P2 | slice 03 Q7; Q22 |
-| `kelta.record-version.retention.max-versions-per-record`<br>env `RECORD_VERSION_RETENTION_MAX_VERSIONS_PER_RECORD`<br>`kelta-worker/src/main/resources/application.yml:253` | setting | `history.retention.max-versions-per-record` | P T N | 0 (no cap) | core · P2 | slice 03 Q7; Q22 |
+| `kelta.record-version.retention.max-age-days`<br>env `RECORD_VERSION_RETENTION_MAX_AGE_DAYS`<br>`kelta-worker/src/main/resources/application.yml:249` | setting | `history.retention.max-age-days` | P T N | 365 | core · P3 (spec p3/04) | slice 03 Q7; Q22 |
+| `kelta.record-version.retention.max-batches`<br>env `RECORD_VERSION_RETENTION_MAX_BATCHES`<br>`kelta-worker/src/main/resources/application.yml:257` | setting | `retention.max-batches` (shared, spec p3/04 C16) | P | 20 | core · P3 | slice 03 Q7; Q22 |
+| `kelta.record-version.retention.max-versions-per-record`<br>env `RECORD_VERSION_RETENTION_MAX_VERSIONS_PER_RECORD`<br>`kelta-worker/src/main/resources/application.yml:253` | setting | `history.retention.max-versions-per-record` | P T N | 0 (no cap) | core · P3 (spec p3/04) | slice 03 Q7; Q22 |
 | `kelta.record-version.retention.poll-interval-ms`<br>env `RECORD_VERSION_RETENTION_POLL_INTERVAL_MS`<br>`kelta-worker/src/main/resources/application.yml:258` | setting (job row) | job `history-retention`: `schedule` | — | every 1 h | core · P2 | slice 03 Q7; Q22 |
 
 #### Jobs

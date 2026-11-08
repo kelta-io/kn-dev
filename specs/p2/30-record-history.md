@@ -30,7 +30,7 @@ collection-wide read for deleted records (C15). `trackHistory` on a **field** (`
 stored and ignored: field history is cut.
 
 Out of scope: the retention sweep (Phase 3 job type, design call 5; its `history.retention.*`
-settings are already seeded, `core-settings/src/seed.rs:252-256`), metadata history and its editors
+settings are defined by that slice, spec p3/04 C16: kn-core lists them only in its test list `APPENDIX_A`), metadata history and its editors
 (19), approvals and flow runs on the timeline (Phase 3 rows), notes, attachments and shares
 (`later`), restore of a record (§ 4).
 
