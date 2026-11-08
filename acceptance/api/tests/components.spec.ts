@@ -91,6 +91,8 @@ const PROP_KEYWORDS = new Set([
   'x-kn-widget',
   'x-kn-order',
   'x-kn-bindable',
+  // Spec p2/41 R16: the prop names the collection or config type the component writes.
+  'x-kn-writes',
 ]);
 
 /**
@@ -354,11 +356,16 @@ test.describe('P2.09 component catalog', forSlice('p2/09'), () => {
     // C3: a kn.* entry is an export of @kn/ui or @kn/blocks, named after it; only pages and
     // actions that the shell or a bundle loads by key have no code export. An unplaced one is an
     // action a placed component names by prop (kn.wizard's `submit`: core.collections.create).
+    // A setup block (spec p2/41 → Pages and chrome become blocks: `bundle: setup`, placement
+    // `view`) is loaded by key from the setup bundle, so it has no code export either.
     const entries = await catalog(request);
     const named = enumerated(entries);
     for (const [key, row] of entries) {
       const codeExport = row.attributes.codeExport;
-      if (key.startsWith('kn.')) {
+      if (row.attributes.bundle === 'setup') {
+        expect(codeExport, `${key} is setup bundle code, loaded by key`).toBeNull();
+        expect(placementsOf(row).length > 0 || named.has(key), `${key} has no code export, so it is placed`).toBe(true);
+      } else if (key.startsWith('kn.')) {
         expect(isRecord(codeExport), `${key} has a code export`).toBe(true);
         const named = codeExport as Record<string, unknown>;
         expect(['@kn/blocks', '@kn/ui'], `${key}'s module`).toContain(named.module);

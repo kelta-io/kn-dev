@@ -374,7 +374,7 @@ export interface XknRef {
   readonly by: 'id' | 'key';
   readonly scope: 'tenant' | 'platform';
   readonly onDelete: 'restrict' | 'cascade';
-  readonly within?: 'self';
+  readonly within?: 'self' | { readonly attribute: string };
 }
 
 export interface FoundRef {
@@ -477,10 +477,22 @@ export function walker(schema: JsonObject): (content: Json) => WalkResult {
   };
 }
 
-/** The key of the item a reference names (spec p2/08 → x-kn-ref, `within: "self"`). */
-export function targetKey(found: FoundRef, fromKey: string, separators: ReadonlyMap<string, string>): string {
-  if (found.ref.within !== 'self') return found.value;
-  return `${fromKey}${separators.get(found.ref.type) ?? ':'}${found.value}`;
+/**
+ * The key of the item a reference names (spec p2/08 → x-kn-ref): `within: "self"` prefixes the
+ * referencing item's key, `within: {attribute}` the value of that attribute of the item form (the
+ * owner's key, as a list view's columns name fields of its `collectionId`).
+ */
+export function targetKey(
+  found: FoundRef,
+  fromKey: string,
+  separators: ReadonlyMap<string, string>,
+  content: JsonObject = {},
+): string {
+  const within = found.ref.within;
+  const separator = separators.get(found.ref.type) ?? ':';
+  if (within === 'self') return `${fromKey}${separator}${found.value}`;
+  if (isRecord(within)) return `${String(content[within.attribute])}${separator}${found.value}`;
+  return found.value;
 }
 
 /** The properties a body may carry: neither read-only nor derived. */

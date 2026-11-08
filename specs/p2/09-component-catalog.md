@@ -123,8 +123,9 @@ contract; its `examples` are `kn.button`, `core.users.sign-in-link` and `kn.reco
 `email`), `items`, `minItems`, `maxItems`, `uniqueItems`, `properties`, `required`,
 `additionalProperties` (false or a prop), `anyOf`; and the annotations `x-kn-ref` (spec p2/08:
 `collection` → `collections` by key), `x-kn-widget` (the inspector control, spec p2/08 and slice
-19), `x-kn-order` (the inspector order) and `x-kn-bindable` (a view or route may bind the value;
-spec p1/11's `{"$route": …}`, slice 29's kinds). No `$ref`, `if`/`then`, `allOf`, `oneOf` or
+19), `x-kn-order` (the inspector order), `x-kn-bindable` (a view or route may bind the value;
+spec p1/11's `{"$route": …}`, slice 29's kinds) and `x-kn-writes` (the collection or config type
+the component writes, spec p2/41 R16). No `$ref`, `if`/`then`, `allOf`, `oneOf` or
 `patternProperties`: every schema stands alone and slice 19's form generator renders it. Every
 `x-kn-` keyword is an annotation and never changes what validates (spec p2/08).
 
@@ -437,7 +438,7 @@ every case is `forSlice('p2/09')`.
 |---|---|---|
 | R1, C1 | `api › P2.09 component catalog › the catalog lists the shell's pages and blocks` | `GET /api/components` (every page): JSON:API resources of type `components`, the seeded page, block and action keys with their placements |
 | C2, R3, R7, R8 | `… › every entry is a well-formed descriptor` | each entry's attributes: key grammar, semver, placements, `propsSchema` (object, closed), prop names never `links`/`relationships` at any depth, events, slots, `testIds`, `a11y`; keys unique |
-| C3 | `… › every exported component is code-importable or placed` | `codeExport` set on every `kn.*` entry, null only on placed pages and actions; `kn.*` keys match their export names |
+| C3 | `… › every exported component is code-importable or placed` | `codeExport` set on every `kn.*` entry but setup blocks (`bundle: setup`, spec p2/41), null only on placed pages, actions and setup blocks; `kn.*` keys match their export names |
 | C5 | `… › only pages and record actions are placed` | placements are `route` or `record-action`; `kn.record-list`, `kn.record-detail`, `kn.record-form` are `route`; primitives and layout are code only. Slices p2/29 and p2/41 widen it: `view` and `slot` placements, primitives and layout placeable in views but never as a route or record action, providers code only, `bundle: setup` entries placed only in views or as record actions |
 | C1 | `… › the catalog is read-only` | `POST`, `PATCH`, `DELETE` answer `403 READ_ONLY_COLLECTION` |
 | R4 | `… › a member reads the catalog; an anonymous caller does not` | member `200`; no token `401` |

@@ -121,6 +121,16 @@ async function dropCollectionsNamed(request: APIRequestContext, prefix: string):
   for (const r of resourcesOf(list).reverse()) await dropCollection(request, r.id);
 }
 
+/** Deletes every item of `type` whose `attribute` starts with `prefix`; each delete must succeed. */
+async function dropNamed(request: APIRequestContext, type: string, attribute: string, prefix: string): Promise<void> {
+  const made = await call(request, 'GET', `/api/${type}?filter[${attribute}][starts]=${encodeURIComponent(prefix)}&page[size]=200`);
+  expect(made.status, show(made)).toBe(200);
+  for (const row of resourcesOf(made)) {
+    const dropped = await call(request, 'DELETE', `/api/${type}/${row.id}`);
+    expect(dropped.status, show(dropped)).toBe(204);
+  }
+}
+
 const fieldName = (): string => `f_${Math.random().toString(36).slice(2, 10)}`;
 
 /**
@@ -259,11 +269,74 @@ export const builders: Readonly<Record<string, Builder>> = {
     async prepare(request) {
       const collectionId = await createCollection(request);
       await createField(request, collectionId, { name: 'title', type: 'STRING' });
-      const prefix = uniqueName('acc_p228_view');
+      // `name` is `^[a-z][a-z0-9-]*$` (kn-core metadata/system/collections/list-views.json).
+      const prefix = uniqueName('acc-p228-view').replaceAll('_', '-');
       let n = 0;
       return {
-        body: () => ({ collectionId, name: `${prefix}_${n++}`, displayName: 'Acc p228 view', columns: ['title'] }),
+        body: () => ({ collectionId, name: `${prefix}-${n++}`, displayName: 'Acc p228 view', columns: ['title'] }),
         cleanup: () => dropCollection(request, collectionId),
+      };
+    },
+  },
+  // Spec p2/26's rules, on a collection of their own; they go with it.
+  'validation-rules': {
+    async prepare(request) {
+      const collectionId = await createCollection(request);
+      await createField(request, collectionId, { name: 'amount', type: 'INTEGER' });
+      const prefix = uniqueName('acc_p226_rule');
+      let n = 0;
+      return {
+        body: () => ({ collectionId, name: `${prefix}_${n++}`, errorConditionFormula: 'amount < 0',
+          errorMessage: 'Acceptance rule', errorField: 'amount' }),
+        cleanup: () => dropCollection(request, collectionId),
+      };
+    },
+  },
+  // Spec p2/41's types. A tenant-made message key starts `tenant.` (kn-core ui_messages.rs).
+  'ui-messages': {
+    async prepare(request) {
+      const prefix = `tenant.${uniqueName('acc-p241-message').replaceAll('_', '-')}`;
+      let n = 0;
+      return {
+        body: () => ({ key: `${prefix}-${n++}`, locale: 'en', area: 'app', text: 'Acceptance message' }),
+        cleanup: () => dropNamed(request, 'ui-messages', 'key', prefix),
+      };
+    },
+  },
+  'ui-setup-categories': {
+    async prepare(request) {
+      // `name` is `^[a-zA-Z][a-zA-Z0-9]*$`. A category no route names is in no manifest.
+      const prefix = `accP241${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+      let n = 0;
+      return {
+        body: () => ({ name: `${prefix}n${n++}`, displayName: 'Acceptance category', group: 'core' }),
+        cleanup: () => dropNamed(request, 'ui-setup-categories', 'name', prefix),
+      };
+    },
+  },
+  // Inactive, so no shell shows it while it exists; the target is a slot-placeable component.
+  'ui-slot-assignments': {
+    async prepare(request) {
+      const prefix = `tenant.${uniqueName('acc-p241-slot').replaceAll('_', '-')}`;
+      let n = 0;
+      return {
+        body: () => ({ name: `${prefix}-${n++}`, slot: 'shell.overlay', active: false,
+          target: { kind: 'component', ref: 'kn.action-button', params: { label: 'Acceptance', route: 'core.app.home' } } }),
+        cleanup: () => dropNamed(request, 'ui-slot-assignments', 'name', prefix),
+      };
+    },
+  },
+  // An unpublished draft: only validation runs, and nothing renders it (spec p2/29).
+  'ui-views': {
+    async prepare(request) {
+      const prefix = `acc.${uniqueName('p241-view').replaceAll('_', '-')}`;
+      let n = 0;
+      return {
+        body: () => ({ name: `${prefix}-${n++}`, displayName: 'Acceptance view', published: false,
+          definition: { schemaVersion: 1, state: {}, sources: {}, actions: {}, nodes: [
+            { kind: 'component', id: 'heading', type: 'kn.page-header', componentVersion: '1.0.0', props: { title: 'Acceptance' }, slots: {}, events: {} },
+          ] } }),
+        cleanup: () => dropNamed(request, 'ui-views', 'name', prefix),
       };
     },
   },
