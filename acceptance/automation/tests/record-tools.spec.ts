@@ -133,13 +133,13 @@ test.describe('P3.06 record tools', forSlice('p3/06'), () => {
         kind: 'core',
         category: 'records',
         timeoutSeconds: 30,
-        maxTimeoutSeconds: 120,
+        maxTimeoutSeconds: 60,
         idempotent: true,
       });
       expect(isRecord(entry.attributes.inputSchema), key).toBe(true);
       expect(isRecord(entry.attributes.outputSchema), key).toBe(true);
       const errors = entry.attributes.errors as unknown[];
-      expect(errors, key).toEqual(expect.arrayContaining(['Record.Forbidden', 'Record.NotFound', 'Record.Busy', 'Record.ActorInactive']));
+      expect(errors, key).toEqual(expect.arrayContaining(['Record.Forbidden', 'Record.NotFound', 'Record.Busy', 'Record.ActorUnavailable']));
       if ((WRITE_TOOLS as readonly string[]).includes(key)) expect(errors, key).toContain('Record.Conflict');
       if ((READ_TOOLS as readonly string[]).includes(key)) expect(errors, key).toContain('Record.QueryInvalid');
     }
@@ -235,7 +235,7 @@ test.describe('P3.06 record tools', forSlice('p3/06'), () => {
     expect(byStage.won).toMatchObject({ count: 1, sum: { amount: 10 } });
   });
 
-  test('a refused write raises Record.Invalid, catch takes it, and nothing is written', async ({ request }) => {
+  test('a refused write raises Record.Invalid that catch takes, without a value in its cause', async ({ request }) => {
     const target = await scratch(request, [
       { name: 'title', type: 'STRING', required: true },
       { name: 'marker', type: 'STRING' },
@@ -262,6 +262,27 @@ test.describe('P3.06 record tools', forSlice('p3/06'), () => {
     expect(JSON.stringify(error), 'a cause never holds a value').not.toContain(marker);
     const found = await call(request, admin, 'GET', `/api/${target.name}?filter[marker]=${marker}`);
     expect(resourcesOf(found), 'the refused write left nothing').toEqual([]);
+  });
+
+  test('a write in a step that then fails leaves nothing', async ({ request }) => {
+    const target = await scratch(request, [{ name: 'title', type: 'STRING' }]);
+    const limit = await call(request, admin, 'GET', '/api/admin/settings/flows.run.max-state-bytes');
+    expect(limit.status, show(limit)).toBe(200);
+    const max = Number(resourceOf(limit).attributes.value);
+    // The input leaves the run state a few hundred bytes under the limit; the created record
+    // written to $.result then passes it, so the step fails after its write succeeded (C7).
+    const marker = uniqueName('rolled');
+    const run = await runTool(
+      request,
+      'record.create',
+      { collection: target.name, attributes: { 'title.$': '$.input.marker' } },
+      { marker, pad: 'x'.repeat(max - 400) },
+    );
+    expect(run.attributes.status, JSON.stringify(run.attributes.error)).toBe('FAILED');
+    expect(errorNameOf(run)).toBe('States.ResultTooLarge');
+    const found = await call(request, admin, 'GET', `/api/${target.name}?filter[title]=${marker}`);
+    expect(found.status, show(found)).toBe(200);
+    expect(resourcesOf(found), 'the failed step rolled its write back').toEqual([]);
   });
 
   test('a validation rule raises Record.RuleFailed', async ({ request }) => {
@@ -361,7 +382,7 @@ test.describe('P3.06 record tools', forSlice('p3/06'), () => {
     expect(history.status, show(history)).toBe(200);
     const row = resourcesOf(history).find((version) => version.attributes.changeSource === 'WORKFLOW');
     expect(row, show(history)).toBeDefined();
-    expect((row as Resource).attributes.changedBy).toBe((await me(request, admin)).id);
+    expect(relatedId(row as Resource, 'changedBy')).toBe((await me(request, admin)).id);
     expect(relatedId(row as Resource, 'flowRun')).toBe(run.id);
   });
 
@@ -389,16 +410,24 @@ test.describe('P3.06 record tools', forSlice('p3/06'), () => {
     expect(JSON.stringify((await runSteps(request, admin, runId)).map((s) => s.attributes))).not.toContain(canary);
   });
 
-  test('literal collections and field names are checked on save', async ({ request }) => {
+  test('literal collections, fields and operators are checked on save', async ({ request }) => {
     const target = await scratch(request, [{ name: 'title', type: 'STRING' }]);
+    const at = '/data/attributes/definition/states/Do/parameters';
     const unknown = await postFlow(request, admin, { definition: oneTask('record.create', { collection: 'no_such_collection', attributes: {} }) });
-    expectError(unknown, 422, 'FLOW_PARAMETERS_INVALID', '/data/attributes/definition/states/Do/parameters/collection');
-    const config = await postFlow(request, admin, { definition: oneTask('record.create', { collection: 'flows', attributes: {} }) });
-    expectError(config, 422, 'FLOW_PARAMETERS_INVALID', '/data/attributes/definition/states/Do/parameters/collection');
+    expectError(unknown, 400, 'reference', `${at}/collection`);
+    // Neither a config type nor `users` has write flow access (C12).
+    for (const collection of ['flows', 'users']) {
+      const refused = await postFlow(request, admin, { definition: oneTask('record.create', { collection, attributes: {} }) });
+      expectError(refused, 422, 'FLOW_PARAMETERS_INVALID', `${at}/collection`);
+    }
     const field = await postFlow(request, admin, {
       definition: oneTask('record.create', { collection: target.name, attributes: { nope: 1 } }),
     });
-    expectError(field, 422, 'FLOW_PARAMETERS_INVALID', '/data/attributes/definition/states/Do/parameters/attributes/nope');
+    expectError(field, 422, 'FLOW_PARAMETERS_INVALID', `${at}/attributes/nope`);
+    const operator = await postFlow(request, admin, {
+      definition: oneTask('record.query', { collection: target.name, filter: { title: { bogus: 'x' } } }),
+    });
+    expectError(operator, 422, 'FLOW_PARAMETERS_INVALID', `${at}/filter/title/bogus`);
   });
 
   test("another tenant's record is not found", async ({ request }) => {
