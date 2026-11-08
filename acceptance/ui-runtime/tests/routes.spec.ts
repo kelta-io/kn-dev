@@ -270,10 +270,14 @@ test.describe('P2.33 routes and navigation', forSlice('p2/33'), () => {
     expect(axe.violations.filter(item => ['serious', 'critical'].includes(item.impact ?? ''))).toEqual([]);
     await page.getByRole('link', { name: 'New', exact: true }).focus();
     await page.keyboard.press('Enter');
+    // The list's own "Path" filter stays mounted until the form's page renders.
+    await expect(page).toHaveURL(/\/routes\/new$/);
+    await expect(page.getByRole('button', { name: 'Save' })).toBeVisible();
     await page.getByLabel('Path').fill(path);
     await page.getByLabel('Title').fill('Keyboard route');
     await page.getByLabel('Target kind').selectOption('view');
     await page.getByLabel('View').selectOption(view.name);
+    await expect(page.getByLabel('Path')).toHaveValue(path);
     await page.getByRole('button', { name: 'Save' }).focus();
     const posted = page.waitForResponse(reply => reply.request().method() === 'POST' && new URL(reply.url()).pathname.endsWith('/api/ui-routes'));
     await page.keyboard.press('Enter');

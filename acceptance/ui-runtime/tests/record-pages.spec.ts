@@ -40,7 +40,7 @@ test.describe('P2.34 record pages and slots', forSlice('p2/34'), () => {
     expectFieldError(await write(request, 'ui-slot-assignments', row({ slot: 'detail.page', collection, target: viewOf(other.name) })), 'slotViewMismatch', 'target');
     expectFieldError(await write(request, 'ui-slot-assignments', row({ slot: 'shell.header', collection, target: action('Go') })), 'slotScope', 'collection');
     expectFieldError(await write(request, 'ui-slot-assignments', row({ slot: 'detail.tab', target: viewOf(view.name), title: 'Tab' })), 'slotScope', 'collection');
-    expectFieldError(await write(request, 'ui-slot-assignments', row({ slot: 'list.toolbar', collection, target: { kind: 'component', ref: 'core.setup-hub' } })), 'slotScope', 'target');
+    expectFieldError(await write(request, 'ui-slot-assignments', row({ slot: 'list.toolbar', collection, target: { kind: 'component', ref: 'kn.record-detail' } })), 'slotScope', 'target');
     const setup = await makeView(request, owned, recordPage(collection), { area: 'setup' });
     expectFieldError(await write(request, 'ui-slot-assignments', row({ slot: 'detail.page', collection, target: viewOf(setup.name) })), 'slotSetupCode', 'target');
     await makeSlot(request, owned, { slot: 'detail.page', collection, target: viewOf(view.name) });
@@ -212,7 +212,9 @@ test.describe('P2.34 record pages and slots', forSlice('p2/34'), () => {
     const exported = await api(request, 'POST', '/api/admin/config/exports', { data: { type: 'config-exports', attributes: {} } }, { timeout: 30_000 });
     expect(exported.status, 'export the tree').toBe(200);
     const paths = [`ui-views/k~${treeKey(view.name)}.json`, `ui-slot-assignments/k~${treeKey(slot.name)}.json`];
-    const files = (attributes(exported.body).files as Json[]).filter(file => paths.includes(String(file.path)));
+    // A plan file is `{ path, content }` alone (spec p2/31): the export's other members are refused.
+    const files = (attributes(exported.body).files as Json[]).filter(file => paths.includes(String(file.path)))
+      .map(file => ({ path: String(file.path), content: String(file.content) }));
     expect(files.map(file => file.path).sort()).toEqual([...paths].sort());
     const planned = await api(request, 'POST', '/api/admin/config/plans',
       { data: { type: 'config-plans', attributes: { environment: 'default', mode: 'merge', files } } }, { timeout: 30_000 });

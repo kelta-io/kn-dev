@@ -173,7 +173,7 @@ Update when built: `ROADMAP.md` layouts in core-ui-meta, spec p2/30's use of the
 - **Field codes.** `errors.yaml` takes camelCase constraint codes, so the slot codes are `slotViewMismatch`, `slotScope`, `slotSetupCode`, `slotDuplicate` and `slotTargetInactive`. Record block diagnostics answer `422 VIEW_INVALID`, with the code in `meta.diagnostic`.
 - **`kn.record-control`.** `kn.field-control` is a code-only key whose `field` is an object, so the view control has its own key.
 - **`routes` and `slots`.** `routes` is optional on `kn.record-detail` and `kn.record-form`: a view takes them from the host route. `slots` is a declared boolean prop of those two and `kn.record-list`.
-- **Setup code.** No seeded component has `bundle: setup`, so `slotSetupCode` is exercised on a setup view; a component row is a unit test. `core.setup-hub` is refused as `slotScope` at `target`: it has no `slot` placement.
+- **Setup code.** No seeded component has `bundle: setup`, so `slotSetupCode` is exercised on a setup view; a component row is a unit test. A component without a `slot` placement, such as `kn.record-detail`, is refused as `slotScope` at `target`.
 - **R9, partly met.** The full-list link opens the child's list route without its filter: `RecordList` reads no URL filter.
 - **R5, partly met.** A section in the `tabs` slot stays a tab when empty: emptiness shows only while the tab is active.
 - **`core.slot-assignments`** is a seeded record-list route; p2/41 turns it into a view.

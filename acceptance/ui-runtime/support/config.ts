@@ -6,7 +6,14 @@ import { api, expect, object, required, resource, type Json } from './runtime';
 import { sliceBuilt } from './slices';
 
 export type Reply = Awaited<ReturnType<typeof api>>;
-export interface OwnedCollection { readonly id: string; readonly name: string; readonly recordAccessGrant?: string; readonly memberAccessGrant?: string }
+export interface OwnedCollection {
+  readonly id: string;
+  readonly name: string;
+  /** Each created field's id, by name. */
+  readonly fields?: Readonly<Record<string, string>>;
+  readonly recordAccessGrant?: string;
+  readonly memberAccessGrant?: string;
+}
 
 export const unique = (prefix: string) => `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 export const memberToken = () => required('MEMBER_TOKEN');
@@ -125,7 +132,7 @@ export async function createCollection(request: APIRequestContext, fields: reado
       { collectionId: { data: { type: 'collections', id: collection.id } } });
     await waitForOwnedDefinition(definition, collection, fieldIds);
   }
-  return { ...collection, ...(recordAccessGrant === undefined ? {} : { recordAccessGrant }), ...(memberAccessGrant === undefined ? {} : { memberAccessGrant }) };
+  return { ...collection, fields: fieldIds, ...(recordAccessGrant === undefined ? {} : { recordAccessGrant }), ...(memberAccessGrant === undefined ? {} : { memberAccessGrant }) };
 }
 export async function dropCollection(request: APIRequestContext, collection: OwnedCollection): Promise<void> {
   const call = (method: 'GET' | 'POST' | 'DELETE', route: string, body?: Json) => api(request, method, route, body, { timeout: 30_000 });
