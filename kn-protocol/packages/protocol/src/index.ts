@@ -2850,6 +2850,17 @@ export type JsonApiDocumentPageMeta = {
 };
 
 /**
+ * A keyset-paged collection's `meta.page` (a live position, no count: the setup audit trail, kn-dev spec p2/19 R7): `size` the page size served; `requestedSize` and `clamped` only when `page[size]` was above the maximum. Its links still hold `first`, `last`, `prev` and `next`.
+ *
+ * Source: `schemas/jsonapi/document.schema.json#/$defs/keysetPageMeta`.
+ */
+export type JsonApiDocumentKeysetPageMeta = {
+  size: number;
+  requestedSize?: number;
+  clamped?: true;
+};
+
+/**
  * A document whose primary data is one resource (`null` where a to-one read finds none).
  *
  * Source: `schemas/jsonapi/document.schema.json#/$defs/resourceDocument`.
@@ -2863,7 +2874,7 @@ export type JsonApiDocumentResourceDocument = {
 };
 
 /**
- * A document whose primary data is an array of resources. A paged collection has `links` `self`, `first`, `last`, `prev`, `next` (`prev`/`next` `null` at the ends, each repeating every other parameter of the request) and `meta.page`; an unpaged one `links.self` only.
+ * A document whose primary data is an array of resources. A paged collection has `links` `self`, `first`, `last`, `prev`, `next` (`prev`/`next` `null` at the ends, each repeating every other parameter of the request) and `meta.page` (`pageMeta`, or `keysetPageMeta` for a keyset-paged one); an unpaged one `links.self` only.
  *
  * Source: `schemas/jsonapi/document.schema.json#/$defs/collectionDocument`.
  */
@@ -2872,10 +2883,10 @@ export type JsonApiDocumentCollectionDocument = {
   data: JsonApiDocumentResource[];
   included?: JsonApiDocumentResource[];
   links: JsonApiDocumentLinks & unknown;
-  meta?: JsonApiDocumentMeta & {
-    page?: JsonApiDocumentPageMeta;
+  meta?: JsonApiDocumentMeta & ({
+    page?: (JsonApiDocumentPageMeta | JsonApiDocumentKeysetPageMeta);
     [key: string]: unknown;
-  };
+  });
 };
 
 /**
