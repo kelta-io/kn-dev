@@ -7,7 +7,8 @@
  * Environment: support/api.ts.
  *
  * Each case creates its own scheduled jobs with unique names and deletes them. The only job type
- * slice p3/01 ships is `core.job-runs.retention`; every case runs it with `dryRun: true`, so no
+ * slice p3/01 ships is `core.job-runs.retention`; its dry-run is the setting
+ * `jobs.log-retention.dry-run`, `true` by default (spec p3/04 C1), and no case changes it, so no
  * case deletes a run row.
  */
 import { expect, test } from '@playwright/test';
@@ -62,7 +63,9 @@ test.describe('P3.01 scheduled jobs', forSlice('p3/01'), () => {
     expect(rows.length, show(result)).toBeGreaterThanOrEqual(1);
     const seeded = rows.find((row) => row.attributes.name === 'job-runs-retention');
     expect(seeded, show(result)).toBeDefined();
-    expect(seeded?.attributes).toMatchObject({ active: true, parameters: { dryRun: true } });
+    expect(seeded?.attributes).toMatchObject({ active: true, parameters: {} });
+    const dryRun = await call(request, admin, 'GET', '/api/admin/settings/jobs.log-retention.dry-run');
+    expect(resourceOf(dryRun).attributes.value, show(dryRun)).toBe(true);
     expect(typeof seeded?.attributes.nextRunAt).toBe('string');
   });
 

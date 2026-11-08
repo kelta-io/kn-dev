@@ -89,7 +89,7 @@ It moves no gate suite. Its cases are `acceptance/automation/tests/scheduled-job
 | C12 | **Retries are the job type's**: `retry.maxAttempts` (default 1: no retry) and `retry.backoffSeconds` with doubling, for a failure the handler marks transient. The run shows `attempts`. A replica that dies mid-run loses its lease; the job is claimed again and counts an attempt; after the last attempt the run is `FAILED` `ABANDONED`. | yes | at-least-once with a bound, visibly |
 | C13 | **A run's output is the type's small summary** (`outputSchema`; for retention: rows matched and deleted, dry run or not), at most `jobs.run.max-output-bytes`. Never a record value or a secret. | yes | an operator sees what a run did without a log search |
 | C14 | **Fairness.** At most `jobs.max-concurrent-per-tenant` queue jobs of one tenant run at once in one service, so one tenant's backlog cannot starve the others. | no | multi-tenant queue |
-| C15 | **The job log has its own retention job type**, `core.job-runs.retention`, seeded as an active `scheduled-jobs` row in every tenant (provenance `core`, daily at 03:17 UTC), with `dryRun` default `true` and `maxAgeDays` default 60 (today's flow-log window). A tenant edits the row to change either. | yes | R12; the first job type proves the catalog end to end |
+| C15 | **The job log has its own retention job type**, `core.job-runs.retention`, seeded as an active `scheduled-jobs` row in every tenant (provenance `core`, daily at 03:17 UTC, `parameters: {}`). Its window and dry-run are the settings `jobs.log-retention.max-age-days` (default 60, today's flow-log window) and `jobs.log-retention.dry-run` (default `true`), not row parameters (amended by spec p3/04 C1, D1, which gives every log its retention type). | yes | R12; the first job type proves the catalog end to end |
 | C16 | **A run acts as a principal.** Each job type declares `runsAs`: `system` (a named `PlatformWriter`, spec p2/24, `jobs.<type key>`) or `user` (the scheduled job's `runAs` user, which must be an active user of the tenant: `400` `runAsInactive` at `/data/attributes/runAs` otherwise, and `400 reference` when it names no user). `runAs` on a row of a `system` type is `400` `runAsNotAllowed`. `core.job-runs.retention` runs as `system`. Slice 03's `flow.run` runs as `user`. | yes | every write has an actor (README design call 6) |
 | C17 | **`job-runs` is not config**: it is not in the tree, not in a bundle, not exported. `scheduled-jobs` is (spec p2/20), and its computed attributes (`nextRunAt`, `lastRunAt`, `lastStatus`) are not. | yes | tree membership (spec p2 → Decisions, Q2) |
 
@@ -110,8 +110,9 @@ None for Craig. Design calls this spec makes, open to review:
 
 - **D1.** The queue lives in each service's own schema (core's `job_queue` in `public`, a module's
   in its schema), like each service's outbox (spec p1/05, kn-identity's `identity` outbox). A
-  scheduled job of a module's job type (Phase 4) is a core row; core's scheduler enqueues the run
-  to the module through its port. Phase 3's job types are all core's.
+  scheduled job of a module's job type is a core row; core's scheduler enqueues the run to the
+  module through its port. Spec p3/04 C15 adds that port for kn-notify's email-log retention, the
+  first module job type; protocol v2 modules use it in Phase 4.
 - **D2.** Platform-scope jobs (a sweep with no tenant) are `scheduled-jobs` rows of the platform
   resource `platform-scheduled-jobs` (spec p1/04's platform resources), visible to the platform
   admin. Phase 3 needs none: every retention type runs per tenant. The type's `scopes` already
@@ -194,7 +195,10 @@ kn-protocol (spec text here until Craig approves; then one kn-protocol PR):
   platform), `jobs.workers` (1–64, default 4, platform), `jobs.lease-seconds` (15–600, default 60,
   platform), `jobs.max-concurrent-per-tenant` (1–64, default 2, platform/tier),
   `jobs.max-timeout-seconds` (60–86400, default 3600, platform/tier), `jobs.run.max-output-bytes`
-  (256–65536, default 4096, platform).
+  (256–65536, default 4096, platform); for C15, `jobs.log-retention.max-age-days` (1–3650,
+  default 60, platform/tier/tenant), `jobs.log-retention.dry-run` (default `true`,
+  platform/tenant) and the shared retention bounds `retention.batch-size` and
+  `retention.max-batches` (spec p3/04 C4, C16).
 - `event-types`: none. Run changes are `job-runs` record events on `KELTA_RECORDS` only if the
   collection is realtime-subscribable; the run monitor (13) polls in Phase 3.
 

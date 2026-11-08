@@ -2128,6 +2128,7 @@
     - "e2e:admin/automation/flow-retention-days.spec.ts › *"
     - "harness:FlowLogRetentionScenarioTest#*"
     - "kn-acc:ui/tests/admin/automation/flow-retention-days.spec.ts"
+    - "kn-dev:acceptance/automation/tests/retention.spec.ts"
   notes: |
     Dry-run by default (`kelta.flow.retention.dry-run`).
     planned: slice p3/04
