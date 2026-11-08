@@ -1230,6 +1230,37 @@ async fn coverage_publishes_only_a_finished_walk(pool: PgPoolOptions, connect: P
     assert_eq!((indexable, missing), (5, 5));
 }
 
+/// C16: a reindex pass ends a walk claimed before it, so the walk's older counts never replace the
+/// pass's (inside the grace period a walk counts nothing).
+#[sqlx::test(migrations = false)]
+async fn a_reindex_pass_ends_a_walk_in_flight(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let (id, _) = tickets(&h).await;
+    indexed_ticket(&h, json!({"subject": "s"})).await;
+    h.tdb
+        .run_as_platform(&format!(
+            "DELETE FROM search_reindex; DELETE FROM search_coverage; \
+             INSERT INTO search_coverage (id, tenant_id, collection_id, due_at, updated_at, cursor_record, walk_indexable, \
+             lease_id, leased_until) VALUES (gen_random_uuid(), '{}', '{id}', now(), now(), gen_random_uuid(), 3, \
+             gen_random_uuid(), now() + interval '1 hour')",
+            h.scope.id()
+        ))
+        .await;
+    enqueue(&h, Some(id)).await;
+    reindex(&h).await;
+    assert_eq!(coverage(&h, id).await.1, 1);
+    assert_eq!(
+        scalar_of(
+            &h,
+            "SELECT count(*) FROM search_coverage WHERE collection_id = $1 AND lease_id IS NULL \
+             AND leased_until IS NULL AND cursor_record IS NULL AND walk_indexable = 0",
+            id
+        )
+        .await,
+        1
+    );
+}
+
 /// C16: the walk's last range is open: orphans past the last record are removed.
 #[sqlx::test(migrations = false)]
 async fn coverage_removes_orphans_past_the_last_record(pool: PgPoolOptions, connect: PgConnectOptions) {

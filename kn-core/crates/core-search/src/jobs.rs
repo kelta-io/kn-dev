@@ -142,12 +142,15 @@ const FAIL_ATTEMPT: &str = "UPDATE search_reindex SET attempts = attempts + 1, e
      lease_id = NULL, leased_until = NULL, updated_at = now() \
      WHERE tenant_id = $1 AND id = $2 AND lease_id = $3";
 
+/// A pass's counts are newer than any walk claimed before it, so it also ends that walk: the walk's
+/// save and publish check its lease and write nothing.
 const PASS_COVERAGE: &str = "INSERT INTO search_coverage (id, tenant_id, collection_id, indexable, indexed, missing, \
      stale, orphan, checked_at, due_at, updated_at) \
      VALUES ($2, $1, $3, $4, $5, 0, 0, $6, now(), now() + make_interval(secs => $7), now()) \
      ON CONFLICT (tenant_id, collection_id) DO UPDATE SET indexable = EXCLUDED.indexable, \
      indexed = EXCLUDED.indexed, missing = 0, stale = 0, orphan = EXCLUDED.orphan, checked_at = now(), \
-     due_at = EXCLUDED.due_at, updated_at = now()";
+     due_at = EXCLUDED.due_at, cursor_record = NULL, walk_indexable = 0, walk_indexed = 0, walk_missing = 0, \
+     walk_stale = 0, walk_orphan = 0, lease_id = NULL, leased_until = NULL, updated_at = now()";
 
 const INDEXED_RECORDS: &str = "SELECT count(DISTINCT record_id) FROM kn_data.search_document \
      WHERE tenant_id = $1 AND collection_id = $2";
