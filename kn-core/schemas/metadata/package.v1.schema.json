@@ -17991,6 +17991,7 @@
                 "id": "builder",
                 "kind": "component",
                 "props": {
+                  "addRouteRoute": "core.routes.new",
                   "openRoute": "core.app.views",
                   "view": {
                     "$route": "name"
