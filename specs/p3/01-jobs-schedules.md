@@ -1,13 +1,13 @@
 # P3.01 — Jobs and schedules: the job queue, `job-types`, `scheduled-jobs`, `job-runs`
 
-> **Status:** 🟡 Spec reviewed (Craig, 2026-11-08: "i approve them all"; drafted 2026-11-08). Field errors follow the platform (2026-11-08): `400` at the
+> **Status:** 🔵 Building (implementer session, 2026-11-08; kn-sdk-rust `kn-jobs` v0.23.0 released). Spec reviewed (Craig, 2026-11-08: "i approve them all"; drafted 2026-11-08). Field errors follow the platform (2026-11-08): `400` at the
 > field's pointer with a camelCase constraint code from `errors.yaml` → `constraints` (spec p2/08,
 > p2/33, p2/34); `422` stays for checks inside `definition` (like spec p2/29's `VIEW_INVALID`) and
 > for action refusals.
 > **Repos:** kn-sdk-rust (new crate `kn-jobs`), kn-core (the `job-types` catalog, the
 > `scheduled-jobs` config type, the `job-runs` log, the scheduler, the first job type), kn-protocol
 > (schemas, as spec text until Craig approves), kn-dev (`kn` wiring, `acceptance/automation/`) ·
-> **Extractor session:** the Phase 3 planner session, 2026-11-08 · **Implementer session:** —
+> **Extractor session:** the Phase 3 planner session, 2026-11-08 · **Implementer session:** the p3/01 implementer, 2026-11-08
 > **Reference:** `kelta-io/kelta` at `f0d4278` — trust the code at that SHA over any doc. It shows
 > the jobs, not the shapes: Java compatibility is dropped (Craig, 2026-11-02).
 
@@ -46,7 +46,7 @@ It moves no gate suite. Its cases are `acceptance/automation/tests/scheduled-job
 
 | Term | Meaning |
 |---|---|
-| queue job | A row of a service's `job_queue`: a kind, a tenant (or none), a small payload of ids, when it may run, its lease, its attempts. Internal. |
+| queue job | A row of a service's `job_queue`: a kind, a tenant, a small payload of ids, when it may run, its lease, its attempts. Internal. Every queue job has a tenant in Phase 3 (D2). |
 | job type | A `job-types` entry: what a scheduled job runs. |
 | scheduled job | A `scheduled-jobs` row: a job type with parameters and a schedule. |
 | slot | One due time of a scheduled job's cron, in its time zone. |
@@ -117,9 +117,44 @@ None for Craig. Design calls this spec makes, open to review:
   resource `platform-scheduled-jobs` (spec p1/04's platform resources), visible to the platform
   admin. Phase 3 needs none: every retention type runs per tenant. The type's `scopes` already
   allows `platform` so the resource can arrive without a catalog change.
-- **D3.** The scheduler's state (`next_run_at`, the last run) is a tenant table beside the config
-  rows, written only by the scheduler and by the `scheduled-jobs` save hook (which recomputes the
-  next slot). It is not a config field, so an apply that changes nothing moves nothing.
+- **D3.** The scheduler's state is three system-maintained columns of `scheduled_job`:
+  `next_run_at`, `last_run_at`, `last_status` (the `users.lastLoginAt` precedent; built
+  2026-11-08, replacing "a tenant table beside the config rows"). The `scheduled-jobs` normalize
+  hook recomputes `nextRunAt` on a create and on a save that sends `cron`, `timeZone` or `active`;
+  the scheduler moves it; the run handler writes `lastRunAt` and `lastStatus` when a run ends. They
+  are outside the item form (`core_metadata::config::in_item_form`), so they are not in the tree and
+  an apply that changes nothing moves nothing; a caller who sends one gets stage 4's `400`.
+
+### Built (2026-11-08): design calls the spec left open
+
+- **Missed-run grace.** With `missedRuns: skip`, a slot due within two ticks of now still runs; older
+  due slots are recorded as one `SKIPPED` run with reason `MISSED` (C6).
+- **Waking a worker.** Run now and the scheduler write the queue job in the caller's transaction;
+  the workers find it on their next poll, `jobs.queue.poll-ms` (new platform setting, 100–60000,
+  default 1000), so no wake-up crosses a commit.
+- **`attempts` on an abandoned run** is clamped to the type's `retry.maxAttempts` (the lease that ran
+  out counted one more).
+- **Runs go with their job.** `job_run` references `scheduled_job` with `ON DELETE CASCADE`: a
+  deleted scheduled job's runs are deleted with it (its log has no other owner).
+- **Retention writes no versions.** `core.job-runs.retention` deletes `job_run` rows directly in short
+  `TenantTx` batches: a run log row has no history, no event and no pipeline write, so no
+  `PlatformWriter` is involved (C16's `jobs.<type key>` writer applies to a type that writes records
+  through the pipeline).
+- **Platform-only knobs** (`jobs.scheduler.tick-seconds`, `jobs.workers`, `jobs.lease-seconds`,
+  `jobs.queue.poll-ms`, `jobs.run.max-output-bytes`, `retention.*`) have exposure `platform`; the
+  per-tenant ones (`jobs.max-concurrent-per-tenant`, `jobs.max-timeout-seconds`,
+  `jobs.log-retention.*`) `admin`. Appendix A's `jobs.scheduler.enabled` and
+  `jobs.scheduler.poll-interval-ms` rows are replaced by `jobs.scheduler.tick-seconds`.
+- **Read with `VIEW_SETUP`.** `scheduled-jobs` is read with `VIEW_SETUP` like every other config
+  type; create, edit and run need `MANAGE_WORKFLOWS` (R11). With `MANAGE_WORKFLOWS` on reads, a
+  setup admin without it could no longer export or plan the whole tree (spec p2/20's
+  `EXPORT_INCOMPLETE_VISIBILITY`). `job-runs` (not config) stays `MANAGE_WORKFLOWS` for both.
+- **C3 is the validator's.** `x-kn-schema-from` only annotates the parameters for the tree walk; the
+  `scheduled-jobs` validator checks them against the type's `parametersSchema` with the platform's
+  JSON Schema subset (`core_catalogs::json_schema`), each violation at its pointer below
+  `/data/attributes/parameters` with its constraint code (`additionalProperties` at the property).
+- **A `runsAs: user` type without `runAs`** is `400 required` at `/data/attributes/runAs` (as spec
+  p3/02 catalogued `runAsInactive`); an unknown user is the reference stage's `400 reference`.
 
 ## 6. Test map
 
@@ -148,20 +183,20 @@ None for Craig. Design calls this spec makes, open to review:
 
 | Rule | Test | Where |
 |---|---|---|
-| C1 | `kn_jobs::claim::skip_locked_claims_each_job_once` (two claimers, one database) | kn-sdk-rust |
-| C1 | `kn_jobs::claim::returns_tenant_and_id_only` | kn-sdk-rust |
-| C12 | `kn_jobs::lease::expired_lease_is_reclaimed_and_counts_an_attempt` | kn-sdk-rust |
-| C12 | `kn_jobs::retry::transient_failure_backs_off_and_doubles` | kn-sdk-rust |
-| C11 | `kn_jobs::timeout::a_handler_past_its_timeout_is_cancelled` | kn-sdk-rust |
-| C14 | `kn_jobs::fairness::one_tenant_cannot_take_every_worker` | kn-sdk-rust |
-| R3 | `core_jobs::scheduler::two_schedulers_enqueue_a_slot_once` | kn-core |
-| R5, C6 | `core_jobs::scheduler::missed_slots_collapse_or_skip_by_policy` | kn-core |
-| C7 | `core_jobs::scheduler::overlap_skip_records_a_skipped_run` | kn-core |
-| C4, C5 | `core_jobs::cron::dst_gap_skips_and_repeat_runs_once` (America/New_York, Europe/Amsterdam) | kn-core |
-| C4 | `core_jobs::cron::grammar_vectors` (accepted and refused expressions) | kn-core |
-| R8, C10 | `core_jobs::run::invalid_parameters_at_run_time_fail_with_parameters_invalid` | kn-core |
-| C15, R12 | `core_jobs::retention::dry_run_counts_and_deletes_nothing`, `…::deletes_only_final_runs_older_than_max_age` | kn-core |
-| C17 | `core_config_tree::scheduled_jobs_round_trip_without_computed_attributes` (the metadata-contract round trip) | kn-core; `acceptance/metadata-contract/` picks the type up by rule |
+| C1 | `kn-jobs::it claim::skip_locked_claims_each_job_once` (two claimers, one database) | kn-sdk-rust |
+| C1 | `kn-jobs::it claim::returns_tenant_and_id_only` | kn-sdk-rust |
+| C12 | `kn-jobs::it lease::expired_lease_is_reclaimed_and_counts_an_attempt` | kn-sdk-rust |
+| C12 | `kn-jobs::it retry::transient_failure_backs_off_and_doubles` | kn-sdk-rust |
+| C11 | `kn-jobs::it timeout::a_handler_past_its_timeout_is_cancelled` | kn-sdk-rust |
+| C14 | `kn-jobs::it fairness::one_tenant_cannot_take_every_worker` | kn-sdk-rust |
+| R3 | `kn-core records_it::jobs::two_schedulers_enqueue_a_slot_once` | kn-core |
+| R5, C6 | `kn-core records_it::jobs::missed_slots_collapse_or_skip_by_policy` | kn-core |
+| C7 | `kn-core records_it::jobs::overlap_skip_records_a_skipped_run` | kn-core |
+| C4, C5 | `core-jobs cron::tests::dst_gap_skips_and_repeat_runs_once` (America/New_York, Europe/Amsterdam) | kn-core |
+| C4 | `core-jobs cron::tests::grammar_vectors` (accepted and refused expressions) | kn-core |
+| R8, C10 | `kn-core records_it::jobs::invalid_parameters_at_run_time_fail_with_parameters_invalid` | kn-core |
+| C15, R12 | `kn-core records_it::jobs::dry_run_counts_and_deletes_nothing`, `…::deletes_only_final_runs_older_than_max_age` | kn-core |
+| C17 | `kn-core records_it::jobs::scheduled_jobs_round_trip_without_computed_attributes` (the item form) | kn-core; `acceptance/metadata-contract/` picks the type up by rule |
 
 The `metadata-contract/` suite iterates every registered system collection, so `job-types`,
 `scheduled-jobs` and `job-runs` are checked there without a new case (its count moves with the
@@ -169,7 +204,7 @@ Phase 3 gate list, slice 16).
 
 ## 7. Contracts touched
 
-kn-protocol (spec text here until Craig approves; then one kn-protocol PR):
+kn-protocol (one PR; as built 2026-11-08, the schemas are kn-core's generated config type schemas):
 
 - `schemas/config/types/scheduled-jobs.v1.schema.json`: `name` (natural key, `^[a-z][a-z0-9-]{0,62}$`),
   `jobType` (`x-kn-ref` to `job-types` by `key`), `parameters` (object; checked against the type's
@@ -177,23 +212,24 @@ kn-protocol (spec text here until Craig approves; then one kn-protocol PR):
   `true`), `overlap` (`skip` | `allow`), `missedRuns` (`once` | `skip`), `timeoutSeconds`
   (optional), `runAs` (`x-kn-ref` to `users` by email; only for `runsAs: user` types),
   `description`.
-- `schemas/catalogs/job-types.v1.schema.json`: `key` (`^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$`),
+- `schemas/config/types/job-types.v1.schema.json` (built: kn-protocol has no `schemas/catalogs/`; read-only catalogs such as `event-types` publish there): `key` (`^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$`),
   `displayName`, `description`, `owner` (`core` | `module:<id>`), `scopes` (`tenant`, `platform`),
   `runsAs` (`system` | `user`), `parametersSchema`, `outputSchema`, `timeoutSeconds`, `retry`
   (`maxAttempts`, `backoffSeconds`), `since`.
-- `schemas/resources/job-runs.v1.schema.json`: attributes `jobType`, `trigger` (`SCHEDULE` |
+- `job-runs` (built: no hand-written schema; as the log `audit-events`, its schema is the generated `collection-definitions` `schema`): attributes `jobType`, `trigger` (`SCHEDULE` |
   `MANUAL`), `dueAt`, `status`, `reason`, `errorCode`, `errorDetail`, `attempts`, `queuedAt`,
   `startedAt`, `finishedAt`, `durationMs`, `dryRun`, `output`; relationships `scheduledJob`,
   `requestedBy` (`users`, manual runs).
-- `openapi`: `GET /api/job-types`, `GET /api/job-types/{id}` (generic, read-only);
+- `openapi` (built: all served by the generic record API, `openapi/core/records.yaml`, as `audit-events`; no `jobs.yaml`): `GET /api/job-types`, `GET /api/job-types/{id}` (generic, read-only);
   `GET|POST|PATCH|DELETE /api/scheduled-jobs…` (generic config CRUD); `GET /api/job-runs`,
   `GET /api/job-runs/{id}`, `POST /api/job-runs` (run now). Every route `x-kn-caller` as spec p2/40.
 - `errors.yaml`: `JOB_RUN_IN_PROGRESS` (409); constraints (`400`): `cronInvalid`, `timeZoneUnknown`,
   `jobTypeNotSchedulable` (a type whose `scopes` lacks the row's scope), `timeoutAboveType`,
-  `runAsNotAllowed` (a `system` type), `runAsInactive` (also spec p3/02 C7).
+  `runAsNotAllowed` (a `system` type), `runAsInactive` (catalogued by spec p3/02 C7, which covers both; a
+  missing `runAs` on a `user` type is `required`); `meta.runId`.
 - Settings (core package `setting-definitions`): `jobs.scheduler.tick-seconds` (1–60, default 5,
   platform), `jobs.workers` (1–64, default 4, platform), `jobs.lease-seconds` (15–600, default 60,
-  platform), `jobs.max-concurrent-per-tenant` (1–64, default 2, platform/tier),
+  platform), `jobs.queue.poll-ms` (100–60000, default 1000, platform; built), `jobs.max-concurrent-per-tenant` (1–64, default 2, platform/tier),
   `jobs.max-timeout-seconds` (60–86400, default 3600, platform/tier), `jobs.run.max-output-bytes`
   (256–65536, default 4096, platform); for C15, `jobs.log-retention.max-age-days` (1–3650,
   default 60, platform/tier/tenant), `jobs.log-retention.dry-run` (default `true`,

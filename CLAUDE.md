@@ -72,8 +72,9 @@ guide and the code disagree, trust the code and fix this guide in the same PR.
 4. **Tenant isolation by type.** Tenant DB access takes a `TenantTx` (a transaction that ran
    `SET LOCAL app.current_tenant_id`). Platform paths take a distinct `PlatformTx`. There is no
    sentinel tenant and no "run as platform" helper. Cross-tenant work loops tenants, one
-   `TenantTx` each; only platform infrastructure (`migrate`, the outbox relay) runs across
-   tenants in one labelled `PlatformTx`. The one scoped elevation is kn-db's DDL session
+   `TenantTx` each; only platform infrastructure (`migrate`, the outbox relay, the job queue's
+   claim) runs across tenants in one labelled `PlatformTx`, and a claimed job runs in its tenant's
+   `TenantTx` (spec p3/01). The one scoped elevation is kn-db's DDL session
    (`TenantTx::ddl`, spec p1/07 Q4): a closed set of DDL operations on the transaction's own
    data schema, as `kn_platform`, under the tenant's DDL lock; nothing else sets a role.
 5. **Secrets are `Secret<T>`.** Server-only values (ciphertext, credential hashes, tokens) use a
@@ -343,6 +344,14 @@ core's relay. Serve is not ready without `KN_REVOCATIONS` (the startup task `rev
 check`); a bucket failure stalls only identity's relay. `kn/tests/process.rs` checks both in the
 all-in-one binary (`missing_revocations_bucket_is_not_ready`, `identity_markers_are_relayed`; the
 latter also sees the edge refuse the revoked token).
+
+**Jobs** (spec p3/01, runbook kn-core `docs/runbooks/jobs.md`): kn-core's `service()` runs the
+background tasks `job scheduler` (every `jobs.scheduler.tick-seconds`, one `TenantTx` per tenant,
+due `scheduled-jobs` rows to `job-runs` and queue jobs) and `job workers` (kn-sdk-rust `kn-jobs` on
+`public.job_queue`: `jobs.workers`, `jobs.lease-seconds`, `jobs.queue.poll-ms`,
+`jobs.max-concurrent-per-tenant`), so `kn serve` and every split `kn-core` replica run both; a slot
+runs once across replicas (`FOR UPDATE SKIP LOCKED`). `kn migrate` creates the queue tables with
+core's migrations.
 
 `kn events dead list|replay <id>|discard <id>` is kn-core's dead-letter command for the work consumers
 (spec p2/11; `kn` embeds it like the commands below, runbook kn-core `docs/runbooks/outbox.md`).
