@@ -434,6 +434,29 @@
   },
   {
     "events": [],
+    "key": "kn.record-page-start",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "collection": {
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "editRoute": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "collection",
+        "editRoute"
+      ],
+      "type": "object"
+    },
+    "slots": [],
+    "version": "1.0.0"
+  },
+  {
+    "events": [],
     "key": "kn.route-form",
     "props": {
       "additionalProperties": false,

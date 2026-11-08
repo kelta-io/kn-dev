@@ -125,3 +125,39 @@ export const viewNewDescriptor = block(
     },
   },
 );
+
+/** `kn.record-page-start` (spec p2/35 R16): a collection's "Record page" step. */
+export const recordPageStartDescriptor = block(
+  'kn.record-page-start',
+  'Record page start',
+  "Opens the builder on the collection's assigned record page, or on a new one made from the generated page.",
+  null,
+  {
+    propsSchema: {
+      type: 'object',
+      properties: {
+        collection: {
+          type: 'string',
+          title: 'Collection',
+          description: "The collection's id; a route binds it.",
+          'x-kn-bindable': true,
+          'x-kn-order': 0,
+        },
+        editRoute: {
+          type: 'string',
+          title: 'Edit route',
+          description: "The builder's route, opened with the view's name.",
+          'x-kn-ref': { type: 'ui-routes', by: 'key', scope: 'tenant', onDelete: 'restrict' },
+          'x-kn-order': 1,
+        },
+      },
+      required: ['collection', 'editRoute'],
+      additionalProperties: false,
+    },
+    a11y: {
+      pattern: 'none',
+      keyboard: [],
+      notes: 'A busy region while it finds or creates the view; an error with Retry if it cannot.',
+    },
+  },
+);

@@ -54,6 +54,11 @@
     "entry": "src/blocks/index.ts",
     "export": "viewNewBlock"
   },
+  "kn.record-page-start": {
+    "kind": "block",
+    "entry": "src/blocks/index.ts",
+    "export": "recordPageStartBlock"
+  },
   "kn.setup-tabs": {
     "kind": "block",
     "entry": "src/blocks/index.ts",

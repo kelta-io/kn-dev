@@ -2,8 +2,17 @@
 // what a selection changes: each node subscribes to its own slice. The server is the only
 // validator (R9): every edit asks it, and only the newest answer counts.
 import type { ViewUpgradePreview } from '@kn/blocks/view-runtime';
-import { type ApiClient, classifyError, isApiError, records, type ViewDefinition } from '@kn/sdk';
+import {
+  type ApiClient,
+  type CollectionSchema,
+  classifyError,
+  fetchCollectionDefinition,
+  isApiError,
+  records,
+  type ViewDefinition,
+} from '@kn/sdk';
 import { commit, type EditHistory, redo, startHistory, undo } from './model.ts';
+import { assignRecordPage, defaultAssignment, recordPageCollection } from './recordPage.ts';
 
 /** A catalog entry, as `GET /api/components` serves it (spec p2/35 C2). */
 export interface Descriptor {
@@ -61,6 +70,11 @@ export const copyText = (
 ): string | undefined => state.copy[key] ?? plainText(state.messages?.messages[key]);
 
 export type Check = 'checking' | 'checked' | 'failed';
+/**
+ * A record page's assignment after a publish (R16): `offered` until the author assigns it,
+ * `failed` when the assignment was refused (the view stays published and unassigned).
+ */
+export type Assigning = 'none' | 'offered' | 'assigning' | 'assigned' | 'failed';
 export type Panel = 'page' | 'history' | null;
 
 export interface BuilderState {
@@ -89,6 +103,11 @@ export interface BuilderState {
   readonly copy: Readonly<Record<string, string>>;
   /** A refused copy write, by message key: the server's detail, or null for the generic text. */
   readonly copyErrors: Readonly<Record<string, string | null>>;
+  /** The collection the view is the record page of (R16), or null. */
+  readonly recordCollection: string | null;
+  /** That collection's schema, for its fields; null until read, or when it cannot be. */
+  readonly schema: CollectionSchema | null;
+  readonly assigning: Assigning;
 }
 
 export const VALIDATION_DEBOUNCE_MS = 400;
@@ -160,6 +179,9 @@ export class BuilderStore {
     messages: null,
     copy: {},
     copyErrors: {},
+    recordCollection: null,
+    schema: null,
+    assigning: 'none',
   };
   private readonly listeners = new Set<() => void>();
   private timer: unknown;
@@ -237,7 +259,32 @@ export class BuilderStore {
       copy: {},
       copyErrors: {},
     });
+    this.followRecordPage();
     this.validate();
+  }
+
+  /**
+   * Keeps `recordCollection` and its schema in step with the draft: the fields of the collection
+   * the draft's record page names (R16). A schema that cannot be read leaves the palette without
+   * fields; the canvas then shows field names.
+   */
+  private followRecordPage(): void {
+    const collection = recordPageCollection(this.definition);
+    if (collection === this.value.recordCollection) {
+      return;
+    }
+    this.set({ recordCollection: collection, schema: null });
+    if (collection === null) {
+      return;
+    }
+    fetchCollectionDefinition(this.api, collection).then(
+      (schema) => {
+        if (this.value.recordCollection === collection) {
+          this.set({ schema });
+        }
+      },
+      () => undefined,
+    );
   }
 
   private async readMessages(): Promise<MessageCatalog> {
@@ -292,6 +339,7 @@ export class BuilderStore {
       published: false,
       announcement,
     });
+    this.followRecordPage();
     this.validate();
   }
 
@@ -310,6 +358,7 @@ export class BuilderStore {
   private replay(history: EditHistory): void {
     if (history !== this.value.history) {
       this.set({ history, published: false });
+      this.followRecordPage();
       this.validate();
     }
   }
@@ -406,7 +455,11 @@ export class BuilderStore {
         saving: false,
         row: { ...rowOf(reply.data.data, reply.etag), definition },
         published: published === true,
+        ...(published === false ? { assigning: 'none' as const } : {}),
       });
+      if (published === true) {
+        await this.offerAssignment();
+      }
     } catch (error) {
       const stale = classifyError(error) === 'stale-write';
       this.set({ saving: false, conflict: stale, refusal: stale ? null : 'core.builder.saveRefused' });
@@ -451,6 +504,45 @@ export class BuilderStore {
       }
     }
     return ok;
+  }
+
+  /**
+   * After a record page's publish (R16): offers to assign it, unless the collection's page for
+   * every profile is this view already. A failed read offers it anyway; assigning answers.
+   */
+  private async offerAssignment(): Promise<void> {
+    const { row, recordCollection } = this.value;
+    if (row === null || recordCollection === null) {
+      return;
+    }
+    try {
+      const existing = await defaultAssignment(this.api, recordCollection);
+      const assigned =
+        existing?.active === true && existing.target?.kind === 'view' && existing.target.ref === row.name;
+      this.set({ assigning: assigned ? 'none' : 'offered' });
+    } catch {
+      this.set({ assigning: 'offered' });
+    }
+  }
+
+  /**
+   * Assigns the published record page to its collection for every profile. The view's write came
+   * first, so a refusal here leaves a published, unassigned view, and says so (R16).
+   */
+  async assign(): Promise<boolean> {
+    const { row, recordCollection, assigning } = this.value;
+    if (row === null || recordCollection === null || assigning === 'assigning') {
+      return false;
+    }
+    this.set({ assigning: 'assigning' });
+    try {
+      await assignRecordPage(this.api, recordCollection, row.name, row.area);
+      this.set({ assigning: 'assigned' });
+      return true;
+    } catch {
+      this.set({ assigning: 'failed' });
+      return false;
+    }
   }
 
   /** Drops the draft for the stored view (R12, R17). */

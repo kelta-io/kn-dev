@@ -1,6 +1,7 @@
 // The builder's edits that read the catalog: where a new node goes, and what a slot can hold.
 import { type Translate, toast } from '@kn/ui';
-import { type ComponentNode, insertNode, isWithin, locate, moveNode, newComponent, type Place } from './model.ts';
+import { type ComponentNode, insertNode, isWithin, locate, moveNode, newComponent, type Place, walk } from './model.ts';
+import { RECORD_DETAIL, RECORD_FIELD, RECORD_SECTION } from './recordPage.ts';
 import type { BuilderStore, Descriptor } from './store.ts';
 
 export const COMPONENT_DRAG = 'application/x-kn-component';
@@ -73,4 +74,44 @@ export function dropNode(store: BuilderStore, id: string, where: Place, t: Trans
     return;
   }
   store.edit((definition) => moveNode(definition, id, where), t('core.builder.moved', { name: id }));
+}
+
+/**
+ * Where a palette field goes (R16): into the selection when it has a slot, else the end of the
+ * first record section, else the end of the record page's body.
+ */
+function fieldPlace(store: BuilderStore): Place {
+  const { selected } = store.get();
+  const node = selected === null ? undefined : locate(store.definition, selected)?.node;
+  if (node?.kind === 'component' && (descriptorOf(store, node.type)?.slots.length ?? 0) > 0) {
+    return clickPlace(store);
+  }
+  const components = [...walk(store.definition)]
+    .map((entry) => entry.node)
+    .filter((item): item is ComponentNode => item.kind === 'component');
+  const section = components.find((item) => item.type === RECORD_SECTION);
+  if (section !== undefined) {
+    return { parent: section.id, slot: 'children', index: (section.slots.children ?? []).length };
+  }
+  const detail = components.find((item) => item.type === RECORD_DETAIL);
+  if (detail !== undefined) {
+    return { parent: detail.id, slot: 'body', index: (detail.slots.body ?? []).length };
+  }
+  return clickPlace(store);
+}
+
+/** Adds the record page's field `field` as a `kn.record-field` (R16). */
+export function addField(store: BuilderStore, field: string, label: string, t: Translate): void {
+  const entry = descriptorOf(store, RECORD_FIELD);
+  if (entry === undefined) {
+    return;
+  }
+  const where = fieldPlace(store);
+  if (!slotHasRoom(store, where)) {
+    toast(t('core.builder.slotFull'), 'danger');
+    return;
+  }
+  const node: ComponentNode = { ...newComponent(store.definition, entry.key, entry.version), props: { field } };
+  store.edit((definition) => insertNode(definition, where, node), t('core.builder.added', { name: label }));
+  store.select(node.id);
 }

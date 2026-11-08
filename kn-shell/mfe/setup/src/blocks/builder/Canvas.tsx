@@ -20,6 +20,7 @@ import {
   walk,
 } from './model.ts';
 import { Preview } from './Preview.tsx';
+import { fieldLabel, RECORD_FIELD } from './recordPage.ts';
 import { type BuilderStore, copyText, type Descriptor } from './store.ts';
 import { UpgradeButton } from './Upgrade.tsx';
 
@@ -137,6 +138,12 @@ class Boundary extends Component<{ readonly fallback: ReactNode; readonly childr
   }
 }
 
+/** A record field on the canvas: its page label, else the collection's label for it (R16). */
+function FieldName({ field, label }: { readonly field: string; readonly label: unknown }): ReactNode {
+  const schema = useBuilder((state) => state.schema);
+  return <span>{typeof label === 'string' && label !== '' ? label : fieldLabel(schema, field)}</span>;
+}
+
 function NodeBody({ node, descriptor }: { readonly node: ComponentNode; readonly descriptor: Descriptor }): ReactNode {
   const entry = REGISTRY.get(node.type);
   const copyOf = useCopyOf();
@@ -144,6 +151,9 @@ function NodeBody({ node, descriptor }: { readonly node: ComponentNode; readonly
   const named = (
     <div className="grid gap-1">
       <span className="text-xs text-muted-foreground">{descriptor.displayName}</span>
+      {node.type === RECORD_FIELD && typeof node.props.field === 'string' ? (
+        <FieldName field={node.props.field} label={node.props.label} />
+      ) : null}
       {Object.values(slots)}
     </div>
   );

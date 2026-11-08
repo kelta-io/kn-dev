@@ -8,6 +8,7 @@ import {
   builderDiagnosticsDescriptor,
   builderInspectorDescriptor,
   builderPaletteDescriptor,
+  recordPageStartDescriptor,
   viewBuilderDescriptor,
   viewNewDescriptor,
 } from './builder.ts';
@@ -58,6 +59,7 @@ export const DESCRIPTORS: readonly ComponentDescriptor[] = [
   builderPaletteDescriptor,
   viewBuilderDescriptor,
   viewNewDescriptor,
+  recordPageStartDescriptor,
   routeFormDescriptor,
   setupTabsDescriptor,
   configAuditDescriptor,

@@ -149,6 +149,38 @@ function Toolbar({ open, addRoute }: { readonly open: string | null; readonly ad
           ) : null}
         </>
       ) : null}
+      <AssignOffer />
+    </div>
+  );
+}
+
+/**
+ * A record page's assignment, offered after publish (R16): Assign makes it the collection's page
+ * for every profile. A refusal says the view is published but not assigned, and Assign stays.
+ */
+function AssignOffer(): ReactNode {
+  const t = useT();
+  const store = useBuilderStore();
+  const assigning = useBuilder((state) => state.assigning);
+  const collection = useBuilder((state) => state.recordCollection);
+  const label = useBuilder((state) => state.schema?.displayName ?? state.recordCollection);
+  if (collection === null || assigning === 'none' || assigning === 'assigned') {
+    return null;
+  }
+  const assign = async () => {
+    const done = await store.assign();
+    toast(t(done ? 'core.builder.assigned' : 'core.builder.assignFailed'), done ? 'success' : 'danger');
+  };
+  return (
+    <div className="flex basis-full items-center gap-2 text-sm" data-testid="builder-assign">
+      <span className={assigning === 'failed' ? 'text-danger' : undefined}>
+        {t(assigning === 'failed' ? 'core.builder.assignFailed' : 'core.builder.assignOffer', {
+          collection: label ?? collection,
+        })}
+      </span>
+      <Button size="sm" disabled={assigning === 'assigning'} onClick={() => void assign()}>
+        {t('core.builder.assign')}
+      </Button>
     </div>
   );
 }

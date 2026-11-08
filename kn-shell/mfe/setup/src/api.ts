@@ -7,3 +7,5 @@ export const COLLECTIONS = 'collections';
 export const PROFILES = 'profiles';
 export const COMPONENTS = 'components';
 export const THEMES = 'ui-themes';
+export const SLOT_ASSIGNMENTS = 'ui-slot-assignments';
+export const VIEWS = 'ui-views';

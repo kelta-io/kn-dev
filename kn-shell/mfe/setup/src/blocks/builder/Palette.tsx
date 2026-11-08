@@ -1,9 +1,12 @@
 // The palette (spec p2/35 R3): every catalog entry with the placement `view`, by category and
 // display name. A click adds to the selection, or the root; a drag drops at a place on the canvas.
+// On a record page (R16) the collection's fields come first, each a `kn.record-field`; a field the
+// page holds already is marked and not offered again.
 import { Badge, Button, Input, useT } from '@kn/ui';
 import { type ReactNode, useMemo, useState } from 'react';
 import { useBuilder, useBuilderStore } from './context.tsx';
-import { addComponent, COMPONENT_DRAG } from './edits.ts';
+import { addComponent, addField, COMPONENT_DRAG } from './edits.ts';
+import { placedFields } from './recordPage.ts';
 import type { Descriptor } from './store.ts';
 
 const placeable = (entry: Descriptor): boolean => entry.placements.includes('view');
@@ -33,6 +36,7 @@ export function Palette(): ReactNode {
         value={query}
         onChange={(event) => setQuery(event.target.value)}
       />
+      <FieldGroup query={query} />
       {groups.map(([category, entries]) => (
         <div key={category} className="grid gap-1">
           <h2 className="text-xs font-medium text-muted-foreground">{category}</h2>
@@ -52,5 +56,46 @@ export function Palette(): ReactNode {
         </div>
       ))}
     </section>
+  );
+}
+
+/** The record page's fields, by the schema's order (R16). */
+function FieldGroup({ query }: { readonly query: string }): ReactNode {
+  const t = useT();
+  const store = useBuilderStore();
+  const schema = useBuilder((state) => state.schema);
+  const definition = useBuilder((state) => state.history.present);
+  const placed = useMemo(() => placedFields(definition), [definition]);
+  if (schema === null) {
+    return null;
+  }
+  const needle = query.trim().toLowerCase();
+  const fields = schema.fields
+    .map((field) => ({ name: field.name, label: field.displayName ?? field.name }))
+    .filter((field) => field.label.toLowerCase().includes(needle) || field.name.toLowerCase().includes(needle));
+  if (fields.length === 0) {
+    return null;
+  }
+  return (
+    <div className="grid gap-1" data-testid="builder-fields">
+      <h2 className="text-xs font-medium text-muted-foreground">
+        {t('core.builder.collectionFields', { collection: schema.displayName ?? schema.name })}
+      </h2>
+      {fields.map((field) => {
+        const isPlaced = placed.has(field.name);
+        return (
+          <Button
+            key={field.name}
+            variant="secondary"
+            size="sm"
+            disabled={isPlaced}
+            onClick={() => addField(store, field.name, field.label, t)}
+          >
+            {field.label}
+            {isPlaced ? <Badge>{t('core.builder.fieldPlaced')}</Badge> : null}
+          </Button>
+        );
+      })}
+    </div>
   );
 }
