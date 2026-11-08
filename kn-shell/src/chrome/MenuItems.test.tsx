@@ -88,6 +88,68 @@ describe('menus', () => {
     await view.user.click(await screen.findByTestId('menu-switcher-two'));
     expect(await screen.findByTestId('nav-item-second')).toBeInTheDocument();
     expect(screen.queryByTestId('nav-item-first')).toBeNull();
+    // The choice is the user's own value, so it follows the user to another session.
+    await waitFor(() => expect(view.ownValues.get('ui.nav.menu')?.value).toBe('two'));
+  });
+
+  it('a choice replaces the user value already stored', async () => {
+    const menus = [
+      row('one', 'app', [{ key: 'first', label: 'First', route: 'core.app.home' }]),
+      row('two', 'app', [{ key: 'second', label: 'Second', route: 'core.app.home' }], 1),
+    ];
+    const view = renderShell('/app/home', {
+      api: API,
+      menus,
+      settings: { 'ui.nav.menu': 'two' },
+      ownValues: { 'ui.nav.menu': 'two' },
+    });
+    const id = view.ownValues.get('ui.nav.menu')?.id;
+    await view.user.click(await screen.findByTestId('menu-switcher'));
+    await view.user.click(await screen.findByTestId('menu-switcher-one'));
+    expect(await screen.findByTestId('nav-item-first')).toBeInTheDocument();
+    await waitFor(() => expect(view.ownValues.get('ui.nav.menu')).toEqual({ id, value: 'one' }));
+    expect(view.requests.some((r) => r.method === 'DELETE')).toBe(false);
+  });
+
+  it('a user value that names no visible menu is removed; a visible one stays', async () => {
+    const menus = [
+      row('one', 'app', [{ key: 'first', label: 'First', route: 'core.app.home' }]),
+      row('two', 'app', [{ key: 'second', label: 'Second', route: 'core.app.home' }], 1),
+    ];
+    const stale = renderShell('/app/home', {
+      api: API,
+      menus,
+      settings: { 'ui.nav.menu': 'gone' },
+      ownValues: { 'ui.nav.menu': 'gone', 'ui.density': 'normal' },
+    });
+    const id = stale.ownValues.get('ui.nav.menu')?.id;
+    expect(await screen.findByTestId('nav-item-first')).toBeInTheDocument();
+    await waitFor(() => expect(stale.ownValues.has('ui.nav.menu')).toBe(false));
+    expect(stale.ownValues.get('ui.density')?.value).toBe('normal');
+    expect(stale.requests.filter((r) => r.method === 'DELETE').map((r) => r.path)).toEqual([
+      `/api/me/setting-values/${id}`,
+    ]);
+    stale.unmount();
+
+    const kept = renderShell('/app/home', {
+      api: API,
+      menus,
+      settings: { 'ui.nav.menu': 'two' },
+      ownValues: { 'ui.nav.menu': 'two' },
+    });
+    expect(await screen.findByTestId('nav-item-second')).toBeInTheDocument();
+    expect(kept.requests.some((r) => r.path.startsWith('/api/me/setting-values'))).toBe(false);
+    expect(kept.ownValues.get('ui.nav.menu')?.value).toBe('two');
+  });
+
+  it('a stale value that is not the user’s own (tenant or profile) deletes nothing', async () => {
+    const menus = [row('one', 'app', [{ key: 'first', label: 'First', route: 'core.app.home' }])];
+    const view = renderShell('/app/home', { api: API, menus, settings: { 'ui.nav.menu': 'gone' } });
+    expect(await screen.findByTestId('nav-item-first')).toBeInTheDocument();
+    await waitFor(() =>
+      expect(view.requests.some((r) => r.method === 'GET' && r.path === '/api/me/setting-values')).toBe(true),
+    );
+    expect(view.requests.some((r) => r.method === 'DELETE')).toBe(false);
   });
 
   it('the active menu is the one ui.nav.menu names, and a stale value falls back to the first', async () => {

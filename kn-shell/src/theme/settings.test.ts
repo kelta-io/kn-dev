@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { apiError, fakeApi, ownSettingValues } from '../testing/shell.tsx';
-import { writeOwnSetting } from './settings.ts';
+import { removeOwnSetting, writeOwnSetting } from './settings.ts';
 
 describe('theme/settings › own values', () => {
   it('creates the value, then replaces it on the conflict (last write wins)', async () => {
@@ -27,5 +27,20 @@ describe('theme/settings › own values', () => {
     await expect(writeOwnSetting(client, 'ui.secret', 1)).rejects.toMatchObject({ status: 404 });
     const noId = fakeApi({ 'POST /api/me/setting-values': () => apiError(409, 'CONFLICT') });
     await expect(writeOwnSetting(noId.client, 'ui.density', 'normal')).rejects.toMatchObject({ status: 409 });
+  });
+
+  it('removes the value only when the predicate calls the stored one stale', async () => {
+    const own = ownSettingValues({ 'ui.nav.menu': 'two' });
+    const { client, requests } = fakeApi({}, own);
+    const id = own.values.get('ui.nav.menu')?.id;
+    await removeOwnSetting(client, 'ui.nav.menu', (value) => value === 'gone');
+    expect(own.values.get('ui.nav.menu')?.value).toBe('two');
+    await removeOwnSetting(client, 'ui.nav.menu', (value) => value === 'two');
+    expect(own.values.has('ui.nav.menu')).toBe(false);
+    expect(requests.map((r) => `${r.method} ${r.path}?${r.query}`)).toEqual([
+      'GET /api/me/setting-values?filter%5Bkey%5D=ui.nav.menu',
+      'GET /api/me/setting-values?filter%5Bkey%5D=ui.nav.menu',
+      `DELETE /api/me/setting-values/${id}?`,
+    ]);
   });
 });
