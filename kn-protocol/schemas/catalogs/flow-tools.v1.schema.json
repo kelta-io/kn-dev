@@ -16,11 +16,11 @@
       "description": "How it runs: `core` a kn-core handler, `port` a system module's internal port, `flow` a tenant subflow; `module`, `api-operation` and `script` are reserved for later phases."
     },
     "inputSchema": {
-      "$ref": "../settings/definition-schema.v1.schema.json",
+      "$ref": "https://schemas.kelta.io/kn-protocol/schemas/settings/definition-schema.v1.schema.json",
       "description": "The JSON Schema (spec p1/04's subset) of a task's `parameters` after its dynamic values are read. Not on a `flow` row: the flow's `inputSchema` is the tool's."
     },
     "outputSchema": {
-      "$ref": "../settings/definition-schema.v1.schema.json",
+      "$ref": "https://schemas.kelta.io/kn-protocol/schemas/settings/definition-schema.v1.schema.json",
       "description": "The JSON Schema of the tool's result. Not on a `flow` row: the flow's `outputSchema` is the tool's."
     },
     "errors": {
@@ -43,7 +43,7 @@
     "maxTimeoutSeconds": { "type": "integer", "minimum": 1, "description": "The largest `timeoutSeconds` a task may set." },
     "retry": {
       "type": "array",
-      "items": { "$ref": "../flows/flow-definition.v1.schema.json#/$defs/retrier" },
+      "items": { "$ref": "https://schemas.kelta.io/kn-protocol/schemas/flows/flow-definition.v1.schema.json#/$defs/retrier" },
       "description": "The retry policy a task gets when it has none."
     },
     "idempotent": { "type": "boolean", "default": false, "description": "Whether a repeated call with the step's idempotency key has no further effect (spec p3/03)." },

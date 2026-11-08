@@ -11,7 +11,7 @@
     "displayName": { "type": "string", "minLength": 1, "maxLength": 100 },
     "description": { "type": "string", "minLength": 1, "maxLength": 1000 },
     "configSchema": {
-      "$ref": "../settings/definition-schema.v1.schema.json",
+      "$ref": "https://schemas.kelta.io/kn-protocol/schemas/settings/definition-schema.v1.schema.json",
       "description": "The JSON Schema (spec p1/04's subset) of a flow's `trigger.config`; the designer renders it."
     },
     "requiresRunAs": {
@@ -19,7 +19,7 @@
       "description": "True: an active flow of this type needs `runAs`, an active user of the tenant (spec p3/02 C7). False: the run acts as its caller (a launch) or the scheduled job's `runAs`."
     },
     "runState": {
-      "$ref": "../settings/definition-schema.v1.schema.json",
+      "$ref": "https://schemas.kelta.io/kn-protocol/schemas/settings/definition-schema.v1.schema.json",
       "description": "The JSON Schema of what this trigger puts in the run state (`trigger`, `input`, `record`; spec p3/03)."
     },
     "since": { "type": "string", "pattern": "^p[0-9]+/[0-9a-z]+$", "description": "The slice that added it." }
