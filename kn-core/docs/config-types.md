@@ -203,10 +203,23 @@ config types the caller has Cedar READ on for every row, newest first by (`creat
 Personal types (`personalField`, such as `ui-menus`) are left out. Filters:
 `filter[configType][eq]`, `filter[recordUUID][eq]`, `filter[actorUUID][eq]`, `filter[since]`,
 `filter[until]` (RFC 3339; the range defaults to the last `history.audit.default-range-seconds`
-and may not exceed `history.audit.max-range-seconds`). Pages are a live keyset: the `next`
-link carries `filter[before]`, an opaque position bound to the filters and the resolved range (a
-tampered or moved one is `400`); `page[number]` is `400`. `changedFields` lists only tracked
-fields the caller's field security does not hide. `Cache-Control: private, no-store`.
+and may not exceed `history.audit.max-range-seconds`). Pages are a live keyset: `next` carries
+`filter[before]` (the entries just older than the last one served) and `prev` carries
+`filter[after]` (the entries just newer than the first one served, still newest first), opaque
+positions bound to the filters and the resolved range (a tampered or moved one is `400`, both at
+once is `400`); `page[number]` is `400`. The links are the JSON:API set (spec p2/40 rule 10):
+`first` the newest page, `last` the oldest page of the resolved range (`filter[after]` the
+range's start), `prev`/`next` `null` when no entry lies that way; `meta.page` has `size` only
+(kn-protocol's `keysetPageMeta`, no count). The extra row of each page answers its own
+direction, and one single-row probe the other. `changedFields` lists only tracked fields the
+caller's field security does not hide. `Cache-Control: private, no-store`.
+
+Every entry's `links.self` (spec p2/40 rule 4) is `GET /{slug}/api/admin/config/audit/{id}`, the
+id `<configType>/<recordUUID>/<historyUUID>` percent-encoded as one segment (`%2F`; the edge's
+`/api/admin/**` route keeps it in one segment). It runs the list's caller check and readable
+types and serves the entry with the list's projection; a malformed or unknown id, a type the
+caller cannot audit now, another record's version or another tenant's entry is `404 NOT_FOUND`.
+The range settings do not apply to it.
 
 History routes of a config type (`/api/{type}/{id}/_history`, `…/_history/{n}`, `…/_diff`,
 `/api/{type}/_history`) need `VIEW_SETUP` from a non-portal user besides the type's READ (spec

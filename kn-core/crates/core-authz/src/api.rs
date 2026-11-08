@@ -414,6 +414,11 @@ where
             &config_audit::POLICY,
             enveloped(config_audit::list),
         )
+        .get_api(
+            "/{slug}/api/admin/config/audit/{id}",
+            &config_audit::ONE,
+            enveloped(config_audit::one),
+        )
         .post_api(
             "/{slug}/api/admin/config/exports",
             &config_export::POLICY,

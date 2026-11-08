@@ -65,6 +65,7 @@ POST /{slug}/api/admin/config/item-resets
 POST /{slug}/api/admin/tenants/{id}/config/item-resets
 GET /{slug}/api/admin/config/graph
 GET /{slug}/api/admin/config/audit
+GET /{slug}/api/admin/config/audit/{id}
 POST /{slug}/api/admin/config/exports
 POST /{slug}/api/admin/config/plans
 POST /{slug}/api/admin/config/applies

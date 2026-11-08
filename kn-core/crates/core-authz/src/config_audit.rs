@@ -8,9 +8,15 @@
 //!   A); a row-scoped read, a denied read or a type with a `personalField` (no trusted owner
 //!   policy for its history) is left out of the statement, so nothing of it is read, paged or
 //!   counted. `changedFields` keeps only the fields history still tracks and the caller reads.
-//! - **Pages.** Newest first by `(created_at, id)`, a live keyset: `filter[before]` is the opaque
-//!   position of the last entry served, bound to the request's filters. It grants nothing: every
-//!   page is authorized again.
+//! - **Pages.** Newest first by `(created_at, id)`, a live keyset: `filter[before]` (the `next`
+//!   link) serves the entries just older than an opaque position, `filter[after]` (the `prev` and
+//!   `last` links) the entries just newer than one, still newest first. A position is bound to the
+//!   request's filters and grants nothing: every page is authorized again. The links are the
+//!   JSON:API set (spec p2/40 rule 10): `first` the newest page, `last` the oldest page of the
+//!   resolved range, `prev` and `next` `null` when no entry lies that way.
+//! - **One entry.** `GET /{slug}/api/admin/config/audit/{id}`, every entry's `links.self` (spec
+//!   p2/40 rule 4): the same caller check and the same readable types as the list; anything the
+//!   list would not show this caller is `404`.
 //! - **Range.** `filter[since]` (inclusive) and `filter[until]` (exclusive), RFC 3339. Unset,
 //!   `until` is now and `since` is `until` minus `history.audit.default-range-seconds`;
 //!   a range over `history.audit.max-range-seconds` is `400`. The next link carries the
@@ -22,7 +28,7 @@ use axum::extract::{Path, State};
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::Response;
 use core_api::records::Operation;
-use core_metadata::history::{self, AuditEntry, AuditQuery};
+use core_metadata::history::{self, AuditEntry, AuditPosition, AuditQuery};
 use core_metadata::store::Tx;
 use core_settings::api::RequestHead;
 use jiff::{SignedDuration, Timestamp};
@@ -46,6 +52,8 @@ pub const MAX_RANGE: &str = "history.audit.max-range-seconds";
 
 /// The filters and `page[size]`.
 pub(crate) const POLICY: Policy = Policy::new().filter().page();
+/// One entry: no query parameter.
+pub(crate) const ONE: Policy = Policy::NONE;
 
 /// The version of the position format.
 const POSITION_VERSION: &str = "1";
@@ -59,6 +67,7 @@ struct Wanted<'q> {
     since: Option<Timestamp>,
     until: Option<Timestamp>,
     before: Option<&'q str>,
+    after: Option<&'q str>,
 }
 
 fn uuid_filter(parameter: &str, value: &str) -> Result<Uuid, ApiError> {
@@ -81,7 +90,15 @@ fn wanted(query: &QueryParams) -> Result<Wanted<'_>, ApiError> {
     let mut found = Wanted::default();
     for (field, value) in filters(
         query,
-        &["configType", "recordUUID", "actorUUID", "since", "until", "before"],
+        &[
+            "configType",
+            "recordUUID",
+            "actorUUID",
+            "since",
+            "until",
+            "before",
+            "after",
+        ],
     )? {
         match field {
             "configType" => found.config_type = Some(value),
@@ -89,8 +106,15 @@ fn wanted(query: &QueryParams) -> Result<Wanted<'_>, ApiError> {
             "actorUUID" => found.actor = Some(uuid_filter("filter[actorUUID][eq]", value)?),
             "since" => found.since = Some(time_filter("filter[since]", value)?),
             "until" => found.until = Some(time_filter("filter[until]", value)?),
-            _ => found.before = Some(value),
+            "before" => found.before = Some(value),
+            _ => found.after = Some(value),
         }
+    }
+    if found.before.is_some() && found.after.is_some() {
+        return Err(invalid_query(
+            "filter[after]",
+            "filter[after] and filter[before] cannot be sent together",
+        ));
     }
     Ok(found)
 }
@@ -118,21 +142,27 @@ fn binding(wanted: &Wanted<'_>, since: &str, until: &str) -> String {
 }
 
 /// `<version>-<microseconds since the epoch>-<history id, simple>-<binding>`.
+fn position_at(microseconds: i64, id: Uuid, binding: &str) -> String {
+    format!("{POSITION_VERSION}-{microseconds}-{}-{binding}", id.simple())
+}
+
+/// The position of an entry served.
 fn position(entry: &AuditEntry, binding: &str) -> Result<String, ApiError> {
     let at = entry
         .changed_at
         .parse::<Timestamp>()
         .map_err(|e| ApiError::internal(&e))?;
-    Ok(format!(
-        "{POSITION_VERSION}-{}-{}-{binding}",
-        at.as_microsecond(),
-        entry.id.simple()
-    ))
+    Ok(position_at(at.as_microsecond(), entry.id, binding))
 }
 
-/// The keyset tuple of a position sent back, if it was made for these filters.
-fn parse_position(sent: &str, binding: &str) -> Result<(String, Uuid), ApiError> {
-    let refused = || invalid_query("filter[before]", "filter[before] is not a position of this query");
+/// The position just below the range's inclusive start: `filter[after]` it is the oldest page.
+fn start_position(since: Timestamp, binding: &str) -> String {
+    position_at(since.as_microsecond().saturating_sub(1), Uuid::max(), binding)
+}
+
+/// The keyset tuple of a position sent back as `parameter`, if it was made for these filters.
+fn parse_position(parameter: &str, sent: &str, binding: &str) -> Result<(String, Uuid), ApiError> {
+    let refused = || invalid_query(parameter, format!("{parameter} is not a position of this query"));
     let mut parts = sent.split('-');
     let (Some(POSITION_VERSION), Some(at), Some(id), Some(bound), None) =
         (parts.next(), parts.next(), parts.next(), parts.next(), parts.next())
@@ -202,6 +232,8 @@ fn readable(state: &AuthzState, caller: &Caller) -> Result<BTreeMap<String, BTre
 
 fn resource(entry: AuditEntry, fields: &BTreeSet<String>, links: &LinkBuilder) -> Value {
     let record = entry.record_id.to_string();
+    let id = format!("{}/{record}/{}", entry.collection, entry.id);
+    let self_link = links.path(&["admin", "config", "audit", &id]);
     let version = entry.version.to_string();
     let changed: Vec<String> = entry
         .changed_fields
@@ -210,7 +242,7 @@ fn resource(entry: AuditEntry, fields: &BTreeSet<String>, links: &LinkBuilder) -
         .collect();
     json!({
         "type": CONFIG_AUDIT_ENTRIES,
-        "id": format!("{}/{record}/{}", entry.collection, entry.id),
+        "id": id,
         "attributes": {
             "configType": entry.collection,
             "recordId": record,
@@ -221,7 +253,10 @@ fn resource(entry: AuditEntry, fields: &BTreeSet<String>, links: &LinkBuilder) -
             "actorId": entry.changed_by,
             "changedFields": changed,
         },
-        "links": { "history": links.path(&[&entry.collection, &record, "_history", &version]) },
+        "links": {
+            "self": self_link,
+            "history": links.path(&[&entry.collection, &record, "_history", &version]),
+        },
     })
 }
 
@@ -275,9 +310,18 @@ pub(crate) async fn list(
             format!("The range may be at most {max_range} seconds ({MAX_RANGE})"),
         ));
     }
+    let since_at = since;
     let (since, until) = (micros(since), micros(until));
     let bound = binding(&wanted, &since, &until);
-    let before = wanted.before.map(|sent| parse_position(sent, &bound)).transpose()?;
+    let start = start_position(since_at, &bound);
+    let before = wanted
+        .before
+        .map(|sent| parse_position("filter[before]", sent, &bound))
+        .transpose()?;
+    let after = wanted
+        .after
+        .map(|sent| parse_position("filter[after]", sent, &bound))
+        .transpose()?;
 
     let readable = readable(&state, &caller)?;
     let types: Vec<String> = match wanted.config_type {
@@ -291,29 +335,35 @@ pub(crate) async fn list(
         None => readable.keys().cloned().collect(),
     };
     let limit = i64::try_from(size.size).unwrap_or(i64::MAX);
+    let take = usize::try_from(limit).unwrap_or(usize::MAX);
+    let keyset = match (&before, &after) {
+        (Some((at, id)), _) => Some(AuditPosition::Before(at.as_str(), *id)),
+        (_, Some((at, id))) => Some(AuditPosition::After(at.as_str(), *id)),
+        _ => None,
+    };
     let audit = AuditQuery {
         types: &types,
         record_id: wanted.record_id,
         actor: wanted.actor,
-        since: &since,
-        until: &until,
-        before: before.as_ref().map(|(at, id)| (at.as_str(), *id)),
-        // One more than the page: whether a next page exists, without a count.
+        entry: None,
+        since: Some(&since),
+        until: Some(&until),
+        position: keyset,
+        // One more than the page: whether another page lies that way, without a count.
         limit: limit.saturating_add(1),
     };
     let mut tx = state.db.begin_tenant(&caller.tenant.scope()).await?;
-    let found = match history::audit(&mut Tx::Tenant(&mut tx), &audit).await {
-        Ok(found) => found,
+    let read = page_and_neighbours(&mut tx, &audit, take).await;
+    let (page_entries, newer, older) = match read {
+        Ok(read) => read,
         Err(error) => {
             tx.rollback().await?;
-            return Err(error.into());
+            return Err(error);
         }
     };
     tx.commit().await?;
 
     let links = LinkBuilder::new(&slug);
-    let more = found.len() > usize::try_from(limit).unwrap_or(usize::MAX);
-    let page_entries: Vec<AuditEntry> = found.into_iter().take(usize::try_from(limit).unwrap_or(0)).collect();
     let mut base: Vec<(&str, String)> = Vec::new();
     if let Some(name) = wanted.config_type {
         base.push(("filter[configType][eq]", name.to_owned()));
@@ -334,17 +384,26 @@ pub(crate) async fn list(
     resolved.push(("filter[until]", until.clone()));
     resolved.push(("page[size]", size.size.to_string()));
     first.push(("page[size]", size.size.to_string()));
-    let next = match (more, page_entries.last()) {
-        (true, Some(last)) => {
-            let mut pairs = resolved.clone();
-            pairs.push(("filter[before]", position(last, &bound)?));
-            Some(link(&links, &pairs))
-        }
+    let at = |name: &'static str, position: String| {
+        let mut pairs = resolved.clone();
+        pairs.push((name, position));
+        link(&links, &pairs)
+    };
+    let next = match (older, page_entries.last()) {
+        (true, Some(last)) => Some(at("filter[before]", position(last, &bound)?)),
         _ => None,
     };
+    let prev = match (newer, page_entries.first()) {
+        (true, Some(newest)) => Some(at("filter[after]", position(newest, &bound)?)),
+        _ => None,
+    };
+    let last = at("filter[after]", start);
     let mut self_pairs = resolved.clone();
     if let Some(sent) = wanted.before {
         self_pairs.push(("filter[before]", sent.to_owned()));
+    }
+    if let Some(sent) = wanted.after {
+        self_pairs.push(("filter[after]", sent.to_owned()));
     }
     let data: Vec<Value> = page_entries
         .into_iter()
@@ -358,22 +417,141 @@ pub(crate) async fn list(
         page_meta["requestedSize"] = json!(requested);
         page_meta["clamped"] = json!(true);
     }
-    let mut response = document(
+    Ok(no_store(document(
         StatusCode::OK,
         json!({
             "data": data,
             "links": {
                 "self": link(&links, &self_pairs),
                 "first": link(&links, &first),
+                "last": last,
+                "prev": prev,
                 "next": next,
             },
             "meta": { "page": page_meta, "range": { "since": since, "until": until } },
         }),
-    );
+    )))
+}
+
+/// One page of `audit` (its `limit` is the page size plus one), newest first, and whether
+/// entries lie newer (`prev`) and older (`next`) than it. The extra row answers the direction the
+/// page read; one probe of a single row answers the other.
+async fn page_and_neighbours(
+    tx: &mut kn_db::TenantTx<'_>,
+    audit: &AuditQuery<'_>,
+    take: usize,
+) -> Result<(Vec<AuditEntry>, bool, bool), ApiError> {
+    let mut found = history::audit(&mut Tx::Tenant(tx), audit).await?;
+    let more = found.len() > take;
+    let reads_newer = matches!(audit.position, Some(AuditPosition::After(..)));
+    if more {
+        if reads_newer {
+            // The extra row is the newest: it lies beyond the page, above it.
+            found.remove(0);
+        } else {
+            found.truncate(take);
+        }
+    }
+    let (newer, older) = match audit.position {
+        // The newest page: nothing is newer.
+        None => (false, more),
+        Some(AuditPosition::Before(..)) => {
+            let newer = match found.first() {
+                Some(entry) => exists(tx, audit, AuditPosition::After(&entry.changed_at, entry.id)).await?,
+                None => false,
+            };
+            (newer, more)
+        }
+        Some(AuditPosition::After(..)) => {
+            let older = match found.last() {
+                Some(entry) => exists(tx, audit, AuditPosition::Before(&entry.changed_at, entry.id)).await?,
+                None => false,
+            };
+            (more, older)
+        }
+    };
+    Ok((found, newer, older))
+}
+
+/// Whether one entry of `audit`'s filters lies past `position`.
+async fn exists(
+    tx: &mut kn_db::TenantTx<'_>,
+    audit: &AuditQuery<'_>,
+    position: AuditPosition<'_>,
+) -> Result<bool, ApiError> {
+    let probe = AuditQuery {
+        position: Some(position),
+        limit: 1,
+        ..audit.clone()
+    };
+    Ok(!history::audit(&mut Tx::Tenant(tx), &probe).await?.is_empty())
+}
+
+fn no_store(mut response: Response) -> Response {
     response
         .headers_mut()
         .insert(header::CACHE_CONTROL, HeaderValue::from_static("private, no-store"));
-    Ok(response)
+    response
+}
+
+fn entry_not_found() -> ApiError {
+    ApiError::not_found("Config audit entry not found")
+}
+
+/// `<configType>/<recordUUID>/<historyUUID>`, or `None`.
+fn parse_entry_id(id: &str) -> Option<(&str, Uuid, Uuid)> {
+    let mut parts = id.split('/');
+    let (Some(config_type), Some(record), Some(version), None) =
+        (parts.next(), parts.next(), parts.next(), parts.next())
+    else {
+        return None;
+    };
+    Some((
+        config_type,
+        Uuid::try_parse(record).ok()?,
+        Uuid::try_parse(version).ok()?,
+    ))
+}
+
+/// `GET /{slug}/api/admin/config/audit/{id}`: one entry, under the list's caller check and
+/// readable types. An id the list would not show this caller is `404`.
+pub(crate) async fn one(
+    State(state): State<AuthzState>,
+    head: RequestHead,
+    Path((slug, id)): Path<(String, String)>,
+) -> Result<Response, ApiError> {
+    let caller = reader(&state, &head).await?;
+    let (config_type, record, version) = parse_entry_id(&id).ok_or_else(entry_not_found)?;
+    let readable = readable(&state, &caller)?;
+    let Some(fields) = readable.get(config_type) else {
+        return Err(entry_not_found());
+    };
+    let types = [config_type.to_owned()];
+    let audit = AuditQuery {
+        types: &types,
+        record_id: Some(record),
+        actor: None,
+        entry: Some(version),
+        since: None,
+        until: None,
+        position: None,
+        limit: 1,
+    };
+    let mut tx = state.db.begin_tenant(&caller.tenant.scope()).await?;
+    let found = match history::audit(&mut Tx::Tenant(&mut tx), &audit).await {
+        Ok(found) => found,
+        Err(error) => {
+            tx.rollback().await?;
+            return Err(error.into());
+        }
+    };
+    tx.commit().await?;
+    let entry = found.into_iter().next().ok_or_else(entry_not_found)?;
+    let links = LinkBuilder::new(&slug);
+    Ok(no_store(document(
+        StatusCode::OK,
+        json!({ "data": resource(entry, fields, &links) }),
+    )))
 }
 
 #[cfg(test)]
@@ -397,7 +575,7 @@ mod tests {
         let bound = binding(&wanted, "a", "b");
         let sent = position(&entry, &bound).unwrap();
         assert!(sent.chars().all(|c| c.is_ascii_alphanumeric() || c == '-'));
-        let (at, id) = parse_position(&sent, &bound).unwrap();
+        let (at, id) = parse_position("filter[before]", &sent, &bound).unwrap();
         assert_eq!(at, "2026-11-07T09:15:02.123456Z");
         assert_eq!(id, Uuid::nil());
         let other = binding(
@@ -409,10 +587,10 @@ mod tests {
             "b",
         );
         assert_eq!(
-            parse_position(&sent, &other).unwrap_err().status(),
+            parse_position("filter[before]", &sent, &other).unwrap_err().status(),
             StatusCode::BAD_REQUEST
         );
-        assert!(parse_position("2-1-x-y", &bound).is_err());
-        assert!(parse_position("garbage", &bound).is_err());
+        assert!(parse_position("filter[before]", "2-1-x-y", &bound).is_err());
+        assert!(parse_position("filter[after]", "garbage", &bound).is_err());
     }
 }

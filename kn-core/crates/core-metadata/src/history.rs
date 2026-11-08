@@ -545,30 +545,70 @@ pub struct AuditEntry {
     pub changed_at: String,
 }
 
+/// Which way an audit page reads from its keyset position.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AuditPosition<'a> {
+    /// Only entries strictly older than `(changed_at, id)`, the nearest first.
+    Before(&'a str, Uuid),
+    /// Only entries strictly newer than `(changed_at, id)`, the nearest first.
+    After(&'a str, Uuid),
+}
+
 /// What one audit page reads. Times are RFC 3339 instants the caller validated.
 #[derive(Clone, Debug)]
 pub struct AuditQuery<'a> {
     /// The config types the caller may read: no other type's version is ever read.
     pub types: &'a [String],
-    /// `filter[recordUUID][eq]`.
+    /// `filter[recordUUID][eq]`, or the record of one entry.
     pub record_id: Option<Uuid>,
     /// `filter[actorUUID][eq]`.
     pub actor: Option<Uuid>,
-    /// The inclusive lower bound.
-    pub since: &'a str,
-    /// The exclusive upper bound.
-    pub until: &'a str,
-    /// The keyset position: only entries strictly older than `(changed_at, id)`.
-    pub before: Option<(&'a str, Uuid)>,
+    /// One entry: its version's id.
+    pub entry: Option<Uuid>,
+    /// The inclusive lower bound, if any.
+    pub since: Option<&'a str>,
+    /// The exclusive upper bound, if any.
+    pub until: Option<&'a str>,
+    /// The keyset position and its direction.
+    pub position: Option<AuditPosition<'a>>,
     /// The page size.
     pub limit: i64,
 }
 
 type AuditRow = (Uuid, String, Uuid, i64, String, String, Option<Uuid>, String, String);
 
+/// The audit statement's select, joins and filters, before its position and order.
+macro_rules! audit_select {
+    () => {
+        "SELECT v.id, c.name, v.record_id, v.version_number::bigint, v.change_type, \
+                v.change_source, v.changed_by, v.changed_fields::text, \
+                to_char(v.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') \
+         FROM record_version v JOIN collection c ON c.tenant_id = v.tenant_id AND c.id = v.collection_id \
+         WHERE v.tenant_id = $1 AND c.name = ANY($2) \
+           AND ($3::uuid IS NULL OR v.record_id = $3) \
+           AND ($4::uuid IS NULL OR v.changed_by = $4) \
+           AND ($5::uuid IS NULL OR v.id = $5) \
+           AND ($6::timestamptz IS NULL OR v.created_at >= $6::timestamptz) \
+           AND ($7::timestamptz IS NULL OR v.created_at < $7::timestamptz) "
+    };
+}
+
+const AUDIT_NEWEST: &str = concat!(
+    audit_select!(),
+    "AND ($8::timestamptz IS NULL OR (v.created_at, v.id) < ($8::timestamptz, $9::uuid)) \
+     ORDER BY v.created_at DESC, v.id DESC LIMIT $10"
+);
+const AUDIT_AFTER: &str = concat!(
+    audit_select!(),
+    "AND (v.created_at, v.id) > ($8::timestamptz, $9::uuid) \
+     ORDER BY v.created_at ASC, v.id ASC LIMIT $10"
+);
+
 /// One page of the setup audit trail (spec p2/19 R7, annex §4): the tenant's metadata versions
 /// of `query.types`, newest first by `(created_at, id)`, one statement. The authorization is in
-/// the statement (the type list), so nothing outside it is read, counted or paged.
+/// the statement (the type list), so nothing outside it is read, counted or paged. An
+/// [`AuditPosition::After`] page reads the `limit` entries nearest above the position (oldest
+/// first in the statement) and returns them newest first, like every page.
 pub async fn audit(tx: &mut Tx<'_, '_>, query: &AuditQuery<'_>) -> Result<Vec<AuditEntry>, WriteError> {
     let tenant = tx
         .tenant()
@@ -577,29 +617,26 @@ pub async fn audit(tx: &mut Tx<'_, '_>, query: &AuditQuery<'_>) -> Result<Vec<Au
     if query.types.is_empty() {
         return Ok(Vec::new());
     }
-    let (before_at, before_id) = query.before.map_or((None, None), |(at, id)| (Some(at), Some(id)));
-    let statement = sqlx::query_as::<_, AuditRow>(
-        "SELECT v.id, c.name, v.record_id, v.version_number::bigint, v.change_type, v.change_source, \
-                v.changed_by, v.changed_fields::text, \
-                to_char(v.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') \
-         FROM record_version v JOIN collection c ON c.tenant_id = v.tenant_id AND c.id = v.collection_id \
-         WHERE v.tenant_id = $1 AND c.name = ANY($2) \
-           AND ($3::uuid IS NULL OR v.record_id = $3) \
-           AND ($4::uuid IS NULL OR v.changed_by = $4) \
-           AND v.created_at >= $5::timestamptz AND v.created_at < $6::timestamptz \
-           AND ($7::timestamptz IS NULL OR (v.created_at, v.id) < ($7::timestamptz, $8::uuid)) \
-         ORDER BY v.created_at DESC, v.id DESC LIMIT $9",
-    )
-    .bind(tenant)
-    .bind(query.types)
-    .bind(query.record_id)
-    .bind(query.actor)
-    .bind(query.since)
-    .bind(query.until)
-    .bind(before_at)
-    .bind(before_id)
-    .bind(query.limit);
-    let rows: Vec<AuditRow> = on_conn!(tx, |conn| statement.fetch_all(conn).await)?;
+    let (sql, at, id, newer) = match query.position {
+        None => (AUDIT_NEWEST, None, None, false),
+        Some(AuditPosition::Before(at, id)) => (AUDIT_NEWEST, Some(at), Some(id), false),
+        Some(AuditPosition::After(at, id)) => (AUDIT_AFTER, Some(at), Some(id), true),
+    };
+    let statement = sqlx::query_as::<_, AuditRow>(sql)
+        .bind(tenant)
+        .bind(query.types)
+        .bind(query.record_id)
+        .bind(query.actor)
+        .bind(query.entry)
+        .bind(query.since)
+        .bind(query.until)
+        .bind(at)
+        .bind(id)
+        .bind(query.limit);
+    let mut rows: Vec<AuditRow> = on_conn!(tx, |conn| statement.fetch_all(conn).await)?;
+    if newer {
+        rows.reverse();
+    }
     rows.into_iter()
         .map(
             |(id, collection, record_id, version, change_type, change_source, changed_by, changed, changed_at)| {

@@ -154,6 +154,138 @@ async fn setup_audit_projects_metadata_history(pool: PgPoolOptions, connect: PgC
     assert_eq!(body["data"], json!([]), "{body}");
 }
 
+/// Spec p2/40 rules 4 and 10: every entry's `links.self` is its own route, which serves it under
+/// the list's authorization (`404` for an unknown, malformed or foreign id); the list's links are
+/// the JSON:API set, and `prev` of a later page is the page before it.
+#[sqlx::test(migrations = false)]
+async fn setup_audit_entries_link_to_themselves(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let admin = h.b.admin;
+    let (status, body) = h
+        .post(
+            &h.b,
+            admin,
+            "profiles",
+            json!({"name": "Linked", "description": "first"}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let id = body["data"]["id"].as_str().unwrap().to_owned();
+    for description in ["second", "third"] {
+        let (status, body) = h
+            .patch(&h.b, admin, "profiles", &id, json!({"description": description}))
+            .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+    }
+    let filtered = format!("?filter[configType][eq]=profiles&filter[recordUUID][eq]={id}");
+    let (status, list) = h.get(&audit_path(&h.b, &filtered), &h.b, admin).await;
+    assert_eq!(status, StatusCode::OK, "{list}");
+    let entries = list["data"].as_array().unwrap().clone();
+    assert_eq!(entries.len(), 3, "{list}");
+    for name in ["self", "first", "last"] {
+        assert!(list["links"][name].is_string(), "links.{name}: {list}");
+    }
+    assert!(list["links"]["prev"].is_null(), "{list}");
+    assert!(list["links"]["next"].is_null(), "{list}");
+
+    // Every entry links to itself, and the link serves that entry alone.
+    for entry in &entries {
+        let entry_id = entry["id"].as_str().unwrap();
+        let self_link = local(&entry["links"]["self"]);
+        assert_eq!(
+            self_link,
+            format!("/{}/api/admin/config/audit/{}", h.b.slug, entry_id.replace('/', "%2F")),
+        );
+        let response = h.send(Method::GET, &self_link, &h.b, Some(admin), None).await;
+        assert_eq!(response.headers()["cache-control"], "private, no-store");
+        let (status, one) = read(response).await;
+        assert_eq!(status, StatusCode::OK, "{one}");
+        assert_eq!(one["data"], *entry, "{one}");
+        assert_eq!(one["jsonapi"], json!({"version": "1.1"}));
+    }
+
+    // Pages of one: next, then prev back to the page before; last is the oldest entry.
+    let (status, page1) = h
+        .get(&audit_path(&h.b, &format!("{filtered}&page[size]=1")), &h.b, admin)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{page1}");
+    assert_eq!(page1["data"], json!([entries[0]]), "{page1}");
+    assert!(page1["links"]["prev"].is_null(), "{page1}");
+    let (status, page2) = h.get(&local(&page1["links"]["next"]), &h.b, admin).await;
+    assert_eq!(status, StatusCode::OK, "{page2}");
+    assert_eq!(page2["data"], json!([entries[1]]), "{page2}");
+    let prev = local(&page2["links"]["prev"]);
+    assert!(prev.contains("filter%5Bafter%5D="), "{prev}");
+    let (status, back) = h.get(&prev, &h.b, admin).await;
+    assert_eq!(status, StatusCode::OK, "{back}");
+    assert_eq!(back["data"], page1["data"], "prev of next is the first page: {back}");
+    assert!(
+        back["links"]["prev"].is_null(),
+        "nothing is newer than the newest: {back}"
+    );
+    assert!(back["links"]["next"].is_string(), "{back}");
+    let (status, last) = h.get(&local(&page1["links"]["last"]), &h.b, admin).await;
+    assert_eq!(status, StatusCode::OK, "{last}");
+    assert_eq!(last["data"], json!([entries[2]]), "{last}");
+    assert_eq!(last["data"][0]["attributes"]["operation"], json!("CREATED"));
+    assert!(
+        last["links"]["next"].is_null(),
+        "nothing is older than the oldest: {last}"
+    );
+    let (status, before_last) = h.get(&local(&last["links"]["prev"]), &h.b, admin).await;
+    assert_eq!(status, StatusCode::OK, "{before_last}");
+    assert_eq!(before_last["data"], page2["data"], "{before_last}");
+
+    // A position names one direction, and is bound to its filters.
+    let both = format!("{prev}&filter%5Bbefore%5D=x");
+    let (status, body) = h.get(&both, &h.b, admin).await;
+    assert_eq!(
+        (status, code(&body)),
+        (StatusCode::BAD_REQUEST, "INVALID_QUERY"),
+        "{body}"
+    );
+    let tampered = prev.replace("filter%5BrecordUUID%5D%5Beq%5D=", "filter%5BactorUUID%5D%5Beq%5D=");
+    let (status, body) = h.get(&tampered, &h.b, admin).await;
+    assert_eq!(
+        (status, code(&body)),
+        (StatusCode::BAD_REQUEST, "INVALID_QUERY"),
+        "{body}"
+    );
+
+    // Unknown, malformed and foreign ids are not found.
+    let entry_id = entries[0]["id"].as_str().unwrap().to_owned();
+    let entry_path =
+        |tenant: &T, id: &str| format!("/{}/api/admin/config/audit/{}", tenant.slug, id.replace('/', "%2F"));
+    let unknown = format!("profiles/{id}/{}", Uuid::now_v7());
+    let other_record = format!("profiles/{}/{}", Uuid::now_v7(), entry_id.rsplit('/').next().unwrap());
+    let other_type = entry_id.replacen("profiles/", "roles/", 1);
+    for missing in [
+        unknown.as_str(),
+        other_record.as_str(),
+        other_type.as_str(),
+        "profiles",
+        "nope/x/y",
+    ] {
+        let (status, body) = h.get(&entry_path(&h.b, missing), &h.b, admin).await;
+        assert_eq!(
+            (status, code(&body)),
+            (StatusCode::NOT_FOUND, "NOT_FOUND"),
+            "{missing}: {body}"
+        );
+    }
+    let (status, body) = h.get(&entry_path(&h.a, &entry_id), &h.a, h.a.admin).await;
+    assert_eq!(
+        (status, code(&body)),
+        (StatusCode::NOT_FOUND, "NOT_FOUND"),
+        "another tenant's admin: {body}"
+    );
+
+    // The list's caller check: no `VIEW_SETUP`, no entry.
+    let member = h.user(&h.b, "member@tenant-b.example.com", "Standard User").await;
+    let (status, body) = h.get(&entry_path(&h.b, &entry_id), &h.b, member).await;
+    assert_eq!((status, code(&body)), (StatusCode::FORBIDDEN, "FORBIDDEN"), "{body}");
+}
+
 /// Annex §4: history is append-only, so a cursor's tuple never moves.
 #[sqlx::test(migrations = false)]
 async fn record_versions_are_append_only(pool: PgPoolOptions, connect: PgConnectOptions) {
