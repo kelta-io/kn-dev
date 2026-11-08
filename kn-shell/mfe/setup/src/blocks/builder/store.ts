@@ -12,7 +12,7 @@ import {
   type ViewDefinition,
 } from '@kn/sdk';
 import { commit, type EditHistory, redo, startHistory, undo } from './model.ts';
-import { assignRecordPage, defaultAssignment, recordPageCollection } from './recordPage.ts';
+import { assignRecordPage, defaultAssignment, type PageKind, recordPageOf } from './recordPage.ts';
 
 /** A catalog entry, as `GET /api/components` serves it (spec p2/35 C2). */
 export interface Descriptor {
@@ -103,8 +103,10 @@ export interface BuilderState {
   readonly copy: Readonly<Record<string, string>>;
   /** A refused copy write, by message key: the server's detail, or null for the generic text. */
   readonly copyErrors: Readonly<Record<string, string | null>>;
-  /** The collection the view is the record page of (R16), or null. */
+  /** The collection the view is the record page or record form of (R16), or null. */
   readonly recordCollection: string | null;
+  /** Which of the two it is, with its blocks and slot; null with no collection. */
+  readonly recordKind: PageKind | null;
   /** That collection's schema, for its fields; null until read, or when it cannot be. */
   readonly schema: CollectionSchema | null;
   readonly assigning: Assigning;
@@ -180,6 +182,7 @@ export class BuilderStore {
     copy: {},
     copyErrors: {},
     recordCollection: null,
+    recordKind: null,
     schema: null,
     assigning: 'none',
   };
@@ -269,7 +272,12 @@ export class BuilderStore {
    * fields; the canvas then shows field names.
    */
   private followRecordPage(): void {
-    const collection = recordPageCollection(this.definition);
+    const page = recordPageOf(this.definition);
+    const collection = page?.collection ?? null;
+    const recordKind = page?.kind ?? null;
+    if (recordKind !== this.value.recordKind) {
+      this.set({ recordKind });
+    }
     if (collection === this.value.recordCollection) {
       return;
     }
@@ -511,12 +519,12 @@ export class BuilderStore {
    * every profile is this view already. A failed read offers it anyway; assigning answers.
    */
   private async offerAssignment(): Promise<void> {
-    const { row, recordCollection } = this.value;
-    if (row === null || recordCollection === null) {
+    const { row, recordCollection, recordKind } = this.value;
+    if (row === null || recordCollection === null || recordKind === null) {
       return;
     }
     try {
-      const existing = await defaultAssignment(this.api, recordCollection);
+      const existing = await defaultAssignment(this.api, recordCollection, recordKind.slot);
       const assigned =
         existing?.active === true && existing.target?.kind === 'view' && existing.target.ref === row.name;
       this.set({ assigning: assigned ? 'none' : 'offered' });
@@ -530,17 +538,38 @@ export class BuilderStore {
    * first, so a refusal here leaves a published, unassigned view, and says so (R16).
    */
   async assign(): Promise<boolean> {
-    const { row, recordCollection, assigning } = this.value;
-    if (row === null || recordCollection === null || assigning === 'assigning') {
+    const { row, recordCollection, recordKind, assigning } = this.value;
+    if (row === null || recordCollection === null || recordKind === null || assigning === 'assigning') {
       return false;
     }
     this.set({ assigning: 'assigning' });
     try {
-      await assignRecordPage(this.api, recordCollection, row.name, row.area);
+      await assignRecordPage(this.api, recordCollection, row.name, row.area, recordKind.slot);
       this.set({ assigning: 'assigned' });
       return true;
     } catch {
       this.set({ assigning: 'failed' });
+      return false;
+    }
+  }
+
+  /**
+   * "Start from the detail page" on a record form (spec p2/34 Q1): replaces the draft with the form
+   * derived from the collection's detail page, as one undoable edit. Answers whether it did.
+   */
+  async startFromDetail(
+    derive: (schema: CollectionSchema) => Promise<ViewDefinition>,
+    announcement: string,
+  ): Promise<boolean> {
+    const { schema, recordKind } = this.value;
+    if (schema === null || recordKind?.slot !== 'form.page') {
+      return false;
+    }
+    try {
+      const next = await derive(schema);
+      this.edit(() => next, announcement);
+      return true;
+    } catch {
       return false;
     }
   }

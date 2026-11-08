@@ -12,6 +12,8 @@ import { useBlocker } from 'react-router';
 import { BuilderContext, useBuilder, useBuilderStore } from './context.tsx';
 import { HistoryPanel } from './History.tsx';
 import { PageDrawer } from './PageDrawer.tsx';
+import { startingDefinition } from './RecordPageStart.tsx';
+import { FORM_PAGE } from './recordPage.ts';
 import { BuilderStore } from './store.ts';
 import { UpgradeDialog } from './Upgrade.tsx';
 
@@ -103,6 +105,7 @@ function Toolbar({ open, addRoute }: { readonly open: string | null; readonly ad
       <Button variant="secondary" size="sm" disabled={!canRedo} onClick={() => store.redo()}>
         {t('core.builder.redo')}
       </Button>
+      <StartFromDetail />
       <Button variant="secondary" size="sm" onClick={() => store.setPanel('page')}>
         {t('core.builder.pageSettings')}
       </Button>
@@ -154,34 +157,82 @@ function Toolbar({ open, addRoute }: { readonly open: string | null; readonly ad
   );
 }
 
+/** The copy of each record view kind's offer. */
+const ASSIGN_COPY = {
+  'detail.page': {
+    offer: 'core.builder.assignOffer',
+    done: 'core.builder.assigned',
+    failed: 'core.builder.assignFailed',
+  },
+  'form.page': {
+    offer: 'core.builder.assignFormOffer',
+    done: 'core.builder.assignedForm',
+    failed: 'core.builder.assignFormFailed',
+  },
+} as const;
+
 /**
- * A record page's assignment, offered after publish (R16): Assign makes it the collection's page
- * for every profile. A refusal says the view is published but not assigned, and Assign stays.
+ * A record page's or form's assignment, offered after publish (R16): Assign makes it the
+ * collection's page or form for every profile. A refusal says the view is published but not
+ * assigned, and Assign stays.
  */
 function AssignOffer(): ReactNode {
   const t = useT();
   const store = useBuilderStore();
   const assigning = useBuilder((state) => state.assigning);
   const collection = useBuilder((state) => state.recordCollection);
+  const kind = useBuilder((state) => state.recordKind);
   const label = useBuilder((state) => state.schema?.displayName ?? state.recordCollection);
-  if (collection === null || assigning === 'none' || assigning === 'assigned') {
+  if (collection === null || kind === null || assigning === 'none' || assigning === 'assigned') {
     return null;
   }
+  const copy = ASSIGN_COPY[kind.slot];
+  const values = { collection: label ?? collection };
   const assign = async () => {
     const done = await store.assign();
-    toast(t(done ? 'core.builder.assigned' : 'core.builder.assignFailed'), done ? 'success' : 'danger');
+    toast(t(done ? copy.done : copy.failed, values), done ? 'success' : 'danger');
   };
   return (
     <div className="flex basis-full items-center gap-2 text-sm" data-testid="builder-assign">
       <span className={assigning === 'failed' ? 'text-danger' : undefined}>
-        {t(assigning === 'failed' ? 'core.builder.assignFailed' : 'core.builder.assignOffer', {
-          collection: label ?? collection,
-        })}
+        {t(assigning === 'failed' ? copy.failed : copy.offer, values)}
       </span>
       <Button size="sm" disabled={assigning === 'assigning'} onClick={() => void assign()}>
         {t('core.builder.assign')}
       </Button>
     </div>
+  );
+}
+
+/**
+ * "Start from the detail page" on a record form (spec p2/34 Q1, p2/35 R16): the draft becomes the
+ * form derived from the collection's detail page, as one edit that undo reverts.
+ */
+function StartFromDetail(): ReactNode {
+  const t = useT();
+  const api = useApi();
+  const store = useBuilderStore();
+  const kind = useBuilder((state) => state.recordKind);
+  const ready = useBuilder((state) => state.schema !== null);
+  const [busy, setBusy] = useState(false);
+  if (kind?.slot !== FORM_PAGE) {
+    return null;
+  }
+  const start = async () => {
+    setBusy(true);
+    const done = await store.startFromDetail(
+      (schema) => startingDefinition(api, schema, FORM_PAGE),
+      t('core.builder.startedFromDetail'),
+    );
+    setBusy(false);
+    if (!done) {
+      toast(t('core.builder.startFromDetailFailed'), 'danger');
+    }
+  };
+  return (
+    <Button variant="secondary" size="sm" disabled={!ready || busy} onClick={() => void start()}>
+      {t('core.builder.startFromDetail')}
+    </Button>
   );
 }
 

@@ -5606,7 +5606,7 @@
       "bundle": "setup",
       "category": "builder",
       "codeExport": null,
-      "description": "Opens the builder on the collection's assigned record page, or on a new one made from the generated page.",
+      "description": "Opens the builder on the collection's assigned record page or form, or on a new one: a page from the generated page, a form from the detail page.",
       "displayName": "Record page start",
       "events": [],
       "icon": "layout-grid",
@@ -5635,6 +5635,17 @@
               "scope": "tenant",
               "type": "ui-routes"
             }
+          },
+          "slot": {
+            "default": "detail.page",
+            "description": "The record page (detail.page) or the record form (form.page); a form starts from the detail page.",
+            "enum": [
+              "detail.page",
+              "form.page"
+            ],
+            "title": "Slot",
+            "type": "string",
+            "x-kn-order": 2
           }
         },
         "required": [

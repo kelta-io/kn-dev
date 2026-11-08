@@ -1,43 +1,88 @@
-// A record page in the builder (kn-dev spec p2/35 R16, p2/34): a view whose root data block is
-// `kn.record-detail` with its collection as a literal and the id bound to the route. The builder
-// recognises one from its definition alone, so a record page opened later, by any path, gets the
+// Record pages and record forms in the builder (kn-dev spec p2/35 R16, p2/34 R3, R11). A record page
+// is a view whose root data block is `kn.record-detail`, a record form one whose root data block is
+// `kn.record-form`; either has its collection as a literal and the id bound to the route. The
+// builder recognises one from its definition alone, so a page opened later, by any path, gets the
 // same help: the collection's fields in the palette, field labels on the canvas, a record to
-// preview and the offer to assign it. These names are the protocol's (spec p2/34 R3, R15), not
-// choices a view makes.
+// preview and the offer to assign it to its slot. These names are the protocol's (spec p2/34 R3,
+// R11, R15), not choices a view makes.
 import { type ApiClient, type CollectionSchema, records, type ViewDefinition } from '@kn/sdk';
-import { SLOT_ASSIGNMENTS } from '../../api.ts';
-import { type ComponentNode, walk } from './model.ts';
+import { SLOT_ASSIGNMENTS, VIEWS } from '../../api.ts';
+import { type BuilderNode, type ComponentNode, walk } from './model.ts';
 
 export const RECORD_DETAIL = 'kn.record-detail';
+export const RECORD_FORM = 'kn.record-form';
 export const RECORD_FIELD = 'kn.record-field';
+export const RECORD_CONTROL = 'kn.record-control';
 export const RECORD_SECTION = 'kn.record-section';
-/** The slot a record page is assigned to. */
-export const DETAIL_PAGE = 'detail.page';
+
+/** The page slots a record view is assigned to. */
+export type PageSlot = 'detail.page' | 'form.page';
+export const DETAIL_PAGE: PageSlot = 'detail.page';
+export const FORM_PAGE: PageSlot = 'form.page';
+
+/** What a page slot's view is made of. */
+export interface PageKind {
+  readonly slot: PageSlot;
+  /** The root data block. */
+  readonly block: string;
+  /** The block that places one field. */
+  readonly field: string;
+  /** The root block's slot that holds the sections. */
+  readonly body: string;
+  /** The middle segment of the tenant's view and assignment names. */
+  readonly prefix: string;
+}
+
+export const PAGE_KINDS: Readonly<Record<PageSlot, PageKind>> = {
+  'detail.page': { slot: DETAIL_PAGE, block: RECORD_DETAIL, field: RECORD_FIELD, body: 'body', prefix: 'record-page' },
+  'form.page': { slot: FORM_PAGE, block: RECORD_FORM, field: RECORD_CONTROL, body: 'sections', prefix: 'record-form' },
+};
+
+/** A slot prop's value, else the detail page. */
+export const pageSlotOf = (value: unknown): PageSlot => (value === FORM_PAGE ? FORM_PAGE : DETAIL_PAGE);
 
 const isComponent = (node: unknown): node is ComponentNode =>
   typeof node === 'object' && node !== null && (node as { kind?: unknown }).kind === 'component';
 
+const routedId = (value: unknown): boolean =>
+  typeof value === 'object' && value !== null && (value as Readonly<Record<string, unknown>>).$route === 'id';
+
+/** A record view: its collection and kind. */
+export interface RecordPage {
+  readonly collection: string;
+  readonly kind: PageKind;
+}
+
 /**
- * The collection `definition` is the record page of, or null. As the server reads it (kn-core
- * `core_views::is_record_page`): the first `kn.record-detail`, depth first, with a literal
- * `collection` and `id` bound to `{"$route": "id"}`.
+ * The record view `definition` is, or null. As the server reads it (kn-core
+ * `core_views::is_record_page`): the first record block, depth first, with a literal `collection`
+ * and `id` bound to `{"$route": "id"}`.
  */
-export function recordPageCollection(definition: ViewDefinition): string | null {
+export function recordPageOf(definition: ViewDefinition): RecordPage | null {
   for (const { node } of walk(definition)) {
-    if (isComponent(node) && node.type === RECORD_DETAIL) {
+    const kind = isComponent(node) ? Object.values(PAGE_KINDS).find((item) => item.block === node.type) : undefined;
+    if (kind !== undefined && isComponent(node)) {
       const { collection, id } = node.props;
-      const routed = typeof id === 'object' && id !== null && (id as Readonly<Record<string, unknown>>).$route === 'id';
-      return typeof collection === 'string' && collection !== '' && routed ? collection : null;
+      return typeof collection === 'string' && collection !== '' && routedId(id) ? { collection, kind } : null;
     }
   }
   return null;
 }
 
-/** The field names placed as `kn.record-field` anywhere in `definition`. */
-export function placedFields(definition: ViewDefinition): ReadonlySet<string> {
+/** The collection `definition` is the `slot` view of, or null. */
+export function recordPageCollection(definition: ViewDefinition, slot: PageSlot = DETAIL_PAGE): string | null {
+  const page = recordPageOf(definition);
+  return page?.kind.slot === slot ? page.collection : null;
+}
+
+/** The field names placed as `kind`'s field block anywhere in `definition`. */
+export function placedFields(
+  definition: ViewDefinition,
+  kind: PageKind = PAGE_KINDS[DETAIL_PAGE],
+): ReadonlySet<string> {
   const placed = new Set<string>();
   for (const { node } of walk(definition)) {
-    if (isComponent(node) && node.type === RECORD_FIELD && typeof node.props.field === 'string') {
+    if (isComponent(node) && node.type === kind.field && typeof node.props.field === 'string') {
       placed.add(node.props.field);
     }
   }
@@ -50,17 +95,131 @@ export function fieldLabel(schema: CollectionSchema | null, name: string): strin
   return field?.displayName ?? name;
 }
 
+type SchemaField = CollectionSchema['fields'][number];
+
+/** Whether a form can hold a control for the field: the server writes it otherwise. */
+export const formable = (field: SchemaField): boolean =>
+  !field.systemMaintained && field.computed !== true && field.readOnly !== true;
+
+/** Whether a form must hold the field to save (kn-core `VIEW_FORM_REQUIRED_FIELD_MISSING`). */
+const mustSupply = (field: SchemaField): boolean => formable(field) && field.required && field.default === undefined;
+
 /**
  * A name in the config-item grammar (`^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$`, at most 100) for a
- * tenant's row about `collection`: `tenant.record-page.<collection>`, with every character the
- * grammar refuses as `-`.
+ * tenant's row about `collection`: `tenant.record-page.<collection>` for a page,
+ * `tenant.record-form.<collection>` for a form, every character the grammar refuses as `-`.
  */
-export function recordPageName(collection: string): string {
+export function recordPageName(collection: string, slot: PageSlot = DETAIL_PAGE): string {
   const segment = collection
     .toLowerCase()
     .replace(/[^a-z0-9-]/g, '-')
     .replace(/^[^a-z]+/, '');
-  return `tenant.record-page.${segment === '' ? 'collection' : segment}`.slice(0, 100).replace(/-+$/, '');
+  return `tenant.${PAGE_KINDS[slot].prefix}.${segment === '' ? 'collection' : segment}`
+    .slice(0, 100)
+    .replace(/-+$/, '');
+}
+
+/** The component versions a derived form names, from the catalog the caller has. */
+export type VersionOf = (key: string) => string | undefined;
+
+const CONTROL_PROPS = ['field', 'label', 'help', 'span', 'readOnly', 'required'] as const;
+
+function component(
+  id: string,
+  type: string,
+  version: string,
+  props: Readonly<Record<string, unknown>>,
+  slots: ComponentNode['slots'] = {},
+): ComponentNode {
+  return { kind: 'component', id, type, componentVersion: version, props: { ...props }, slots, events: {} };
+}
+
+/**
+ * "Start from the detail page" (spec p2/34 Q1, p2/35 R16): a form view of `schema`'s collection
+ * from a detail view. Each record section keeps its title, columns and collapse, and each of its
+ * record fields a form can hold becomes a record control with the same label, help, span and
+ * flags. Blocks a form has no place for (the header, related lists, other blocks) are left out.
+ * Every field the form must supply and the page left out is added, so the form can publish.
+ */
+export function formFromDetail(detail: ViewDefinition, schema: CollectionSchema, versionOf: VersionOf): ViewDefinition {
+  const versions = {
+    form: versionOf(RECORD_FORM),
+    control: versionOf(RECORD_CONTROL),
+    section: versionOf(RECORD_SECTION),
+  };
+  if (versions.form === undefined || versions.control === undefined || versions.section === undefined) {
+    throw new Error('the catalog has no record form blocks');
+  }
+  const fields = new Map(schema.fields.map((field) => [field.name, field]));
+  const taken = new Set<string>(['form']);
+  const unique = (id: string): string => {
+    let next = id;
+    for (let n = 2; taken.has(next); n += 1) {
+      next = `${id}${n}`;
+    }
+    taken.add(next);
+    return next;
+  };
+  const placed = new Set<string>();
+  const control = (node: ComponentNode): ComponentNode | null => {
+    const name = node.props.field;
+    const field = typeof name === 'string' ? fields.get(name) : undefined;
+    if (field === undefined || !formable(field) || placed.has(field.name)) {
+      return null;
+    }
+    placed.add(field.name);
+    const props = Object.fromEntries(
+      CONTROL_PROPS.flatMap((key) => (key in node.props ? [[key, node.props[key]]] : [])),
+    );
+    return component(unique(node.id), RECORD_CONTROL, versions.control ?? '', props);
+  };
+  const sections: ComponentNode[] = [];
+  const root = [...walk(detail)]
+    .map((entry) => entry.node)
+    .find((node) => isComponent(node) && node.type === RECORD_DETAIL);
+  for (const { node } of root === undefined ? [] : walk({ ...detail, nodes: [root] })) {
+    if (!isComponent(node) || node.type !== RECORD_SECTION) {
+      continue;
+    }
+    const children = (node.slots.children ?? [])
+      .filter((child: BuilderNode): child is ComponentNode => isComponent(child) && child.type === RECORD_FIELD)
+      .map(control)
+      .filter((child): child is ComponentNode => child !== null);
+    if (children.length > 0) {
+      const props = Object.fromEntries(
+        (['title', 'columns', 'collapsed'] as const).flatMap((key) =>
+          key in node.props ? [[key, node.props[key]]] : [],
+        ),
+      );
+      sections.push(component(unique(node.id), RECORD_SECTION, versions.section, props, { children }));
+    }
+  }
+  const missing = schema.fields.filter((field) => mustSupply(field) && !placed.has(field.name));
+  const extra = missing.map((field) =>
+    component(unique(`control-${field.name}`), RECORD_CONTROL, versions.control ?? '', { field: field.name }),
+  );
+  const [first, ...rest] = sections;
+  const body =
+    first === undefined
+      ? extra.length === 0
+        ? []
+        : [component(unique('fields'), RECORD_SECTION, versions.section, {}, { children: extra })]
+      : [{ ...first, slots: { children: [...(first.slots.children ?? []), ...extra] } }, ...rest];
+  return {
+    schemaVersion: 1,
+    state: {},
+    sources: {},
+    actions: {},
+    nodes: [
+      component(
+        'form',
+        RECORD_FORM,
+        versions.form,
+        { collection: schema.name, id: { $route: 'id' } },
+        { sections: body },
+      ),
+    ],
+  };
 }
 
 /** A slot assignment row as the builder reads it. */
@@ -73,12 +232,16 @@ export interface Assignment {
 }
 
 /**
- * The `detail.page` assignment of `collection` that applies to every profile, if any (spec p2/34
- * R17: a row with no profile). An inactive row counts too: assigning reuses it.
+ * The `slot` assignment of `collection` that applies to every profile, if any (spec p2/34 R17: a
+ * row with no profile). An inactive row counts too: assigning reuses it.
  */
-export async function defaultAssignment(api: ApiClient, collection: string): Promise<Assignment | null> {
+export async function defaultAssignment(
+  api: ApiClient,
+  collection: string,
+  slot: PageSlot = DETAIL_PAGE,
+): Promise<Assignment | null> {
   const found = await records(api, SLOT_ASSIGNMENTS).list({
-    filter: { slot: { eq: DETAIL_PAGE }, collection: { eq: collection } },
+    filter: { slot: { eq: slot }, collection: { eq: collection } },
   });
   const rows = found.data.map((row) => {
     const a = row.attributes;
@@ -99,23 +262,50 @@ export async function defaultAssignment(api: ApiClient, collection: string): Pro
 }
 
 /**
- * Assigns `view` as `collection`'s record page for every profile: a new `tenant.` row, or the
- * existing row pointed at it. The view must already be published (spec p2/34 R16).
+ * Assigns `view` to `collection`'s `slot` for every profile: a new `tenant.` row, or the existing
+ * row pointed at it. The view must already be published (spec p2/34 R16).
  */
 export async function assignRecordPage(
   api: ApiClient,
   collection: string,
   view: string,
   area: 'app' | 'setup',
+  slot: PageSlot = DETAIL_PAGE,
 ): Promise<void> {
   const rows = records(api, SLOT_ASSIGNMENTS);
   const target = { kind: 'view', ref: view };
-  const existing = await defaultAssignment(api, collection);
+  const existing = await defaultAssignment(api, collection, slot);
   if (existing === null) {
     await rows.create({
-      attributes: { name: recordPageName(collection), slot: DETAIL_PAGE, area, collection, target, active: true },
+      attributes: { name: recordPageName(collection, slot), slot, area, collection, target, active: true },
     });
     return;
   }
   await rows.update(existing.id, { attributes: { target, active: true } });
+}
+
+/** The view assigned to `collection`'s `slot` for every profile, by name, else null. */
+export async function assignedView(api: ApiClient, collection: string, slot: PageSlot): Promise<string | null> {
+  const assigned = await defaultAssignment(api, collection, slot);
+  return assigned?.target?.kind === 'view' && typeof assigned.target.ref === 'string' ? assigned.target.ref : null;
+}
+
+/**
+ * The detail page a form starts from (spec p2/34 Q1): the view assigned to the collection's
+ * `detail.page` for every profile, else the generated page.
+ */
+export async function detailPageOf(
+  api: ApiClient,
+  schema: CollectionSchema,
+  generated: (schema: CollectionSchema) => ViewDefinition,
+): Promise<ViewDefinition> {
+  const name = await assignedView(api, schema.name, DETAIL_PAGE);
+  if (name !== null) {
+    const found = await records(api, VIEWS).list({ filter: { name: { eq: name } } });
+    const definition = found.data[0]?.attributes.definition as unknown as ViewDefinition | undefined;
+    if (definition !== undefined && recordPageCollection(definition, DETAIL_PAGE) === schema.name) {
+      return definition;
+    }
+  }
+  return generated(schema);
 }

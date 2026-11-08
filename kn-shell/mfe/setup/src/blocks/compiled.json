@@ -444,6 +444,14 @@
         },
         "editRoute": {
           "type": "string"
+        },
+        "slot": {
+          "default": "detail.page",
+          "enum": [
+            "detail.page",
+            "form.page"
+          ],
+          "type": "string"
         }
       },
       "required": [

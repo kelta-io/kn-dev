@@ -130,7 +130,7 @@ export const viewNewDescriptor = block(
 export const recordPageStartDescriptor = block(
   'kn.record-page-start',
   'Record page start',
-  "Opens the builder on the collection's assigned record page, or on a new one made from the generated page.",
+  "Opens the builder on the collection's assigned record page or form, or on a new one: a page from the generated page, a form from the detail page.",
   null,
   {
     propsSchema: {
@@ -149,6 +149,15 @@ export const recordPageStartDescriptor = block(
           description: "The builder's route, opened with the view's name.",
           'x-kn-ref': { type: 'ui-routes', by: 'key', scope: 'tenant', onDelete: 'restrict' },
           'x-kn-order': 1,
+        },
+        slot: {
+          type: 'string',
+          title: 'Slot',
+          description:
+            'The record page (detail.page) or the record form (form.page); a form starts from the detail page.',
+          enum: ['detail.page', 'form.page'],
+          default: 'detail.page',
+          'x-kn-order': 2,
         },
       },
       required: ['collection', 'editRoute'],

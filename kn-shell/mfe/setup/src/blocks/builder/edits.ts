@@ -1,7 +1,7 @@
 // The builder's edits that read the catalog: where a new node goes, and what a slot can hold.
 import { type Translate, toast } from '@kn/ui';
 import { type ComponentNode, insertNode, isWithin, locate, moveNode, newComponent, type Place, walk } from './model.ts';
-import { RECORD_DETAIL, RECORD_FIELD, RECORD_SECTION } from './recordPage.ts';
+import { PAGE_KINDS, RECORD_SECTION } from './recordPage.ts';
 import type { BuilderStore, Descriptor } from './store.ts';
 
 export const COMPONENT_DRAG = 'application/x-kn-component';
@@ -78,7 +78,7 @@ export function dropNode(store: BuilderStore, id: string, where: Place, t: Trans
 
 /**
  * Where a palette field goes (R16): into the selection when it has a slot, else the end of the
- * first record section, else the end of the record page's body.
+ * first record section, else the end of the record page's body or the form's sections.
  */
 function fieldPlace(store: BuilderStore): Place {
   const { selected } = store.get();
@@ -93,16 +93,17 @@ function fieldPlace(store: BuilderStore): Place {
   if (section !== undefined) {
     return { parent: section.id, slot: 'children', index: (section.slots.children ?? []).length };
   }
-  const detail = components.find((item) => item.type === RECORD_DETAIL);
-  if (detail !== undefined) {
-    return { parent: detail.id, slot: 'body', index: (detail.slots.body ?? []).length };
+  const kind = store.get().recordKind ?? PAGE_KINDS['detail.page'];
+  const root = components.find((item) => item.type === kind.block);
+  if (root !== undefined) {
+    return { parent: root.id, slot: kind.body, index: (root.slots[kind.body] ?? []).length };
   }
   return clickPlace(store);
 }
 
-/** Adds the record page's field `field` as a `kn.record-field` (R16). */
+/** Adds the record view's field `field`: a `kn.record-field` on a page, a `kn.record-control` on a form (R16). */
 export function addField(store: BuilderStore, field: string, label: string, t: Translate): void {
-  const entry = descriptorOf(store, RECORD_FIELD);
+  const entry = descriptorOf(store, (store.get().recordKind ?? PAGE_KINDS['detail.page']).field);
   if (entry === undefined) {
     return;
   }

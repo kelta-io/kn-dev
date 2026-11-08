@@ -20,7 +20,7 @@ import {
   walk,
 } from './model.ts';
 import { Preview } from './Preview.tsx';
-import { fieldLabel, RECORD_FIELD } from './recordPage.ts';
+import { fieldLabel, RECORD_CONTROL, RECORD_FIELD } from './recordPage.ts';
 import { type BuilderStore, copyText, type Descriptor } from './store.ts';
 import { UpgradeButton } from './Upgrade.tsx';
 
@@ -151,7 +151,7 @@ function NodeBody({ node, descriptor }: { readonly node: ComponentNode; readonly
   const named = (
     <div className="grid gap-1">
       <span className="text-xs text-muted-foreground">{descriptor.displayName}</span>
-      {node.type === RECORD_FIELD && typeof node.props.field === 'string' ? (
+      {(node.type === RECORD_FIELD || node.type === RECORD_CONTROL) && typeof node.props.field === 'string' ? (
         <FieldName field={node.props.field} label={node.props.label} />
       ) : null}
       {Object.values(slots)}

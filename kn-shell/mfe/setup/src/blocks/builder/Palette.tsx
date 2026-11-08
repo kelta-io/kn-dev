@@ -1,12 +1,13 @@
 // The palette (spec p2/35 R3): every catalog entry with the placement `view`, by category and
 // display name. A click adds to the selection, or the root; a drag drops at a place on the canvas.
-// On a record page (R16) the collection's fields come first, each a `kn.record-field`; a field the
+// On a record page or form (R16) the collection's fields come first, each a `kn.record-field` (a
+// `kn.record-control` on a form, which offers only fields it can hold); a field the
 // page holds already is marked and not offered again.
 import { Badge, Button, Input, useT } from '@kn/ui';
 import { type ReactNode, useMemo, useState } from 'react';
 import { useBuilder, useBuilderStore } from './context.tsx';
 import { addComponent, addField, COMPONENT_DRAG } from './edits.ts';
-import { placedFields } from './recordPage.ts';
+import { formable, placedFields } from './recordPage.ts';
 import type { Descriptor } from './store.ts';
 
 const placeable = (entry: Descriptor): boolean => entry.placements.includes('view');
@@ -64,13 +65,18 @@ function FieldGroup({ query }: { readonly query: string }): ReactNode {
   const t = useT();
   const store = useBuilderStore();
   const schema = useBuilder((state) => state.schema);
+  const kind = useBuilder((state) => state.recordKind);
   const definition = useBuilder((state) => state.history.present);
-  const placed = useMemo(() => placedFields(definition), [definition]);
-  if (schema === null) {
+  const placed = useMemo(
+    () => (kind === null ? new Set<string>() : placedFields(definition, kind)),
+    [definition, kind],
+  );
+  if (schema === null || kind === null) {
     return null;
   }
   const needle = query.trim().toLowerCase();
   const fields = schema.fields
+    .filter((field) => kind.slot === 'detail.page' || formable(field))
     .map((field) => ({ name: field.name, label: field.displayName ?? field.name }))
     .filter((field) => field.label.toLowerCase().includes(needle) || field.name.toLowerCase().includes(needle));
   if (fields.length === 0) {
