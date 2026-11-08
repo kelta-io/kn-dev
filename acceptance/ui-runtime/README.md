@@ -77,13 +77,13 @@ KN_PHASE=2 KN_SLICES=p2/22,p2/23,p2/28 npm test
 
 `tests/routes.spec.ts` is spec [33](../../specs/p2/33-routes-navigation.md), which is built; its 19 cases passed on a local all-in-one stack with one worker (2026-11-07, spec §8).
 `tests/builder.spec.ts` is spec [35](../../specs/p2/35-view-builder.md): 11 of its cases passed on a local all-in-one stack (2026-11-07); R24 (`forSlice('p2/41')`) passed twice on the seeded setup views (2026-11-07). R19's "Add a route" (slice 33) and R16 (slice 34) failed on that stack and stay open (spec 35). `tests/record-pages.spec.ts` is
-spec [34](../../specs/p2/34-record-pages-slots.md): on the p2/41 stack (2026-11-07) 7 of its cases failed, listed in spec 34. Their cases use `forSlice`, stay outside Phase 1 and the closed cohort, and CI only
+spec [34](../../specs/p2/34-record-pages-slots.md): 7 of its cases failed on the p2/41 stack (2026-11-07) and in the p2-b11 gate; their test bugs are fixed and await a stack run (spec 34). Their cases use `forSlice`, stay outside Phase 1 and the closed cohort, and CI only
 typechecks and lists them. Setup views they name are seeded by p2/41. Selectors and paths are the specs' proposals: the implementer settles
 them in the slice's PR. Owned rows go through `support/routing.ts`, because `name()` in
 `support/runtime.ts` is not in the `ui-views.name` grammar.
 
 They read the environment above, plus `PORTAL_TOKEN` (a `PORTAL` user's PAT, p2/33 R19),
-`MEMBER_PROFILE` (the profile of `MEMBER_TOKEN`'s user) and `OTHER_PROFILE` (any other profile).
+`MEMBER_PROFILE` (the id of `MEMBER_TOKEN`'s user's profile) and `OTHER_PROFILE` (any other profile's id); a slot assignment names a profile by its name, which the cases read from `/api/profiles/{id}`.
 
 ## Admin as views (P2/41)
 
