@@ -167,11 +167,17 @@ jobs:
         timeout-minutes: 270
         env:
           TOPOLOGY: ${{ matrix.topology }}
+          # Host-only Node artifact verification (Phase 2's kn-sdk-node probe); gate.sh never
+          # forwards this to the runner.
+          KN_GATE_GH_TOKEN: ${{ secrets.KN_GATE_GH_TOKEN || github.token }}
         run: scripts/gate.sh run "$TOPOLOGY" 1
       - name: Run 2
         timeout-minutes: 270
         env:
           TOPOLOGY: ${{ matrix.topology }}
+          # Host-only Node artifact verification (Phase 2's kn-sdk-node probe); gate.sh never
+          # forwards this to the runner.
+          KN_GATE_GH_TOKEN: ${{ secrets.KN_GATE_GH_TOKEN || github.token }}
         run: scripts/gate.sh run "$TOPOLOGY" 2
       - name: Upload the runs
         if: always()
