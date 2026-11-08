@@ -47,3 +47,5 @@ RUN for suite in acceptance/api acceptance/authz acceptance/config acceptance/ed
       (cd "$suite" && npm ci --no-audit --no-fund) || exit 1; \
     done
 COPY acceptance acceptance
+# The sample bundles' sources: env.sh packs one for the config suite (spec p2/36 R26).
+COPY samples samples

@@ -1,0 +1,14 @@
+{
+  "key": "first-week",
+  "attributes": {
+    "title": "Plan the first week",
+    "done": false,
+    "due_date": "2027-01-08"
+  },
+  "relationships": {
+    "project": {
+      "collection": "projects",
+      "key": "onboarding"
+    }
+  }
+}

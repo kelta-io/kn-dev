@@ -1,0 +1,10 @@
+{
+  "active": true,
+  "captureGeo": false,
+  "displayName": "Tasks",
+  "name": "tasks",
+  "ownerScope": "NONE",
+  "ownerScopeReads": true,
+  "trackHistory": false,
+  "uniqueConstraints": []
+}

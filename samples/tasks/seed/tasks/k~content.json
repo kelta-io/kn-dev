@@ -1,0 +1,14 @@
+{
+  "key": "content",
+  "attributes": {
+    "title": "Review the page content",
+    "done": false,
+    "due_date": "2027-02-01"
+  },
+  "relationships": {
+    "project": {
+      "collection": "projects",
+      "key": "website"
+    }
+  }
+}

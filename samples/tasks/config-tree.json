@@ -1,0 +1,135 @@
+{
+  "annotations": [],
+  "externalRequirements": [
+    {
+      "key": "BOOLEAN",
+      "type": "field-types"
+    },
+    {
+      "key": "DATE",
+      "type": "field-types"
+    },
+    {
+      "key": "LOOKUP",
+      "type": "field-types"
+    },
+    {
+      "key": "STRING",
+      "type": "field-types"
+    },
+    {
+      "key": "TEXT",
+      "type": "field-types"
+    }
+  ],
+  "files": [
+    {
+      "bytes": 198,
+      "path": "collections/k~projects.json",
+      "sha256": "8d39eb9a5acaeb1cdcb2700fe10bc5f2e5eec18794c2efdfa13122ae12e52079"
+    },
+    {
+      "bytes": 192,
+      "path": "collections/k~tasks.json",
+      "sha256": "ef4b9bc153d16111f09e8b4fe7fb7b634b74d1317c2ca468d0cf04a59b444ccc"
+    },
+    {
+      "bytes": 321,
+      "path": "fields/k~projects%2Edescription.json",
+      "sha256": "5dbedec444ccf0d421d73f13a1f14768ff15a44523cb7044ff610b0b0e7b7eb4"
+    },
+    {
+      "bytes": 309,
+      "path": "fields/k~projects%2Ename.json",
+      "sha256": "91e3f9d26cd1a053d66d63350c396425c625588ff3e864dd86b65a091dcd68ef"
+    },
+    {
+      "bytes": 307,
+      "path": "fields/k~tasks%2Edone.json",
+      "sha256": "23a6440446c95c29e5005baa8d5d220c645cd0ceeaa7f9efa433fa6bceb65b23"
+    },
+    {
+      "bytes": 312,
+      "path": "fields/k~tasks%2Edue_date.json",
+      "sha256": "c64d09c9370057befcf3fef470d7581c17397ac58528488d7a6eb05199b5d21d"
+    },
+    {
+      "bytes": 351,
+      "path": "fields/k~tasks%2Eproject.json",
+      "sha256": "9987b322bbd1487f88bea44c3756bace16bad11b5f0f35db05ff1c47afe2a3af"
+    },
+    {
+      "bytes": 308,
+      "path": "fields/k~tasks%2Etitle.json",
+      "sha256": "dd6c5abc5aa67c043e4827412508b465c6fd8d62df708ee19abb1e60b3a3f2e1"
+    }
+  ],
+  "formatVersion": 1,
+  "items": [
+    {
+      "file": "collections/k~projects.json",
+      "key": "projects",
+      "type": "collections"
+    },
+    {
+      "file": "collections/k~tasks.json",
+      "key": "tasks",
+      "type": "collections"
+    },
+    {
+      "file": "fields/k~projects%2Edescription.json",
+      "key": "projects.description",
+      "type": "fields"
+    },
+    {
+      "file": "fields/k~projects%2Ename.json",
+      "key": "projects.name",
+      "type": "fields"
+    },
+    {
+      "file": "fields/k~tasks%2Edone.json",
+      "key": "tasks.done",
+      "type": "fields"
+    },
+    {
+      "file": "fields/k~tasks%2Edue_date.json",
+      "key": "tasks.due_date",
+      "type": "fields"
+    },
+    {
+      "file": "fields/k~tasks%2Eproject.json",
+      "key": "tasks.project",
+      "type": "fields"
+    },
+    {
+      "file": "fields/k~tasks%2Etitle.json",
+      "key": "tasks.title",
+      "type": "fields"
+    }
+  ],
+  "selection": {
+    "closure": "dependants-with-dependencies",
+    "environment": "default",
+    "excludeTypes": [],
+    "roots": [
+      {
+        "key": "projects",
+        "type": "collections"
+      },
+      {
+        "key": "tasks",
+        "type": "collections"
+      }
+    ]
+  },
+  "types": {
+    "collections": {
+      "schemaHash": "62b76979b8a6fc2531a5a9ae5465d11b415ba33c2f1e32b53dcc948af62cb4d0",
+      "schemaId": "https://schemas.kelta.io/kn-protocol/schemas/config/types/collections.v1.schema.json"
+    },
+    "fields": {
+      "schemaHash": "8d917cb477a0b41c148dea57a5041e8c5fb511787f45fa460a65c4e70144e46b",
+      "schemaId": "https://schemas.kelta.io/kn-protocol/schemas/config/types/fields.v1.schema.json"
+    }
+  }
+}

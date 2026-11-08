@@ -338,7 +338,9 @@ tenant C (`gate-c`, empty: the config round trip's `EMPTY_*`), a PAT of tenant A
 (`PAT_TOKEN`), a `PORTAL` user on Standard User and the PAT tenant A's admin mints for it
 (`PORTAL_TOKEN`, p2/25 R14, p2/33 R19), the member's and minimum user's profile ids (`MEMBER_PROFILE`, `OTHER_PROFILE`)
 and the pinned `kn` image's binary copied into the runner (`KN_CONFIG_BIN`,
-`KN_CONFIG_EXPORT_BIN`). The Phase 1 cases Phase 2 supersedes are `status: proposed` exclusions
+`KN_CONFIG_EXPORT_BIN`), which packs kn-dev's [`samples/tasks`](../../samples/README.md) for the
+config suite's sample case (`KN_SAMPLE_BUNDLE`, spec p2/36 R26; it installs into tenant C, where
+full-mode plans leave bundle-owned items alone). The Phase 1 cases Phase 2 supersedes are `status: proposed` exclusions
 until Craig accepts them. Selecting a phase does not create missing acceptance.
 Artifacts use `p<n>-gate-*`, later-phase runs use `out/p<n>/`, and report downloads retain
 that phase across attempts. Candidate preflight uses Rust 1.99.1 for actual locked metadata,

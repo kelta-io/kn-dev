@@ -1,0 +1,7 @@
+{
+  "key": "website",
+  "attributes": {
+    "name": "Website refresh",
+    "description": "Update the public pages."
+  }
+}

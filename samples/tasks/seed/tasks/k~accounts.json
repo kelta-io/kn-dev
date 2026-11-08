@@ -1,0 +1,14 @@
+{
+  "key": "accounts",
+  "attributes": {
+    "title": "Create the accounts",
+    "done": true,
+    "due_date": "2027-01-04"
+  },
+  "relationships": {
+    "project": {
+      "collection": "projects",
+      "key": "onboarding"
+    }
+  }
+}

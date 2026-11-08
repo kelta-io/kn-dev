@@ -1,0 +1,10 @@
+{
+  "active": true,
+  "captureGeo": false,
+  "displayName": "Projects",
+  "name": "projects",
+  "ownerScope": "NONE",
+  "ownerScopeReads": true,
+  "trackHistory": false,
+  "uniqueConstraints": []
+}
