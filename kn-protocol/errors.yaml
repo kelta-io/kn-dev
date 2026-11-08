@@ -628,6 +628,97 @@ codes:
     source: pointer
     since: p2/16
     description: A field update changes its declared TEXT, NUMBER or BOOLEAN result type.
+  - code: FLOW_DEFINITION_INVALID
+    status: 422
+    title: Unprocessable Content
+    detail: "The flow definition does not follow the flow language"
+    source: pointer
+    since: p3/02
+    description: "A member of `definition` that `flow-definition.v1.schema.json` refuses and no more specific `FLOW_*` code covers: a missing, unknown or misspelled member (`Next` for `next`), a value of the wrong type or outside its enum (a choice `operator` such as `NumericGreaterThan`), a comparison with both `value` and `valuePath`, a state name that is not safe in a pointer. `source.pointer` names the member, rooted `/data/attributes/definition` (kn-dev spec p3/02 C3). Every `FLOW_*` problem of a write is reported at once; an invalid write changes neither the row, its history nor any event."
+  - code: FLOW_START_UNKNOWN
+    status: 422
+    title: Unprocessable Content
+    detail: "The first state does not exist"
+    source: pointer
+    since: p3/02
+    description: "`startAt` of the definition, a parallel branch or a map iterator names no state of that machine. Pointer at the `startAt` member."
+  - code: FLOW_TARGET_UNKNOWN
+    status: 422
+    title: Unprocessable Content
+    detail: "A transition names a state that does not exist"
+    source: pointer
+    since: p3/02
+    description: "A `next`, a choice rule's `next`, a choice's `default` or a catcher's `next` names no state of its own machine (a branch or iterator cannot leave to its parent's states). Pointer at the member."
+  - code: FLOW_STATE_EXIT
+    status: 422
+    title: Unprocessable Content
+    detail: "A state must have exactly one of next and end"
+    source: pointer
+    since: p3/02
+    description: "A `task`, `pass`, `wait`, `parallel` or `map` state with neither or both of `next` and `end`. Pointer at the state."
+  - code: FLOW_STATE_UNREACHABLE
+    status: 422
+    title: Unprocessable Content
+    detail: "A state cannot be reached from the first state"
+    source: pointer
+    since: p3/02
+    description: "No path of transitions leads from the machine's `startAt` to the state (not reported while `startAt` itself is unknown). Pointer at the state."
+  - code: FLOW_STATE_TYPE_UNKNOWN
+    status: 422
+    title: Unprocessable Content
+    detail: "The state type is not part of the flow language"
+    source: pointer
+    since: p3/02
+    description: "A `type` other than `task`, `choice`, `pass`, `wait`, `parallel`, `map`, `succeed` and `fail`, today's retired step kinds (`DELAY`, `CREATE_TASK`) and PascalCase names (`Task`) included. Pointer at the `type` member; the state's other members are not checked."
+  - code: FLOW_STATE_TYPE_UNAVAILABLE
+    status: 422
+    title: Unprocessable Content
+    detail: "The state type is not available yet"
+    source: pointer
+    since: p3/02
+    description: "A state type that is in the language but whose engine has not landed: `wait` until kn-dev slice p3/08. Refused on every save, active or not. Pointer at the `type` member."
+  - code: FLOW_TOOL_UNKNOWN
+    status: 422
+    title: Unprocessable Content
+    detail: "The tool does not exist"
+    source: pointer
+    since: p3/02
+    description: "A task's `tool` names no `flow-tools` entry of the tenant. Pointer at the `tool` member."
+  - code: FLOW_TOOL_NOT_USABLE
+    status: 422
+    title: Unprocessable Content
+    detail: "The tool cannot be used from this flow's trigger type"
+    source: pointer
+    since: p3/02
+    description: "A task's tool lists `triggerTypes` and the flow's `trigger.type` is not among them. Pointer at the `tool` member."
+  - code: FLOW_PARAMETERS_INVALID
+    status: 422
+    title: Unprocessable Content
+    detail: "The task's parameters do not satisfy the tool's input schema"
+    source: pointer
+    since: p3/02
+    description: "A literal parameter fails the tool's `inputSchema` (pointer at the parameter, or below it), a required parameter is neither a literal nor a dynamic `.$` member (pointer at `parameters`), or a member the schema does not allow (pointer at it). `meta.constraint` is the schema keyword's constraint code (`type`, `required`, `additionalProperties`, …). A dynamic value is checked when the run reads it (kn-dev spec p3/03)."
+  - code: FLOW_PATH_INVALID
+    status: 422
+    title: Unprocessable Content
+    detail: "The JSONPath query is not valid"
+    source: pointer
+    since: p3/02
+    description: "A path member (`inputPath`, `outputPath`, `resultPath`, `itemsPath`, a choice `variable` or `valuePath`, a wait's `secondsPath` or `timestampPath`) or a dynamic `.$` value that is not an RFC 9535 query the server accepts: malformed, a filter selector (not in the accepted subset), or not a singular query where one is required (`resultPath`, `variable`, `valuePath`, `secondsPath`, `timestampPath`). A literal string is never parsed. Pointer at the member."
+  - code: FLOW_LIMIT_EXCEEDED
+    status: 422
+    title: Unprocessable Content
+    detail: "The flow definition exceeds a limit"
+    source: pointer
+    since: p3/02
+    description: "`meta.limit` is the limit and `meta.setting` the setting that holds it: `flows.definition.max-states` (all states of every machine; pointer `/data/attributes/definition`), `flows.definition.max-bytes` (the canonical JSON of the definition; pointer `/data/attributes/definition`, the only error of that write), `flows.definition.max-depth` (parallel and map nesting; pointer at the machine past the limit, not checked below it), `flows.definition.max-retry` (a retrier's `maxRetries`; pointer at it). A task `timeoutSeconds` above its tool's `maxTimeoutSeconds` has `meta.limit` and no `meta.setting`."
+  - code: FLOW_NOT_RUNNABLE
+    status: 422
+    title: Unprocessable Content
+    detail: "The flow cannot be activated"
+    source: pointer
+    since: p3/02
+    description: "`active: true` on a flow that names a tool whose engine has not landed (kn-dev spec p3/02 C7; tenant subflow tools until slice p3/03). Pointer at the task's `tool` member. A missing or inactive `runAs` is a field error (`required`, `runAsInactive`)."
 constraints:
   - code: maxBytes
     since: p1/04
@@ -770,6 +861,18 @@ constraints:
   - code: messagePlaceholders
     since: p2/41
     description: "A `ui-messages` write to a key with a packaged row whose `text` does not keep exactly the packaged text's `{placeholders}`, in every plural form (kn-dev spec p2/41 → Copy, Placeholders). Pointer `/data/attributes/text`."
+  - code: runAsInactive
+    since: p3/02
+    description: "A `runAs` user that is not an `ACTIVE` user of the tenant, where the row needs one: an active flow whose trigger type has `requiresRunAs` (kn-dev spec p3/02 C7), a scheduled job of a `runsAs: user` job type (spec p3/01 C16). A missing one is `required`. Pointer `/data/attributes/runAs`."
+  - code: toolKeyReserved
+    since: p3/02
+    description: "A tenant-created `flow-tools` key that does not start `tenant.`: package keys never do, so an upgrade never collides with a tenant tool (kn-dev spec p3/02 C11). Pointer `/data/attributes/key`."
+  - code: toolSchemaFromFlow
+    since: p3/02
+    description: "A `flow-tools` row of kind `flow` that sets `inputSchema` or `outputSchema`: a subflow tool's schemas are its flow's (kn-dev spec p3/02 C11). Pointer at the attribute."
+  - code: flowInputSchemaMissing
+    since: p3/02
+    description: "A `flow-tools` row of kind `flow` whose flow has no `inputSchema`, or a `flows` write that removes the `inputSchema` of a flow such a tool names (kn-dev spec p3/02 C11, C13). Pointer `/data/attributes/flow` on the tool, `/data/attributes/inputSchema` on the flow."
 meta:
   - key: diagnostic
     since: p2/29
@@ -788,7 +891,7 @@ meta:
     description: The number of those items (`IN_USE`).
   - key: setting
     since: p1/04
-    description: The setting key a settings error is about.
+    description: The setting key a settings error is about, or the setting that holds the limit of a `FLOW_LIMIT_EXCEEDED` error (kn-dev spec p3/02 C12).
   - key: field
     since: p1/03
     description: The field a `reference` error is about (spec p1/03 R16), or the field a query error names (`INVALID_QUERY`, spec p2/40 C15).
@@ -816,6 +919,12 @@ meta:
   - key: rule
     since: p2/26
     description: The name of the rule on VALIDATION_RULE_FAILED and VALIDATION_RULE_ERROR.
+  - key: limit
+    since: p3/02
+    description: "The limit a `FLOW_LIMIT_EXCEEDED` error is about (kn-dev spec p3/02 C12)."
+  - key: constraint
+    since: p3/02
+    description: "The constraint code of the tool input schema's failing keyword (`FLOW_PARAMETERS_INVALID`, kn-dev spec p3/02 C3)."
 notServed:
   - code: COLLECTION_REFERENCED
     status: 409
