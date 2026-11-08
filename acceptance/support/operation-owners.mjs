@@ -24,7 +24,7 @@ const OWNERS = [
   [/^\/api\/admin\/config\/(plans|applies|approvals)(?:\/|$)/, "p2/31"],
   [/^\/api\/admin\/config\/exports$/, "p2/20"],
   [/^\/api\/admin\/config\/state$/, "p2/37"],
-  [/^\/api\/admin\/config\/audit$/, "p2/19"],
+  [/^\/api\/admin\/config\/audit(?:\/|$)/, "p2/19"],
   [/^\/api\/admin\/config\/types\/\{type\}\/items\/\{key\}\/packaged$/, "p2/41"],
   [/^\/api\/admin\/(tenants\/\{tenantId\}\/)?config\/item-resets$/, "p2/41"],
   [/^\/api\/admin\/config(?:\/|$)/, "p2/08"],
