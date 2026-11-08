@@ -54,7 +54,6 @@ const ERROR = new Set(['id', 'links', 'status', 'code', 'title', 'detail', 'sour
 const SOURCE = new Set(['pointer', 'parameter', 'header']);
 const LINK_OBJECT = new Set(['href', 'rel', 'describedby', 'title', 'type', 'hreflang', 'meta']);
 const TOP_LINKS = new Set(['self', 'related', 'describedby', 'first', 'last', 'prev', 'next']);
-const RESOURCE_LINKS = new Set(['self']);
 const RELATIONSHIP_LINKS = new Set(['self', 'related']);
 const JSONAPI_OBJECT = new Set(['version', 'ext', 'profile', 'meta']);
 
@@ -137,6 +136,26 @@ function links(report: Report, value: unknown, allowed: ReadonlySet<string>, at:
   }
   only(report, 'links', value, allowed, at);
   for (const [name, link] of Object.entries(value)) report.list.push(...checkLink(link, `${at}/${name}`, ctx));
+}
+
+/**
+ * Rule 4: a resource's `links` has `self`; any other member is a legal name whose value is a
+ * string link, path-absolute under `/{slug}/api/` like every link (rule 5).
+ */
+function resourceLinks(report: Report, value: unknown, at: string, ctx: Context): void {
+  if (!isObject(value)) {
+    report.add('links', at, 'links must be an object');
+    return;
+  }
+  if (value.self === undefined) report.add('links', `${at}/self`, 'missing');
+  memberNames(report, value, at);
+  for (const [name, link] of Object.entries(value)) {
+    if (name !== 'self' && typeof link !== 'string') {
+      report.add('links', `${at}/${name}`, `link "${name}" is a string`);
+      continue;
+    }
+    report.list.push(...checkLink(link, `${at}/${name}`, ctx));
+  }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -226,8 +245,7 @@ function resource(report: Report, value: unknown, at: string, ctx: Context): Set
   if (value.links === undefined) {
     report.add('links', `${at}/links`, 'every resource has links.self (spec rule 4)');
   } else {
-    links(report, value.links, RESOURCE_LINKS, `${at}/links`, ctx);
-    if (isObject(value.links) && value.links.self === undefined) report.add('links', `${at}/links/self`, 'missing');
+    resourceLinks(report, value.links, `${at}/links`, ctx);
   }
   if (value.meta !== undefined && !isObject(value.meta)) report.add('resource', `${at}/meta`, 'meta must be an object');
   const wanted = typeof value.type === 'string' ? ctx.sparse?.[value.type] : undefined;

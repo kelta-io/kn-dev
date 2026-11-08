@@ -251,8 +251,6 @@ async function resolve(request: APIRequestContext, op: Operation): Promise<strin
       // A platform admin's view of tenant A's values: the one the fixture stored.
       value = fixtures.anySettingValueId;
     } else if (name === 'version') value = '1';
-    // A config record of the `collections` type: the fixture's accounts collection (spec p2/19).
-    else if (name === 'recordUUID') value = fx?.accounts.id ?? null;
     else if (name === 'name') value = fx?.accounts.name ?? null;
     else if (name === 'type') value = 'collections';
     else if (name === 'userId') value = await firstId(request, callerOf(op), '/api/me', requiredMember());
@@ -451,6 +449,8 @@ test.describe('P2.40 JSON:API conformance', forSlice('p2/40'), () => {
       const list = { jsonapi: { version: '1.1' }, data: [good.data], meta: { page: { number: 1 } }, links: { self: '/acme/api/accounts?page%5Bsize%5D=1', next: null } };
       expect(checkAnswer(ok(list), ctx)).toEqual([]);
       expect(checkAnswer({ status: 204, headers: {}, body: null }, ctx)).toEqual([]);
+      // Rule 4: a resource may carry other links beside self.
+      expect(checkAnswer(ok(mutate((d) => (d.data.links.history = '/acme/api/accounts/1/_history'))), ctx)).toEqual([]);
     });
 
     const faults: Array<[string, string, Answer]> = [
@@ -470,6 +470,8 @@ test.describe('P2.40 JSON:API conformance', forSlice('p2/40'), () => {
       ['links', 'a link relative to /api', ok(mutate((d) => (d.data.links.self = '/api/accounts/1')))],
       ['links', 'a raw bracket in a link', ok(mutate((d) => (d.data.links.self = '/acme/api/accounts?page[size]=1')))],
       ['links', 'a resource without links.self', ok(mutate((d) => delete d.data.links))],
+      ['links', 'an extra resource link outside the tenant API', ok(mutate((d) => (d.data.links.history = '/api/accounts/1/_history')))],
+      ['links', 'an extra resource link that is not a string', ok(mutate((d) => (d.data.links.history = { href: '/acme/api/accounts/1/_history' })))],
       ['media-type', 'application/json', { status: 200, headers: { 'content-type': 'application/json' }, body: good }],
       ['media-type', 'a media type parameter', { status: 200, headers: { 'content-type': `${JSON_API}; charset=utf-8` }, body: good }],
       ['duplicate', 'a duplicate included resource', ok(mutate((d) => d.included.push(d.included[0])))],
