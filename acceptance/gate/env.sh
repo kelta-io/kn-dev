@@ -225,6 +225,16 @@ first_container() {
   printf '%s' "$name"
 }
 
+# runner_address: this container's IPv4 address on the stack network, the source address the
+# edge sees for every connection loopback.mjs forwards. Docker maps the container's hostname to
+# it in /etc/hosts. Exactly one IPv4 address, or the run stops.
+runner_address() {
+  local found
+  found="$(getent ahostsv4 "$HOSTNAME" | awk '$2 == "STREAM" { print $1 }' | sort -u)"
+  [[ "$found" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "the runner's stack address is not one IPv4 address: ${found//$'\n'/ }"
+  printf '%s' "$found"
+}
+
 # The database and compose values of the acceptance/platform scripts (lib.sh).
 probe_common() {
   export PGHOST="$GATE_PG_HOST" PGPORT="$GATE_PG_PORT" PGDATABASE="$GATE_PG_DATABASE"
@@ -306,6 +316,12 @@ case "$suite" in
       portal
       export REALTIME_ISSUER="$GATE_A_ISSUER" REALTIME_USERNAME="$GATE_A_USERNAME" REALTIME_PASSWORD="$GATE_A_PASSWORD"
       export REALTIME_CLIENT_ID="$GATE_TOKEN_CLIENT" REALTIME_EXPIRING_CLIENT_ID="$GATE_EXPIRING_CLIENT"
+      # Rate limits (p2/18, README "Rate limits"): the edge sees this runner's address on the
+      # stack network (loopback.mjs connects from it), so that one host is the trusted proxy and
+      # the exempt network; the login-page case reads tenant A's issuer.
+      runner="$(runner_address)"
+      export RATE_LIMIT_TEST_PROXY_CIDRS="[\"$runner/32\"]" RATE_LIMIT_EXEMPT_TEST_CIDR="$runner/32"
+      export OIDC_ISSUER="$GATE_A_ISSUER"
     fi
     mint SECOND_TOKEN "$GATE_A_ISSUER" "$GATE_SECOND_USERNAME" GATE_SECOND_PASSWORD
     # The fault cases (README "Fault cases"): kill one writer replica and start it again; stop

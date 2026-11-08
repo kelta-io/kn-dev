@@ -77,8 +77,24 @@ test.describe('managed by git', forSlice('p2/37'), () => {
     expect(result.status, show(result)).toBe(201);
   });
 
-  // No config type declares `personalField` yet, so no item can be personal: the case needs one.
-  test.fixme('a personal item is exempt', async () => {});
+  // R14: `list-views` declares `personalField: ownerId`, so a saved view of one's own is not
+  // config; a shared view of the same type is.
+  test('a personal item is exempt', async ({ request }) => {
+    const view = (label: string) => ({
+      data: {
+        type: 'list-views',
+        attributes: { name: uniqueName(label), displayName: 'Managed by git', columns: ['title'] },
+        relationships: { collectionId: { data: { type: 'collections', id: built.id } } },
+      },
+    });
+    expect((await setMode(request, 'block')).status).toBeLessThan(300);
+    const mine = await call(request, 'POST', '/api/me/list-views', view('personal'));
+    expect(mine.status, show(mine)).toBe(201);
+    errorWithCode(await call(request, 'POST', '/api/list-views', view('shared')), 403, 'CONFIG_MANAGED_BY_GIT');
+    const id = resourceId(mine);
+    const removed = await call(request, 'DELETE', `/api/me/list-views/${id}`);
+    expect(removed.status, show(removed)).toBe(204);
+  });
 
   test('a bundle is refused under block', async ({ request }) => {
     expect((await setMode(request, 'block')).status).toBeLessThan(300);

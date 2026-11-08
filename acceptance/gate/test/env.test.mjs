@@ -149,8 +149,12 @@ describe("env.sh", () => {
   });
 
   test("P2 platform fixtures export the exact ordinary PKCE clients for case-boundary minting", async () => {
-    const {code, vars} = await envOf(split, ["kn-platform"], {KN_PHASE: "2"});
+    // In the runner, HOSTNAME is the container's: Docker maps it to its stack address.
+    const {code, vars} = await envOf(split, ["kn-platform"], {KN_PHASE: "2", HOSTNAME: "localhost"});
     assert.equal(code, 0);
+    assert.equal(vars.RATE_LIMIT_TEST_PROXY_CIDRS, '["127.0.0.1/32"]');
+    assert.equal(vars.RATE_LIMIT_EXEMPT_TEST_CIDR, "127.0.0.1/32");
+    assert.equal(vars.OIDC_ISSUER, `${FIXTURE_VALUES().ISSUER_BASE}/gate-a`);
     assert.equal(vars.REALTIME_CLIENT_ID, "kn-gate-tokens");
     assert.equal(vars.REALTIME_EXPIRING_CLIENT_ID, "kn-gate-expiring");
     assert.equal(vars.REALTIME_ISSUER, `${FIXTURE_VALUES().ISSUER_BASE}/gate-a`);
