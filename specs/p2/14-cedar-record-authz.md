@@ -209,7 +209,12 @@ users never bypass read-only, protected-record or other metadata guards.
   `cache.backstop-ttl-seconds` timer all close admission and reload every tenant, because a
   `reloaded` delivery cannot tell them apart. The backstop runs beside deliveries: a `reloaded`
   whose platform fetch an event superseded fetches once more, since an event that succeeds brings
-  no `reloaded` and a failed backstop waits for its next tick. Test map: Edge
+  no `reloaded` and a failed backstop waits for its next tick. For the same reason the reload of
+  every tenant keeps going past one tenant whose document it cannot publish (a replica behind the
+  watermark another replica's event raised): that tenant stays closed and is retried alone, and the
+  backstop succeeds; only a lost transport or a newer recovery fails it (kn-edge
+  `tenant_policies::tests::a_tenant_behind_its_watermark_during_the_backstop_closes_only_itself_until_retried`;
+  gate p2-b10's split run lost every tenant for one 600 s tick). Test map: Edge
   `pipeline::tests::route_policy_event_leaves_tenant_snapshots_and_caches_open`,
   `::route_policy_event_waits_and_decides_on_the_new_set_never_the_old`,
   `::route_policy_event_failed_fetch_closes_every_tenant_until_reloaded` (fetch, refused, older),
