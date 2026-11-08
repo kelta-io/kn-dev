@@ -2,8 +2,7 @@
 // spec p1/11 → Page components): each reads its route row's `params` and renders the block. The
 // detail also remembers the record for the app home's "Recent Items".
 import { RecordDetail, RecordForm, RecordList, RecordPageProvider } from '@kn/blocks';
-import { type ReactNode, useCallback, useEffect } from 'react';
-import { useSearchParams } from 'react-router';
+import { type ReactNode, useEffect } from 'react';
 import { recordVisit } from '../home/recent.ts';
 import { useRealtimeCollection } from '../realtime/provider.tsx';
 import { useCurrentRow } from '../router/navigation.ts';
@@ -18,7 +17,7 @@ import {
   textList,
 } from '../router/params.ts';
 import { useShell } from '../shell/context.tsx';
-import { AssignedView, useRouteSlots } from '../slots/slots.tsx';
+import { AssignedView, useRouteSlots, useTabParam } from '../slots/slots.tsx';
 import { Misconfigured } from './status.tsx';
 
 function useRouteName(): string {
@@ -51,24 +50,6 @@ export function RecordListPage(props: PageProps): ReactNode {
       />
     </RecordPageProvider>
   );
-}
-
-/** The open tab, as `?tab=<name>` (spec p2/34 R21). */
-function useTabParam(): { readonly tab: string | undefined; readonly onTabChange: (name: string) => void } {
-  const [params, setParams] = useSearchParams();
-  const onTabChange = useCallback(
-    (name: string) => {
-      setParams(
-        (current) => {
-          current.set('tab', name);
-          return current;
-        },
-        { replace: true },
-      );
-    },
-    [setParams],
-  );
-  return { tab: params.get('tab') ?? undefined, onTabChange };
 }
 
 export function RecordDetailPage(props: PageProps): ReactNode {

@@ -2,13 +2,20 @@
 // the route that asks (`target.params.slots: true`) or by a chrome. A row names a view or a
 // component of the static table below: metadata never reaches a module by name. Each item has its
 // own error boundary, so one failing item leaves the page standing.
-import { ActionButton, type ActionButtonProps, type RecordSlotAction, type RecordSlotTab } from '@kn/blocks';
+import {
+  ActionButton,
+  type ActionButtonProps,
+  RecordPageProvider,
+  type RecordSlotAction,
+  type RecordSlotTab,
+} from '@kn/blocks';
 import { ErrorMessage, useT } from '@kn/ui';
-import { Component, type ComponentType, lazy, type ReactNode, Suspense, useMemo } from 'react';
-import { useParams } from 'react-router';
+import { Component, type ComponentType, lazy, type ReactNode, Suspense, useCallback, useMemo } from 'react';
+import { useParams, useSearchParams } from 'react-router';
 import type { UiSlotRow } from '../boot/loads.ts';
 import { Loading } from '../pages/status.tsx';
 import { useCurrentRow } from '../router/navigation.ts';
+import { routeNames, text, textList } from '../router/params.ts';
 import { parseTarget, resolveBindings, targetKey } from '../router/targets.ts';
 import { useShell } from '../shell/context.tsx';
 
@@ -162,6 +169,87 @@ export function useRouteSlots(asked: unknown, collection: string | null): RouteS
       sections: slotItems(of('form.section')),
     };
   }, [asked, slotAssignments, area, collection, pathParams, t]);
+}
+
+/** The open tab, as `?tab=<name>` (spec p2/34 R21). */
+export function useTabParam(): { readonly tab: string | undefined; readonly onTabChange: (name: string) => void } {
+  const [params, setParams] = useSearchParams();
+  const onTabChange = useCallback(
+    (name: string) => {
+      setParams(
+        (current) => {
+          current.set('tab', name);
+          return current;
+        },
+        { replace: true },
+      );
+    },
+    [setParams],
+  );
+  return { tab: params.get('tab') ?? undefined, onTabChange };
+}
+
+/** The page slot each record block takes; a list has none. */
+const RECORD_BLOCKS: Readonly<Record<string, 'detail.page' | 'form.page' | null>> = {
+  'kn.record-detail': 'detail.page',
+  'kn.record-form': 'form.page',
+  'kn.record-list': null,
+};
+
+const isObject = (value: unknown): value is Readonly<Record<string, unknown>> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** The view's top-level record block that names its collection, if any. */
+function recordBlock(
+  nodes: readonly unknown[],
+): { readonly type: string; readonly props: Readonly<Record<string, unknown>> } | null {
+  for (const node of nodes) {
+    if (isObject(node) && typeof node.type === 'string' && Object.hasOwn(RECORD_BLOCKS, node.type)) {
+      const props = isObject(node.props) ? node.props : {};
+      if (text(props.collection) !== null) {
+        return { type: node.type, props };
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * A `view` route that asks for slots (R19): the view's top-level record block takes the route's
+ * slot items, as the shell's own record pages do, and its page slot (`detail.page`, `form.page`)
+ * replaces the view, which stays the fallback. A view with no such block renders as it is.
+ */
+export function ViewRouteSlots({
+  nodes,
+  children,
+}: {
+  readonly nodes: readonly unknown[];
+  readonly children: ReactNode;
+}): ReactNode {
+  const block = recordBlock(nodes);
+  const collection = block === null ? null : text(block.props.collection);
+  const slots = useRouteSlots(collection !== null, collection);
+  const { tab, onTabChange } = useTabParam();
+  if (block === null) {
+    return children;
+  }
+  const pageSlot = RECORD_BLOCKS[block.type] ?? null;
+  const view = pageSlot === null ? null : slots.page(pageSlot);
+  return (
+    <RecordPageProvider
+      routes={routeNames(block.props.routes) ?? undefined}
+      actions={textList(block.props.actions)}
+      slotActions={slots.actions}
+      tabs={slots.tabs}
+      tab={tab}
+      onTabChange={onTabChange}
+      rail={slots.rail}
+      toolbar={slots.toolbar}
+      sections={slots.sections}
+    >
+      {view === null ? children : <AssignedView name={view.name} area={view.area} notFound={children} />}
+    </RecordPageProvider>
+  );
 }
 
 /** `shell.header` and `shell.overlay` of a chrome: rows of its area only (R22). */

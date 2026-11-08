@@ -22,6 +22,7 @@ import { type PageProps, text } from '../router/params.ts';
 import { WithRecordActions } from '../router/recordActions.tsx';
 import type { ViewBlockLoader, ViewTargetProps } from '../router/targets.ts';
 import { useShell } from '../shell/context.tsx';
+import { ViewRouteSlots } from '../slots/slots.tsx';
 import { BundleUnavailable } from './status.tsx';
 import { useViewBlocks } from './viewBlocks.ts';
 import { readUiView } from './viewReads.ts';
@@ -137,12 +138,19 @@ function ViewHost({
             : {})}
         />
       );
-      return state.view.area === 'setup' && blocks !== undefined ? (
-        <SetupViewBlocks view={state.view} blocks={blocks}>
-          {runtime}
-        </SetupViewBlocks>
+      const page =
+        state.view.area === 'setup' && blocks !== undefined ? (
+          <SetupViewBlocks view={state.view} blocks={blocks}>
+            {runtime}
+          </SetupViewBlocks>
+        ) : (
+          runtime()
+        );
+      // A route that asks for slots gives them to the view's record block (spec p2/34 R19).
+      return routeParams.slots === true ? (
+        <ViewRouteSlots nodes={state.view.definition.nodes}>{page}</ViewRouteSlots>
       ) : (
-        runtime()
+        page
       );
     }
   }

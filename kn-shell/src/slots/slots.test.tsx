@@ -194,6 +194,45 @@ describe('the manifest', () => {
   });
 });
 
+/** A `view` route over `events` records whose view is one `kn.record-detail` (spec p2/34 R19). */
+function viewRoute(slots: boolean) {
+  const seed = SEED_ROUTES.find((row) => row.name === 'core.app.record');
+  if (seed === undefined) {
+    throw new Error('no core.app.record seed');
+  }
+  return {
+    ...seed,
+    name: 'tenant.arranged',
+    path: '/arranged/:id',
+    target: { kind: 'view', ref: 'tenant.events', params: { slots } },
+  };
+}
+
+const VIEW_ROUTE_API: Readonly<Record<string, ApiHandler>> = {
+  ...API,
+  'GET /api/ui-views/tenant.events/render': () =>
+    render('tenant.events', [
+      node(
+        'record',
+        'kn.record-detail',
+        { collection: 'events', id: { $route: 'id' }, routes: { list: 'core.app.records', detail: 'core.app.record' } },
+        '1.2.0',
+      ),
+    ]),
+  'GET /api/ui-views/tenant.page/render': () =>
+    render('tenant.page', [
+      node('record', 'kn.record-detail', { collection: 'events', id: { $route: 'id' } }, '1.2.0', {
+        body: [node('main', 'kn.record-section', { title: 'Arranged' }, '1.0.0', { children: [] })],
+      }),
+    ]),
+};
+
+const VIEW_ROUTE_PAGE = slot({
+  name: 'tenant.detail',
+  slot: 'detail.page',
+  target: { kind: 'view', ref: 'tenant.page' },
+});
+
 describe('a record route', () => {
   it('renders nothing unless the route asks', async () => {
     const rows = SEED_ROUTES.map((row) => {
@@ -326,6 +365,65 @@ describe('a record route', () => {
     await ack();
     expect(await screen.findByRole('heading', { name: 'Fill in' })).toBeInTheDocument();
     expect(screen.getByLabelText('Kind')).toBeInTheDocument();
+  });
+
+  it('gives a view route that asks its slots: the page slot replaces the view (R19)', async () => {
+    const { sockets, create } = fakeSockets();
+    const acked = new Set<string>();
+    const ackAll = (): void => {
+      for (const socket of sockets) {
+        const frames = socket.sent as { type: string; subscriptionId: string }[];
+        for (const frame of frames.filter((item) => item.type === 'view.subscribe')) {
+          if (!acked.has(frame.subscriptionId)) {
+            acked.add(frame.subscriptionId);
+            act(() =>
+              socket.serverSend({
+                type: 'view.subscribed',
+                subscriptionId: frame.subscriptionId,
+                watchGeneration: LEASE,
+                sequence: '1',
+              }),
+            );
+          }
+        }
+      }
+    };
+    renderShell('/arranged/e1', {
+      rows: [...SEED_ROUTES, viewRoute(true)],
+      wrap: (children) => (
+        <RealtimeProvider
+          slug={SLUG}
+          url="wss://example.test/ws"
+          enabled
+          token={TOKEN}
+          tokenChanges={NO_TOKEN_FEED}
+          createSocket={create}
+        >
+          {children}
+        </RealtimeProvider>
+      ),
+      api: VIEW_ROUTE_API,
+      slotAssignments: [VIEW_ROUTE_PAGE],
+    });
+    await waitFor(() => expect(sockets).toHaveLength(1));
+    act(() => sockets[0]?.serverOpen());
+    await waitFor(() => {
+      ackAll();
+      expect(document.querySelector('main')?.textContent ?? '').toContain('Arranged');
+    });
+  });
+
+  it('leaves a view route that does not ask as it is', async () => {
+    const { wrap, ack } = realtime();
+    renderShell('/arranged/e1', {
+      rows: [...SEED_ROUTES, viewRoute(false)],
+      wrap,
+      api: VIEW_ROUTE_API,
+      slotAssignments: [VIEW_ROUTE_PAGE],
+    });
+    await ack();
+    expect(await screen.findByTestId('field-values')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Arranged' })).not.toBeInTheDocument();
   });
 
   it('falls back to the default page when the view answers VIEW_NOT_FOUND', async () => {
