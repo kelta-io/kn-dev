@@ -44,6 +44,10 @@ test.describe('guest budgets', forSlice('p2/18'), () => {
         (await call(request, anonymous, 'GET', `/api/${open.name}`)).status === 401);
       expectSignIn(await call(request, anonymous, 'GET', `/api/${open.name}`));
       await setGuestBudget(request, GUEST_CALLS, 100_000);
+      // A budget write reloads the tenant's view: an anonymous request on the miss answers `503
+      // RATE_LIMIT_UNAVAILABLE` and never waits (spec p2/18 → Guests, step 2).
+      await eventually('the budget is seen', async () =>
+        (await call(request, anonymous, 'GET', `/api/${open.name}`)).status !== 503);
       expectSignIn(await call(request, anonymous, 'GET', `/api/${open.name}`));
       await setGuestBudgets(request);
       await eventually('both budgets open guests', async () =>
