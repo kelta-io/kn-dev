@@ -36,7 +36,13 @@ test.describe('P2.27 auto-number', forSlice('p2/27'), () => {
   });
 
   test('concurrent creates get distinct, contiguous numbers', async ({ request }) => {
-    const created = await Promise.all(Array.from({ length: 30 }, (_, i) => createRecord(request, tenantA, collection.name, { title: `r${i}` })));
+    // Eight in flight at a time: under the tenant's request limit (`tenancy.request-concurrency`,
+    // 10 per process), which answers `503 TENANT_CONCURRENCY_LIMIT` past it.
+    const created: Awaited<ReturnType<typeof createRecord>>[] = [];
+    let next = 0;
+    await Promise.all(Array.from({ length: 8 }, async () => {
+      for (let i = next++; i < 30; i = next++) created.push(await createRecord(request, tenantA, collection.name, { title: `r${i}` }));
+    }));
     const numbers = created.map((r) => Number(String(r.attributes.invoiceNumber).slice('INV-'.length))).sort((a, b) => a - b);
     expect(numbers).toEqual(Array.from({ length: 30 }, (_, i) => i + 1));
   });
