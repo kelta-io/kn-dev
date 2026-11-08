@@ -376,3 +376,15 @@ above.
   errors `RELAY_PROTOCOL`, handshake failures `TLS_FAILED`.
 - **B11.** kn-notify's `smtp-login` test sends EHLO, AUTH, NOOP, QUIT (the SMTP client's
   connection test); only `535` is `REJECTED`, any other SMTP status `UNEXPECTED_ANSWER`.
+- **B12.** `x-kn-schema-from` supplies the schema to the item form and validates no values, so the
+  C2 properties check is the vault's own validator stage (`vault-rules`) on every write path,
+  config apply included. It runs after base field validation, so a request with a base field
+  error reports that error first and no secret error.
+- **B13.** `meta.secretCleared: true` answers every write that removed a stored secret: an
+  explicit `secret: null` as well as C7's binding change. A rebind that brings a new secret
+  audits only `secret-set`. The plan compares binding values after C7's normalization, so
+  `Example.COM.` → `example.com` is no destructive step.
+- **B14.** The computed attributes follow sparse fieldsets: `fields[credentials]` that names none
+  of them answers none.
+- **B15.** A credential-type entry a package drops is kept as `Orphaned` by the metadata loader,
+  never deleted, so a credential that references it never dangles.
