@@ -749,6 +749,12 @@ codes:
     source: pointer
     since: p3/02
     description: "`active: true` on a flow that names a tool whose engine has not landed (kn-dev spec p3/02 C7; tenant subflow tools until slice p3/03). Pointer at the task's `tool` member. A missing or inactive `runAs` is a field error (`required`, `runAsInactive`)."
+  - code: JOB_RUN_IN_PROGRESS
+    status: 409
+    title: Conflict
+    detail: "A run of this job is still in progress"
+    since: p3/01
+    description: "Run now (`POST /api/job-runs`) of a scheduled job with `overlap: skip` while it has a `QUEUED` or `RUNNING` run (kn-dev spec p3/01 C8). `meta.runId` is that run; nothing is written."
 constraints:
   - code: maxBytes
     since: p1/04
@@ -906,6 +912,21 @@ constraints:
   - code: flowInputSchemaMissing
     since: p3/02
     description: "A `flow-tools` row of kind `flow` whose flow has no `inputSchema`, or a `flows` write that removes the `inputSchema` of a flow such a tool names (kn-dev spec p3/02 C11, C13). Pointer `/data/attributes/flow` on the tool, `/data/attributes/inputSchema` on the flow."
+  - code: cronInvalid
+    since: p3/01
+    description: "A `scheduled-jobs` `cron` that is not a 5-field cron expression or `@hourly`, `@daily`, `@weekly`, `@monthly`, `@yearly`, or that has no slot within ten years (kn-dev spec p3/01 C4). Pointer `/data/attributes/cron`."
+  - code: timeZoneUnknown
+    since: p3/01
+    description: "A `scheduled-jobs` `timeZone` that is not an IANA time zone name (kn-dev spec p3/01 C5). Pointer `/data/attributes/timeZone`."
+  - code: jobTypeNotSchedulable
+    since: p3/01
+    description: "A `scheduled-jobs` `jobType` whose `scopes` lack the row's scope (kn-dev spec p3/01 C2). Pointer `/data/attributes/jobType`."
+  - code: timeoutAboveType
+    since: p3/01
+    description: "A `scheduled-jobs` `timeoutSeconds` above its job type's `timeoutSeconds` (kn-dev spec p3/01 C11). Pointer `/data/attributes/timeoutSeconds`."
+  - code: runAsNotAllowed
+    since: p3/01
+    description: "A `scheduled-jobs` `runAs` on a job type that runs as the system (`runsAs: system`, kn-dev spec p3/01 C16). Pointer `/data/attributes/runAs`."
 meta:
   - key: diagnostic
     since: p2/29
@@ -958,6 +979,9 @@ meta:
   - key: constraint
     since: p3/02
     description: "The constraint code of the tool input schema's failing keyword (`FLOW_PARAMETERS_INVALID`, kn-dev spec p3/02 C3)."
+  - key: runId
+    since: p3/01
+    description: The run in progress that refused a run now (`JOB_RUN_IN_PROGRESS`, kn-dev spec p3/01 C8).
 notServed:
   - code: COLLECTION_REFERENCED
     status: 409
