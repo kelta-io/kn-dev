@@ -1,6 +1,6 @@
 # P3.05 — Credentials vault: `credential-types`, `credentials`, platform credentials, read capabilities
 
-> **Status:** ⚪ Draft (2026-11-08). Security slice. Reviewed by the reviewer bot on 2026-11-08
+> **Status:** 🟡 Spec reviewed (Craig, 2026-11-08: "i approve them all"; drafted 2026-11-08). Security slice. Reviewed by the reviewer bot on 2026-11-08
 > (kn-dev#419 comment 6725749198: 3 blockers, 9 major, 9 minor); every finding is accepted and
 > answered in this revision (§9). The code PRs touch security paths: the vault's sealing and read
 > capabilities (kn-core), `kn-egress` (kn-sdk-rust), the `session-only` policy (kn-edge) and
