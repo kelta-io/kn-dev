@@ -49,7 +49,6 @@ const TYPES = [
   ['ConfigTypeName', 'schemas/config/config-graph.v1.schema.json', '/$defs/typeName'],
   ['ConfigNaturalKey', 'schemas/config/config-graph.v1.schema.json', '/$defs/key'],
   ['ConfigProvenance', 'schemas/config/config-graph.v1.schema.json', '/$defs/provenance'],
-  ['ConfigRecord', 'schemas/config/config-record.v1.schema.json', ''],
   ['ConfigFieldChange', 'schemas/config/config-field-change.v1.schema.json', ''],
   ['ConfigItemReset', 'schemas/config/config-item-reset.v1.schema.json', ''],
   ['PackagedConfigItem', 'schemas/config/packaged-config-item.v1.schema.json', ''],

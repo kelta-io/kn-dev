@@ -234,20 +234,6 @@ codes:
     detail: "Git manages this tenant's configuration"
     since: p2/37
     description: "R13, R15: under `config.managed-by-git` `block`, a direct config write by a user and any bundle are refused. Apply and platform administrators are exempt."
-  - code: PRECONDITION_REQUIRED
-    status: 428
-    title: Precondition Required
-    detail: "Current write preconditions are required"
-    source: header
-    since: p2/19
-    description: A config-record create lacks If-KN-Schema-Match, or a config-record update/delete/revert lacks either required current precondition. source.header identifies only the absent required header (or blank If-Match); wildcard If-Match is also428. A present blank If-KN-Schema-Match is malformed400. No business content or current hidden values are echoed.
-  - code: STALE_SCHEMA
-    status: 409
-    title: Conflict
-    detail: "The configuration schema changed; reload and review before writing"
-    source: header
-    since: p2/19
-    description: Current admitted effective schema/source closure differs from If-KN-Schema-Match. Checked after current authorization/existence but before row ETag and business validation. No mutation, retry or stale-schema fallback. source.header is If-KN-Schema-Match.
   - code: SCOPE_NOT_ALLOWED
     status: 400
     title: Bad Request

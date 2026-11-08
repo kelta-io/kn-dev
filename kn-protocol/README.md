@@ -236,11 +236,7 @@ serve live views. No tags/releases are created by this contract change.
 
 ### Configuration editor wire publication (P2/19)
 
-`openapi/core/config-records.yaml` and `schemas/config/config-record.v1.schema.json` publish
-the stable projection CRUD boundary and its generated types. Readonly content remains visible
-without UPDATE; writes carry only editable content and mandatory current preconditions.
-P2/08 natural-key items are unchanged. Schema validation cannot prove cross-field/path identity,
-current authorization, disjoint field domains, guard order, pipeline effects or secret-free
-projection; owning Core tests must prove those. Core/SDK/CORS/UI implementation and S01–S12
-are pending. Editor-type/form-context/reference/history/audit/revert wire publication is still
-required; this contract does not stand in for the full slice or deployed acceptance.
+Config edits use the generic record API (`/api/{type}`, `_history`, `_diff`, `_revert`), per kn-dev
+spec p2/19 D1. The `config-records` projection contract (`openapi/core/config-records.yaml`,
+`schemas/config/config-record.v1.schema.json`) and its precondition codes were never implemented
+and are withdrawn.

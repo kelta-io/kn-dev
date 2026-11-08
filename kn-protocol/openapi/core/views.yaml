@@ -1,5 +1,5 @@
 # The view runtime's two routes (kn-dev spec p2/29 → Metadata, admission and render). The rows
-# themselves are the ordinary `ui-views` record routes of `openapi/core/config-records.yaml`.
+# themselves are the ordinary `ui-views` record routes of the generic record API (kn-dev spec p2/19 D1).
 # Documents are `schemas/jsonapi/document.schema.json`; codes are in `errors.yaml`.
 openapi: 3.1.0
 info:

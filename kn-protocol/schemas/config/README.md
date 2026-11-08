@@ -11,7 +11,6 @@ tree's file format, the MCP and CLI descriptors, the `@kn/sdk` types and the dep
 |---|---|
 | `config-type-schema.v1.schema.json` | The meta-schema: what a generated config type schema may contain. Its `examples` are two generated schemas |
 | `config-graph.v1.schema.json` | The config read API's JSON:API documents (spec p2/40 S4–S6, S9): the `config-graphs` singleton (root), the dependants and dependencies collections, the `config-types` and `config-items` resources, provenance, node, edge |
-| `config-record.v1.schema.json` | P2/19 stable type-qualified current record projections and create/replace-editable-domain documents; schema validity does not establish authorization |
 | `config-field-change.v1.schema.json` | P2/19 current-authorized historical difference with closed explicit presence; absent and present-null differ. Wire shape only; editor/history runtime and current projection are still pending |
 | `config-plan.v1.schema.json` | The plan, apply and approval documents of `openapi/core/config-plans.yaml` (spec p2/31) |
 | `31-plan-digest-vectors.json` | Test vectors of the plan and base digests (below) |

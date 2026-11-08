@@ -92,15 +92,6 @@ export type ConfigNaturalKey = string;
 export type ConfigProvenance = string;
 
 /**
- * Current configuration record projection v1
- *
- * P2/19 stable type-qualified record projection, distinct from P2/08 natural-key config-items. The server binds id/configType/recordId/path together and computes disjoint currently readable editable/read-only domains under current authority. Schema validity is not authority. Runtime byte/row/source budgets remain mandatory.
- *
- * Source: `schemas/config/config-record.v1.schema.json`.
- */
-export type ConfigRecord = ConfigRecordResourceDocument;
-
-/**
  * Current-authorized configuration field change v1
  *
  * P2/19 presence-preserving historical difference. Core must project BOTH values through current schema, field/exposure and history authority before serialization. This shape supplies no authority and cannot recover missing legacy snapshot data. It does not change P2/08 top-level null elision.
@@ -1451,81 +1442,6 @@ export type ConfigExportExportDocument = JsonApiDocumentResourceDocument & {
   data?: ConfigExportExportResource;
   included?: never;
   [key: string]: unknown;
-};
-
-/** Source: `schemas/config/config-record.v1.schema.json#/$defs/uuid`. */
-export type ConfigRecordUuid = string;
-
-/** Source: `schemas/config/config-record.v1.schema.json#/$defs/typeName`. */
-export type ConfigRecordTypeName = unknown;
-
-/**
- * Canonical config type + slash + nonnil canonical lowercase record UUID; natural-key changes never change this identity.
- *
- * Source: `schemas/config/config-record.v1.schema.json#/$defs/recordIdentity`.
- */
-export type ConfigRecordRecordIdentity = string;
-
-/**
- * Current effective projected schema and resolved source closure, never a caller-supplied authority token.
- *
- * Source: `schemas/config/config-record.v1.schema.json#/$defs/schemaHash`.
- */
-export type ConfigRecordSchemaHash = string;
-
-/** Source: `schemas/config/config-record.v1.schema.json#/$defs/resource`. */
-export type ConfigRecordResource = {
-  type: "config-records";
-  id: ConfigRecordRecordIdentity;
-  attributes: {
-    recordId: ConfigRecordUuid;
-    configType: ConfigRecordTypeName;
-    key: ConfigNaturalKey;
-    provenance: ConfigProvenance;
-    modified: boolean;
-    content: { [key: string]: ConfigFieldChangeJsonValue };
-    readOnlyContent: { [key: string]: ConfigFieldChangeJsonValue };
-    schemaHash: ConfigRecordSchemaHash;
-  };
-  links?: JsonApiDocumentLinks;
-  meta?: Record<string, unknown>;
-};
-
-/** Source: `schemas/config/config-record.v1.schema.json#/$defs/resourceDocument`. */
-export type ConfigRecordResourceDocument = JsonApiDocumentResourceDocument & {
-  data?: ConfigRecordResource;
-  [key: string]: unknown;
-};
-
-/** Source: `schemas/config/config-record.v1.schema.json#/$defs/collectionDocument`. */
-export type ConfigRecordCollectionDocument = JsonApiDocumentCollectionDocument & {
-  data?: ConfigRecordResource[];
-  [key: string]: unknown;
-};
-
-/** Source: `schemas/config/config-record.v1.schema.json#/$defs/createDocument`. */
-export type ConfigRecordCreateDocument = {
-  jsonapi?: JsonApiDocumentJsonapi;
-  data: {
-    type: "config-records";
-    attributes: {
-      content: { [key: string]: ConfigFieldChangeJsonValue };
-    };
-  };
-  meta?: Record<string, unknown>;
-};
-
-/** Source: `schemas/config/config-record.v1.schema.json#/$defs/patchDocument`. */
-export type ConfigRecordPatchDocument = {
-  jsonapi?: JsonApiDocumentJsonapi;
-  data: {
-    type: "config-records";
-    id: ConfigRecordRecordIdentity;
-    attributes: {
-      content: { [key: string]: ConfigFieldChangeJsonValue };
-    };
-  };
-  meta?: Record<string, unknown>;
 };
 
 /**
