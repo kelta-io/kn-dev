@@ -6697,6 +6697,70 @@
         },
         {
           "a11y": {
+            "keyboard": [],
+            "notes": "A busy region while it finds or creates the view; an error with Retry if it cannot.",
+            "pattern": "none"
+          },
+          "bundle": "setup",
+          "category": "builder",
+          "codeExport": null,
+          "description": "Opens the builder on the collection's assigned record page or form, or on a new one: a page from the generated page, a form from the detail page.",
+          "displayName": "Record page start",
+          "events": [],
+          "icon": "layout-grid",
+          "key": "kn.record-page-start",
+          "placements": [
+            "view"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "collection": {
+                "description": "The collection's id; a route binds it.",
+                "title": "Collection",
+                "type": "string",
+                "x-kn-bindable": true,
+                "x-kn-order": 0
+              },
+              "editRoute": {
+                "description": "The builder's route, opened with the view's name.",
+                "title": "Edit route",
+                "type": "string",
+                "x-kn-order": 1,
+                "x-kn-ref": {
+                  "by": "key",
+                  "onDelete": "restrict",
+                  "scope": "tenant",
+                  "type": "ui-routes"
+                }
+              },
+              "slot": {
+                "default": "detail.page",
+                "description": "The record page (detail.page) or the record form (form.page); a form starts from the detail page.",
+                "enum": [
+                  "detail.page",
+                  "form.page"
+                ],
+                "title": "Slot",
+                "type": "string",
+                "x-kn-order": 2
+              }
+            },
+            "required": [
+              "collection",
+              "editRoute"
+            ],
+            "type": "object"
+          },
+          "slots": [],
+          "testIds": {
+            "parts": [],
+            "root": null
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
             "keyboard": [
               {
                 "action": "On the collapse button, collapses or expands the section.",
@@ -9782,7 +9846,7 @@
           }
         },
         {
-          "description": "applied or failed.",
+          "description": "applied, partial (a bundle whose seed records failed) or failed.",
           "name": "outcome",
           "required": true,
           "type": "STRING",
@@ -9839,6 +9903,22 @@
           "type": "STRING",
           "validation": {
             "maxLength": 200
+          }
+        },
+        {
+          "description": "The bundle the apply installed (spec p2/36).",
+          "name": "bundleName",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 63
+          }
+        },
+        {
+          "description": "Its version.",
+          "name": "bundleVersion",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 64
           }
         },
         {
@@ -11047,6 +11127,7 @@
       "settingNamespaces": [
         "api",
         "audit",
+        "bundle",
         "cache",
         "config",
         "credentials",
@@ -12785,6 +12866,38 @@
           "area": "setup",
           "chrome": "setup",
           "enabled": true,
+          "name": "core.collections.record-page",
+          "path": "/collections/:id/record-page",
+          "permissions": [
+            "CUSTOMIZE_APPLICATION"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "ref": "core.collections.record-page"
+          },
+          "title": "Record page"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.collections.record-form",
+          "path": "/collections/:id/record-form",
+          "permissions": [
+            "CUSTOMIZE_APPLICATION"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "ref": "core.collections.record-form"
+          },
+          "title": "Record form"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
           "name": "core.collections.edit",
           "path": "/collections/:id/edit",
           "permissions": [
@@ -12837,6 +12950,25 @@
             "ref": "core.search-settings"
           },
           "title": "Search"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "description": "Install a bundle, export one, and see past applies",
+          "enabled": true,
+          "icon": "box",
+          "name": "core.packages",
+          "path": "/setup/packages",
+          "permissions": [
+            "CUSTOMIZE_APPLICATION"
+          ],
+          "setupCategory": "dataModel",
+          "sortOrder": 40,
+          "target": {
+            "kind": "view",
+            "ref": "core.packages"
+          },
+          "title": "Packages"
         },
         {
           "area": "setup",
@@ -14492,6 +14624,48 @@
         },
         {
           "area": "setup",
+          "key": "core.builder.assign",
+          "locale": "en",
+          "text": "Assign"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.assignFailed",
+          "locale": "en",
+          "text": "The page is published, but it was not assigned to {collection}"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.assignFormFailed",
+          "locale": "en",
+          "text": "The form is published, but it was not assigned to {collection}"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.assignFormOffer",
+          "locale": "en",
+          "text": "Use this form for every record of {collection}?"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.assignOffer",
+          "locale": "en",
+          "text": "Show this page for every record of {collection}?"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.assigned",
+          "locale": "en",
+          "text": "Record page assigned"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.assignedForm",
+          "locale": "en",
+          "text": "Record form assigned"
+        },
+        {
+          "area": "setup",
           "key": "core.builder.bind",
           "locale": "en",
           "text": "Bind {name}"
@@ -14531,6 +14705,12 @@
           "key": "core.builder.collection",
           "locale": "en",
           "text": "Collection"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.collectionFields",
+          "locale": "en",
+          "text": "{collection} fields"
         },
         {
           "area": "setup",
@@ -14633,6 +14813,12 @@
           "key": "core.builder.failed",
           "locale": "en",
           "text": "The builder could not load this view"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.fieldPlaced",
+          "locale": "en",
+          "text": "Placed"
         },
         {
           "area": "setup",
@@ -14792,9 +14978,21 @@
         },
         {
           "area": "setup",
+          "key": "core.builder.previewNoRecord",
+          "locale": "en",
+          "text": "There is no record to show"
+        },
+        {
+          "area": "setup",
           "key": "core.builder.previewNote",
           "locale": "en",
           "text": "Preview shows your own data and permissions, not what another user sees"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.previewRecord",
+          "locale": "en",
+          "text": "Record to show"
         },
         {
           "area": "setup",
@@ -14921,6 +15119,24 @@
           "key": "core.builder.sources",
           "locale": "en",
           "text": "Data sources"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.startFromDetail",
+          "locale": "en",
+          "text": "Start from the detail page"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.startFromDetailFailed",
+          "locale": "en",
+          "text": "The detail page could not be read"
+        },
+        {
+          "area": "setup",
+          "key": "core.builder.startedFromDetail",
+          "locale": "en",
+          "text": "Started from the detail page"
         },
         {
           "area": "setup",
@@ -15725,6 +15941,258 @@
         },
         {
           "area": "setup",
+          "key": "core.packages.actor",
+          "locale": "en",
+          "text": "By"
+        },
+        {
+          "area": "setup",
+          "key": "core.packages.applied",
+          "locale": "en",
+          "text": "Applied."
+        },
+        {
+          "area": "setup",
+          "key": "core.packages.apply",
+          "locale": "en",
+          "text": "Apply"
+        },
+        {
+          "area": "setup",
+          "key": "core.packages.applyBlocked",
+          "locale": "en",
+          "text": "Blocked items stop the apply."
+        },
+        {
+          "area": "setup",
+          "key": "core.packages.applyEmpty",
+          "locale": "en",
+          "text": "Nothing to apply."
+        },
+        {
+          "area": "setup",
+          "key": "core.packages.applyFailed",
+          "locale": "en",
+          "text": "The apply failed"
+        },
+        {
+          "area": "setup",
+          "key": "core.packages.applyNoPlan",
+          "locale": "en",
+          "text": "Plan the bundle first."
+        },
+        {
+          "area": "setup",
+          "key": "core.packages.applyStale",
+          "locale": "en",
+          "text": "The plan is stale: plan the bundle again."
+        },
+        {
+          "area": "setup",
+          "key": "core.packages.applyTick",
+          "locale": "en",
+          "text": "Tick the box to apply the destructive steps."
+        },
+        {
+          "area": "setup",
+          "key": "core.packages.applyUnwritable",
+          "locale": "en",
+          "text": "The plan has steps you cannot write."
+        },
+        {
+          "area": "setup",
+          "key": "core.packages.blockedItem",
+          "locale": "en",
+          "text": "Blocked: {item}"
+        },
+        {
+          "area": "setup",
+          "key": "core.packages.bundle",
+          "locale": "en",
+          "text": "Bundle"
+        },
+        {
+          "area": "setup",
+          "key": "core.packages.conflicts",
+          "locale": "en",
+          "text": "Your changes the bundle keeps"
+        },
+        {
+          "area": "setup",
+          "key": "core.packages.description",
+          "locale": "en",
+          "text": "Install a bundle, export one, and see past applies."
+        },
+        {
+          "area": "setup",
+          "key": "core.packages.destructive",
+          "locale": "en",
+          "text": "Destructive steps"
+        },
+        {
+          "area": "setup",
+          "key": "core.packages.export",
+          "locale": "en",
+          "text": "Export"
+        },
+        {
+          "area": "setup",
+          "key": "core.packages.exportFailed",
+          "locale": "en",
+          "text": "The bundle could not be exported"
+        },
+        {
+          "area": "setup",
+          "key": "core.packages.exportName",
+          "locale": "en",
+          "text": "Name"
+        },
+        {
+          "area": "setup",
+          "key": "core.packages.exportTitle",
+          "locale": "en",
+          "text": "Export a bundle"
+        },
+        {
+          "area": "setup",
+          "key": "core.packages.exportVersion",
+          "locale": "en",
+          "text": "Version"
+        },
+        {
+          "area": "setup",
+          "key": "core.packages.exported",
+          "locale": "en",
+          "text": "Bundle exported"
+        },
+        {
+          "area": "setup",
+          "key": "core.packages.file",
+          "locale": "en",
+          "text": "Bundle file (.kn-bundle.tgz)"
+        },
+        {
+          "area": "setup",
+          "key": "core.packages.history",
+          "locale": "en",
+          "text": "History"
+        },
+        {
+          "area": "setup",
+          "key": "core.packages.historyEmpty",
+          "locale": "en",
+          "text": "No apply yet"
+        },
+        {
+          "area": "setup",
+          "key": "core.packages.historyFailed",
+          "locale": "en",
+          "text": "The history could not be read"
+        },
+        {
+          "area": "setup",
+          "key": "core.packages.install",
+          "locale": "en",
+          "text": "Install a bundle"
+        },
+        {
+          "area": "setup",
+          "key": "core.packages.noChanges",
+          "locale": "en",
+          "text": "No changes."
+        },
+        {
+          "area": "setup",
+          "key": "core.packages.notInstalled",
+          "locale": "en",
+          "text": "none"
+        },
+        {
+          "area": "setup",
+          "key": "core.packages.outcome",
+          "locale": "en",
+          "text": "Outcome"
+        },
+        {
+          "area": "setup",
+          "key": "core.packages.plan",
+          "locale": "en",
+          "text": "Plan"
+        },
+        {
+          "area": "setup",
+          "key": "core.packages.planBundle",
+          "locale": "en",
+          "text": "{name} {version} (installed: {installed})."
+        },
+        {
+          "area": "setup",
+          "key": "core.packages.planEmpty",
+          "locale": "en",
+          "text": "Nothing to change: this bundle is installed as it is."
+        },
+        {
+          "area": "setup",
+          "key": "core.packages.planFailed",
+          "locale": "en",
+          "text": "The bundle could not be planned"
+        },
+        {
+          "area": "setup",
+          "key": "core.packages.planSeed",
+          "locale": "en",
+          "text": "Seed records: {create} to create, {keep} kept, {keepDeleted} you deleted stay deleted."
+        },
+        {
+          "area": "setup",
+          "key": "core.packages.seed",
+          "locale": "en",
+          "text": "Include the bundle's seed records"
+        },
+        {
+          "area": "setup",
+          "key": "core.packages.seedFailed",
+          "locale": "en",
+          "text": "The configuration applied, but its seed records failed ({code}: {detail}). Apply the bundle again to finish."
+        },
+        {
+          "area": "setup",
+          "key": "core.packages.startedAt",
+          "locale": "en",
+          "text": "Started"
+        },
+        {
+          "area": "setup",
+          "key": "core.packages.steps",
+          "locale": "en",
+          "text": "Other steps"
+        },
+        {
+          "area": "setup",
+          "key": "core.packages.tick",
+          "locale": "en",
+          "text": "I understand these steps delete or replace configuration"
+        },
+        {
+          "area": "setup",
+          "key": "core.packages.title",
+          "locale": "en",
+          "text": "Packages"
+        },
+        {
+          "area": "setup",
+          "key": "core.packages.tooLarge",
+          "locale": "en",
+          "text": "The file is larger than a bundle can be"
+        },
+        {
+          "area": "setup",
+          "key": "core.packages.unwritableItem",
+          "locale": "en",
+          "text": "You cannot write: {item}"
+        },
+        {
+          "area": "setup",
           "key": "core.picklist.active",
           "locale": "en",
           "text": "Active"
@@ -16172,6 +16640,42 @@
           "key": "core.quotas.used",
           "locale": "en",
           "text": "Used"
+        },
+        {
+          "area": "setup",
+          "key": "core.recordPage.failed",
+          "locale": "en",
+          "text": "The record page could not be opened"
+        },
+        {
+          "area": "setup",
+          "key": "core.recordPage.formFailed",
+          "locale": "en",
+          "text": "The record form could not be opened"
+        },
+        {
+          "area": "setup",
+          "key": "core.recordPage.formStarting",
+          "locale": "en",
+          "text": "Opening the record form…"
+        },
+        {
+          "area": "setup",
+          "key": "core.recordPage.formViewName",
+          "locale": "en",
+          "text": "{collection} form"
+        },
+        {
+          "area": "setup",
+          "key": "core.recordPage.starting",
+          "locale": "en",
+          "text": "Opening the record page…"
+        },
+        {
+          "area": "setup",
+          "key": "core.recordPage.viewName",
+          "locale": "en",
+          "text": "{collection} record page"
         },
         {
           "area": "setup",
@@ -17660,6 +18164,19 @@
               {
                 "componentVersion": "1.0.0",
                 "events": {},
+                "id": "heading",
+                "kind": "component",
+                "props": {
+                  "title": {
+                    "$message": "core.views.newTitle"
+                  }
+                },
+                "slots": {},
+                "type": "kn.page-header"
+              },
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
                 "id": "new",
                 "kind": "component",
                 "props": {
@@ -17690,6 +18207,7 @@
                 "id": "builder",
                 "kind": "component",
                 "props": {
+                  "addRouteRoute": "core.routes.new",
                   "openRoute": "core.app.views",
                   "view": {
                     "$route": "name"
@@ -17888,6 +18406,19 @@
               {
                 "componentVersion": "1.0.0",
                 "events": {},
+                "id": "heading",
+                "kind": "component",
+                "props": {
+                  "title": {
+                    "$message": "core.routes.newTitle"
+                  }
+                },
+                "slots": {},
+                "type": "kn.page-header"
+              },
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
                 "id": "form",
                 "kind": "component",
                 "props": {
@@ -17942,19 +18473,6 @@
           "definition": {
             "actions": {},
             "nodes": [
-              {
-                "componentVersion": "1.0.0",
-                "events": {},
-                "id": "heading",
-                "kind": "component",
-                "props": {
-                  "title": {
-                    "$message": "core.views.newTitle"
-                  }
-                },
-                "slots": {},
-                "type": "kn.page-header"
-              },
               {
                 "componentVersion": "1.0.0",
                 "events": {},
@@ -18151,19 +18669,6 @@
           "definition": {
             "actions": {},
             "nodes": [
-              {
-                "componentVersion": "1.0.0",
-                "events": {},
-                "id": "heading",
-                "kind": "component",
-                "props": {
-                  "title": {
-                    "$message": "core.routes.newTitle"
-                  }
-                },
-                "slots": {},
-                "type": "kn.page-header"
-              },
               {
                 "componentVersion": "1.0.0",
                 "events": {},
@@ -19133,6 +19638,42 @@
               {
                 "componentVersion": "1.0.0",
                 "events": {},
+                "id": "record-page",
+                "kind": "component",
+                "props": {
+                  "icon": "layout-grid",
+                  "label": "Record page",
+                  "params": {
+                    "id": {
+                      "$route": "id"
+                    }
+                  },
+                  "route": "core.collections.record-page"
+                },
+                "slots": {},
+                "type": "kn.action-button"
+              },
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "record-form",
+                "kind": "component",
+                "props": {
+                  "icon": "layout-grid",
+                  "label": "Record form",
+                  "params": {
+                    "id": {
+                      "$route": "id"
+                    }
+                  },
+                  "route": "core.collections.record-form"
+                },
+                "slots": {},
+                "type": "kn.action-button"
+              },
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
                 "id": "fields",
                 "kind": "component",
                 "props": {
@@ -19149,7 +19690,7 @@
             "sources": {},
             "state": {}
           },
-          "description": "A collection's header and fields.",
+          "description": "A collection's header, its record page and record form links and its fields.",
           "displayName": "Collection",
           "name": "core.collections.detail",
           "published": true
@@ -19160,6 +19701,80 @@
           "definition": {
             "actions": {},
             "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "start",
+                "kind": "component",
+                "props": {
+                  "collection": {
+                    "$route": "id"
+                  },
+                  "editRoute": "core.views.edit"
+                },
+                "slots": {},
+                "type": "kn.record-page-start"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "Opens the builder on the collection's record page, starting one from the generated page.",
+          "displayName": "Record page",
+          "name": "core.collections.record-page",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "start",
+                "kind": "component",
+                "props": {
+                  "collection": {
+                    "$route": "id"
+                  },
+                  "editRoute": "core.views.edit",
+                  "slot": "form.page"
+                },
+                "slots": {},
+                "type": "kn.record-page-start"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "Opens the builder on the collection's record form, starting one from the detail page.",
+          "displayName": "Record form",
+          "name": "core.collections.record-form",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "heading",
+                "kind": "component",
+                "props": {
+                  "title": {
+                    "$message": "core.resources.title"
+                  }
+                },
+                "slots": {},
+                "type": "kn.page-header"
+              },
               {
                 "componentVersion": "1.0.0",
                 "events": {},
@@ -19204,6 +19819,31 @@
           "description": "What the search index holds for each collection, and reindexing.",
           "displayName": "Search settings",
           "name": "core.search-settings",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "packages",
+                "kind": "component",
+                "props": {},
+                "slots": {},
+                "type": "kn.packages"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "Install a bundle, export one, and see past applies.",
+          "displayName": "Packages",
+          "name": "core.packages",
           "published": true
         },
         {
@@ -19467,7 +20107,7 @@
                 "kind": "component",
                 "props": {
                   "title": {
-                    "$message": "core.resources.title"
+                    "$message": "core.recovery.title"
                   }
                 },
                 "slots": {},
@@ -19660,19 +20300,6 @@
           "definition": {
             "actions": {},
             "nodes": [
-              {
-                "componentVersion": "1.0.0",
-                "events": {},
-                "id": "heading",
-                "kind": "component",
-                "props": {
-                  "title": {
-                    "$message": "core.recovery.title"
-                  }
-                },
-                "slots": {},
-                "type": "kn.page-header"
-              },
               {
                 "componentVersion": "1.0.0",
                 "events": {},
@@ -22548,7 +23175,7 @@
           ],
           "category": "config",
           "default": "off",
-          "description": "P2/37: off, warn or block direct configuration writes.",
+          "description": "P2/37: off, warn or block direct configuration writes. Under block a user's config write and any bundle are 403 CONFIG_MANAGED_BY_GIT; apply and platform administrators pass. A guard setting: a PAT writes it only through an approved plan.",
           "exposure": "client",
           "guard": true,
           "key": "config.managed-by-git",
@@ -22560,7 +23187,8 @@
               "block"
             ],
             "type": "string"
-          }
+          },
+          "writePermission": "CUSTOMIZE_APPLICATION"
         },
         {
           "allowedScopes": [
@@ -22900,6 +23528,36 @@
           "schema": {
             "maximum": 86400,
             "minimum": 0,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "config",
+          "default": 33554432,
+          "description": "P2/36 R4: the most bytes a client unpacks from one bundle before it stops. The server bounds the request again with config.apply.max-request-bytes.",
+          "exposure": "client",
+          "key": "bundle.max-unpacked-bytes",
+          "label": "Bundle unpacked size limit",
+          "schema": {
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "config",
+          "default": 40000,
+          "description": "P2/36 R4: the most entries a client unpacks from one bundle before it stops.",
+          "exposure": "client",
+          "key": "bundle.max-files",
+          "label": "Bundle file limit",
+          "schema": {
+            "minimum": 1,
             "type": "integer"
           }
         }

@@ -5599,6 +5599,70 @@
     },
     {
       "a11y": {
+        "keyboard": [],
+        "notes": "A busy region while it finds or creates the view; an error with Retry if it cannot.",
+        "pattern": "none"
+      },
+      "bundle": "setup",
+      "category": "builder",
+      "codeExport": null,
+      "description": "Opens the builder on the collection's assigned record page or form, or on a new one: a page from the generated page, a form from the detail page.",
+      "displayName": "Record page start",
+      "events": [],
+      "icon": "layout-grid",
+      "key": "kn.record-page-start",
+      "placements": [
+        "view"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "collection": {
+            "description": "The collection's id; a route binds it.",
+            "title": "Collection",
+            "type": "string",
+            "x-kn-bindable": true,
+            "x-kn-order": 0
+          },
+          "editRoute": {
+            "description": "The builder's route, opened with the view's name.",
+            "title": "Edit route",
+            "type": "string",
+            "x-kn-order": 1,
+            "x-kn-ref": {
+              "by": "key",
+              "onDelete": "restrict",
+              "scope": "tenant",
+              "type": "ui-routes"
+            }
+          },
+          "slot": {
+            "default": "detail.page",
+            "description": "The record page (detail.page) or the record form (form.page); a form starts from the detail page.",
+            "enum": [
+              "detail.page",
+              "form.page"
+            ],
+            "title": "Slot",
+            "type": "string",
+            "x-kn-order": 2
+          }
+        },
+        "required": [
+          "collection",
+          "editRoute"
+        ],
+        "type": "object"
+      },
+      "slots": [],
+      "testIds": {
+        "parts": [],
+        "root": null
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
         "keyboard": [
           {
             "action": "On the collapse button, collapses or expands the section.",
