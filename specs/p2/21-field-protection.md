@@ -217,9 +217,12 @@ secret control is a password-style input, always blank, with "leave blank to kee
 |---|---|---|---|
 | Tenant field key | `kn-core/field-protection/v1` | `aes-256-gcm` ‖ `00` ‖ tenant UUID (16 bytes) | 32 |
 | Key id (`kid`) | `kn-core/field-protection/key-id/v1` | `key-id` | 8 |
+| Vault key, tenant (p3/05 C5) | `kn-core/vault/v1` | `aes-256-gcm` ‖ `00` ‖ tenant UUID (16 bytes) | 32 |
+| Vault key, platform (p3/05 C5) | `kn-core/vault/v1` | `aes-256-gcm` ‖ `01` | 32 |
 
-Domain table of `KELTA_ENCRYPTION_KEY`: these two, identity's `kn-identity/delivery-intent/v1`
-(p2/17), and raw legacy reads. HKDF places the master in HMAC's message; the legacy tenant key
+Domain table of `KELTA_ENCRYPTION_KEY`: these, identity's `kn-identity/delivery-intent/v1`
+(p2/17), and raw legacy reads. The vault's envelope (`KV`) and AAD (`KN-VAULT`) are spec p3/05
+C5; its rows join `kn protection` (p3/05 C6). HKDF places the master in HMAC's message; the legacy tenant key
 places it in HMAC's key; raw AES is decrypt-only. A new domain is added here.
 
 Per-tenant keys bound the random-nonce budget per tenant: at most 2³² seals per tenant per
