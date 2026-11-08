@@ -1,6 +1,6 @@
 {
   "name": "kn-shell",
-  "version": "0.6.2",
+  "version": "0.6.3",
   "private": true,
   "type": "module",
   "description": "Kelta Next shell: the single-page app, its setup bundle and its static image (spec p1/11, p2/09a).",
@@ -18,11 +18,11 @@
     "lint": "biome ci ."
   },
   "dependencies": {
-    "@kn/blocks": "git+ssh://git@github.com/kelta-io/kn-sdk-web.git#6d75ac95fcc0c75e8f0de723e28f9c051a833844&path:/packages/blocks",
-    "@kn/formula": "git+ssh://git@github.com/kelta-io/kn-sdk-web.git#6d75ac95fcc0c75e8f0de723e28f9c051a833844&path:/packages/formula",
-    "@kn/sdk": "git+ssh://git@github.com/kelta-io/kn-sdk-web.git#6d75ac95fcc0c75e8f0de723e28f9c051a833844&path:/packages/sdk",
+    "@kn/blocks": "git+ssh://git@github.com/kelta-io/kn-sdk-web.git#2e0d224344412aaaec4d5a84319fdfe895b3e8dd&path:/packages/blocks",
+    "@kn/formula": "git+ssh://git@github.com/kelta-io/kn-sdk-web.git#2e0d224344412aaaec4d5a84319fdfe895b3e8dd&path:/packages/formula",
+    "@kn/sdk": "git+ssh://git@github.com/kelta-io/kn-sdk-web.git#2e0d224344412aaaec4d5a84319fdfe895b3e8dd&path:/packages/sdk",
     "@kn/shell-api": "workspace:*",
-    "@kn/ui": "git+ssh://git@github.com/kelta-io/kn-sdk-web.git#6d75ac95fcc0c75e8f0de723e28f9c051a833844&path:/packages/ui",
+    "@kn/ui": "git+ssh://git@github.com/kelta-io/kn-sdk-web.git#2e0d224344412aaaec4d5a84319fdfe895b3e8dd&path:/packages/ui",
     "@tanstack/react-query": "5.104.5",
     "oauth4webapi": "3.8.8",
     "react": "19.2.9",
