@@ -80,6 +80,8 @@ selection:
       dir: acceptance/api
       fixture: kn-api
       grep: "@p2-(?:01|02|03|04|05|06|07|08|09|09a|10|13|14|15|16|40)(?:\\s|$)"
+      # Checker self-tests added after the cohort froze (spec p2/40 rule 4); the p2 gate list runs them.
+      grepInvert: "an extra resource link"
       cases: 223
       timeout: 1800
     - id: implemented-edge
