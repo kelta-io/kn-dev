@@ -25,6 +25,7 @@ specs' §6 name them.
 | `MEMBER_TOKEN` | the permission cases | a Standard User of that tenant; they skip without it |
 | `EMPTY_BASE_URL`, `EMPTY_TOKEN` | the round trip, the sample | a second tenant holding only what provisioning gave it, and its System Administrator |
 | `PLATFORM_TOKEN` | the break-glass cases | a platform admin; without it a `block` case leaves the tenant at `block` |
+| `PLATFORM_BASE_URL` | the break-glass cases | the base URL the platform admin signs in through, when its tenant is not `API_BASE_URL`'s (default `API_BASE_URL`) |
 | `KN_CONFIG_BIN` | the CLI and packages-page cases | the candidate `kn` binary, never a command string |
 | `UI_USERNAME`, `UI_PASSWORD` | the packages-page cases | the System Administrator behind `API_TOKEN`, signed in through the shell and the issuer's form |
 | `KN_SAMPLE_BUNDLE` | the sample | a packed `*.kn-bundle.tgz` from `samples/` |
@@ -47,6 +48,7 @@ compares every config item, so no other case may write config while one runs.
 | `tests/git-workflow.spec.ts` | `kn config pull`, an applied head, drift | p2/37 |
 | `tests/managed-by-git.spec.ts` | the setting's modes, its exemptions, break-glass, the state singleton | p2/37 |
 | `support/api.ts` | environment, the HTTP call and error helpers | — |
+| `support/platform.ts` | the platform admin of the break-glass cases, on its own base URL | — |
 | `support/tree.ts` | export, plan, apply, and edits of a file set | — |
 | `support/fixtures.ts` | collections, fields and records through the tenant API | — |
 | `support/bundle.ts` | a bundle as a client sends it; sealed scratch trees, installs and seed records | — |

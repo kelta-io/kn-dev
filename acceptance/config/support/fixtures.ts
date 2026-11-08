@@ -82,3 +82,25 @@ export const fieldKey = (collection: string, name: string): string => `${collect
 export function fieldItem(collection: string, name: string, fieldType = 'STRING'): Record<string, unknown> {
   return { collectionId: collection, name, fieldType, displayName: name };
 }
+
+/** The one tenant setting whose value is environment-specific (`x-kn-env`, spec p2/20 → overlays). */
+const ENVIRONMENT_SETTING = 'edge.cors.allowed-origin-patterns';
+
+/**
+ * Runs `body` while the tenant holds an environment value, so its export carries a `$knEnv`
+ * placeholder and an overlay entry; the value is removed afterwards. A guard setting: the admin's
+ * signed-in session may write it, a PAT may not.
+ */
+export async function withEnvironmentValue<T>(request: APIRequestContext, body: () => Promise<T>, client: Client = admin): Promise<T> {
+  const made = await call(request, 'POST', '/api/admin/setting-values', {
+    data: { type: 'setting-values', attributes: { key: ENVIRONMENT_SETTING, scope: 'tenant', value: ['https://acc-config.example.com'] } },
+  }, client);
+  expect(made.status, show(made)).toBe(201);
+  const id = String((made.body.data as { id?: unknown }).id);
+  try {
+    return await body();
+  } finally {
+    const removed = await call(request, 'DELETE', `/api/admin/setting-values/${id}`, undefined, client);
+    expect(removed.status, show(removed)).toBe(204);
+  }
+}

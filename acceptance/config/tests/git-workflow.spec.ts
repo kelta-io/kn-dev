@@ -7,7 +7,7 @@ import { promisify } from 'node:util';
 import { expect, test, type APIRequestContext } from '@playwright/test';
 import { admin, errorWithCode, uniqueName } from '../support/api';
 import { kn } from '../support/cli';
-import { createCollection, describeCollection, dropCollection, type Built } from '../support/fixtures';
+import { createCollection, describeCollection, dropCollection, withEnvironmentValue, type Built } from '../support/fixtures';
 import { applyTree, authored, exportTree, MANIFEST, plan, planRaw, withItem } from '../support/tree';
 import { forSlice } from '../support/slices';
 
@@ -56,11 +56,14 @@ test.describe('the managed checkout', forSlice('p2/37'), () => {
   });
 
   test('a new overlay value is refused elsewhere', async ({ request }) => {
-    const files = authored(await exportTree(request));
-    const overlay = files.find((file) => file.path.startsWith('environments/'));
-    test.skip(overlay === undefined, 'the tenant has no environment value');
-    const empty = files.map((file) => (file === overlay ? { path: file.path, content: '{}\n' } : file));
-    errorWithCode(await planRaw(request, empty, { mode: 'full' }), 422, 'OVERLAY_MISMATCH');
+    await withEnvironmentValue(request, async () => {
+      const files = authored(await exportTree(request));
+      const overlay = files.find((file) => file.path.startsWith('environments/'));
+      if (overlay === undefined) throw new Error('the export holds no overlay');
+      // A closed overlay without the entry the base names.
+      const empty = files.map((file) => (file === overlay ? { path: file.path, content: '{\n  "entries": []\n}\n' } : file));
+      errorWithCode(await planRaw(request, empty, { mode: 'full' }), 422, 'OVERLAY_MISMATCH');
+    });
   });
 
   test('pull refuses a dirty checkout', async () => {

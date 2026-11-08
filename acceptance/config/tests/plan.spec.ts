@@ -1,9 +1,72 @@
 /** Draft P2/31 plan contracts. Real Next HTTP against a stack; nothing here runs until the slice lands. */
-import { expect, test } from '@playwright/test';
-import { anonymous, attributesOf, call, errorWithCode, isRecord, member, show, uniqueName } from '../support/api';
-import { createCollection, createField, createRecord, dropCollection, fieldItem, fieldKey, type Built } from '../support/fixtures';
-import { added, authored, encodeKey, exportTree, MANIFEST, plan, planOf, planRaw, step, withItem, without } from '../support/tree';
+import { expect, test, type APIRequestContext } from '@playwright/test';
+import { admin, anonymous, attributesOf, call, errorWithCode, isRecord, member, show, uniqueName, type Client } from '../support/api';
+import { createCollection, createField, createRecord, dropCollection, fieldItem, fieldKey, withEnvironmentValue, type Built } from '../support/fixtures';
+import { added, authored, encodeKey, exportTree, MANIFEST, plan, planOf, planRaw, step, withItem, without, type TreeFile } from '../support/tree';
 import { forSlice } from '../support/slices';
+
+/** The tree file of the grant of `permission` to `profile`. */
+function grantFile(files: readonly TreeFile[], profile: string, permission: string): TreeFile {
+  const found = files.find((file) => {
+    if (!file.path.startsWith('profile-system-permissions/')) return false;
+    const item = JSON.parse(file.content) as Record<string, unknown>;
+    return item.profileId === profile && item.permissionName === permission;
+  });
+  if (found === undefined) throw new Error(`no grant of ${permission} to ${profile} in the tree`);
+  return found;
+}
+
+/** A new tenant profile holding `permissions` as tenant grant rows (spec p2/04 → Grants: the row is the grant). */
+async function createProfile(request: APIRequestContext, permissions: readonly string[]): Promise<{ name: string; id: string }> {
+  const name = uniqueName('Acc cfg profile');
+  const made = await call(request, 'POST', '/api/profiles', { data: { type: 'profiles', attributes: { name } } });
+  expect(made.status, show(made)).toBe(201);
+  const id = String((made.body.data as { id?: unknown }).id);
+  for (const permissionName of permissions) {
+    const grant = await call(request, 'POST', '/api/profile-system-permissions', {
+      data: {
+        type: 'profile-system-permissions',
+        attributes: { permissionName },
+        relationships: { profileId: { data: { type: 'profiles', id } } },
+      },
+    });
+    expect(grant.status, show(grant)).toBe(201);
+  }
+  return { name, id };
+}
+
+/** A profile with every system permission System Administrator holds, and a user on it with a PAT. */
+async function adminTwin(request: APIRequestContext): Promise<{ profile: string; client: Client }> {
+  const admins = await call(request, 'GET', `/api/profiles?filter[name]=${encodeURIComponent('System Administrator')}`);
+  const adminId = Array.isArray(admins.body.data) && isRecord(admins.body.data[0]) ? String(admins.body.data[0].id) : '';
+  expect(adminId, show(admins)).not.toBe('');
+  const held = await call(request, 'GET', `/api/profile-system-permissions?filter[profileId]=${adminId}&page[size]=200`);
+  expect(held.status, show(held)).toBe(200);
+  const permissions = (Array.isArray(held.body.data) ? held.body.data.filter(isRecord) : []).map((row) =>
+    String((row.attributes as Record<string, unknown>).permissionName),
+  );
+  expect(permissions).toContain('VIEW_SETUP');
+  const profile = await createProfile(request, permissions);
+  const email = `${uniqueName('acc-cfg-twin').replaceAll('_', '-')}@example.com`;
+  const user = await call(request, 'POST', '/api/users', {
+    data: {
+      type: 'users',
+      attributes: { email, firstName: 'Config', lastName: 'Twin', status: 'ACTIVE' },
+      relationships: { profileId: { data: { type: 'profiles', id: profile.id } } },
+    },
+  });
+  expect(user.status, show(user)).toBe(201);
+  const userId = String((user.body.data as { id?: unknown }).id);
+  const expiresAt = new Date(Date.now() + 60 * 60 * 1000).toISOString().replace(/\.\d{3}Z$/, 'Z');
+  const minted = await call(request, 'POST', `/api/admin/users/${userId}/tokens`, {
+    data: { type: 'personal-access-tokens', attributes: { name: uniqueName('acc-cfg-twin'), expiresAt } },
+  });
+  // Never print the answer: it holds the token.
+  expect(minted.status).toBe(201);
+  const token = (attributesOf(minted).token ?? '') as string;
+  expect(token).not.toBe('');
+  return { profile: profile.name, client: { label: 'admin twin PAT', base: admin.base, token } };
+}
 
 test.describe('plan', forSlice('p2/31'), () => {
   let built: Built;
@@ -105,22 +168,22 @@ test.describe('plan', forSlice('p2/31'), () => {
   });
 
   test('a grant change is in the access section', async ({ request }) => {
-    const files = await exportTree(request);
-    const grant = authored(files).find((file) => file.path.startsWith('profile-system-permissions/'));
-    test.skip(grant === undefined, 'the tenant has no edited grant to remove');
-    const found = await plan(request, authored(files).filter((file) => file !== grant));
+    const profile = await createProfile(request, ['API_ACCESS']);
+    const files = authored(await exportTree(request));
+    const grant = grantFile(files, profile.name, 'API_ACCESS');
+    const found = await plan(request, files.filter((file) => file !== grant));
     expect(Array.isArray(found.attributes.access) && found.attributes.access.length).toBeGreaterThan(0);
   });
 
   test('a grant addition needs consent', async ({ request }) => {
-    const files = await exportTree(request);
-    const grant = authored(files).find((file) => file.path.startsWith('profile-system-permissions/'));
-    test.skip(grant === undefined, 'the tenant has no edited grant to change');
-    if (grant === undefined) return;
-    const item = JSON.parse(grant.content) as Record<string, unknown>;
-    item.granted = item.granted !== true;
-    const edited = authored(files).map((file) => (file === grant ? { path: file.path, content: `${JSON.stringify(item, null, 2)}\n` } : file));
-    expect((await plan(request, edited)).steps.every((entry) => entry.destructive === true)).toBe(true);
+    const profile = await createProfile(request, ['API_ACCESS']);
+    const files = authored(await exportTree(request));
+    grantFile(files, profile.name, 'API_ACCESS');
+    const grant = { permissionName: 'VIEW_SETUP', profileId: profile.name };
+    const found = await plan(request, added(files, 'profile-system-permissions', `${profile.name}:VIEW_SETUP`, grant));
+    const created = found.steps.filter((entry) => entry.action === 'create' && entry.type === 'profile-system-permissions');
+    expect(created).toHaveLength(1);
+    expect(created[0]?.destructive).toBe(true);
   });
 
   test('a protected setting is not writable by a tree', async ({ request }) => {
@@ -136,10 +199,14 @@ test.describe('plan', forSlice('p2/31'), () => {
   });
 
   test("removing the caller's own setup access is flagged", async ({ request }) => {
-    const grants = authored(await exportTree(request)).filter((file) => file.path.startsWith('profile-system-permissions/'));
-    test.skip(grants.length === 0, 'the caller holds its access through unedited package rows');
-    const files = authored(await exportTree(request)).filter((file) => !grants.includes(file));
-    expect((await plan(request, files)).attributes.selfLockout).toBe(true);
+    // The caller holds its access through tenant rows a tree can remove: a profile with every
+    // permission of System Administrator, and a user on it whose PAT the admin mints.
+    const twin = await adminTwin(request);
+    const files = authored(await exportTree(request));
+    const access = grantFile(files, twin.profile, 'VIEW_SETUP');
+    const found = await plan(request, files.filter((file) => file !== access), { mode: 'full' }, twin.client);
+    expect(found.attributes.selfLockout).toBe(true);
+    expect(found.steps.find((entry) => entry.action === 'delete' && entry.type === 'profile-system-permissions')?.destructive).toBe(true);
   });
 
   test('the digest is stable across calls', async ({ request }) => {
@@ -203,12 +270,13 @@ test.describe('plan', forSlice('p2/31'), () => {
   });
 
   test('a missing overlay entry names the item', async ({ request }) => {
-    const files = (await exportTree(request)).filter((file) => file.path !== MANIFEST && !file.path.startsWith('environments/'));
-    const hasPlaceholder = files.some((file) => file.content.includes('"$knEnv"'));
-    test.skip(!hasPlaceholder, 'the tenant has no environment value');
-    const result = await planRaw(request, files, { mode: 'full' });
-    const error = errorWithCode(result, 422, 'OVERLAY_MISMATCH');
-    expect(isRecord(error.meta) && typeof error.meta.key).toBe('string');
+    await withEnvironmentValue(request, async () => {
+      const files = (await exportTree(request)).filter((file) => file.path !== MANIFEST && !file.path.startsWith('environments/'));
+      expect(files.some((file) => file.content.includes('"$knEnv"'))).toBe(true);
+      const result = await planRaw(request, files, { mode: 'full' });
+      const error = errorWithCode(result, 422, 'OVERLAY_MISMATCH');
+      expect(isRecord(error.meta) && typeof error.meta.key).toBe('string');
+    });
   });
 
   test('a plan needs setup permissions', async ({ request }) => {
