@@ -145,6 +145,28 @@ test.describe('P3.06 record tools', forSlice('p3/06'), () => {
     }
   });
 
+  test('MANAGE_WORKFLOWS says it is admin-grade', async ({ request }) => {
+    // C17 (a), (b): the permission says a flow acts as other users, and the seeded Solution
+    // Manager profile no longer holds it.
+    const listed = await call(request, admin, 'GET', '/api/permissions?filter[name][eq]=MANAGE_WORKFLOWS');
+    expect(listed.status, show(listed)).toBe(200);
+    const [permission] = resourcesOf(listed);
+    expect(permission, show(listed)).toBeDefined();
+    expect(String(permission.attributes.description)).toContain('Admin-grade');
+    const profiles = await call(request, admin, 'GET', `/api/profiles?filter[name][eq]=${encodeURIComponent('Solution Manager')}`);
+    expect(profiles.status, show(profiles)).toBe(200);
+    const [solutionManager] = resourcesOf(profiles);
+    expect(solutionManager, show(profiles)).toBeDefined();
+    const grants = await call(
+      request,
+      admin,
+      'GET',
+      `/api/profile-system-permissions?filter[profileId][eq]=${solutionManager.id}&filter[permissionName][eq]=MANAGE_WORKFLOWS`,
+    );
+    expect(grants.status, show(grants)).toBe(200);
+    expect(resourcesOf(grants), show(grants)).toEqual([]);
+  });
+
   test('a launched flow creates a record from its input as its caller', async ({ request }) => {
     const target = await scratch(request, [
       { name: 'title', type: 'STRING' },

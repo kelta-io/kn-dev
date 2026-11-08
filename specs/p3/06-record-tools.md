@@ -4,7 +4,7 @@
 > beside the HTTP assertion (CLAUDE.md rule 10, kn-core authz paths) and a change source to the
 > record write pipeline. Reviewed by the reviewer bot on 2026-11-08 (kn-dev#426 comment
 > 6727622510: 2 blockers, 8 major, 11 minor); every finding is accepted and answered in this
-> revision (§9). One question for Craig (Q1).
+> revision (§9). Craig accepted Q1's recommendation on 2026-11-08 ("Accept Q1"): C17.
 > **Repos:** kn-core (the five core tools, the run identity in core-authz, the record entry split
 > at the transaction, the `WORKFLOW` change source, collections' `flowAccess`), kn-protocol (the
 > tools' schemas, `flowAccess`, the record event's `flowRun`, the history resource's `flowRun`,
@@ -94,6 +94,7 @@ cases are `acceptance/automation/tests/record-tools.spec.ts` (`forSlice('p3/06')
 | C14 | **`FIELD_UPDATE` is `record.update`** of the record the run names: `{"collection.$": "$.record.type", "id.$": "$.record.id", "attributes": {…}}` once slice 07 puts the triggering record at `$.record`. | yes | README → Cut or merged; `FIELD_UPDATE` never wrote |
 | C15 | **`SQL_QUERY` is replaced** by `record.query` and `record.aggregate` (Q3). The Phase 7 converter maps each tenant's SQL steps and lists any it cannot map before that tenant moves. | yes | README → Decisions, Q3 |
 | C16 | **`runAs` is access** (spec p2/31 R21, R49): `flows.runAs` and `scheduled-jobs.runAs` are `x-kn-access`, so a plan that changes one lists it in its `access` section and a PAT needs consent to apply it. This amends specs p3/01 and p3/02's schemas. | yes | a run acts with its actor's permissions (C2), so naming the actor grants them |
+| C17 | **Acting as another user needs a superset of their rights** (Q1, Craig 2026-11-08). (a) `MANAGE_WORKFLOWS`'s catalog description says it is admin-grade: "Create and modify flows and scheduled jobs. Admin-grade: a flow acts as other users." (b) kn-core's package no longer grants it to the seeded Solution Manager profile; an installed tenant's profile follows spec p2/36's package upgrade rules. (c) A write to a `flows` or `scheduled-jobs` row whose resulting `runAs` names another user (creating it, changing `runAs`, activating it, or changing anything else on it), and a retry of a run whose actor is another user (spec p3/03 C13), needs the writer's profile grants to include the target's: every system permission, object grant and field grant the target's profile gives in the tenant's compiled Cedar bundle (spec p2/14) is also given by the writer's (one set comparison; the same profile always passes). Record-level access (ownership, sharing) is not compared. Otherwise a save answers `400 runAsNotPermitted` at `/data/attributes/runAs`, and a retry `403 RUN_AS_NOT_PERMITTED`. A PAT applying a plan is checked as its user. (a) and (b) land in this slice; (c) lands where `runAs` is written or a retry made, before this slice: specs p3/01 C16 (`scheduled-jobs`), p3/02 C7 (`flows`, activation) and p3/03 C13 (retry). | yes | a run acts with its actor's permissions (C2); Q1 |
 
 ## 4. Not ported
 
@@ -111,7 +112,8 @@ cases are `acceptance/automation/tests/record-tools.spec.ts` (`forSlice('p3/06')
 
 ## 5. Open questions
 
-- **Q1. Who may author flows that act as other users?** A run acts with its actor's permissions
+- **Q1. Who may author flows that act as other users?** *Decided (Craig, 2026-11-08: "Accept
+  Q1"): all three parts of the recommendation, built as C17.* The question as asked: A run acts with its actor's permissions
   (C2), and whoever writes a flow decides what its runs do. A holder of `MANAGE_WORKFLOWS` can
   therefore act as other users: as a scheduled or event flow's `runAs` user; as whoever writes a
   record that starts a record-triggered flow (slice 07 acts as the writer); as the admin who
@@ -129,6 +131,10 @@ cases are `acceptance/automation/tests/record-tools.spec.ts` (`forSlice('p3/06')
   runs as one, or retry another user's run only when they hold every system permission that user
   holds (`400 runAsNotPermitted` at `/data/attributes/runAs`; `403` on a retry). Author-bounded runs
   (actor ∩ each flow version's author) become a slice when a tenant wants non-admin flow builders.
+  The residual paths (a record-triggered run acting as the writer, an admin launching a flow
+  another holder edited, a subflow edited under a run, and records the target owns or is shared
+  that the writer's same profile does not reach) stay open to holders of a custom profile with
+  `MANAGE_WORKFLOWS`, which (a) marks admin-grade.
 
 Design calls open to review:
 
@@ -168,7 +174,8 @@ Design calls open to review:
 | C7 | `record-tools.spec.ts › a write in a step that then fails leaves nothing` |
 | R3, C6 | `record-tools.spec.ts › a validation rule raises Record.RuleFailed` |
 | C6 | `record-tools.spec.ts › an unknown record id raises Record.NotFound` |
-| C2 | `record-tools.spec.ts › a run acting as a member is refused where the member is refused` |
+| C2, C17 | `record-tools.spec.ts › a run acting as a member is refused where the member is refused` |
+| C17 | `record-tools.spec.ts › MANAGE_WORKFLOWS says it is admin-grade` |
 | R5, C5 | `record-tools.spec.ts › a flow writes a system-maintained field the API cannot change` |
 | C11 | `record-tools.spec.ts › a flow's write is history source WORKFLOW naming the run and the actor` |
 | C8 | `record-tools.spec.ts › encrypted values stay out of the run state` |
@@ -199,6 +206,8 @@ Design calls open to review:
 | C12 | `core_metadata::collections::flow_access_defaults` (user `write`, system and package `none`, `users` `read`) | kn-core |
 | C13 | `core_flows::tools::record::budget_timeout_is_states_timeout`, `…::statement_timeout_is_the_smaller_budget` | kn-core |
 | C16 | the metadata-contract case for `x-kn-access` on `runAs` | `acceptance/metadata-contract/` (by rule) |
+| C17 (c) | the superset tests of specs p3/01 C16, p3/02 C7 and p3/03 C13 (create, change, activate, edit, PAT apply, retry; the same profile passes) | kn-core |
+| C17 | `core_metadata::package::solution_manager_has_no_manage_workflows`, `…::manage_workflows_description_says_admin_grade` | kn-core |
 | D5 | `core_flows::tools::record::finite_admission_budget_is_spent_per_call` | kn-core |
 | R3 | `core_flows::tools::record::quota_applies_to_tool_writes` | kn-core |
 | C14 | deferred to slice 07 (`$.record`) | — |
@@ -222,8 +231,8 @@ kn-protocol (spec text until Craig approves):
   relationship `flowRun` (C11).
 - Settings: `flows.record-query.page-size` (default 200; platform, tier and tenant scope, at most
   `query.page-size.max-internal`).
-- If Craig accepts Q1 (c): constraint `runAsNotPermitted` (`400`) in `errors.yaml`.
-- No other HTTP error code: save-time problems are `400 reference` and `FLOW_PARAMETERS_INVALID`.
+- `errors.yaml`: constraint `runAsNotPermitted` (`400`) and code `RUN_AS_NOT_PERMITTED` (`403`, a
+  retry), C17. Save-time parameter problems are `400 reference` and `FLOW_PARAMETERS_INVALID`.
 
 ## 8. Docs to update
 
@@ -235,7 +244,9 @@ the run identity and the `WORKFLOW` constructor); spec p2/24's contract §3 writ
 this spec's PR) and its §2 consumer table when the slice lands (the record tools as a read
 consumer through `ReadScope`); `specs/p3/README.md` design call 6 (C5);
 `inventory/features.yaml` `core.flows.record-actions` and `core.flows.sql-query` (`planned:
-slice p3/06`, green when built); this status line.
+slice p3/06`, green when built); specs p3/01 C16, p3/02 C7 and p3/03 C13 (C17's check, when it
+lands); kn-core `metadata/system/records/permissions.json` and `profile-system-permissions.json`
+(C17); this status line.
 
 ## 9. Review
 
