@@ -130,7 +130,8 @@ function History(): ReactNode {
   const applies = useQuery({
     queryKey: appliesKey(client.slug),
     queryFn: async ({ signal }) => {
-      const answer = await client.get<{ data?: unknown[] }>(APPLIES, { signal, query: { sort: '-startedAt' } });
+      // Core answers newest first and supports no `sort` here: asking for one is a 400.
+      const answer = await client.get<{ data?: unknown[] }>(APPLIES, { signal });
       return (answer.data.data ?? []).map(readApply).filter((row) => row !== null);
     },
   });

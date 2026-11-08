@@ -181,6 +181,19 @@ describe('packages (kn-dev spec p2/36 R23, R24)', () => {
     await waitFor(() => expect(screen.getByTestId('packages-history')).toHaveTextContent('partial'));
   });
 
+  it('reads the history without a sort, which core does not support', async () => {
+    const queries: URLSearchParams[] = [];
+    setup({
+      'GET /api/admin/config/applies': (request) => {
+        queries.push(request.query);
+        return list([applyRow('applied')], '/api/admin/config/applies');
+      },
+    });
+    expect(await screen.findByTestId('packages-history')).toHaveTextContent('applied');
+    expect(queries.length).toBeGreaterThan(0);
+    for (const query of queries) expect(query.has('sort')).toBe(false);
+  });
+
   it('exports a sealed bundle with no seeds', async () => {
     const urls: Blob[] = [];
     URL.createObjectURL = (blob: Blob) => {
