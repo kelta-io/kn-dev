@@ -1,6 +1,6 @@
 # P3.02 — Flow definitions and the automation catalogs: `flows`, `flow-tools`, `trigger-types`
 
-> **Status:** 🔵 Building (2026-11-08; kn-protocol [#145](https://github.com/kelta-io/kn-protocol/pull/145), [#147](https://github.com/kelta-io/kn-protocol/pull/147), [#149](https://github.com/kelta-io/kn-protocol/pull/149) merged, [#152](https://github.com/kelta-io/kn-protocol/pull/152), [#153](https://github.com/kelta-io/kn-protocol/pull/153); kn-core [#170](https://github.com/kelta-io/kn-core/pull/170)). Spec reviewed (Craig, 2026-11-08: "i approve them all"; drafted 2026-11-08). Field errors follow the platform (2026-11-08): `400` at the
+> **Status:** 🔵 Building (2026-11-08; kn-protocol [#145](https://github.com/kelta-io/kn-protocol/pull/145), [#147](https://github.com/kelta-io/kn-protocol/pull/147), [#149](https://github.com/kelta-io/kn-protocol/pull/149) merged, [#152](https://github.com/kelta-io/kn-protocol/pull/152), [#153](https://github.com/kelta-io/kn-protocol/pull/153), [#154](https://github.com/kelta-io/kn-protocol/pull/154); kn-core [#170](https://github.com/kelta-io/kn-core/pull/170)). Spec reviewed (Craig, 2026-11-08: "i approve them all"; drafted 2026-11-08). Field errors follow the platform (2026-11-08): `400` at the
 > field's pointer with a camelCase constraint code from `errors.yaml` → `constraints` (spec p2/08,
 > p2/33, p2/34); `422` stays for checks inside `definition` (like spec p2/29's `VIEW_INVALID`) and
 > for action refusals.
@@ -89,7 +89,7 @@ Its cases are `acceptance/automation/tests/flow-definitions.spec.ts` (`forSlice(
 | C4 | **No separate publish.** Every save of a valid flow is the new version: the metadata history (spec p1/03 item 5) keeps each one with who and when, diff and one-click revert. A run pins the version it started with (slice 03), so editing a flow never changes a run in flight. `flow_version`, `POST /api/flows/{id}/publish` and the versions endpoints go. | yes | publish was never used (0 requests, never read by execution); one history mechanism for every config type |
 | C5 | **Trying a change without touching production** is done the way every config change is: an inactive copy, a test run of an inactive flow (slice 03, `test: true`), or a development environment and a pull request (spec p2/37). | — | rule 10; no per-type draft mechanism |
 | C6 | **The trigger is one object** `{type, config}` where `type` is a `trigger-types` key and `config` is checked against that type's `configSchema`. `flowType` and its five-value enum go. A flow's schedule is not a trigger: it is a `scheduled-jobs` row of the `flow.run` job type naming the flow (README design call 2, slice 03). `screen` flows are `later` (`core.flows.member-launchable`); `NATS_TRIGGERED` becomes `event` (slice 09). | yes | catalogs, not enums; one scheduler |
-| C7 | **`active: true` needs a runnable flow**: a run-as user that is an active user of the tenant when the trigger type needs one (`trigger-types.requiresRunAs`), and no state type or tool that is not yet available. Activation is refused otherwise: a missing run-as user is `400` `required` and an inactive one `400` `runAsInactive`, at `/data/attributes/runAs`, and a `runAs` that names no user of the tenant `400 reference` (D13); an unavailable state type or tool is `422` `FLOW_NOT_RUNNABLE` at its pointer in `definition`. | yes | an active flow that cannot run is a silent failure |
+| C7 | **`active: true` needs a runnable flow**: a run-as user that is an active user of the tenant when the trigger type needs one (`trigger-types.requiresRunAs`), and no state type or tool that is not yet available. Activation is refused otherwise: a missing run-as user is `400` `required` and an inactive one `400` `runAsInactive`, at `/data/attributes/runAs`, and a `runAs` that names no user of the tenant `400 reference` (D13); any write that leaves `runAs` naming another user (a create, a `runAs` change, activation, any other edit) needs the writer's profile to give every system permission, collection action and field visibility the target's profile gives in the compiled bundle, else `400 runAsNotPermitted` at `/data/attributes/runAs` (spec p3/06 C17 (c), D15); an unavailable state type or tool is `422` `FLOW_NOT_RUNNABLE` at its pointer in `definition`. | yes | an active flow that cannot run is a silent failure |
 | C8 | **Choice rules are structured** `{variable, operator, value}` (or `valuePath` to compare with another path) with `and`/`or`/`not`, the operators of R7 named `eq`, `ne`, `lt`, `le`, `gt`, `ge`, `matches`, `isPresent`, `isNull`, plus `in` (one of a list). A comparison with a missing variable is false (today `NumericLessThan` is true for a missing number). | yes | reference bug 8; one operator vocabulary |
 | C9 | **A subflow is a task**: today's `InvokeFlow` state is a task of the core tool `flow.invoke` (slice 03) or of a tenant subflow tool (C11). One state type fewer; the subflow gets Retry, Catch and the timeout like any task. | yes | one mechanism |
 | C10 | **`flow-tools` is a catalog** (ROADMAP → Catalogs): `key`, `displayName`, `description`, `category`, `kind` (`core`, `port`, `flow`; later `module`, `api-operation`, `script`), `inputSchema`, `outputSchema`, `errors` (the error names it raises, which Catch may name), `triggerTypes` (where it is usable; empty: everywhere), `timeoutSeconds` and `maxTimeoutSeconds`, `retry` (the default a task gets when it has none), `idempotent`, `configEditor` (a `components` key, default the generic `JsonSchemaForm`), `since`. Core and module entries come from packages; `GET /api/flows/resources` goes. | yes | the designer and the validator read one catalog |
@@ -165,6 +165,17 @@ Design calls made while building (2026-11-08):
   (06's collection names) is an edge of the flow's graph, a missing target is the reference
   guard's `400 reference` at the literal's pointer, and its delete is `409 IN_USE` (kn-protocol
   #152). A subflow tool's row has no `inputSchema`, so its parameters give no edges.
+- **D15. Acting as another user** (spec p3/06 C17 (c), Craig 2026-11-08). One hook,
+  `core_authz::run_as::RunAsCovered`, bound on `flows` here and on `scheduled-jobs` by slice 01,
+  compares the writer's and the target's profiles in the tenant's compiled bundle: the target's
+  system permissions are a subset of the writer's; every collection action the target's profile
+  allows (an object grant, or a permission that grants it, as the bundle compiles them) the
+  writer's allows; and every field is at least as visible to the writer. Comparing raw object
+  grants would refuse an administrator whose access comes from permissions. The writer itself
+  and the same profile pass; a package write and a platform administrator are not compared. The
+  flow checks read users' email, status and profile, so under spec p2/24's closure a profile
+  that cannot read `users` writes no flow (`403`): a flow acts as users, so its author sees them,
+  which fits C17 (a)'s admin-grade `MANAGE_WORKFLOWS`.
 - **D9. Parameters.** A task without `parameters` passes its input whole, so the tool's required
   names are checked only when `parameters` is present; each required name may be a literal or a
   `.$` key. A literal is checked against the property's schema, a `.$` value only as a query.
@@ -213,7 +224,7 @@ Design calls made while building (2026-11-08):
 | C9, C11 | `kn_core::authz_it::flows::subflow_tool_names_an_existing_flow` (and `core_flows::definition::tests::subflow_tools_are_not_runnable_yet`) | kn-core |
 | C11 | `core_metadata::graph::tests::flow_named_by_a_tool_cannot_be_deleted` | kn-core |
 | C12 | `core_flows::definition::tests::depth_and_size_limits`; `kn_core::authz_it::flows::the_state_limit_is_a_setting` | kn-core |
-| C7 | `kn_core::authz_it::flows::refused_without_run_as_when_the_trigger_needs_one` (black-box with slice 07's `record` trigger, the first that needs one) | kn-core |
+| C7 | `core_authz::run_as::tests::a_writer_covers_a_target_only_with_every_grant`; `kn_core::authz_it::flows::running_as_another_user_needs_their_rights`, `run_as_is_an_access_attribute`; `kn_core::authz_it::flows::refused_without_run_as_when_the_trigger_needs_one` (black-box with slice 07's `record` trigger, the first that needs one) | kn-core |
 | R1, R12, C4 | `kn_core::authz_it::flows::a_manual_flow_saves_and_each_save_is_a_version`, `flows_need_manage_workflows` | kn-core |
 | C4 | the metadata-contract round trip for `flows` and `flow-tools` | `acceptance/metadata-contract/` (by rule) |
 
