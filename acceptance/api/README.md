@@ -676,11 +676,16 @@ operation kn-protocol's OpenAPI lists against JSON:API 1.1, without a case per r
   `fields-namespace`, `reserved-member`, `relationship`, `links`, `error-object`, `duplicate`,
   `linkage`, `sparse`, `member-name`).
 - **`conformance/operations.json`**: kn-protocol's `generated/jsonapi-operations.json`
-  (`scripts/jsonapi-lint.mjs`), copied unchanged from kn-protocol `main` at `40727ac`. Copy it again
-  whenever kn-protocol's `/api` operations change. An operation another Phase 2 slice adds
-  (audit events p2/11, tiers and per-tenant settings p2/06, email messages p2/07, the UI manifest
-  p2/09a, aggregates p2/03, tokens p2/01: `SLICE_OF` in the spec) is probed once that slice is
-  built too; every other one once p2/40 is.
+  (`scripts/jsonapi-lint.mjs`), copied unchanged from kn-protocol `main` at `161d24a` (113
+  operations). Copy it again whenever kn-protocol's `/api` operations change. An operation another
+  Phase 2 slice adds is probed once that slice is built too; every other one once p2/40 is. The
+  owner of each is `operationOwner` in `../support/operation-owners.mjs`: audit events p2/11,
+  tiers and per-tenant settings p2/06, email messages p2/07, the UI manifest p2/09a, aggregates
+  p2/03, tokens p2/01, config types p2/08, config records and audit p2/19, exports p2/20, plans,
+  applies and approvals p2/31, the config state p2/37, packaged items, item resets and UI messages
+  p2/41, search p2/32, saved list views p2/28, personal settings p2/23, menus p2/22, view
+  validation and render p2/29, record history p2/30, user delivery work p2/17. A new operation
+  takes its owner there in the same PR that copies the file.
 - **Cases**: `the checker` (no stack: conforming documents pass, each fault fails with its rule);
   `every listed operation is probed` (each path parameter has a resolver, each implementation
   parameter has a character outside `a-z`); one case per served operation running C1–C6 and

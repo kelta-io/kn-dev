@@ -17,6 +17,10 @@ const full = JSON.parse(
     path.join(REPO_ROOT, "acceptance/api/conformance/operations.json"),
   ),
 ).operations;
+/** Operations whose owner is outside the frozen cohort: the contract-only audit owner (p2/11) and later slices. */
+const outside = full.filter(
+  (op) => !COHORT_SLICES.includes(operationOwner(op).replace("/", "-")),
+);
 const envelope = () => ({
   kind: "milestone-operation-scope",
   name: COHORT_NAME,
@@ -24,13 +28,14 @@ const envelope = () => ({
   operationsSha256: "b".repeat(64),
   slices: [...COHORT_SLICES],
 });
-test("default universe remains complete; cohort projection omits exactly contract-only audit owner", () => {
+test("default universe remains complete; cohort projection omits exactly the owners outside the cohort", () => {
   assert.equal(projectOperations(full), full);
   const selected = projectOperations(full, envelope());
-  assert.deepEqual(
-    full.filter((op) => !selected.includes(op)).map((op) => op.path),
-    ["/api/admin/audit-events", "/api/admin/audit-events/{id}"],
-  );
+  const omitted = full.filter((op) => !selected.includes(op));
+  assert.deepEqual(omitted, outside);
+  for (const audit of ["/api/admin/audit-events", "/api/admin/audit-events/{id}"])
+    assert.ok(omitted.some((op) => op.path === audit), audit);
+  assert.ok(selected.length > 0 && selected.length < full.length);
   for (const op of full)
     assert.equal(
       selected.includes(op),
@@ -88,8 +93,11 @@ test("milestone plan derives scope plus retained owner evidence and never trusts
   const scope = JSON.parse(plan[0].env.KN_GATE_OPERATION_SCOPE);
   assert.equal(scope.manifestSha256, "a".repeat(64));
   assert.deepEqual(scope.slices, COHORT_SLICES);
-  assert.equal(plan[0].operationProjection.omitted.length, 2);
-  assert.equal(plan[0].operationProjection.selected.length, full.length - 2);
+  assert.equal(plan[0].operationProjection.omitted.length, outside.length);
+  assert.equal(
+    plan[0].operationProjection.selected.length,
+    full.length - outside.length,
+  );
   list.env.KN_GATE_OPERATION_SCOPE = "{}";
   assert.ok(
     listProblems(list).some((p) =>

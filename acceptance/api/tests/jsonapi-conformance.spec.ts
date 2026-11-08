@@ -174,9 +174,30 @@ interface Fixtures {
   /** Any value tenant A stores (the fixture's, else one already there): what the item paths resolve to. */
   anySettingValueId: string | null;
   memberReadGrants: string[];
+  /** A config apply of the fixture, so `/api/admin/config/applies/{id}` resolves (slice p2/31). */
+  applyId: string | null;
+  /** A search reindex job, so `/api/admin/search-reindexes/{id}` resolves (slice p2/32). */
+  reindexId: string | null;
+  /** The member's own rows, so the `/api/me/…/{id}` paths resolve (slices p2/22, p2/23, p2/28). */
+  personal: Record<'list-views' | 'setting-values' | 'ui-menus', string | null>;
+  /** A published view the member may render (slice p2/29). */
+  view: { id: string; name: string } | null;
+  /** A user the fixture created, whose identity work `/{slug}/user-delivery-work/{operationId}` reads (slice p2/17). */
+  work: { userId: string; operationId: string } | null;
 }
 
-const fixtures: Fixtures = { records: null, accountIds: [], tokenUrl: null, settingValueId: null, anySettingValueId: null, memberReadGrants: [] };
+const fixtures: Fixtures = {
+  records: null, accountIds: [], tokenUrl: null, settingValueId: null, anySettingValueId: null, memberReadGrants: [],
+  applyId: null, reindexId: null, personal: { 'list-views': null, 'setting-values': null, 'ui-menus': null }, view: null, work: null,
+};
+
+/** The packaged config item the `/packaged` path reads: a seeded setup view (slice p2/41). */
+const PACKAGED_ITEM = { type: 'ui-views', key: 'core.setup' } as const;
+
+/** A setup view safe mode serves (slice p2/41). */
+const SAFE_VIEW = 'core.setup';
+/** Operations that admit `page[size]` but serve the top page only, with no other page to link. */
+const TOP_PAGE_ONLY = new Set(['/api/_search']);
 
 /** A tenant-scope setting the fixture may store at its default when tenant A stores none. */
 const FIXTURE_SETTING = { key: 'users.locale.default', value: 'en_US' } as const;
@@ -184,13 +205,40 @@ const FIXTURE_SETTING = { key: 'users.locale.default', value: 'en_US' } as const
 /** `{collection}` → the fixture's accounts; `{id}` after it → an account; the rest by their reads. */
 async function resolve(request: APIRequestContext, op: Operation): Promise<string | null> {
   const fx = fixtures.records;
-  // Versions are kept for records of `config` collections only (kn-core metadata history), so the
-  // history routes are probed on the `collections` row of the owned fixture collection, whose
-  // version 1 is its creation; a user collection's record has none.
+  // The fixture's accounts collection tracks history (spec p2/30), so its first record has version
+  // 1, its creation, which the member may read.
   const history = /^\/api\/\{collection\}\/\{id\}\/(_diff|_history(?:\/\{version\})?)$/.exec(op.path);
   if (history !== null) {
-    if (fx === null) return null;
-    return `/api/collections/${encodeURIComponent(fx.accounts.id)}/${(history[1] ?? '').replace('{version}', '1')}`;
+    const id = fixtures.accountIds[0];
+    if (fx === null || id === undefined) return null;
+    return `/api/${encodeURIComponent(fx.accounts.name)}/${encodeURIComponent(id)}/${(history[1] ?? '').replace('{version}', '1')}`;
+  }
+  // A revert restores a version of a config item (`metadata-reverts`, spec p2/30): the fixture's
+  // accounts collection, whose version 1 is its creation.
+  if (op.path === '/api/{collection}/{id}/_revert') {
+    return fx === null ? null : `/api/collections/${encodeURIComponent(fx.accounts.id)}/_revert`;
+  }
+  if (op.path === '/api/admin/config/types/{type}/items/{key}/packaged') {
+    return `/api/admin/config/types/${PACKAGED_ITEM.type}/items/${encodeURIComponent(PACKAGED_ITEM.key)}/packaged`;
+  }
+  const personal = /^\/api\/me\/(list-views|setting-values|ui-menus)\/\{id\}$/.exec(op.path);
+  if (personal !== null) {
+    const id = fixtures.personal[personal[1] as keyof Fixtures['personal']];
+    return id === null ? null : op.path.replace('{id}', encodeURIComponent(id));
+  }
+  if (op.path === '/api/admin/config/applies/{id}') {
+    return fixtures.applyId === null ? null : op.path.replace('{id}', encodeURIComponent(fixtures.applyId));
+  }
+  if (op.path === '/api/admin/search-reindexes/{id}') {
+    return fixtures.reindexId === null ? null : op.path.replace('{id}', encodeURIComponent(fixtures.reindexId));
+  }
+  if (op.path === '/api/ui-views/{name}/render') {
+    return fixtures.view === null ? null : op.path.replace('{name}', encodeURIComponent(fixtures.view.name));
+  }
+  if (op.path === '/api/ui/safe/views/{name}') return op.path.replace('{name}', encodeURIComponent(SAFE_VIEW));
+  if (op.path === '/{slug}/user-delivery-work/{operationId}') {
+    if (fixtures.work === null) return null;
+    return op.path.replace('{slug}', encodeURIComponent(slugOf(admin))).replace('{operationId}', encodeURIComponent(fixtures.work.operationId));
   }
   const names = [...op.path.matchAll(/\{([^}]+)\}/g)].map((m) => m[1] ?? '');
   let path = op.path;
@@ -203,6 +251,8 @@ async function resolve(request: APIRequestContext, op: Operation): Promise<strin
       // A platform admin's view of tenant A's values: the one the fixture stored.
       value = fixtures.anySettingValueId;
     } else if (name === 'version') value = '1';
+    // A config record of the `collections` type: the fixture's accounts collection (spec p2/19).
+    else if (name === 'recordUUID') value = fx?.accounts.id ?? null;
     else if (name === 'name') value = fx?.accounts.name ?? null;
     else if (name === 'type') value = 'collections';
     else if (name === 'userId') value = await firstId(request, callerOf(op), '/api/me', requiredMember());
@@ -243,6 +293,9 @@ async function tenantIdOf(request: APIRequestContext, client: Client): Promise<s
 /** Values for an operation's required implementation parameters (`_diff`'s versions). */
 const REQUIRED_VALUES: Readonly<Record<string, string>> = { fromVersion: '1', toVersion: '1' };
 
+/** Family parameters an operation requires though the OpenAPI lists them as a family (search's text). */
+const REQUIRED_FAMILY: Readonly<Record<string, string>> = { search: 'filter%5Btext%5D=jac' };
+
 /**
  * The URL of a resolved path: `/api/…` under the caller's base, `/{slug}/…` under the issuer base,
  * with the operation's required parameters (a parameter with no value here fails the case).
@@ -254,6 +307,8 @@ function urlOf(op: Operation, path: string): string {
     if (value === undefined) throw new Error(`${op.method} ${op.path}: add a value for the required parameter ${p.name}`);
     return `${encodeURIComponent(p.name)}=${encodeURIComponent(value)}`;
   });
+  const family = REQUIRED_FAMILY[op.operationId];
+  if (family !== undefined) required.push(family);
   return required.length === 0 ? base : `${base}?${required.join('&')}`;
 }
 
@@ -297,6 +352,95 @@ function mutate(fn: (doc: Record<string, any>) => void, base: unknown = good): R
   const doc = structuredClone(base) as Record<string, any>;
   fn(doc);
   return doc;
+}
+
+/**
+ * The rows the Phase 2 item paths resolve to: the member's own list view, setting value and menu,
+ * a view the member may render, a config apply, a search reindex and a user's identity work. Each
+ * is made only when its operation is served; afterAll removes what can be removed.
+ */
+async function personalFixtures(request: APIRequestContext): Promise<void> {
+  const served = (path: string) => SERVED.some((op) => op.path === path);
+  const json = { Accept: JSON_API, 'Content-Type': JSON_API };
+  const make = async (client: Client, path: string, body: unknown, status = 201): Promise<Answer> => {
+    const answer = await send(request, client, 'POST', `${client.base}${path}`, json, JSON.stringify(body));
+    expect(answer.status, `${path}: ${show(answer)}`).toBe(status);
+    return answer;
+  };
+  const idOf = (answer: Answer): string => String((answer.body as { data?: { id?: unknown } }).data?.id ?? '');
+  const fx = fixtures.records;
+  if (fx !== null && served('/api/me/list-views/{id}')) {
+    fixtures.personal['list-views'] = idOf(await make(requiredMember(), '/api/me/list-views', {
+      data: {
+        type: 'list-views',
+        attributes: { name: `jac-view-${Date.now()}`, displayName: 'Conformance view', columns: ['name'] },
+        relationships: { collectionId: { data: { type: 'collections', id: fx.accounts.id } } },
+      },
+    }));
+  }
+  if (served('/api/me/setting-values/{id}')) {
+    fixtures.personal['setting-values'] = idOf(await make(requiredMember(), '/api/me/setting-values', {
+      data: { type: 'setting-values', attributes: { key: 'ui.density', value: 'compact' } },
+    }));
+  }
+  if (served('/api/me/ui-menus/{id}')) {
+    fixtures.personal['ui-menus'] = idOf(await make(requiredMember(), '/api/me/ui-menus', {
+      data: { type: 'ui-menus', attributes: { name: 'favorites', displayName: 'Favorites', items: [] } },
+    }));
+  }
+  if (served('/api/ui-views/{name}/render')) {
+    const name = `jac.view-${Date.now()}`;
+    const definition = {
+      schemaVersion: 1, state: {}, sources: {}, actions: {},
+      nodes: [{ kind: 'component', id: 'heading', type: 'kn.page-header', componentVersion: '1.0.0', props: { title: 'Conformance' }, slots: {}, events: {} }],
+    };
+    const made = await make(admin, '/api/ui-views', {
+      data: { type: 'ui-views', attributes: { name, displayName: 'Conformance view', active: true, published: true, requiredPermission: null, definition } },
+    });
+    fixtures.view = { id: idOf(made), name };
+    const member = requiredMember();
+    await eventually('the conformance view renders for the member', async () =>
+      (await send(request, member, 'GET', `${member.base}/api/ui-views/${encodeURIComponent(name)}/render`, { Accept: JSON_API })).status === 200);
+  }
+  if (fx !== null && served('/api/admin/config/applies/{id}')) {
+    // One applied change: the accounts collection's description, through a plan and its apply.
+    const exported = await send(request, admin, 'POST', `${admin.base}/api/admin/config/exports`, json, JSON.stringify({ data: { type: 'config-exports', attributes: {} } }));
+    expect(exported.status, show(exported)).toBe(200);
+    const all = ((exported.body as { data?: { attributes?: { files?: Array<{ path: string; content: string }> } } }).data?.attributes?.files ?? [])
+      .filter((file) => file.path !== 'config-tree.json')
+      .map((file) => ({ path: file.path, content: file.content }));
+    const files = all.map((file) => {
+      if (!file.path.startsWith('collections/')) return file;
+      const item = JSON.parse(file.content) as Record<string, unknown>;
+      if (item.name !== fx.accounts.name) return file;
+      return { path: file.path, content: `${JSON.stringify({ ...item, description: 'conformance apply' }, null, 2)}\n` };
+    });
+    const attributes = { environment: 'default', mode: 'merge', files };
+    const planned = await send(request, admin, 'POST', `${admin.base}/api/admin/config/plans`, json, JSON.stringify({ data: { type: 'config-plans', attributes } }));
+    expect(planned.status, show(planned)).toBe(200);
+    const plan = (planned.body as { data: { attributes: { digest: string; touchesAdministrators?: boolean } } }).data.attributes;
+    fixtures.applyId = idOf(await make(admin, '/api/admin/config/applies', {
+      data: { type: 'config-applies', attributes: { ...attributes, planDigest: plan.digest, touchesAdministrators: plan.touchesAdministrators === true, allowDestructive: false } },
+    }));
+  }
+  if (served('/api/admin/search-reindexes/{id}')) {
+    fixtures.reindexId = idOf(await make(admin, '/api/admin/search-reindexes', { data: { type: 'search-reindexes', attributes: {} } }, 202));
+  }
+  if (served('/{slug}/user-delivery-work/{operationId}')) {
+    const profiles = await call(request, admin, 'GET', `/api/profiles?filter%5Bname%5D%5Beq%5D=${encodeURIComponent('Standard User')}`);
+    const profileId = (profiles.body as { data?: Array<{ id?: string }> }).data?.[0]?.id ?? '';
+    const user = await make(admin, '/api/users', {
+      data: {
+        type: 'users',
+        attributes: { email: `jac-work-${Date.now()}@example.com`, firstName: 'Conformance', lastName: 'Work' },
+        relationships: { profileId: { data: { type: 'profiles', id: profileId } } },
+      },
+    });
+    // Core's committed user carries its identity work in `data.meta` (spec p2/17).
+    const work = (user.body as { data?: { meta?: { identityWork?: { id?: unknown } } } }).data?.meta?.identityWork?.id;
+    expect(typeof work, show(user)).toBe('string');
+    fixtures.work = { userId: idOf(user), operationId: String(work) };
+  }
 }
 
 test.describe('P2.40 JSON:API conformance', forSlice('p2/40'), () => {
@@ -364,6 +508,14 @@ test.describe('P2.40 JSON:API conformance', forSlice('p2/40'), () => {
       );
       if (grant) fixtures.memberReadGrants.push(grant);
       const accounts = fixtures.records.accounts.name;
+      if (sliceBuilt('p2/30')) {
+        // Versions are written for a tracked collection (spec p2/30 R1): the accounts made below
+        // have version 1, their creation.
+        const tracked = await call(request, admin, 'PATCH', `/api/collections/${fixtures.records.accounts.id}`, {
+          data: { type: 'collections', id: fixtures.records.accounts.id, attributes: { trackHistory: true } },
+        });
+        expect(tracked.status, JSON.stringify(tracked.body)).toBe(200);
+      }
       for (const slug of ['jac-one', 'jac-two']) {
         const created = await createRecord(request, admin, accounts, { name: slug, slug });
         fixtures.accountIds.push(created.id);
@@ -398,6 +550,7 @@ test.describe('P2.40 JSON:API conformance', forSlice('p2/40'), () => {
         fixtures.settingValueId = (made.body as { data?: { id?: string } }).data?.id ?? null;
       }
       fixtures.anySettingValueId = fixtures.settingValueId ?? stored[0]?.id ?? null;
+      await personalFixtures(request);
     });
 
     test.afterAll(async ({ request }) => {
@@ -411,6 +564,21 @@ test.describe('P2.40 JSON:API conformance', forSlice('p2/40'), () => {
       });
       for (const grant of fixtures.memberReadGrants.splice(0)) await cleanup('owned member READ', () =>
         releaseOwnedRecordAccess((method, path, body) => call(request, admin, method, path, body), eventually, grant));
+      for (const [type, id] of Object.entries(fixtures.personal)) {
+        if (id !== null) await cleanup(`personal ${type}`, async () => {
+          const owner = requiredMember();
+          expect((await send(request, owner, 'DELETE', `${owner.base}/api/me/${type}/${encodeURIComponent(id)}`, { Accept: JSON_API })).status).toBe(204);
+        });
+      }
+      if (fixtures.view !== null) await cleanup('view', async () => {
+        expect((await send(request, admin, 'DELETE', `${admin.base}/api/ui-views/${encodeURIComponent(fixtures.view?.id ?? '')}`, { Accept: JSON_API })).status).toBe(204);
+      });
+      if (fixtures.work !== null) await cleanup('work user', async () => {
+        const id = fixtures.work?.userId ?? '';
+        const off = await send(request, admin, 'PATCH', `${admin.base}/api/users/${encodeURIComponent(id)}`, { Accept: JSON_API, 'Content-Type': JSON_API },
+          JSON.stringify({ data: { type: 'users', id, attributes: { status: 'INACTIVE' } } }));
+        expect(off.status).toBe(200);
+      });
       if (fixtures.settingValueId !== null) await cleanup('setting value', async () => {
         expect((await send(request, admin, 'DELETE', `${admin.base}/api/admin/setting-values/${fixtures.settingValueId}`, {Accept: JSON_API})).status).toBe(204);
       });
@@ -556,6 +724,12 @@ test.describe('P2.40 JSON:API conformance', forSlice('p2/40'), () => {
         const page1 = await send(request, client, 'GET', first, { Accept: JSON_API });
         expect(page1.status, show(page1)).toBe(200);
         const links = (page1.body as { links?: Record<string, unknown> }).links ?? {};
+        if (TOP_PAGE_ONLY.has(op.path)) {
+          // One page only (search, spec p2/32 C3): no first or last, and self is this request.
+          expect(typeof links.self, `${op.path} links.self`).toBe('string');
+          expect(new URL(String(links.self), first).pathname, `${op.path} links.self`).toBe(new URL(first).pathname);
+          continue;
+        }
         for (const name of ['self', 'first', 'last']) {
           expect(typeof links[name], `${op.path} links.${name}`).toBe('string');
         }
