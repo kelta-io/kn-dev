@@ -1344,6 +1344,19 @@
         "nodes": [
           {
             "kind": "component",
+            "id": "heading",
+            "type": "kn.page-header",
+            "componentVersion": "1.0.0",
+            "props": {
+              "title": {
+                "$message": "core.wizard.title"
+              }
+            },
+            "slots": {},
+            "events": {}
+          },
+          {
+            "kind": "component",
             "id": "wizard",
             "type": "kn.wizard",
             "componentVersion": "1.0.0",
@@ -1525,6 +1538,19 @@
         "sources": {},
         "actions": {},
         "nodes": [
+          {
+            "kind": "component",
+            "id": "heading",
+            "type": "kn.page-header",
+            "componentVersion": "1.0.0",
+            "props": {
+              "title": {
+                "$message": "core.resources.title"
+              }
+            },
+            "slots": {},
+            "events": {}
+          },
           {
             "kind": "component",
             "id": "cards",

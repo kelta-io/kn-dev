@@ -19205,6 +19205,19 @@
               {
                 "componentVersion": "1.0.0",
                 "events": {},
+                "id": "heading",
+                "kind": "component",
+                "props": {
+                  "title": {
+                    "$message": "core.wizard.title"
+                  }
+                },
+                "slots": {},
+                "type": "kn.page-header"
+              },
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
                 "id": "wizard",
                 "kind": "component",
                 "props": {
@@ -19385,6 +19398,19 @@
           "definition": {
             "actions": {},
             "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "heading",
+                "kind": "component",
+                "props": {
+                  "title": {
+                    "$message": "core.resources.title"
+                  }
+                },
+                "slots": {},
+                "type": "kn.page-header"
+              },
               {
                 "componentVersion": "1.0.0",
                 "events": {},
