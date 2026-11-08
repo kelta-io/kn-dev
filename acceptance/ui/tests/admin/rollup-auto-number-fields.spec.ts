@@ -43,5 +43,16 @@ test.describe('P2.27 rollup and auto-number fields', forSlice('p2/27'), () => {
     const read = await api(request, 'GET', `/api/${parent.name}/${id}`);
     const attributes = isRecord(read.body.data) && isRecord(read.body.data.attributes) ? read.body.data.attributes : {};
     expect(attributes).toMatchObject({ total: 4, code: 'ORD-001' });
+
+    // The rollup reads the child, so kn-core refuses the child's delete (409 IN_USE, spec p2/08),
+    // and the child's master-detail holds the parent: the fixture's cleanup can delete neither
+    // until the rollup field is gone.
+    const fields = await api(request, 'GET', `/api/fields?filter[collectionId][eq]=${parent.id}&page[size]=100`);
+    const total = (Array.isArray(fields.body.data) ? fields.body.data : [])
+      .filter(isRecord)
+      .find((field) => isRecord(field.attributes) && field.attributes.name === 'total');
+    expect(total, 'the rollup field').toBeDefined();
+    const removed = await api(request, 'DELETE', `/api/fields/${String(total?.id)}?confirmDestructive=true`);
+    expect(removed.status, 'delete the rollup field').toBe(204);
   });
 });

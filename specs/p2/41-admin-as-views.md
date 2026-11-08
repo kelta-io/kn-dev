@@ -762,16 +762,19 @@ the save's `PATCH` before reloading.
 - `kn` does not yet embed `kn config refresh` or `kn ui reset`, and is not pinned to this kn-core: both
   wait for the end-of-phase tags.
 - The gate's `env.sh` has no `ui-runtime` mapping and `fixtures.sh` makes no limited author.
-- Four seeded setup pages have no h1, so `routes.spec` (`every seeded route renders…`) fails on them:
-  `core.views.new`, `core.routes.new`, `core.themes.new` and `core.recovery`. Their blocks never drew
-  one (only recovery is new here). Each needs a title message in kn-core's `ui-messages.en.json` and
-  kn-shell's `mfe/setup/messages/en.json` together (the copy skew check), then a `kn.page-header`.
-- When the setup bundle fails to load, `/setup` stays on "Loading" instead of `bundle-unavailable`:
-  the setup chrome is now a view of that bundle (kn-shell #70). `tests/shell/setup-mfe.spec.ts`
-  R6-R9 (p2/09a) fail. kn-shell boot path.
-- The component detail's "Used by" lists no view: a view node's `type` makes no dependency edge
-  (p2/08 D5). `component-catalog.spec.ts › the detail page lists what uses a component` expects
-  `core.collections`, which is a view now.
-- `routes.spec` fills `:collection` and `:id` but not `:view`, so `core.app.views` opens
-  `/app/views/:view` (test gap). `rollup-auto-number-fields.spec.ts` cleanup deletes the child
-  before the parent's rollup and answers 409 (p2/27).
+- Follow-up round (2026-11-07), after the run above. Each item passed on a local all-in-one
+  stack with `KN_PHASE=2` (`tests/admin` and `tests/shell`, 113 passed and a split-only skip; the
+  routes fix passed in a rerun of `routes.spec` and `setup-hub.spec`):
+  - Four seeded setup pages had no h1: `core.views.new`, `core.routes.new`, `core.themes.new` and
+    `core.recovery`. kn-shell #73 adds their title messages. kn-core #157 adds a `kn.page-header`
+    on each, gives `core.themes.new` its own view so the edit page keeps one title, and vendors
+    the copy. kn-protocol #139 copies the package schema.
+  - A failed setup bundle reloaded the page without end instead of showing `bundle-unavailable`
+    (setup-mfe R6-R9): a lazy shell chunk cleared the shared reload guard after the reload.
+    kn-shell #74 gives the bundle loader its own key (spec p2/09a → The loader, step 5).
+  - "Used by" listed no view (p2/08 D5): a view's definition is opaque to the schema walker.
+    kn-core #157 adds an edge from each component node to `components/<type>`.
+  - `routes.spec` now makes an app view for `:view`. `rollup-auto-number-fields.spec.ts` removes
+    the rollup field before cleanup: kn-core is right to refuse deleting the child with
+    `409 IN_USE`. `setup-hub.spec`'s filter-tab case moves a category into its own group (C8)
+    instead of waiting for a module to ship one.

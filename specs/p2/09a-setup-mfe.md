@@ -336,11 +336,14 @@ the exposed key names. It holds no setup code. B1 checks this.
      it fails too (HTML spec, "fetch a single module script"). The tampered case of §6 tests this.
 4. **Import.** `import(url)`, then take `export`. A missing export or a link error (a facade
    without a name) fails the load.
-5. **Failure** (D8). Every failure goes through Phase 1's reload guard (`lazyWithReload`,
-   `sessionStorage` `kn_shell_chunk_reload`, spec p1/11 C16):
+5. **Failure** (D8). Every failure goes through a reload guard like Phase 1's (spec p1/11 C16),
+   with its own `sessionStorage` key, `kn_shell_bundle_reload`:
    - The first failure in a page's life reloads the page once.
    - A second failure renders the `bundle-unavailable` notice in place.
-   - A successful load clears the guard.
+   - A successful bundle load clears the guard.
+   - The key is not the shell's `kn_shell_chunk_reload`, which every lazy shell chunk clears when
+     it loads. Shared, a shell chunk that loaded after the reload re-armed it, and a failing
+     bundle reloaded without end (found by p2/41's run; kn-shell #74).
 
 `link.href`, `link.integrity` and `import()` are not Trusted Types sinks, and `script-src 'self'`
 allows the same-origin preloads and imports, so the loader needs no new policy.

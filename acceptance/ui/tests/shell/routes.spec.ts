@@ -81,24 +81,68 @@ test.describe('Routes from data', () => {
     const componentId = await firstId('components');
 
     const rows = (await routeRows(page.request)).filter((row) => row.enabled && row.kind === 'component');
-    for (const row of rows) {
-      // Fill the seed's parameters (spec Seeded routes): a collection, then a record, a
-      // collection id, a user id, a profile id or a component id for `:id`.
-      const id = row.path.startsWith('/collections/')
-        ? collection.id
-        : row.path.startsWith('/users/')
-          ? userId
-          : row.path.startsWith('/profiles/')
-            ? profileId
-            : row.path.startsWith('/components/')
-              ? componentId
-              : record;
-      const path = row.path.replace(':collection', collection.name).replace(':id', id);
-      await page.goto(tenantPath(path));
-      await expect(page.getByRole('heading', { level: 1 }), row.name).toBeVisible();
-      await expect(page.getByTestId('unknown-component'), row.name).toHaveCount(0);
-      await expect(page.getByTestId('not-found-page'), row.name).toHaveCount(0);
-      await expect(page.getByTestId('error-message'), row.name).toHaveCount(0);
+    // `/app/views/:view` (slice p2/29) opens a view by name, and the package ships no app view: the
+    // case makes one with a heading for `:view` and removes it afterwards.
+    let view: { id: string; name: string } | undefined;
+    if (rows.some((row) => row.path.includes(':view'))) {
+      const name = `acc.route-check-${Date.now()}`;
+      const made = await api(page.request, 'POST', '/api/ui-views', {
+        data: {
+          type: 'ui-views',
+          attributes: {
+            name,
+            displayName: 'Route check',
+            active: true,
+            published: true,
+            requiredPermission: null,
+            definition: {
+              schemaVersion: 1,
+              state: {},
+              sources: {},
+              actions: {},
+              nodes: [
+                {
+                  kind: 'component',
+                  id: 'heading',
+                  type: 'kn.page-header',
+                  componentVersion: '1.0.0',
+                  props: { title: 'Route check' },
+                  slots: {},
+                  events: {},
+                },
+              ],
+            },
+          },
+        },
+      });
+      expect(made.status, 'create the route check view').toBe(201);
+      view = { id: isRecord(made.body.data) ? String(made.body.data.id) : '', name };
+    }
+    try {
+      for (const row of rows) {
+        // Fill the seed's parameters (spec Seeded routes): a collection, then a record, a
+        // collection id, a user id, a profile id or a component id for `:id`.
+        const id = row.path.startsWith('/collections/')
+          ? collection.id
+          : row.path.startsWith('/users/')
+            ? userId
+            : row.path.startsWith('/profiles/')
+              ? profileId
+              : row.path.startsWith('/components/')
+                ? componentId
+                : record;
+        const path = row.path
+          .replace(':collection', collection.name)
+          .replace(':id', id)
+          .replace(':view', view?.name ?? '');
+        await page.goto(tenantPath(path));
+        await expect(page.getByRole('heading', { level: 1 }), row.name).toBeVisible();
+        await expect(page.getByTestId('unknown-component'), row.name).toHaveCount(0);
+        await expect(page.getByTestId('not-found-page'), row.name).toHaveCount(0);
+        await expect(page.getByTestId('error-message'), row.name).toHaveCount(0);
+      }
+    } finally {
+      if (view !== undefined) await api(page.request, 'DELETE', `/api/ui-views/${view.id}`);
     }
   });
 
