@@ -266,7 +266,9 @@ test.describe('owner scope draft', forSlice('p2/25'), () => {
       await lookupOwner(request, collection);
       const fields = await call(request, admin, 'GET', `/api/fields?filter[collectionId][eq]=${collection.id}&filter[name][eq]=owner`);
       const refused = await call(request, admin, 'DELETE', `/api/fields/${resourcesOf(fields)[0]!.id}?confirmDestructive=true`);
-      expect(refused.status, show(refused)).toBe(409);
+      // C19 refuses the change under R11, with R11's answer.
+      expect(refused.status, show(refused)).toBe(400);
+      expect(JSON.stringify(refused.body)).toContain('INVALID_OWNER_FIELD');
     } finally { await cleanUp(request, { collections: [collection] }); }
   });
 

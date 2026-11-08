@@ -304,7 +304,10 @@ export const CORE_GRANTABLE = [
   'VIEW_SETUP',
 ] as const;
 
-/** The built-in profiles and the system permissions each holds (spec p2/04 R2; spec p1/06 X1). */
+/**
+ * The built-in profiles and the system permissions each holds (spec p2/04 R2; spec p1/06 X1).
+ * Slice p2/25 adds Portal User and Guest, nine in all (spec p2/04 → built-in profile).
+ */
 export const BUILT_IN: Readonly<Record<string, readonly string[]>> = {
   'System Administrator': CORE_GRANTABLE,
   'Standard User': ['API_ACCESS', 'MANAGE_LISTVIEWS', 'VIEW_CREDENTIALS'],
@@ -313,6 +316,8 @@ export const BUILT_IN: Readonly<Record<string, readonly string[]>> = {
   'Contract Manager': ['API_ACCESS', 'MANAGE_APPROVALS', 'MANAGE_LISTVIEWS'],
   'Solution Manager': ['API_ACCESS', 'CUSTOMIZE_APPLICATION', 'MANAGE_LISTVIEWS', 'MANAGE_WORKFLOWS', 'VIEW_SETUP'],
   'Minimum Access': [],
+  'Portal User': ['API_ACCESS'],
+  Guest: ['API_ACCESS'],
 };
 
 export interface Crud {
