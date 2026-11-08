@@ -636,7 +636,7 @@ run_suites() {
       in_runner "$seconds" -w "/work/$dir" "${env[@]}" -e "KN_GATE_SECRETS=$SECRETS" \
         -e "PLAYWRIGHT_JSON_OUTPUT_NAME=$RUN_OUT/$id/results.json" -- bash -c \
         'mkdir -p "/out/$0" && exec "$@" > "/out/$0/run.log" 2>&1' "$id" \
-        /work/acceptance/gate/env.sh "$fixture" -- npx playwright test --reporter=json,line "${args[@]}" \
+        /work/acceptance/gate/env.sh "$fixture" -- npx playwright test --reporter=/work/acceptance/gate/redact-reporter.mjs,json,line "${args[@]}" \
         || say "$id: not every case passed (run.log)"
     else
       mapfile -t scripts < <(jq -r '.scripts[] | "\(.script) \(.timeout)"' <<<"$step")
