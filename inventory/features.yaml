@@ -2033,10 +2033,10 @@
 - id: core.flows.webhook-triggers
   name: "Inbound webhook flows"
   area: core.flows
-  decision: later
-  decisionSource: draft
-  why: "14 requests in 30 days"
-  target: { repo: kn-core, phase: null }
+  decision: port
+  decisionSource: reviewed
+  why: "14 requests in 30 days, and the tenants sending them cannot move without them: Standard Webhooks signatures, the secret in the vault (spec p3 → Decisions, Q1; Craig, 2026-11-08)"
+  target: { repo: kn-core, phase: 3 }
   status: complete
   owns:
     - "flow-trigger:AUTOLAUNCHED"
@@ -2054,6 +2054,7 @@
     - "kn-acc:ui/tests/admin/automation/webhook-flows.spec.ts"
   notes: |
     Opt-in GET/form/secret/response via `triggerConfig.webhook`. The `webhooks` gateway route also fronts `/api/webhooks/mail/*` (support) and `/api/webhooks/ses` (notify).
+    planned: slice p3/14
 
 - id: core.flows.nats-triggers
   name: "Event-topic (NATS) triggered flows"
@@ -2214,9 +2215,9 @@
 - id: core.flows.sql-query
   name: "SQL query action"
   area: core.flows
-  decision: port
+  decision: change
   decisionSource: reviewed
-  why: ""
+  why: "raw tenant SQL (writes, DDL, cross-schema reads) → `record.query` through the query engine, so Cedar, field security, server-only and encrypted fields and the engine's limits apply (spec p3 → Decisions, Q3; Craig, 2026-11-08)"
   target: { repo: kn-core, phase: 3 }
   status: complete
   owns:
@@ -2225,7 +2226,7 @@
   docs: []
   tests: []
   notes: |
-    Registered only conditionally in IntegrationModule (the extractor does not capture the condition).
+    Registered whenever the worker runs (`IntegrationModule.java:136-139`); allows DML, DDL and schema-qualified names (spec p3 → Decisions, Q3).
     planned: slice p3/06
 
 - id: core.flows.retired-actions
@@ -2821,6 +2822,7 @@
   notes: |
     Secrets are credentials in the vault, never settings (ROADMAP Unified settings).
     planned: api/ — credential CRUD never returns the secret; typed validation
+    Static credential types in Phase 3; OAuth 2.0 types join with their first consumer (spec p3 → Decisions, Q6).
     planned: slice p3/05
 
 - id: core.tenancy.config-health
