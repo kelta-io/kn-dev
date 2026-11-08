@@ -653,6 +653,8 @@ async fn work_get_is_secret_free_historical_read_and_retention_keeps_dedup_row(
         projection.subject_generation
     );
     assert_eq!(body["data"]["attributes"]["decision"], "PENDING");
+    // Spec p2/40 rule 4: the work's read URL, under the issuer path.
+    assert_eq!(body["data"]["links"]["self"], json!(path));
     assert!(
         !answer.body.contains("work-progress@example.test")
             && !answer.body.contains("actor")

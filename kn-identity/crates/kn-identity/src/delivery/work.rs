@@ -238,6 +238,16 @@ async fn read(state: &Identity, ctx: &TenantCtx, tenant: Uuid, id: Option<Uuid>)
         return Ok(result);
     }
 }
+/// The work's read URL under the issuer path (spec p2/40 rule 4): another tenant's work keeps
+/// its `tenantId`. `operation` is the canonical lowercase id [`read`] found.
+fn self_link(ctx: &TenantCtx, target: Uuid, operation: &str) -> String {
+    let path = ctx.path(&format!("/user-delivery-work/{operation}"));
+    if target == ctx.id() {
+        path
+    } else {
+        format!("{path}?tenantId={target}")
+    }
+}
 /// Authenticated OIDC-only progress GET with optional explicit target tenant. It never mints
 /// work or loads sealed bytes, and malformed IDs disclose no existence before coarse A.
 pub async fn get(
@@ -260,9 +270,10 @@ pub async fn get(
             return Err(Failure::Forbidden.object());
         }
         let target = tenant(uri.query(), ctx.id())?;
-        read(&state, &ctx, target, identifier(&operation))
+        let resource = read(&state, &ctx, target, identifier(&operation))
             .await
-            .map_err(Failure::object)
+            .map_err(Failure::object)?;
+        Ok(resource.self_link(self_link(&ctx, target, &operation)))
     }
     .await;
     let mut response = match result {
