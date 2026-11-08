@@ -1,0 +1,186 @@
+# P3.02 — Flow definitions and the automation catalogs: `flows`, `flow-tools`, `trigger-types`
+
+> **Status:** ⚪ Draft (2026-11-08)
+> **Repos:** kn-core (the `flows` config type and its validator, the `flow-tools` and
+> `trigger-types` catalogs), kn-protocol (the flow definition schema and the catalogs, as spec text
+> until Craig approves), kn-dev (`acceptance/automation/`) · **Extractor session:** the Phase 3
+> planner session, 2026-11-08 · **Implementer session:** —
+> **Reference:** `kelta-io/kelta` at `f0d4278` — trust the code at that SHA over any doc. It shows
+> the jobs, not the shapes: Java compatibility is dropped (Craig, 2026-11-02).
+
+Reference paths are relative to the `kelta-io/kelta` checkout. `RC/` =
+`kelta-platform/runtime/runtime-core/src/main/java/io/kelta/runtime/flow/`, `W/` =
+`kelta-worker/src/main/java/io/kelta/worker/`. Terms of specs p1 and p2 are used as defined there;
+[`README.md`](README.md)'s design calls 3, 4 and 8 apply. Slice 03 runs what this slice defines.
+
+## 1. Scope
+
+Inventory rows: `core.flows.definitions`, `core.flows.step-catalog`
+
+Today 25 tenants hold 173 flows. A flow is a JSON state machine (Amazon States Language style)
+with a type (record-triggered, scheduled, NATS-triggered, autolaunched, screen), a trigger
+config, a run-as user, a step-logging level and a retention window. It is checked on save
+(structure only: tools and parameters are not checked), and a publish endpoint snapshots it
+into a version table that nothing reads (execution always uses the live definition; 0 publish
+requests in 30 days). The tools a step can call are 16 handlers wired in Java and 13 hard-coded
+designer forms; `GET /api/flows/resources` always answers an empty list.
+
+This slice makes flows **data that is checked completely on save**:
+
+- **`flows`**, a config type: a name, a trigger, an optional input schema, the definition, run-as,
+  step logging, timeouts, retention. Every save is a version in the metadata history (spec p1/03
+  contract item 5), with diff and revert; a run pins the version it started with (slice 03).
+- **The flow definition language**, Kelta Next's own, specified by one JSON Schema in kn-protocol:
+  eight state types, explicit transitions, Retry and Catch, `.$` keys for values read from the run
+  state, RFC 9535 JSONPath.
+- **`flow-tools`**, the catalog of what a task state can call: core tools, a system module's port
+  tools, and tenant subflow tools. Each entry carries its parameter and result schemas, which the
+  validator checks and the designer renders (slice 13).
+- **`trigger-types`**, the catalog of what can start a flow, each with the schema of a flow's
+  trigger config.
+
+Entries join with their engines (README → Definition of done): this slice ships the two catalogs
+empty of tools and with the `manual` trigger type only; slice 03 adds `flow.invoke` and tenant
+subflow tools, slice 06 the record tools, 07 `record`, 09 `event`, 10 `notify.email`, 11
+`approval.submit`, 14 `webhook`. Wait states are in the language but refused until slice 08.
+
+Its cases are `acceptance/automation/tests/flow-definitions.spec.ts` (`forSlice('p3/02')`).
+
+### Terms
+
+| Term | Meaning |
+|---|---|
+| flow | A `flows` row. |
+| definition | The flow's state machine: `startAt` and `states`. |
+| state | One node of a definition, by name: `task`, `choice`, `pass`, `wait`, `parallel`, `map`, `succeed`, `fail`. |
+| tool | A `flow-tools` entry; a `task` state names one by `key`. |
+| trigger | The flow's `trigger`: a `trigger-types` key and its `config`. |
+| run state | The JSON document a run carries from state to state (slice 03). |
+| dynamic key | A parameter key ending in `.$`: its value is a JSONPath query on the run state, not a literal. |
+
+## 2. Behavior to keep
+
+| # | Rule | Reference |
+|---|---|---|
+| R1 | A flow has a unique name per tenant, a description, an active flag (default inactive), a trigger, a definition, a run-as user, a step-logging level (full, errors only, none) and a retention window of 1–3650 days. | `AutomationSystemCollections.java:52-85` |
+| R2 | A definition names its first state and a map of named states; each state has a type. | `RC/FlowDefinitionParser.java:46-96` |
+| R3 | State types: task, choice, pass, wait, parallel, map, succeed, fail, and a subflow call (today `InvokeFlow`; here a task of a subflow tool, C9). | `FlowDefinitionParser.java:99-311` |
+| R4 | A non-terminal state has exactly one of "next" and "end"; succeed and fail end the run; choice uses its rules and default. | `RC/FlowDefinitionValidator.java:69-189` |
+| R5 | Every transition (next, a choice rule's next, default, a catch's next) names an existing state, and the first state exists. | `FlowDefinitionValidator.java` |
+| R6 | Every problem is reported at once on save, each with where it is. | `W/listener/FlowDefinitionValidationHook.java` |
+| R7 | Choice rules: `and`, `or`, `not`; string equality and order; glob match (`*`, `?`); numeric equality and order; boolean equality; is present; is null. | `RC/ChoiceRuleEvaluator.java:63-69` |
+| R8 | Retry: the error names it matches (`States.ALL` matches any), an interval (default 1 s), a maximum and a backoff rate (default 2.0). Catch: the error names, where the error goes, the next state. | `RC/RetryPolicy.java`; `FlowDefinitionParser.java:99-119` |
+| R9 | Input, parameters, result and output paths shape what a state reads and writes. | `RC/StateDataResolver.java` |
+| R10 | Parallel runs branches; map runs an iterator over an array with a maximum concurrency. | `FlowDefinitionParser.java` |
+| R11 | Retired step kinds (`DELAY`, `CREATE_TASK`) are refused on save. | `FlowDefinitionValidator.java:33-35` |
+| R12 | Flows are tenant data; only an admin with `MANAGE_WORKFLOWS` writes them. | gateway route; `MANAGE_WORKFLOWS` |
+| R13 | A flow's earlier definitions are kept and visible. | `flow_version`, `GET /api/flows/{id}/versions` |
+
+## 3. Deliberate changes
+
+| # | Change | Visible to a client? | Why |
+|---|---|---|---|
+| C1 | **The language is Kelta Next's own**, one JSON Schema (`flow-definition.v1`), with camelCase members like every other config file (`startAt`, `states`, `type`, `next`, `end`, `tool`, `parameters`, `inputPath`, `resultPath`, `outputPath`, `retry`, `catch`, `timeoutSeconds`). State types are lower case. The Phase 7 converter maps today's PascalCase documents. | yes | rule 2: Kelta Next's own contract; config files are one style |
+| C2 | **Dynamic values are `.$` keys**, not `${…}` templates inside strings: `{"recordId.$": "$.record.id"}`. A literal string is never parsed. Today a template that is the whole string keeps the value's type, a partial one is concatenated, and a missing path becomes `""`; here a `.$` value is one RFC 9535 query (slice 03 says what a missing value does). String building is a later intrinsic, not string parsing. | yes | a value cannot be read as a path by accident; one JSONPath dialect (ROADMAP → core-flows) |
+| C3 | **The whole flow is checked on save**, not only its graph: the JSON Schema, every transition (R5), no unreachable state, every task's tool exists in `flow-tools` and is usable from this flow's trigger type, every task's literal parameters and the presence of required ones (literal or `.$`) against the tool's `inputSchema`, every `.$` value is a well-formed query, the trigger's type exists and its config matches the type's `configSchema`, and the size limits (C12). Each problem is one error object, `422`, its `source.pointer` the member at fault (`/data/attributes/definition/states/Check/next`). | yes | today a bad tool name or parameter fails at run time |
+| C4 | **No separate publish.** Every save of a valid flow is the new version: the metadata history (spec p1/03 item 5) keeps each one with who and when, diff and one-click revert. A run pins the version it started with (slice 03), so editing a flow never changes a run in flight. `flow_version`, `POST /api/flows/{id}/publish` and the versions endpoints go. | yes | publish was never used (0 requests, never read by execution); one history mechanism for every config type |
+| C5 | **Trying a change without touching production** is done the way every config change is: an inactive copy, a test run of an inactive flow (slice 03, `test: true`), or a development environment and a pull request (spec p2/37). | — | rule 10; no per-type draft mechanism |
+| C6 | **The trigger is one object** `{type, config}` where `type` is a `trigger-types` key and `config` is checked against that type's `configSchema`. `flowType` and its five-value enum go. A flow's schedule is not a trigger: it is a `scheduled-jobs` row of the `flow.run` job type naming the flow (README design call 2, slice 03). `screen` flows are `later` (`core.flows.member-launchable`); `NATS_TRIGGERED` becomes `event` (slice 09). | yes | catalogs, not enums; one scheduler |
+| C7 | **`active: true` needs a runnable flow**: a run-as user that is an active user of the tenant when the trigger type needs one (`trigger-types.requiresRunAs`), and no state type or tool that is not yet available. Activation is refused `422` otherwise. | yes | an active flow that cannot run is a silent failure |
+| C8 | **Choice rules are structured** `{variable, operator, value}` (or `valuePath` to compare with another path) with `and`/`or`/`not`, the operators of R7 named `eq`, `ne`, `lt`, `le`, `gt`, `ge`, `matches`, `isPresent`, `isNull`, plus `in` (one of a list). A comparison with a missing variable is false (today `NumericLessThan` is true for a missing number). | yes | reference bug 8; one operator vocabulary |
+| C9 | **A subflow is a task**: today's `InvokeFlow` state is a task of the core tool `flow.invoke` (slice 03) or of a tenant subflow tool (C11). One state type fewer; the subflow gets Retry, Catch and the timeout like any task. | yes | one mechanism |
+| C10 | **`flow-tools` is a catalog** (ROADMAP → Catalogs): `key`, `displayName`, `description`, `category`, `kind` (`core`, `port`, `flow`; later `module`, `api-operation`, `script`), `inputSchema`, `outputSchema`, `errors` (the error names it raises, which Catch may name), `triggerTypes` (where it is usable; empty: everywhere), `timeoutSeconds` and `maxTimeoutSeconds`, `retry` (the default a task gets when it has none), `idempotent`, `configEditor` (a `components` key, default the generic `JsonSchemaForm`), `since`. Core and module entries come from packages; `GET /api/flows/resources` goes. | yes | the designer and the validator read one catalog |
+| C11 | **Tenant subflow tools** are tenant `flow-tools` rows of kind `flow`, naming a flow whose `inputSchema` and `outputSchema` become the tool's: a reusable step without code (ROADMAP → Product enhancements). Only `kind: flow` rows are tenant-writable; the named flow must exist and have an input schema. Deleting a flow that a tool names is refused by the dependency graph (spec p2/08). | yes | ROADMAP P3 enhancement |
+| C12 | **Limits are settings**: `flows.definition.max-states` (default 200), `flows.definition.max-bytes` (262144), `flows.definition.max-depth` (parallel and map nesting, default 5), `flows.definition.max-retry` (the largest `maxRetries`, default 10). | yes | rule 1 |
+| C13 | **`inputSchema`** (optional JSON Schema, spec p1/04's subset) declares a flow's launch input; slice 03 checks a launch against it and the designer offers its fields. | yes | a launched flow says what it needs |
+| C14 | **`trigger-types` is a catalog**: `key`, `displayName`, `description`, `configSchema`, `requiresRunAs`, `runState` (the JSON Schema of what the trigger puts in the run state: slice 03's `trigger`, `record`, `input`), `since`. This slice ships `manual` (started by the launch API or a scheduled job; `requiresRunAs: false`, since the caller or the job's `runAs` acts). | yes | data, not an enum |
+| C15 | **Retry is `maxRetries`** (retries after the first attempt, 0 to the C12 limit, default 3), `intervalSeconds` (default 1), `backoffRate` (default 2.0), `maxIntervalSeconds` (optional cap). The first retrier whose `errorEquals` matches applies (today the largest `MaxAttempts` of all policies applies to every error). | yes | an unambiguous name; reference bug |
+| C16 | **Catch's `resultPath` defaults to `$.error`**, and `resultPath: null` discards a state's result (today neither exists: `$` replaced the whole state, and there was no discard). | yes | the common case is the default |
+| C17 | **Wait states are in the language** (`seconds`, `secondsPath`, `timestamp`, `timestampPath`, `signal`) but a flow that uses one is refused on save with `FLOW_STATE_TYPE_UNAVAILABLE` until slice 08 lands. | yes | entries join with their engines |
+| C18 | **Deleting a flow** whose runs are not final is slice 03's rule; a delete never removes run history (it goes with retention, slice 04). Today a delete cascades over every run. | yes | history outlives its flow |
+
+## 4. Not ported
+
+| What | Why | Evidence |
+|---|---|---|
+| `POST /api/flows/{id}/publish`, `GET …/versions`, `…/versions/{n}`, `flow_version` | C4 | 0 requests; never read by execution |
+| `GET /api/flows/resources` | C10 (it always answered `[]`) | reference finding 9 |
+| `flowType` `SCREEN` | `later` row `core.flows.member-launchable` | — |
+| `FlowName`/`FlowId` resolved from templates at run time | a subflow tool's flow is a reference checked on save (C9, C11) | — |
+| The `_metadata` member (designer layout) | the designer keeps canvas positions in the definition's optional `layout` member, which the engine ignores | slice 13 |
+| `TRANSFORM_DATA` step in the designer | dropped row `core.flows.transform-data-step` | — |
+
+## 5. Open questions
+
+None for Craig. Design calls open to review:
+
+- **D1.** No draft/publish split (C4, C5). If the designer later needs to save an unfinished flow,
+  it keeps the draft in the browser or saves an inactive copy; the server never stores an invalid
+  flow.
+- **D2.** Unreachable states are refused (C3), not warned: a definition is a program, and a dead
+  branch is almost always a wiring mistake in the designer.
+
+## 6. Test map
+
+### Black-box (`acceptance/automation/tests/flow-definitions.spec.ts`, `forSlice('p3/02')`)
+
+| Rule | Test |
+|---|---|
+| R1, R2, C14 | `flow-definitions.spec.ts › a manual flow with pass and succeed states saves` |
+| R4, R5, R6, C3 | `flow-definitions.spec.ts › every graph problem is reported at once at its pointer` |
+| C3 | `flow-definitions.spec.ts › an unreachable state is refused` |
+| C3, C10 | `flow-definitions.spec.ts › a task naming an unknown tool is refused` |
+| C3 | `flow-definitions.spec.ts › a malformed dynamic value is refused` |
+| C6, C14 | `flow-definitions.spec.ts › an unknown trigger type is refused` |
+| C8 | `flow-definitions.spec.ts › choice rules use the structured operators` |
+| R11, C1 | `flow-definitions.spec.ts › retired and unknown state types are refused` |
+| C12 | `flow-definitions.spec.ts › a definition over max-states is refused` |
+| C15 | `flow-definitions.spec.ts › maxRetries above the limit is refused` |
+| C17 | `flow-definitions.spec.ts › a wait state is refused until wait lands` |
+| C4, R13 | `flow-definitions.spec.ts › each save is a version with a diff` |
+| C10, C14 | `flow-definitions.spec.ts › the catalogs are readable and refuse tenant writes` |
+| R12 | `flow-definitions.spec.ts › a member can neither read nor write flows` |
+| R1 | `flow-definitions.spec.ts › flow names are unique per tenant` |
+| R12 | `flow-definitions.spec.ts › another tenant's flows are invisible` |
+
+### Internal
+
+| Rule | Test | Where |
+|---|---|---|
+| C1 | `core_flows::schema::definition_schema_vectors` (valid and invalid documents from kn-protocol's fixtures) | kn-core |
+| C2 | `core_flows::paths::rfc9535_compliance_subset` (the CTS cases the engine accepts) | kn-core |
+| C3 | `core_flows::validate::tool_parameters_checked_against_input_schema` | kn-core |
+| C9, C11 | `core_flows::validate::subflow_tool_names_an_existing_flow` | kn-core |
+| C11 | `core_metadata::graph::flow_named_by_a_tool_cannot_be_deleted` | kn-core |
+| C12 | `core_flows::validate::depth_and_size_limits` | kn-core |
+| C7 | `core_flows::activate::refused_without_run_as_when_the_trigger_needs_one` (black-box with slice 07's `record` trigger, the first that needs one) | kn-core |
+| C4 | the metadata-contract round trip for `flows` and `flow-tools` | `acceptance/metadata-contract/` (by rule) |
+
+## 7. Contracts touched
+
+kn-protocol (spec text until Craig approves):
+
+- `schemas/flows/flow-definition.v1.schema.json`: the language (C1, C2, C8, C15–C17), with
+  fixtures of valid and invalid documents.
+- `schemas/config/types/flows.v1.schema.json`: `name` (natural key, `^[a-z][a-z0-9-]{0,62}$`),
+  `displayName`, `description`, `active`, `trigger` (`type` `x-kn-ref` to `trigger-types`,
+  `config`), `inputSchema`, `definition` (`$ref` the language), `runAs` (`x-kn-ref` to `users` by
+  email), `stepLogging` (`full` | `errors` | `none`, default `full`), `timeoutSeconds`,
+  `retentionDays` (1–3650, optional), `layout` (optional, ignored by the engine).
+- `schemas/catalogs/flow-tools.v1.schema.json` (C10, C11) and
+  `schemas/catalogs/trigger-types.v1.schema.json` (C14).
+- `errors.yaml` (`422` unless noted): `FLOW_START_UNKNOWN`, `FLOW_TARGET_UNKNOWN`,
+  `FLOW_STATE_EXIT` (neither or both of `next` and `end`), `FLOW_STATE_UNREACHABLE`,
+  `FLOW_STATE_TYPE_UNKNOWN`, `FLOW_STATE_TYPE_UNAVAILABLE`, `FLOW_TOOL_UNKNOWN`,
+  `FLOW_TOOL_NOT_USABLE` (the tool's `triggerTypes`), `FLOW_PARAMETERS_INVALID`,
+  `FLOW_PATH_INVALID`, `FLOW_TRIGGER_UNKNOWN`, `FLOW_TRIGGER_CONFIG_INVALID`,
+  `FLOW_LIMIT_EXCEEDED` (with `meta.limit` and `meta.setting`), `FLOW_NOT_RUNNABLE` (C7).
+- Settings: C12's four keys (platform, tier and tenant scope).
+- `openapi`: the generic config routes of `flows` and `flow-tools` (tenant `kind: flow` rows only),
+  the read-only routes of `trigger-types`; history, diff and revert as every config type.
+
+## 8. Docs to update
+
+kn-core `CLAUDE.md` (the flows crate's definition module, `docs/flows.md` → Language);
+`inventory/features.yaml` `core.flows.definitions` and `core.flows.step-catalog` (`planned: slice
+p3/02`, green when built; the publish endpoints noted as cut); this status line.

@@ -820,7 +820,7 @@ listed by hand), the stacks' third-party images, and the gate's Playwright image
 ## Acceptance suites (`acceptance/`)
 
 The black-box tests of Kelta Next (spec `specs/ops/acceptance-in-kn-dev.md`): one folder per
-suite (`api`, `authz`, `edge`, `identity`, `metadata-contract`, `platform`, `ui`, `ui-runtime`), each its own
+suite (`api`, `authz`, `automation`, `edge`, `identity`, `metadata-contract`, `platform`, `ui`, `ui-runtime`), each its own
 Playwright package (`package.json`, lockfile, `playwright.config.ts`, `README.md` with the env it
 reads and its `## Inventory rows` table), plus `gate/` (the gate list, fixtures, verdict and
 runner image; its `README.md` is the gate's manual). Every case runs on Kelta Next only; there is

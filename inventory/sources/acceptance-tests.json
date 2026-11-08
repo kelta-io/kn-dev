@@ -471,6 +471,39 @@
     "tags": []
   },
   {
+    "id": "kn-dev:acceptance/automation/tests/flow-definitions.spec.ts",
+    "file": "acceptance/automation/README.md",
+    "line": 45,
+    "suite": "acceptance/automation",
+    "rows": [
+      "core.flows.definitions",
+      "core.flows.step-catalog"
+    ],
+    "tags": []
+  },
+  {
+    "id": "kn-dev:acceptance/automation/tests/flow-runs.spec.ts",
+    "file": "acceptance/automation/README.md",
+    "line": 46,
+    "suite": "acceptance/automation",
+    "rows": [
+      "core.flows.engine",
+      "core.flows.executions",
+      "core.flows.schedule-triggers"
+    ],
+    "tags": []
+  },
+  {
+    "id": "kn-dev:acceptance/automation/tests/scheduled-jobs.spec.ts",
+    "file": "acceptance/automation/README.md",
+    "line": 44,
+    "suite": "acceptance/automation",
+    "rows": [
+      "core.flows.scheduled-jobs"
+    ],
+    "tags": []
+  },
+  {
     "id": "kn-dev:acceptance/config/tests/apply.spec.ts",
     "file": "acceptance/config/README.md",
     "line": 67,

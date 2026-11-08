@@ -1,0 +1,244 @@
+# Phase 3 — Automation
+
+Scope and gate: `ROADMAP.md` → Phases → Phase 3. Every slice below gets its spec from
+[`../_template.md`](../_template.md) just before it is built (extractor ≠ implementer). Inventory
+rows are the 18 `target.phase: 3` rows of `inventory/features.yaml`; each maps to exactly one
+slice (its `planned: slice p3/<n>` note says which, once Craig approves this plan).
+
+**Status (2026-11-08):** ⚪ Draft. Slice list, order and design calls written while Phase 2's
+final gate runs (candidate p2-b12). Specs [01](01-jobs-schedules.md),
+[02](02-flow-definitions.md) and [03](03-flow-runs.md) are drafted; the rest are written just in
+time. Nothing is built.
+
+**Scope.** Today's automation jobs, each with the simplest design that does the job: a tenant
+automates record work with flows (launched, record-triggered, scheduled, event-triggered), pauses
+a flow until a time or a signal, routes a record through approvals with a locked record and an
+inbox, sends mail from a flow, runs and watches scheduled work, keeps secrets for integrations in
+a vault, and saves its configuration to git from the UI. **Data-driven** (ROADMAP → Data-driven
+platform): the `flow-tools` catalog drives the engine's tool dispatch and the designer's forms;
+`trigger-types` lists what can start a flow; `event-types` (slice p2/11's catalog, which already
+names each event's payload schema) serves those schemas to the designer and to event triggers; `job-types` makes every sweep and retention
+loop a visible, pausable `scheduled-jobs` row; `credential-types` types the vault. **Tenant config
+as code** (Guiding rule 10; spec p2 → Decisions, Q4): the per-tenant git connector, GitHub first.
+
+**Gate:** every Phase 1 and Phase 2 suite again, plus the Phase 3 Kelta Next suite
+`acceptance/automation/` (flows end to end, Wait/resume, scheduled jobs, approvals and the inbox,
+email send, the vault, the git connector; inbound webhooks if Q1 says so) and each slice's cases in
+the existing suites, green twice in a row on **both** topologies from fresh volumes, on one pinned
+`distribution.yaml` (→ The gate). After this gate a tenant that uses only core features can start
+its migration (ROADMAP → Phase 7).
+
+## Slices
+
+| # | Slice | Repo | Inventory rows | Depends on | Spec |
+|---|---|---|---|---|---|
+| 01 | Jobs and schedules: the durable job queue (kn-sdk-rust `kn-jobs`: one claim path for every background job, leases, retries with backoff, dead jobs), the `job-types` catalog, `scheduled-jobs` as a config type (cron with an IANA time zone, parameters checked by the type's schema, active, overlap and missed-run policies), `job-runs` as the run log, run now / pause / resume, the cron check | kn-sdk-rust, kn-core, kn-protocol, kn-dev | `core.flows.scheduled-jobs` | — | [⚪ Draft](01-jobs-schedules.md) |
+| 02 | Flow definitions and the automation catalogs: `flows` as a config type with a typed definition document (states, transitions, Retry/Catch, timeouts) checked on save, drafts and published versions, the `flow-tools` catalog (core tools; module and subflow tools), the `trigger-types` catalog | kn-core, kn-protocol, kn-dev | `core.flows.definitions`, `core.flows.step-catalog` | — | [⚪ Draft](02-flow-definitions.md) |
+| 03 | Flow runs: the interpreter on 01's queue (one step per job, state saved between steps), JSONPath (RFC 9535) with one input shape, Retry/Catch, enforced step and run timeouts, limits as settings, runs and step logs as resources (launch, read, cancel, retry), the step-log level, run-as, subflows, the `flow.run` job type (a flow's schedule) | kn-core, kn-protocol, kn-dev | `core.flows.engine`, `core.flows.executions`, `core.flows.schedule-triggers` | 01, 02 | [⚪ Draft](03-flow-runs.md) |
+| 04 | Retention job types: `job-runs`, `flow-runs`, `record-versions` (spec p2/30, design call 5 of Phase 2), `audit` (spec p2/11), PAT and quota-period cleanup (specs p2/01, p2/06), kn-notify's email log (spec p2/07); each reads its existing setting, dry-run first | kn-core, kn-notify, kn-dev | `core.flows.log-retention` | 01, 03 | — |
+| 05 | Credentials vault (security): `credentials` as a config type (name, type and non-secret attributes in the tree; the secret sealed with spec p2/21's key ring, write-only), the `credential-types` catalog, the test action, a reviewed read capability per consumer (kn-notify's SMTP auth first, then 15), OAuth 2.0 credentials only if Q6 says so | kn-core, kn-notify, kn-protocol, kn-dev | `core.tenancy.credentials-vault` | 01 | — |
+| 06 | Record tools: `record.create`, `record.update` (today's `UPDATE_RECORD` and `FIELD_UPDATE`), `record.delete`, `record.query` (spec p2/03's filters and aggregates), each through the write and read pipelines as the run's principal: authorization, validation rules, system-maintained fields (spec p2/24), events | kn-core, kn-dev | `core.flows.record-actions`, `core.flows.sql-query` (Q3) | 03 | — |
+| 07 | Record triggers: a work consumer on `KELTA_RECORDS` starts the flows whose trigger matches (collection, change types, changed fields, a formula condition from spec p2/16), as the user who wrote the record, at most once per event, with a chain-depth guard | kn-core, kn-dev | `core.flows.record-triggers` | 06 | — |
+| 08 | Wait and resume: Wait for a duration, until a time or until a signal (an API call or an event), inside Parallel and Map too; a waiting run holds no worker and resumes on 01's queue; cancel while waiting | kn-core, kn-protocol, kn-dev | `core.flows.wait-resume` | 03 | — |
+| 09 | Event triggers: a flow starts on an `event-types` entry (platform and module events; tenant topics with publish-event, `later`), on the `KELTA_EVENTS` stream; the event's `payloadSchema` (already in `event-types`) types `$.input` and is served to the designer | kn-core, kn-protocol, kn-dev | `core.flows.nats-triggers` | 03 | — |
+| 10 | The email step: kn-notify's `notify.email` tool (template, recipients from the run, the record), sent through `notify.send` and logged as a workflow mail on the record's timeline | kn-notify, kn-core, kn-dev | `notify.email-alert-action` | 06 | — |
+| 11 | Approvals (security): `approval-processes` as a config type (an entry condition that is evaluated, which today's is not; ordered steps; approvers by user or by a user field of the record; what submit, approve, reject and recall change on the record, through the write pipeline instead of today's raw SQL), submit / approve / reject / recall as actions on approval resources, the record lock as a write-pipeline check on update and delete (today's hook never fires), the `approval.submit` tool, reads limited to the submitter, the approvers and the record's readers (today every tenant user reads every approval) | kn-core, kn-protocol, kn-dev | `core.approvals.processes`, `core.approvals.runtime` | 06 | — |
+| 12 | Approvals in the app: the inbox as a seeded view over the caller's pending steps, submit / approve / reject as record-page actions (slot assignments), approvals and flow runs as `activity-sources` rows on the record timeline (Phase 2 design call 6), "run a flow" as a record action | kn-core, kn-shell, kn-sdk-web, kn-dev | `core.approvals.inbox` | 11 | — |
+| 13 | Flow designer: flows, runs and the canvas as seeded views and blocks of the setup bundle (spec p2/41); each step's form rendered from its `flow-tools` config schema, triggers from `trigger-types`, the payload fields from `event-types`; the run monitor | kn-shell, kn-sdk-web, kn-core, kn-dev | `core.flows.designer` | 02, 03 | — |
+| 14 | Inbound webhooks (security; if Q1 says yes): the `webhook` trigger type, a per-flow endpoint on the edge, Standard Webhooks signature checking with the secret in the vault, replay window, size limit, the run's answer | kn-core, kn-edge, kn-protocol, kn-dev | `core.flows.webhook-triggers` (re-decided by Q1) | 03, 05 | — |
+| 15 | Git connector (security): repo, branch and path as tenant settings, the GitHub credential in the vault, "save to git" (export, commit the changes since the last sync on a branch, open a pull request), drift as a `config.drift` job type shown in the UI; plain git over HTTPS later | kn-core, kn-shell, kn-dev | — (enhancement; spec p2 → Decisions, Q4) | 01, 05 | — |
+| 16 | Gate run: `acceptance/gate/p3.yaml`, the Phase 3 suites on both topologies, twice; parity report v3 | kn-dev | — | all | — |
+
+Security slices (05, 11, 14, 15) get the reviewer bot on the spec, and their code PRs touch
+security paths (kn-core authz and the vault, kn-edge): CLAUDE.md rule 10 applies as it stands when
+they are built (Phase 2's exception ends at its gate).
+
+## Order and waves
+
+The order follows the dependencies. Jobs (01) and definitions (02) start at once; the engine (03)
+needs both; everything a flow does (06–10) needs the engine; approvals (11) need record tools; the
+vault (05) is independent of flows and is needed by webhooks (14) and the git connector (15).
+
+| Wave | Slices | Can start when |
+|---|---|---|
+| 1 | 01, 02, 05 | now: each needs only Phase 2 |
+| 2 | 03 (01, 02), 04 (01; its `flow-runs` entry lands with 03) | as soon as its slices in brackets are built |
+| 3 | 06 (03), 08 (03), 09 (03), 13 (02, 03), 15 (01, 05) | as above |
+| 4 | 07 (06), 10 (06), 11 (06), 14 (03, 05) | as above |
+| 5 | 12 (11) | as above |
+| 6 | 16 | every other slice built |
+
+The longest path is 01/02 → 03 → 06 → 11 → 12: start it first. A slice may start before its wave
+when its spec can be written against the contracts of the slices it needs; it lands after them.
+
+## Definition of done (every slice)
+
+Phase 2's (spec p2 → Definition of done) applies: the round trip for each new config type
+(`flows`, `scheduled-jobs`, `approval-processes`, `credentials`), JSON:API through `kn-jsonapi`
+for every route, every read path under every authorization rule, and staging checks. Phase 3 adds:
+
+- **Catalog entries join with their engines** (Phase 2 design call 3). A `flow-tools`,
+  `trigger-types`, `job-types` or `credential-types` entry lands with the code that runs it; no
+  entry exists that cannot work.
+- **Every remote call and every step has an enforced timeout** (CLAUDE.md rule 8), and each limit
+  is a setting with a seeded default (rule 1).
+- **Black-box cases** go in `acceptance/automation/` with `forSlice('p3/NN')`, and the suite
+  README's inventory table names the rows. Phase 3 cases never go into a suite that the Phase 1
+  or Phase 2 gate lists with a fixed `cases:` count (`acceptance/gate/p2.yaml`): a later-phase
+  case still counts as listed there. A Phase 3 slice that must test inside such a suite waits for
+  slice 16 to move the count.
+
+## Design calls made by this plan
+
+The slice specs inherit these; an extractor who finds one wrong changes it in its spec with the
+reason.
+
+1. **One job queue for all background work** (ROADMAP → core-outbox). kn-sdk-rust `kn-jobs`:
+   a `job_queue` table in each service's schema, claimed with `FOR UPDATE SKIP LOCKED` and a
+   lease. The claim is platform queue infrastructure like the outbox relay: one labelled
+   `PlatformTx` that returns only `(tenant, job id)`, and each job then runs in its own
+   `TenantTx` (CLAUDE.md rule 4 gains "the job queue's claim" beside "the outbox relay"). Flow
+   steps, resumes, scheduled runs and retention sweeps all use it; search's own retry tables
+   (spec p2/32) may move onto it later.
+2. **A schedule is a `scheduled-jobs` row, never a field of something else.** A flow's schedule
+   is a row of the `flow.run` job type naming the flow, so one scheduler, one log and one
+   pause/resume serve flows, sweeps and module jobs. The designer edits that row. Today's
+   `SCRIPT`, `REPORT_EXPORT` and `DATA_EXPORT` job kinds join `job-types` with their engines
+   (scripts: Q2; reports: `kn-analytics`; data export: `kn-dataops`, Phase 6).
+3. **The flow language stays a States-Language-style JSON document**, Kelta Next's own, specified
+   by a JSON Schema in kn-protocol: a converter (Phase 7) maps today's flows onto it, so tenants
+   keep their flows. One run-state shape for every trigger (ROADMAP pitfall): a launch's input is
+   `$.input` exactly once, a record trigger's record is `$.record`, the trigger is `$.trigger` and
+   the run is `$.run`; nothing is wrapped twice. JSONPath is RFC 9535. `${…}` string templates are
+   replaced by `.$`-suffixed keys, so a path is never parsed out of a string.
+4. **A tool is a catalog entry, not a handler wired in code.** `flow-tools` rows name the tool's
+   input and output schemas, its config schema (which the designer renders), its default retry and
+   timeout and its implementation: `core` (a handler in kn-core), `port` (an internal port of a
+   system module, like `notify.send`), `flow` (a tenant subflow tool) and, later, `module` (protocol
+   v2, Phase 4), `api-operation` (`kn-external-data`) and `script` (Q2).
+5. **A run is durable between steps, not inside one.** Each step is one job: it reads the run's
+   state, runs one state, saves the new state and enqueues the next step in one transaction (or
+   finishes the run). A crash repeats at most the step in flight; tools whose effect is outside
+   the database carry an idempotency key (the step's id) to their port.
+6. **A run acts as a principal.** A launched run acts as its caller; a record-triggered run as the
+   user who wrote the record (kelta#2137); a scheduled or event-triggered run as the flow's
+   configured run-as user, which must exist and be active. Every record tool goes through the
+   ordinary read and write pipelines as that principal, so authorization, field security and
+   validation apply; flows write system-maintained fields through the `PlatformWriter` that spec
+   p2/24 reserved, named per flow.
+7. **Approvals are records of system collections with actions**, JSON:API resources like any
+   other, not RPC endpoints: `approval-requests` with `submit`, `approve`, `reject` and `recall`
+   as actions. The lock is a write-pipeline check, so every write path honours it.
+8. **Admin and inbox screens are views** (spec p2/41): the flow list, the flow editor, the run
+   monitor, the scheduled-jobs page, the vault page, the approval process editor and the inbox are
+   seeded `ui-views` rows of catalog blocks, editable in the view builder. No hard-coded page.
+9. **NATS subjects are not a tenant contract** (Guiding rule 1). Today's
+   `kelta.trigger.<tenantId>.<topic>` was a black-box subject; Kelta Next's event triggers read
+   catalog events on `KELTA_EVENTS`, and an outside system starts a flow through the launch API (a
+   PAT) or an inbound webhook (14). `streams.spec.ts › the other kept streams…` splits by owner in
+   slice 09 (`KELTA_EVENTS`) and drops `KELTA_TRIGGERS`.
+10. **Retention is job types reading settings.** Every log that Phase 1 and 2 left growing (record
+    versions, audit, job runs, flow runs, PATs, quota periods, the email log) gets a job type whose
+    parameters are its existing `*.retention*` settings, with `dry-run` on by default as today.
+    Per-collection record retention, legal hold and erasure wait for Q4.
+11. **The git connector is GitHub's REST API over the vault**, no git binary in the image: it
+    exports the tree (spec p2/20), diffs it against the branch head through the contents API,
+    commits the changed files in one tree commit, and opens a pull request. Drift is a scheduled
+    job that compares the export with the default branch's head and stores the plan's counts.
+
+## Cut or merged
+
+| Item (ROADMAP or inventory) | Done by | Why the job is still done |
+|---|---|---|
+| Flow schedule as a trigger config (`core.flows.schedule-triggers`, `GET /api/flows/{id}/schedule`, `/runs`) | 01, 03 | a `flow.run` scheduled job (design call 2); its runs are `job-runs` and `flow-runs` rows filtered by the flow |
+| `FIELD_UPDATE` | 06 | `record.update` with the record from the trigger |
+| Flow step resource list (`GET /api/flows/resources`) | 02 | the `flow-tools` catalog, read through the generic collection API |
+| `validate-cron` endpoint | 01 | the `scheduled-jobs` validator answers on save, and a dry `plan` of the row checks it without saving |
+| Flow and job log retention as two sweeps | 04 | job types over one queue |
+| `kelta.trigger` subject for outside publishers | 03, 14 | the launch API with a PAT, or an inbound webhook (design call 9) |
+| Approval history, status and lock-status endpoints | 11 | reads of `approval-requests` and their steps, filtered by record |
+
+## Not in Phase 3
+
+Rows the inventory decided `later` by prod usage that the ROADMAP's Phase 3 paragraph still names.
+Each is one slice when a tenant needs it; the seam that keeps it cheap is named.
+
+| ROADMAP item | Row | Usage | Seam kept |
+|---|---|---|---|
+| scripts, record scripts, invoke-script (Q2) | `core.scripts.scripts`, `core.scripts.script-triggers`, `core.scripts.record-scripts`, `core.scripts.invoke-script-action` | 0 scripts; `INVOKE_SCRIPT` 39 active steps in 2 tenants | the `script` tool implementation (design call 4); Phase 4's wasm runtime is the sandbox |
+| inbound webhooks (unless Q1) | `core.flows.webhook-triggers` | 14 requests in 30 days | the `webhook` trigger type (02) |
+| HTTP callout, outbound message | `core.flows.http-callout` | 1 active step in 1 tenant | a `core` tool with a vault credential (05) |
+| decision, log message, trigger flow | `core.flows.logic-actions` | none; Choice does the branching | subflow tools (03) do trigger-flow's job |
+| publish event | `core.flows.publish-event` | none | tenant `event-types` entries (09) |
+| screen / member-launchable flows | `core.flows.member-launchable` | no signal | the launch API's run-as (03) |
+| user anonymization, erasure | `core.identity-data.anonymization` | 0 requests | retention job types (04), Q4 |
+| outbound webhooks | `webhooks.outbound` | 8 requests | `kn-webhooks`, Phase 5 |
+| call API | `external-data.call-api` | 12 active steps in 2 tenants | the `api-operation` tool implementation, `kn-external-data` |
+
+## Carried from Phase 2
+
+| Deferred in Phase 2 | Slice |
+|---|---|
+| Record-version retention sweep (Phase 2 design call 5; spec p2/30) | 04 |
+| `audit-retention` job type and the storage watermark (spec p2/11 C10, Q6) | 04 |
+| Expired and revoked PAT cleanup (spec p2/01) | 04 |
+| Quota period sweep (spec p2/06) | 04 |
+| Email log retention (spec p2/07) | 04 |
+| SMTP authentication through a vault credential (spec p2/07 design call 1) | 05 |
+| Secret references `x-kn-ref` to `credentials` (spec p2/08) | 05 |
+| Approvals and flow runs on the activity timeline (Phase 2 design call 6; spec p2/30) | 12 |
+| "Run a flow" record action (spec p2 → Cut or merged, quick actions) | 12 |
+| Flows writing system-maintained fields (spec p2/24) | 06 |
+| The git connector (spec p2 → Decisions, Q4) | 15 |
+| `streams.spec.ts › the other kept streams…` (`KELTA_TRIGGERS`, `KELTA_EVENTS`) | 09 |
+
+## The gate
+
+Slice 16 reuses slice p2/39's phase-generalized runner; nothing else about the gate changes.
+
+- **The gate list** `acceptance/gate/p3.yaml`, with `env: { KN_PHASE: "3" }`: every Phase 2 entry
+  again, the new `acceptance/automation/` suite, and each slice's cases in other suites (which move
+  their `cases:` counts then).
+- **Later-phase cases by rule** (Craig, 2026-11-02): a case tagged `forSlice('p4/…')` or later is
+  out of the Phase 3 gate.
+- **The stacks**: no new service. Mailpit (Phase 2) receives the email step's mail; the git
+  connector's cases run against a disposable GitHub-API stand-in in the stack (slice 15 picks it),
+  never against github.com.
+- **Exit**: both topologies pass twice in a row on one `distribution.yaml` hash and one kn-dev
+  commit; `reports/p3-gate.json` and `reports/p3-parity.md` committed; tag `phase-3`; ROADMAP's
+  Phase 3 status.
+
+## Questions for Craig
+
+Product calls only; each with a recommendation.
+
+- **Q1. Inbound webhook flows in Phase 3?** `core.flows.webhook-triggers` is `later` (14 requests
+  in 30 days), but the ROADMAP's Phase 3 gate names inbound webhooks, and the tenants sending them
+  cannot move without them. *Recommendation:* re-decide it `port` in Phase 3 as slice 14, with
+  Standard Webhooks signatures and the secret in the vault.
+- **Q2. Scripts stay out of Phase 3?** No tenant has a script, script trigger or record script, but
+  2 tenants have 39 active `INVOKE_SCRIPT` steps. The sandbox is Phase 4's wasm runtime (WIT world
+  `kn:extension`), which modules need anyway. *Recommendation:* keep the script rows `later`, drop
+  "scripts" and "record scripts" from the ROADMAP's Phase 3 list, and build the `script` tool right
+  after Phase 4, before those two tenants move.
+- **Q3. `SQL_QUERY` becomes `record.query`?** The row is a reviewed `port`, but raw SQL from a flow
+  runs outside authorization, field security and the query engine's limits, and Phase 2's
+  aggregates (spec p2/03) answer the counts and sums flows use it for. *Recommendation:* re-decide
+  `core.flows.sql-query` as `change`, done by `record.query`; the Phase 7 converter maps each
+  tenant's queries and flags any that need more.
+- **Q4. Retention and erasure policies in Phase 3: logs only?** The ROADMAP calls them foundational,
+  but per-collection record retention, legal hold and GDPR erasure have no use today
+  (`core.identity-data.anonymization` 0 requests, `telehealth.archival` 0 rows). *Recommendation:*
+  Phase 3 ships retention of the platform's own logs (slice 04); record retention, legal hold and
+  erasure become one slice when a tenant needs them, on the same job types and data
+  classification (spec p2/21).
+- **Q5. Git connector credential: a fine-grained personal access token first?** A GitHub App needs
+  registering an app per install and a private key in the vault; a fine-grained PAT scoped to one
+  repository works for any install today. *Recommendation:* the PAT credential type first, the
+  GitHub App type second (it joins `credential-types` without a change to the connector).
+- **Q6. OAuth 2.0 credentials in the vault?** Today's vault can run an authorization-code flow
+  (7 tenants hold 14 credentials, 0 requests in 30 days), but it never refreshes a token and never
+  mints one for a client-credentials credential, so neither OAuth type works end to end. Phase 3's
+  consumers (SMTP auth, GitHub, webhook secrets) need only static secrets. *Recommendation:* static types in Phase
+  3; OAuth credentials join with their first consumer (`kn-external-data`'s call API or an OAuth
+  SMTP provider), as a `credential-types` entry plus a refresh job type.
