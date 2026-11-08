@@ -21018,6 +21018,402 @@
       "resource": "tiers"
     },
     {
+      "description": "What can start a flow (spec p3/02 C14), each with the schema of a flow's trigger config. Only packages write it; every API caller may read it.",
+      "displayField": "displayName",
+      "displayName": "Trigger types",
+      "fieldGrants": false,
+      "fields": [
+        {
+          "description": "The natural key a flow's trigger.type names.",
+          "name": "key",
+          "required": true,
+          "type": "STRING",
+          "unique": true,
+          "validation": {
+            "maxLength": 50,
+            "pattern": "^[a-z][a-z0-9-]{0,49}$"
+          }
+        },
+        {
+          "description": "The label the designer shows.",
+          "name": "displayName",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100,
+            "minLength": 1
+          }
+        },
+        {
+          "description": "What starts a flow of this type.",
+          "name": "description",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 1000,
+            "minLength": 1
+          }
+        },
+        {
+          "description": "The JSON Schema (spec p1/04's subset) of a flow's trigger.config.",
+          "name": "configSchema",
+          "required": true,
+          "schema": "https://schemas.kelta.io/kn-protocol/schemas/catalogs/trigger-types.v1.schema.json#/properties/configSchema",
+          "type": "JSON"
+        },
+        {
+          "default": false,
+          "description": "True: an active flow of this type needs runAs, an active user of the tenant.",
+          "name": "requiresRunAs",
+          "required": true,
+          "type": "BOOLEAN"
+        },
+        {
+          "description": "The JSON Schema of what the trigger puts in the run state (spec p3/03).",
+          "name": "runState",
+          "required": true,
+          "schema": "https://schemas.kelta.io/kn-protocol/schemas/catalogs/trigger-types.v1.schema.json#/properties/runState",
+          "type": "JSON"
+        },
+        {
+          "description": "The slice that added it.",
+          "name": "since",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 20,
+            "pattern": "^p[0-9]+/[0-9a-z]+$"
+          }
+        }
+      ],
+      "immutableFields": [
+        "key"
+      ],
+      "name": "trigger-types",
+      "naturalKey": [
+        "key"
+      ],
+      "readOnly": true,
+      "table": "trigger_type"
+    },
+    {
+      "collection": "trigger-types",
+      "records": [
+        {
+          "configSchema": {
+            "additionalProperties": false,
+            "properties": {},
+            "type": "object"
+          },
+          "description": "Started by the launch API or by a scheduled job of the flow.run job type. The run acts as its caller or the job's runAs.",
+          "displayName": "Manual",
+          "key": "manual",
+          "requiresRunAs": false,
+          "runState": {
+            "properties": {
+              "input": {
+                "type": "object"
+              },
+              "trigger": {
+                "type": "object"
+              }
+            },
+            "required": [
+              "trigger",
+              "input"
+            ],
+            "type": "object"
+          },
+          "since": "p3/02"
+        }
+      ]
+    },
+    {
+      "description": "What a flow's task state can call (spec p3/02 C10, C11): core tools and module ports from packages, and a tenant's subflow tools (kind flow), the only rows a tenant writes.",
+      "displayField": "displayName",
+      "displayName": "Flow tools",
+      "fields": [
+        {
+          "description": "The natural key a task's tool names. A tenant's key starts tenant. (toolKeyReserved). Immutable.",
+          "name": "key",
+          "required": true,
+          "type": "STRING",
+          "unique": true,
+          "validation": {
+            "maxLength": 100,
+            "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$"
+          }
+        },
+        {
+          "description": "The label the designer shows.",
+          "name": "displayName",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100,
+            "minLength": 1
+          }
+        },
+        {
+          "description": "What the tool does.",
+          "name": "description",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 1000
+          }
+        },
+        {
+          "description": "The group the designer shows it under.",
+          "name": "category",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 50,
+            "pattern": "^[a-z][a-z0-9-]*$"
+          }
+        },
+        {
+          "description": "How it runs: core, a kn-core handler; port, a system module's port; flow, a tenant subflow. module, api-operation and script are reserved. A tenant writes only flow rows. Immutable.",
+          "enum": [
+            "core",
+            "port",
+            "flow",
+            "module",
+            "api-operation",
+            "script"
+          ],
+          "name": "kind",
+          "required": true,
+          "type": "STRING"
+        },
+        {
+          "description": "The JSON Schema (spec p1/04's subset) of a task's parameters. Not on a flow row: the flow's is the tool's.",
+          "name": "inputSchema",
+          "schema": "https://schemas.kelta.io/kn-protocol/schemas/catalogs/flow-tools.v1.schema.json#/properties/inputSchema",
+          "type": "JSON"
+        },
+        {
+          "description": "The JSON Schema of the tool's result. Not on a flow row.",
+          "name": "outputSchema",
+          "schema": "https://schemas.kelta.io/kn-protocol/schemas/catalogs/flow-tools.v1.schema.json#/properties/outputSchema",
+          "type": "JSON"
+        },
+        {
+          "description": "The error names the tool raises, which a task's catch and retry may name.",
+          "name": "errors",
+          "schema": "https://schemas.kelta.io/kn-protocol/schemas/catalogs/flow-tools.v1.schema.json#/properties/errors",
+          "type": "JSON"
+        },
+        {
+          "description": "The trigger types of the flows that may use it; empty: every flow.",
+          "name": "triggerTypes",
+          "schema": "https://schemas.kelta.io/kn-protocol/schemas/catalogs/flow-tools.v1.schema.json#/properties/triggerTypes",
+          "type": "JSON"
+        },
+        {
+          "description": "A task's timeout when it sets none.",
+          "name": "timeoutSeconds",
+          "type": "INTEGER",
+          "validation": {
+            "minValue": 1.0
+          }
+        },
+        {
+          "description": "The largest timeoutSeconds a task may set.",
+          "name": "maxTimeoutSeconds",
+          "type": "INTEGER",
+          "validation": {
+            "minValue": 1.0
+          }
+        },
+        {
+          "description": "The retry policy a task gets when it has none.",
+          "name": "retry",
+          "schema": "https://schemas.kelta.io/kn-protocol/schemas/catalogs/flow-tools.v1.schema.json#/properties/retry",
+          "type": "JSON"
+        },
+        {
+          "default": false,
+          "description": "Whether a repeated call with the step's idempotency key has no further effect.",
+          "name": "idempotent",
+          "required": true,
+          "type": "BOOLEAN"
+        },
+        {
+          "description": "The components key of the designer's parameter form; empty: the generic JSON Schema form.",
+          "name": "configEditor",
+          "reference": {
+            "collection": "components"
+          },
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100,
+            "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$"
+          }
+        },
+        {
+          "description": "Kind flow only: the flow it runs, which must have an inputSchema. The flow cannot be deleted while a tool names it.",
+          "name": "flow",
+          "reference": {
+            "collection": "flows"
+          },
+          "type": "STRING",
+          "validation": {
+            "maxLength": 63,
+            "pattern": "^[a-z][a-z0-9-]{0,62}$"
+          }
+        },
+        {
+          "description": "The slice that added it (package entries).",
+          "name": "since",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 20,
+            "pattern": "^p[0-9]+/[0-9a-z]+$"
+          }
+        }
+      ],
+      "immutableFields": [
+        "key",
+        "kind"
+      ],
+      "name": "flow-tools",
+      "naturalKey": [
+        "key"
+      ],
+      "readPermission": [
+        "MANAGE_WORKFLOWS"
+      ],
+      "table": "flow_tool",
+      "writePermission": [
+        "MANAGE_WORKFLOWS"
+      ]
+    },
+    {
+      "description": "A tenant's automations (spec p3/02): a trigger, a state machine in the flow language and how it runs. Every save is checked completely and kept in the metadata history; a run pins the version it started with.",
+      "displayField": "displayName",
+      "displayName": "Flows",
+      "fields": [
+        {
+          "description": "The natural key: unique per tenant, what a subflow tool and a scheduled job name. Immutable.",
+          "name": "name",
+          "required": true,
+          "type": "STRING",
+          "unique": true,
+          "validation": {
+            "maxLength": 63,
+            "pattern": "^[a-z][a-z0-9-]{0,62}$"
+          }
+        },
+        {
+          "description": "The label the designer and the run history show.",
+          "name": "displayName",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100,
+            "minLength": 1
+          }
+        },
+        {
+          "description": "What the flow is for.",
+          "name": "description",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 1000
+          }
+        },
+        {
+          "default": false,
+          "description": "True lets its trigger start it. Activation needs a runnable flow: a run-as user when the trigger type needs one, and no state type or tool that has not landed (FLOW_NOT_RUNNABLE).",
+          "name": "active",
+          "required": true,
+          "type": "BOOLEAN"
+        },
+        {
+          "description": "What starts it (kn-protocol flow-trigger.v1): a trigger-types key and its config, checked against that type's configSchema.",
+          "name": "trigger",
+          "required": true,
+          "schema": "https://schemas.kelta.io/kn-protocol/schemas/flows/flow-trigger.v1.schema.json",
+          "type": "JSON"
+        },
+        {
+          "description": "The JSON Schema (spec p1/04's subset) of a launch's input; a subflow tool's parameters.",
+          "name": "inputSchema",
+          "schema": "https://schemas.kelta.io/kn-protocol/schemas/settings/definition-schema.v1.schema.json",
+          "type": "JSON"
+        },
+        {
+          "description": "The JSON Schema of the flow's result; a subflow tool's output.",
+          "name": "outputSchema",
+          "schema": "https://schemas.kelta.io/kn-protocol/schemas/settings/definition-schema.v1.schema.json",
+          "type": "JSON"
+        },
+        {
+          "description": "The state machine (kn-protocol flow-definition.v1): startAt and states. Each problem is a 422 FLOW_* error at its member.",
+          "name": "definition",
+          "required": true,
+          "schema": "https://schemas.kelta.io/kn-protocol/schemas/flows/flow-definition.v1.schema.json",
+          "type": "JSON"
+        },
+        {
+          "description": "The email of the user a run acts as: it must name a user of the tenant, and an active flow whose trigger type requiresRunAs needs an ACTIVE one.",
+          "name": "runAs",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 320
+          }
+        },
+        {
+          "default": "full",
+          "description": "What a run records per step: every step, failed steps only, or none.",
+          "enum": [
+            "full",
+            "errors",
+            "none"
+          ],
+          "name": "stepLogging",
+          "required": true,
+          "type": "STRING"
+        },
+        {
+          "description": "A run's deadline; empty uses the platform's.",
+          "name": "timeoutSeconds",
+          "type": "INTEGER",
+          "validation": {
+            "minValue": 1.0
+          }
+        },
+        {
+          "description": "How long finished runs are kept, 1 to 3650 days; empty uses the platform's.",
+          "name": "retentionDays",
+          "type": "INTEGER",
+          "validation": {
+            "maxValue": 3650.0,
+            "minValue": 1.0
+          }
+        },
+        {
+          "description": "The designer's canvas positions. The engine never reads it.",
+          "name": "layout",
+          "type": "JSON"
+        }
+      ],
+      "immutableFields": [
+        "name"
+      ],
+      "name": "flows",
+      "naturalKey": [
+        "name"
+      ],
+      "readPermission": [
+        "MANAGE_WORKFLOWS"
+      ],
+      "table": "flow",
+      "writePermission": [
+        "MANAGE_WORKFLOWS"
+      ]
+    },
+    {
       "records": [
         {
           "allowedScopes": [
@@ -24204,6 +24600,78 @@
           "schema": {
             "maximum": 1000,
             "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "flows",
+          "default": 200,
+          "description": "The most states one flow definition may hold, counting every parallel branch and map iterator (spec p3/02 C12).",
+          "exposure": "admin",
+          "key": "flows.definition.max-states",
+          "label": "Flow states",
+          "schema": {
+            "maximum": 10000,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "flows",
+          "default": 262144,
+          "description": "The largest flow definition, in bytes of compact JSON (spec p3/02 C12).",
+          "exposure": "admin",
+          "key": "flows.definition.max-bytes",
+          "label": "Flow definition size",
+          "schema": {
+            "maximum": 4194304,
+            "minimum": 1024,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "flows",
+          "default": 5,
+          "description": "How deep parallel branches and map iterators may nest in one flow definition (spec p3/02 C12).",
+          "exposure": "admin",
+          "key": "flows.definition.max-depth",
+          "label": "Flow nesting depth",
+          "schema": {
+            "maximum": 20,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "flows",
+          "default": 10,
+          "description": "The largest maxRetries a flow's retrier may set (spec p3/02 C12, C15).",
+          "exposure": "admin",
+          "key": "flows.definition.max-retry",
+          "label": "Flow retries",
+          "schema": {
+            "maximum": 100,
+            "minimum": 0,
             "type": "integer"
           }
         }
