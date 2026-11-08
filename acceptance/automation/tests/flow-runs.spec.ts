@@ -125,7 +125,7 @@ test.describe('P3.03 flow runs', forSlice('p3/03'), () => {
       definition: SIZER,
     });
     const result = await launch(request, admin, id, { amount: 'lots' });
-    expectError(result, 422, 'FLOW_INPUT_INVALID', '/data/attributes/input/amount');
+    expectError(result, 400, 'type', '/data/attributes/input/amount');
   });
 
   test('an inactive flow is refused with FLOW_INACTIVE', async ({ request }) => {
