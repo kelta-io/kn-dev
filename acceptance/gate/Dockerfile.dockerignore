@@ -1,6 +1,8 @@
 # Runner context: acceptance plus the exact pinned verification tools; no application source.
 *
 !acceptance
+# The sample bundles' sources (env.sh packs one for the config suite).
+!samples
 **/node_modules
 **/.out
 **/test-results
