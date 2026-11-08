@@ -106,7 +106,7 @@ test.describe('P3.02 flow definitions', forSlice('p3/02'), () => {
 
   test('an unknown trigger type is refused', async ({ request }) => {
     const result = await postFlow(request, admin, { trigger: { type: 'carrier-pigeon', config: {} } });
-    expectError(result, 422, 'FLOW_TRIGGER_UNKNOWN', '/data/attributes/trigger/type');
+    expectError(result, 400, 'reference', '/data/attributes/trigger/type');
   });
 
   test('choice rules use the structured operators', async ({ request }) => {

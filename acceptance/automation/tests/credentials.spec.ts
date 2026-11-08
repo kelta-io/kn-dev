@@ -138,7 +138,7 @@ test.describe('P3.05 credentials vault', forSlice('p3/05'), () => {
       credentialType: SMTP_LOGIN,
       properties: { host: 'smtp.example.com', username: 'x' },
     });
-    expectError(result, 400, 'CREDENTIAL_TYPE_NOT_ALLOWED', '/data/attributes/credentialType');
+    expectError(result, 400, 'credentialTypeNotAllowed', '/data/attributes/credentialType');
   });
 
   test('the credential type cannot change after create', async ({ request }) => {
@@ -327,7 +327,7 @@ test.describe('P3.05 platform credentials', forSlice('p3/05'), () => {
       credentialType: GITHUB_TOKEN,
       properties: { apiBaseUrl: 'https://api.github.com', repository: 'example/config' },
     });
-    expectError(result, 400, 'CREDENTIAL_TYPE_NOT_ALLOWED', '/data/attributes/credentialType');
+    expectError(result, 400, 'credentialTypeNotAllowed', '/data/attributes/credentialType');
   });
 
   test('a tenant admin cannot reach platform credentials', async ({ request }) => {

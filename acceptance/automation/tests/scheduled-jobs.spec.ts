@@ -80,25 +80,25 @@ test.describe('P3.01 scheduled jobs', forSlice('p3/01'), () => {
   test('an invalid cron is refused at its pointer', async ({ request }) => {
     for (const cron of ['61 * * * *', '* * * *', '0 0 0 * * *', 'every day']) {
       const result = await postScheduledJob(request, admin, { cron });
-      expectError(result, 422, 'INVALID_CRON', '/data/attributes/cron');
+      expectError(result, 400, 'cronInvalid', '/data/attributes/cron');
     }
   });
 
   test('an unknown time zone is refused', async ({ request }) => {
     const result = await postScheduledJob(request, admin, { timeZone: 'Mars/Olympus_Mons' });
-    expectError(result, 422, 'INVALID_TIME_ZONE', '/data/attributes/timeZone');
+    expectError(result, 400, 'timeZoneUnknown', '/data/attributes/timeZone');
   });
 
   test("parameters outside the type's schema are refused at their pointer", async ({ request }) => {
     const result = await postScheduledJob(request, admin, { parameters: { dryRun: 'yes', maxAgeDays: 60 } });
-    expect(result.status, show(result)).toBe(422);
+    expect(result.status, show(result)).toBe(400);
     const errors = (result.body.errors as { source?: { pointer?: string } }[]) ?? [];
     expect(errors.some((error) => error.source?.pointer === '/data/attributes/parameters/dryRun'), show(result)).toBe(true);
   });
 
   test('an unknown job type is refused', async ({ request }) => {
     const result = await postScheduledJob(request, admin, { jobType: 'core.does-not-exist' });
-    expect(result.status, show(result)).toBe(422);
+    expectError(result, 400, 'reference', '/data/attributes/jobType');
   });
 
   test("run now queues a run that succeeds with the type's output", async ({ request }) => {
@@ -173,13 +173,13 @@ test.describe('P3.01 scheduled jobs', forSlice('p3/01'), () => {
     const typeTimeout = Number(resourcesOf(types)[0]?.attributes.timeoutSeconds);
     expect(Number.isFinite(typeTimeout), show(types)).toBe(true);
     const result = await postScheduledJob(request, admin, { timeoutSeconds: typeTimeout + 1 });
-    expect(result.status, show(result)).toBe(422);
+    expectError(result, 400, 'timeoutAboveType', '/data/attributes/timeoutSeconds');
   });
 
   test('runAs must name an active user of the tenant', async ({ request }) => {
     // The retention type runs as the system: runAs is refused on it, whatever it names.
     const result = await postScheduledJob(request, admin, { runAs: 'nobody@example.com' });
-    expect(result.status, show(result)).toBe(422);
+    expectError(result, 400, 'runAsNotAllowed', '/data/attributes/runAs');
   });
 
   test('a member cannot create, edit or run a scheduled job', async ({ request }) => {
