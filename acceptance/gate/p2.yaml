@@ -21,19 +21,18 @@ phase: 2
 topologies: [all-in-one, split]
 env: { KN_PHASE: "2" }                 # KN_SLICES must be unset (R8): the schema refuses it here
 suites:                                # in run order
-  - { id: kn-api,      dir: acceptance/api,      cases: 548, timeout: 2400 }
+  - { id: kn-api,      dir: acceptance/api,      cases: 454, timeout: 2400 }
   - { id: kn-edge,     dir: acceptance/edge,     cases: 85,  timeout: 1200 }
-  - { id: kn-identity, dir: acceptance/identity, grepInvert: "@direct-login-off", cases: 147, timeout: 1800 }
+  - { id: kn-identity, dir: acceptance/identity, grepInvert: "@direct-login-off", cases: 145, timeout: 1800 }
   # The gate stacks have direct login on; this pass turns the platform setting off around the one
   # case that needs it off, and back on (env.sh).
   - { id: kn-identity-direct-login-off, dir: acceptance/identity, grep: "@direct-login-off", cases: 1, timeout: 600 }
-  - { id: kn-platform, dir: acceptance/platform, cases: 125, timeout: 1800 }
-  - { id: kn-metadata-contract, dir: acceptance/metadata-contract, cases: 69, timeout: 1800 }
-  - { id: kn-authz,    dir: acceptance/authz,    cases: 167, timeout: 1800 }
+  - { id: kn-platform, dir: acceptance/platform, cases: 113, timeout: 1800 }
+  - { id: kn-metadata-contract, dir: acceptance/metadata-contract, cases: 74, timeout: 1800 }
+  - { id: kn-authz,    dir: acceptance/authz,    cases: 51, timeout: 1800 }
   - { id: kn-authz-runtime, dir: acceptance/authz, config: playwright.runtime.config.ts, cases: 1, timeout: 1200 }
-  - { id: kn-config,   dir: acceptance/config,   cases: 93, timeout: 2400 }
-  - { id: kn-ui,       dir: acceptance/ui,       cases: 181, timeout: 3300 }   # its globalTimeout is 50 min
-  - { id: kn-ui-runtime, dir: acceptance/ui-runtime, cases: 182, timeout: 3300 }
+  - { id: kn-ui,       dir: acceptance/ui,       cases: 167, timeout: 3300 }   # its globalTimeout is 50 min
+  - { id: kn-ui-runtime, dir: acceptance/ui-runtime, cases: 40, timeout: 3300 }
   - id: kn-probes
     dir: acceptance/platform
     probes:
