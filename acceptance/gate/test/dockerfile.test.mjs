@@ -42,6 +42,19 @@ describe("the runner Dockerfile", () => {
     }
   });
 
+  test("every COPY from the context is in the context (Dockerfile.dockerignore)", () => {
+    // The ignore file excludes everything (`*`) and lists what the runner may see; a COPY of a
+    // path it leaves out fails only on the build ("not found").
+    const ignore = readFileSync(path.join(GATE_DIR, "Dockerfile.dockerignore"), "utf-8").split("\n");
+    const kept = new Set(ignore.filter((line) => line.startsWith("!")).map((line) => line.slice(1).trim()));
+    const copies = [...code.matchAll(/^COPY (?!--)(.+)$/gm)].map((m) => m[1].trim().split(/\s+/).slice(0, -1));
+    for (const source of copies.flat()) {
+      const parts = source.replace(/\/$/, "").split("/");
+      const covered = parts.some((_, i) => kept.has(parts.slice(0, i + 1).join("/")));
+      assert.ok(covered, `${source} is listed in Dockerfile.dockerignore`);
+    }
+  });
+
   test("installs every suite of the gate list", () => {
     const suites = ["p1.yaml", "p2.yaml"].flatMap((name) => loadList(path.join(GATE_DIR, name)).list.suites);
     const installed = code.match(/^RUN for suite in ([^;]+); do/m)[1].trim().split(/\s+/);
