@@ -899,11 +899,11 @@ job.
   guest); `kn/config/`; `ui-runtime/`; `metadata-contract/` for every config type, the round
   trip included. Masking is not in the gate: its row stays `later` (spec p2 → Decisions, Q1).
 
-**Phase 3 — Automation**: flow engine + core handlers, scripts, scheduled jobs, inbound
-webhooks, NATS triggers, Wait/resume, approvals + inbox + locking, record scripts.
-**Data-driven:** `flow-tools` catalog drives the designer (incl. tenant subflow, API-operation
-and script tools), `trigger-types`, `event-types` with schemas, `job-types` (every sweep and
-retention loop is a visible `scheduled-jobs` row), retention + erasure policies. **Tenant
+**Phase 3 — Automation**: flow engine + core handlers, scheduled jobs, inbound webhooks, NATS
+triggers, Wait/resume, approvals + inbox + locking. **Data-driven:** `flow-tools` catalog drives
+the designer (tenant subflow tools now; API-operation and script tools join with their engines),
+`trigger-types`, `event-types` with schemas, `job-types` (every sweep and retention loop is a
+visible `scheduled-jobs` row), retention of the platform's own logs. **Tenant
 config as code:** the per-tenant git connector with the credentials vault: a repo, branch and path
 setting, "save to git" opening a pull request, scheduled drift detection shown in the UI; GitHub
 first, plain git over HTTPS later (spec p2 → Decisions, Q4).
@@ -911,8 +911,11 @@ first, plain git over HTTPS later (spec p2 → Decisions, Q4).
   webhooks, approvals + inbox, email send. After this gate, a tenant that uses only core
   features can start its migration.
 - Slices: [`specs/p3/README.md`](specs/p3/README.md) (draft, 2026-11-08): slices 01–16, their
-  order, design calls and the questions for Craig (inbound webhooks, scripts, `SQL_QUERY`,
-  retention scope, the git credential, OAuth credentials).
+  order and design calls. Craig's decisions (2026-11-08, its Decisions section): inbound webhooks
+  are in; scripts and record scripts come right after Phase 4 on its wasm runtime; no raw SQL in
+  flows (`record.query`); record retention, legal hold and erasure wait for a tenant that needs
+  them; the git connector starts with a fine-grained PAT; OAuth credentials join with their first
+  consumer.
 
 **Phase 4 — Module host v2 + SDKs**: everything in protocol v2 incl. the **wasm runtime mode**
 (WIT world `kn:extension`, Rust + JS guest SDKs), edge module routing incl.
