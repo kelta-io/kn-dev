@@ -17,6 +17,9 @@ info:
 
     `GET /internal/message-templates/{tenantId}/{key}` is served by kn-core. Caller: kn-notify,
     on every send (no cache).
+
+    `POST /internal/notify/credential-tests` is served by kn-notify (kn-dev spec p3/05 C17).
+    Caller: kn-core, running an `smtp-login` platform credential's test. Neither body is logged.
 paths:
   /internal/notify/send:
     post:
@@ -44,6 +47,30 @@ paths:
         '401':
           description: A missing or wrong internal token.
         '404': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+  /internal/notify/credential-tests:
+    post:
+      operationId: notifyCredentialTest
+      summary: Tests an opened smtp-login credential against the relay (kn-notify).
+      security:
+        - internalToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '../../schemas/internal/notify-credential-test.v1.schema.json#/$defs/request' }
+      responses:
+        '200':
+          description: How the test went; a failed test is a 200 with its code.
+          headers:
+            Cache-Control:
+              schema: { const: no-store }
+          content:
+            application/json:
+              schema: { $ref: '../../schemas/internal/notify-credential-test.v1.schema.json#/$defs/answer' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401':
+          description: A missing or wrong internal token.
         '503': { $ref: '#/components/responses/Error' }
   /internal/message-templates/{tenantId}/{key}:
     get:

@@ -379,6 +379,124 @@
     {
       "server": "/{tenantSlug}",
       "method": "GET",
+      "path": "/api/admin/platform-credential-tests",
+      "operationId": "listPlatformCredentialTests",
+      "caller": "platform",
+      "body": false,
+      "families": [
+        "filter",
+        "page"
+      ],
+      "familyParameters": [
+        "filter[credential]",
+        "page[number]",
+        "page[size]"
+      ],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/platform-credentials.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/admin/platform-credential-tests",
+      "operationId": "createPlatformCredentialTest",
+      "caller": "platform",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 201,
+      "file": "openapi/core/platform-credentials.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/admin/platform-credential-tests/{id}",
+      "operationId": "getPlatformCredentialTest",
+      "caller": "platform",
+      "body": false,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/platform-credentials.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/admin/platform-credentials",
+      "operationId": "listPlatformCredentials",
+      "caller": "platform",
+      "body": false,
+      "families": [
+        "filter",
+        "page"
+      ],
+      "familyParameters": [
+        "filter[name]",
+        "page[number]",
+        "page[size]"
+      ],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/platform-credentials.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/admin/platform-credentials",
+      "operationId": "createPlatformCredential",
+      "caller": "platform",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 201,
+      "file": "openapi/core/platform-credentials.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/admin/platform-credentials/{id}",
+      "operationId": "getPlatformCredential",
+      "caller": "platform",
+      "body": false,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/platform-credentials.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "PATCH",
+      "path": "/api/admin/platform-credentials/{id}",
+      "operationId": "updatePlatformCredential",
+      "caller": "platform",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/platform-credentials.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "DELETE",
+      "path": "/api/admin/platform-credentials/{id}",
+      "operationId": "deletePlatformCredential",
+      "caller": "platform",
+      "body": false,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 204,
+      "file": "openapi/core/platform-credentials.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
       "path": "/api/admin/search-indexes",
       "operationId": "listSearchIndexes",
       "caller": "admin",
@@ -873,6 +991,185 @@
       "parameters": [],
       "success": 200,
       "file": "openapi/core/collections.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/credential-tests",
+      "operationId": "listCredentialTests",
+      "caller": "member",
+      "body": false,
+      "families": [
+        "fields",
+        "filter",
+        "page",
+        "sort"
+      ],
+      "familyParameters": [
+        "fields[{type}]",
+        "filter[credential]",
+        "filter[status]",
+        "page[number]",
+        "page[size]",
+        "sort"
+      ],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/credentials.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/credential-tests",
+      "operationId": "createCredentialTest",
+      "caller": "admin",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 201,
+      "file": "openapi/core/credentials.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/credential-tests/{id}",
+      "operationId": "getCredentialTest",
+      "caller": "member",
+      "body": false,
+      "families": [
+        "fields"
+      ],
+      "familyParameters": [
+        "fields[{type}]"
+      ],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/credentials.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/credential-types",
+      "operationId": "listCredentialTypes",
+      "caller": "member",
+      "body": false,
+      "families": [
+        "fields",
+        "filter",
+        "page",
+        "sort"
+      ],
+      "familyParameters": [
+        "fields[{type}]",
+        "filter[key]",
+        "filter[owner]",
+        "page[number]",
+        "page[size]",
+        "sort"
+      ],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/credentials.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/credential-types/{id}",
+      "operationId": "getCredentialType",
+      "caller": "member",
+      "body": false,
+      "families": [
+        "fields"
+      ],
+      "familyParameters": [
+        "fields[{type}]"
+      ],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/credentials.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/credentials",
+      "operationId": "listCredentials",
+      "caller": "member",
+      "body": false,
+      "families": [
+        "fields",
+        "filter",
+        "page",
+        "sort"
+      ],
+      "familyParameters": [
+        "fields[{type}]",
+        "filter[active]",
+        "filter[credentialType]",
+        "filter[name]",
+        "page[number]",
+        "page[size]",
+        "sort"
+      ],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/credentials.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/credentials",
+      "operationId": "createCredential",
+      "caller": "admin",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 201,
+      "file": "openapi/core/credentials.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/credentials/{id}",
+      "operationId": "getCredential",
+      "caller": "member",
+      "body": false,
+      "families": [
+        "fields"
+      ],
+      "familyParameters": [
+        "fields[{type}]"
+      ],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/credentials.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "PATCH",
+      "path": "/api/credentials/{id}",
+      "operationId": "updateCredential",
+      "caller": "admin",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/credentials.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "DELETE",
+      "path": "/api/credentials/{id}",
+      "operationId": "deleteCredential",
+      "caller": "admin",
+      "body": false,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 204,
+      "file": "openapi/core/credentials.yaml"
     },
     {
       "server": "/{tenantSlug}",

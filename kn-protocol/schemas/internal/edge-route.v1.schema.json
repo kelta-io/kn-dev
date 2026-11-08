@@ -175,7 +175,7 @@
           },
           "uniqueItems": true,
           "maxItems": 16,
-          "description": "Inputs to the route policies (Phase 1: admin)."
+          "description": "Inputs to the route policies: `admin` (Phase 1), `session-only` (kn-dev spec p3/05 C11: a personal access token, a guest or a missing `amr` is refused by `pat-no-session-only`)."
         },
         "kind": {
           "enum": [
@@ -384,7 +384,7 @@
           },
           "uniqueItems": true,
           "maxItems": 16,
-          "description": "Inputs to the route policies (Phase 1: admin)."
+          "description": "Inputs to the route policies: `admin` (Phase 1), `session-only` (kn-dev spec p3/05 C11: a personal access token, a guest or a missing `amr` is refused by `pat-no-session-only`)."
         },
         "kind": {
           "enum": [

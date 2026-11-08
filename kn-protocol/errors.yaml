@@ -197,7 +197,7 @@ codes:
     title: Forbidden
     detail: "This change needs a signed-in session"
     since: p2/31
-    description: "R32, R49: a personal access token needs a live approval of the digest, or the tenant setting `config.apply.destructive-by-pat`; a guard setting needs a session or an approval."
+    description: "R32, R49: a personal access token needs a live approval of the digest, or the tenant setting `config.apply.destructive-by-pat`; a guard setting needs a session or an approval. (kn-dev spec p3/05 C10) A `credentials` write on a personal access token that sets or clears a secret or changes a binding property, unless the tenant allows `config.apply.destructive-by-pat`."
   - code: REPLACE_PUBLIC_REFERENCE
     status: 409
     title: Conflict
@@ -508,6 +508,36 @@ codes:
     detail: "A user can hold at most <n> active personal access tokens"
     since: p2/01
     description: "kn-core's token mint (`openapi/core/tokens.yaml`): the owner already holds `pat.max-live-per-user` live tokens (not revoked, not expired). Counted under a lock on the owner's row, so concurrent mints cannot pass the limit (spec p2/01 C4, R5). Revoke a token, or wait for one to expire."
+  - code: CREDENTIAL_TYPE_NOT_TESTABLE
+    status: 422
+    title: Unprocessable Entity
+    detail: "Credentials of this type have no test"
+    since: p3/05
+    description: "`POST /api/credential-tests` (or the platform route) for a credential whose `credential-types` entry has `testable: false` (kn-dev spec p3/05 C15). Nothing is sent or recorded."
+  - code: CREDENTIAL_TEST_TOO_SOON
+    status: 429
+    title: Too Many Requests
+    detail: "This credential was tested too recently"
+    since: p3/05
+    description: "A second test of one credential within `vault.test.min-interval-seconds`, or a test past the tenant's `vault.test.max-per-minute` (kn-dev spec p3/05 C15). `Retry-After` gives the seconds to wait. Nothing is sent or recorded."
+  - code: CREDENTIAL_UNAVAILABLE
+    status: 422
+    title: Unprocessable Entity
+    detail: "The credential is not available"
+    since: p3/05
+    description: "A read capability (`POST /internal/vault/capabilities/{key}/reads`, kn-dev spec p3/05 C13) found no usable credential: none is named, it is missing, inactive or of another type, it has no secret, or its envelope does not open. The log has the reason, never a value. Also kn-notify's delivery code for this refusal (spec p2/07 C12): a permanent `FAILED`."
+  - code: CREDENTIAL_NEEDS_TLS
+    status: 422
+    title: Unprocessable Entity
+    detail: "The credential needs a TLS connection"
+    since: p3/05
+    description: "The `notify.smtp` capability (kn-dev spec p3/05 C14) refuses to open the relay's login while `notify.smtp.tls` is `none`: a password never crosses a plaintext session. Also kn-notify's delivery code: a permanent `FAILED`."
+  - code: CREDENTIAL_BINDING_MISMATCH
+    status: 422
+    title: Unprocessable Entity
+    detail: "The credential is bound to another destination"
+    since: p3/05
+    description: "A read capability's destination check (kn-dev spec p3/05 C13) found the consumer's destination differs from the credential's normalized binding properties (`notify.smtp`: `notify.smtp.host` is not the credential's `host`). Also kn-notify's delivery code: a permanent `FAILED`."
   - code: QUOTA_EXCEEDED
     status: 409
     title: Conflict
@@ -788,7 +818,7 @@ constraints:
     description: "A `profile-field-permissions` grant on a field of a collection whose definition has `fieldGrants: false`: no read scope can enforce it (kn-dev spec p2/24 R13). `Collection '<collection>' takes no field grants`, pointer `/data/relationships/fieldId`."
   - code: reference
     since: p1/03
-    description: "A reference value that names no record of the target: `Referenced record '<v>' does not exist in collection '<c>' (field <f>)`, with `meta.field`, `meta.value` and `meta.targetCollection`; or a target collection that does not exist: `Referenced collection does not exist: <c>` (spec p1/03 R16). Also a `23503` on insert or update, at the field (spec p1/08 C23). (kn-dev spec p2/08) A config item's by-key or platform reference that names nothing, at the reference's pointer: `<type> '<key>' does not exist` (G1); a write that closes a cycle of required references: `Reference cycle: <type> '<key>' → … → <type> '<key>'` (G5)."
+    description: "A reference value that names no record of the target: `Referenced record '<v>' does not exist in collection '<c>' (field <f>)`, with `meta.field`, `meta.value` and `meta.targetCollection`; or a target collection that does not exist: `Referenced collection does not exist: <c>` (spec p1/03 R16). Also a `23503` on insert or update, at the field (spec p1/08 C23). (kn-dev spec p2/08) A config item's by-key or platform reference that names nothing, at the reference's pointer: `<type> '<key>' does not exist` (G1); a write that closes a cycle of required references: `Reference cycle: <type> '<key>' → … → <type> '<key>'` (G5). (kn-dev spec p3/05 C12) A reference with `credentialTypes` that names a credential of another type: `<type> '<key>' is not of type <a>, <b>`."
   - code: unknownAttribute
     since: p2/08
     description: "An API write of an attribute the collection does not have: `Collection '<collection>' has no attribute '<field>'`, pointer `/data/attributes/<field>` (kn-dev spec p2/08 C16). The four audit attributes are still dropped, never refused."
@@ -858,6 +888,9 @@ constraints:
   - code: messageKeyReserved
     since: p2/41
     description: "A tenant-created `ui-messages` key that does not start `tenant.` or `label.`. A tenant may still edit a packaged row and add a locale variant of a packaged key (kn-dev spec p2/41 → Copy). Pointer `/data/attributes/key`."
+  - code: credentialTypeNotAllowed
+    since: p3/05
+    description: "A credential's `credentialType` names a `credential-types` entry whose `scopes` lack the row's scope: a platform-only type in a tenant's `credentials`, or a tenant-only type in `platform-credentials` (kn-dev spec p3/05 C8). Pointer `/data/attributes/credentialType`."
   - code: messagePlaceholders
     since: p2/41
     description: "A `ui-messages` write to a key with a packaged row whose `text` does not keep exactly the packaged text's `{placeholders}`, in every plural form (kn-dev spec p2/41 → Copy, Placeholders). Pointer `/data/attributes/text`."

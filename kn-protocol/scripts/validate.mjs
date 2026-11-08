@@ -134,7 +134,7 @@ if (!checkCatalog(catalog)) fail(rel(catalogFile), formatErrors(checkCatalog.err
 const validateEnvelope = ajv.getSchema(envelope.$id)
 const seen = new Set()
 // The semantic rules JSON Schema cannot state (spec p2/11 → Audit event, Coalescing).
-const COALESCED = new Set(['sign-in.failed', 'claim-link.redeem-failed', 'access.denied'])
+const COALESCED = new Set(['sign-in.failed', 'claim-link.redeem-failed', 'access.denied', 'vault-credential.read', 'platform-credential.read'])
 function auditEventProblems(event, entry) {
   const { actor, user, target, client, details } = event.payload ?? {}
   const problems = []
