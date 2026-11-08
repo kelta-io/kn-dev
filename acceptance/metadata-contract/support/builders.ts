@@ -254,6 +254,19 @@ export const builders: Readonly<Record<string, Builder>> = {
       };
     },
   },
+  // Spec p2/28's shared saved views, on a collection of their own; they go with it.
+  'list-views': {
+    async prepare(request) {
+      const collectionId = await createCollection(request);
+      await createField(request, collectionId, { name: 'title', type: 'STRING' });
+      const prefix = uniqueName('acc_p228_view');
+      let n = 0;
+      return {
+        body: () => ({ collectionId, name: `${prefix}_${n++}`, displayName: 'Acc p228 view', columns: ['title'] }),
+        cleanup: () => dropCollection(request, collectionId),
+      };
+    },
+  },
   fields: {
     async prepare(request) {
       const collectionId = await createCollection(request);
