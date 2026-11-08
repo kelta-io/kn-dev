@@ -2,7 +2,7 @@
 import { forSlice } from '../support/slices';
 import { api, expect, signIn, test, type Json } from '../support/runtime';
 import {
-  attrs, createRow, jsonapi, dropRow, expectRefused, included, manifest, memberToken, pointers, removeOwnSetting, rows, setupPath,
+  attrs, createRow, jsonapi, dropRow, expectRefused, included, manifest, memberToken, pointers, removeOwnSetting, rows, routePath,
   tenantB, unique, writeOwnSetting, writeTenantSetting,
 } from '../support/config';
 
@@ -206,7 +206,7 @@ test.describe('P2.23 theme in the shell', forSlice('p2/23'), () => {
     const restore = await writeTenantSetting(request, 'ui.theme.active', null);
     try {
       await signIn(page);
-      await page.goto(`${await setupPath(request, 'ui-themes')}/${id}`);
+      await page.goto(await routePath(request, 'core.themes.edit', { id }));
       const tokens = page.getByTestId('theme-tokens');
       await tokens.getByLabel('primary, light').fill('#0f3d7a');
       await expect(tokens.getByTestId('contrast-primary-fg-primary-light')).toContainText(/\d+\.\d+/);

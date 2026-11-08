@@ -1,7 +1,7 @@
 # P2.41 — Admin as views: no hard-coded admin
 
-> **Status:** Spec approved by Craig, 2026-11-06: Q1, Q2, Q3 and D8 accepted as recommended. Security slice. Not Built. The draft cases in `acceptance/ui-runtime/tests/admin-as-views.spec.ts` have not run. Independent adversarial SPEC review, 2026-11-06: five passes, every finding closed in this text and the annex, final verdict no blocker. D8 was accepted as written. Runtime proof pending.
-> **Repos:** kn-protocol, kn-sdk-rust, kn-core, kn-edge, kn-sdk-web, kn-shell, kn-dev · **Extractor session:** p2/41 extraction, 2026-11-06 · **Implementer session:** not assigned; never the extractor.
+> **Status:** Spec approved by Craig, 2026-11-06: Q1, Q2, Q3 and D8 accepted as recommended. Security slice. **Built 2026-11-07** (§9): `acceptance/ui-runtime/tests/admin-as-views.spec.ts` passed 36 of 36 twice on a local all-in-one stack; no split-topology or gate run yet. Independent adversarial SPEC review, 2026-11-06: five passes, every finding closed in this text and the annex, final verdict no blocker. D8 was accepted as written.
+> **Repos:** kn-protocol, kn-sdk-rust, kn-core, kn-edge, kn-sdk-web, kn-shell, kn-dev · **Extractor session:** p2/41 extraction, 2026-11-06 · **Implementer session:** p2/41 implementation, 2026-11-07.
 > **Reference:** `kelta-io/kelta` at `2b75fbd47d12b0c1af6034276c5d2af3f2c1f505`. Today's Kelta compiles its admin pages; it is evidence of the jobs, not of the design.
 > **Kelta Next evidence:** read at `origin/main` on 2026-11-06: kn-core `479a88f`, kn-shell `94c8897`, kn-sdk-rust and kn-edge `main`. Specs 22, 23, 33, 34, 35 and 36 were read from their open PRs (kelta-io/kn-dev#329, #330, #331).
 
@@ -699,3 +699,79 @@ Slice 35 needed the setup blocks' loading, so these parts are built; the impleme
 
 `VIEW_SETUP_CODE`, `setup_rows_target_views`, the setup-grade permissions and the other seeded
 admin rows are not built.
+
+## 9. Built (2026-11-07)
+
+**PRs.** kn-protocol #104, #133, #134, #136 (the copy of kn-core's regenerated package and config type
+schemas). kn-sdk-rust #63 (`kn.config.reload`), #64 (`ui.safe-mode.entered`). kn-edge #52 (a reload
+reloads the edge's settings). kn-core #115, #148 (ui-messages, the catalog, `messagesVersion`), #149
+(reset, the packaged read, `kn ui reset`, safe mode), #150 (setup-grade permissions, author limits, the
+chrome outlet, the hub golden file), #151 (`kn config refresh`, the hub's reload), #153 (the seeded admin
+views, routes and menus; `setup_rows_target_views`), #154 (a reset names no owner on a personal-row
+type). kn-shell #47, #52, #69 (`$message` and the inline copy editor), #70 (the setup chrome as a view,
+the copy catalog, safe mode), #71 (the setup pages as view blocks). kn-dev #371 (the setup copy skew
+check). No version tag: Phase 2 tags once at the end (Craig, 2026-11-07).
+
+**The run.** Local all-in-one stack (`compose.yaml`, `compose.test.yaml`, `compose.p2.yaml`), `KN_PHASE=2`,
+`KN_SLICES=p2/22,p2/23,p2/29,p2/33,p2/34,p2/35,p2/41`, gate fixtures plus a Solution Manager user for
+`LIMITED_AUTHOR_TOKEN`, one worker. The `kn` image patched every kn-core crate to `main` with #153 and
+#154 and kn-sdk-rust to v0.22.3; the shell image was kn-shell `5cb10a6`; the clock provider was a local
+build (the pinned GHCR digest answered "manifest unknown"). `tests/admin-as-views.spec.ts` passed 36 of
+36 twice in a row. The cases that waited on this slice passed twice: p2/22 C7/C15 (`› the editor keeps a
+nested group`), p2/23 C11 (`› the editor saves a theme and activates it`), p2/35 R24 (`› the builder
+edits a setup view and its own view`). R1 (the Phase 1 UI suite still passes on
+the seeded views): `acceptance/ui` `tests/admin` and `tests/shell` with `KN_PHASE=2` passed 100, failed
+12, on that stack. kn-core #156 (headers on `core.collections.new` and `core.resources`) and two test
+fixes (the wizard keeps every step mounted, so its wait takes the visible step; the code-only example
+is `kn.dialog`, since `kn.button` now has a view placement) cleared a11y, security's CSP walk, the
+wizard and the code-only case on a rebuilt image. The remaining failures are open items below. No
+split-topology or gate run has been made.
+
+**What the run found.** A reset wrote `ownerId: null` into `ui-menus`, which the personal-row guard
+refuses, so every admin-ui reset after a menu edit answered `422 personalField` (fixed by kn-core #154,
+with `reset_puts_an_edited_menu_back`). The draft cases read shapes the build does not have; they now
+read the manifest's `included`, filter `ui-messages` on the server (more than 500 rows), refuse
+`'unsafe-eval'` but not p2/16's `'wasm-unsafe-eval'`, use the shell's `view-not-found` and
+`*-unsupported` test ids, expect a route collision as `422 routePathCollision` (§4 above; the draft
+said 409), read the safe-mode audit event at `/api/audit-events?filter[eventType][eq]=…`, and wait for
+the save's `PATCH` before reloading.
+
+**Design calls and departures.**
+
+- `VIEW_SETUP_CODE` is a view validator diagnostic: the answer is `422 VIEW_INVALID` with
+  `meta.diagnostic: VIEW_SETUP_CODE` and the node's pointer, the envelope of every p2/29 diagnostic.
+- R29's reserved names: a create of a `core.*` or module-prefixed view is refused
+  (`viewNameReserved`) unless its definition, area, `published` and `active` equal the packaged
+  view's, which is what a reset writes. A tenant author cannot take the name with content of its own.
+- The setup chrome blocks are `kn.setup-breadcrumb`, `kn.setup-menu` and `kn.command-palette`.
+- Locale ids are stored lower-case; `label.*` rows default to the setup area.
+- A non-bindable prop holds a literal label (the profile tabs' "System/Object/Field permissions").
+- `core.themes.new` targets the view `core.themes.edit` with `params: {mode: "new"}`.
+- `setup_rows_target_views` (core-model) refuses a setup route that targets a component, an external
+  URL or a view the package does not ship as a published, active setup view; the hub's entries are a
+  sorted golden file.
+
+**Accepted risks and open items.**
+
+- `kn ui reset` and the cross-tenant reset run in a `PlatformFor` transaction, not a `TenantTx`
+  (rule 4): a follow-up moves them.
+- An admin-ui reset that recreates every setup row writes each through the pipeline: about 10 s for
+  41 routes.
+- A user's locale change emits no `manifest.changed`; menu item keys with `_` cannot be overlaid; the
+  managed-by-git refusal is not enforced on these types.
+- `kn` does not yet embed `kn config refresh` or `kn ui reset`, and is not pinned to this kn-core: both
+  wait for the end-of-phase tags.
+- The gate's `env.sh` has no `ui-runtime` mapping and `fixtures.sh` makes no limited author.
+- Four seeded setup pages have no h1, so `routes.spec` (`every seeded route renders…`) fails on them:
+  `core.views.new`, `core.routes.new`, `core.themes.new` and `core.recovery`. Their blocks never drew
+  one (only recovery is new here). Each needs a title message in kn-core's `ui-messages.en.json` and
+  kn-shell's `mfe/setup/messages/en.json` together (the copy skew check), then a `kn.page-header`.
+- When the setup bundle fails to load, `/setup` stays on "Loading" instead of `bundle-unavailable`:
+  the setup chrome is now a view of that bundle (kn-shell #70). `tests/shell/setup-mfe.spec.ts`
+  R6-R9 (p2/09a) fail. kn-shell boot path.
+- The component detail's "Used by" lists no view: a view node's `type` makes no dependency edge
+  (p2/08 D5). `component-catalog.spec.ts › the detail page lists what uses a component` expects
+  `core.collections`, which is a view now.
+- `routes.spec` fills `:collection` and `:id` but not `:view`, so `core.app.views` opens
+  `/app/views/:view` (test gap). `rollup-auto-number-fields.spec.ts` cleanup deletes the child
+  before the parent's rollup and answers 409 (p2/27).

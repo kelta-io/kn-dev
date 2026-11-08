@@ -23,8 +23,9 @@ export async function retitleBySql(view: string, title: string): Promise<void> {
     WHERE name = :'view' AND tenant_id = (SELECT id FROM tenant WHERE slug = :'slug')`, { view, title });
 }
 
+/** A reset that recreates every setup row writes each one through the pipeline: allow it a minute. */
 export function reset(request: APIRequestContext, attrs: Json, token?: string, base?: string) {
-  return api(request, 'POST', '/api/admin/config/item-resets', { data: { type: 'config-item-resets', attributes: attrs } }, { token, base });
+  return api(request, 'POST', '/api/admin/config/item-resets', { data: { type: 'config-item-resets', attributes: attrs } }, { token, base, timeout: 60_000 });
 }
 
 /** Every case ends here, so a failed case cannot leave the next one on a broken admin. */
@@ -38,8 +39,11 @@ export async function rows(request: APIRequestContext, type: string): Promise<Js
   return reply.body.data as Json[];
 }
 
+/** One row by a unique field, filtered on the server (a type may hold more rows than one page). */
 export async function row(request: APIRequestContext, type: string, key: string, field = 'name'): Promise<Json> {
-  const match = (await rows(request, type)).find((item) => (item.attributes as Json)[field] === key);
+  const reply = await api(request, 'GET', `/api/${type}?filter[${field}][eq]=${encodeURIComponent(key)}`);
+  expect(reply.status).toBe(200);
+  const match = (reply.body.data as Json[]).find((item) => (item.attributes as Json)[field] === key);
   expect(match, `${type} ${key}`).toBeTruthy();
   return match as Json;
 }
@@ -51,10 +55,12 @@ export async function patch(request: APIRequestContext, type: string, item: Json
     { token, headers: { 'If-Match': current.headers.etag } });
 }
 
+/** The manifest's attributes, with its included `routes` and `menus` attributes beside them. */
 export async function manifest(request: APIRequestContext, token?: string): Promise<Json> {
   const reply = await api(request, 'GET', '/api/ui/manifest', undefined, { token });
   expect(reply.status).toBe(200);
-  return attributes(reply.body);
+  const included = (type: string) => ((reply.body.included ?? []) as Json[]).filter((item) => item.type === type).map((item) => item.attributes as Json);
+  return { ...attributes(reply.body), routes: included('ui-routes'), menus: included('ui-menus') };
 }
 
 export async function catalog(request: APIRequestContext, token?: string): Promise<Record<string, unknown>> {

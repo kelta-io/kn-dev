@@ -108,11 +108,12 @@ export class CollectionWizardPage {
 
   /**
    * Next from Fields to Review: through the Authorization step when it is shown (spec p2/04),
-   * granting nothing there.
+   * granting nothing there. The wizard view keeps every step mounted and hides all but the
+   * current one (spec p2/41), so the wait takes the visible one.
    */
   async nextToReview(): Promise<void> {
     await this.nextButton.click();
-    await this.reviewName.or(this.authorizationStep).waitFor();
+    await this.reviewName.or(this.authorizationStep).filter({ visible: true }).waitFor();
     if (await this.authorizationStep.isVisible()) {
       await this.nextButton.click();
       await this.reviewName.waitFor();

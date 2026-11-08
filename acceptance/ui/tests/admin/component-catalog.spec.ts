@@ -123,12 +123,13 @@ test.describe('P2.09 component catalog page', forSlice('p2/09'), () => {
   });
 
   test('a code-only component says so', async ({ page, request }) => {
-    // C5 on the page: no placement, but an import line and its event and slot
-    const entry = await entryOf(request, 'kn.button');
+    // C5 on the page: no placement, but an import line and its event and slot. kn.button has a
+    // view placement in the catalog now, so the example is kn.dialog.
+    const entry = await entryOf(request, 'kn.dialog');
     await openDetail(page, entry);
     await expect(page.getByTestId('component-summary')).toContainText('Code only');
-    await expect(page.getByTestId('component-summary')).toContainText("import { Button } from '@kn/ui'");
-    await expect(page.getByTestId('component-events').getByTestId('event-click')).toContainText('onClick');
+    await expect(page.getByTestId('component-summary')).toContainText("import { Dialog } from '@kn/ui'");
+    await expect(page.getByTestId('component-events').getByTestId('event-openChange')).toContainText('onOpenChange');
     await expect(page.getByTestId('component-slots').getByTestId('slot-children')).toBeVisible();
   });
 
