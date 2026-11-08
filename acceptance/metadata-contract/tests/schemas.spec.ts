@@ -87,6 +87,11 @@ test.describe('config type schemas', forSlice('p2/08'), () => {
       for (const [name, raw] of Object.entries(props)) {
         const p = raw as JsonObject;
         const ref = p['x-kn-ref'];
+        // A personal field is a LOOKUP to `users`, a record collection (spec p2/22 → Personal rows).
+        if (name === schema['x-kn-personal']) {
+          expect(ref, `${t.name}.${name}: the personal field references users`).toMatchObject({ type: 'users', by: 'id', scope: 'tenant' });
+          continue;
+        }
         if (isRecord(ref) && ref.scope === 'tenant') {
           const target = await call(request, 'GET', `/api/admin/config/types/${String(ref.type)}`);
           expect(target.status, `${t.name}.${name} references config type ${String(ref.type)}: ${show(target)}`).toBe(200);

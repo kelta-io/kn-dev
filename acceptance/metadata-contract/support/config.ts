@@ -47,6 +47,19 @@ export const KN_VOCABULARY = [
   'x-kn-operators',
   'x-kn-sidecar',
   'x-kn-numeric-string',
+  'x-kn-access',
+  'x-kn-filled',
+  'x-kn-replace-on-change',
+  'x-kn-grants',
+  'x-kn-encrypted',
+  'x-kn-classification',
+  'x-kn-secret',
+  'x-kn-computed',
+  'x-kn-formula-return-type',
+  'x-kn-formula-type',
+  'x-kn-bindable',
+  'x-kn-writes',
+  'x-kn-contrast-pairs',
 ];
 
 /** A strict 2020-12 validator with formats and the x-kn- vocabulary. */

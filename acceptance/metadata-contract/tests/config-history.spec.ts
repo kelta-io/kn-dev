@@ -168,16 +168,18 @@ test.describe('setup audit trail', forSlice('p2/19'), () => {
     expect(denied.status, show(denied)).toBe(403);
     expect(Object.hasOwn(denied.body, 'data')).toBe(false);
 
-    const routes = await call(request, 'GET', '/api/ui-routes?page[size]=1', undefined, member);
-    expect(routes.status, show(routes)).toBe(200);
-    const row = Array.isArray(routes.body.data) && isRecord(routes.body.data[0]) ? routes.body.data[0] : {};
-    const routeId = String(row.id ?? '');
-    expect(routeId).not.toBe('');
+    // A config row the member may read: `ui-routes` and the other setup types need VIEW_SETUP to
+    // read at all (spec p2/41), so their refusal would not be the history's.
+    const rows = await call(request, 'GET', '/api/collections?page[size]=1', undefined, member);
+    expect(rows.status, show(rows)).toBe(200);
+    const row = Array.isArray(rows.body.data) && isRecord(rows.body.data[0]) ? rows.body.data[0] : {};
+    const rowId = String(row.id ?? '');
+    expect(rowId).not.toBe('');
     for (const path of [
-      `/api/ui-routes/${routeId}/_history`,
-      `/api/ui-routes/${routeId}/_history/1`,
-      `/api/ui-routes/${routeId}/_diff?fromVersion=1&toVersion=current`,
-      '/api/ui-routes/_history',
+      `/api/collections/${rowId}/_history`,
+      `/api/collections/${rowId}/_history/1`,
+      `/api/collections/${rowId}/_diff?fromVersion=1&toVersion=current`,
+      '/api/collections/_history',
     ]) {
       const refused = await call(request, 'GET', path, undefined, member);
       expect(refused.status, `${path}: ${show(refused)}`).toBe(403);
