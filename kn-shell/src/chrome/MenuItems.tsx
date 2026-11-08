@@ -101,8 +101,13 @@ function MenuGroup({
 }
 
 export function MenuItems({ items, layout }: MenuItemsProps): ReactNode {
+  // The bar wraps: a tenant with many collections would otherwise run its links under the search
+  // and user menu beside it, overlapped (axe target-size; kn-dev gate p2-b10).
   return (
-    <ul className={layout === 'bar' ? 'flex gap-1' : 'flex flex-col gap-1'}>
+    <ul
+      data-testid={`nav-list-${layout}`}
+      className={layout === 'bar' ? 'flex flex-wrap gap-1' : 'flex flex-col gap-1'}
+    >
       {items.flatMap((item) => {
         if (item.children !== undefined) {
           return [

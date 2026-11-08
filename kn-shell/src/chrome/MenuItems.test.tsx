@@ -51,6 +51,17 @@ describe('menus', () => {
     expect(screen.getByTestId('nav-item-inner')).toBeInTheDocument();
   });
 
+  it('the bar wraps its links instead of running them under the controls beside it', async () => {
+    const items = Array.from({ length: 20 }, (_, index) => ({
+      key: `c${index}`,
+      label: `Collection ${index}`,
+      route: 'core.app.home',
+    }));
+    renderShell('/app/home', { api: API, menus: [row('default', 'app', items)] });
+    expect(await screen.findByTestId('nav-item-c19')).toBeInTheDocument();
+    expect(screen.getByTestId('nav-list-bar')).toHaveClass('flex-wrap');
+  });
+
   it('a link carries its query to the URL', async () => {
     const view = renderShell('/app/home', {
       api: API,
