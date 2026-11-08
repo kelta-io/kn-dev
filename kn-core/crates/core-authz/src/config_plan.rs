@@ -35,7 +35,7 @@ use core_model::SystemCollectionRegistry;
 use core_settings::api::RequestHead;
 use core_settings::authz::VIEW_SETUP;
 use kn_db::{DbError, TenantTx};
-use kn_jsonapi::{LinkBuilder, Policy, QueryParams};
+use kn_jsonapi::{LinkBuilder, Policy, QueryParams, page_meta};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use sqlx::Row as _;
@@ -103,6 +103,7 @@ const READ_PAGE: &str = "SELECT id, environment, mode, tree_digest, plan_digest,
      counts, destructive_count, self_lockout, actor_id, approver_id, request_id, bundle_name, bundle_version, \
      to_json(started_at) #>> '{}' AS started_at, to_json(finished_at) #>> '{}' AS finished_at FROM config_apply \
      WHERE tenant_id = $1 ORDER BY config_apply.started_at DESC, id DESC LIMIT $2 OFFSET $3";
+const COUNT: &str = "SELECT count(*) FROM config_apply WHERE tenant_id = $1";
 const LIVE_APPROVAL: &str = "SELECT id, approver_id FROM config_plan_approval WHERE tenant_id = $1 \
      AND plan_digest = $2 AND consumed_at IS NULL AND expires_at > now() FOR UPDATE";
 const CONSUME_APPROVAL: &str = "UPDATE config_plan_approval SET consumed_at = now() WHERE tenant_id = $1 AND id = $2";
@@ -1579,9 +1580,13 @@ pub(crate) async fn list_applies(
 ) -> Result<Response, ApiError> {
     let caller = reader(&state, &head).await?;
     let number = crate::config_api::page_number(&query)?;
-    let (size, _) = crate::config_api::page_size(&query)?;
+    let (size, requested) = crate::config_api::page_size(&query)?;
     let scope = caller.tenant.scope();
     let mut tx = state.db.begin_tenant(&scope).await?;
+    let total: i64 = sqlx::query_scalar(COUNT)
+        .bind(scope.id().as_uuid())
+        .fetch_one(tx.conn())
+        .await?;
     let rows = sqlx::query(READ_PAGE)
         .bind(scope.id().as_uuid())
         .bind(i64::try_from(size).unwrap_or(i64::MAX))
@@ -1594,7 +1599,17 @@ pub(crate) async fn list_applies(
         .iter()
         .map(|row| resource(row, &links))
         .collect::<Result<Vec<_>, _>>()?;
-    Ok(document(StatusCode::OK, json!({"data": data})))
+    let total = u64::try_from(total).unwrap_or(0);
+    let pages = total.div_ceil(size);
+    let path = links.path(&["admin", "config", "applies"]);
+    Ok(document(
+        StatusCode::OK,
+        json!({
+            "data": data,
+            "meta": {"page": page_meta(number, size, total, pages, requested)},
+            "links": LinkBuilder::page_links(&path, query.pairs(), number, size, pages),
+        }),
+    ))
 }
 
 /// `GET /api/admin/config/applies/{id}`.
