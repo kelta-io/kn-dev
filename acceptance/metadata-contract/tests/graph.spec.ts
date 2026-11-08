@@ -3,7 +3,7 @@
 // Every edge the stack reports is checked against the references the test finds itself by walking
 // each item's content with its type's schema. Kelta Next only.
 import { expect, test, type APIRequestContext } from '@playwright/test';
-import { call, codePointCompare, errorsOf, show } from '../support/api';
+import { call, codePointCompare, errorsOf, isRecord, show } from '../support/api';
 import { createLinkedPair, dropLinkedPair, type LinkedPair } from '../support/builders';
 import {
   compareRefs,
@@ -21,11 +21,35 @@ import {
   type Edge,
   type Graph,
   type ItemRef,
+  type JsonObject,
 } from '../support/config';
 import { forSlice, sliceBuilt } from '../support/slices';
 
-const compareEdges = (a: Edge, b: Edge): number =>
-  compareRefs(a.from, b.from) || codePointCompare(a.path, b.path) || compareRefs(a.to, b.to);
+// Spec p2/08 → Graph shapes: edges are sorted by (from.type, from.key, path) only. Two edges may
+// share a path (a formula reading two fields), and their order is not specified.
+const compareEdges = (a: Edge, b: Edge): number => compareRefs(a.from, b.from) || codePointCompare(a.path, b.path);
+
+/**
+ * The components a view places (spec p2/41 → Follow-up round, p2/08 D5): one edge per component
+ * node of `definition.nodes`, at any slot depth, to `components/<type>`, restrict on delete. The
+ * definition is a JSON field with no schema of its own, so the walker cannot see these references.
+ */
+function viewComponents(content: JsonObject): { path: string; key: string }[] {
+  const out: { path: string; key: string }[] = [];
+  const visit = (list: unknown, path: string): void => {
+    if (!Array.isArray(list)) return;
+    list.forEach((node, i) => {
+      if (!isRecord(node) || node.kind !== 'component') return;
+      const at = `${path}/${i}`;
+      if (typeof node.type === 'string') out.push({ path: `${at}/type`, key: node.type });
+      if (isRecord(node.slots)) {
+        for (const [name, children] of Object.entries(node.slots)) visit(children, `${at}/slots/${name.replace(/~/g, '~0').replace(/\//g, '~1')}`);
+      }
+    });
+  };
+  if (isRecord(content.definition)) visit(content.definition.nodes, '/definition/nodes');
+  return out;
+}
 
 /** Every item of every type, by node id. */
 async function allItems(request: APIRequestContext): Promise<Map<string, ConfigItem>> {
@@ -106,8 +130,18 @@ test.describe('the dependency graph', forSlice('p2/08'), () => {
         const result = walk(it.content);
         for (const path of result.schemaFrom) schemaFromPaths.push({ from: nodeId(it), path });
         for (const r of result.refs) {
-          const to = { type: r.ref.type, key: targetKey(r, it.key, separators) };
+          const to = { type: r.ref.type, key: targetKey(r, it.key, separators, it.content) };
           found.set(edgeId({ from: it, to, path: r.path }), { onDelete: r.ref.onDelete, scope: r.ref.scope });
+        }
+        if (t.name === 'ui-views') {
+          for (const c of viewComponents(it.content)) {
+            found.set(edgeId({ from: it, to: { type: 'components', key: c.key }, path: c.path }), { onDelete: 'restrict', scope: 'tenant' });
+          }
+        }
+        // Spec p2/26: a validation rule's errorField names a field of its own collection.
+        if (t.name === 'validation-rules' && typeof it.content.errorField === 'string' && it.content.errorField !== '') {
+          const key = `${String(it.content.collectionId)}${separators.get('fields') ?? '.'}${it.content.errorField}`;
+          found.set(edgeId({ from: it, to: { type: 'fields', key }, path: '/errorField' }), { onDelete: 'restrict', scope: 'tenant' });
         }
       }
     }
@@ -116,10 +150,13 @@ test.describe('the dependency graph', forSlice('p2/08'), () => {
     // server's walk only: the test does not resolve those schemas.
     const underSchemaFrom = (e: Edge): boolean =>
       schemaFromPaths.some((s) => s.from === nodeId(e.from) && (e.path === s.path || e.path.startsWith(`${s.path}/`)));
-    // A formula's references are parsed from its expression by the server (spec p2/16): the test
-    // does not parse formulas, so those edges are checked for what they must be, not for a
-    // reference in the content.
-    const underFormula = (e: Edge): boolean => e.path === '/formula/expression' || e.path.startsWith('/formula/');
+    // A formula's references are parsed from its expression by the server (spec p2/16; a
+    // validation rule's errorConditionFormula, spec p2/26): the test does not parse formulas, so
+    // those edges are checked for what they must be, not for a reference in the content.
+    const underFormula = (e: Edge): boolean =>
+      e.path === '/formula/expression' ||
+      e.path.startsWith('/formula/') ||
+      (e.from.type === 'validation-rules' && e.path === '/errorConditionFormula');
     for (const e of g.edges.filter(underFormula)) {
       expect(e.to.type, `${edgeId(e)}: a formula refers to fields`).toBe('fields');
       expect(e.missing, `${edgeId(e)}: the referred field exists`).toBe(!nodes.has(nodeId(e.to)));

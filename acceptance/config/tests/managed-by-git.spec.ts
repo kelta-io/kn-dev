@@ -105,7 +105,8 @@ test.describe('managed by git', forSlice('p2/37'), () => {
     const view = (label: string) => ({
       data: {
         type: 'list-views',
-        attributes: { name: uniqueName(label), displayName: 'Managed by git', columns: ['title'] },
+        // A list view's `name` is `^[a-z][a-z0-9-]*$` (spec p2/28): no underscores.
+        attributes: { name: uniqueName(label).replaceAll('_', '-'), displayName: 'Managed by git', columns: ['title'] },
         relationships: { collectionId: { data: { type: 'collections', id: built.id } } },
       },
     });
