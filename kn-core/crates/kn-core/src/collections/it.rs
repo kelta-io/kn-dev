@@ -1972,4 +1972,37 @@ async fn reconcile_step_runs_in_migrate(pool: PgPoolOptions, connect: PgConnectO
     assert!(lines.iter().any(|l| l.contains("\"column title\"")), "{lines:?}");
 }
 
+/// Spec p2/32 §9.7, p1/03 → Report format: `enqueue-search-reindex` prints one item line per job,
+/// with the report's `kind` and `step`, and a rerun prints none.
+#[sqlx::test(migrations = false)]
+async fn enqueue_search_reindex_prints_report_items(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    f.collection("projects").await;
+    let run = || async {
+        let lines = Arc::new(Mutex::new(Vec::<String>::new()));
+        let sink = lines.clone();
+        let step =
+            super::enqueue_search_reindex_step(Arc::new(move |line: &str| sink.lock().unwrap().push(line.to_owned())));
+        let sets = [crate::schema::migrations()];
+        kn_db::migrate::run(&f.tdb.database(), &sets, &[step], &kn_db::DbOptions::default())
+            .await
+            .unwrap_or_else(|e| panic!("{}", e.lines().join("\n")));
+        let lines = lines.lock().unwrap().clone();
+        lines
+            .iter()
+            .map(|l| serde_json::from_str::<Value>(l).unwrap())
+            .collect::<Vec<_>>()
+    };
+    let first = run().await;
+    assert_eq!(first.len(), 1, "{first:?}");
+    assert_eq!(first[0]["kind"], "item");
+    assert_eq!(first[0]["step"], super::ENQUEUE_SEARCH_REINDEX);
+    assert_eq!(first[0]["action"], "CREATE");
+    assert!(
+        first[0]["tenant"].is_string() && first[0]["job"].is_string(),
+        "{first:?}"
+    );
+    assert!(run().await.is_empty());
+}
+
 mod p2_05;

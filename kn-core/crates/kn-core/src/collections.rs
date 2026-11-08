@@ -115,10 +115,16 @@ pub fn enqueue_search_reindex_step(out: Arc<dyn Fn(&str) + Send + Sync>) -> Step
                 }
                 .await;
                 match added {
-                    Ok(Some(job)) => out(
-                        &serde_json::json!({ "step": ENQUEUE_SEARCH_REINDEX, "tenant": scope.id().to_string(), "job": job.to_string() })
-                            .to_string(),
-                    ),
+                    // A report line (spec p1/03 → Report format): `kind` and `step`, so the
+                    // report's readers take it with every other step's items.
+                    Ok(Some(job)) => out(&serde_json::json!({
+                        "kind": "item",
+                        "step": ENQUEUE_SEARCH_REINDEX,
+                        "tenant": scope.id().to_string(),
+                        "action": "CREATE",
+                        "job": job.to_string(),
+                    })
+                    .to_string()),
                     Ok(None) => {}
                     Err(error) => failures.push(format!("{ENQUEUE_SEARCH_REINDEX}: tenant {}: {error}", scope.id())),
                 }
