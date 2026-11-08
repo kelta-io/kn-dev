@@ -20833,7 +20833,7 @@
         "name"
       ],
       "readPermission": [
-        "MANAGE_WORKFLOWS"
+        "VIEW_SETUP"
       ],
       "table": "scheduled_job",
       "writePermission": [
