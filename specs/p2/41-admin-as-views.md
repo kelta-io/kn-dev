@@ -761,7 +761,8 @@ the save's `PATCH` before reloading.
   managed-by-git refusal is not enforced on these types.
 - `kn` does not yet embed `kn config refresh` or `kn ui reset`, and is not pinned to this kn-core: both
   wait for the end-of-phase tags.
-- The gate's `env.sh` has no `ui-runtime` mapping and `fixtures.sh` makes no limited author.
+- The gate's `env.sh` maps `ui-runtime`, and `fixtures.sh` makes the limited author (kn-dev #386).
+  `admin-as-views` runs as its own gate entry, `kn-ui-runtime-admin`, after the rest of the suite.
 - Follow-up round (2026-11-07), after the run above. Each item passed on a local all-in-one
   stack with `KN_PHASE=2` (`tests/admin` and `tests/shell`, 113 passed and a split-only skip; the
   routes fix passed in a rerun of `routes.spec` and `setup-hub.spec`):

@@ -43,7 +43,7 @@ const SEMVER = /^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/;
 const NAME = /^[a-z][a-zA-Z0-9]*$/;
 const CATEGORY = /^[a-z][a-z0-9-]*$/;
 const PART_ID = /^[a-z][a-z0-9-]*(-\{[a-z][a-zA-Z]*\})?$/;
-const PLACEMENTS = ['record-action', 'route'];
+const PLACEMENTS = ['record-action', 'route', 'slot', 'view'];
 /** JSON:API 1.1 forbids these inside a complex attribute value; `type` and `id` only at the top level. */
 const RESERVED_PROP_NAMES = ['links', 'relationships'];
 const ATTRIBUTES = [
@@ -61,6 +61,8 @@ const ATTRIBUTES = [
   'testIds',
   'version',
 ];
+/** component.v1's optional members: `authorPermission` (spec p2/41 C7) and `bundle` (p2/33 C7). */
+const OPTIONAL_ATTRIBUTES = ['authorPermission', 'bundle'];
 const AUDIT = ['createdAt', 'createdBy', 'updatedAt', 'updatedBy'];
 /** The props dialect's keywords (spec → The descriptor). */
 const PROP_KEYWORDS = new Set([
@@ -91,13 +93,11 @@ const PROP_KEYWORDS = new Set([
   'x-kn-bindable',
 ]);
 
-/** Spec → Seeded entries: the placed keys of this slice's table. */
+/**
+ * Spec → Seeded entries: the route components. Slice p2/41 made the setup pages views of setup
+ * blocks (`bundle: setup`, placement `view`), so a setup route targets a view, not a component.
+ */
 const ROUTE_KEYS = [
-  'core.collection-detail',
-  'core.collection-wizard',
-  'core.component-detail',
-  'core.resource-browser',
-  'core.setup-hub',
   'kn.record-detail',
   'kn.record-form',
   'kn.record-list',
@@ -144,6 +144,45 @@ interface ComponentTarget {
   readonly route: string;
   readonly ref: string;
   readonly params: Record<string, unknown>;
+}
+
+/**
+ * Every place that hands `kn.record-detail` its record actions: a component route's params, or a
+ * view node's props (slice p2/41 seeds the users detail page as the view `core.users.detail`).
+ */
+async function offeredActions(request: APIRequestContext): Promise<{ where: string; actions: unknown[] }[]> {
+  const offered = (await componentTargets(request))
+    .filter((target) => target.ref === 'kn.record-detail' && Array.isArray(target.params.actions))
+    .map((target) => ({ where: target.route, actions: target.params.actions as unknown[] }));
+  const visit = (view: string, nodes: unknown): void => {
+    if (!Array.isArray(nodes)) return;
+    for (const node of nodes.filter(isRecord)) {
+      const props = isRecord(node.props) ? node.props : {};
+      if (node.type === 'kn.record-detail' && Array.isArray(props.actions)) {
+        offered.push({ where: `${view} › ${String(node.id)}`, actions: props.actions });
+      }
+      for (const slot of Object.values(isRecord(node.slots) ? node.slots : {})) visit(view, slot);
+    }
+  };
+  for (const view of await readAll(request, admin, 'ui-views')) {
+    const definition = view.attributes.definition;
+    if (isRecord(definition)) visit(String(view.attributes.name), definition.nodes);
+  }
+  return offered;
+}
+
+/** Every string an entry's props schema enumerates: the keys a placed component names by prop. */
+function enumerated(entries: Map<string, Resource>): Set<string> {
+  const named = new Set<string>();
+  const visit = (value: unknown): void => {
+    if (Array.isArray(value)) value.forEach(visit);
+    else if (isRecord(value)) {
+      if (Array.isArray(value.enum)) for (const item of value.enum) if (typeof item === 'string') named.add(item);
+      Object.values(value).forEach(visit);
+    }
+  };
+  for (const row of entries.values()) if (placementsOf(row).length > 0) visit(row.attributes.propsSchema);
+  return named;
 }
 
 async function componentTargets(request: APIRequestContext): Promise<ComponentTarget[]> {
@@ -212,7 +251,12 @@ function expectDescriptor(row: Resource): void {
   const a = row.attributes;
   const key = String(a.key);
   expect(row.type).toBe('components');
-  expect(Object.keys(a).filter((name) => !AUDIT.includes(name)).sort(), key).toEqual(ATTRIBUTES);
+  const names = Object.keys(a).filter((name) => !AUDIT.includes(name) && !OPTIONAL_ATTRIBUTES.includes(name));
+  expect(names.sort(), key).toEqual(ATTRIBUTES);
+  if (a.bundle !== undefined) expect([null, 'setup'], `${key}: bundle`).toContain(a.bundle);
+  if (a.authorPermission !== undefined && a.authorPermission !== null) {
+    expect(typeof a.authorPermission, `${key}: authorPermission`).toBe('string');
+  }
   expect(KEY.test(key), `key ${key}`).toBe(true);
   expect(typeof a.displayName === 'string' && a.displayName !== '', `${key}: displayName`).toBe(true);
   expect(CATEGORY.test(String(a.category)), `${key}: category`).toBe(true);
@@ -308,8 +352,11 @@ test.describe('P2.09 component catalog', forSlice('p2/09'), () => {
 
   test('every exported component is code-importable or placed', async ({ request }) => {
     // C3: a kn.* entry is an export of @kn/ui or @kn/blocks, named after it; only pages and
-    // actions that the shell or a bundle loads by key have no code export
-    for (const [key, row] of await catalog(request)) {
+    // actions that the shell or a bundle loads by key have no code export. An unplaced one is an
+    // action a placed component names by prop (kn.wizard's `submit`: core.collections.create).
+    const entries = await catalog(request);
+    const named = enumerated(entries);
+    for (const [key, row] of entries) {
       const codeExport = row.attributes.codeExport;
       if (key.startsWith('kn.')) {
         expect(isRecord(codeExport), `${key} has a code export`).toBe(true);
@@ -317,19 +364,29 @@ test.describe('P2.09 component catalog', forSlice('p2/09'), () => {
         expect(['@kn/blocks', '@kn/ui'], `${key}'s module`).toContain(named.module);
         expect(`kn.${kebab(String(named.name))}`, `${key} is named after its export`).toBe(key);
       } else if (codeExport === null) {
-        expect(placementsOf(row).length, `${key} has no code export, so it is placed`).toBeGreaterThan(0);
+        expect(placementsOf(row).length > 0 || named.has(key), `${key} has no code export, so it is placed`).toBe(true);
       }
     }
   });
 
   test('only pages and record actions are placed', async ({ request }) => {
-    // C5: no `view` placement before slice 29; primitives, layout and providers are code only
+    // C5, as slices p2/29 and p2/41 extend it: a primitive or layout block may be placed in a view,
+    // never as a route or a record action; providers stay code only; setup code is placed only in
+    // views or as a record action
     for (const [key, row] of await catalog(request)) {
-      for (const placement of placementsOf(row)) {
+      const placements = placementsOf(row);
+      for (const placement of placements) {
         expect(PLACEMENTS, key).toContain(placement);
       }
-      if (['layout', 'primitives', 'providers'].includes(String(row.attributes.category))) {
-        expect(placementsOf(row), `${key} is code only`).toEqual([]);
+      const category = String(row.attributes.category);
+      if (category === 'providers') {
+        expect(placements, `${key} is code only`).toEqual([]);
+      }
+      if (['layout', 'primitives'].includes(category)) {
+        expect(placements.filter((p) => p === 'route' || p === 'record-action'), `${key} is no page or action`).toEqual([]);
+      }
+      if (row.attributes.bundle === 'setup') {
+        expect(placements.filter((p) => p !== 'view' && p !== 'record-action'), `${key} is setup code`).toEqual([]);
       }
     }
   });
@@ -385,15 +442,11 @@ test.describe('P2.09 component catalog', forSlice('p2/09'), () => {
   test('every record action a route offers is a record-action component', async ({ request }) => {
     // C4 (P3): kn.record-detail's `actions`
     const entries = await catalog(request);
-    const offered = (await componentTargets(request)).filter(
-      (target) => target.ref === 'kn.record-detail' && Array.isArray(target.params.actions),
-    );
-    expect(offered.length, 'the users detail route offers record actions').toBeGreaterThan(0);
-    for (const target of offered) {
-      for (const action of target.params.actions as unknown[]) {
-        expect(placementsOf(entries.get(String(action))), `${target.route} offers ${String(action)}`).toContain(
-          'record-action',
-        );
+    const offered = await offeredActions(request);
+    expect(offered.length, 'the users detail page offers record actions').toBeGreaterThan(0);
+    for (const { where, actions } of offered) {
+      for (const action of actions) {
+        expect(placementsOf(entries.get(String(action))), `${where} offers ${String(action)}`).toContain('record-action');
       }
     }
   });
