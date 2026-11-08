@@ -870,7 +870,12 @@
           }
         },
         "parameters": {
-          "$ref": "#/$defs/template"
+          "$ref": "#/$defs/template",
+          "description": "The tool's input: literal members are checked against the tool's `inputSchema` on save, and a literal it marks `x-kn-ref` is a reference like any other (kn-dev spec p3/02 C3). A `.$` member at any depth is a query, resolved when the run reads it.",
+          "x-kn-schema-from": {
+            "ref": "tool",
+            "pointer": "/inputSchema"
+          }
         },
         "resultSelector": {
           "$ref": "#/$defs/template"
