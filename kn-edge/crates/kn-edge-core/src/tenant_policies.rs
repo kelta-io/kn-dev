@@ -533,7 +533,13 @@ impl TenantPolicies {
 
     /// Startup/reload only. Checks connected transport on both sides of the authoritative
     /// tenant-list read; a loss during the await makes the recovery ticket obsolete.
-    pub async fn load_all(&self) -> Result<(), CallError> {
+    ///
+    /// A tenant whose reload fails while this recovery still owns the follower stays closed and
+    /// is retried alone, and the remaining tenants still load: the backstop calls this, and a
+    /// failed backstop closes the whole follower until its next tick (600 s by default). One
+    /// tenant's transient answer, such as a replica that has not yet reached a watermark another
+    /// replica's event raised, must not close every tenant for that long.
+    pub async fn load_all(self: &Arc<Self>) -> Result<(), CallError> {
         self.follower_lost();
         let epoch = self.state.read().map_err(refused)?.epoch;
         if !self.connected() || epoch == u64::MAX {
@@ -551,9 +557,21 @@ impl TenantPolicies {
             state.ready = true;
         }
         for tenant in tenants.into_iter().filter(|tenant| tenant.is_routable()) {
-            self.reload(tenant.id).await?;
+            if let Err(error) = self.reload(tenant.id).await {
+                if !self.owns_recovery(epoch) {
+                    return Err(error);
+                }
+                tracing::warn!(tenant = %tenant.id, %error, "tenant policy load failed; retrying this tenant alone");
+                self.retry_alone(tenant.id);
+            }
         }
         Ok(())
+    }
+
+    /// The recovery that began at follower `epoch` still owns the follower: the transport is
+    /// connected, the follower is ready and no loss has started a newer recovery since.
+    fn owns_recovery(&self, epoch: u64) -> bool {
+        self.connected() && self.state.read().is_ok_and(|state| state.ready && state.epoch == epoch)
     }
 
     /// Config lifecycle only; requests never fetch a tenant document or user policy.
@@ -614,7 +632,7 @@ impl TenantPolicies {
 
     /// Revalidates the event independently because the shared dispatcher continues after a
     /// failed earlier handler. Unknown/deleted/inactive tenants stay closed.
-    pub async fn apply(&self, delivery: &ConfigDelivery) -> Result<(), CallError> {
+    pub async fn apply(self: &Arc<Self>, delivery: &ConfigDelivery) -> Result<(), CallError> {
         if delivery.is_reloaded() {
             return self.load_all().await;
         }
@@ -1042,7 +1060,7 @@ mod tests {
     #[tokio::test]
     async fn empty_core_preflight_never_admits_a_future_tenant_before_its_lifecycle_load() {
         let core = Arc::new(FakeCore::default());
-        let policies = TenantPolicies::new(core.clone());
+        let policies = Arc::new(TenantPolicies::new(core.clone()));
         policies.set_test_connected(true);
         policies.core_initialized().await.unwrap();
         policies.load_all().await.unwrap();
@@ -1093,11 +1111,11 @@ mod tests {
             fixture.policies.core_initialized().await.is_err(),
             "retry must request the observed minimum"
         );
+        fixture.policies.load_all().await.unwrap();
         assert!(
-            fixture.policies.load_all().await.is_err(),
-            "the subscribed load cannot go backwards either"
+            fixture.check().is_err(),
+            "the subscribed load cannot go backwards either: the tenant stays closed"
         );
-        assert!(fixture.check().is_err());
         fixture
             .core
             .set_tenant_policy_document(fixture.tenant, fixture.doc(6, &[]));
@@ -1107,6 +1125,48 @@ mod tests {
             fixture.check(),
             Err(EdgeError::InsufficientPermissions("API_ACCESS".into()))
         );
+    }
+
+    /// Gate p2-b10, split topology: an event raised a tenant's watermark from one core replica
+    /// while the backstop's reload read the other, still behind it. The refused reply failed the
+    /// whole reload, the backstop's failure closed the follower, and every tenant answered `503`
+    /// until the next backstop, ten minutes later.
+    #[tokio::test]
+    async fn a_tenant_behind_its_watermark_during_the_backstop_closes_only_itself_until_retried() {
+        let fixture = Fixture::new().await;
+        let other = fixture.core.add_tenant("globex", "ACTIVE");
+        let user = fixture.core.add_principal(other, "ACTIVE", &["API_ACCESS"]);
+        let other_principal = fixture.core.principal(other, user).await.unwrap();
+        let api = testing::route("core.api", "/api/**");
+        fixture
+            .core
+            .set_tenant_policy_document(fixture.tenant, fixture.doc(4, &["API_ACCESS", "SYNTHETIC_ROUTE"]));
+        fixture.policies.invalidate(fixture.tenant, 5).unwrap();
+
+        fixture.policies.load_all().await.unwrap();
+        assert!(fixture.check().is_err(), "the tenant behind its watermark stays closed");
+        assert_eq!(
+            fixture
+                .policies
+                .check(&fixture.platform, &api, &other_principal, "oidc"),
+            Ok(()),
+            "a tenant after the refused one still loads"
+        );
+        assert!(
+            fixture.policies.refresh_pending(fixture.tenant),
+            "a refresh is pending, not a deny"
+        );
+
+        fixture
+            .core
+            .set_tenant_policy_document(fixture.tenant, fixture.doc(5, &["API_ACCESS", "SYNTHETIC_ROUTE"]));
+        fixture
+            .policies
+            .settled(fixture.tenant, Duration::from_secs(5))
+            .await
+            .unwrap();
+        assert_eq!(fixture.policies.version(fixture.tenant).unwrap().0, 5);
+        assert_eq!(fixture.check(), Ok(()), "the retry reopens it without a backstop");
     }
 
     #[tokio::test]
