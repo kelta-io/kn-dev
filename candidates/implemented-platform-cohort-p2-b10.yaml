@@ -1,0 +1,73 @@
+# Unreleased exact-source candidate; requires verified publisher artifacts.
+schema: 1
+mode: source-candidate
+phase: 2
+name: implemented-platform-cohort-p2-b10
+services:
+  kn:
+    repo: kelta-io/kn-dev
+    path: kn
+    commit: 8586d3c9200ed591acff0be939808763feb5f748
+    image: ghcr.io/kelta-io/kn@sha256:ae6fa1b863d47b5130ba356ce73fc62a2df8be40c75f4904ec60cf46b532147e
+  kn-core:
+    repo: kelta-io/kn-core
+    commit: 26959cc7c83e674fa995e1b2c74c34309866c4b4
+    image: ghcr.io/kelta-io/kn-core@sha256:78b79fa389a037dc4ec3eebd394f7ec89aa489dfab06e89e3c36bbffa632bc79
+  kn-edge:
+    repo: kelta-io/kn-edge
+    commit: 77c3037144fa3103d8e91b465fcb2adf1f7f1dcc
+    image: ghcr.io/kelta-io/kn-edge@sha256:cba4a63136e0864511408a6980eb4a72b36d4930ec595d12feec6f220d5f0e38
+  kn-identity:
+    repo: kelta-io/kn-identity
+    commit: e6501ac257cf5646046c82dcbbfbe558a0c46c9e
+    image: ghcr.io/kelta-io/kn-identity@sha256:e5c77f217ffbca6ab5db70ced2c5f2bfe3d752f3077790904c02c73362b105ae
+  kn-notify:
+    repo: kelta-io/kn-notify
+    commit: 8a11607b839869330123a2e949370aa68d4a74eb
+    image: ghcr.io/kelta-io/kn-notify@sha256:efbb93d7d37c96cce138f005f258822f0d0ef3a886c0ab3eab95daf1b15f8948
+  kn-shell:
+    repo: kelta-io/kn-shell
+    commit: 8c2a4f6d0e00a860837c9a5e3ebb7dd61d013fe5
+    image: ghcr.io/kelta-io/kn-shell@sha256:89b11f41f4543e854455430bed41ca492448e52a9f18ad0ef425bd26ae82607e
+libraries:
+  kn-sdk-rust:
+    repo: kelta-io/kn-sdk-rust
+    commit: d5d92e120b484265219418c94565894d5d2cffd4
+    tag: v0.22.3
+  pingora:
+    repo: kelta-io/pingora
+    commit: 4d4b4943eb51b1ec0f19ad93c280b8f22c83b9cf
+    tag: 0.9.0-kn.4
+  kn-sdk-web:
+    repo: kelta-io/kn-sdk-web
+    commit: a3f6786e50e0353c7cfa59303a1ae27268b3e558
+infrastructure:
+  mailpit: axllent/mailpit:v1.33.0@sha256:9b3a463be15354c0f0eba91697d80e3e0d8a5623ef0e627cacc836bc17fd5231
+  nats: nats:2.11.9-alpine@sha256:777787bbb4c7c4083ec2213b0b8b14151617610a3e0d85776bd995cd46599c73
+  postgres: ghcr.io/kelta-io/kn-postgres-clock:4bc6242ac7e597dd527fa1a4ecc8bc2dc2dcccb6@sha256:1b3989abe05d17d116c57859b5a5d5fd6f7116d42daaf40c02375714c4e0772b
+gate:
+  playwright: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f
+candidate:
+  platform: linux/amd64
+  publishers:
+    kn:
+      runId: 42446655085
+      artifactId: 13603488190
+    kn-core:
+      runId: 42445863632
+      artifactId: 13602899721
+    kn-edge:
+      runId: 42440166799
+      artifactId: 13600887846
+    kn-identity:
+      runId: 42446652810
+      artifactId: 13603852863
+    kn-notify:
+      runId: 42445865523
+      artifactId: 13603084820
+    kn-shell:
+      runId: 42446979364
+      artifactId: 13603494450
+  nodeSdk:
+    runId: 42446466802
+    artifactId: 13603623317
