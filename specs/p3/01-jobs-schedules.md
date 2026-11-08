@@ -1,6 +1,6 @@
 # P3.01 — Jobs and schedules: the job queue, `job-types`, `scheduled-jobs`, `job-runs`
 
-> **Status:** ⚪ Draft (2026-11-08). Field errors follow the platform (2026-11-08): `400` at the
+> **Status:** 🟡 Spec reviewed (Craig, 2026-11-08: "i approve them all"; drafted 2026-11-08). Field errors follow the platform (2026-11-08): `400` at the
 > field's pointer with a camelCase constraint code from `errors.yaml` → `constraints` (spec p2/08,
 > p2/33, p2/34); `422` stays for checks inside `definition` (like spec p2/29's `VIEW_INVALID`) and
 > for action refusals.

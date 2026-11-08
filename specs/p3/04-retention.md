@@ -1,6 +1,6 @@
 # P3.04 — Retention job types: every growing log gets a sweep
 
-> **Status:** ⚪ Draft (2026-11-08)
+> **Status:** 🟡 Spec reviewed (Craig, 2026-11-08: "i approve them all"; drafted 2026-11-08)
 > **Repos:** kn-core (six retention job types, their seeded `scheduled-jobs` rows and settings, the
 > module job port's caller, indexes), kn-notify (`notify.email-log.retention` and the module job
 > port), kn-protocol (catalog entries, output schema, the job port contract, as spec text until
