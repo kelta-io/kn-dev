@@ -4,6 +4,25 @@
     {
       "server": "/{tenantSlug}",
       "method": "GET",
+      "path": "/api/_search",
+      "operationId": "search",
+      "caller": "member",
+      "body": false,
+      "families": [
+        "filter",
+        "page"
+      ],
+      "familyParameters": [
+        "filter[text]",
+        "page[size]"
+      ],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/search.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
       "path": "/api/admin/audit-events",
       "operationId": "listPlatformAuditEvents",
       "caller": "platform",
@@ -18,6 +37,7 @@
         "filter[occurredAt][gte]",
         "filter[occurredAt][lt]",
         "filter[targetId][eq]",
+        "filter[targetTenantId][eq]",
         "page[number]",
         "page[size]",
         "sort"
@@ -42,6 +62,102 @@
     {
       "server": "/{tenantSlug}",
       "method": "GET",
+      "path": "/api/admin/config/applies",
+      "operationId": "listConfigApplies",
+      "caller": "admin",
+      "body": false,
+      "families": [
+        "page"
+      ],
+      "familyParameters": [
+        "page[number]",
+        "page[size]"
+      ],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/config-plans.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/admin/config/applies",
+      "operationId": "applyConfigTree",
+      "caller": "admin",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/config-plans.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/admin/config/applies/{id}",
+      "operationId": "getConfigApply",
+      "caller": "admin",
+      "body": false,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/config-plans.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/admin/config/approvals",
+      "operationId": "approveConfigPlan",
+      "caller": "admin",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 201,
+      "file": "openapi/core/config-plans.yaml",
+      "noLocation": "an approval has no read route; its row is not a resource"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/admin/config/audit",
+      "operationId": "listConfigAuditEntries",
+      "caller": "admin",
+      "body": false,
+      "families": [
+        "filter",
+        "page"
+      ],
+      "familyParameters": [
+        "filter[actorUUID][eq]",
+        "filter[before]",
+        "filter[configType][eq]",
+        "filter[recordUUID][eq]",
+        "filter[since]",
+        "filter[until]",
+        "page[size]"
+      ],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/config-audit.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/admin/config/exports",
+      "operationId": "exportConfigTree",
+      "caller": "admin",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/config-exports.yaml",
+      "noLocation": true
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
       "path": "/api/admin/config/graph",
       "operationId": "getConfigGraph",
       "caller": "admin",
@@ -55,6 +171,47 @@
       "parameters": [],
       "success": 200,
       "file": "openapi/core/config.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/admin/config/item-resets",
+      "operationId": "createConfigItemReset",
+      "caller": "admin",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 201,
+      "file": "openapi/core/config.yaml",
+      "noLocation": "Nonpersisted operation result; its fresh resource id has no GET, list or retained representation."
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/admin/config/plans",
+      "operationId": "planConfigTree",
+      "caller": "admin",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/config-plans.yaml",
+      "noLocation": "a plan is not stored"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/admin/config/state",
+      "operationId": "getConfigState",
+      "caller": "admin",
+      "body": false,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/config-plans.yaml"
     },
     {
       "server": "/{tenantSlug}",
@@ -143,6 +300,99 @@
     {
       "server": "/{tenantSlug}",
       "method": "GET",
+      "path": "/api/admin/config/types/{type}/items/{key}/packaged",
+      "operationId": "getPackagedConfigItem",
+      "caller": "admin",
+      "body": false,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/config.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/admin/config/types/{type}/records",
+      "operationId": "listConfigRecords",
+      "caller": "admin",
+      "body": false,
+      "families": [
+        "page"
+      ],
+      "familyParameters": [
+        "page[number]",
+        "page[size]"
+      ],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/config-records.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/admin/config/types/{type}/records",
+      "operationId": "createConfigRecord",
+      "caller": "admin",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 201,
+      "file": "openapi/core/config-records.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/admin/config/types/{type}/records/{recordUUID}",
+      "operationId": "getConfigRecord",
+      "caller": "admin",
+      "body": false,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/config-records.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "PATCH",
+      "path": "/api/admin/config/types/{type}/records/{recordUUID}",
+      "operationId": "replaceConfigRecordEditableDomain",
+      "caller": "admin",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [
+        {
+          "name": "confirmDestructive",
+          "required": false
+        }
+      ],
+      "success": 200,
+      "file": "openapi/core/config-records.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "DELETE",
+      "path": "/api/admin/config/types/{type}/records/{recordUUID}",
+      "operationId": "deleteConfigRecord",
+      "caller": "admin",
+      "body": false,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [
+        {
+          "name": "confirmDestructive",
+          "required": false
+        }
+      ],
+      "success": 204,
+      "file": "openapi/core/config-records.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
       "path": "/api/admin/platform-admins",
       "operationId": "listPlatformAdmins",
       "caller": "platform",
@@ -191,6 +441,45 @@
       "parameters": [],
       "success": 204,
       "file": "openapi/core/platform-admin.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/admin/search-indexes",
+      "operationId": "listSearchIndexes",
+      "caller": "admin",
+      "body": false,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/search.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/admin/search-reindexes",
+      "operationId": "startSearchReindex",
+      "caller": "admin",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 202,
+      "file": "openapi/core/search.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/admin/search-reindexes/{id}",
+      "operationId": "getSearchReindex",
+      "caller": "admin",
+      "body": false,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/search.yaml"
     },
     {
       "server": "/{tenantSlug}",
@@ -295,7 +584,12 @@
       "familyParameters": [
         "include"
       ],
-      "parameters": [],
+      "parameters": [
+        {
+          "name": "profileId",
+          "required": false
+        }
+      ],
       "success": 200,
       "file": "openapi/core/settings.yaml"
     },
@@ -358,6 +652,20 @@
       "parameters": [],
       "success": 200,
       "file": "openapi/core/platform-admin.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/admin/tenants/{tenantId}/config/item-resets",
+      "operationId": "createTenantConfigItemReset",
+      "caller": "platform",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 201,
+      "file": "openapi/core/config.yaml",
+      "noLocation": "Nonpersisted operation result; its fresh resource id has no GET, list or retained representation."
     },
     {
       "server": "/{tenantSlug}",
@@ -666,6 +974,75 @@
     {
       "server": "/{tenantSlug}",
       "method": "GET",
+      "path": "/api/me/list-views",
+      "operationId": "listOwnListViews",
+      "caller": "member",
+      "body": false,
+      "families": [
+        "filter"
+      ],
+      "familyParameters": [
+        "filter[collectionId][eq]"
+      ],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/ui.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/me/list-views",
+      "operationId": "createOwnListView",
+      "caller": "member",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 201,
+      "file": "openapi/core/ui.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/me/list-views/{id}",
+      "operationId": "getOwnListView",
+      "caller": "member",
+      "body": false,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/ui.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "PATCH",
+      "path": "/api/me/list-views/{id}",
+      "operationId": "updateOwnListView",
+      "caller": "member",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/ui.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "DELETE",
+      "path": "/api/me/list-views/{id}",
+      "operationId": "deleteOwnListView",
+      "caller": "member",
+      "body": false,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 204,
+      "file": "openapi/core/ui.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
       "path": "/api/me/permissions",
       "operationId": "getMyPermissions",
       "caller": "member",
@@ -675,6 +1052,75 @@
       "parameters": [],
       "success": 200,
       "file": "openapi/core/me.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/me/setting-values",
+      "operationId": "listOwnSettingValues",
+      "caller": "member",
+      "body": false,
+      "families": [
+        "filter"
+      ],
+      "familyParameters": [
+        "filter[key]"
+      ],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/settings.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/me/setting-values",
+      "operationId": "createOwnSettingValue",
+      "caller": "member",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 201,
+      "file": "openapi/core/settings.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/me/setting-values/{id}",
+      "operationId": "getOwnSettingValue",
+      "caller": "member",
+      "body": false,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/settings.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "PATCH",
+      "path": "/api/me/setting-values/{id}",
+      "operationId": "updateOwnSettingValue",
+      "caller": "member",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/settings.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "DELETE",
+      "path": "/api/me/setting-values/{id}",
+      "operationId": "deleteOwnSettingValue",
+      "caller": "member",
+      "body": false,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 204,
+      "file": "openapi/core/settings.yaml"
     },
     {
       "server": "/{tenantSlug}",
@@ -761,6 +1207,71 @@
     {
       "server": "/{tenantSlug}",
       "method": "GET",
+      "path": "/api/me/ui-menus",
+      "operationId": "listOwnMenus",
+      "caller": "member",
+      "body": false,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/ui.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/me/ui-menus",
+      "operationId": "createOwnMenu",
+      "caller": "member",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 201,
+      "file": "openapi/core/ui.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/me/ui-menus/{id}",
+      "operationId": "getOwnMenu",
+      "caller": "member",
+      "body": false,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/ui.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "PATCH",
+      "path": "/api/me/ui-menus/{id}",
+      "operationId": "updateOwnMenu",
+      "caller": "member",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/ui.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "DELETE",
+      "path": "/api/me/ui-menus/{id}",
+      "operationId": "deleteOwnMenu",
+      "caller": "member",
+      "body": false,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 204,
+      "file": "openapi/core/ui.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
       "path": "/api/notify/email-messages",
       "operationId": "listEmailMessages",
       "caller": "admin",
@@ -819,10 +1330,103 @@
     },
     {
       "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/ui-view-validations",
+      "operationId": "createUiViewValidation",
+      "caller": "admin",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 201,
+      "file": "openapi/core/views.yaml",
+      "noLocation": "Nonpersisted check; its fresh resource id has no GET, list or retained representation."
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/ui-views/{name}/render",
+      "operationId": "renderUiView",
+      "caller": "member",
+      "body": false,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/views.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
       "method": "GET",
       "path": "/api/ui/manifest",
       "operationId": "getUiManifest",
       "caller": "member",
+      "body": false,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/ui.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/ui/messages",
+      "operationId": "getUiMessages",
+      "caller": "member",
+      "body": false,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/ui.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/ui/safe/entries",
+      "operationId": "createSafeUiEntry",
+      "caller": "admin",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 201,
+      "file": "openapi/core/ui.yaml",
+      "noLocation": "Nonpersisted entry; its fresh resource id has no GET, list or retained representation."
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/ui/safe/manifest",
+      "operationId": "getSafeUiManifest",
+      "caller": "admin",
+      "body": false,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/ui.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/ui/safe/messages",
+      "operationId": "getSafeUiMessages",
+      "caller": "admin",
+      "body": false,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/ui.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/ui/safe/views/{name}",
+      "operationId": "renderSafeUiView",
+      "caller": "admin",
       "body": false,
       "families": [],
       "familyParameters": [],
@@ -912,6 +1516,27 @@
     {
       "server": "/{tenantSlug}",
       "method": "GET",
+      "path": "/api/{collection}/_history",
+      "operationId": "listCollectionVersions",
+      "caller": "member",
+      "body": false,
+      "families": [
+        "filter",
+        "page"
+      ],
+      "familyParameters": [
+        "filter[changeType][eq]",
+        "filter[recordId][eq]",
+        "page[number]",
+        "page[size]"
+      ],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/records.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
       "path": "/api/{collection}/{id}",
       "operationId": "getRecord",
       "caller": "member",
@@ -969,7 +1594,7 @@
       "method": "GET",
       "path": "/api/{collection}/{id}/_diff",
       "operationId": "diffRecordVersions",
-      "caller": "admin",
+      "caller": "member",
       "body": false,
       "families": [],
       "familyParameters": [],
@@ -991,10 +1616,15 @@
       "method": "GET",
       "path": "/api/{collection}/{id}/_history",
       "operationId": "listRecordVersions",
-      "caller": "admin",
+      "caller": "member",
       "body": false,
-      "families": [],
-      "familyParameters": [],
+      "families": [
+        "page"
+      ],
+      "familyParameters": [
+        "page[number]",
+        "page[size]"
+      ],
       "parameters": [],
       "success": 200,
       "file": "openapi/core/records.yaml"
@@ -1004,7 +1634,7 @@
       "method": "GET",
       "path": "/api/{collection}/{id}/_history/{version}",
       "operationId": "getRecordVersion",
-      "caller": "admin",
+      "caller": "member",
       "body": false,
       "families": [],
       "familyParameters": [],
@@ -1025,6 +1655,19 @@
       "success": 201,
       "file": "openapi/core/records.yaml",
       "noLocation": "The `metadata-reverts` resource records one write and has no read URL; the record it changed is in `included`."
+    },
+    {
+      "server": "{issuer}",
+      "method": "POST",
+      "path": "/{slug}/admin-password-resets",
+      "operationId": "requestAdminPasswordReset",
+      "caller": "admin",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 202,
+      "file": "openapi/identity/admin.yaml"
     },
     {
       "server": "{issuer}",
@@ -1053,6 +1696,37 @@
       "success": 201,
       "file": "openapi/identity/admin.yaml",
       "noLocation": "The link is shown once and has no read URL (spec p2/40 A23)."
+    },
+    {
+      "server": "{issuer}",
+      "method": "GET",
+      "path": "/{slug}/user-delivery-work/{operationId}",
+      "operationId": "getUserDeliveryWork",
+      "caller": "admin",
+      "body": false,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [
+        {
+          "name": "tenantId",
+          "required": false
+        }
+      ],
+      "success": 200,
+      "file": "openapi/identity/admin.yaml"
+    },
+    {
+      "server": "{issuer}",
+      "method": "POST",
+      "path": "/{slug}/user-invitations",
+      "operationId": "requestUserInvitation",
+      "caller": "admin",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 202,
+      "file": "openapi/identity/admin.yaml"
     }
   ]
 }

@@ -21,6 +21,13 @@ export const COHORT_SLICES = Object.freeze([
 export const COHORT_NAME = "implemented-platform-cohort";
 const OWNERS = [
   [/^\/api\/admin\/audit-events(?:\/|$)/, "p2/11"],
+  [/^\/api\/admin\/config\/(plans|applies|approvals)(?:\/|$)/, "p2/31"],
+  [/^\/api\/admin\/config\/exports$/, "p2/20"],
+  [/^\/api\/admin\/config\/state$/, "p2/37"],
+  [/^\/api\/admin\/config\/audit$/, "p2/19"],
+  [/^\/api\/admin\/config\/types\/\{type\}\/records(?:\/|$)/, "p2/19"],
+  [/^\/api\/admin\/config\/types\/\{type\}\/items\/\{key\}\/packaged$/, "p2/41"],
+  [/^\/api\/admin\/(tenants\/\{tenantId\}\/)?config\/item-resets$/, "p2/41"],
   [/^\/api\/admin\/config(?:\/|$)/, "p2/08"],
   [/^\/api\/admin\/tiers(?:\/|$)/, "p2/06"],
   [/^\/api\/admin\/tenants\/\{tenantId\}\//, "p2/06"],
@@ -29,6 +36,14 @@ const OWNERS = [
   [/^\/api\/\{collection\}\/_aggregate$/, "p2/03"],
   [/^\/api\/(me|admin\/users\/\{userId\})\/tokens(?:\/|$)/, "p2/01"],
   [/^\/api\/formula-checks$/, "p2/16"],
+  [/^\/api\/(_search|admin\/search-indexes|admin\/search-reindexes)(?:\/|$)/, "p2/32"],
+  [/^\/api\/me\/list-views(?:\/|$)/, "p2/28"],
+  [/^\/api\/me\/setting-values(?:\/|$)/, "p2/23"],
+  [/^\/api\/me\/ui-menus(?:\/|$)/, "p2/22"],
+  [/^\/api\/(ui-view-validations|ui-views\/\{name\}\/render)$/, "p2/29"],
+  [/^\/api\/ui\/(messages|safe\/)/, "p2/41"],
+  [/^\/api\/\{collection\}\/_history$/, "p2/30"],
+  [/^\/\{slug\}\/(admin-password-resets|user-invitations|user-delivery-work\/)/, "p2/17"],
 ];
 export function operationOwner(op) {
   if (
