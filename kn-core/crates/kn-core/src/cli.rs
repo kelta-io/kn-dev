@@ -792,7 +792,7 @@ mod tests {
     use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 
     use super::*;
-    use crate::testing::{Running, bare_nats, migrate, migrated, nats};
+    use crate::testing::{Running, migrate, migrated, nats, private_bare_nats};
 
     fn bootstrap() -> Bootstrap {
         let key = kn_service::assertion::testing::TestSigner::new().public_key_pem();
@@ -1181,10 +1181,12 @@ mod tests {
     }
 
     /// Spec p1/05 C15, Q33: `streams sync` puts a stream back to its current values without a
-    /// deploy (here the declared defaults: slice p1/04 serves the settings).
+    /// deploy (here the declared defaults: slice p1/04 serves the settings). It creates every
+    /// stream, so it runs on a server of its own: on the shared one, the suite's load timed out
+    /// the first create.
     #[tokio::test]
     async fn streams_sync_applies_changed_max_age() {
-        let (server, nats) = bare_nats().await;
+        let (server, nats) = private_bare_nats().await;
         let mut out = Vec::new();
         sync_streams(
             &server.config(),

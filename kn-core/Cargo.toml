@@ -83,6 +83,7 @@ schemars = "1.2"
 # through sqlx's `QueryBuilder` with the bound values (no `AssertSqlSafe` outside kn-db).
 sea-query = { version = "1.0.2", default-features = false, features = ["backend-postgres", "with-uuid", "postgres-array"] }
 sea-query-sqlx = { version = "0.9.1", default-features = false, features = ["sqlx-postgres", "with-uuid", "postgres-array"] }
+semver = "1"
 sha2 = "0.11"
 clap = { version = "4.6", default-features = false, features = ["derive", "error-context", "help", "std", "usage"] }
 # Same version and features as kn-db's: `sqlx::migrate!` embeds the migrations at build time.
@@ -96,7 +97,7 @@ tokio-util = "0.7"
 tracing = "0.1.44"
 tracing-opentelemetry = "0.34"
 url = "2.5"
-uuid = { version = "1.18", features = ["v7"] }
+uuid = { version = "1.18", features = ["v5", "v7"] }
 
 # Tests only.
 tower = { version = "0.5", default-features = false, features = ["util"] }

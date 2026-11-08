@@ -61,7 +61,7 @@
       "validation": {
         "maxLength": 10
       },
-      "description": "applied or failed."
+      "description": "applied, partial (a bundle whose seed records failed) or failed."
     },
     {
       "name": "errorCode",
@@ -113,6 +113,22 @@
         "maxLength": 200
       },
       "description": "The request's id."
+    },
+    {
+      "name": "bundleName",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 63
+      },
+      "description": "The bundle the apply installed (spec p2/36)."
+    },
+    {
+      "name": "bundleVersion",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 64
+      },
+      "description": "Its version."
     },
     {
       "name": "startedAt",

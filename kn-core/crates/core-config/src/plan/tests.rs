@@ -554,3 +554,233 @@ fn keep_modified_is_not_compared() {
     let plan = world.plan(tree, Mode::Merge).unwrap();
     assert!(!plan.expected.contains_key(&row));
 }
+
+// ---- Bundles (spec p2/36) ----------------------------------------------------------------------
+
+mod bundles {
+    use std::collections::BTreeMap;
+
+    use serde_json::json;
+
+    use crate::bundle::{self, Installed, ProvenanceRow, SeedPlan};
+    use crate::plan::Action;
+    use crate::testing::{World, node};
+    use core_metadata::config::Ownership;
+
+    fn installed(world: &World, version: &str, install: Option<(&str, &str)>) -> Installed {
+        let request = bundle::parse(
+            json!({"manifest": {"formatVersion": 1, "name": "crm", "version": version,
+            "title": "CRM", "requires": {}}}),
+        )
+        .unwrap();
+        let snapshot = world.snapshot();
+        let mut provenance = BTreeMap::new();
+        for ((kind, id), row) in &world.provenance {
+            if row.package != "bundle:crm" {
+                continue;
+            }
+            let key = snapshot
+                .key_of(kind, &id.to_string())
+                .map(str::to_owned)
+                .unwrap_or_default();
+            provenance.insert(
+                node(kind, &key),
+                ProvenanceRow {
+                    ownership: row.ownership.unwrap_or(Ownership::Created),
+                    hash: row.hash.clone(),
+                },
+            );
+        }
+        Installed {
+            bundle: request,
+            install: install.map(|(v, h)| (v.to_owned(), h.to_owned())),
+            provenance,
+            seed: SeedPlan::default(),
+        }
+    }
+
+    fn crm(world: &mut World) {
+        world.collection("accounts");
+        world.field("accounts", "name", "STRING");
+        world.package("collections", "accounts", "bundle:crm", false);
+        world.package("fields", "accounts.name", "bundle:crm", false);
+    }
+
+    fn tree_of(world: &World) -> BTreeMap<core_metadata::graph::NodeId, serde_json::Map<String, serde_json::Value>> {
+        world
+            .snapshot()
+            .items
+            .into_values()
+            .filter(|i| !i.personal && i.provenance != "core")
+            .map(|i| (i.node, i.content))
+            .collect()
+    }
+
+    #[test]
+    fn a_first_install_creates_and_stamps() {
+        let mut source = World::new();
+        crm(&mut source);
+        let tree = tree_of(&source);
+        let target = World::new();
+        let plan = target.plan_bundle(tree, &installed(&target, "1.0.0", None)).unwrap();
+        assert!(plan.steps.iter().all(|s| s.action == Action::Create));
+        let writes = plan.bundle.as_ref().unwrap();
+        assert!(writes.install);
+        assert_eq!(writes.stamps.len(), plan.steps.len());
+        assert!(writes.stamps.iter().all(|(_, o)| *o == Ownership::Created));
+    }
+
+    #[test]
+    fn an_existing_row_is_adopted_and_not_written() {
+        let mut source = World::new();
+        crm(&mut source);
+        let mut target = World::new();
+        target.collection("accounts");
+        let plan = target
+            .plan_bundle(tree_of(&source), &installed(&target, "1.0.0", None))
+            .unwrap();
+        let adopt = plan
+            .steps
+            .iter()
+            .find(|s| s.node == node("collections", "accounts"))
+            .unwrap();
+        assert_eq!(adopt.action, Action::Adopt);
+        assert!(!adopt.destructive);
+        assert!(
+            !plan.ops.iter().any(
+                |op| matches!(op, crate::plan::Op::Create { node: n, .. } if *n == node("collections", "accounts"))
+            )
+        );
+        assert!(!plan.expected.contains_key(&node("collections", "accounts")));
+        assert!(
+            plan.bundle
+                .unwrap()
+                .stamps
+                .contains(&(node("collections", "accounts"), Ownership::Adopted))
+        );
+    }
+
+    #[test]
+    fn a_tenant_edit_and_delete_are_kept() {
+        let mut target = World::new();
+        crm(&mut target);
+        let tree = tree_of(&target);
+        target.set("collections", "accounts", "displayName", json!("Mine"));
+        // The provenance row still holds the installed hash.
+        let plan = target
+            .plan_bundle(tree.clone(), &installed(&target, "1.1.0", Some(("1.0.0", "h"))))
+            .unwrap();
+        let kept = plan
+            .steps
+            .iter()
+            .find(|s| s.node == node("collections", "accounts"))
+            .unwrap();
+        assert_eq!(kept.action, Action::KeepModified);
+        // A deleted field: provenance without a row.
+        let mut gone = World::new();
+        crm(&mut gone);
+        let tree = tree_of(&gone);
+        let installed_gone = installed(&gone, "1.0.0", Some(("1.0.0", "h")));
+        gone.rows.get_mut("fields").unwrap().clear();
+        let plan = gone.plan_bundle(tree, &installed_gone).unwrap();
+        let deleted = plan
+            .steps
+            .iter()
+            .find(|s| s.node == node("fields", "accounts.name"))
+            .unwrap();
+        assert_eq!(deleted.action, Action::KeepDeleted);
+        assert!(!plan.ops.iter().any(|op| matches!(op, crate::plan::Op::Create { .. })));
+    }
+
+    #[test]
+    fn keep_decisions_do_not_make_a_plan_non_empty() {
+        let mut target = World::new();
+        crm(&mut target);
+        let tree = tree_of(&target);
+        target.set("collections", "accounts", "displayName", json!("Mine"));
+        let mut done = installed(&target, "1.0.0", None);
+        done.install = Some(("1.0.0".into(), done.bundle.digest.clone()));
+        let plan = target.plan_bundle(tree, &done).unwrap();
+        assert_eq!(plan.steps.len(), 1);
+        assert!(plan.is_empty());
+    }
+
+    #[test]
+    fn an_upgrade_removes_an_unedited_row_and_orphans_an_edited_one() {
+        let mut target = World::new();
+        crm(&mut target);
+        target.field("accounts", "dropped", "STRING");
+        target.package("fields", "accounts.dropped", "bundle:crm", false);
+        target.field("accounts", "edited", "STRING");
+        target.package("fields", "accounts.edited", "bundle:crm", true);
+        let mut tree = tree_of(&target);
+        tree.remove(&node("fields", "accounts.dropped"));
+        tree.remove(&node("fields", "accounts.edited"));
+        let plan = target
+            .plan_bundle(tree, &installed(&target, "2.0.0", Some(("1.0.0", "h"))))
+            .unwrap();
+        let dropped = plan
+            .steps
+            .iter()
+            .find(|s| s.node == node("fields", "accounts.dropped"))
+            .unwrap();
+        assert_eq!(dropped.action, Action::Delete);
+        assert!(dropped.destructive);
+        let edited = plan
+            .steps
+            .iter()
+            .find(|s| s.node == node("fields", "accounts.edited"))
+            .unwrap();
+        assert_eq!(edited.action, Action::Orphan);
+        assert_eq!(plan.bundle.unwrap().orphans, vec![node("fields", "accounts.edited")]);
+    }
+
+    /// R8: a downgrade or a re-install is planned the same way; only `package_install` moves.
+    #[test]
+    fn reinstall_and_downgrade() {
+        let mut target = World::new();
+        crm(&mut target);
+        let tree = tree_of(&target);
+        let same = installed(&target, "1.0.0", None);
+        let mut current = installed(&target, "1.0.0", None);
+        current.install = Some(("1.0.0".into(), same.bundle.digest.clone()));
+        assert!(target.plan_bundle(tree.clone(), &current).unwrap().is_empty());
+        let down = installed(&target, "0.9.0", Some(("1.0.0", &same.bundle.digest)));
+        let plan = target.plan_bundle(tree.clone(), &down).unwrap();
+        assert!(plan.steps.is_empty());
+        assert!(!plan.is_empty(), "the install row moves to the older version");
+        assert!(plan.bundle.unwrap().install);
+        assert_ne!(
+            target.plan_bundle(tree.clone(), &down).unwrap().digest,
+            target.plan(tree, crate::tree::Mode::Merge).unwrap().digest,
+            "a bundle plan's digest binds its bundle"
+        );
+    }
+
+    /// R16: a seed record still to create keeps the plan non-empty, so a repeat finishes it.
+    #[test]
+    fn seed_failure_is_partial_and_resumable() {
+        let mut target = World::new();
+        crm(&mut target);
+        let tree = tree_of(&target);
+        let request = bundle::parse(json!({"manifest": {"formatVersion": 1, "name": "crm", "version": "1.0.0",
+            "title": "CRM", "requires": {}}, "seed": [{"collection": "accounts", "key": "acme", "attributes": {"name": "Acme"}}]}))
+        .unwrap();
+        let order = bundle::insert_order(&request.seed).unwrap();
+        let id = bundle::seed_id("crm", "accounts", "acme");
+        let mut current = installed(&target, "1.0.0", None);
+        current.install = Some(("1.0.0".into(), request.digest.clone()));
+        current.bundle = request.clone();
+        // The config committed and the seed transaction failed: nothing is there yet.
+        current.seed = bundle::decide_seed("crm", &request.seed, &order, &Default::default(), &Default::default());
+        let plan = target.plan_bundle(tree.clone(), &current).unwrap();
+        assert!(plan.steps.is_empty());
+        assert!(!plan.is_empty());
+        // Inserted, provenance not yet written: recorded on the repeat.
+        current.seed = bundle::decide_seed("crm", &request.seed, &order, &[id].into(), &Default::default());
+        assert!(!target.plan_bundle(tree.clone(), &current).unwrap().is_empty());
+        // Done.
+        current.seed = bundle::decide_seed("crm", &request.seed, &order, &[id].into(), &[id].into());
+        assert!(target.plan_bundle(tree, &current).unwrap().is_empty());
+    }
+}

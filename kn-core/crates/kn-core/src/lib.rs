@@ -277,6 +277,15 @@ pub(crate) fn service_on(wiring: Wiring, migrate_command: &'static str) -> Resul
         &realtime,
     );
     let admission_token = internal_token.clone();
+    let records = RecordsState::new(
+        RecordGate::new(auth.clone(), db.clone())
+            .with_authorization(authorization.clone(), settings.clone())
+            .with_security_preparation(preparation.clone()),
+        engine.clone(),
+        db.clone(),
+        settings.clone(),
+        dispatcher.clone(),
+    );
     let state = routes::CoreState::new(
         LayersState::new(
             settings::layers(&db, &tenants),
@@ -308,7 +317,8 @@ pub(crate) fn service_on(wiring: Wiring, migrate_command: &'static str) -> Resul
         })
         .with_authorization(authorization.clone())
         .with_security_preparation(preparation.clone())
-        .with_export_snapshot(export.clone(), settings::request_deadline(&settings)),
+        .with_export_snapshot(export.clone(), settings::request_deadline(&settings))
+        .with_records(records.clone()),
         InternalState::new(db.clone(), internal_token.clone())
             .with_templates(registry.clone())
             .with_authorization(authorization.clone()),
@@ -322,15 +332,7 @@ pub(crate) fn service_on(wiring: Wiring, migrate_command: &'static str) -> Resul
             metrics: audit_metrics,
             details: audit_details,
         },
-        RecordsState::new(
-            RecordGate::new(auth.clone(), db.clone())
-                .with_authorization(authorization.clone(), settings.clone())
-                .with_security_preparation(preparation.clone()),
-            engine.clone(),
-            db.clone(),
-            settings.clone(),
-            dispatcher.clone(),
-        ),
+        records,
         realtime.clone(),
         admission::routes::AdmissionState::new(db.clone(), Arc::new(tenants.clone()), admission_token),
         core_search::api::SearchState::new(

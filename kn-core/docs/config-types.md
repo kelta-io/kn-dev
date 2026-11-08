@@ -134,6 +134,36 @@ coordinator of `POST /api/admin/config/plans`, `…/applies` and `…/approvals`
   core refuses it again by `amr`. The apply on a PAT consumes the approval in its own transaction,
   after rechecking that the approver is active, admitted, sees the tree and can write each step.
 
+### Bundles (spec p2/36)
+
+A request's `bundle` member (`core_config::bundle`: the manifest, the seed records, the bundle
+digest, the seed ids) makes a plan a bundle plan: always `merge`, a sealed tree, the manifest's
+`requires` checked against the Core package version and `package_install`. Each item is decided by
+the bundle's provenance (`bundle:<name>` in `package_resource`): `create` and `update` stamp a
+`CREATED` row, an existing row without the bundle's provenance is `adopt` (only an `ADOPTED` row is
+written), a tenant edit is `keep-modified`, a tenant delete `keep-deleted`; an item an upgrade drops
+is a destructive `delete` when unedited and an `orphan` (its provenance row dropped) otherwise. The
+`keep-*` steps write nothing and never make a plan non-empty. Apply writes the stamps after
+convergence, hashing the row as it stands, and `package_install` with the bundle digest, in the
+apply's transaction.
+
+Seed records are inserted after the config commit and echo, in their own transaction, through
+`core_api::records::seed` as the caller (every admission, hook and event of `POST /{collection}`),
+with the derived id `bundle::seed_id`; references become the ids of the records they name, and
+records insert after what they reference. Their provenance rows (`seed:<collection>`, no hash) are
+written in a later transaction. A seed failure leaves the config applied: the answer is `201` with
+`meta.outcome: "seed-failed"`, the log row is `partial`, and the next apply of the same bundle
+resumes. A record present with provenance is kept, one deleted by the tenant is never recreated.
+
+### Managed by git (spec p2/37)
+
+`core_authz::hooks::ManagedByGit` is a stage 1a hook of every config type: under the tenant's
+`config.managed-by-git` at `block`, an `Actor::User` create, update or delete outside an apply is
+`403 CONFIG_MANAGED_BY_GIT`. Platform writers, platform admins and personal rows pass. A bundle is
+refused at plan and apply. `GET /{slug}/api/admin/config/state` (`VIEW_SETUP`) answers the mode, the
+last `applied` row and the count of config `record_version` rows since it that were not an apply's
+(`null` both before any apply). The UI manifest carries the mode as `managedByGit`.
+
 ## The read API (`core_authz::config_api`)
 
 `/{slug}/api/admin/config/types`, `…/types/{type}` (with `schema`), `…/types/{type}/items`

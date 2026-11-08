@@ -15,6 +15,7 @@ use core_model::{Package, SystemCollectionRegistry};
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
+use crate::bundle::Installed;
 use crate::plan::{Inputs, Packaged, Packages, Plan, PlanError, compute};
 use crate::tree::{Desired, Mode};
 
@@ -195,6 +196,25 @@ impl World {
         mode: Mode,
         platform: &dyn PlatformRows,
     ) -> Result<Plan, PlanError> {
+        self.plan_full(items, mode, platform, None)
+    }
+
+    /// A bundle plan: always `merge` (spec p2/31 R2).
+    pub(crate) fn plan_bundle(
+        &self,
+        items: BTreeMap<NodeId, Map<String, Value>>,
+        installed: &Installed,
+    ) -> Result<Plan, PlanError> {
+        self.plan_full(items, Mode::Merge, &NoPlatformRows, Some(installed))
+    }
+
+    fn plan_full(
+        &self,
+        items: BTreeMap<NodeId, Map<String, Value>>,
+        mode: Mode,
+        platform: &dyn PlatformRows,
+        bundle: Option<&Installed>,
+    ) -> Result<Plan, PlanError> {
         let desired = Desired {
             items,
             mode,
@@ -214,6 +234,7 @@ impl World {
             packages: &self.packages,
             installs: Vec::new(),
             max_steps: self.max_steps,
+            bundle,
         })
     }
 }

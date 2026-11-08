@@ -354,6 +354,25 @@
       "sortOrder": 30
     },
     {
+      "name": "core.packages",
+      "path": "/setup/packages",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.packages"
+      },
+      "title": "Packages",
+      "description": "Install a bundle, export one, and see past applies",
+      "icon": "box",
+      "permissions": [
+        "CUSTOMIZE_APPLICATION"
+      ],
+      "setupCategory": "dataModel",
+      "enabled": true,
+      "sortOrder": 40
+    },
+    {
       "name": "core.resources.records",
       "path": "/resources/:collection",
       "area": "setup",

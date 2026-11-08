@@ -119,6 +119,21 @@ pub async fn lock(tx: &mut TenantTx<'_>, lock_timeout: Duration) -> Result<(), S
     Ok(())
 }
 
+/// Which of `ids` exist in the user collection `table` of the transaction's tenant (kn-dev spec
+/// p2/36 R14: a seed record is created once). The caller asks only of a table that exists.
+pub async fn existing_ids(tx: &mut TenantTx<'_>, table: &str, ids: &[uuid::Uuid]) -> Result<Vec<uuid::Uuid>, DbError> {
+    let table = tx.user_table(table)?;
+    let mut qb = QueryBuilder::new(format!(
+        "SELECT t.\"id\" FROM {} AS t WHERE t.\"tenant_id\" = ",
+        table.quoted()
+    ));
+    qb.push_bind(tx.tenant().as_uuid());
+    qb.push(" AND t.\"id\" = ANY(");
+    qb.push_bind(ids.to_vec());
+    qb.push(")");
+    Ok(qb.build_query_scalar().fetch_all(tx.conn()).await?)
+}
+
 /// How many records of user table `table` the transaction's tenant has; with `columns`, how many
 /// hold a value in any of them (C11, C12; spec p2/05: a field and its companions). Reads as the
 /// app role, under RLS.

@@ -273,6 +273,91 @@ pub fn package_update(
         && packaged.is_some_and(|packaged| recorded != Some(packaged))
 }
 
+/// Writes this package's provenance row of one resource (kn-dev spec p2/36 R9, R17): a bundle
+/// stamps what it created, updated or adopted, and each seed record it inserted. Writes only
+/// `package_resource`.
+#[allow(clippy::too_many_arguments)]
+pub async fn stamp(
+    tx: &mut Tx<'_, '_>,
+    package_key: &str,
+    package_version: &str,
+    resource_type: &str,
+    natural_key: &str,
+    resource_id: Uuid,
+    ownership: Ownership,
+    content_hash: Option<&str>,
+) -> Result<(), WriteError> {
+    let tenant = tx
+        .tenant()
+        .ok_or_else(|| WriteError::Internal("provenance is written in a tenant transaction".into()))?;
+    let query = sqlx::query(
+        "INSERT INTO package_resource (id, tenant_id, package_key, resource_type, natural_key, resource_id, ownership, \
+                                       content_hash, package_version, updated_at) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, now()) \
+         ON CONFLICT (tenant_id, package_key, resource_type, natural_key) DO UPDATE SET \
+         resource_id = EXCLUDED.resource_id, ownership = EXCLUDED.ownership, content_hash = EXCLUDED.content_hash, \
+         package_version = EXCLUDED.package_version, updated_at = now()",
+    )
+    .bind(Uuid::now_v7())
+    .bind(tenant.as_uuid())
+    .bind(package_key)
+    .bind(resource_type)
+    .bind(natural_key)
+    .bind(resource_id)
+    .bind(ownership.as_str())
+    .bind(content_hash)
+    .bind(package_version);
+    on_conn!(tx, |conn| query.execute(conn).await)?;
+    Ok(())
+}
+
+/// Drops this package's provenance row of one resource: an orphan becomes the tenant's (kn-dev
+/// spec p2/36 R7).
+pub async fn drop_package_row(
+    tx: &mut Tx<'_, '_>,
+    package_key: &str,
+    resource_type: &str,
+    natural_key: &str,
+) -> Result<(), WriteError> {
+    let tenant = tx
+        .tenant()
+        .ok_or_else(|| WriteError::Internal("provenance is written in a tenant transaction".into()))?;
+    let query = sqlx::query(
+        "DELETE FROM package_resource WHERE tenant_id = $1 AND package_key = $2 AND resource_type = $3 AND natural_key = $4",
+    )
+    .bind(tenant.as_uuid())
+    .bind(package_key)
+    .bind(resource_type)
+    .bind(natural_key);
+    on_conn!(tx, |conn| query.execute(conn).await)?;
+    Ok(())
+}
+
+/// Records what was last applied of a package (`package_install`, kn-dev spec p2/36 R8, R9).
+pub async fn record_install(
+    tx: &mut Tx<'_, '_>,
+    package_key: &str,
+    version: &str,
+    package_hash: &str,
+) -> Result<(), WriteError> {
+    let tenant = tx
+        .tenant()
+        .ok_or_else(|| WriteError::Internal("an install is written in a tenant transaction".into()))?;
+    let query = sqlx::query(
+        "INSERT INTO package_install (id, tenant_id, package_key, version, package_hash, installed_at, updated_at) \
+         VALUES ($1, $2, $3, $4, $5, now(), now()) \
+         ON CONFLICT (tenant_id, package_key) DO UPDATE SET version = EXCLUDED.version, \
+         package_hash = EXCLUDED.package_hash, installed_at = now(), updated_at = now()",
+    )
+    .bind(Uuid::now_v7())
+    .bind(tenant.as_uuid())
+    .bind(package_key)
+    .bind(version)
+    .bind(package_hash);
+    on_conn!(tx, |conn| query.execute(conn).await)?;
+    Ok(())
+}
+
 // ---- Tree membership (spec p2/08) ------------------------------------------------------------
 
 /// The package of core's config types (kernel and core package).

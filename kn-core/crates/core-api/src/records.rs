@@ -1874,3 +1874,125 @@ mod tests {
         assert_eq!(path_without_tenant("/internal/x"), "/internal/x");
     }
 }
+
+// ---- Seed records (kn-dev spec p2/36 R15–R17) ----------------------------------------------
+
+/// One seed record to insert under its derived id.
+#[derive(Clone, Debug)]
+pub struct SeedWrite {
+    /// The collection.
+    pub collection: String,
+    /// The derived id (R17).
+    pub id: Uuid,
+    /// The attributes, references as ids.
+    pub body: core_metadata::store::Record,
+}
+
+/// Inserts `records` in one transaction of their own, as the request's caller, through the record
+/// engine: the same admission, access stage, pipeline and events as `POST /{collection}` (R15).
+/// The config apply has committed and echoed before this runs, so a collection it created
+/// resolves. A definition that moved under the attempt, or evidence still converging, runs the
+/// whole attempt again until `deadline`. Records go in the given order, references first.
+///
+/// # Errors
+/// The first refusal; nothing of the batch is kept (R16).
+pub async fn seed<G: Gate>(
+    state: &RecordsState<G>,
+    head: &RequestHead,
+    records: &[SeedWrite],
+    deadline: tokio::time::Instant,
+) -> Result<(), ApiError> {
+    let Some(first) = records.first() else {
+        return Ok(());
+    };
+    let identity = state.gate.identify(head).await?;
+    let mut fresh = Fresh::Registry;
+    loop {
+        let attempt = seed_attempt(state, &identity, &first.collection, records, fresh).await;
+        match attempt {
+            Ok(()) => return Ok(()),
+            Err(Failure::Stale) if tokio::time::Instant::now() < deadline => {
+                fresh = Fresh::Database { lock: true };
+            }
+            Err(Failure::Api(error))
+                if error.status() == StatusCode::SERVICE_UNAVAILABLE && tokio::time::Instant::now() < deadline =>
+            {
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+            Err(Failure::Stale) => return Err(ApiError::busy("the collection definition is converging")),
+            Err(Failure::Api(error)) => return Err(error),
+        }
+    }
+}
+
+async fn seed_attempt<G: Gate>(
+    state: &RecordsState<G>,
+    identity: &G::Identity,
+    first: &str,
+    records: &[SeedWrite],
+    fresh: Fresh,
+) -> Result<(), Failure> {
+    let scope = state.gate.scope(identity);
+    let (mut tx, prepared) = state
+        .gate
+        .begin_write(&state.db, identity, scope, first, None, Operation::Create)
+        .await?;
+    state.gate.lock_caller(identity, &mut tx).await?;
+    let caller = state.gate.caller(identity, &mut tx).await?;
+    let actor = state.gate.actor(&caller).ok_or_else(ApiError::unauthorized)?;
+    let evidence = prepared.or_else(|| state.gate.authorization(identity, &caller));
+    if evidence.is_none() && state.gate.authorization_converging(&caller) {
+        return Err(ApiError::busy("authorization snapshot unavailable").into());
+    }
+    let engine = state.engine.with_user_authorization(evidence);
+    let mut pending = Vec::new();
+    let mut stamps = Vec::new();
+    for record in records {
+        let (resolved, _) = admit_collection(
+            &*state.gate,
+            &state.engine,
+            &mut tx,
+            &caller,
+            &record.collection,
+            fresh,
+            Operation::Create,
+        )
+        .await?;
+        let collection = &resolved.collection;
+        let admissions = state.gate.admissions(&caller, collection, Operation::Create)?;
+        stamps.push(admissions.stamp());
+        if tx.has_security_metadata_guard() {
+            state.gate.fence(&mut tx, admissions.stamp()).await?;
+        }
+        let request = Request::caller(&actor, &admissions, None, None);
+        let written = engine
+            .create_identified(&mut tx, &request, collection, record.body.clone(), record.id)
+            .await?;
+        state.engine.check_definition(&mut tx, &resolved).await?;
+        pending.extend(written.pending);
+    }
+    engine
+        .pipeline()
+        .check_security_commit(&mut tx)
+        .await
+        .map_err(ApiError::from)?;
+    if !tx.has_security_metadata_guard() {
+        for stamp in stamps {
+            state.gate.fence(&mut tx, stamp).await?;
+        }
+    }
+    let receipts = state
+        .engine
+        .pipeline()
+        .emitter()
+        .outbox()
+        .commit(tx, pending)
+        .await
+        .map_err(|e| ApiError::internal(&e))?;
+    for receipt in &receipts {
+        if let Err(error) = state.dispatcher.echo(receipt).await {
+            tracing::warn!(%error, "local echo of a seed record failed");
+        }
+    }
+    Ok(())
+}

@@ -4,6 +4,7 @@ core.collections dataModel
 core.components userInterface
 core.config-dictionary dataModel
 core.login-history administration
+core.packages dataModel
 core.profiles administration
 core.quotas administration
 core.recovery userInterface

@@ -105,6 +105,7 @@ pub struct AuthzState {
     dispatcher: ConfigDispatcher,
     pub(crate) config_types: crate::config_api::TypesCell,
     pub(crate) views: Option<Arc<crate::views::Views>>,
+    pub(crate) records: Option<core_api::RecordsState<crate::RecordGate>>,
 }
 
 impl std::fmt::Debug for AuthzState {
@@ -162,6 +163,13 @@ impl AuthzState {
         self
     }
 
+    /// The record routes' state: a bundle's seed records are inserted through it, as the caller
+    /// (kn-dev spec p2/36 R15).
+    pub fn with_records(mut self, records: core_api::RecordsState<crate::RecordGate>) -> Self {
+        self.records = Some(records);
+        self
+    }
+
     /// Wires the complete production authorization bundle for reports and metadata writes.
     pub fn with_authorization(mut self, authorization: Arc<crate::runtime::TenantAuthorization>) -> Self {
         self.authorization = Some(authorization);
@@ -214,6 +222,7 @@ impl AuthzState {
             dispatcher,
             config_types: crate::config_api::TypesCell::default(),
             views: None,
+            records: None,
         }
     }
 
@@ -430,6 +439,11 @@ where
             &config_plan::POLICY,
             enveloped(config_plan::one_apply),
         )
+        .get_api(
+            "/{slug}/api/admin/config/state",
+            &config_plan::POLICY,
+            enveloped(config_plan::state),
+        )
         .post_api(
             "/{slug}/api/admin/config/approvals",
             &config_plan::POLICY,
@@ -637,11 +651,14 @@ async fn manifest(
     };
     // Spec p2/23: the theme the caller's profile or tenant names; its row is read below, in the
     // manifest's transaction, so nothing caches it.
-    let theme_name: Option<String> = state
+    let tenant_view = state
         .settings
         .tenant(caller.tenant.id)
         .await
-        .map_err(|e| ApiError::internal(&e))?
+        .map_err(|e| ApiError::internal(&e))?;
+    // Spec p2/37 R18: the pages show the mode; the hook, not the UI, is the control.
+    let managed_by_git: String = tenant_view.get_or(crate::hooks::MANAGED_BY_GIT, "off".to_owned());
+    let theme_name: Option<String> = tenant_view
         .with_profile(caller.principal.profile_id)
         .get_or(ui_manifest::THEME_SETTING, None);
     let mut tx = state.db.begin_tenant(&caller.tenant.scope()).await?;
@@ -762,6 +779,8 @@ async fn manifest(
         "safeModeAvailable".into(),
         Value::Bool(crate::safe_mode::eligible(&caller)),
     );
+    // Spec p2/37 R13: the tenant's `config.managed-by-git` mode, for the shell's banner.
+    extra.insert("managedByGit".into(), Value::String(managed_by_git));
     let body = ui_manifest::with_attributes(body, extra);
     let mut response = document(StatusCode::OK, body);
     response

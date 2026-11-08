@@ -1028,8 +1028,39 @@ impl Pipeline {
         request: &Request<'_>,
         collection: &Collection,
         body: Record,
+        protected: Protected,
+        effects: &[&dyn EffectHook],
+    ) -> Result<Written, WriteError> {
+        self.create_inner(tx, request, collection, body, protected, effects, None)
+            .await
+    }
+
+    /// [`Pipeline::create_with`] under a given id: a bundle's seed record, whose id is derived
+    /// from its seed key so references resolve without a lookup and a repeat cannot duplicate it
+    /// (kn-dev spec p2/36 R17). Every stage runs as for any create.
+    pub async fn create_identified(
+        &self,
+        tx: &mut Tx<'_, '_>,
+        request: &Request<'_>,
+        collection: &Collection,
+        body: Record,
+        protected: Protected,
+        id: Uuid,
+    ) -> Result<Written, WriteError> {
+        self.create_inner(tx, request, collection, body, protected, &[], Some(id))
+            .await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn create_inner(
+        &self,
+        tx: &mut Tx<'_, '_>,
+        request: &Request<'_>,
+        collection: &Collection,
+        body: Record,
         mut protected: Protected,
         effects: &[&dyn EffectHook],
+        fixed: Option<Uuid>,
     ) -> Result<Written, WriteError> {
         refuse_protected(collection, &body)?;
         self.check_security_footprint(collection, None)?;
@@ -1086,7 +1117,7 @@ impl Pipeline {
             Tenancy::SelfScoped => tenant
                 .map(|t| t.as_uuid())
                 .ok_or_else(|| WriteError::Internal(format!("{} needs a tenant transaction", collection.name())))?,
-            Tenancy::Tenant => Uuid::now_v7(),
+            Tenancy::Tenant => fixed.unwrap_or_else(Uuid::now_v7),
         };
         body.insert("id".into(), Value::String(id.to_string()));
         if collection.field("createdAt").is_some() {

@@ -2621,7 +2621,7 @@
     {
       "key": "config.managed-by-git",
       "label": "Configuration managed by git",
-      "description": "P2/37: off, warn or block direct configuration writes.",
+      "description": "P2/37: off, warn or block direct configuration writes. Under block a user's config write and any bundle are 403 CONFIG_MANAGED_BY_GIT; apply and platform administrators pass. A guard setting: a PAT writes it only through an approved plan.",
       "category": "config",
       "schema": {
         "type": "string",
@@ -2636,7 +2636,8 @@
         "tenant"
       ],
       "exposure": "client",
-      "guard": true
+      "guard": true,
+      "writePermission": "CUSTOMIZE_APPLICATION"
     },
     {
       "key": "search.text-config",
@@ -2978,6 +2979,36 @@
         "platform"
       ],
       "exposure": "platform"
+    },
+    {
+      "key": "bundle.max-unpacked-bytes",
+      "label": "Bundle unpacked size limit",
+      "description": "P2/36 R4: the most bytes a client unpacks from one bundle before it stops. The server bounds the request again with config.apply.max-request-bytes.",
+      "category": "config",
+      "schema": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "default": 33554432,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "client"
+    },
+    {
+      "key": "bundle.max-files",
+      "label": "Bundle file limit",
+      "description": "P2/36 R4: the most entries a client unpacks from one bundle before it stops.",
+      "category": "config",
+      "schema": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "default": 40000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "client"
     }
   ]
 }

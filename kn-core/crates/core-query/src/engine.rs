@@ -861,6 +861,26 @@ impl Engine {
         Ok(written)
     }
 
+    /// [`Engine::create`] under a given id: a bundle's seed record (kn-dev spec p2/36 R17).
+    pub async fn create_identified(
+        &self,
+        tx: &mut TenantTx<'_>,
+        request: &Request<'_>,
+        collection: &Collection,
+        mut body: Record,
+        id: Uuid,
+    ) -> Result<Written, EngineError> {
+        let protected = split(request, collection, &mut body);
+        let sent = body.clone();
+        let mut written = self
+            .pipeline
+            .create_identified(&mut Tx::Tenant(tx), request, collection, body, protected, id)
+            .await
+            .map_err(|e| write_error(collection, Write::Insert, &sent, None, e))?;
+        written.record = served(collection, written.record);
+        Ok(written)
+    }
+
     /// `PATCH` and `PUT` (R4, R21): locks the record, checks it against `conditions`, the caller's
     /// row scope for `edit`, so a foreign row answers as a missing one whatever `if_match` says
     /// (spec p2/25 C4), then `if_match` (R30, C5), then runs the stages.

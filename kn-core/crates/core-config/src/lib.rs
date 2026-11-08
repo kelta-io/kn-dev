@@ -10,6 +10,7 @@
 //! This crate holds no HTTP and no authorization: `core-authz`'s `config_plan` is the coordinator
 //! that admits a caller, takes the locks in the universal order and calls these.
 
+pub mod bundle;
 pub mod digest;
 pub mod plan;
 pub mod resolve;

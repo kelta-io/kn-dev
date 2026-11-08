@@ -39,6 +39,7 @@ files=(
   config/20-export-codec-vectors.json
   config/20-sidecar-hash-vectors.json
   config/31-plan-digest-vectors.json
+  config/36-bundle-vectors.json
   events/event-types.v1.yaml
 )
 

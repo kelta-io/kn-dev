@@ -1565,6 +1565,31 @@
       }
     },
     {
+      "name": "core.packages",
+      "displayName": "Packages",
+      "description": "Install a bundle, export one, and see past applies.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "packages",
+            "type": "kn.packages",
+            "componentVersion": "1.0.0",
+            "props": {},
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
       "name": "core.profiles.detail",
       "displayName": "Profile",
       "description": "A profile's header and its system, object and field permissions.",

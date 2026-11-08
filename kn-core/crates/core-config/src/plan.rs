@@ -19,6 +19,7 @@ use kn_db::{DdlOp, ReferenceTarget};
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
+use crate::bundle::Installed;
 use crate::digest;
 use crate::resolve::desired_form;
 use crate::tree::{Desired, Mode};
@@ -113,6 +114,8 @@ pub struct Inputs<'a> {
     pub installs: Vec<Value>,
     /// `config.apply.max-steps`.
     pub max_steps: usize,
+    /// A bundle install (spec p2/36): items are decided by its provenance.
+    pub bundle: Option<&'a Installed>,
 }
 
 /// A step's action.
@@ -128,6 +131,15 @@ pub enum Action {
     Delete,
     /// A modified package row a `full` tree lacks.
     Reset,
+    /// A bundle item present without provenance: only its provenance row is written (p2/36 R6).
+    Adopt,
+    /// A bundle item the tenant changed: nothing is written.
+    KeepModified,
+    /// A bundle item the tenant deleted: never re-created.
+    KeepDeleted,
+    /// An item the installed version had, the new one lacks and that is kept: its provenance
+    /// row is dropped, so it becomes the tenant's (p2/36 R7).
+    Orphan,
 }
 
 impl Action {
@@ -139,7 +151,16 @@ impl Action {
             Action::Replace => "replace",
             Action::Delete => "delete",
             Action::Reset => "reset",
+            Action::Adopt => "adopt",
+            Action::KeepModified => "keep-modified",
+            Action::KeepDeleted => "keep-deleted",
+            Action::Orphan => "orphan",
         }
+    }
+
+    /// Whether a step of this action writes anything: the two `keep-` decisions do not.
+    pub fn writes(self) -> bool {
+        !matches!(self, Action::KeepModified | Action::KeepDeleted)
     }
 }
 
@@ -242,6 +263,23 @@ pub enum Op {
     },
 }
 
+/// What an apply writes for a bundle besides its steps' items (p2/36 R7, R9).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct BundleWrites {
+    /// The bundle digest.
+    pub digest: String,
+    /// Items whose provenance row is written after the steps, with the row as written.
+    pub stamps: Vec<(NodeId, Ownership)>,
+    /// Orphans: their provenance rows are dropped.
+    pub orphans: Vec<NodeId>,
+    /// Provenance rows of items that are gone and the new version lacks: dropped.
+    pub stale: Vec<NodeId>,
+    /// `package_install` changes.
+    pub install: bool,
+    /// A seed record is still to create or record.
+    pub seed_pending: bool,
+}
+
 /// What the convergence pass compares (R37): the file a live row must equal by R12's classes,
 /// or `None` for an item that must be gone.
 pub type Expected = BTreeMap<NodeId, Option<Map<String, Value>>>;
@@ -273,12 +311,15 @@ pub struct Plan {
     pub cascades: BTreeMap<NodeId, Vec<NodeId>>,
     /// Step 7's DDL.
     pub public: PublicDdl,
+    /// A bundle plan's writes besides the steps.
+    pub bundle: Option<BundleWrites>,
 }
 
 impl Plan {
-    /// No step.
+    /// Nothing to write: no step that writes and, for a bundle, no install or seed work.
     pub fn is_empty(&self) -> bool {
-        self.steps.is_empty()
+        !self.steps.iter().any(|s| s.action.writes())
+            && self.bundle.as_ref().is_none_or(|b| !b.install && !b.seed_pending)
     }
 
     /// Some step needs consent.
@@ -625,7 +666,7 @@ fn ddl_of(
                 ops.push(storage::drop_table(name));
                 ops.extend(storage::create_table(name));
             }
-            Action::Update | Action::Reset => {}
+            _ => {}
         }
         if let Some(form) = form.filter(|_| action != Action::Delete) {
             ops.extend(unique_ops(name, stored.map(|s| &s.content), form));
@@ -842,6 +883,38 @@ fn base(inputs: &Inputs<'_>) -> Value {
     })
 }
 
+/// A bundle item's provenance decision (p2/36 R6).
+enum Decision {
+    /// Planned as p2/31 plans it; a written item takes provenance of this ownership.
+    Write(Option<Ownership>),
+    /// Not written: a decision step, or none (an adopted row the bundle never writes).
+    Hold(Option<Action>),
+}
+
+/// `provenance::decide` on the tree form (R6): R12's comparison is the "content differs" test,
+/// since a tree form has no `provenance::content_hash`.
+fn bundle_decision(installed: &Installed, node: &NodeId, stored: Option<&Item>, class: Class) -> Decision {
+    let own = crate::bundle::package_key(&installed.bundle.manifest.name);
+    match (stored, installed.provenance.get(node)) {
+        // Another package's row: p2/31's comparison.
+        (Some(item), None) if item.provenance != config::TENANT && item.provenance != own => Decision::Write(None),
+        (None, None) => Decision::Write(Some(Ownership::Created)),
+        (Some(_), None) => Decision::Hold(Some(Action::Adopt)),
+        (None, Some(_)) => Decision::Hold(Some(Action::KeepDeleted)),
+        (Some(item), Some(row)) => {
+            if item.modified || row.hash.is_none() {
+                Decision::Hold(Some(Action::KeepModified))
+            } else if row.ownership == Ownership::Adopted {
+                Decision::Hold(None)
+            } else if class == Class::Keep {
+                Decision::Write(None)
+            } else {
+                Decision::Write(Some(Ownership::Created))
+            }
+        }
+    }
+}
+
 /// The plan of `inputs`.
 ///
 /// # Errors
@@ -852,6 +925,9 @@ pub fn compute(inputs: &Inputs<'_>) -> Result<Plan, PlanError> {
     let snapshot = inputs.snapshot;
     let mut classes: BTreeMap<NodeId, Class> = BTreeMap::new();
     let mut forms: BTreeMap<NodeId, Map<String, Value>> = BTreeMap::new();
+    // A bundle's provenance decisions that write no item (p2/36 R6), with the tree's form.
+    let mut decided: BTreeMap<NodeId, (Action, Map<String, Value>)> = BTreeMap::new();
+    let mut stamps: Vec<(NodeId, Ownership)> = Vec::new();
     for (node, file) in &desired.items {
         let Some(collection) = inputs.types.collection(&node.kind) else {
             return Err(PlanError::NotWritable(vec![node.clone()]));
@@ -866,6 +942,24 @@ pub fn compute(inputs: &Inputs<'_>) -> Result<Plan, PlanError> {
             Some(stored) if replaces(collection, &stored.content, &form) => Class::Replace,
             Some(_) => Class::Update,
         };
+        if let Some(bundle) = inputs.bundle {
+            match bundle_decision(bundle, node, stored, class) {
+                Decision::Write(ownership) => {
+                    if let Some(ownership) = ownership {
+                        stamps.push((node.clone(), ownership));
+                    }
+                }
+                Decision::Hold(action) => {
+                    if let Some(action) = action {
+                        if action == Action::Adopt {
+                            stamps.push((node.clone(), Ownership::Adopted));
+                        }
+                        decided.insert(node.clone(), (action, form));
+                    }
+                    continue;
+                }
+            }
+        }
         classes.insert(node.clone(), class);
         forms.insert(node.clone(), form);
     }
@@ -890,6 +984,28 @@ pub fn compute(inputs: &Inputs<'_>) -> Result<Plan, PlanError> {
                 .then(|| inputs.packages.content(&item.provenance, &item.node))
                 .flatten();
             resets.insert(item.node.clone(), packaged);
+        }
+    }
+    // p2/36 R7: what the installed version had and this one lacks.
+    let mut orphans: Vec<NodeId> = Vec::new();
+    let mut stale: Vec<NodeId> = Vec::new();
+    if let Some(bundle) = inputs.bundle {
+        for (node, row) in bundle
+            .provenance
+            .iter()
+            .filter(|(n, _)| !desired.items.contains_key(*n))
+        {
+            let item = snapshot.items.get(node);
+            let current_matches = item.is_some_and(|i| !i.modified);
+            let recorded = row.hash.as_deref();
+            let current = current_matches.then_some(recorded).flatten();
+            match core_metadata::provenance::removal(row.ownership, item.is_some(), recorded, current) {
+                core_metadata::provenance::Removal::Remove => {
+                    deletes.insert(node.clone());
+                }
+                core_metadata::provenance::Removal::Keep(_) => orphans.push(node.clone()),
+                core_metadata::provenance::Removal::Nothing => stale.push(node.clone()),
+            }
         }
     }
     // R16: a replace expands to its cascade set.
@@ -1283,6 +1399,28 @@ pub fn compute(inputs: &Inputs<'_>) -> Result<Plan, PlanError> {
     {
         push(Action::Delete, &root.node, 6, None, Vec::new(), false);
     }
+    // p2/36: the provenance decisions write no item, so they take no DDL, access or consent.
+    let mut decision = |action: Action, node: &NodeId, form: Option<&Map<String, Value>>, phase: u8| {
+        let stored = snapshot.items.get(node);
+        steps.push(Step {
+            action,
+            node: node.clone(),
+            phase,
+            item_hash: form.map_or_else(String::new, |f| digest::content(&Value::Object(f.clone()))),
+            destructive: false,
+            blocked: false,
+            shared_lock: false,
+            ddl: Vec::new(),
+            cascade: Vec::new(),
+            changes: form.map_or_else(Vec::new, |f| changes(stored, Some(f), &[])),
+        });
+    };
+    for (node, (action, form)) in &decided {
+        decision(*action, node, Some(form), 3);
+    }
+    for node in &orphans {
+        decision(Action::Orphan, node, None, 6);
+    }
     if steps.len() > inputs.max_steps {
         return Err(PlanError::Limit("config.apply.max-steps"));
     }
@@ -1293,6 +1431,7 @@ pub fn compute(inputs: &Inputs<'_>) -> Result<Plan, PlanError> {
     let mut expected: Expected = desired
         .items
         .iter()
+        .filter(|(node, _)| !decided.contains_key(*node))
         .map(|(node, file)| (node.clone(), Some(file.clone())))
         .collect();
     for node in &deletes {
@@ -1305,7 +1444,7 @@ pub fn compute(inputs: &Inputs<'_>) -> Result<Plan, PlanError> {
     }
     let base_digest = digest::base(&base(inputs));
     let hashed: Vec<Value> = steps.iter().map(step_digest).collect();
-    let digest = digest::plan(&json!({
+    let mut framed = json!({
         "tenantId": inputs.tenant.to_string(),
         "treeDigest": desired.tree_digest,
         "baseDigest": base_digest,
@@ -1313,7 +1452,19 @@ pub fn compute(inputs: &Inputs<'_>) -> Result<Plan, PlanError> {
         "mode": desired.mode.as_str(),
         "touchesAdministrators": touches_administrators,
         "steps": hashed,
-    }));
+    });
+    if let (Some(installed), Value::Object(object)) = (inputs.bundle, &mut framed) {
+        object.insert("bundleDigest".into(), json!(installed.bundle.digest));
+    }
+    let digest = digest::plan(&framed);
+    let bundle = inputs.bundle.map(|installed| BundleWrites {
+        digest: installed.bundle.digest.clone(),
+        stamps,
+        orphans,
+        stale,
+        install: installed.install_changes(),
+        seed_pending: installed.seed.pending(),
+    });
     Ok(Plan {
         digest,
         tree_digest: desired.tree_digest.clone(),
@@ -1327,6 +1478,7 @@ pub fn compute(inputs: &Inputs<'_>) -> Result<Plan, PlanError> {
         expected,
         cascades,
         public,
+        bundle,
     })
 }
 

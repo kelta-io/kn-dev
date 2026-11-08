@@ -271,7 +271,7 @@ Config applies · table `config_apply` · core package · kind `log` · tenancy 
 | `treeDigest` | `STRING` | `tree_digest` | required, ≤ 100 chars | The tree's digest. |
 | `planDigest` | `STRING` | `plan_digest` | required, ≤ 100 chars | The plan's digest. |
 | `baseDigest` | `STRING` | `base_digest` | required, ≤ 100 chars | The digest of the live configuration the plan compared. |
-| `outcome` | `STRING` | `outcome` | required, ≤ 10 chars | applied or failed. |
+| `outcome` | `STRING` | `outcome` | required, ≤ 10 chars | applied, partial (a bundle whose seed records failed) or failed. |
 | `errorCode` | `STRING` | `error_code` | ≤ 100 chars | The refusal's code, on a failed apply. |
 | `counts` | `JSON` | `counts` | required | Steps per action. |
 | `destructiveCount` | `INTEGER` | `destructive_count` | required | Steps the plan flagged destructive. |
@@ -279,6 +279,8 @@ Config applies · table `config_apply` · core package · kind `log` · tenancy 
 | `actor` | `LOOKUP` → `users` | `actor_id` |  | The user who applied. |
 | `approver` | `LOOKUP` → `users` | `approver_id` |  | The user whose approval the apply consumed. |
 | `requestId` | `STRING` | `request_id` | ≤ 200 chars | The request's id. |
+| `bundleName` | `STRING` | `bundle_name` | ≤ 63 chars | The bundle the apply installed (spec p2/36). |
+| `bundleVersion` | `STRING` | `bundle_version` | ≤ 64 chars | Its version. |
 | `startedAt` | `DATETIME` | `started_at` | required | When the apply began. |
 | `finishedAt` | `DATETIME` | `finished_at` | required | When it ended. |
 

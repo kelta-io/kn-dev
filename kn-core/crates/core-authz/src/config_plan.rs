@@ -18,6 +18,7 @@ use axum::extract::{Path, State};
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::Response;
 use core_api::body::{Target, resource_object};
+use core_config::bundle::{self, Bundle, BundleError, Installed, SeedAction};
 use core_config::plan::{AccessEntry, Action, Inputs, Packaged, Packages, Plan, PlanError, Step, compute};
 use core_config::run::{self, RunError};
 use core_config::tree::{self, Desired, Mode, Received, TreeLimits};
@@ -92,13 +93,14 @@ const ACTOR: &str = "SELECT u.status, u.user_type, u.profile_id, a.revision, t.s
      WHERE u.tenant_id = $1 AND u.id = $2";
 const INSERT_APPLY: &str = "INSERT INTO config_apply (id, tenant_id, environment, mode, tree_digest, plan_digest, \
      base_digest, outcome, error_code, counts, destructive_count, self_lockout, actor_id, approver_id, request_id, \
-     started_at, finished_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16::timestamptz, clock_timestamp())";
+     started_at, finished_at, bundle_name, bundle_version) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, \
+     $13, $14, $15, $16::timestamptz, clock_timestamp(), $17, $18)";
 const READ_ONE: &str = "SELECT id, environment, mode, tree_digest, plan_digest, base_digest, outcome, error_code, \
-     counts, destructive_count, self_lockout, actor_id, approver_id, request_id, \
+     counts, destructive_count, self_lockout, actor_id, approver_id, request_id, bundle_name, bundle_version, \
      to_json(started_at) #>> '{}' AS started_at, to_json(finished_at) #>> '{}' AS finished_at FROM config_apply \
      WHERE tenant_id = $1 AND id = $2";
 const READ_PAGE: &str = "SELECT id, environment, mode, tree_digest, plan_digest, base_digest, outcome, error_code, \
-     counts, destructive_count, self_lockout, actor_id, approver_id, request_id, \
+     counts, destructive_count, self_lockout, actor_id, approver_id, request_id, bundle_name, bundle_version, \
      to_json(started_at) #>> '{}' AS started_at, to_json(finished_at) #>> '{}' AS finished_at FROM config_apply \
      WHERE tenant_id = $1 ORDER BY config_apply.started_at DESC, id DESC LIMIT $2 OFFSET $3";
 const LIVE_APPROVAL: &str = "SELECT id, approver_id FROM config_plan_approval WHERE tenant_id = $1 \
@@ -125,6 +127,7 @@ struct Attributes {
     plan_digest: Option<String>,
     allow_destructive: Option<bool>,
     touches_administrators: Option<bool>,
+    bundle: Option<Value>,
 }
 
 /// A request that passed the checks that need no data.
@@ -136,6 +139,28 @@ struct TreeRequest {
     plan_digest: Option<String>,
     allow_destructive: bool,
     touches_administrators: bool,
+    /// A bundle's manifest and seed records (kn-dev spec p2/36 R6).
+    bundle: Option<Bundle>,
+}
+
+/// `config.managed-by-git`.
+use crate::hooks::{CONFIG_MANAGED_BY_GIT, MANAGED_BY_GIT};
+/// A seed record's provenance `resource_type` is this and its collection (R17).
+const SEED_TYPE_PREFIX: &str = "seed:";
+const BUNDLE_PROVENANCE: &str = "SELECT resource_type, natural_key, resource_id, ownership, content_hash \
+     FROM package_resource WHERE tenant_id = $1 AND package_key = $2";
+const MARK_PARTIAL: &str =
+    "UPDATE config_apply SET outcome = 'partial', error_code = $3 WHERE tenant_id = $1 AND id = $2";
+
+fn bundle_error(error: BundleError) -> ApiError {
+    let detail = error.to_string();
+    match error {
+        BundleError::Payload(detail) => ApiError::invalid(detail),
+        BundleError::Invalid(problems) => problem("BUNDLE_INVALID", problems.first().cloned().unwrap_or(detail))
+            .with_meta(meta(&[("problems", json!(problems))])),
+        BundleError::Unmet(requirement) => problem("BUNDLE_REQUIREMENT_UNMET", requirement.clone())
+            .with_meta(meta(&[("requirement", json!(requirement))])),
+    }
 }
 
 fn parse(bytes: &[u8], kind: &str) -> Result<TreeRequest, ApiError> {
@@ -160,23 +185,33 @@ fn parse(bytes: &[u8], kind: &str) -> Result<TreeRequest, ApiError> {
     if kind != CONFIG_PLANS && attributes.plan_digest.is_none() {
         return Err(ApiError::invalid("The request needs a planDigest"));
     }
+    let bundle = attributes.bundle.map(bundle::parse).transpose().map_err(bundle_error)?;
+    // R5: a bundle never deletes what it does not name.
+    if bundle.is_some() && attributes.mode.is_some_and(|m| m != Mode::Merge) {
+        return Err(ApiError::invalid("A bundle's request is always merge"));
+    }
+    let received = tree::receive(
+        attributes
+            .files
+            .into_iter()
+            .map(|f| TreeFile {
+                path: f.path,
+                content: f.content,
+            })
+            .collect(),
+    )
+    .map_err(ApiError::from)?;
+    if bundle.is_some() && !received.sealed() {
+        return Err(problem("TREE_INVALID", "A bundle's tree must be sealed"));
+    }
     Ok(TreeRequest {
-        received: tree::receive(
-            attributes
-                .files
-                .into_iter()
-                .map(|f| TreeFile {
-                    path: f.path,
-                    content: f.content,
-                })
-                .collect(),
-        )
-        .map_err(ApiError::from)?,
+        received,
         environment,
         mode: attributes.mode,
         plan_digest: attributes.plan_digest,
         allow_destructive: attributes.allow_destructive.unwrap_or(false),
         touches_administrators: attributes.touches_administrators.unwrap_or(false),
+        bundle,
     })
 }
 
@@ -399,6 +434,111 @@ fn desired_or_stored(plan: &Plan, snapshot: &Snapshot, node: &NodeId) -> Option<
         .or_else(|| snapshot.items.get(node).map(|item| item.content.clone()))
 }
 
+/// What a plan was computed from, besides the request.
+struct Computed {
+    plan: Plan,
+    snapshot: Snapshot,
+    desired: Desired,
+    installed: Option<Installed>,
+}
+
+/// R16 of p2/37: under `block`, a bundle is refused like any other config write outside a tree.
+async fn check_not_managed(state: &AuthzState, tx: &TenantTx<'_>) -> Result<(), ApiError> {
+    let mode = state
+        .settings
+        .tenant(tx.tenant())
+        .await
+        .map_err(|e| ApiError::busy(&e))?
+        .get_or(MANAGED_BY_GIT, "off".to_owned());
+    if mode == "block" {
+        return Err(ApiError::new(
+            StatusCode::FORBIDDEN,
+            CONFIG_MANAGED_BY_GIT,
+            "This tenant's configuration is managed by git; a bundle is installed through the repository",
+        ));
+    }
+    Ok(())
+}
+
+/// What a bundle plan reads (p2/36 R8, R10, R14, R17): the requirement against the installs,
+/// the bundle's provenance rows and the seed records that already exist.
+async fn read_installed(
+    state: &AuthzState,
+    tx: &mut TenantTx<'_>,
+    types: &ConfigTypes,
+    snapshot: &Snapshot,
+    desired: &Desired,
+    bundle: &Bundle,
+    installs: &[(String, String, String)],
+) -> Result<Installed, ApiError> {
+    check_not_managed(state, tx).await?;
+    let key = bundle::package_key(&bundle.manifest.name);
+    let versions: BTreeMap<String, String> = installs.iter().map(|(k, v, _)| (k.clone(), v.clone())).collect();
+    bundle::check_requires(
+        &bundle.manifest,
+        &state.pipeline.registry().package().version,
+        &versions,
+    )
+    .map_err(bundle_error)?;
+    let collection_named = |name: &str| NodeId::new("collections", name);
+    let mut problems = Vec::new();
+    for record in &bundle.seed {
+        let node = collection_named(&record.collection);
+        if !snapshot.items.contains_key(&node) && !desired.items.contains_key(&node) {
+            problems.push(format!(
+                "{} is no collection of this tenant or the tree",
+                record.collection
+            ));
+        }
+    }
+    if !problems.is_empty() {
+        return Err(bundle_error(BundleError::Invalid(problems)));
+    }
+    let tenant = tx.tenant().as_uuid();
+    let rows: Vec<(String, String, Uuid, String, Option<String>)> = sqlx::query_as(BUNDLE_PROVENANCE)
+        .bind(tenant)
+        .bind(&key)
+        .fetch_all(tx.conn())
+        .await?;
+    let mut provenance = BTreeMap::new();
+    let mut recorded = std::collections::BTreeSet::new();
+    for (kind, natural, id, ownership, hash) in rows {
+        if kind.starts_with(SEED_TYPE_PREFIX) {
+            recorded.insert(id);
+        } else if types.collection(&kind).is_some()
+            && let Some(ownership) = core_metadata::config::Ownership::parse(&ownership)
+        {
+            provenance.insert(NodeId::new(&kind, &natural), bundle::ProvenanceRow { ownership, hash });
+        }
+    }
+    let order = bundle::insert_order(&bundle.seed).map_err(bundle_error)?;
+    let mut by_collection: BTreeMap<&str, Vec<Uuid>> = BTreeMap::new();
+    for record in &bundle.seed {
+        // A collection the tree creates holds no row yet.
+        if snapshot.items.contains_key(&collection_named(&record.collection)) {
+            by_collection
+                .entry(record.collection.as_str())
+                .or_default()
+                .push(bundle::seed_id(&bundle.manifest.name, &record.collection, &record.key));
+        }
+    }
+    let mut present = std::collections::BTreeSet::new();
+    for (collection, ids) in by_collection {
+        present.extend(core_storage::engine::existing_ids(tx, collection, &ids).await?);
+    }
+    let seed = bundle::decide_seed(&bundle.manifest.name, &bundle.seed, &order, &present, &recorded);
+    let install = installs
+        .iter()
+        .find(|(k, _, _)| *k == key)
+        .map(|(_, version, hash)| (version.clone(), hash.clone()));
+    Ok(Installed {
+        bundle: bundle.clone(),
+        install,
+        provenance,
+        seed,
+    })
+}
+
 /// Hydration, then the comparison, in `tx` under whichever guards its program took.
 async fn compute_plan(
     state: &AuthzState,
@@ -406,7 +546,7 @@ async fn compute_plan(
     frozen: &Frozen,
     types: &ConfigTypes,
     request: &TreeRequest,
-) -> Result<(Plan, Snapshot, Desired), ApiError> {
+) -> Result<Computed, ApiError> {
     request.received.check(&TreeLimits {
         apply_files: frozen.limit(MAX_FILES)?,
         export_files: frozen.limit(crate::config_export::MAX_FILES)?,
@@ -421,7 +561,7 @@ async fn compute_plan(
         frozen.bounds()?,
     )
     .await?;
-    let desired = tree::hydrate(
+    let mut desired = tree::hydrate(
         &request.received,
         &request.environment,
         request.mode,
@@ -429,10 +569,18 @@ async fn compute_plan(
         frozen,
         &snapshot,
     )?;
+    if request.bundle.is_some() {
+        // R5: whatever the sealed selection derives, a bundle merges.
+        desired.mode = Mode::Merge;
+    }
     let catalog = fields::tenant_catalog(state.pipeline.registry(), &mut Tx::Tenant(tx)).await?;
     let tenant = tx.tenant().as_uuid();
-    let installs: Vec<(String, String, String)> = sqlx::query_as(INSTALLS).bind(tenant).fetch_all(tx.conn()).await?;
-    let installs = installs
+    let rows: Vec<(String, String, String)> = sqlx::query_as(INSTALLS).bind(tenant).fetch_all(tx.conn()).await?;
+    let installed = match &request.bundle {
+        Some(bundle) => Some(read_installed(state, tx, types, &snapshot, &desired, bundle, &rows).await?),
+        None => None,
+    };
+    let installs = rows
         .into_iter()
         .map(|(key, version, hash)| json!({"key": key, "version": version, "hash": hash}))
         .collect();
@@ -446,8 +594,14 @@ async fn compute_plan(
         packages: &Embedded(state.pipeline.registry()),
         installs,
         max_steps: frozen.limit(MAX_STEPS)?,
+        bundle: installed.as_ref(),
     })?;
-    Ok((plan, snapshot, desired))
+    Ok(Computed {
+        plan,
+        snapshot,
+        desired,
+        installed,
+    })
 }
 
 /// The record counts of a plan's drops, for information only (R18).
@@ -524,8 +678,26 @@ fn access_json(entry: &AccessEntry) -> Value {
     })
 }
 
-fn plan_document(plan: &Plan, caller: &ForCaller) -> Value {
-    json!({"data": {
+fn bundle_json(installed: &Installed) -> Value {
+    let manifest = &installed.bundle.manifest;
+    let seed = &installed.seed;
+    json!({
+        "name": manifest.name,
+        "version": manifest.version,
+        "installedVersion": installed.install.as_ref().map(|(version, _)| version),
+        "digest": installed.bundle.digest,
+        "install": installed.install_changes(),
+        "seed": {
+            "create": seed.count(SeedAction::Create),
+            "keep": seed.count(SeedAction::Keep),
+            "keepDeleted": seed.count(SeedAction::KeepDeleted),
+            "record": seed.count(SeedAction::Record),
+        },
+    })
+}
+
+fn plan_document(plan: &Plan, caller: &ForCaller, installed: Option<&Installed>) -> Value {
+    let mut document = json!({"data": {
         "type": CONFIG_PLANS,
         "id": plan.digest,
         "attributes": {
@@ -543,7 +715,11 @@ fn plan_document(plan: &Plan, caller: &ForCaller) -> Value {
             "blocked": nodes_json(plan.blocked()),
             "unwritable": nodes_json(&caller.unwritable),
         },
-    }})
+    }});
+    if let Some(installed) = installed {
+        document["data"]["attributes"]["bundle"] = bundle_json(installed);
+    }
+    document
 }
 
 fn no_store(mut response: Response) -> Response {
@@ -626,11 +802,16 @@ async fn planned(
         return Err(ApiError::forbidden(REQUIRED));
     }
     let inputs = access::load(tx, state.pipeline.registry(), &principal).await?;
-    let (mut plan, snapshot, desired) = compute_plan(state, tx, frozen, types, request).await?;
+    let Computed {
+        mut plan,
+        snapshot,
+        desired,
+        installed,
+    } = compute_plan(state, tx, frozen, types, request).await?;
     check_visibility(&inputs, types, &snapshot, &desired)?;
     annotate_counts(tx, &mut plan).await?;
     let for_this = for_caller(&plan, &snapshot, types, &principal, frozen);
-    Ok(plan_document(&plan, &for_this))
+    Ok(plan_document(&plan, &for_this, installed.as_ref()))
 }
 
 // ---- Apply --------------------------------------------------------------------------------
@@ -639,7 +820,7 @@ async fn planned(
 /// `full` tree can remove footprint items it does not name, so only `merge` is decided here;
 /// R31 refuses the rest.
 fn may_touch_administrators(request: &TreeRequest) -> bool {
-    request.mode != Some(Mode::Merge)
+    (request.mode != Some(Mode::Merge) && request.bundle.is_none())
         || request
             .received
             .paths()
@@ -695,6 +876,8 @@ struct Started {
     plan: Option<Plan>,
     self_lockout: bool,
     approver: Option<Uuid>,
+    /// A bundle's install as the apply's plan read it (p2/36).
+    installed: Option<Installed>,
 }
 
 fn is_pat(caller: &Caller) -> bool {
@@ -805,6 +988,8 @@ async fn record(
         .bind(started.approver)
         .bind(request_id)
         .bind(started.started.to_string())
+        .bind(request.bundle.as_ref().map(|b| b.manifest.name.as_str()))
+        .bind(request.bundle.as_ref().map(|b| b.manifest.version.as_str()))
         .execute(tx.conn())
         .await?;
     Ok(())
@@ -824,8 +1009,14 @@ async fn apply_in(
     let (state, frozen, types, request) = (admitted.state, admitted.frozen, admitted.types, admitted.request);
     let principal = &admitted.principal;
     let inputs = access::load(tx, state.pipeline.registry(), principal).await?;
-    let (plan, snapshot, desired) = compute_plan(state, tx, frozen, types, request).await?;
+    let Computed {
+        plan,
+        snapshot,
+        desired,
+        installed,
+    } = compute_plan(state, tx, frozen, types, request).await?;
     check_visibility(&inputs, types, &snapshot, &desired)?;
+    started.installed = installed;
     if request.plan_digest.as_deref() != Some(plan.digest.as_str())
         || request.touches_administrators != plan.touches_administrators
     {
@@ -894,6 +1085,9 @@ async fn apply_in(
                 format!("{node} did not converge; nothing was changed"),
             ),
         })?;
+    if let (Some(writes), Some(installed)) = (&plan.bundle, &started.installed) {
+        bundle_writes(state, tx, types, frozen, writes, installed).await?;
+    }
     pipeline.check_security_commit(tx).await.map_err(write_error)?;
     let public = apply.take_public();
     let timeout = Duration::from_millis(frozen.limit(PUBLIC_DDL_LOCK_TIMEOUT)? as u64);
@@ -923,6 +1117,150 @@ async fn apply_in(
     )
     .await?;
     Ok(Some(pending))
+}
+
+/// p2/36 R7, R8, R9: after convergence, the bundle's provenance rows and its install, in the
+/// apply's transaction. A stamp hashes the row as it now stands.
+async fn bundle_writes(
+    state: &AuthzState,
+    tx: &mut TenantTx<'_>,
+    types: &ConfigTypes,
+    frozen: &Frozen,
+    writes: &core_config::plan::BundleWrites,
+    installed: &Installed,
+) -> Result<(), ApiError> {
+    let manifest = &installed.bundle.manifest;
+    let key = bundle::package_key(&manifest.name);
+    let mut ctx = Tx::Tenant(tx);
+    if !writes.stamps.is_empty() {
+        let now = export::load(&mut ctx, types, state.pipeline.hooks(), frozen, frozen.bounds()?).await?;
+        for (node, ownership) in &writes.stamps {
+            let (Some(item), Some(collection)) = (now.items.get(node), types.collection(&node.kind)) else {
+                return Err(ApiError::new(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "APPLY_NOT_CONVERGED",
+                    format!("{node} did not converge; nothing was changed"),
+                ));
+            };
+            let hash = core_metadata::provenance::content_hash(collection, &item.record);
+            core_metadata::provenance::stamp(
+                &mut ctx,
+                &key,
+                &manifest.version,
+                &node.kind,
+                &node.key,
+                item.id,
+                *ownership,
+                Some(&hash),
+            )
+            .await
+            .map_err(write_error)?;
+        }
+    }
+    for node in writes.orphans.iter().chain(&writes.stale) {
+        core_metadata::provenance::drop_package_row(&mut ctx, &key, &node.kind, &node.key)
+            .await
+            .map_err(write_error)?;
+    }
+    if writes.install {
+        core_metadata::provenance::record_install(&mut ctx, &key, &manifest.version, &installed.bundle.digest)
+            .await
+            .map_err(write_error)?;
+    }
+    Ok(())
+}
+
+/// What the seed step did (p2/36 R15, R17, R18).
+enum Seeded {
+    None,
+    Done { created: usize, recorded: usize },
+    Failed { code: String, detail: String },
+}
+
+/// The seed records after the config commit: inserted through the record engine as the caller,
+/// then their provenance rows in a transaction of their own. A failure leaves the config applied
+/// and the apply `partial`; the next apply of the same bundle resumes (R18).
+async fn seed(
+    state: &AuthzState,
+    head: &RequestHead,
+    scope: &kn_db::TenantScope,
+    installed: &Installed,
+    deadline: tokio::time::Instant,
+) -> Seeded {
+    let bundle = &installed.bundle;
+    let name = &bundle.manifest.name;
+    let pick = |action: SeedAction| {
+        installed
+            .seed
+            .decisions
+            .iter()
+            .filter(move |(_, _, a)| *a == action)
+            .filter_map(|(i, id, _)| bundle.seed.get(*i).map(|record| (record, *id)))
+    };
+    let writes: Vec<core_api::records::SeedWrite> = pick(SeedAction::Create)
+        .map(|(record, id)| core_api::records::SeedWrite {
+            collection: record.collection.clone(),
+            id,
+            body: bundle::seed_body(name, record),
+        })
+        .collect();
+    let recorded = pick(SeedAction::Record).count();
+    if writes.is_empty() && recorded == 0 {
+        return Seeded::None;
+    }
+    if !writes.is_empty() {
+        let Some(records) = state.records.as_ref() else {
+            return Seeded::Failed {
+                code: "SERVICE_UNAVAILABLE".into(),
+                detail: "The record engine is unavailable".into(),
+            };
+        };
+        if let Err(error) = core_api::records::seed(records, head, &writes, deadline).await {
+            let detail = error
+                .errors()
+                .first()
+                .and_then(|e| e.get("detail"))
+                .and_then(Value::as_str)
+                .unwrap_or("A seed record was refused")
+                .to_owned();
+            return Seeded::Failed {
+                code: error.code().to_owned(),
+                detail,
+            };
+        }
+    }
+    let stamped: Result<(), ApiError> = async {
+        let key = bundle::package_key(name);
+        let mut tx = state.db.begin_tenant(scope).await?;
+        let mut ctx = Tx::Tenant(&mut tx);
+        for (record, id) in pick(SeedAction::Create).chain(pick(SeedAction::Record)) {
+            core_metadata::provenance::stamp(
+                &mut ctx,
+                &key,
+                &bundle.manifest.version,
+                &format!("{SEED_TYPE_PREFIX}{}", record.collection),
+                &record.key,
+                id,
+                core_metadata::config::Ownership::Created,
+                None,
+            )
+            .await
+            .map_err(write_error)?;
+        }
+        tx.commit().await?;
+        Ok(())
+    }
+    .await;
+    match stamped {
+        Ok(()) => Seeded::Done {
+            created: writes.len(),
+            recorded,
+        },
+        Err(error) => Seeded::Failed {
+            code: error.code().to_owned(),
+            detail: "The seed records' provenance was not written".into(),
+        },
+    }
 }
 
 /// `POST /api/admin/config/applies`.
@@ -1052,6 +1390,7 @@ pub(crate) async fn apply(
         plan: None,
         self_lockout: false,
         approver: None,
+        installed: None,
     };
     match apply_in(&admitted, &mut tx, &mut started).await {
         Ok(None) => {
@@ -1070,8 +1409,27 @@ pub(crate) async fn apply(
                 .await
                 .map_err(|e| past_deadline(ApiError::internal(&e), deadline))?;
             state.echo(&receipts).await;
+            let Some(installed) = started.installed.as_ref() else {
+                let resource = read_one(&state, &scope, started.apply_id).await?;
+                return Ok(created(json!({"data": resource})));
+            };
+            let seeded = seed(&state, &head, &scope, installed, tokio::time::Instant::now() + budget).await;
+            let meta = match seeded {
+                Seeded::None => json!({"outcome": "applied", "seed": {"created": 0, "recorded": 0}}),
+                Seeded::Done { created, recorded } => {
+                    json!({"outcome": "applied", "seed": {"created": created, "recorded": recorded}})
+                }
+                Seeded::Failed { code, detail } => {
+                    mark_partial(&state, &scope, started.apply_id, &code).await;
+                    json!({
+                        "outcome": "seed-failed",
+                        "seed": {"created": 0, "recorded": 0},
+                        "error": {"code": code, "detail": detail},
+                    })
+                }
+            };
             let resource = read_one(&state, &scope, started.apply_id).await?;
-            Ok(created(json!({"data": resource})))
+            Ok(created(json!({"data": resource, "meta": meta})))
         }
         Err(error) => {
             let error = past_deadline(error, deadline);
@@ -1099,6 +1457,26 @@ async fn apply_facts(
     user: Uuid,
 ) -> Result<Frozen, ApiError> {
     read_facts!(preparing, tenant, user)
+}
+
+/// p2/36 R18: the config is applied, its seed records are not. Best effort: the response says so
+/// either way.
+async fn mark_partial(state: &AuthzState, scope: &kn_db::TenantScope, id: Uuid, code: &str) {
+    let result: Result<(), ApiError> = async {
+        let mut tx = state.db.begin_tenant(scope).await?;
+        sqlx::query(MARK_PARTIAL)
+            .bind(scope.id().as_uuid())
+            .bind(id)
+            .bind(code)
+            .execute(tx.conn())
+            .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+    .await;
+    if let Err(failure) = result {
+        tracing::warn!(code = failure.code(), "a partial apply was not marked");
+    }
 }
 
 /// R39: an admitted caller's refused apply, in a new transaction, best effort.
@@ -1153,8 +1531,12 @@ fn resource(row: &sqlx::postgres::PgRow) -> Result<Value, sqlx::Error> {
             "counts": row.try_get::<Value, _>("counts")?,
             "destructiveCount": row.try_get::<i32, _>("destructive_count")?,
             "selfLockout": row.try_get::<bool, _>("self_lockout")?,
-            "actor": uuid("actor_id")?,
-            "approver": uuid("approver_id")?,
+            "actorId": uuid("actor_id")?,
+            "approverId": uuid("approver_id")?,
+            "bundle": match (text("bundle_name")?, text("bundle_version")?) {
+                (Some(name), Some(version)) => json!({"name": name, "version": version}),
+                _ => Value::Null,
+            },
             "requestId": text("request_id")?,
             "startedAt": text("started_at")?,
             "finishedAt": text("finished_at")?,
@@ -1215,6 +1597,65 @@ pub(crate) async fn one_apply(
     let id = Uuid::parse_str(&id).map_err(|_| ApiError::not_found("No such apply"))?;
     let resource = read_one(&state, &caller.tenant.scope(), id).await?;
     Ok(document(StatusCode::OK, json!({"data": resource})))
+}
+
+// ---- State (p2/37 R19, R20) -----------------------------------------------------------------
+
+/// The state's resource type.
+pub const CONFIG_STATES: &str = "config-states";
+const LAST_APPLY: &str = "WITH last AS (SELECT id, plan_digest, finished_at FROM config_apply \
+     WHERE tenant_id = $1 AND outcome = 'applied' ORDER BY finished_at DESC, id DESC LIMIT 1) \
+     SELECT last.id, last.plan_digest, to_json(last.finished_at) #>> '{}' AS finished_at, \
+     (SELECT count(*) FROM record_version v JOIN collection c ON c.tenant_id = v.tenant_id AND c.id = v.collection_id \
+      WHERE v.tenant_id = $1 AND v.change_source <> 'APPLY' AND c.name = ANY($2) AND v.created_at > last.finished_at) \
+     AS changes FROM last";
+
+/// `GET /api/admin/config/state`: the mode, the last apply, and the config writes since that
+/// were not an apply's. `warn` shows these as the drift, without computing a tree.
+pub(crate) async fn state(
+    State(state): State<AuthzState>,
+    head: RequestHead,
+    Path(_slug): Path<String>,
+) -> Result<Response, ApiError> {
+    let caller = reader(&state, &head).await?;
+    let scope = caller.tenant.scope();
+    let mode: String = state
+        .settings
+        .tenant(scope.id())
+        .await
+        .map_err(|e| ApiError::busy(&e))?
+        .get_or(MANAGED_BY_GIT, "off".to_owned());
+    let types = state.config_types.get(&state);
+    let names: Vec<String> = types.names().map(str::to_owned).collect();
+    let tenant = scope.id().as_uuid();
+    let mut tx = state.db.begin_tenant(&scope).await?;
+    let last = sqlx::query(LAST_APPLY)
+        .bind(tenant)
+        .bind(&names)
+        .fetch_optional(tx.conn())
+        .await?;
+    let (last_apply, changes) = match last {
+        Some(row) => {
+            let id: Uuid = row.try_get("id")?;
+            let last = json!({
+                "id": id,
+                "finishedAt": row.try_get::<Option<String>, _>("finished_at")?,
+                "planDigest": row.try_get::<Option<String>, _>("plan_digest")?,
+            });
+            (last, json!(row.try_get::<i64, _>("changes")?))
+        }
+        // R20: no apply yet.
+        None => (Value::Null, Value::Null),
+    };
+    tx.commit().await?;
+    Ok(no_store(document(
+        StatusCode::OK,
+        json!({"data": {
+            "type": CONFIG_STATES,
+            "id": "current",
+            "attributes": {"mode": mode, "lastApply": last_apply, "changesSinceApply": changes},
+        }}),
+    )))
 }
 
 // ---- Approvals (R50) ----------------------------------------------------------------------
@@ -1288,7 +1729,12 @@ async fn approved_plan(
         return Err(ApiError::forbidden(APPLY_REQUIRED));
     }
     let inputs = access::load(tx, state.pipeline.registry(), &principal).await?;
-    let (plan, snapshot, desired) = compute_plan(state, tx, frozen, types, request).await?;
+    let Computed {
+        plan,
+        snapshot,
+        desired,
+        ..
+    } = compute_plan(state, tx, frozen, types, request).await?;
     check_visibility(&inputs, types, &snapshot, &desired)?;
     if request.plan_digest.as_deref() != Some(plan.digest.as_str()) {
         return Err(

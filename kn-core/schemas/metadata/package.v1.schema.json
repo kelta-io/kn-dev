@@ -9782,7 +9782,7 @@
           }
         },
         {
-          "description": "applied or failed.",
+          "description": "applied, partial (a bundle whose seed records failed) or failed.",
           "name": "outcome",
           "required": true,
           "type": "STRING",
@@ -9839,6 +9839,22 @@
           "type": "STRING",
           "validation": {
             "maxLength": 200
+          }
+        },
+        {
+          "description": "The bundle the apply installed (spec p2/36).",
+          "name": "bundleName",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 63
+          }
+        },
+        {
+          "description": "Its version.",
+          "name": "bundleVersion",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 64
           }
         },
         {
@@ -11047,6 +11063,7 @@
       "settingNamespaces": [
         "api",
         "audit",
+        "bundle",
         "cache",
         "config",
         "credentials",
@@ -12837,6 +12854,25 @@
             "ref": "core.search-settings"
           },
           "title": "Search"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "description": "Install a bundle, export one, and see past applies",
+          "enabled": true,
+          "icon": "box",
+          "name": "core.packages",
+          "path": "/setup/packages",
+          "permissions": [
+            "CUSTOMIZE_APPLICATION"
+          ],
+          "setupCategory": "dataModel",
+          "sortOrder": 40,
+          "target": {
+            "kind": "view",
+            "ref": "core.packages"
+          },
+          "title": "Packages"
         },
         {
           "area": "setup",
@@ -15722,6 +15758,258 @@
           "key": "core.formula.samplesInvalid",
           "locale": "en",
           "text": "Enter a JSON object using current source field names and quoted decimal strings for numeric fields. Numbers inside JSON must not lose precision."
+        },
+        {
+          "area": "setup",
+          "key": "core.packages.actor",
+          "locale": "en",
+          "text": "By"
+        },
+        {
+          "area": "setup",
+          "key": "core.packages.applied",
+          "locale": "en",
+          "text": "Applied."
+        },
+        {
+          "area": "setup",
+          "key": "core.packages.apply",
+          "locale": "en",
+          "text": "Apply"
+        },
+        {
+          "area": "setup",
+          "key": "core.packages.applyBlocked",
+          "locale": "en",
+          "text": "Blocked items stop the apply."
+        },
+        {
+          "area": "setup",
+          "key": "core.packages.applyEmpty",
+          "locale": "en",
+          "text": "Nothing to apply."
+        },
+        {
+          "area": "setup",
+          "key": "core.packages.applyFailed",
+          "locale": "en",
+          "text": "The apply failed"
+        },
+        {
+          "area": "setup",
+          "key": "core.packages.applyNoPlan",
+          "locale": "en",
+          "text": "Plan the bundle first."
+        },
+        {
+          "area": "setup",
+          "key": "core.packages.applyStale",
+          "locale": "en",
+          "text": "The plan is stale: plan the bundle again."
+        },
+        {
+          "area": "setup",
+          "key": "core.packages.applyTick",
+          "locale": "en",
+          "text": "Tick the box to apply the destructive steps."
+        },
+        {
+          "area": "setup",
+          "key": "core.packages.applyUnwritable",
+          "locale": "en",
+          "text": "The plan has steps you cannot write."
+        },
+        {
+          "area": "setup",
+          "key": "core.packages.blockedItem",
+          "locale": "en",
+          "text": "Blocked: {item}"
+        },
+        {
+          "area": "setup",
+          "key": "core.packages.bundle",
+          "locale": "en",
+          "text": "Bundle"
+        },
+        {
+          "area": "setup",
+          "key": "core.packages.conflicts",
+          "locale": "en",
+          "text": "Your changes the bundle keeps"
+        },
+        {
+          "area": "setup",
+          "key": "core.packages.description",
+          "locale": "en",
+          "text": "Install a bundle, export one, and see past applies."
+        },
+        {
+          "area": "setup",
+          "key": "core.packages.destructive",
+          "locale": "en",
+          "text": "Destructive steps"
+        },
+        {
+          "area": "setup",
+          "key": "core.packages.export",
+          "locale": "en",
+          "text": "Export"
+        },
+        {
+          "area": "setup",
+          "key": "core.packages.exportFailed",
+          "locale": "en",
+          "text": "The bundle could not be exported"
+        },
+        {
+          "area": "setup",
+          "key": "core.packages.exportName",
+          "locale": "en",
+          "text": "Name"
+        },
+        {
+          "area": "setup",
+          "key": "core.packages.exportTitle",
+          "locale": "en",
+          "text": "Export a bundle"
+        },
+        {
+          "area": "setup",
+          "key": "core.packages.exportVersion",
+          "locale": "en",
+          "text": "Version"
+        },
+        {
+          "area": "setup",
+          "key": "core.packages.exported",
+          "locale": "en",
+          "text": "Bundle exported"
+        },
+        {
+          "area": "setup",
+          "key": "core.packages.file",
+          "locale": "en",
+          "text": "Bundle file (.kn-bundle.tgz)"
+        },
+        {
+          "area": "setup",
+          "key": "core.packages.history",
+          "locale": "en",
+          "text": "History"
+        },
+        {
+          "area": "setup",
+          "key": "core.packages.historyEmpty",
+          "locale": "en",
+          "text": "No apply yet"
+        },
+        {
+          "area": "setup",
+          "key": "core.packages.historyFailed",
+          "locale": "en",
+          "text": "The history could not be read"
+        },
+        {
+          "area": "setup",
+          "key": "core.packages.install",
+          "locale": "en",
+          "text": "Install a bundle"
+        },
+        {
+          "area": "setup",
+          "key": "core.packages.noChanges",
+          "locale": "en",
+          "text": "No changes."
+        },
+        {
+          "area": "setup",
+          "key": "core.packages.notInstalled",
+          "locale": "en",
+          "text": "none"
+        },
+        {
+          "area": "setup",
+          "key": "core.packages.outcome",
+          "locale": "en",
+          "text": "Outcome"
+        },
+        {
+          "area": "setup",
+          "key": "core.packages.plan",
+          "locale": "en",
+          "text": "Plan"
+        },
+        {
+          "area": "setup",
+          "key": "core.packages.planBundle",
+          "locale": "en",
+          "text": "{name} {version} (installed: {installed})."
+        },
+        {
+          "area": "setup",
+          "key": "core.packages.planEmpty",
+          "locale": "en",
+          "text": "Nothing to change: this bundle is installed as it is."
+        },
+        {
+          "area": "setup",
+          "key": "core.packages.planFailed",
+          "locale": "en",
+          "text": "The bundle could not be planned"
+        },
+        {
+          "area": "setup",
+          "key": "core.packages.planSeed",
+          "locale": "en",
+          "text": "Seed records: {create} to create, {keep} kept, {keepDeleted} you deleted stay deleted."
+        },
+        {
+          "area": "setup",
+          "key": "core.packages.seed",
+          "locale": "en",
+          "text": "Include the bundle's seed records"
+        },
+        {
+          "area": "setup",
+          "key": "core.packages.seedFailed",
+          "locale": "en",
+          "text": "The configuration applied, but its seed records failed ({code}: {detail}). Apply the bundle again to finish."
+        },
+        {
+          "area": "setup",
+          "key": "core.packages.startedAt",
+          "locale": "en",
+          "text": "Started"
+        },
+        {
+          "area": "setup",
+          "key": "core.packages.steps",
+          "locale": "en",
+          "text": "Other steps"
+        },
+        {
+          "area": "setup",
+          "key": "core.packages.tick",
+          "locale": "en",
+          "text": "I understand these steps delete or replace configuration"
+        },
+        {
+          "area": "setup",
+          "key": "core.packages.title",
+          "locale": "en",
+          "text": "Packages"
+        },
+        {
+          "area": "setup",
+          "key": "core.packages.tooLarge",
+          "locale": "en",
+          "text": "The file is larger than a bundle can be"
+        },
+        {
+          "area": "setup",
+          "key": "core.packages.unwritableItem",
+          "locale": "en",
+          "text": "You cannot write: {item}"
         },
         {
           "area": "setup",
@@ -19152,6 +19440,31 @@
               {
                 "componentVersion": "1.0.0",
                 "events": {},
+                "id": "packages",
+                "kind": "component",
+                "props": {},
+                "slots": {},
+                "type": "kn.packages"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "Install a bundle, export one, and see past applies.",
+          "displayName": "Packages",
+          "name": "core.packages",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
                 "id": "header",
                 "kind": "component",
                 "props": {
@@ -22412,7 +22725,7 @@
           ],
           "category": "config",
           "default": "off",
-          "description": "P2/37: off, warn or block direct configuration writes.",
+          "description": "P2/37: off, warn or block direct configuration writes. Under block a user's config write and any bundle are 403 CONFIG_MANAGED_BY_GIT; apply and platform administrators pass. A guard setting: a PAT writes it only through an approved plan.",
           "exposure": "client",
           "guard": true,
           "key": "config.managed-by-git",
@@ -22424,7 +22737,8 @@
               "block"
             ],
             "type": "string"
-          }
+          },
+          "writePermission": "CUSTOMIZE_APPLICATION"
         },
         {
           "allowedScopes": [
@@ -22764,6 +23078,36 @@
           "schema": {
             "maximum": 86400,
             "minimum": 0,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "config",
+          "default": 33554432,
+          "description": "P2/36 R4: the most bytes a client unpacks from one bundle before it stops. The server bounds the request again with config.apply.max-request-bytes.",
+          "exposure": "client",
+          "key": "bundle.max-unpacked-bytes",
+          "label": "Bundle unpacked size limit",
+          "schema": {
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "config",
+          "default": 40000,
+          "description": "P2/36 R4: the most entries a client unpacks from one bundle before it stops.",
+          "exposure": "client",
+          "key": "bundle.max-files",
+          "label": "Bundle file limit",
+          "schema": {
+            "minimum": 1,
             "type": "integer"
           }
         }

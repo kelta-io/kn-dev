@@ -286,7 +286,7 @@ async fn an_apply_is_recorded(pool: PgPoolOptions, connect: PgConnectOptions) {
     let (status, one) = h.get(&format!("{}/{id}", applies(&h.a)), &h.a, h.a.admin).await;
     assert_eq!(status, StatusCode::OK, "{one}");
     assert_eq!(one["data"]["attributes"]["counts"]["create"], 2, "{one}");
-    assert_eq!(one["data"]["attributes"]["actor"], json!(h.a.admin));
+    assert_eq!(one["data"]["attributes"]["actorId"], json!(h.a.admin));
     assert_eq!(h.applies_log(&h.a).await.len(), 1);
     let (status, other) = h.get(&format!("{}/{id}", applies(&h.b)), &h.b, h.b.admin).await;
     assert_eq!(status, StatusCode::NOT_FOUND, "{other}");
@@ -1341,7 +1341,7 @@ mod approval {
         assert_eq!(h.approvals_left(&h.b).await, 0);
         let log = h.applies_log(&h.b).await;
         assert!(
-            log.iter().any(|a| a["attributes"]["approver"] == json!(h.b.admin)),
+            log.iter().any(|a| a["attributes"]["approverId"] == json!(h.b.admin)),
             "{log:?}"
         );
 

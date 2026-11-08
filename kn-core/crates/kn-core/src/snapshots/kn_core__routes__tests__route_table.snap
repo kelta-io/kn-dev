@@ -70,6 +70,7 @@ POST /{slug}/api/admin/config/plans
 POST /{slug}/api/admin/config/applies
 GET /{slug}/api/admin/config/applies
 GET /{slug}/api/admin/config/applies/{id}
+GET /{slug}/api/admin/config/state
 POST /{slug}/api/admin/config/approvals
 GET /{slug}/api/tenants
 POST /{slug}/api/tenants

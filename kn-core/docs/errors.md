@@ -72,6 +72,9 @@ the edge).
 | 403 | `DESTRUCTIVE_NEEDS_SESSION` | A PAT needs an approval of the digest, or `config.apply.destructive-by-pat`; a guard setting needs a session or an approval | spec p2/31 |
 | 500 | `APPLY_NOT_CONVERGED` | A step's live form is not the desired one; the apply rolled back | spec p2/31 |
 | 422 | `APPLY_LIMIT_EXCEEDED` | A `config.apply.*` limit was passed; `meta.limit` names it | spec p2/31 |
+| 422 | `BUNDLE_INVALID` | A bundle's seed records are not consistent (a dangling or cyclic reference, a duplicate key, an `id`, a collection that is neither the tenant's nor the tree's); `meta.problems` | spec p2/36 |
+| 422 | `BUNDLE_REQUIREMENT_UNMET` | The platform or a required bundle does not meet the manifest's `requires`; `meta.requirement` | spec p2/36 |
+| 403 | `CONFIG_MANAGED_BY_GIT` | `config.managed-by-git` is `block`: a user's config write outside an apply, or any bundle | spec p2/37 |
 | 409 | `ID_CONFLICT` | `Resource id '<sent>' does not match '<expected>'` (pointer `/data/id`) | spec p2/40 R11 |
 | 409 | `STALE_WRITE` | `This record was modified since you opened it. …` | R30 |
 | 409 | `UNIQUE_VIOLATION` | `Unique constraint violation: field '<field>' in collection '<name>' already has value '<value>'`, `source.pointer` at the field | R26 (a race past the validator) |

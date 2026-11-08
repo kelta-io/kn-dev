@@ -4,6 +4,7 @@
   "settingNamespaces": [
     "api",
     "audit",
+    "bundle",
     "cache",
     "config",
     "credentials",

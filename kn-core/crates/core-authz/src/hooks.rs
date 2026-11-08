@@ -12,6 +12,11 @@
 //!   [`DESTRUCTIVE_BY_PAT`]. A create at the attribute's default is no change. A cascade's members
 //!   are judged by the same rule, on the same setting, so they pass only from a root that passed.
 //!
+//! - [`ManagedByGit`] (kn-dev spec p2/37 R13, R14): while the tenant's
+//!   [`MANAGED_BY_GIT`] is `block`, a create, update or delete of any config type by
+//!   `Actor::User` outside an apply is refused, on every path through the pipeline. Platform
+//!   writers, platform admins and personal rows are exempt.
+//!
 //! `amr` fails closed: only verified evidence naming a session counts as one. Under an apply the
 //! consent checks pass, since the coordinator decided consent for the whole plan (R32).
 //!
@@ -38,6 +43,12 @@ pub const SETTING_ACCESS: &str = "setting-access";
 pub const PAT_CONSENT: &str = "pat-consent";
 /// The tenant setting that lets a PAT make destructive changes.
 pub const DESTRUCTIVE_BY_PAT: &str = "config.apply.destructive-by-pat";
+/// The access hook of every config type that holds a `block`ed tenant to its repository.
+pub const MANAGED_BY_GIT_HOOK: &str = "managed-by-git";
+/// The tenant setting naming who writes the tenant's configuration (kn-dev spec p2/37 R12).
+pub const MANAGED_BY_GIT: &str = "config.managed-by-git";
+/// The code of a config write refused under `block`.
+pub const CONFIG_MANAGED_BY_GIT: &str = "CONFIG_MANAGED_BY_GIT";
 /// The code of a change that needs a signed-in session.
 pub const DESTRUCTIVE_NEEDS_SESSION: &str = "DESTRUCTIVE_NEEDS_SESSION";
 
@@ -45,6 +56,7 @@ pub const DESTRUCTIVE_NEEDS_SESSION: &str = "DESTRUCTIVE_NEEDS_SESSION";
 /// delete guard, so a refusal here never reads as `409 CONFIRMATION_REQUIRED`.
 pub fn bind(builder: HooksBuilder, registry: &SystemCollectionRegistry, settings: &Settings) -> HooksBuilder {
     let consent = Arc::new(PatConsent(settings.clone()));
+    let managed = Arc::new(ManagedByGit(settings.clone()));
     let builder = builder.access_every(PAT_CONSENT, consent.clone()).access(
         SETTING_VALUES,
         SETTING_ACCESS,
@@ -55,7 +67,9 @@ pub fn bind(builder: HooksBuilder, registry: &SystemCollectionRegistry, settings
         .iter()
         .filter(|collection| core_metadata::schema::is_config_type(collection))
         .fold(builder, |builder, collection| {
-            builder.delete_guard(collection.name(), PAT_CONSENT, consent.clone())
+            builder
+                .access(collection.name(), MANAGED_BY_GIT_HOOK, managed.clone())
+                .delete_guard(collection.name(), PAT_CONSENT, consent.clone())
         })
 }
 
@@ -235,6 +249,56 @@ impl DeleteGuard for PatConsent {
     }
 }
 
+/// Whether [`ManagedByGit`] reaches this write at all (R13, R14): only a user's write outside an
+/// apply, of a row that is not personal.
+fn managed_reaches(actor: &Actor, apply: bool, personal: bool) -> bool {
+    matches!(actor, Actor::User { .. }) && !apply && !personal
+}
+
+/// Spec p2/37 R13, R14: see the module docs.
+pub struct ManagedByGit(Settings);
+
+impl std::fmt::Debug for ManagedByGit {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ManagedByGit").finish_non_exhaustive()
+    }
+}
+
+impl AccessHook for ManagedByGit {
+    fn check<'a>(
+        &'a self,
+        context: HookContext<'a>,
+        tx: &'a mut Tx<'_, '_>,
+        _access: Access,
+        _stored: Option<&'a Record>,
+        _body: Option<&'a Record>,
+    ) -> BoxFuture<'a, Result<(), WriteError>> {
+        Box::pin(async move {
+            let apply = context.pipeline.apply().is_some();
+            if !managed_reaches(context.actor, apply, personal(&context)) {
+                return Ok(());
+            }
+            // Read in the write's transaction, so a value the same transaction wrote counts.
+            let view = core_settings::hooks::view_for_tx(&self.0, tx).await?;
+            if view.get::<String>(MANAGED_BY_GIT).is_ok_and(|mode| mode == "block") {
+                return Err(WriteError::Refused {
+                    code: CONFIG_MANAGED_BY_GIT,
+                    detail: format!(
+                        "This tenant's configuration is managed by git: change {} through its repository",
+                        context.collection.name()
+                    ),
+                });
+            }
+            Ok(())
+        })
+    }
+
+    fn reads(&self, _collection: &Collection) -> Vec<StoredRead> {
+        // Decides on the actor and the tenant's setting, never on a stored value.
+        Vec::new()
+    }
+}
+
 /// What [`SettingAccess`] decides, from the facts it read.
 #[derive(Debug, PartialEq, Eq)]
 enum SettingVerdict {
@@ -351,6 +415,22 @@ mod tests {
     use uuid::Uuid;
 
     use super::*;
+
+    /// Spec p2/37 R14: platform writers, platform admins, an apply and a personal row pass a
+    /// `block`ed tenant; only a user's own write outside an apply meets the setting.
+    #[test]
+    fn managed_by_git_platform_actors_are_exempt() {
+        assert!(managed_reaches(&user(), false, false));
+        assert!(!managed_reaches(&user(), true, false));
+        assert!(!managed_reaches(&user(), false, true));
+        assert!(!managed_reaches(&Actor::MIGRATE, false, false));
+        assert!(!managed_reaches(&Actor::PACKAGE_INSTALL, false, false));
+        let admin = Actor::PlatformAdmin {
+            user_id: Uuid::now_v7(),
+            home_tenant_id: TenantId::generate(),
+        };
+        assert!(!managed_reaches(&admin, false, false));
+    }
 
     fn record(value: Value) -> Record {
         match value {

@@ -65,6 +65,8 @@ mod tests {
         ("config.apply.approval-ttl-seconds", r#"3600"#, "P", "platform", false),
         ("config.apply.destructive-by-pat", r#"false"#, "N", "admin", false),
         ("config.managed-by-git", r#""off""#, "N", "client", false),
+        ("bundle.max-unpacked-bytes", r#"33554432"#, "P", "client", false),
+        ("bundle.max-files", r#"40000"#, "P", "client", false),
         ("export.max-items", r#"10000"#, "P", "platform", false),
         ("export.max-files", r#"40000"#, "P", "platform", false),
         ("export.max-content-bytes", r#"16777216"#, "P", "platform", false),
