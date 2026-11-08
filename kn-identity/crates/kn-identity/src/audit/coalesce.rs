@@ -314,9 +314,11 @@ mod it {
     use super::*;
     use crate::audit::it::{fast, fill, named};
     use crate::it::{Check, PASSWORD, Stack, stack_with};
-    use crate::settings::AUDIT_MAX_WINDOWS;
+    use crate::settings::{AUDIT_MAX_WINDOWS, MIN_FAILURE};
 
     const CAP: i64 = 10;
+    /// A floor that four concurrent outcome writes on one window fit under on a loaded test node.
+    const QUEUED: u64 = 2000;
 
     async fn fail(s: &Stack, login: &str) {
         assert!(matches!(s.check(login, "wrong").await, Check::Failed), "{login}");
@@ -399,9 +401,13 @@ mod it {
     }
 
     /// C7: replicas share a window through its unique key.
+    ///
+    /// The four writes wait on each other's row lock, so the last one ends well after one write's
+    /// time; on the seeded floor it can miss the floor and answer `Unavailable`. A longer floor
+    /// leaves room for the queue.
     #[sqlx::test(migrations = false)]
     async fn concurrent_first_attempts_make_one_window(pool: PgPoolOptions, connect: PgConnectOptions) {
-        let s = stack_with(pool, connect, fast(), false).await;
+        let s = stack_with(pool, connect, vec![(MIN_FAILURE, json!(QUEUED))], false).await;
         futures::future::join_all((0..4).map(|_| fail(&s, "nobody@example.test"))).await;
         assert_eq!(windows(&s).await, 1);
         assert_eq!(named(&s, SIGN_IN_FAILED).await.len(), 1);
