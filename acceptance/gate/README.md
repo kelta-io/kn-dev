@@ -145,7 +145,7 @@ exclusion until the probe format has a tag.
 | `fixtures.out`, `fixtures.log` | gate.sh | `fixtures.sh`'s stdout (empty) and its steps on stderr |
 | `<suite>/list.json`, `<suite>/list.err` | gate.sh | `playwright test --list --reporter=json` with the plan's arguments, before the suites run |
 | `cases.json` | `verdict.mjs resolve` | before the suites run (R4): every listed case, gate, later-phase or excluded, and the problems found already |
-| `<suite>/results.json`, `<suite>/run.log` | gate.sh | the suite's Playwright JSON report (`PLAYWRIGHT_JSON_OUTPUT_NAME`) and its `line` reporter output (`--reporter=json,line`), with the plan's arguments, `--retries=0` among them. HTML reports and traces are not copied into the retained run directory. |
+| `<suite>/results.json`, `<suite>/run.log` | gate.sh | the suite's Playwright JSON report (`PLAYWRIGHT_JSON_OUTPUT_NAME`) and its `line` reporter output (`--reporter=<redact-reporter.mjs>,json,line`), with the plan's arguments, `--retries=0` among them. `redact-reporter.mjs` runs first and replaces credential header values and bearer values in every error: a failed request's call log lists its headers, `authorization` among them, and the secret scan would drop both files. HTML reports and traces are not copied into the retained run directory. |
 | `<suite>/<script>.out`, `.err`, `.rc` | gate.sh | a probe's stdout, its stderr and its exit code |
 | `verdict.json`, `summary.md` | `verdict.mjs verdict` | after the last suite: the run's verdict and its Markdown summary (failed cases first) |
 | `logs/<container>.log` | gate.sh | after the verdict: every container of the stack's project, with timestamps |

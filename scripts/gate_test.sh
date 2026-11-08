@@ -170,7 +170,7 @@ check "the stack comes up from images, never built (R12)" has "up --no-build --w
 check "the stack is the split gate stack (R11)" has "-f $ROOT/compose.split.yaml -f $ROOT/compose.split.test.yaml -f $ROOT/compose.split.gate.yaml up"
 check "every Playwright run has --retries=0 (R3)" bash -c '! grep "playwright test" <<<"$0" | grep -vq -- "--retries=0"' "$LOG"
 check "  listed first, then run, with the plan's arguments (R4)" has "npx playwright test --list --reporter=json --retries=0 --grep=@direct-login-off"
-own_timeout() { grep -F -- "/work/acceptance/gate/env.sh kn-api -- npx playwright test --reporter=json,line --retries=0" <<<"$LOG" | grep -q "^docker\[timeout\] exec .* timeout -k 30 1800 "; }
+own_timeout() { grep -F -- "/work/acceptance/gate/env.sh kn-api -- npx playwright test --reporter=/work/acceptance/gate/redact-reporter.mjs,json,line --retries=0" <<<"$LOG" | grep -q "^docker\[timeout\] exec .* timeout -k 30 1800 "; }
 check "  through env.sh, under the step's own timeout in the runner" own_timeout
 check "the probes run through env.sh" has "/work/acceptance/gate/env.sh kn-probes reconcile.sh -- ./reconcile.sh"
 check "nothing runs playwright install (R22)" lacks "playwright install"
