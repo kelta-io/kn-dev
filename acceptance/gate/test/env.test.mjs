@@ -57,6 +57,8 @@ const FIXTURE_VALUES = (overrides = {}) => ({
   B_PASSWORD: "Gate-b-password-00000000000000000",
   MEMBER_USERNAME: "gate-member@example.test",
   MEMBER_PASSWORD: "Gate-member-password-000000000000",
+  MEMBER_USER_ID: "01900000-0000-7000-8000-000000000101",
+  MEMBER_PROFILE_ID: "01900000-0000-7000-8000-000000000102",
   MINIMUM_USERNAME: "gate-minimum@example.test",
   MINIMUM_PASSWORD: "Gate-minimum-password-00000000000",
   SECOND_USERNAME: "gate-second-admin@example.test",
@@ -152,6 +154,10 @@ describe("env.sh", () => {
     assert.equal(vars.REALTIME_EXPIRING_CLIENT_ID, "kn-gate-expiring");
     assert.equal(vars.REALTIME_ISSUER, `${FIXTURE_VALUES().ISSUER_BASE}/gate-a`);
     assert.equal(vars.REALTIME_PASSWORD, FIXTURE_VALUES().A_PASSWORD);
+    assert.equal(vars.SEARCH_CHECK, "1");
+    assert.equal(vars.KN_PROFILE_USER_VALUES, "1");
+    assert.equal(vars.MEMBER_USER_ID, FIXTURE_VALUES().MEMBER_USER_ID);
+    assert.equal(vars.MEMBER_PROFILE_ID, FIXTURE_VALUES().MEMBER_PROFILE_ID);
   });
 
   test("metadata contract fixtures receive ordinary admin/member credentials without SQL controls", async () => {
