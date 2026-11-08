@@ -6747,6 +6747,7 @@
     - "kn-acc:ui/tests/end-user/home.spec.ts"
     - "kn-acc:ui/tests/end-user/navigation.spec.ts"
     - "kn-dev:acceptance/ui/tests/end-user/home-nav.spec.ts"
+    - "kn-dev:acceptance/ui/tests/shell/a11y.spec.ts"
   notes: |
     Slice p1/11 built 2026-11-01 (kelta-io/kn-sdk-web#1–#4, tagged `v0.1.0`; kelta-io/kn-shell#1 and #2 merged, #3 and #4 open; kn-core#22 and #24, `v0.15.0` and `v0.16.0`; kn-protocol#16 and #18; kn-acceptance#19, #23 and #24): the app chrome (Object navigation from active non-system collections, user menu, workspace switcher, theme), app home (Quick Actions, Recent Items). Black-box: kn-acceptance `kn/ui/` (not yet run: it needs `kn` on kn-core `v0.16.0` or later, running the edge).
     Favorites on the home page: slice p2/22 (a personal `ui-menus` row, `home-favorites`).

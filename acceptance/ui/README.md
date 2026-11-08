@@ -106,7 +106,7 @@ form, so it is an entry too.
 | `tests/shell/resource-browser.spec.ts` | `shell.resource-browser` |
 | `tests/shell/security.spec.ts` | `shell.routing` |
 | `tests/shell/errors.spec.ts` | `shell.record-pages` |
-| `tests/shell/a11y.spec.ts` | `sdk.components`, `shell.routing` |
+| `tests/shell/a11y.spec.ts` | `sdk.components`, `shell.routing`, `shell.end-user-shell` |
 | `tests/admin/formula-fields.spec.ts` | `core.metadata.field-types`, `core.metadata.fields` |
 | `tests/admin/validation-rules.spec.ts` | `core.metadata.validation-rules` |
 | `tests/end-user/validation-rules.spec.ts` | `core.metadata.validation-rules` |

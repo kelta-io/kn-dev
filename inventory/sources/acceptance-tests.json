@@ -473,7 +473,7 @@
   {
     "id": "kn-dev:acceptance/config/tests/apply.spec.ts",
     "file": "acceptance/config/README.md",
-    "line": 63,
+    "line": 67,
     "suite": "acceptance/config",
     "rows": [
       "core.storage.schema-migrations",
@@ -484,7 +484,7 @@
   {
     "id": "kn-dev:acceptance/config/tests/bundles.spec.ts",
     "file": "acceptance/config/README.md",
-    "line": 66,
+    "line": 70,
     "suite": "acceptance/config",
     "rows": [
       "core.tenancy.packages",
@@ -495,7 +495,7 @@
   {
     "id": "kn-dev:acceptance/config/tests/cli.spec.ts",
     "file": "acceptance/config/README.md",
-    "line": 65,
+    "line": 69,
     "suite": "acceptance/config",
     "rows": [
       "core.tenancy.packages"
@@ -505,7 +505,7 @@
   {
     "id": "kn-dev:acceptance/config/tests/packages-page.spec.ts",
     "file": "acceptance/config/README.md",
-    "line": 67,
+    "line": 71,
     "suite": "acceptance/config",
     "rows": [
       "core.tenancy.packages"
@@ -515,7 +515,7 @@
   {
     "id": "kn-dev:acceptance/config/tests/plan.spec.ts",
     "file": "acceptance/config/README.md",
-    "line": 62,
+    "line": 66,
     "suite": "acceptance/config",
     "rows": [
       "core.storage.schema-migrations",
@@ -526,7 +526,7 @@
   {
     "id": "kn-dev:acceptance/config/tests/round-trip.spec.ts",
     "file": "acceptance/config/README.md",
-    "line": 64,
+    "line": 68,
     "suite": "acceptance/config",
     "rows": [
       "core.tenancy.packages"
@@ -1193,7 +1193,7 @@
   {
     "id": "kn-dev:acceptance/ui-runtime/tests/admin-as-views.spec.ts",
     "file": "acceptance/ui-runtime/README.md",
-    "line": 108,
+    "line": 112,
     "suite": "acceptance/ui-runtime",
     "rows": [],
     "tags": [
@@ -1203,7 +1203,7 @@
   {
     "id": "kn-dev:acceptance/ui-runtime/tests/builder.spec.ts",
     "file": "acceptance/ui-runtime/README.md",
-    "line": 107,
+    "line": 111,
     "suite": "acceptance/ui-runtime",
     "rows": [
       "core.ui-meta.page-builder"
@@ -1215,7 +1215,7 @@
   {
     "id": "kn-dev:acceptance/ui-runtime/tests/contracts.spec.ts",
     "file": "acceptance/ui-runtime/README.md",
-    "line": 100,
+    "line": 104,
     "suite": "acceptance/ui-runtime",
     "rows": [
       "core.ui-meta.page-render"
@@ -1227,7 +1227,7 @@
   {
     "id": "kn-dev:acceptance/ui-runtime/tests/list-views.spec.ts",
     "file": "acceptance/ui-runtime/README.md",
-    "line": 104,
+    "line": 108,
     "suite": "acceptance/ui-runtime",
     "rows": [
       "core.ui-meta.list-views",
@@ -1241,7 +1241,7 @@
   {
     "id": "kn-dev:acceptance/ui-runtime/tests/menus.spec.ts",
     "file": "acceptance/ui-runtime/README.md",
-    "line": 102,
+    "line": 106,
     "suite": "acceptance/ui-runtime",
     "rows": [
       "core.ui-meta.menus",
@@ -1254,7 +1254,7 @@
   {
     "id": "kn-dev:acceptance/ui-runtime/tests/record-pages.spec.ts",
     "file": "acceptance/ui-runtime/README.md",
-    "line": 106,
+    "line": 110,
     "suite": "acceptance/ui-runtime",
     "rows": [
       "core.ui-meta.layout-assignments",
@@ -1268,7 +1268,7 @@
   {
     "id": "kn-dev:acceptance/ui-runtime/tests/routes.spec.ts",
     "file": "acceptance/ui-runtime/README.md",
-    "line": 105,
+    "line": 109,
     "suite": "acceptance/ui-runtime",
     "rows": [
       "shell.routing"
@@ -1280,7 +1280,7 @@
   {
     "id": "kn-dev:acceptance/ui-runtime/tests/runtime.spec.ts",
     "file": "acceptance/ui-runtime/README.md",
-    "line": 101,
+    "line": 105,
     "suite": "acceptance/ui-runtime",
     "rows": [
       "core.ui-meta.custom-pages-app",
@@ -1293,7 +1293,7 @@
   {
     "id": "kn-dev:acceptance/ui-runtime/tests/themes.spec.ts",
     "file": "acceptance/ui-runtime/README.md",
-    "line": 103,
+    "line": 107,
     "suite": "acceptance/ui-runtime",
     "rows": [
       "core.ui-meta.saved-views-favorites"
@@ -1615,6 +1615,7 @@
     "suite": "acceptance/ui",
     "rows": [
       "sdk.components",
+      "shell.end-user-shell",
       "shell.routing"
     ],
     "tags": []
