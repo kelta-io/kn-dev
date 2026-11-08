@@ -288,6 +288,15 @@ async fn an_apply_is_recorded(pool: PgPoolOptions, connect: PgConnectOptions) {
     assert_eq!(one["data"]["attributes"]["counts"]["create"], 2, "{one}");
     assert_eq!(one["data"]["attributes"]["actorId"], json!(h.a.admin));
     assert_eq!(h.applies_log(&h.a).await.len(), 1);
+    // Spec p2/40 rule 4: every resource has links.self, and the created one's is its Location.
+    let link = format!("{}/{id}", applies(&h.a));
+    assert_eq!(applied["data"]["links"]["self"], json!(link), "{applied}");
+    assert_eq!(one["data"]["links"]["self"], json!(link), "{one}");
+    assert_eq!(h.applies_log(&h.a).await[0]["links"]["self"], json!(link));
+    let state = format!("/{}/api/admin/config/state", h.a.slug);
+    let (status, current) = h.get(&state, &h.a, h.a.admin).await;
+    assert_eq!(status, StatusCode::OK, "{current}");
+    assert_eq!(current["data"]["links"]["self"], json!(state), "{current}");
     let (status, other) = h.get(&format!("{}/{id}", applies(&h.b)), &h.b, h.b.admin).await;
     assert_eq!(status, StatusCode::NOT_FOUND, "{other}");
 }

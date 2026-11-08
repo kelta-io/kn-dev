@@ -13,6 +13,7 @@ use std::time::Duration;
 use axum::extract::{Path, State};
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse as _, Response};
+use core_api::body::{Target, resource_object_value};
 use core_formula::ValueType;
 use core_metadata::collection_schema;
 use core_metadata::formulas::CollectionFormulas;
@@ -28,7 +29,7 @@ use futures::future::BoxFuture;
 use kn_db::{
     ExportGuardMode, ExportWriteTarget, TenantId, TenantScope, TenantTx, ViewReadAuthority, ViewWriteAuthority,
 };
-use kn_jsonapi::Policy;
+use kn_jsonapi::{LinkBuilder, Policy};
 use serde_json::{Map, Value, json};
 use sqlx::Row;
 use tokio::time::Instant;
@@ -1241,8 +1242,10 @@ async fn render_view(state: &AuthzState, head: &RequestHead, slug: String, name:
     let deadline = Instant::now() + BUDGET;
     let caller = state.auth.signed_in(head).await?;
     let views = state.views.as_ref().ok_or_else(|| broken("not wired"))?;
-    let rendered = views.render(&subject(&caller, slug), name, deadline).await?;
-    Ok(document(StatusCode::OK, rendered.body))
+    let links = LinkBuilder::new(&slug);
+    let mut body = views.render(&subject(&caller, slug), name, deadline).await?.body;
+    body["data"]["links"] = json!({"self": links.path(&["ui-views", name, "render"])});
+    Ok(document(StatusCode::OK, body))
 }
 
 /// `POST /{slug}/api/ui-view-validations`.
@@ -1256,11 +1259,9 @@ pub(crate) async fn validate(
     let caller = state.auth.signed_in(&head).await?;
     let views = state.views.as_ref().ok_or_else(|| broken("not wired"))?;
     let request: Value = serde_json::from_slice(&body).map_err(|_| ApiError::invalid("The body is not JSON"))?;
-    let data = &request["data"];
-    if data["type"] != json!(VIEW_VALIDATIONS) {
-        return Err(ApiError::invalid("The resource type must be view-validations"));
-    }
-    let attributes = &data["attributes"];
+    // A foreign type is `409 TYPE_CONFLICT`, as on every create (spec p2/40).
+    resource_object_value(request.clone(), Target::Create(VIEW_VALIDATIONS))?;
+    let attributes = &request["data"]["attributes"];
     let Some(definition) = attributes.get("definition") else {
         return Err(ApiError::at(
             StatusCode::BAD_REQUEST,

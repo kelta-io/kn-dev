@@ -35,7 +35,7 @@ use core_model::SystemCollectionRegistry;
 use core_settings::api::RequestHead;
 use core_settings::authz::VIEW_SETUP;
 use kn_db::{DbError, TenantTx};
-use kn_jsonapi::{Policy, QueryParams};
+use kn_jsonapi::{LinkBuilder, Policy, QueryParams};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use sqlx::Row as _;
@@ -1267,7 +1267,7 @@ async fn seed(
 pub(crate) async fn apply(
     State(state): State<AuthzState>,
     head: RequestHead,
-    Path(_slug): Path<String>,
+    Path(slug): Path<String>,
     bytes: Bytes,
 ) -> Result<Response, ApiError> {
     let caller = state.auth.signed_in(&head).await?;
@@ -1410,7 +1410,7 @@ pub(crate) async fn apply(
                 .map_err(|e| past_deadline(ApiError::internal(&e), deadline))?;
             state.echo(&receipts).await;
             let Some(installed) = started.installed.as_ref() else {
-                let resource = read_one(&state, &scope, started.apply_id).await?;
+                let resource = read_one(&state, &scope, started.apply_id, &LinkBuilder::new(&slug)).await?;
                 return Ok(created(json!({"data": resource})));
             };
             let seeded = seed(&state, &head, &scope, installed, tokio::time::Instant::now() + budget).await;
@@ -1428,7 +1428,7 @@ pub(crate) async fn apply(
                     })
                 }
             };
-            let resource = read_one(&state, &scope, started.apply_id).await?;
+            let resource = read_one(&state, &scope, started.apply_id, &LinkBuilder::new(&slug)).await?;
             Ok(created(json!({"data": resource, "meta": meta})))
         }
         Err(error) => {
@@ -1513,13 +1513,14 @@ async fn record_failure(
 
 // ---- The log (R40) ------------------------------------------------------------------------
 
-fn resource(row: &sqlx::postgres::PgRow) -> Result<Value, sqlx::Error> {
+fn resource(row: &sqlx::postgres::PgRow, links: &LinkBuilder) -> Result<Value, sqlx::Error> {
     let id: Uuid = row.try_get("id")?;
     let text = |name: &str| row.try_get::<Option<String>, _>(name);
     let uuid = |name: &str| row.try_get::<Option<Uuid>, _>(name);
     Ok(json!({
         "type": CONFIG_APPLIES,
         "id": id,
+        "links": {"self": links.path(&["admin", "config", "applies", id.to_string().as_str()])},
         "attributes": {
             "environment": text("environment")?,
             "mode": text("mode")?,
@@ -1544,7 +1545,12 @@ fn resource(row: &sqlx::postgres::PgRow) -> Result<Value, sqlx::Error> {
     }))
 }
 
-async fn read_one(state: &AuthzState, scope: &kn_db::TenantScope, id: Uuid) -> Result<Value, ApiError> {
+async fn read_one(
+    state: &AuthzState,
+    scope: &kn_db::TenantScope,
+    id: Uuid,
+    links: &LinkBuilder,
+) -> Result<Value, ApiError> {
     let mut tx = state.db.begin_tenant(scope).await?;
     let row = sqlx::query(READ_ONE)
         .bind(scope.id().as_uuid())
@@ -1553,7 +1559,7 @@ async fn read_one(state: &AuthzState, scope: &kn_db::TenantScope, id: Uuid) -> R
         .await?;
     tx.commit().await?;
     let row = row.ok_or_else(|| ApiError::not_found("No such apply"))?;
-    Ok(resource(&row)?)
+    Ok(resource(&row, links)?)
 }
 
 async fn reader(state: &AuthzState, head: &RequestHead) -> Result<Caller, ApiError> {
@@ -1568,7 +1574,7 @@ async fn reader(state: &AuthzState, head: &RequestHead) -> Result<Caller, ApiErr
 pub(crate) async fn list_applies(
     State(state): State<AuthzState>,
     head: RequestHead,
-    Path(_slug): Path<String>,
+    Path(slug): Path<String>,
     query: QueryParams,
 ) -> Result<Response, ApiError> {
     let caller = reader(&state, &head).await?;
@@ -1583,7 +1589,11 @@ pub(crate) async fn list_applies(
         .fetch_all(tx.conn())
         .await?;
     tx.commit().await?;
-    let data = rows.iter().map(resource).collect::<Result<Vec<_>, _>>()?;
+    let links = LinkBuilder::new(&slug);
+    let data = rows
+        .iter()
+        .map(|row| resource(row, &links))
+        .collect::<Result<Vec<_>, _>>()?;
     Ok(document(StatusCode::OK, json!({"data": data})))
 }
 
@@ -1591,11 +1601,11 @@ pub(crate) async fn list_applies(
 pub(crate) async fn one_apply(
     State(state): State<AuthzState>,
     head: RequestHead,
-    Path((_slug, id)): Path<(String, String)>,
+    Path((slug, id)): Path<(String, String)>,
 ) -> Result<Response, ApiError> {
     let caller = reader(&state, &head).await?;
     let id = Uuid::parse_str(&id).map_err(|_| ApiError::not_found("No such apply"))?;
-    let resource = read_one(&state, &caller.tenant.scope(), id).await?;
+    let resource = read_one(&state, &caller.tenant.scope(), id, &LinkBuilder::new(&slug)).await?;
     Ok(document(StatusCode::OK, json!({"data": resource})))
 }
 
@@ -1615,7 +1625,7 @@ const LAST_APPLY: &str = "WITH last AS (SELECT id, plan_digest, finished_at FROM
 pub(crate) async fn state(
     State(state): State<AuthzState>,
     head: RequestHead,
-    Path(_slug): Path<String>,
+    Path(slug): Path<String>,
 ) -> Result<Response, ApiError> {
     let caller = reader(&state, &head).await?;
     let scope = caller.tenant.scope();
@@ -1653,6 +1663,7 @@ pub(crate) async fn state(
         json!({"data": {
             "type": CONFIG_STATES,
             "id": "current",
+            "links": {"self": LinkBuilder::new(&slug).path(&["admin", "config", "state"])},
             "attributes": {"mode": mode, "lastApply": last_apply, "changesSinceApply": changes},
         }}),
     )))

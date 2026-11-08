@@ -283,6 +283,13 @@ async fn denied_rows_do_not_crowd_out_a_readable_row(pool: PgPoolOptions, connec
     let (status, body) = read(h.http.get(url).send().await.unwrap()).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(hit_ids(&body), vec![readable.to_string()], "{body}");
+    // Spec p2/40 rule 5: links are path-absolute under `/{slug}/api`, once.
+    assert_eq!(body["links"]["self"], json!(format!("/{SLUG}/api/_search")), "{body}");
+    assert_eq!(
+        body["data"][0]["links"]["self"],
+        json!(format!("/{SLUG}/api/tickets/{readable}")),
+        "{body}"
+    );
 }
 
 /// C11: rank reads only admitted field rows: a hidden field neither matches nor ranks.

@@ -249,7 +249,7 @@ async fn run_search<G: Gate>(state: &SearchState<G>, ctx: &Context, head: &Reque
     let empty = |ctx: &Context| {
         ctx.document(
             StatusCode::OK,
-            &json!({ "data": [], "links": { "self": ctx.links.path(&["api", "_search"]) } }),
+            &json!({ "data": [], "links": { "self": ctx.links.path(&["_search"]) } }),
         )
     };
     if length > settings.max_length {
@@ -352,7 +352,7 @@ async fn run_search<G: Gate>(state: &SearchState<G>, ctx: &Context, head: &Reque
             }
             hit.insert(
                 "links".to_owned(),
-                json!({ "self": ctx.links.path(&["api", a.user.name.as_str(), id.as_str()]) }),
+                json!({ "self": ctx.links.path(&[a.user.name.as_str(), id.as_str()]) }),
             );
             hit.insert("meta".to_owned(), json!({ "label": label }));
             Some(Value::Object(hit))
@@ -366,7 +366,7 @@ async fn run_search<G: Gate>(state: &SearchState<G>, ctx: &Context, head: &Reque
         .record(started.elapsed().as_secs_f64(), &[]);
     Ok(ctx.document(
         StatusCode::OK,
-        &json!({ "data": data, "links": { "self": ctx.links.path(&["api", "_search"]) } }),
+        &json!({ "data": data, "links": { "self": ctx.links.path(&["_search"]) } }),
     ))
 }
 
@@ -497,7 +497,7 @@ async fn run_indexes<G: Gate>(state: &SearchState<G>, ctx: &Context, head: &Requ
                     "checkedAt": timestamp(checked),
                 },
                 "relationships": { "reindex": { "data": reindex } },
-                "links": { "self": ctx.links.path(&["api", "admin", "search-indexes"]) },
+                "links": { "self": ctx.links.path(&["admin", "search-indexes"]) },
             })
         })
         .collect();
@@ -505,7 +505,7 @@ async fn run_indexes<G: Gate>(state: &SearchState<G>, ctx: &Context, head: &Requ
         StatusCode::OK,
         &json!({
             "data": data,
-            "links": { "self": ctx.links.path(&["api", "admin", "search-indexes"]) },
+            "links": { "self": ctx.links.path(&["admin", "search-indexes"]) },
             "meta": { "totalIndexed": total },
         }),
     ))
@@ -537,7 +537,7 @@ async fn job_resource(tx: &mut TenantTx<'_>, ctx: &Context, id: Uuid) -> Result<
             "updatedAt": timestamp(get(6)),
             "finishedAt": timestamp(get(7)),
         },
-        "links": { "self": ctx.links.path(&["api", "admin", "search-reindexes", id.as_str()]) },
+        "links": { "self": ctx.links.path(&["admin", "search-reindexes", id.as_str()]) },
     })))
 }
 

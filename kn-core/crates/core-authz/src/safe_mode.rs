@@ -21,6 +21,7 @@
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse as _, Response};
+use core_api::body::{Target, resource_object_value};
 use core_api::ui_manifest;
 use core_metadata::menus::UI_MENUS;
 use core_metadata::packaged;
@@ -244,6 +245,7 @@ async fn render(state: &AuthzState, head: &RequestHead, slug: String, name: &str
         .views
         .as_ref()
         .ok_or_else(|| ApiError::busy(&"view admission: not wired"))?;
+    let links = LinkBuilder::new(&slug);
     let rendered = views
         .render_packaged(
             &crate::views::subject(&caller, slug),
@@ -253,7 +255,9 @@ async fn render(state: &AuthzState, head: &RequestHead, slug: String, name: &str
             deadline,
         )
         .await?;
-    Ok(document(StatusCode::OK, rendered.body))
+    let mut body = rendered.body;
+    body["data"]["links"] = json!({"self": links.path(&["ui", "safe", "views", name])});
+    Ok(document(StatusCode::OK, body))
 }
 
 /// `GET /{slug}/api/ui/safe/messages`.
@@ -286,14 +290,8 @@ pub(crate) async fn enter(
 ) -> Result<Response, ApiError> {
     let caller = eligible_caller(&state, &head).await?;
     let parsed: Value = serde_json::from_slice(&body).map_err(|_| ApiError::invalid("The body is not JSON"))?;
-    if parsed["data"]["type"] != json!(UI_SAFE_ENTRIES) {
-        return Err(ApiError::at(
-            StatusCode::CONFLICT,
-            "TYPE_MISMATCH",
-            format!("The resource type must be '{UI_SAFE_ENTRIES}'"),
-            "/data/type",
-        ));
-    }
+    // A foreign type is `409 TYPE_CONFLICT`, as on every create (spec p2/40).
+    resource_object_value(parsed.clone(), Target::Create(UI_SAFE_ENTRIES))?;
     if parsed["data"]["attributes"]
         .as_object()
         .is_some_and(|attributes| !attributes.is_empty())

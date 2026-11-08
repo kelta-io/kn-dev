@@ -202,6 +202,23 @@ async fn view_render_admission_snapshot_races(pool: PgPoolOptions, connect: PgCo
     );
 }
 
+/// Spec p2/40: a render carries its links.self, and a validation of a foreign type is `409
+/// TYPE_CONFLICT`, as on every create.
+#[sqlx::test(migrations = false)]
+async fn a_render_links_itself_and_a_foreign_validation_conflicts(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    h.view(&h.a, "acc.linked", json!({})).await;
+    let (status, rendered) = h.render(&h.a, h.a.admin, "acc.linked").await;
+    assert_eq!(status, StatusCode::OK, "{rendered}");
+    let link = format!("/{}/api/ui-views/acc.linked/render", h.a.slug);
+    assert_eq!(rendered["data"]["links"]["self"], json!(link), "{rendered}");
+    let path = format!("/{}/api/ui-view-validations", h.a.slug);
+    let body = json!({"data": {"type": "conformance-wrong-type", "attributes": {"definition": definition("Queue")}}});
+    let (status, refused) = h.call(Method::POST, &path, &h.a, Some(h.a.admin), Some(body)).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{refused}");
+    assert_eq!(refused["errors"][0]["code"], json!("TYPE_CONFLICT"), "{refused}");
+}
+
 /// Required by spec p2/29 §6: a catalog writer and a validation cannot cross. The waited
 /// validation judges against the committed catalog.
 #[sqlx::test(migrations = false)]

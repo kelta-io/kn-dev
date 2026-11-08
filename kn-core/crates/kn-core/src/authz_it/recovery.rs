@@ -151,6 +151,8 @@ async fn safe_view_is_the_packaged_one(pool: PgPoolOptions, connect: PgConnectOp
         .unwrap();
     let (status, safe) = h.safe(&h.a, h.a.admin, "views/core.views").await;
     assert_eq!(status, StatusCode::OK, "{safe}");
+    let link = format!("/{}/api/ui/safe/views/core.views", h.a.slug);
+    assert_eq!(safe["data"]["links"]["self"], json!(link), "{safe}");
     assert_eq!(
         safe["data"]["attributes"]["contentHash"], packaged["data"]["attributes"]["contentHash"],
         "{safe}"
@@ -163,6 +165,18 @@ async fn safe_view_is_the_packaged_one(pool: PgPoolOptions, connect: PgConnectOp
     assert_eq!(catalog["data"]["type"], json!("ui-message-catalogs"));
     assert_eq!(catalog["data"]["attributes"]["locale"], json!("en"));
     assert!(catalog["data"]["attributes"]["messages"].is_object());
+}
+
+/// Spec p2/40 C9: an entry of a foreign type is `409 TYPE_CONFLICT`, as on every create.
+#[sqlx::test(migrations = false)]
+async fn a_safe_mode_entry_of_another_type_conflicts(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let path = format!("/{}/api/ui/safe/entries", h.a.slug);
+    let entry = json!({"data": {"type": "conformance-wrong-type", "attributes": {}}});
+    let (status, body) = h.call(Method::POST, &path, &h.a, Some(h.a.admin), Some(entry)).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_eq!(body["errors"][0]["code"], json!("TYPE_CONFLICT"), "{body}");
+    assert_eq!(body["errors"][0]["source"]["pointer"], json!("/data/type"), "{body}");
 }
 
 /// R23: an entry is audited through the audit queue and stored. Needs `ui.safe-mode.entered` in kn-sdk-rust's
