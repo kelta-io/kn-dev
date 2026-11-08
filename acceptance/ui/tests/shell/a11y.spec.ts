@@ -4,6 +4,7 @@
  * Status: not yet run. Environment: see ../../support/ui.ts.
  */
 import AxeBuilder from '@axe-core/playwright';
+import { forSlice } from '../../support/slices';
 import { expect, requireSlices, tenantPath, test } from '../../support/ui';
 
 test.describe('Accessibility', () => {
@@ -63,5 +64,39 @@ test.describe('Accessibility', () => {
     await expect(heading).toBeFocused();
     // document.title is "<route title> · <workspace name>" (spec Router).
     expect(await page.title()).toContain(' · ');
+  });
+
+  test('a crowded top bar keeps every link clear of the controls beside it', forSlice('p2/22'), async ({ page, data }) => {
+    // Gate p2-b10: with many collections the app bar's links ran under the search button and the
+    // user menu (axe target-size, "partially obscured"). The bar wraps instead.
+    test.setTimeout(300_000);
+    const collections = [];
+    for (let index = 0; index < 20; index += 1) {
+      collections.push(await data.titledCollection({ canRead: true }));
+    }
+    await page.goto(tenantPath('/app/home'));
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+    await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
+    const nav = page.locator('#main-navigation');
+    await expect(nav.getByRole('link', { name: collections[19]!.displayName })).toBeAttached();
+
+    const obscured = await nav.locator('a[data-testid^="nav-item-"]').evaluateAll((links) =>
+      links
+        .map((link) => {
+          const box = link.getBoundingClientRect();
+          const points: [number, number][] = [
+            [box.left + box.width / 2, box.top + box.height / 2],
+            [box.left + 4, box.top + box.height / 2],
+            [box.right - 4, box.top + box.height / 2],
+          ];
+          const clear = points.every(([x, y]) => link.contains(document.elementFromPoint(x, y)));
+          return clear ? null : (link.getAttribute('data-testid') ?? link.outerHTML.slice(0, 80));
+        })
+        .filter((testId) => testId !== null),
+    );
+    expect(obscured, 'top-bar links another element covers').toEqual([]);
+
+    const results = await new AxeBuilder({ page }).include('header').withRules(['target-size']).analyze();
+    expect(results.violations.flatMap((violation) => violation.nodes.map((node) => node.target.join(' ')))).toEqual([]);
   });
 });

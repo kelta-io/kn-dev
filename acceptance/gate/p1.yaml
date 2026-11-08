@@ -29,7 +29,7 @@ suites:                                # in run order (spec "Order")
   # case that needs it off, and back on (env.sh).
   - { id: kn-identity-direct-login-off, dir: acceptance/identity, grep: "@direct-login-off", cases: 1, timeout: 600 }
   - { id: kn-platform, dir: acceptance/platform, cases: 125, timeout: 1200 }
-  - { id: kn-ui,       dir: acceptance/ui,       cases: 181, timeout: 3300 }   # its globalTimeout is 50 min
+  - { id: kn-ui,       dir: acceptance/ui,       cases: 182, timeout: 3300 }   # its globalTimeout is 50 min
   - id: kn-probes
     dir: acceptance/platform
     probes:
