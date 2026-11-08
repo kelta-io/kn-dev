@@ -1,17 +1,21 @@
 /** Draft P2/34: a record page is a view, and slot assignments place it. No mocked replies. */
 import { forSlice } from '../support/slices';
 import { api, attributes, definition, expect, required, resource, signIn, test, type Json } from '../support/runtime';
-import { Owned, expectFieldError, expectViewDiagnostic, expectNoReload, key, makeRecord, makeSlot, makeView, manifest, markDocument, rowsOf, shellPath, update, write } from '../support/routing';
+import { Owned, expectFieldError, expectViewDiagnostic, expectNoReload, grantMemberRead, key, makeRecord, makeSlot, makeView, manifest, markDocument, profileName, rowsOf, shellPath, write } from '../support/routing';
 
 const node = (id: string, type: string, props: Json = {}, slots: Json = {}): Json =>
   ({ kind: 'component', id, type, componentVersion: '1.0.0', props, slots, events: {} });
-const recordPage = (collection: string, heading = 'Arranged'): Json => definition([node('page', 'kn.record-detail',
+// `field` must be a field of `collection` (VIEW_FIELD_UNKNOWN): `users` has `email`, not `subject`.
+const recordPage = (collection: string, heading = 'Arranged', field = 'subject'): Json => definition([node('page', 'kn.record-detail',
   { collection, id: { $route: 'id' } },
-  { body: [node('main', 'kn.record-section', { title: heading, columns: 2 }, { children: [node('subject', 'kn.record-field', { field: 'subject', label: 'What' })] })] })]);
+  { body: [node('main', 'kn.record-section', { title: heading, columns: 2 }, { children: [node('subject', 'kn.record-field', { field, label: 'What' })] })] })]);
 const formPage = (collection: string, fields = ['subject']): Json => definition([node('form', 'kn.record-form',
   { collection, id: { $route: 'id' } },
   { sections: [node('main', 'kn.record-section', { title: 'Fill in' }, { children: fields.map(field => node(`f-${field}`, 'kn.record-control', { field })) })] })]);
 const viewOf = (ref: string) => ({ kind: 'view', ref });
+/** p2/20's file-name spelling of a natural key (acceptance/config `encodeKey`). */
+const treeKey = (key: string) => Array.from(Buffer.from(key, 'utf8'))
+  .map(byte => /[a-z0-9_-]/.test(String.fromCharCode(byte)) ? String.fromCharCode(byte) : `%${byte.toString(16).toUpperCase().padStart(2, '0')}`).join('');
 const action = (label: string) => ({ kind: 'component', ref: 'kn.action-button', params: { label, route: 'core.app' } });
 const recordUrl = (collection: string, id: string) => shellPath(`/app/o/${collection}/${id}`);
 
@@ -31,7 +35,7 @@ test.describe('P2.34 record pages and slots', forSlice('p2/34'), () => {
   test('the validator refuses a bad page or assignment', async ({ request }) => {
     const { collection } = await makeRecord(request, owned);
     const view = await makeView(request, owned, recordPage(collection));
-    const other = await makeView(request, owned, recordPage('users'));
+    const other = await makeView(request, owned, recordPage('users', 'Arranged', 'email'));
     const row = (values: Json) => ({ name: key(), active: true, ...values });
     expectFieldError(await write(request, 'ui-slot-assignments', row({ slot: 'detail.page', collection, target: viewOf(other.name) })), 'slotViewMismatch', 'target');
     expectFieldError(await write(request, 'ui-slot-assignments', row({ slot: 'shell.header', collection, target: action('Go') })), 'slotScope', 'collection');
@@ -53,15 +57,22 @@ test.describe('P2.34 record pages and slots', forSlice('p2/34'), () => {
     await signIn(page);
     await page.goto(recordUrl(collection, record));
     await expect(page.getByRole('heading', { name: 'Arranged' })).toBeVisible();
-    await expect(page.getByText('What')).toBeVisible();
+    await expect(page.getByText('What', { exact: true })).toBeVisible();
     await expect(page.getByText('Acceptance subject')).toBeVisible();
   });
 
   test('a placed field the caller may not read stays hidden', async ({ page, request }) => {
-    const { collection, collectionId, record } = await makeRecord(request, owned);
-    const fls = await write(request, 'field-permissions', { collectionId, field: 'subject', profile: required('MEMBER_PROFILE'), access: 'NONE' });
-    expect(fls.status).toBe(201);
-    owned.add('field-permissions', String(resource(fls.body).id));
+    const fixture = await makeRecord(request, owned);
+    const { collection, record } = fixture;
+    await grantMemberRead(request, owned, fixture);
+    const fls = await api(request, 'POST', '/api/profile-field-permissions', { data: { type: 'profile-field-permissions', attributes: { visibility: 'HIDDEN' },
+      relationships: { profileId: { data: { type: 'profiles', id: required('MEMBER_PROFILE') } }, fieldId: { data: { type: 'fields', id: fixture.fieldId } } } } });
+    expect(fls.status, JSON.stringify(fls.body)).toBe(201);
+    owned.add('profile-field-permissions', String(resource(fls.body).id));
+    await expect.poll(async () => {
+      const read = await api(request, 'GET', `/api/${collection}/${record}`, undefined, { token: required('MEMBER_TOKEN') });
+      return read.status === 200 && !('subject' in attributes(read.body));
+    }, { message: 'the member reads the record without subject', timeout: 15_000 }).toBe(true);
     const view = await makeView(request, owned, recordPage(collection));
     await makeSlot(request, owned, { slot: 'detail.page', collection, target: viewOf(view.name) });
     await signIn(page, true);
@@ -85,7 +96,9 @@ test.describe('P2.34 record pages and slots', forSlice('p2/34'), () => {
   });
 
   test('a lost view falls back to the default page', async ({ page, request }) => {
-    const { collection, record } = await makeRecord(request, owned);
+    const fixture = await makeRecord(request, owned);
+    const { collection, record } = fixture;
+    await grantMemberRead(request, owned, fixture);
     const view = await makeView(request, owned, recordPage(collection), { requiredPermission: 'CUSTOMIZE_APPLICATION' });
     await makeSlot(request, owned, { slot: 'detail.page', collection, target: viewOf(view.name) });
     await signIn(page, true);
@@ -126,8 +139,9 @@ test.describe('P2.34 record pages and slots', forSlice('p2/34'), () => {
     const mine = await makeView(request, owned, recordPage(collection, 'Mine'));
     const other = await makeView(request, owned, recordPage(collection, 'Other'));
     await makeSlot(request, owned, { slot: 'detail.page', collection, target: viewOf(general.name) });
-    const own = await makeSlot(request, owned, { slot: 'detail.page', collection, profile: required('MEMBER_PROFILE'), target: viewOf(mine.name) });
-    const hidden = await makeSlot(request, owned, { slot: 'detail.page', collection, profile: required('OTHER_PROFILE'), target: viewOf(other.name) });
+    // `profile` holds the profile's natural key, its name (spec p2/34 R14); the env gives ids.
+    const own = await makeSlot(request, owned, { slot: 'detail.page', collection, profile: await profileName(request, required('MEMBER_PROFILE')), target: viewOf(mine.name) });
+    const hidden = await makeSlot(request, owned, { slot: 'detail.page', collection, profile: await profileName(request, required('OTHER_PROFILE')), target: viewOf(other.name) });
     const rows = rowsOf(await manifest(request, required('MEMBER_TOKEN')), 'ui-slot-assignments');
     const pages = rows.filter(row => row.slot === 'detail.page' && row.collection === collection);
     expect(pages.map(row => row.name)).toEqual([own.name]);
@@ -136,8 +150,8 @@ test.describe('P2.34 record pages and slots', forSlice('p2/34'), () => {
   });
 
   test('setup screens take only setup slots', async ({ page, request }) => {
-    const app = await makeView(request, owned, recordPage('users', 'App arrangement'));
-    const setup = await makeView(request, owned, recordPage('users', 'Setup arrangement'), { area: 'setup' });
+    const app = await makeView(request, owned, recordPage('users', 'App arrangement', 'email'));
+    const setup = await makeView(request, owned, recordPage('users', 'Setup arrangement', 'email'), { area: 'setup' });
     await makeSlot(request, owned, { slot: 'detail.page', collection: 'users', target: viewOf(app.name) });
     const row = await makeSlot(request, owned, { slot: 'detail.page', area: 'setup', collection: 'users', target: viewOf(setup.name) });
     const users = await api(request, 'GET', '/api/users?page[size]=1');
@@ -192,8 +206,23 @@ test.describe('P2.34 record pages and slots', forSlice('p2/34'), () => {
     const { collection } = await makeRecord(request, owned);
     const view = await makeView(request, owned, recordPage(collection));
     const slot = await makeSlot(request, owned, { slot: 'detail.page', collection, target: viewOf(view.name) });
+    // R26 is apply by natural key (p2/31). A record PATCH always moves `updatedAt` (p1/08 C6), so the
+    // second write is the exported files applied again: a `merge` of the view and the assignment.
     const before = await api(request, 'GET', `/api/ui-slot-assignments/${slot.id}`);
-    expect((await update(request, 'ui-slot-assignments', slot.id, { sortOrder: attributes(before.body).sortOrder })).status).toBe(200);
+    const exported = await api(request, 'POST', '/api/admin/config/exports', { data: { type: 'config-exports', attributes: {} } }, { timeout: 30_000 });
+    expect(exported.status, 'export the tree').toBe(200);
+    const paths = [`ui-views/k~${treeKey(view.name)}.json`, `ui-slot-assignments/k~${treeKey(slot.name)}.json`];
+    const files = (attributes(exported.body).files as Json[]).filter(file => paths.includes(String(file.path)));
+    expect(files.map(file => file.path).sort()).toEqual([...paths].sort());
+    const planned = await api(request, 'POST', '/api/admin/config/plans',
+      { data: { type: 'config-plans', attributes: { environment: 'default', mode: 'merge', files } } }, { timeout: 30_000 });
+    expect(planned.status, JSON.stringify(planned.body)).toBe(200);
+    expect(attributes(planned.body).empty, 'the plan is empty').toBe(true);
+    const applied = await api(request, 'POST', '/api/admin/config/applies', { data: { type: 'config-applies', attributes: {
+      environment: 'default', mode: 'merge', files, planDigest: attributes(planned.body).digest,
+      touchesAdministrators: attributes(planned.body).touchesAdministrators === true, allowDestructive: false } } }, { timeout: 30_000 });
+    expect(applied.status, JSON.stringify(applied.body)).toBe(200);
+    expect(applied.body.meta).toMatchObject({ outcome: 'no-changes' });
     const after = await api(request, 'GET', `/api/ui-slot-assignments/${slot.id}`);
     expect(after.headers.etag).toBe(before.headers.etag);
   });

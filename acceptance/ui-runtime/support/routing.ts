@@ -1,5 +1,6 @@
 /** Draft P2/33–35 fixtures. Each helper writes only rows the case owns; `Owned.drop` removes them. */
 import type { APIRequestContext, Page } from '@playwright/test';
+import { grantOwnedRecordAccess, releaseOwnedRecordAccess } from '../../support/owned-record-access';
 import { api, attributes, definition, expect, object, required, resource, type Json } from './runtime';
 
 const suffix = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
@@ -15,6 +16,10 @@ export class Owned {
   add(collection: string, id: string): string { this.rows.push({ collection, id }); return id; }
   async drop(): Promise<void> {
     for (const row of this.rows.reverse()) {
+      if (row.collection === 'profile-object-permissions') {
+        await releaseOwnedRecordAccess(fixtureCall(this.request), settle, row.id);
+        continue;
+      }
       const reply = await api(this.request, 'DELETE', `/api/${row.collection}/${row.id}`);
       expect([204, 404], `delete owned ${row.collection}`).toContain(reply.status);
     }
@@ -81,7 +86,7 @@ export async function expectNoReload(page: Page): Promise<void> {
 }
 
 /** An owned collection with one text field and one record: the record pages' fixture. */
-export async function makeRecord(request: APIRequestContext, owned: Owned): Promise<{ collection: string; collectionId: string; record: string }> {
+export async function makeRecord(request: APIRequestContext, owned: Owned): Promise<{ collection: string; collectionId: string; fieldId: string; record: string }> {
   const collection = `acc_${suffix().replace('-', '_')}`;
   const made = await write(request, 'collections', { name: collection, displayName: 'Acceptance records' });
   expect(made.status, 'create owned collection').toBe(201);
@@ -93,5 +98,37 @@ export async function makeRecord(request: APIRequestContext, owned: Owned): Prom
   const row = await write(request, collection, { subject: 'Acceptance subject' });
   expect(row.status, 'create owned record').toBe(201);
   owned.add('collections', `${id}?confirmDestructive=true`);
-  return { collection, collectionId: id, record: String(resource(row.body).id) };
+  return { collection, collectionId: id, fieldId: String(resource(field.body).id), record: String(resource(row.body).id) };
+}
+
+async function settle(description: string, check: () => Promise<boolean>): Promise<void> {
+  const deadline = Date.now() + 30_000;
+  while (Date.now() < deadline) {
+    if (await check()) return;
+    await new Promise(resolve => setTimeout(resolve, 200));
+  }
+  throw new Error(`${description} did not settle`);
+}
+const fixtureCall = (request: APIRequestContext, token?: string) =>
+  (method: 'GET' | 'POST' | 'DELETE', route: string, body?: Json) => api(request, method, route, body, { token, timeout: 30_000 });
+
+/**
+ * Lets `MEMBER_TOKEN`'s profile read the owned collection of `makeRecord` (a new collection grants
+ * no profile anything, spec p2/04), and waits until the member reads `record`.
+ */
+export async function grantMemberRead(request: APIRequestContext, owned: Owned,
+  fixture: { collection: string; collectionId: string; record: string }): Promise<void> {
+  const member = required('MEMBER_TOKEN');
+  const grant = await grantOwnedRecordAccess(fixtureCall(request), settle, true,
+    { id: fixture.collectionId, name: fixture.collection }, { canRead: true }, fixtureCall(request, member));
+  owned.add('profile-object-permissions', String(grant));
+  await expect.poll(async () => (await api(request, 'GET', `/api/${fixture.collection}/${fixture.record}`, undefined, { token: member })).status,
+    { message: 'the member reads the owned record', timeout: 15_000 }).toBe(200);
+}
+
+/** The natural key (`name`) of a profile, which `ui-slot-assignments.profile` holds (spec p2/34 R14). */
+export async function profileName(request: APIRequestContext, id: string): Promise<string> {
+  const reply = await api(request, 'GET', `/api/profiles/${encodeURIComponent(id)}`);
+  expect(reply.status, 'read profile').toBe(200);
+  return String(attributes(reply.body).name);
 }

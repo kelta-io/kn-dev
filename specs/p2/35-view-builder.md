@@ -6,8 +6,10 @@
 > `6da1f7e`, kn-sdk-rust `191a938` and kn-identity patched for kn-core's `PlatformWriter`; the shell
 > image was kn-shell `main` plus #59. R24 passed twice on the p2/41 stack (2026-11-07: kn-core `main` with kelta-io/kn-core#153 plus #154, kn-shell `5cb10a6`).
 > On that stack R19's "Add a route" (no `Add a route` link after publish) and R16 (the `Record page`
-> step) failed: they stay open. No split-topology or gate run
-> has been made. The internal tests of R18 and R23 pass in kn-shell.
+> step) failed: they stay open. Gate run 42474510326 (candidate p2-b11, kn-core v0.34.2, kn-shell `2a33aec`)
+> failed both the same way, from the product: kn-core's seeded `kn.view-builder` node sets `openRoute` but no
+> `addRouteRoute`, so the shell never draws "Add a route"; and no kn-shell or seeded action draws R16's "Record page"
+> link on a collection's page. The internal tests of R18 and R23 pass in kn-shell.
 > **Repos:** kn-sdk-web, kn-shell, kn-core · **Extractor session:** spec session of 2026-11-06 · **Implementer session:** not assigned; never the extractor.
 > **Reference:** `kelta-io/kelta` at `2b75fbd47d12b0c1af6034276c5d2af3f2c1f505`. Paths: `PB/` = `kelta-ui/app/src/pages/PageBuilderPage/`, `UI/` = `kelta-ui/app/src/`, `W/` = `kelta-worker/src/main/java/io/kelta/worker/`.
 > **Kelta Next evidence:** read at `origin/main` on 2026-11-06: kn-shell `94c8897`, kn-sdk-web `a69fa3e`, kn-core `c30839a`, kn-protocol `16ebb01`.
