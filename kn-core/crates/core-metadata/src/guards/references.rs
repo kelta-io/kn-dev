@@ -624,7 +624,8 @@ impl ReferenceGuard {
             let form = config::item_form(collection, after, &mut |target, id| {
                 snapshot.key_of(target, id).map(str::to_owned)
             });
-            let own = crate::graph::edges_of_item(&node, &keyed, &|t| types.separator(t), &form);
+            let mut own = crate::graph::edges_of_item(&node, &keyed, &|t| types.separator(t), &form);
+            own.extend(crate::graph::view_edges(&node, &form));
             let mut nodes: BTreeSet<NodeId> = snapshot.graph.nodes().filter(|n| **n != old).cloned().collect();
             nodes.insert(node.clone());
             let mut edges: Vec<Edge> = snapshot

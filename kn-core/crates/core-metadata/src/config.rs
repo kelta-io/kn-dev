@@ -513,6 +513,7 @@ pub fn build(
             content,
             &types.separator("fields"),
         ));
+        edges.extend(crate::graph::view_edges(node, content));
         let collection = types.collection(&node.kind);
         let mut package_update = false;
         let (provenance, ownership, modified) = match provenance.get(&(node.kind.clone(), *id)) {

@@ -445,6 +445,7 @@ fn desired_graph(
             content,
             &types.separator(FIELDS),
         ));
+        edges.extend(core_metadata::graph::view_edges(node, content));
     }
     Graph::new(contents.keys().cloned(), edges, &|to| {
         inputs.platform.row(&to.kind, &to.key).is_some()

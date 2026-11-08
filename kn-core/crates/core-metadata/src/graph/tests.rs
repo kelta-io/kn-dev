@@ -319,3 +319,45 @@ fn impact_and_cascade() {
         .collect();
     assert_eq!(restricting, ["fields 'orders.account' /referenceCollectionId"]);
 }
+
+/// Spec p2/08 D5, p2/41: a view's component nodes, at any slot depth, are its dependencies, so
+/// "Used by" on a component lists the views that place it; text nodes and other types add none.
+#[test]
+fn a_view_depends_on_the_components_it_places() {
+    let view = node("ui-views", "core.collections.new");
+    let item = json!({
+        "name": "core.collections.new",
+        "definition": {"schemaVersion": 1, "nodes": [
+            {"kind": "component", "id": "heading", "type": "kn.page-header", "slots": {}},
+            {"kind": "text", "id": "note", "value": "kn.not-a-component"},
+            {"kind": "component", "id": "wizard", "type": "kn.wizard", "slots": {"steps": [
+                {"kind": "component", "id": "basics", "type": "kn.wizard-step", "slots": {"children/a": [
+                    {"kind": "component", "id": "form", "type": "kn.collection-basics", "slots": {}}
+                ]}}
+            ]}}
+        ]}
+    });
+    let edges = view_edges(&view, item.as_object().unwrap());
+    let found: Vec<(String, String)> = edges.iter().map(|e| (e.path.clone(), e.to.key.clone())).collect();
+    assert_eq!(
+        found,
+        [
+            ("/definition/nodes/0/type".to_owned(), "kn.page-header".to_owned()),
+            (
+                "/definition/nodes/2/slots/steps/0/slots/children~1a/0/type".to_owned(),
+                "kn.collection-basics".to_owned()
+            ),
+            (
+                "/definition/nodes/2/slots/steps/0/type".to_owned(),
+                "kn.wizard-step".to_owned()
+            ),
+            ("/definition/nodes/2/type".to_owned(), "kn.wizard".to_owned()),
+        ]
+    );
+    assert!(edges.iter().all(|e| e.from == view
+        && e.to.kind == "components"
+        && e.on_delete == OnDelete::Restrict
+        && !e.required
+        && e.by_key));
+    assert!(view_edges(&node("ui-routes", "core.collections.new"), item.as_object().unwrap()).is_empty());
+}

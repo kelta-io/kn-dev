@@ -130,6 +130,58 @@ pub fn edges_of_item(
     edges
 }
 
+/// The components a view places (spec p2/08 D5, p2/41): one edge per component node of the item's
+/// `definition`, at any slot depth. The definition is a JSON field, opaque to the schema walker,
+/// so its node `type`s are read here. Whether each component exists and may be placed is the view
+/// validator's (`VIEW_INVALID`); the graph adds restrict-delete and the dependants answer.
+pub fn view_edges(from: &NodeId, item: &serde_json::Map<String, serde_json::Value>) -> Vec<Edge> {
+    fn nodes(list: &serde_json::Value, path: &str, out: &mut Vec<(String, String)>) {
+        let Some(list) = list.as_array() else { return };
+        for (index, node) in list.iter().enumerate() {
+            let at = format!("{path}/{index}");
+            if node.get("kind").and_then(serde_json::Value::as_str) != Some("component") {
+                continue;
+            }
+            if let Some(kind) = node.get("type").and_then(serde_json::Value::as_str) {
+                out.push((format!("{at}/type"), kind.to_owned()));
+            }
+            if let Some(slots) = node.get("slots").and_then(serde_json::Value::as_object) {
+                for (name, children) in slots {
+                    nodes(children, &format!("{at}/slots/{}", pointer_token(name)), out);
+                }
+            }
+        }
+    }
+    if from.kind != "ui-views" {
+        return Vec::new();
+    }
+    let mut found = Vec::new();
+    if let Some(list) = item.get("definition").and_then(|d| d.get("nodes")) {
+        nodes(list, "/definition/nodes", &mut found);
+    }
+    let mut edges: Vec<Edge> = found
+        .into_iter()
+        .map(|(path, kind)| Edge {
+            from: from.clone(),
+            to: NodeId::new("components", &kind),
+            platform: false,
+            path,
+            on_delete: OnDelete::Restrict,
+            required: false,
+            missing: false,
+            by_key: true,
+            replace_on_change: false,
+        })
+        .collect();
+    edges.sort_by(|a, b| a.path.cmp(&b.path));
+    edges
+}
+
+/// A JSON pointer token (RFC 6901): `~` and `/` escaped.
+fn pointer_token(name: &str) -> String {
+    name.replace('~', "~0").replace('/', "~1")
+}
+
 /// Which way [`Graph::impact`] walks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Direction {

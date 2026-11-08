@@ -63,6 +63,19 @@
         "nodes": [
           {
             "kind": "component",
+            "id": "heading",
+            "type": "kn.page-header",
+            "componentVersion": "1.0.0",
+            "props": {
+              "title": {
+                "$message": "core.views.newTitle"
+              }
+            },
+            "slots": {},
+            "events": {}
+          },
+          {
+            "kind": "component",
             "id": "new",
             "type": "kn.view-new",
             "componentVersion": "1.0.0",
@@ -289,6 +302,19 @@
         "sources": {},
         "actions": {},
         "nodes": [
+          {
+            "kind": "component",
+            "id": "heading",
+            "type": "kn.page-header",
+            "componentVersion": "1.0.0",
+            "props": {
+              "title": {
+                "$message": "core.routes.newTitle"
+              }
+            },
+            "slots": {},
+            "events": {}
+          },
           {
             "kind": "component",
             "id": "form",
@@ -1878,6 +1904,19 @@
         "nodes": [
           {
             "kind": "component",
+            "id": "heading",
+            "type": "kn.page-header",
+            "componentVersion": "1.0.0",
+            "props": {
+              "title": {
+                "$message": "core.recovery.title"
+              }
+            },
+            "slots": {},
+            "events": {}
+          },
+          {
+            "kind": "component",
             "id": "changes",
             "type": "kn.admin-changes",
             "componentVersion": "1.0.0",
@@ -1934,9 +1973,56 @@
       }
     },
     {
+      "name": "core.themes.new",
+      "displayName": "New theme",
+      "description": "Create a theme.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "heading",
+            "type": "kn.page-header",
+            "componentVersion": "1.0.0",
+            "props": {
+              "title": {
+                "$message": "core.themes.newTitle"
+              }
+            },
+            "slots": {},
+            "events": {}
+          },
+          {
+            "kind": "component",
+            "id": "editor",
+            "type": "kn.theme-editor",
+            "componentVersion": "1.0.0",
+            "props": {
+              "id": {
+                "$route": "id"
+              },
+              "mode": {
+                "$route": "mode"
+              },
+              "listRoute": "core.themes",
+              "recordRoute": "core.themes.edit"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
       "name": "core.themes.edit",
       "displayName": "Theme",
-      "description": "Edit a theme's colors, or create one.",
+      "description": "Edit a theme's colors.",
       "active": true,
       "published": true,
       "area": "setup",

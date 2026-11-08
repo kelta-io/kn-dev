@@ -13517,7 +13517,7 @@
             "params": {
               "mode": "new"
             },
-            "ref": "core.themes.edit"
+            "ref": "core.themes.new"
           },
           "title": "New theme"
         },
@@ -16529,6 +16529,12 @@
         },
         {
           "area": "setup",
+          "key": "core.recovery.title",
+          "locale": "en",
+          "text": "Recovery"
+        },
+        {
+          "area": "setup",
           "key": "core.recovery.update",
           "locale": "en",
           "text": "Package update"
@@ -16661,6 +16667,12 @@
           "key": "core.routes.newTab",
           "locale": "en",
           "text": "Open in a new tab"
+        },
+        {
+          "area": "setup",
+          "key": "core.routes.newTitle",
+          "locale": "en",
+          "text": "New route"
         },
         {
           "area": "setup",
@@ -17327,6 +17339,12 @@
         },
         {
           "area": "setup",
+          "key": "core.themes.newTitle",
+          "locale": "en",
+          "text": "New theme"
+        },
+        {
+          "area": "setup",
           "key": "core.themes.save",
           "locale": "en",
           "text": "Save"
@@ -17444,6 +17462,12 @@
           "key": "core.userDelivery.unconfirmed",
           "locale": "en",
           "text": "The request could not be confirmed. Check the delivery log before submitting another request."
+        },
+        {
+          "area": "setup",
+          "key": "core.views.newTitle",
+          "locale": "en",
+          "text": "New view"
         },
         {
           "area": "setup",
@@ -17924,6 +17948,19 @@
               {
                 "componentVersion": "1.0.0",
                 "events": {},
+                "id": "heading",
+                "kind": "component",
+                "props": {
+                  "title": {
+                    "$message": "core.views.newTitle"
+                  }
+                },
+                "slots": {},
+                "type": "kn.page-header"
+              },
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
                 "id": "new",
                 "kind": "component",
                 "props": {
@@ -18149,6 +18186,19 @@
           "definition": {
             "actions": {},
             "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "heading",
+                "kind": "component",
+                "props": {
+                  "title": {
+                    "$message": "core.routes.newTitle"
+                  }
+                },
+                "slots": {},
+                "type": "kn.page-header"
+              },
               {
                 "componentVersion": "1.0.0",
                 "events": {},
@@ -19739,6 +19789,19 @@
               {
                 "componentVersion": "1.0.0",
                 "events": {},
+                "id": "heading",
+                "kind": "component",
+                "props": {
+                  "title": {
+                    "$message": "core.recovery.title"
+                  }
+                },
+                "slots": {},
+                "type": "kn.page-header"
+              },
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
                 "id": "changes",
                 "kind": "component",
                 "props": {
@@ -19809,6 +19872,19 @@
               {
                 "componentVersion": "1.0.0",
                 "events": {},
+                "id": "heading",
+                "kind": "component",
+                "props": {
+                  "title": {
+                    "$message": "core.themes.newTitle"
+                  }
+                },
+                "slots": {},
+                "type": "kn.page-header"
+              },
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
                 "id": "editor",
                 "kind": "component",
                 "props": {
@@ -19829,7 +19905,41 @@
             "sources": {},
             "state": {}
           },
-          "description": "Edit a theme's colors, or create one.",
+          "description": "Create a theme.",
+          "displayName": "New theme",
+          "name": "core.themes.new",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "editor",
+                "kind": "component",
+                "props": {
+                  "id": {
+                    "$route": "id"
+                  },
+                  "listRoute": "core.themes",
+                  "mode": {
+                    "$route": "mode"
+                  },
+                  "recordRoute": "core.themes.edit"
+                },
+                "slots": {},
+                "type": "kn.theme-editor"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "Edit a theme's colors.",
           "displayName": "Theme",
           "name": "core.themes.edit",
           "published": true

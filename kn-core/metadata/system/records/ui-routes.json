@@ -1008,7 +1008,7 @@
       "enabled": true,
       "target": {
         "kind": "view",
-        "ref": "core.themes.edit",
+        "ref": "core.themes.new",
         "params": {
           "mode": "new"
         }
