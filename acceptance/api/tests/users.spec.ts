@@ -11,13 +11,16 @@
  * needs ALLOW_MUTATION=1 and PLATFORM_TOKEN: it grants a fresh tenant A user the platform-admin
  * grant and revokes it at the end.
  */
-import { test, expect, type APIRequestContext } from '@playwright/test';
+import { test, expect, type APIRequestContext, type PlaywrightWorkerArgs } from '@playwright/test';
+import { credentialText, credentialRequest } from '../../support/credential-results';
 import {
   gateOnTenancySlices,
   ALLOW_MUTATION,
   WAITS,
   admin,
   call,
+  claimUser,
+  type Client,
   createUser,
   deactivateUser,
   eventually,
@@ -27,6 +30,7 @@ import {
   identityOf,
   member,
   need,
+  needIssuerBase,
   ownTenantId,
   platform,
   profileId,
@@ -36,7 +40,6 @@ import {
   slicesBuilt,
   token,
   uniqueEmail,
-  useMemberToken,
 } from '../support/tenancy';
 
 gateOnTenancySlices();
@@ -47,6 +50,30 @@ async function newUser(request: APIRequestContext, attributes: Record<string, un
   const id = await createUser(request, { email: uniqueEmail(), ...attributes });
   made.push(id);
   return id;
+}
+
+/**
+ * A fresh tenant A Standard User that signed in (claim link, then direct login), for a case that
+ * must end the user's grants: the shared MEMBER_TOKEN user stays signed in for the other files.
+ */
+async function signedInUser(
+  playwright: PlaywrightWorkerArgs['playwright'],
+  request: APIRequestContext,
+): Promise<{ id: string; client: Client }> {
+  const standard = await profileId(request, admin, 'Standard User');
+  const id = await newUser(request, { profileId: standard });
+  const email = String((await readUser(request, id)).email);
+  const claimed = await claimUser(playwright, request, admin, id);
+  expect(claimed.status, 'the claim post').toBe(200);
+  const slug = new URL(admin.base).pathname.split('/').filter((segment) => segment !== '').at(-1) ?? '';
+  const url = `${needIssuerBase()}/${slug}/auth/direct-login`;
+  const login = await credentialRequest(url, () => request.post(url, {
+    data: { username: email, password: claimed.password },
+    failOnStatusCode: false,
+  }), 'POST');
+  expect(login.status(), 'direct login of the new user').toBe(200);
+  const tokens = JSON.parse(await credentialText(login)) as Record<string, unknown>;
+  return { id, client: { label: 'a new user', base: admin.base, token: String(tokens.access_token) } };
 }
 
 async function readUser(request: APIRequestContext, id: string): Promise<Record<string, unknown>> {
@@ -255,32 +282,17 @@ test.describe('users', () => {
     expect(after.status, JSON.stringify(after.body)).toBe(200);
   });
 
-  test("a deactivated user's token stops working", async ({ request }) => {
-    // spec R17, C16: the edge drops the cached principal on kn.inval.principal.<userId>
+  test("a deactivated user's token stops working", async ({ playwright, request }) => {
+    // spec R17, C16: the edge drops the cached principal on kn.inval.principal.<userId>. A fresh
+    // signed-in user, not the shared member: deactivation revokes every grant (R17), and a
+    // replacement PAT could not stand in for the member, since a PAT never mints (p2/01 C2).
     test.skip(!slicesBuilt('09a', '10'), runsWhen('09a', '10'));
-    const memberClient = need(member, WAITS.member);
-    const self = await identityOf(request, memberClient);
-    const standard = await profileId(request, admin, 'Standard User');
-    expect(self.profileId).toBe(standard);
-    try {
-      const off = await call(request, admin, 'PATCH', `/api/users/${self.userId}`, patch(self.userId, { status: 'INACTIVE' }));
-      expect(off.status, JSON.stringify(off.body)).toBe(200);
-      await eventually('the deactivated member is refused', async () => {
-        return (await call(request, memberClient, 'GET', '/api/me')).status === 401;
-      });
-    } finally {
-      // A token issued before the deactivation does not work again after this (spec R17: the
-      // identity service revoked every grant of the member), so the member gets a new token for
-      // the cases that run after this one, in whatever order the files run.
-      await call(request, admin, 'PATCH', `/api/users/${self.userId}`, patch(self.userId, { status: 'ACTIVE' }));
-      const fresh = await call(request, admin, 'POST', `/api/admin/users/${self.userId}/tokens`, {
-        data: {
-          type: 'personal-access-tokens',
-          attributes: { name: `acc-member-after-r17-${Date.now().toString(36)}`, expiresAt: new Date(Date.now() + 86_400_000).toISOString() },
-        },
-      });
-      expect(fresh.status, `a new member token: ${fresh.status === 201 ? '' : JSON.stringify(fresh.body)}`).toBe(201);
-      useMemberToken(String(resourceOf(fresh).attributes.token));
-    }
+    const user = await signedInUser(playwright, request);
+    expect((await call(request, user.client, 'GET', '/api/me')).status).toBe(200);
+    const off = await call(request, admin, 'PATCH', `/api/users/${user.id}`, patch(user.id, { status: 'INACTIVE' }));
+    expect(off.status, JSON.stringify(off.body)).toBe(200);
+    await eventually('the deactivated user is refused', async () => {
+      return (await call(request, user.client, 'GET', '/api/me')).status === 401;
+    });
   });
 });
