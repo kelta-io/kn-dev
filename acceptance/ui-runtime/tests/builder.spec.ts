@@ -151,7 +151,8 @@ test.describe('P2.35 view builder', forSlice('p2/35'), () => {
     await expect(page.getByTestId('builder-canvas')).toContainText('Subject');
     await page.getByTestId('builder-publish').click();
     await page.getByRole('button', { name: 'Assign' }).click();
-    await expect(page.getByRole('status')).toBeVisible();
+    // The shell holds several live regions (boot, route, builder announcers); match the toast's.
+    await expect(page.getByRole('status').filter({ hasText: 'Record page assigned' })).toBeVisible();
     const assigned = rowsOf(await manifest(request), 'ui-slot-assignments').find(row => row.collection === collection);
     expect(assigned).toMatchObject({ slot: 'detail.page' });
     const slots = await api(request, 'GET', `/api/ui-slot-assignments?filter[name][eq]=${encodeURIComponent(String(assigned?.name))}`);
