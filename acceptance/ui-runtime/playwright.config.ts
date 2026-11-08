@@ -1,7 +1,12 @@
 import { defineConfig, devices } from '@playwright/test';
 export default defineConfig({
-  testDir: './tests', fullyParallel: true, forbidOnly: !!process.env.CI, retries: 0,
-  timeout: 90_000, globalTimeout: 30 * 60_000, expect: { timeout: 5000 },
+  testDir: './tests',
+  // One worker, as acceptance/ui: the cases write views, routes, grants and profiles in one tenant,
+  // and each write rebuilds that tenant's authorization snapshot. Parallel workers keep it
+  // rebuilding, so the cases meet `503 DATABASE_BUSY` and the tenant's concurrency limit instead of
+  // the behaviour they test.
+  workers: 1, forbidOnly: !!process.env.CI, retries: 0,
+  timeout: 90_000, globalTimeout: 50 * 60_000, expect: { timeout: 5000 },
   reporter: [['list']],
   use: {
     ...devices['Desktop Chrome'], baseURL: process.env.UI_BASE_URL,
