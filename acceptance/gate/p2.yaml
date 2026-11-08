@@ -82,6 +82,12 @@ exclude:
     status: proposed
     why: "Phase 2 lifts the read-only flag on profiles, so this Phase 1 case skips; acceptance/authz covers profile writes"
 
+  # Spec p2/39 R7 asks to split this case by owning phase; until then it skips at KN_PHASE=2,
+  # since every stream it checks belongs to Phase 3 or 6 (gate run 42430345173).
+  - case: "acceptance/platform/tests/streams.spec.ts › the other kept streams keep their names, subjects and retention"
+    status: proposed
+    why: "every stream it checks besides KELTA_RECORDS belongs to Phase 3 (triggers, events) or 6 (availability, video session), so it skips at KN_PHASE=2 (spec p1/05 R14)"
+
 timeouts:                              # seconds
   job: 36000
   preflight: 300

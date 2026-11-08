@@ -277,6 +277,9 @@ case "$suite" in
     admin_a; export ADMIN_TOKEN="$API_TOKEN"
     member; platform; tenant_b
     if [[ "${KN_PHASE:-1}" == 2 ]]; then
+      # Search (p2/32) and profile and user setting values (p2/23) are built in Phase 2.
+      export SEARCH_CHECK=1 KN_PROFILE_USER_VALUES=1
+      export MEMBER_USER_ID="$GATE_MEMBER_USER_ID" MEMBER_PROFILE_ID="$GATE_MEMBER_PROFILE_ID"
       export REALTIME_ISSUER="$GATE_A_ISSUER" REALTIME_USERNAME="$GATE_A_USERNAME" REALTIME_PASSWORD="$GATE_A_PASSWORD"
       export REALTIME_CLIENT_ID="$GATE_TOKEN_CLIENT" REALTIME_EXPIRING_CLIENT_ID="$GATE_EXPIRING_CLIENT"
     fi
