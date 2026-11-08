@@ -4,7 +4,8 @@
 # ("<method> <url> [<value>]"); the lookup lists one stored platform value of
 # identity.direct-login.enabled, id v1; its PATCH keeps the value in $STUB_CURL_LOG.state, and
 # the probe answers 404 while it is false, 400 otherwise. -w prints the status, -o takes the body
-# (stdout without it).
+# (stdout without it). A PAT mint (POST …/tokens) answers 201 with the token stub-pat-1 and logs
+# nothing.
 set -euo pipefail
 method=GET url="" out=/dev/stdout status=0
 while (($#)); do
@@ -17,6 +18,12 @@ while (($#)); do
     *) url="$1"; shift ;;
   esac
 done
+if [[ "$method" == POST && "$url" == */tokens ]]; then
+  cat >/dev/null  # the body, as curl reads it: an unread pipe would fail the writer
+  printf '%s' '{"data":{"type":"personal-access-tokens","id":"t1","attributes":{"token":"stub-pat-1"}}}' >"$out"
+  if ((status)); then printf '201'; fi
+  exit 0
+fi
 log="${STUB_CURL_LOG:?stub curl: set STUB_CURL_LOG}"
 case "$method $url" in
   "GET "*/api/admin/setting-values\?*)
