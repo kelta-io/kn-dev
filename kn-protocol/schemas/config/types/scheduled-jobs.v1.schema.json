@@ -115,14 +115,9 @@
       "maxLength": 320,
       "title": "runAs",
       "type": "string",
+      "x-kn-access": true,
       "x-kn-field-type": "STRING",
-      "x-kn-order": 10,
-      "x-kn-ref": {
-        "by": "key",
-        "onDelete": "restrict",
-        "scope": "tenant",
-        "type": "users"
-      }
+      "x-kn-order": 10
     },
     "timeZone": {
       "default": "UTC",

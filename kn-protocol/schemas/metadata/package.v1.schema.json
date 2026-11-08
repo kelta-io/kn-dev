@@ -20796,11 +20796,9 @@
           }
         },
         {
+          "access": true,
           "description": "The user a user type runs as: an active user's email. Refused on a system type.",
           "name": "runAs",
-          "reference": {
-            "collection": "users"
-          },
           "type": "STRING",
           "validation": {
             "maxLength": 320
