@@ -236,8 +236,13 @@ test.describe('apply', forSlice('p2/31'), () => {
   test('an oversized tree is refused whole', async ({ request }) => {
     const before = await exportTree(request);
     const files = [...authored(before), { path: 'sidecars/padding.txt', content: 'x'.repeat(40 * 1024 * 1024) }];
-    const result = await applyRaw(request, files, { planDigest: '0'.repeat(64) });
-    expect(result.status, show(result)).toBe(413);
+    // The server answers 413 from the length before reading the body, and may close the socket
+    // while the client is still sending: a reset is the same refusal, seen from the client.
+    const result = await applyRaw(request, files, { planDigest: '0'.repeat(64) }).catch((error: unknown) => {
+      if (/ECONNRESET|EPIPE|socket hang up/.test(String(error))) return null;
+      throw error;
+    });
+    if (result !== null) expect(result.status, show(result)).toBe(413);
     expect(await exportTree(request)).toEqual(before);
   });
 });

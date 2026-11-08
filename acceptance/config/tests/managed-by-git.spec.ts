@@ -1,6 +1,7 @@
 /** Draft P2/37 managed-by-git contracts. Real Next HTTP against a stack. */
 import { expect, test, type APIRequestContext } from '@playwright/test';
-import { admin, attributesOf, call, errorWithCode, isRecord, platformAdmin, resourceId, show, uniqueName, type ApiResult, type Client } from '../support/api';
+import { admin, attributesOf, call, errorWithCode, isRecord, resourceId, show, uniqueName, type ApiResult, type Client } from '../support/api';
+import { platformAdmin, tenantSlug } from '../support/platform';
 import { bundleOf, manifest, planBundle } from '../support/bundle';
 import { createCollection, describeCollection, dropCollection, type Built } from '../support/fixtures';
 import { applyTree, authored, exportTree, withItem } from '../support/tree';
@@ -8,23 +9,44 @@ import { forSlice } from '../support/slices';
 
 const KEY = 'config.managed-by-git';
 
-/** Sets the tenant's mode through a tree, which is the one way in while it is `block`. */
+/** Sets the tenant's mode through the settings API (spec p2/40 → Settings: `/api/admin/setting-values`). */
 async function setMode(request: APIRequestContext, value: 'off' | 'warn' | 'block', client: Client = admin): Promise<ApiResult> {
-  const found = await call(request, 'GET', `/api/setting-values?filter[key][eq]=${encodeURIComponent(KEY)}`, undefined, client);
-  const row = Array.isArray(found.body.data) ? found.body.data.filter(isRecord)[0] : undefined;
+  const found = await call(request, 'GET', `/api/admin/setting-values?filter[key]=${encodeURIComponent(KEY)}`, undefined, client);
+  const row = Array.isArray(found.body.data)
+    ? found.body.data.filter(isRecord).find((entry) => isRecord(entry.attributes) && entry.attributes.key === KEY && entry.attributes.scope === 'tenant')
+    : undefined;
   if (row === undefined) {
-    return call(request, 'POST', '/api/setting-values', { data: { type: 'setting-values', attributes: { key: KEY, value } } }, client);
+    return call(request, 'POST', '/api/admin/setting-values', { data: { type: 'setting-values', attributes: { key: KEY, scope: 'tenant', value } } }, client);
   }
   const id = String(row.id);
-  return call(request, 'PATCH', `/api/setting-values/${id}`, { data: { type: 'setting-values', id, attributes: { value } } }, client);
+  return call(request, 'PATCH', `/api/admin/setting-values/${id}`, { data: { type: 'setting-values', id, attributes: { value } } }, client);
 }
 
-/** Back to `off` by the break-glass route, whatever a case left behind. */
+/** API_BASE_URL's tenant id, as the platform admin's tenant list names it. */
+async function tenantId(request: APIRequestContext, operator: Client): Promise<string> {
+  const slug = tenantSlug();
+  const tenants = await call(request, 'GET', `/api/admin/tenants?filter[slug]=${encodeURIComponent(slug)}&page[size]=200`, undefined, operator);
+  expect(tenants.status, show(tenants)).toBe(200);
+  const row = (Array.isArray(tenants.body.data) ? tenants.body.data.filter(isRecord) : []).find(
+    (entry) => isRecord(entry.attributes) && entry.attributes.slug === slug,
+  );
+  if (row === undefined) throw new Error(`no tenant ${slug}: ${show(tenants)}`);
+  return String(row.id);
+}
+
+/** Back to `off` by the break-glass route (`/api/admin/tenants/{id}/setting-values`), whatever a case left behind. */
 async function reset(request: APIRequestContext): Promise<void> {
   if (platformAdmin === null) return;
-  const tenants = await call(request, 'GET', '/api/admin/tenants', undefined, platformAdmin);
-  const id = resourceId(tenants);
-  await call(request, 'PATCH', `/api/admin/tenants/${id}/settings`, { data: { type: 'tenant-settings', id, attributes: { [KEY]: 'off' } } }, platformAdmin);
+  const id = await tenantId(request, platformAdmin);
+  const values = `/api/admin/tenants/${id}/setting-values`;
+  const found = await call(request, 'GET', `${values}?filter[key]=${encodeURIComponent(KEY)}`, undefined, platformAdmin);
+  expect(found.status, show(found)).toBe(200);
+  const row = (Array.isArray(found.body.data) ? found.body.data.filter(isRecord) : []).find(
+    (entry) => isRecord(entry.attributes) && entry.attributes.key === KEY,
+  );
+  if (row === undefined) return;
+  const result = await call(request, 'DELETE', `${values}/${String(row.id)}`, undefined, platformAdmin);
+  expect(result.status, show(result)).toBe(204);
 }
 
 test.describe('managed by git', forSlice('p2/37'), () => {
@@ -98,7 +120,8 @@ test.describe('managed by git', forSlice('p2/37'), () => {
 
   test('a bundle is refused under block', async ({ request }) => {
     expect((await setMode(request, 'block')).status).toBeLessThan(300);
-    const refused = await planBundle(request, authored(await exportTree(request)), bundleOf(manifest('any-bundle', '1.0.0')));
+    // A bundle's tree is sealed (spec p2/36): the export as it comes.
+    const refused = await planBundle(request, await exportTree(request), bundleOf(manifest('any-bundle', '1.0.0')));
     errorWithCode(refused, 403, 'CONFIG_MANAGED_BY_GIT');
   });
 
