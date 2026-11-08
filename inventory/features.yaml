@@ -2154,6 +2154,7 @@
     - "kn-acc:api/tests/harness/system-maintained-field.spec.ts"
     - "kn-acc:platform/tests/flows.spec.ts › Flow runs › a launched flow creates a record from its input"
     - "kn-acc:platform/tests/flows.spec.ts › Flow runs › a record-triggered flow updates the record it fired on"
+    - "kn-dev:acceptance/automation/tests/record-tools.spec.ts"
   notes: |
     planned: slice p3/06
 
@@ -2225,7 +2226,8 @@
     - "flow-handler:SQL_QUERY"
   usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
-  tests: []
+  tests:
+    - "kn-dev:acceptance/automation/tests/record-tools.spec.ts"
   notes: |
     Registered whenever the worker runs (`IntegrationModule.java:136-139`); allows DML, DDL and schema-qualified names (spec p3 → Decisions, Q3).
     planned: slice p3/06

@@ -185,9 +185,11 @@ the set declared on its enum variant; `screen` checks the set.
 | Sign-in counters (`core-identity-data/signin.rs:23-26`), token and security SQL | direct SQL, no pipeline | stays direct, listed as the owner of `users.lastLoginAt`, `loginCount` | n/a |
 | `users.mfaEnabled` | kernel maintained; no writer exists at these SHAs | stays unwritable; the slice that adds MFA adds its owner here | none |
 | Converter (Phase 7) | planned label | `PlatformWriter::CONVERTER` when it lands | its own validated set |
+| Record tools (Phase 3, spec p3/06 C2, C5) | none | `Actor::User` through the run identity and `Request::caller`, with the change source `WORKFLOW` set by its one scan-pinned constructor; no `PlatformWriter` | tenant-set `systemMaintained` fields of user collections, not computed, named literally in the task |
 
 SERVICE principals and PATs are callers: they arrive as `Actor::User` with the same admission.
-Flows and schedulers get their own purpose in their own slice.
+Flows write as their run's actor, never as a purpose (spec p3/06 C5). A core job type that writes
+as the platform gets its own purpose with its slice (spec p3/01 C16).
 
 **Where admission runs.** The record route calls the name pass after the object check and
 before `body::sent` (§7). `Pipeline::screen` then refuses `403` any key the admission marks
