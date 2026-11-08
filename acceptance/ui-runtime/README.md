@@ -53,8 +53,9 @@ claim; the initial cases do not stand in for them.
 `tests/menus.spec.ts`, `tests/themes.spec.ts` and `tests/list-views.spec.ts` are the draft cases of
 [menus](../../specs/p2/22-menus.md), [themes and user settings](../../specs/p2/23-themes-user-settings.md)
 and [list views](../../specs/p2/28-list-views.md), decisions recorded on 2026-11-06. P2/22's cases are built
-except the ones its spec lists as open. P2/23's 14 cases passed on a local all-in-one stack (2026-11-07);
-the editor case waits for p2/41 (`forSlice('p2/41')`), which seeds the view that hosts `kn.theme-tokens`.
+except the ones its spec lists as open; its editor case (C7, C15) passed twice on p2/41's seeded
+`core.menus.edit` (2026-11-07). P2/23's 14 cases passed on a local all-in-one stack (2026-11-07); its
+editor case (`forSlice('p2/41')`) passed twice on p2/41's seeded `core.themes.edit`.
 `themes.spec.ts` runs in one worker, in order: its cases share the tenant's `ui.theme.active` and the
 member's own values. They are outside the closed cohort like the rest of this suite. `support/config.ts`
 holds their helpers.
@@ -75,8 +76,8 @@ KN_PHASE=2 KN_SLICES=p2/22,p2/23,p2/28 npm test
 ## Routes, record pages and the builder — draft P2/33, P2/34, P2/35
 
 `tests/routes.spec.ts` is spec [33](../../specs/p2/33-routes-navigation.md), which is built; its 19 cases passed on a local all-in-one stack with one worker (2026-11-07, spec §8).
-`tests/builder.spec.ts` is spec [35](../../specs/p2/35-view-builder.md): 11 of its cases passed on a local all-in-one stack (2026-11-07); the three that wait on slices 33, 34 and 41 are skipped by `forSlice`. `tests/record-pages.spec.ts` is
-spec [34](../../specs/p2/34-record-pages-slots.md), which is built. Their cases use `forSlice`, stay outside Phase 1 and the closed cohort, and CI only
+`tests/builder.spec.ts` is spec [35](../../specs/p2/35-view-builder.md): 11 of its cases passed on a local all-in-one stack (2026-11-07); R24 (`forSlice('p2/41')`) passed twice on the seeded setup views (2026-11-07). R19's "Add a route" (slice 33) and R16 (slice 34) failed on that stack and stay open (spec 35). `tests/record-pages.spec.ts` is
+spec [34](../../specs/p2/34-record-pages-slots.md): on the p2/41 stack (2026-11-07) 7 of its cases failed, listed in spec 34. Their cases use `forSlice`, stay outside Phase 1 and the closed cohort, and CI only
 typechecks and lists them. Setup views they name are seeded by p2/41. Selectors and paths are the specs' proposals: the implementer settles
 them in the slice's PR. Owned rows go through `support/routing.ts`, because `name()` in
 `support/runtime.ts` is not in the `ui-views.name` grammar.
@@ -86,12 +87,15 @@ They read the environment above, plus `PORTAL_TOKEN` (a `PORTAL` user's PAT, p2/
 
 ## Admin as views (P2/41)
 
-`tests/admin-as-views.spec.ts` is a draft of [spec p2/41](../../specs/p2/41-admin-as-views.md): no
-implementation exists, and its table and block names may move with the implementer's schema. These
+`tests/admin-as-views.spec.ts` is [spec p2/41](../../specs/p2/41-admin-as-views.md): its 36 cases
+passed twice in a row on a local all-in-one stack with one worker (2026-11-07, spec §9). These
 cases are the one exception to this suite's API-only rule: a database update is the job under test,
 so `support/admin.ts` runs trusted SQL through `psql` on the gate's `PG*` environment, as
 `acceptance/authz/` does, on a disposable stack only. They also read `LIMITED_AUTHOR_TOKEN`
-(`CUSTOMIZE_APPLICATION` without `MANAGE_USERS`). Every case ends with a reset of the admin rows.
+(`CUSTOMIZE_APPLICATION` without `MANAGE_USERS`: a Solution Manager user). Every case ends with a reset
+of the admin rows; a reset that recreates every setup row takes about 10 s, so `reset()` allows a minute.
+The gate's `env.sh` has no `ui-runtime` mapping yet, and `fixtures.sh` makes no limited author: the
+local run used its own (spec §9).
 
 ## Inventory rows
 

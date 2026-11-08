@@ -44,11 +44,12 @@ export function manifestMenu(reply: Reply, menu: string): Json | undefined {
   return included(reply, 'ui-menus').map(attrs).find(row => row.name === menu);
 }
 
-/** The admin route of a config type (spec p2/41), found by its path: the manifest is the only list. */
-export async function setupPath(request: APIRequestContext, type: string): Promise<string> {
-  const route = included(await manifest(request), 'ui-routes').map(attrs).find(row => String(row.path).includes(type));
-  expect(route, `the manifest has a setup route for ${type}`).toBeDefined();
-  return tenantPath(String(route?.path));
+/** The path of a route by its name, from the manifest (spec p2/41: admin screens are rows, so the manifest is the only list). */
+export async function routePath(request: APIRequestContext, name: string, params: Record<string, string> = {}): Promise<string> {
+  const route = included(await manifest(request), 'ui-routes').map(attrs).find(row => row.name === name);
+  expect(route, `the manifest has the route ${name}`).toBeDefined();
+  const filled = String(route?.path).replace(/:([A-Za-z][A-Za-z0-9_]*)/g, (_, key: string) => encodeURIComponent(params[key] ?? `:${key}`));
+  return tenantPath(filled);
 }
 
 /** Creates one row of `type`, expects 201 and returns its id. */

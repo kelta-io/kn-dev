@@ -3,7 +3,7 @@ import { forSlice } from '../support/slices';
 import { api, expect, required, signIn, test, type Json } from '../support/runtime';
 import {
   attrs, createCollection, createRecord, createRow, jsonapi, dropCollection, dropRow, errorsOf, expectRefused, idOf, included,
-  manifest, manifestMenu, memberToken, pointers, removeOwnSetting, requestedPaths, rows, setupPath, tenantB, tenantPath, unique,
+  manifest, manifestMenu, memberToken, pointers, removeOwnSetting, requestedPaths, rows, routePath, tenantB, tenantPath, unique,
   writeOwnSetting, writeTenantSetting,
 } from '../support/config';
 
@@ -335,18 +335,20 @@ test.describe('P2.22 navigation in the shell', forSlice('p2/22'), () => {
     const id = await createRow(request, '/api/ui-menus', 'ui-menus', body);
     try {
       await signIn(page);
-      await page.goto(`${await setupPath(request, 'ui-menus')}/${id}`);
+      await page.goto(await routePath(request, 'core.menus.edit', { id }));
       const tree = page.getByTestId('menu-tree');
       await tree.getByRole('button', { name: 'Add group' }).click();
       await tree.getByRole('textbox', { name: 'Label' }).fill('Group');
       await tree.getByRole('button', { name: 'Add link' }).click();
       await tree.getByRole('combobox', { name: 'Route' }).fill('core.app.home');
       await tree.getByRole('button', { name: 'Indent' }).click();
+      const saved = page.waitForResponse(reply => reply.request().method() === 'PATCH' && reply.url().includes(`/api/ui-menus/${id}`));
       await page.getByRole('button', { name: 'Save' }).click();
+      expect((await saved).status()).toBe(200);
       await page.reload();
       await expect(page.getByTestId('menu-tree').getByRole('treeitem', { level: 2 })).toHaveCount(1);
-      const saved = attrs((await api(request, 'GET', `/api/ui-menus/${id}`)).body.data as Json).items as Json[];
-      expect(saved[0]).toMatchObject({ label: 'Group', children: [expect.objectContaining({ route: 'core.app.home' })] });
+      const items = attrs((await api(request, 'GET', `/api/ui-menus/${id}`)).body.data as Json).items as Json[];
+      expect(items[0]).toMatchObject({ label: 'Group', children: [expect.objectContaining({ route: 'core.app.home' })] });
     } finally { await dropRow(request, `/api/ui-menus/${id}`); }
   });
 });

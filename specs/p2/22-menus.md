@@ -1,7 +1,9 @@
 # P2.22 — Menus by route id, favorites, command palette
 
-> **Status:** 🟡 Built except the open rows below (2026-11-06). Open: `kn.menu-tree` C7 and C15 wait
-> on p2/41's seeded admin view, and no stand-in view is seeded for them. R2–R4 and C4's user value:
+> **Status:** 🟡 Built except the open rows below (2026-11-06). C7 and C15 pass: `› the editor keeps a nested group`
+> passed twice on p2/41's seeded `core.menus.edit` (2026-11-07, local all-in-one stack: kn-core `main` with kelta-io/kn-core#153 plus #154, kn-shell `5cb10a6`).
+> On that stack `› sources expand for the caller` (no `served` items for the source) and `› the
+> switcher changes the nav and the choice follows the user` (no `nav-item-second-home`) failed: open. R2–R4 and C4's user value:
 > the server side is built (spec p2/23's settings half); the shell does not write `ui.nav.menu` yet,
 > and their browser cases have not run. `shell.density` needs slice 23's density.
 > **Repos:** kn-protocol, kn-core, kn-sdk-web, kn-shell, kn-dev · **Extractor session:** p2/22, 23, 28 extraction, 2026-11-06 · **Implementer session:** separate session required

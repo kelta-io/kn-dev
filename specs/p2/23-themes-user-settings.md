@@ -6,8 +6,8 @@
 > catalog). On a local all-in-one stack (2026-11-07) the 14 `@p2-23` cases of
 > `acceptance/ui-runtime/tests/themes.spec.ts` and the `@p2-23` cases of
 > `acceptance/platform/tests/settings-api.spec.ts` pass, and `metadata-contract/` round-trips a
-> `ui-themes` item. The editor case (C11) waits for p2/41, which seeds the view that hosts
-> `kn.theme-tokens`. Design calls made while building are in **Implementation notes** (§9).
+> `ui-themes` item. The editor case (C11) passed twice on p2/41's seeded `core.themes.edit` (2026-11-07,
+> local all-in-one stack: kn-core `main` with kelta-io/kn-core#153 plus #154, kn-shell `5cb10a6`). Design calls made while building are in **Implementation notes** (§9).
 > **Repos:** kn-protocol, kn-sdk-rust, kn-core, kn-sdk-web, kn-shell, kn-dev · **Extractor session:** p2/22, 23, 28 extraction, 2026-11-06 · **Implementer session:** separate session required
 > **Reference:** `kelta-io/kelta` at `2b75fbd47d12b0c1af6034276c5d2af3f2c1f505` — trust the code at that SHA over any doc.
 
