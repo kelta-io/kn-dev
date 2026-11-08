@@ -70,6 +70,7 @@ MEMBER_EMAIL=gate-member@example.test
 MINIMUM_EMAIL=gate-minimum@example.test
 SECOND_EMAIL=gate-second-admin@example.test
 PORTAL_EMAIL=gate-portal@example.test
+LIMITED_EMAIL=gate-limited@example.test
 TOKEN_CLIENT=kn-gate-tokens
 EXPIRING_CLIENT=kn-gate-expiring
 CONFIDENTIAL_CLIENT=kn-gate-confidential
@@ -400,8 +401,11 @@ status="$(api a "$WORK/username" PATCH "$A_BASE" "/api/users/$a_user_id" \
 tenant_user MEMBER "$MEMBER_EMAIL" "Standard User"
 tenant_user MINIMUM "$MINIMUM_EMAIL" "Minimum Access"
 tenant_user SECOND "$SECOND_EMAIL" "System Administrator"
-PORTAL_USER_ID=''
+PORTAL_USER_ID='' LIMITED_USERNAME='' LIMITED_PASSWORD=''
 if [[ "$KN_PHASE" != 1 ]]; then
+  # The limited author of p2/41: the seeded Solution Manager profile, CUSTOMIZE_APPLICATION
+  # without MANAGE_USERS (acceptance/ui-runtime LIMITED_AUTHOR_TOKEN).
+  tenant_user LIMITED "$LIMITED_EMAIL" "Solution Manager"
   # A PORTAL user on Standard User, with no password: env.sh mints its PAT as tenant A's admin
   # (p2/25 R14, p2/33 R19: there is no browser portal sign-in before Phase 5).
   status="$(api a "$WORK/user" POST "$A_BASE" /api/users "$(jq -cn --arg e "$PORTAL_EMAIL" --arg p "$MEMBER_PROFILE_ID" \
@@ -436,7 +440,7 @@ step "writing $KN_GATE_SECRETS"
     PLATFORM_SLUG PLATFORM_ISSUER PLATFORM_USERNAME PLATFORM_PASSWORD \
     TENANT_A A_ISSUER A_USERNAME A_PASSWORD A_LOGIN_NAME A_REDIRECT_URI \
     TENANT_B B_ISSUER B_USERNAME B_PASSWORD \
-    TENANT_C C_ISSUER C_USERNAME C_PASSWORD MEMBER_PROFILE_ID MINIMUM_PROFILE_ID MEMBER_USER_ID PORTAL_USER_ID \
+    TENANT_C C_ISSUER C_USERNAME C_PASSWORD MEMBER_PROFILE_ID MINIMUM_PROFILE_ID MEMBER_USER_ID PORTAL_USER_ID LIMITED_USERNAME LIMITED_PASSWORD \
     MEMBER_USERNAME MEMBER_PASSWORD MINIMUM_USERNAME MINIMUM_PASSWORD SECOND_USERNAME SECOND_PASSWORD \
     FORCED_PASSWORD FORCED_ISSUER FORCED_USERNAME FORCED_REDIRECT_URI \
     FORCED_LOCKOUT_ISSUER FORCED_LOCKOUT_USERNAME FORCED_LOCKOUT_REDIRECT_URI \

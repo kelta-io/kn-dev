@@ -9,6 +9,9 @@ const routesOf = (doc: Json) => doc.routes as Json[];
 const codes = (body: Json) => (body.errors as Json[]).map((error) => error.code);
 
 test.describe('P2.41 admin as views', forSlice('p2/41'), () => {
+  // One worker, in order: the cases mutate and reset the shared setup rows. The gate runs this
+  // file in a pass of its own (acceptance/gate/p2.yaml, kn-ui-runtime-admin).
+  test.describe.configure({ mode: 'default' });
   test.afterEach(async ({ request }) => { await resetAdminUi(request); });
 
   test.describe('rows', () => {

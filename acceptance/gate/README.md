@@ -336,7 +336,8 @@ list: every Phase 1 suite again plus `metadata-contract`, `authz` (and its runti
 `config`, `ui-runtime` and the installed Node probe, with `KN_PHASE=2`. Its Phase 2 fixtures:
 tenant C (`gate-c`, empty: the config round trip's `EMPTY_*`), a PAT of tenant A's admin
 (`PAT_TOKEN`), a `PORTAL` user on Standard User and the PAT tenant A's admin mints for it
-(`PORTAL_TOKEN`, p2/25 R14, p2/33 R19), the member's and minimum user's profile ids (`MEMBER_PROFILE`, `OTHER_PROFILE`)
+(`PORTAL_TOKEN`, p2/25 R14, p2/33 R19), a limited author on the seeded Solution Manager profile
+(`LIMITED_AUTHOR_TOKEN`, p2/41; its `admin-as-views` cases run in their own pass, `kn-ui-runtime-admin`), the member's and minimum user's profile ids (`MEMBER_PROFILE`, `OTHER_PROFILE`)
 and the pinned `kn` image's binary copied into the runner (`KN_CONFIG_BIN`,
 `KN_CONFIG_EXPORT_BIN`), which packs kn-dev's [`samples/tasks`](../../samples/README.md) for the
 config suite's sample case (`KN_SAMPLE_BUNDLE`, spec p2/36 R26; it installs into tenant C, where

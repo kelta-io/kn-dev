@@ -257,7 +257,10 @@ case "$suite" in
     export API_BASE_URL="$A_BASE" ALLOW_MUTATION=1
     probe_common
     export PGUSER="$GATE_PG_USER" PGPASSWORD="$GATE_PG_PASSWORD"
-    admin_a; member; tenant_b; portal ;;
+    admin_a; member; tenant_b; portal
+    if [[ -n "${GATE_LIMITED_USERNAME:-}" ]]; then
+      mint LIMITED_AUTHOR_TOKEN "$GATE_A_ISSUER" "$GATE_LIMITED_USERNAME" GATE_LIMITED_PASSWORD
+    fi ;;
   kn-authz | kn-authz-runtime)
     export API_BASE_URL="$A_BASE" OIDC_ISSUER_BASE="$GATE_ISSUER_BASE" ALLOW_MUTATION=1
     admin_a; platform; tenant_b
