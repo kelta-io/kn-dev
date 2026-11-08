@@ -169,9 +169,11 @@ test.describe('P2.33 routes and navigation', forSlice('p2/33'), () => {
     const component = { kind: 'component', ref: 'kn.record-list', params: { collection: 'users' } };
     const reply = await write(request, 'ui-routes', routeRow(`/${segment()}`, component, { chrome: 'setup' }));
     expectFieldError(reply, 'routeSetupCode', 'chrome');
-    const code = await write(request, 'ui-routes', routeRow(`/${segment()}`, { kind: 'component', ref: 'core.setup-hub' }));
+    // A setup-bundle key as the target's ref: the catalog's `bundle: setup` says so (C7). p2/41 made
+    // the setup pages views, so no setup key is placed on routes; the boundary holds for any key.
+    const code = await write(request, 'ui-routes', routeRow(`/${segment()}`, { kind: 'component', ref: 'kn.setup-directory' }));
     expectFieldError(code, 'routeSetupCode', 'target');
-    // A setup-bundle block a view may hold: core.setup-hub is placed on routes only.
+    // A setup-bundle block a view may hold.
     const block = { kind: 'component', id: 'palette', type: 'kn.builder-palette', componentVersion: '1.0.0', props: {}, slots: {}, events: {} };
     const view = await makeView(request, owned, definition([block]), { area: 'setup' });
     expectFieldError(await write(request, 'ui-routes', routeRow(`/${segment()}`, viewTarget(view.name))), 'routeSetupCode', 'target');
@@ -198,6 +200,9 @@ test.describe('P2.33 routes and navigation', forSlice('p2/33'), () => {
     const view = await makeView(request, owned, definition([heading('Arrived live')]));
     await signIn(page, true);
     await page.goto(shellPath('/app'));
+    // The shell has booted (its manifest read answered) before the route is written: a route written
+    // during boot is a new document, not a change to an open shell.
+    await expect(page.getByTestId('user-menu-button')).toBeVisible();
     await markDocument(page);
     const route = await makeRoute(request, owned, routeRow(`/${segment()}`, viewTarget(view.name)));
     const started = Date.now();
@@ -270,7 +275,11 @@ test.describe('P2.33 routes and navigation', forSlice('p2/33'), () => {
     await page.getByLabel('Target kind').selectOption('view');
     await page.getByLabel('View').selectOption(view.name);
     await page.getByRole('button', { name: 'Save' }).focus();
+    const posted = page.waitForResponse(reply => reply.request().method() === 'POST' && new URL(reply.url()).pathname.endsWith('/api/ui-routes'));
     await page.keyboard.press('Enter');
+    const reply = await posted;
+    // The refusal's error objects name the field and code the form sent wrong.
+    expect(reply.status(), await reply.text()).toBe(201);
     await expect(page.getByText(path)).toBeVisible();
     const saved = await api(request, 'GET', `/api/ui-routes?filter[path][eq]=${encodeURIComponent(path)}`);
     const row = (saved.body.data as { id: string }[])[0];

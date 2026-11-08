@@ -221,6 +221,19 @@ fix below), kelta-io/kn-dev#356 and the stack-run PR.
   for the accounts, plus a `PORTAL` user with an admin-minted token. With one worker all 19 cases
   passed. It is not gate evidence: `kn` is not pinned to a released Core yet, which needs a kn-core
   release and kn-identity and kn-notify on it first.
+- Gate run 42474510326 (2026-11-08, both topologies), three cases. `› a member route cannot pull
+  setup code` named `core.setup-hub`, which p2/41 removed from the catalog, so the write answered
+  `routeTargetUnavailable`; it now names the setup key `kn.setup-directory`. `› an open shell gains
+  a route without a reload` wrote the route while the shell's boot manifest read was in flight (the
+  read began before the write and answered after it, and the socket opened after the write), so
+  the shell booted without the route and missed its frame; the case now waits for the booted
+  chrome. kn-shell has the same race open for a real user: `UnmatchedPage` (`src/router/build.tsx`)
+  rechecks through a watcher that `Workspace` starts in a parent effect, so a not-found at first
+  mount settles without a read, and a later `popstate` with the same `location.key` never rechecks;
+  and the socket's first open does not re-read the manifest written between the boot read and the
+  subscription. `› an admin adds a route on the page by keyboard`: the form's `POST /api/ui-routes`
+  answered 400 and the logs do not say which field; the case now asserts the reply's status with its
+  body, so the next run names it. Open.
 - The run settled four cases: `core.setup-hub` is placed on routes only, so the setup-block view
   uses `kn.builder-palette`; `kn.input` is not view-placeable, so the rename case marks the
   heading's element instead; the missed-event case waits for the shell to boot before it goes

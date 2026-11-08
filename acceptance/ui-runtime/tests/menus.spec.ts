@@ -148,7 +148,9 @@ test.describe('P2.22 regions', forSlice('p2/22'), () => {
   });
 
   test('sources expand for the caller', async ({ request }) => {
-    const readable = await createCollection(request, [{ name: 'title', type: 'STRING' }], { canRead: true });
+    // The grant goes to the member's profile (createCollection's fourth argument): the third grants
+    // the admin's, and the source lists only what the caller may read.
+    const readable = await createCollection(request, [{ name: 'title', type: 'STRING' }], { canRead: true }, { canRead: true });
     const closed = await createCollection(request, [{ name: 'title', type: 'STRING' }]);
     const body = menuBody([{ key: 'all', source: 'collections' }, { key: 'admin', source: 'setup-categories' }]);
     const id = await createRow(request, '/api/ui-menus', 'ui-menus', body);
@@ -271,7 +273,7 @@ test.describe('P2.22 navigation in the shell', forSlice('p2/22'), () => {
   });
 
   test('a link carries its params and query to the URL', async ({ page, request }) => {
-    const collection = await createCollection(request, [{ name: 'title', type: 'STRING' }], { canRead: true });
+    const collection = await createCollection(request, [{ name: 'title', type: 'STRING' }], { canRead: true }, { canRead: true });
     const body = menuBody([{ key: 'group', label: 'Group', children: [
       { key: 'list', route: 'core.app.records', params: { collection: collection.name }, query: { pageSize: '10' } },
     ] }], { sortOrder: -1 });
@@ -290,7 +292,7 @@ test.describe('P2.22 navigation in the shell', forSlice('p2/22'), () => {
   });
 
   test('a favorite shows on the home page in another browser', async ({ browser, request }) => {
-    const collection = await createCollection(request, [{ name: 'title', type: 'STRING' }], { canRead: true });
+    const collection = await createCollection(request, [{ name: 'title', type: 'STRING' }], { canRead: true }, { canRead: true });
     const record = await createRecord(request, collection.name, { title: 'Favored record' });
     const first = await browser.newContext();
     const second = await browser.newContext();
