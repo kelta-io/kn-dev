@@ -26,6 +26,30 @@ A value new to one overlay is not copied to the others: the next plan of another
 refuses with `OVERLAY_MISMATCH`, naming the item. Add the value to each overlay in the same pull
 request.
 
+## Saving from the UI
+
+A tenant can also write its tree to the repository itself (spec `specs/p3/15-git-connector.md`):
+the setup page **Git** (`/config-git`) runs **Save to git**, which exports the tree, compares it
+with the base branch by git blob id and commits only what differs, as one commit on the
+environment's save branch (`kelta/save/<env>` by default), with one pull request into the base
+branch. It writes the same files `kn config pull` writes (the same managed-path rule, no
+`config-tree.json`), so a save and a pull never disagree. The pull request is then reviewed and
+merged like any other, and the plan and apply workflows below take it from there.
+
+- **Connection**: six tenant settings, local to the environment and never in the tree:
+  `config.git.credential` (a `github-token` credential in the tenant's vault: a fine-grained
+  token on this repository with Contents and Pull requests read and write), `config.git.branch`
+  (empty: the default branch), `config.git.path` (the `--path` above), `config.git.environment`,
+  `config.git.branch-prefix` and `config.git.allow-public-repository` (a public repository would
+  publish the whole configuration; refused unless set).
+- **The save branch is the connector's.** It moves only by fast-forward, so a ruleset that blocks
+  force pushes does not break saves. A commit someone else adds to it fails the next save with
+  `GIT_BRANCH_MOVED`: merge or close the pull request, delete the save branch, and save again.
+- **Drift**: the seeded scheduled job `config-git-drift` compares the tree with the base branch
+  daily and stores only counts; the page shows the latest run.
+
+kn-core's `docs/config-git.md` has the codes, limits and the audit entries.
+
 ## Credentials
 
 Two PATs per environment, each in its own GitHub Environment limited to the default branch
