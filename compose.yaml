@@ -146,7 +146,7 @@ services:
   kn-shell:
     image: kelta-next/kn-shell:dev
     build:
-      context: https://github.com/kelta-io/kn-shell.git#${KN_DEV_SHELL_REF:-v0.4.0}
+      context: https://github.com/kelta-io/kn-shell.git#${KN_DEV_SHELL_REF:-v0.8.1}
       secrets: [github_token, GIT_AUTH_TOKEN]
     environment:
       <<: *issuer
