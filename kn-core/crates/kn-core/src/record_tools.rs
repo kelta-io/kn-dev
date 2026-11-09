@@ -1,0 +1,486 @@
+//! The record tools (kn-dev spec p3/06): `record.create`, `record.update`, `record.delete`,
+//! `record.query` and `record.aggregate`, the flow engine's step tools (spec p3/03) that read and
+//! write records as the run's actor.
+//!
+//! Each call goes through the record entry the API uses, split at the transaction (C3): before
+//! the step's transaction, the run's identity (`RecordGate::run_identity`, C2) and
+//! `core_api::records::tool_ready` (authorization converged now, never a wait); in a savepoint of
+//! it, `core_api::records::tool_call`, which runs the matching route's own stages and commits
+//! nothing. A refusal is the flow error its record answer names (C6), with `details` and a cause
+//! of codes and pointers, never a value. This module is the only caller of `run_identity`
+//! (`core_authz::run_identity::only_the_record_tools_build_it`).
+
+use std::collections::BTreeSet;
+use std::sync::Arc;
+
+use axum::body::Bytes;
+use core_api::ApiError;
+use core_api::records::{self as entry, ToolOperation, ToolReady};
+use core_authz::records::{Identity, RecordGate};
+use core_flow_runs::errors::{self, Detail, FlowError};
+use core_flow_runs::{Prepared, StepAnswer, StepTool, ToolCall, Tools};
+use futures::FutureExt as _;
+use futures::future::BoxFuture;
+use kn_db::TenantTx;
+use serde_json::{Map, Value, json};
+use uuid::Uuid;
+
+use core_api::RecordsState;
+
+/// The five keys, each a `flow-tools` core entry of kn-core's package (C1).
+pub const KEYS: [&str; 5] = [CREATE, UPDATE, DELETE, QUERY, AGGREGATE];
+/// `record.create`.
+pub const CREATE: &str = "record.create";
+/// `record.update`.
+pub const UPDATE: &str = "record.update";
+/// `record.delete`.
+pub const DELETE: &str = "record.delete";
+/// `record.query`.
+pub const QUERY: &str = "record.query";
+/// `record.aggregate`.
+pub const AGGREGATE: &str = "record.aggregate";
+
+/// `404`: a missing collection or record, one outside the actor's owner scope, another tenant's.
+pub const NOT_FOUND: &str = "Record.NotFound";
+/// `403` of any code, and a collection without the tool's flow access.
+pub const FORBIDDEN: &str = "Record.Forbidden";
+/// `400` field codes and `ROLLUP_OVERFLOW`.
+pub const INVALID: &str = "Record.Invalid";
+/// `VALIDATION_RULE_FAILED`, `VALIDATION_RULE_ERROR`.
+pub const RULE_FAILED: &str = "Record.RuleFailed";
+/// `STALE_WRITE`, `UNIQUE_VIOLATION`, `REFERENCED_RECORD`, `CASCADE_TOO_LARGE`,
+/// `CONFIRMATION_REQUIRED`, `IN_USE`, `RECORD_LOCKED`.
+pub const CONFLICT: &str = "Record.Conflict";
+/// `QUOTA_EXCEEDED`.
+pub const QUOTA_EXCEEDED: &str = "Record.QuotaExceeded";
+/// `INVALID_QUERY`, `AGGREGATE_TOO_LARGE`.
+pub const QUERY_INVALID: &str = "Record.QueryInvalid";
+/// `DATABASE_BUSY`, `AUDIT_LIMIT_EXCEEDED`, authorization not converged.
+pub const BUSY: &str = "Record.Busy";
+/// The run's actor is no `ACTIVE` user of a routable tenant with `API_ACCESS` (C2).
+pub const ACTOR_UNAVAILABLE: &str = "Record.ActorUnavailable";
+
+/// Every name a record tool raises besides the engine's (`States.Timeout`, `States.TaskFailed`).
+pub const NAMES: [&str; 10] = [
+    NOT_FOUND,
+    FORBIDDEN,
+    INVALID,
+    RULE_FAILED,
+    CONFLICT,
+    QUOTA_EXCEEDED,
+    QUERY_INVALID,
+    BUSY,
+    ACTOR_UNAVAILABLE,
+    errors::TIMEOUT,
+];
+
+/// The record tools over `records`, keyed for the engine's tool table.
+pub fn tools(records: RecordsState<RecordGate>) -> Tools {
+    let shared = Arc::new(records);
+    [
+        (CREATE, Kind::Create),
+        (UPDATE, Kind::Update),
+        (DELETE, Kind::Delete),
+        (QUERY, Kind::Query),
+        (AGGREGATE, Kind::Aggregate),
+    ]
+    .into_iter()
+    .fold(Tools::new(), |tools, (key, kind)| {
+        let tool: Arc<dyn StepTool> = Arc::new(RecordTool {
+            kind,
+            records: shared.clone(),
+        });
+        tools.with_step(key, tool)
+    })
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Kind {
+    Create,
+    Update,
+    Delete,
+    Query,
+    Aggregate,
+}
+
+struct RecordTool {
+    kind: Kind,
+    records: Arc<RecordsState<RecordGate>>,
+}
+
+/// One call, ready for the step's transaction.
+struct Ready<'a> {
+    kind: Kind,
+    records: &'a RecordsState<RecordGate>,
+    identity: Identity,
+    ready: ToolReady,
+    collection: String,
+    operation: ToolOperation,
+    run: Uuid,
+    root: Uuid,
+    literal: BTreeSet<String>,
+}
+
+impl StepTool for RecordTool {
+    fn prepare<'a>(&'a self, call: ToolCall<'a>) -> BoxFuture<'a, Result<Box<dyn Prepared + 'a>, FlowError>> {
+        async move {
+            // C2: a run acts only as a user of its own tenant, never as a guest or the platform.
+            let identity = call
+                .actor
+                .and_then(|actor| self.records.gate().run_identity(call.tenant.id(), actor))
+                .ok_or_else(|| FlowError::new(ACTOR_UNAVAILABLE, "the run has no user to act as"))?;
+            let (collection, operation) = operation(self.kind, call.parameters)?;
+            let ready = entry::tool_ready(&self.records, &identity)
+                .await
+                .map_err(|error| refusal(&error))?;
+            let literal = literal_names(call.written, &collection);
+            let prepared: Box<dyn Prepared + 'a> = Box::new(Ready {
+                kind: self.kind,
+                records: &self.records,
+                identity,
+                ready,
+                collection,
+                operation,
+                run: call.run_id,
+                root: call.root_run_id,
+                literal,
+            });
+            Ok(prepared)
+        }
+        .boxed()
+    }
+}
+
+impl Prepared for Ready<'_> {
+    fn call<'t, 'db>(self: Box<Self>, tx: &'t mut TenantTx<'db>) -> BoxFuture<'t, Result<StepAnswer, FlowError>>
+    where
+        Self: 't,
+    {
+        async move {
+            let call = entry::ToolCall {
+                slug: self.identity.slug(),
+                collection: &self.collection,
+                operation: self.operation.clone(),
+                run: self.run,
+                correlation_id: self.root,
+                literal: &self.literal,
+            };
+            let answer = entry::tool_call(self.records, &self.identity, &self.ready, tx, &call)
+                .await
+                .map_err(|error| refusal(&error))?;
+            let output = output(self.kind, &self.collection, &call, answer.document.as_ref())?;
+            Ok(StepAnswer {
+                output,
+                pending: answer.pending,
+            })
+        }
+        .boxed()
+    }
+}
+
+/// `parameters` as the matching route's request (C1, C9, C10). The engine checked them against
+/// the tool's `inputSchema`; names that would leave their query parameter are refused here.
+fn operation(kind: Kind, parameters: &Value) -> Result<(String, ToolOperation), FlowError> {
+    let text = |key: &str| parameters.get(key).and_then(Value::as_str).map(str::to_owned);
+    let collection = text("collection").ok_or_else(|| invalid_parameters("collection"))?;
+    let id = || text("id").ok_or_else(|| invalid_parameters("id"));
+    let operation = match kind {
+        Kind::Create => ToolOperation::Create(document(&collection, None, parameters)),
+        Kind::Update => {
+            let id = id()?;
+            if parameters.get("attributes").is_none() && parameters.get("references").is_none() {
+                return Err(
+                    FlowError::new(INVALID, "required at /data/attributes").with_details(vec![Detail {
+                        code: "required".to_owned(),
+                        pointer: Some("/data/attributes".to_owned()),
+                        parameter: None,
+                        rule: None,
+                    }]),
+                );
+            }
+            ToolOperation::Update(id.clone(), document(&collection, Some(&id), parameters))
+        }
+        Kind::Delete => ToolOperation::Delete(id()?),
+        Kind::Query => ToolOperation::List(query_params(&collection, parameters)?),
+        Kind::Aggregate => ToolOperation::Aggregate(aggregate_params(parameters)?),
+    };
+    Ok((collection, operation))
+}
+
+fn invalid_parameters(member: &str) -> FlowError {
+    FlowError::new(errors::PARAMETERS_INVALID, format!("the parameters need {member}"))
+}
+
+/// A `POST` or `PATCH` document: the task's `attributes` as given, and each of its `references`
+/// as the linkage `data.relationships.<field>.data`. The route checks both as a request's.
+fn document(collection: &str, id: Option<&str>, parameters: &Value) -> Bytes {
+    let mut data = Map::new();
+    data.insert("type".into(), json!(collection));
+    if let Some(id) = id {
+        data.insert("id".into(), json!(id));
+    }
+    if let Some(attributes) = parameters.get("attributes") {
+        data.insert("attributes".into(), attributes.clone());
+    }
+    match parameters.get("references") {
+        Some(Value::Object(references)) => {
+            let relationships: Map<String, Value> = references
+                .iter()
+                .map(|(field, identifier)| (field.clone(), json!({ "data": identifier })))
+                .collect();
+            data.insert("relationships".into(), Value::Object(relationships));
+        }
+        // Not an object: the route answers it as a body whose relationships are not one.
+        Some(other) => {
+            data.insert("relationships".into(), other.clone());
+        }
+        None => {}
+    }
+    Bytes::from(json!({ "data": data }).to_string())
+}
+
+/// A field, operator or measure name: what the API's query parameters can carry.
+fn is_name(name: &str) -> bool {
+    let mut chars = name.chars();
+    chars.next().is_some_and(|c| c.is_ascii_alphabetic()) && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
+fn query_invalid(parameter: &str, cause: &str) -> FlowError {
+    FlowError::new(QUERY_INVALID, format!("INVALID_QUERY at {parameter}: {cause}")).with_details(vec![Detail {
+        code: "INVALID_QUERY".to_owned(),
+        pointer: None,
+        parameter: Some(parameter.to_owned()),
+        rule: None,
+    }])
+}
+
+/// `filter`: `{"<field>": {"<op>": value}}` as `filter[<field>][<op>]=value` (spec p2/03). A list
+/// value (`in`, `containsAny`, `containsAll`) is comma-joined, so no item may hold a comma.
+fn filter_params(parameters: &Value, params: &mut Vec<(String, String)>) -> Result<(), FlowError> {
+    let Some(filter) = parameters.get("filter").and_then(Value::as_object) else {
+        return Ok(());
+    };
+    // By name, so the query is the same whatever order the map keeps.
+    let mut fields: Vec<_> = filter.iter().collect();
+    fields.sort_by_key(|(field, _)| *field);
+    for (field, conditions) in fields {
+        let Some(conditions) = conditions.as_object().filter(|_| is_name(field)) else {
+            return Err(query_invalid(
+                &format!("filter[{field}]"),
+                "a field takes an object of operators",
+            ));
+        };
+        let mut conditions: Vec<_> = conditions.iter().collect();
+        conditions.sort_by_key(|(op, _)| *op);
+        for (op, value) in conditions {
+            let parameter = format!("filter[{field}][{op}]");
+            if !is_name(op) {
+                return Err(query_invalid(&parameter, "an operator is a name"));
+            }
+            let text = match value {
+                Value::Array(items) => {
+                    let items = items.iter().map(scalar).collect::<Option<Vec<_>>>();
+                    match items {
+                        Some(items) if items.iter().all(|item| !item.contains(',')) => items.join(","),
+                        _ => return Err(query_invalid(&parameter, "a list holds scalars without commas")),
+                    }
+                }
+                other => scalar(other).ok_or_else(|| query_invalid(&parameter, "a value is a scalar"))?,
+            };
+            params.push((parameter, text));
+        }
+    }
+    Ok(())
+}
+
+fn scalar(value: &Value) -> Option<String> {
+    match value {
+        Value::String(text) => Some(text.clone()),
+        Value::Number(number) => Some(number.to_string()),
+        Value::Bool(flag) => Some(flag.to_string()),
+        _ => None,
+    }
+}
+
+/// A list of names as one comma-joined parameter value.
+fn names(parameters: &Value, member: &str, parameter: &str) -> Result<Option<String>, FlowError> {
+    let Some(items) = parameters.get(member).and_then(Value::as_array) else {
+        return Ok(None);
+    };
+    let mut joined = Vec::with_capacity(items.len());
+    for item in items {
+        let name = item.as_str().unwrap_or_default();
+        let bare = name.strip_prefix('-').filter(|_| member == "sort").unwrap_or(name);
+        if !is_name(bare) {
+            return Err(query_invalid(parameter, "a name holds letters, digits and underscores"));
+        }
+        joined.push(name);
+    }
+    Ok((!joined.is_empty()).then(|| joined.join(",")))
+}
+
+/// `record.query`'s parameters as `GET /{collection}`'s (C9).
+fn query_params(collection: &str, parameters: &Value) -> Result<Vec<(String, String)>, FlowError> {
+    let mut params = Vec::new();
+    filter_params(parameters, &mut params)?;
+    if let Some(sort) = names(parameters, "sort", "sort")? {
+        params.push(("sort".into(), sort));
+    }
+    let fieldset = format!("fields[{collection}]");
+    if let Some(fields) = names(parameters, "fields", &fieldset)? {
+        params.push((fieldset, fields));
+    }
+    for (member, parameter) in [("pageSize", "page[size]"), ("page", "page[number]")] {
+        if let Some(n) = parameters.get(member).and_then(Value::as_u64) {
+            params.push((parameter.into(), n.to_string()));
+        }
+    }
+    Ok(params)
+}
+
+/// `record.aggregate`'s parameters as `GET /{collection}/_aggregate`'s (C10).
+fn aggregate_params(parameters: &Value) -> Result<Vec<(String, String)>, FlowError> {
+    let mut params = Vec::new();
+    filter_params(parameters, &mut params)?;
+    for member in core_query::aggregate::PARAMETERS {
+        if let Some(value) = names(parameters, member, member)? {
+            params.push((member.into(), value));
+        }
+    }
+    Ok(params)
+}
+
+/// The names the task writes literally under `attributes`: the system-maintained fields its
+/// write may hold (C5). A dynamic object (`attributes.$`) names none, and neither does a task
+/// whose `collection` is not the literal `collection`: the author named fields of a collection
+/// they chose, never of one a launcher passes in.
+fn literal_names(written: Option<&Value>, collection: &str) -> BTreeSet<String> {
+    let written = written.filter(|written| written.get("collection").and_then(Value::as_str) == Some(collection));
+    written
+        .and_then(|written| written.get("attributes"))
+        .and_then(Value::as_object)
+        .map(|attributes| attributes.keys().filter(|key| !key.ends_with(".$")).cloned().collect())
+        .unwrap_or_default()
+}
+
+/// A record as the tool answers it (C8): the API's resource object without its links, each
+/// to-one relationship's linkage under `references` (a to-many one has none). Run state is served
+/// as JSON:API attribute values, which never hold a `relationships` or `links` member.
+fn resource(value: &Value) -> Value {
+    let mut resource = value.as_object().cloned().unwrap_or_default();
+    resource.remove("links");
+    if let Some(Value::Object(relationships)) = resource.remove("relationships") {
+        let references: Map<String, Value> = relationships
+            .into_iter()
+            .filter_map(|(field, relationship)| Some((field, relationship.get("data")?.clone())))
+            .collect();
+        if !references.is_empty() {
+            resource.insert("references".into(), Value::Object(references));
+        }
+    }
+    Value::Object(resource)
+}
+
+/// The tool's output from the route's answer (C1, C4, C9, C10).
+fn output(
+    kind: Kind,
+    collection: &str,
+    call: &entry::ToolCall<'_>,
+    document: Option<&Value>,
+) -> Result<Value, FlowError> {
+    let defect = || FlowError::new(errors::TASK_FAILED, "the record entry answered no document");
+    match kind {
+        Kind::Delete => {
+            let ToolOperation::Delete(id) = &call.operation else {
+                return Err(defect());
+            };
+            Ok(json!({"type": collection, "id": id, "deleted": true}))
+        }
+        Kind::Create | Kind::Update => Ok(resource(document.and_then(|d| d.get("data")).ok_or_else(defect)?)),
+        Kind::Query => {
+            let document = document.ok_or_else(defect)?;
+            let records = document
+                .get("data")
+                .and_then(Value::as_array)
+                .map(|data| data.iter().map(resource).collect::<Vec<_>>())
+                .unwrap_or_default();
+            let meta = document.get("meta").ok_or_else(defect)?;
+            Ok(json!({"records": records, "page": meta["page"], "hasMore": meta["hasMore"]}))
+        }
+        Kind::Aggregate => document
+            .and_then(|d| d.pointer("/data/attributes"))
+            .cloned()
+            .ok_or_else(defect),
+    }
+}
+
+/// The flow error a record answer names (C6): its name, `details` from each error object's
+/// code, source and rule, and a cause listing them, never a value.
+pub(crate) fn refusal(error: &ApiError) -> FlowError {
+    let name = name_of(error.status().as_u16(), error.code());
+    if name == errors::TIMEOUT {
+        return FlowError::new(errors::TIMEOUT, "a statement passed the task's timeout");
+    }
+    let details: Vec<Detail> = error
+        .errors()
+        .iter()
+        .map(|object| {
+            let text = |pointer: &str| object.pointer(pointer).and_then(Value::as_str).map(str::to_owned);
+            Detail {
+                code: text("/code").unwrap_or_default(),
+                pointer: text("/source/pointer"),
+                parameter: text("/source/parameter"),
+                rule: text("/meta/rule"),
+            }
+        })
+        .collect();
+    let cause = details
+        .iter()
+        .map(|detail| {
+            let mut part = detail.code.clone();
+            if let Some(at) = detail.pointer.as_ref().or(detail.parameter.as_ref()) {
+                part.push_str(" at ");
+                part.push_str(at);
+            }
+            if let Some(rule) = &detail.rule {
+                part.push_str(" (rule ");
+                part.push_str(rule);
+                part.push(')');
+            }
+            part
+        })
+        .collect::<Vec<_>>()
+        .join("; ");
+    FlowError::new(name, cause).with_details(details)
+}
+
+/// The flow error name of a record answer's status and first code (C6).
+pub(crate) fn name_of(status: u16, code: &str) -> &'static str {
+    match code {
+        "QUERY_TIMEOUT" => errors::TIMEOUT,
+        "DATABASE_BUSY" | "AUDIT_LIMIT_EXCEEDED" => BUSY,
+        core_metadata::quota::QUOTA_EXCEEDED => QUOTA_EXCEEDED,
+        "VALIDATION_RULE_FAILED" | "VALIDATION_RULE_ERROR" => RULE_FAILED,
+        "INVALID_QUERY" | "AGGREGATE_TOO_LARGE" => QUERY_INVALID,
+        "STALE_WRITE"
+        | "UNIQUE_VIOLATION"
+        | "REFERENCED_RECORD"
+        | "CASCADE_TOO_LARGE"
+        | "CONFIRMATION_REQUIRED"
+        | "IN_USE"
+        | "RECORD_LOCKED" => CONFLICT,
+        "ROLLUP_OVERFLOW" => INVALID,
+        _ => match status {
+            401 => ACTOR_UNAVAILABLE,
+            403 => FORBIDDEN,
+            404 => NOT_FOUND,
+            400 | 422 => INVALID,
+            409 => CONFLICT,
+            429 | 503 => BUSY,
+            _ => errors::TASK_FAILED,
+        },
+    }
+}
+
+#[cfg(test)]
+mod tests;

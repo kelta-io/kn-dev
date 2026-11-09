@@ -241,8 +241,9 @@ flight, with the same step id (a tool's idempotency key).
 ## Record tools (spec p3/06)
 
 A flow reads and writes records only through the record entry the API uses, as the run's actor.
-This part of the slice is the entry and its data; the five tools (`record.create`, `.update`,
-`.delete`, `.query`, `.aggregate`) join the engine of spec p3/03.
+The five tools are `record.create`, `.update`, `.delete`, `.query` and `.aggregate`: kn-core's
+`record_tools`, `flow-tools` rows of kind `core` (category `records`), step tools of the engine
+of spec p3/03.
 
 - **The run identity** (C2): `RecordGate::run_identity(tenant, actor)` is the one constructor of a
   run's record identity: the actor in a routable tenant, never a platform admin, a guest or
@@ -275,3 +276,27 @@ This part of the slice is the entry and its data; the five tools (`record.create
   record event has `userId` the actor, `correlationId` the root run and the payload's `flowRun`.
 - **Acting as another user** (C17): `MANAGE_WORKFLOWS` is admin-grade, and the seeded Solution
   Manager no longer holds it.
+- **A step tool** (C3, C7, C13): `core_flow_runs::StepTool::prepare` runs before the step's
+  transaction opens (the run identity, `tool_ready`), so a step holds one connection;
+  `Prepared::call` runs in a savepoint of the step's `TenantTx` with every statement bounded by
+  what is left of the task's budget (`TenantTx::bound_statements`). The engine then locks the
+  run's tree and rechecks it: a cancel meanwhile, a failed result check, the tool's error or a
+  timeout rolls the savepoint back before the outcome is recorded, so Retry and Catch never
+  follow a half-done step; a kept result releases it and the tool's events commit with the step.
+- **Parameters** (C1, C9, C10): each tool builds the matching route's request.
+  `attributes` are the record's attributes; to-one references go under `references` as resource
+  identifiers (`{"owner": {"type": "users", "id": …}}`, `null` clears one), never
+  `relationships`: a run's state, its step logs and the flow's definition are JSON:API attribute
+  values, which hold no `relationships` or `links` member. `record.query` sends the list grammar
+  (`filter`, `sort`, `fields`, `pageSize`, `page`); its page defaults to
+  `flows.record-query.page-size` and is at most `query.page-size.max-internal` (a larger one is
+  served at it, as on the API), and it reads one row past the page for `hasMore`, with no count.
+  `record.aggregate` sends the aggregate parameters and answers the `record-aggregates`
+  attributes.
+- **Reads open no value** (C8): a tool's projection is `Projection::withholding`: each encrypted
+  value, and each served formula over one, is left out and named in `meta.protectedFields`.
+- **Named errors** (C6): `record_tools::refusal` maps the route's answer to `Record.NotFound`,
+  `.Forbidden`, `.Invalid`, `.RuleFailed`, `.Conflict`, `.QuotaExceeded`, `.QueryInvalid`,
+  `.Busy` or `.ActorUnavailable`, a statement timeout to `States.Timeout`. The cause lists codes
+  and pointers, never a value; `details` (`code`, `pointer` or `parameter`, `rule`) let a choice
+  branch on a code. A flow error's `retry_after` is Retry's least delay.

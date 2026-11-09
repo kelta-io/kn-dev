@@ -6,7 +6,8 @@
 //! child runs (a subflow, parallel branches, map items) writes its step, the new run state and
 //! the next job in one transaction. A parent that waits holds no worker: each child that ends
 //! enqueues the parent's wake, and the wake reads the children. A tool of [`crate::Tools`] runs
-//! between two transactions under the task's timeout (C8).
+//! between two transactions under the task's timeout (C8); a step tool (kn-dev spec p3/06 C7) in
+//! a savepoint of the second, which commits only with the step.
 //!
 //! A wait (spec p3/08) that has not ended parks its run `WAITING` with no step job: a time
 //! wait's resume job runs at its due time, a signal wait's when a signal is delivered to it (or
@@ -25,12 +26,13 @@ use futures::future::BoxFuture;
 use jiff::{SignedDuration, Timestamp};
 use kn_db::{Db, TenantId, TenantTx};
 use kn_jobs::{GiveUp, Handler, Job, JobError, JobPolicy, JobQueue, NewJob, Outcome};
+use kn_outbox::{Outbox, PendingReceipt};
 use kn_settings::Settings;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::store::{self, Child, End, NewRun, Parked, Position, Run, Step};
-use crate::tools::{Tool, ToolCall, Tools};
+use crate::tools::{StepTool, Tool, ToolCall, Tools};
 use crate::{INVOKE, RunLimits, STEP_KIND};
 
 /// A task's timeout when neither it nor its tool sets one (rule 8: every call has one).
@@ -46,6 +48,7 @@ struct Inner {
     db: Db,
     settings: Settings,
     queue: JobQueue,
+    outbox: Outbox,
     tools: Tools,
     definitions: Mutex<HashMap<(TenantId, Uuid, i32), Arc<Value>>>,
 }
@@ -187,6 +190,20 @@ enum Stepped {
     Done,
     /// Call a tool, then end the step in a second transaction.
     Call(InlineCall),
+    /// Prepare a step tool, then call it and end the step in a second transaction.
+    Step(StepCall),
+}
+
+/// A step tool's call (kn-dev spec p3/06 C7).
+struct StepCall {
+    tool: Arc<dyn StepTool>,
+    parameters: Value,
+    written: Option<Value>,
+    step_id: Uuid,
+    timeout: Duration,
+    token: Uuid,
+    actor: Option<Uuid>,
+    root: Uuid,
 }
 
 struct InlineCall {
@@ -249,12 +266,13 @@ fn is_final(status: &str) -> bool {
 
 impl Engine {
     /// The engine on `queue` (the workers' own, so a step that enqueues the next can wake them),
-    /// with the step-job tools `tools`.
-    pub fn new(db: Db, settings: Settings, queue: JobQueue, tools: Tools) -> Self {
+    /// with the step-job tools `tools`; `outbox` commits a step tool's events with its step.
+    pub fn new(db: Db, settings: Settings, queue: JobQueue, outbox: Outbox, tools: Tools) -> Self {
         Self(Arc::new(Inner {
             db,
             settings,
             queue,
+            outbox,
             tools,
             definitions: Mutex::new(HashMap::new()),
         }))
@@ -326,12 +344,17 @@ impl Inner {
                 let error = FlowError::new(errors::RUN_TIMEOUT, "the run passed its timeoutSeconds");
                 self.fail(&mut tx, &run, error).await?;
             }
-            Wake::Step(token) if run.wake == Some(token) => {
-                if let Stepped::Call(call) = self.step(&mut tx, job, run, limits).await? {
+            Wake::Step(token) if run.wake == Some(token) => match self.step(&mut tx, job, run, limits).await? {
+                Stepped::Done => {}
+                Stepped::Call(call) => {
                     tx.commit().await?;
                     return self.call(job, run_id, call).await;
                 }
-            }
+                Stepped::Step(call) => {
+                    tx.commit().await?;
+                    return self.call_in_step(job, run_id, call).await;
+                }
+            },
             Wake::Child(wait) if awaits(&run, wait) => self.wake(&mut tx, run, limits).await?,
             Wake::Resume(wait) if awaits(&run, wait) => match due(&run) {
                 Some(at) if at > Timestamp::now() => {
@@ -359,9 +382,23 @@ impl Inner {
         self.done(job, tx).await
     }
 
-    async fn done(&self, job: &Job, mut tx: TenantTx<'_>) -> Result<Outcome, JobError> {
+    async fn done(&self, job: &Job, tx: TenantTx<'_>) -> Result<Outcome, JobError> {
+        self.done_with(job, tx, Vec::new()).await
+    }
+
+    /// [`Inner::done`], committing a step tool's events `pending` with it.
+    async fn done_with(
+        &self,
+        job: &Job,
+        mut tx: TenantTx<'_>,
+        pending: Vec<PendingReceipt>,
+    ) -> Result<Outcome, JobError> {
         job.complete(&mut tx).await?;
-        tx.commit().await?;
+        if pending.is_empty() {
+            tx.commit().await?;
+        } else {
+            self.outbox.commit(tx, pending).await.map_err(outbox_error)?;
+        }
         self.queue.wake();
         Ok(Outcome::Done)
     }
@@ -394,6 +431,24 @@ impl Inner {
         sequence: i32,
         limits: RunLimits,
     ) -> Result<Option<Ctx>, JobError> {
+        match self.read_ctx(tx, run, sequence, limits).await? {
+            Ok(ctx) => Ok(Some(ctx)),
+            Err((run, error)) => {
+                self.fail(tx, &run, error).await?;
+                Ok(None)
+            }
+        }
+    }
+
+    /// [`Self::ctx`] without failing the run: the run and its error when its flow version or
+    /// state cannot be read.
+    async fn read_ctx(
+        &self,
+        tx: &mut TenantTx<'_>,
+        run: Run,
+        sequence: i32,
+        limits: RunLimits,
+    ) -> Result<Result<Ctx, (Run, FlowError)>, JobError> {
         let definition = self.definition(tx, &run).await?;
         let found = definition.and_then(|definition| {
             let name = run.current_state.clone()?;
@@ -402,10 +457,9 @@ impl Inner {
         });
         let Some((definition, name, state)) = found else {
             let error = FlowError::new(errors::TASK_FAILED, "the run's flow version or state cannot be read");
-            self.fail(tx, &run, error).await?;
-            return Ok(None);
+            return Ok(Err((run, error)));
         };
-        Ok(Some(Ctx {
+        Ok(Ok(Ctx {
             raw: run.state.clone().unwrap_or_else(|| json!({})),
             level: Level::parse(Some(run.step_logging.as_str())),
             step_id: run.step_id.unwrap_or_else(Uuid::now_v7),
@@ -570,6 +624,8 @@ impl Inner {
         let attempt = u32::try_from(ctx.run.attempt).unwrap_or(1);
         match errors::route(retry.as_ref(), ctx.state.get("catch"), &error, attempt) {
             Route::Retry { delay } => {
+                // Kn-dev spec p3/06 D5: never before the error's own retry time.
+                let delay = error.retry_after.map_or(delay, |after| delay.max(after));
                 let logged = Logged {
                     retrying: true,
                     ..Logged::failed(&error, false)
@@ -777,11 +833,13 @@ impl Inner {
             self.subflow(tx, ctx, &flow, parameters).await?;
             return Ok(Stepped::Done);
         }
-        let Some(engine) = self.tools.get(key) else {
+        let step_tool = self.tools.get_step(key);
+        let engine = self.tools.get(key);
+        if step_tool.is_none() && engine.is_none() {
             let error = FlowError::new(errors::TASK_FAILED, format!("no engine runs the tool {key} yet"));
             self.route(tx, ctx, error).await?;
             return Ok(Stepped::Done);
-        };
+        }
         // C8: the task's timeout, else the tool's, at most the tool's ceiling and below the
         // step job's own.
         let mut seconds = ctx
@@ -796,13 +854,143 @@ impl Inner {
         let budget = job.policy.timeout.saturating_sub(Duration::from_secs(30));
         let timeout = Duration::from_secs(seconds.max(1)).min(budget.max(Duration::from_secs(1)));
         store::begin_attempt(tx, ctx.run.id, ctx.step_id).await?;
+        let token = ctx.run.wake.unwrap_or_default();
+        if let Some(tool) = step_tool {
+            return Ok(Stepped::Step(StepCall {
+                tool,
+                parameters,
+                written: ctx.state.get("parameters").cloned(),
+                step_id: ctx.step_id,
+                timeout,
+                token,
+                actor: ctx.run.actor_id,
+                root: ctx.run.root(),
+            }));
+        }
+        let Some(tool) = engine else { return Ok(Stepped::Done) };
         Ok(Stepped::Call(InlineCall {
-            tool: engine,
+            tool,
             parameters,
             step_id: ctx.step_id,
             timeout,
-            token: ctx.run.wake.unwrap_or_default(),
+            token,
         }))
+    }
+
+    /// A step tool's call (kn-dev spec p3/06 C3, C7, C13): prepared before the step's
+    /// transaction, then called in a savepoint of it with every statement bounded by what is left
+    /// of the task's timeout. The savepoint is released only when the run is still at the step
+    /// (read under its lock after the call: a cancel meanwhile discards the write) and the result
+    /// passes the step's checks; every other end rolls it back before the step is recorded, so
+    /// Retry and Catch never follow a half-done step and a crash repeats an attempt that never
+    /// committed.
+    async fn call_in_step(&self, job: &Job, run_id: Uuid, call: StepCall) -> Result<Outcome, JobError> {
+        let until = tokio::time::Instant::now() + call.timeout;
+        let timed_out = || {
+            FlowError::new(
+                errors::TIMEOUT,
+                format!("the task passed its timeout of {} s", call.timeout.as_secs()),
+            )
+        };
+        let tool_call = ToolCall {
+            tenant: &job.tenant,
+            run_id,
+            step_id: call.step_id,
+            root_run_id: call.root,
+            actor: call.actor,
+            parameters: &call.parameters,
+            written: call.written.as_ref(),
+        };
+        // C3: outside any transaction, so it may be dropped at the timeout.
+        let prepared = tokio::time::timeout_at(until, call.tool.prepare(tool_call))
+            .await
+            .unwrap_or_else(|_| Err(timed_out()));
+        let limits = RunLimits::of(&self.settings, job.tenant.id()).await;
+        let mut tx = self.db.begin_tenant(&job.tenant).await?;
+        let prepared = match prepared {
+            Ok(prepared) => prepared,
+            Err(error) => return self.end_step(job, tx, run_id, &call, limits, error).await,
+        };
+        let savepoint = tx.savepoint().await?;
+        // C13: each statement's `statement_timeout` is what is left until `until`.
+        tx.bound_statements(Some(until)).await?;
+        let answer = match prepared.call(&mut tx).await {
+            Ok(answer) => {
+                tx.bound_statements(None).await?;
+                answer
+            }
+            Err(error) => {
+                tx.rollback_to_savepoint(savepoint).await?;
+                tx.bound_statements(None).await?;
+                let error = if tokio::time::Instant::now() >= until {
+                    timed_out()
+                } else {
+                    error
+                };
+                return self.end_step(job, tx, run_id, &call, limits, error).await;
+            }
+        };
+        let Some(run) = lock_tree(&mut tx, run_id).await? else {
+            tx.rollback_to_savepoint(savepoint).await?;
+            return self.done(job, tx).await;
+        };
+        if run.is_final() || run.wake != Some(call.token) || run.step_id != Some(call.step_id) {
+            // C7: the run moved on (a cancel): the write is discarded with the result.
+            tx.rollback_to_savepoint(savepoint).await?;
+            return self.done(job, tx).await;
+        }
+        let sequence = run.step_count;
+        let ctx = match self.read_ctx(&mut tx, run, sequence, limits).await? {
+            Ok(ctx) => ctx,
+            Err((_, error)) => {
+                // The tool's write goes; the run fails outside the savepoint, under its tree's
+                // lock again, so the failure is not rolled back with the write.
+                tx.rollback_to_savepoint(savepoint).await?;
+                if let Some(run) = lock_tree(&mut tx, run_id).await?
+                    && !run.is_final()
+                    && run.wake == Some(call.token)
+                    && run.step_id == Some(call.step_id)
+                {
+                    self.fail(&mut tx, &run, error).await?;
+                }
+                return self.done(job, tx).await;
+            }
+        };
+        let action = interpret::complete(&ctx.state, &ctx.raw, answer.output, &ctx.limits.state);
+        let pending = if matches!(action, Action::Error(_) | Action::Fail(_)) {
+            // C7: a result the step cannot keep (`States.ResultTooLarge`) takes its write along.
+            tx.rollback_to_savepoint(savepoint).await?;
+            Vec::new()
+        } else {
+            tx.release_savepoint(savepoint).await?;
+            answer.pending
+        };
+        self.act(&mut tx, &ctx, action).await?;
+        self.done_with(job, tx, pending).await
+    }
+
+    /// Ends a step tool's step whose call failed with `error`, or was never made: nothing it
+    /// wrote is left.
+    async fn end_step(
+        &self,
+        job: &Job,
+        mut tx: TenantTx<'_>,
+        run_id: Uuid,
+        call: &StepCall,
+        limits: RunLimits,
+        error: FlowError,
+    ) -> Result<Outcome, JobError> {
+        let Some(run) = lock_tree(&mut tx, run_id).await? else {
+            return self.done(job, tx).await;
+        };
+        if run.is_final() || run.wake != Some(call.token) || run.step_id != Some(call.step_id) {
+            return self.done(job, tx).await;
+        }
+        let sequence = run.step_count;
+        if let Some(ctx) = self.ctx(&mut tx, run, sequence, limits).await? {
+            self.route(&mut tx, &ctx, error).await?;
+        }
+        self.done(job, tx).await
     }
 
     /// Calls a tool outside any transaction, then ends its step unless the run moved on (a
@@ -823,8 +1011,10 @@ impl Inner {
                 tenant: &job.tenant,
                 run_id,
                 step_id: call.step_id,
+                root_run_id: run.root(),
                 actor: run.actor_id,
                 parameters: &call.parameters,
+                written: None,
             }),
         )
         .await
@@ -1205,6 +1395,14 @@ async fn lock_tree(tx: &mut TenantTx<'_>, id: Uuid) -> Result<Option<Run>, JobEr
 }
 
 /// `States.ParametersInvalid` with each violation's pointer and constraint, never its value.
+/// A step tool's events could not be committed.
+fn outbox_error(error: kn_outbox::OutboxError) -> JobError {
+    match error {
+        kn_outbox::OutboxError::Db(error) => JobError::Db(error),
+        other => JobError::Invalid(other.to_string()),
+    }
+}
+
 fn parameters_invalid(violations: &[core_catalogs::json_schema::Violation]) -> FlowError {
     let problems: Vec<String> = violations
         .iter()

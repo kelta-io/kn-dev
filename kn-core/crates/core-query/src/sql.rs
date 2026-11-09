@@ -281,6 +281,16 @@ pub fn page(source: &Source, collection: &Collection, query: &ListQuery, page: &
     select
 }
 
+/// [`page`] with one row more than the page holds, so a reader learns whether a later page has
+/// any without a count (kn-dev spec p3/06 C9).
+pub fn page_ahead(source: &Source, collection: &Collection, query: &ListQuery, page: &Page) -> SelectStatement {
+    let mut select = filtered(source, query);
+    select.expr(row_json(collection));
+    order(&mut select, collection, &query.sort);
+    select.limit(page.size.saturating_add(1)).offset(page.offset());
+    select
+}
+
 /// The record `id` (R5).
 pub fn by_id(source: &Source, collection: &Collection, id: Uuid) -> SelectStatement {
     let mut select = source.select();

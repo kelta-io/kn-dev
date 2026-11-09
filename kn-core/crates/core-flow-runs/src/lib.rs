@@ -10,8 +10,9 @@
 //!   `flow-run-steps` read only; a flow with runs not final is not deleted (C17); a `flow.run`
 //!   scheduled job names a flow and an input it accepts (C16).
 //! - [`job`]: the `flow.run` job type: its job run ends when its flow run ends (C16).
-//! - [`tools`]: the tools that run in a step job (none ship in this slice: `flow.invoke` and
-//!   subflow tools are child runs).
+//! - [`tools`]: the tools that run in a step job: a [`Tool`] between two transactions, a
+//!   [`StepTool`] (kn-core's record tools, kn-dev spec p3/06) in a savepoint of the step's own
+//!   (`flow.invoke` and subflow tools are child runs).
 //! - `signals`: `flow-signals` (spec p3/08): a signal sent to a root run ends the first wait of
 //!   its tree for its name and key, or waits for one (C8–C14). Waits themselves are the engine's.
 
@@ -30,7 +31,7 @@ use kn_settings::Settings;
 pub use core_flows::errors::{self, FlowError};
 pub use engine::Engine;
 pub use job::FlowRunJob;
-pub use tools::{Tool, ToolCall, Tools};
+pub use tools::{Prepared, StepAnswer, StepTool, Tool, ToolCall, Tools};
 
 /// The run log.
 pub const FLOW_RUNS: &str = "flow-runs";

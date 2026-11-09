@@ -106,6 +106,11 @@ impl Identity {
             run: true,
         }
     }
+
+    /// The tenant's slug: the base of the answer's links.
+    pub fn slug(&self) -> &str {
+        &self.tenant.slug
+    }
 }
 
 /// The assertion's user and the grant read for it in step 2.

@@ -1,6 +1,6 @@
 //! Error names and what a state does with one (spec p3/03 C5, C6, C8; p3/02 C15, C16): the
 //! engine's names, `States.ALL`, a retrier's backoff and a catcher's target. kn-protocol's
-//! `flow-run-error.v1` is the shape `{name, cause}`.
+//! `flow-run-error.v1` is the shape `{name, cause, details}`.
 
 use std::time::Duration;
 
@@ -48,6 +48,9 @@ pub const RUN_LEVEL: [&str; 3] = [RUN_TIMEOUT, STEP_LIMIT_EXCEEDED, ABANDONED];
 /// The longest `cause`.
 pub const MAX_CAUSE: usize = 1000;
 
+/// The most `details` of one error.
+pub const MAX_DETAILS: usize = 100;
+
 /// An error a state raised: its name and a cause without record values.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FlowError {
@@ -55,6 +58,52 @@ pub struct FlowError {
     pub name: String,
     /// What happened, at most [`MAX_CAUSE`] characters.
     pub cause: Option<String>,
+    /// A record tool's refusal: one entry per error object of the record answer (kn-dev spec
+    /// p3/06 C6), at most [`MAX_DETAILS`]; empty on every other error.
+    pub details: Vec<Detail>,
+    /// The earliest next attempt a retrier may make (kn-dev spec p3/06 D5: an exhausted
+    /// admission budget's retry time). Not stored.
+    pub retry_after: Option<Duration>,
+}
+
+/// One error object of a record tool's refusal: where and what, never a value.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Detail {
+    /// The error object's `code`.
+    pub code: String,
+    /// The error object's `source.pointer`.
+    pub pointer: Option<String>,
+    /// The error object's `source.parameter`.
+    pub parameter: Option<String>,
+    /// The validation rule's name.
+    pub rule: Option<String>,
+}
+
+impl Detail {
+    fn to_json(&self) -> Value {
+        let mut detail = Map::new();
+        detail.insert("code".into(), json!(self.code));
+        for (key, value) in [
+            ("pointer", &self.pointer),
+            ("parameter", &self.parameter),
+            ("rule", &self.rule),
+        ] {
+            if let Some(value) = value {
+                detail.insert(key.into(), json!(value));
+            }
+        }
+        Value::Object(detail)
+    }
+
+    fn from_json(value: &Value) -> Option<Self> {
+        let text = |key: &str| value.get(key).and_then(Value::as_str).map(str::to_owned);
+        Some(Self {
+            code: text("code")?,
+            pointer: text("pointer"),
+            parameter: text("parameter"),
+            rule: text("rule"),
+        })
+    }
 }
 
 impl FlowError {
@@ -64,7 +113,23 @@ impl FlowError {
         Self {
             name: name.to_owned(),
             cause: Some(cause.chars().take(MAX_CAUSE).collect()),
+            details: Vec::new(),
+            retry_after: None,
         }
+    }
+
+    /// With `details`, at most [`MAX_DETAILS`] of them.
+    #[must_use]
+    pub fn with_details(mut self, details: Vec<Detail>) -> Self {
+        self.details = details.into_iter().take(MAX_DETAILS).collect();
+        self
+    }
+
+    /// With the earliest next attempt `after` from now.
+    #[must_use]
+    pub fn retry_after(mut self, after: Duration) -> Self {
+        self.retry_after = Some(after);
+        self
     }
 
     /// `name` without a cause.
@@ -72,6 +137,8 @@ impl FlowError {
         Self {
             name: name.to_owned(),
             cause: None,
+            details: Vec::new(),
+            retry_after: None,
         }
     }
 
@@ -80,12 +147,16 @@ impl FlowError {
         RUN_LEVEL.contains(&self.name.as_str())
     }
 
-    /// `{name, cause}`, as a run, a step and a catcher's `resultPath` hold it.
+    /// `{name, cause, details}`, as a run, a step and a catcher's `resultPath` hold it.
     pub fn to_json(&self) -> Value {
         let mut error = Map::new();
         error.insert("name".into(), json!(self.name));
         if let Some(cause) = &self.cause {
             error.insert("cause".into(), json!(cause));
+        }
+        if !self.details.is_empty() {
+            let details = self.details.iter().map(Detail::to_json).collect();
+            error.insert("details".into(), Value::Array(details));
         }
         Value::Object(error)
     }
@@ -100,12 +171,19 @@ impl FlowError {
         Self::new(wrapper, cause)
     }
 
-    /// The error a stored `{name, cause}` holds, `None` when it is not one.
+    /// The error a stored `{name, cause, details}` holds, `None` when it is not one.
     pub fn from_json(value: &Value) -> Option<Self> {
         let name = value.get("name")?.as_str()?;
+        let details = value
+            .get("details")
+            .and_then(Value::as_array)
+            .map(|details| details.iter().filter_map(Detail::from_json).collect())
+            .unwrap_or_default();
         Some(Self {
             name: name.to_owned(),
             cause: value.get("cause").and_then(Value::as_str).map(str::to_owned),
+            details,
+            retry_after: None,
         })
     }
 }

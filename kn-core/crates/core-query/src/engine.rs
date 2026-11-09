@@ -74,6 +74,17 @@ pub struct Listed {
     pub total: u64,
 }
 
+/// One page of a list read without a count (kn-dev spec p3/06 C9).
+#[derive(Clone, Debug)]
+pub struct Ahead {
+    /// The records of the page, served fields only.
+    pub records: Vec<Record>,
+    /// Each record's ciphertext, in the same order.
+    pub sealed: Vec<Sealed>,
+    /// Whether a later page holds any record.
+    pub more: bool,
+}
+
 /// One page of versions.
 #[derive(Clone, Debug)]
 pub struct VersionPage {
@@ -729,6 +740,27 @@ impl Engine {
             .map_err(|e| read_error(collection, e))?;
         let (records, sealed) = decode_sealed(collection, &found)?;
         Ok(Listed { records, sealed, total })
+    }
+
+    /// One page of `query` without a count (kn-dev spec p3/06 C9): one row more than the page
+    /// holds is read and tells whether a later page has any.
+    pub async fn list_ahead(
+        &self,
+        tx: &mut TenantTx<'_>,
+        collection: &Collection,
+        query: &ListQuery,
+        page: &Page,
+    ) -> Result<Ahead, EngineError> {
+        let source = Source::of(tx, collection).map_err(|e| read_error(collection, e))?;
+        let found = rows(tx, &sql::page_ahead(&source, collection, query, page))
+            .await
+            .map_err(|e| read_error(collection, e))?;
+        let (mut records, mut sealed) = decode_sealed(collection, &found)?;
+        let size = usize::try_from(page.size).unwrap_or(usize::MAX);
+        let more = records.len() > size;
+        records.truncate(size);
+        sealed.truncate(size);
+        Ok(Ahead { records, sealed, more })
     }
 
     /// `GET` by id, or by display field (R5, R6), of a record `scope` admits: one outside it

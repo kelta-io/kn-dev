@@ -46,6 +46,11 @@ files=(
   flows/flow-corpus.v1.json
   flows/flow-run-trigger.v1.schema.json
   flows/flow-run-error.v1.schema.json
+  flows/tools/record.create.v1.schema.json
+  flows/tools/record.update.v1.schema.json
+  flows/tools/record.delete.v1.schema.json
+  flows/tools/record.query.v1.schema.json
+  flows/tools/record.aggregate.v1.schema.json
   flows/flow-layout.v1.schema.json
   flows/flow-signals.v1.schema.json
   catalogs/trigger-types.v1.schema.json

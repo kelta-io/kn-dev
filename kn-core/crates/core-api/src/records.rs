@@ -59,6 +59,10 @@ use crate::{body, etag, field_gate, jsonapi};
 pub const PAGE_SIZE_DEFAULT: &str = "query.page-size.default";
 /// `query.page-size.max-http`.
 pub const PAGE_SIZE_MAX_HTTP: &str = "query.page-size.max-http";
+/// `query.page-size.max-internal`: a record tool's largest page (kn-dev spec p3/06 C9).
+pub const PAGE_SIZE_MAX_INTERNAL: &str = "query.page-size.max-internal";
+/// `flows.record-query.page-size`: a record tool's page when its task names none (C9).
+pub const FLOWS_PAGE_SIZE: &str = "flows.record-query.page-size";
 /// `query.filter.in-max-values` (C18).
 pub const IN_MAX_VALUES: &str = "query.filter.in-max-values";
 /// `query.cascade.max-records` (C22).
@@ -696,12 +700,17 @@ struct Call<'a, G: Gate> {
 }
 
 impl<G: Gate> Call<'_, G> {
-    /// The field keys a projection opens sealed values with: none for a record tool, whose reads
-    /// never open a value (kn-dev spec p3/06 C8).
-    fn opening<'k>(&self, keys: Option<&'k Arc<core_protection::FieldKeys>>) -> Option<&'k core_protection::FieldKeys> {
+    /// How `projection` treats sealed values: a request opens them with `keys`; a record tool's
+    /// read never opens one (kn-dev spec p3/06 C8).
+    fn sealing<'k>(
+        &self,
+        projection: crate::formulas::Projection<'k>,
+        keys: Option<&'k Arc<core_protection::FieldKeys>>,
+        tenant: Uuid,
+    ) -> crate::formulas::Projection<'k> {
         match self.origin {
-            Origin::Http => keys.map(AsRef::as_ref),
-            Origin::Tool(_) => None,
+            Origin::Http => projection.opening(keys.map(AsRef::as_ref), tenant),
+            Origin::Tool(_) => projection.withholding(),
         }
     }
 }
@@ -1262,8 +1271,12 @@ async fn within<G: Gate>(
     let mut data = if matches!(op, Op::Delete(_)) {
         None
     } else if let Some(read_scope) = &read_scope {
-        let mut resource = crate::formulas::Projection::new(collection, call.formula)?
-            .opening(call.opening(state.engine.field_keys()), tx.tenant().as_uuid())
+        let mut resource = call
+            .sealing(
+                crate::formulas::Projection::new(collection, call.formula)?,
+                state.engine.field_keys(),
+                tx.tenant().as_uuid(),
+            )
             .resource_sealed(&written.record, &sealed, None, read_scope, &ctx.links)?;
         if let Some(extension) = &extension {
             let ids = record_extension::ids([&resource]);
@@ -1444,15 +1457,52 @@ async fn perform<G: Gate>(
             let mut query = grammar::parse(params, collection, in_max).map_err(ApiError::from)?;
             // The read decision's scope narrows the list (spec p2/02).
             query.filters.extend(scope.conditions().iter().cloned());
-            let limits = PageLimits {
-                default_size: view.u64_or(PAGE_SIZE_DEFAULT, 20),
-                max_size: view.u64_or(PAGE_SIZE_MAX_HTTP, 200),
+            let limits = match call.origin {
+                Origin::Http => PageLimits {
+                    default_size: view.u64_or(PAGE_SIZE_DEFAULT, 20),
+                    max_size: view.u64_or(PAGE_SIZE_MAX_HTTP, 200),
+                },
+                Origin::Tool(_) => PageLimits {
+                    default_size: view.u64_or(FLOWS_PAGE_SIZE, 200),
+                    max_size: view.u64_or(PAGE_SIZE_MAX_INTERNAL, 1000),
+                },
             };
             let page = Page::parse(query.page_number.as_deref(), query.page_size.as_deref(), &limits);
+            if let Origin::Tool(_) = call.origin {
+                // Kn-dev spec p3/06 C9: one row ahead instead of a count; no include.
+                let ahead = state
+                    .engine
+                    .list_ahead(tx, &scope.view(collection), &query, &page)
+                    .await?;
+                let projection = call.sealing(
+                    crate::formulas::Projection::new(collection, call.formula)?,
+                    state.engine.field_keys(),
+                    tx.tenant().as_uuid(),
+                );
+                let mut resources = ahead
+                    .records
+                    .iter()
+                    .zip(&ahead.sealed)
+                    .map(|(record, sealed)| {
+                        projection.resource_sealed(record, sealed, query.fields.as_ref(), scope, &ctx.links)
+                    })
+                    .collect::<Result<Vec<_>, _>>()?;
+                if query.fields.is_none() {
+                    computed_into(state, tx, collection, &mut resources).await?;
+                }
+                let document = json!({
+                    "data": resources,
+                    "meta": {"page": {"number": page.number, "size": page.size}, "hasMore": ahead.more},
+                });
+                return Ok(Done::Read(Answer::of(document)));
+            }
             // 10.
             let listed = state.engine.list(tx, &scope.view(collection), &query, &page).await?;
-            let projection = crate::formulas::Projection::new(collection, call.formula)?
-                .opening(call.opening(state.engine.field_keys()), tx.tenant().as_uuid());
+            let projection = call.sealing(
+                crate::formulas::Projection::new(collection, call.formula)?,
+                state.engine.field_keys(),
+                tx.tenant().as_uuid(),
+            );
             let mut resources = listed
                 .records
                 .iter()
@@ -1476,8 +1526,12 @@ async fn perform<G: Gate>(
             let included = scanned(call, tx, collection, caller, scope, params, &[]).await?;
             let fields = grammar::get_params(params, collection).map_err(ApiError::from)?;
             let (record, sealed) = state.engine.get_sealed(tx, collection, id, scope).await?;
-            let data = crate::formulas::Projection::new(collection, call.formula)?
-                .opening(call.opening(state.engine.field_keys()), tx.tenant().as_uuid())
+            let data = call
+                .sealing(
+                    crate::formulas::Projection::new(collection, call.formula)?,
+                    state.engine.field_keys(),
+                    tx.tenant().as_uuid(),
+                )
                 .resource_sealed(&record, &sealed, fields.as_ref(), scope, &ctx.links)?;
             let mut data = data;
             if fields.is_none() {
@@ -1893,8 +1947,11 @@ impl Includes {
             if !projections.contains_key(index) {
                 projections.insert(
                     *index,
-                    crate::formulas::Projection::new(target, call.formula)?
-                        .opening(call.opening(call.state.engine.field_keys()), tx.tenant().as_uuid()),
+                    call.sealing(
+                        crate::formulas::Projection::new(target, call.formula)?,
+                        call.state.engine.field_keys(),
+                        tx.tenant().as_uuid(),
+                    ),
                 );
             }
             let projection = projections

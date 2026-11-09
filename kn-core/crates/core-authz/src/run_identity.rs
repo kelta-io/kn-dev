@@ -1,6 +1,6 @@
-//! Source scans of kn-dev spec p3/06 C2: who builds a run identity. The identity carries the
-//! authority an assertion's `sub` carries, so a new caller is a review prompt: add it to the
-//! spec first, then here.
+//! Source scans of kn-dev spec p3/06 C2: who builds a run identity, and who writes the run's
+//! actor it is built from. Both carry the authority an assertion's `sub` carries, so a new caller
+//! is a review prompt: add it to the spec first, then here.
 
 use crate::field_access::scans::{set, users_of};
 
@@ -10,6 +10,32 @@ fn only_the_record_tools_build_it() {
         users_of(&[concat!("Identity::", "run(")]),
         set(&["core-authz/src/records.rs"])
     );
-    // The record tools land with the flow engine (spec p3/03); until then nothing builds one.
-    assert_eq!(users_of(&[concat!(".run_", "identity(")]), set(&[]));
+    assert_eq!(
+        users_of(&[concat!(".run_", "identity(")]),
+        set(&["kn-core/src/record_tools.rs"])
+    );
+}
+
+/// The actor columns of `flow-runs` now carry the authority an assertion's `sub` carries (spec
+/// p3/06 C2), so only the engine writes them: one insert, fed by the runs the engine starts (a
+/// queued job's `runAs`, a child's parent) and by an event's run (the flow's active `runAs`,
+/// spec p3/09 C8), and no update.
+#[test]
+fn actor_columns_are_written_only_by_the_engine() {
+    assert_eq!(
+        users_of(&[concat!("INTO ", "flow_run ")]),
+        set(&["core-flow-runs/src/store.rs"])
+    );
+    assert_eq!(
+        users_of(&[concat!("NewRun ", "{")]),
+        set(&[
+            "core-flow-runs/src/engine.rs",
+            "core-flow-runs/src/events.rs",
+            "core-flow-runs/src/job.rs"
+        ])
+    );
+    assert_eq!(
+        users_of(&[concat!("actor_id ", "= $"), concat!("actor_source ", "= $")]),
+        set(&[])
+    );
 }

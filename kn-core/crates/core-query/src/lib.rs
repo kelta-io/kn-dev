@@ -23,7 +23,7 @@ pub mod sql;
 mod testing;
 
 pub use engine::{
-    CollectionSnapshotSource, Definition, DeleteOptions, DiffTarget, Engine, Fresh, HistoryRecord, Listed,
+    Ahead, CollectionSnapshotSource, Definition, DeleteOptions, DiffTarget, Engine, Fresh, HistoryRecord, Listed,
     MetadataSnapshot, Resolved, VersionPage, etag, served,
 };
 pub use error::{EngineError, QueryError};

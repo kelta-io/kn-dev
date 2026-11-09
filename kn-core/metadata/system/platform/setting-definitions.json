@@ -3824,6 +3824,24 @@
       "exposure": "admin"
     },
     {
+      "key": "flows.record-query.page-size",
+      "label": "Record query page size",
+      "description": "The page record.query reads when its task names no pageSize; at most query.page-size.max-internal (spec p3/06 C9).",
+      "category": "flows",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 10000
+      },
+      "default": 200,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
       "key": "flows.map.max-items",
       "label": "Map items",
       "description": "The most items one map state runs; more fail it States.ParametersInvalid (spec p3/03 C9).",

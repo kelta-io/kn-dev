@@ -208,6 +208,9 @@ A record tool's call (spec p3/06, [`flows.md`](flows.md) → Record tools) answe
 stands for, plus `403 FLOW_ACCESS_DENIED` (`Flows may not <action> <collection>`) for a collection
 whose `flowAccess` does not allow the tool, and `401` for a run whose actor is no `ACTIVE` user of
 the tenant.
+The tool raises the flow error its answer names (`Record.NotFound`, `.Forbidden`, `.Invalid`,
+`.RuleFailed`, `.Conflict`, `.QuotaExceeded`, `.QueryInvalid`, `.Busy`, `.ActorUnavailable`; a
+statement timeout is `States.Timeout`), with `details` of codes and pointers and never a value.
 
 ## Field security (spec p2/24)
 

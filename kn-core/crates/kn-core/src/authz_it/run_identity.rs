@@ -13,7 +13,7 @@ use core_metadata::Amr;
 use super::*;
 
 /// The record routes' state as `service()` wires it, on `h`'s database.
-async fn state(h: &Harness) -> (RecordsState<RecordGate>, RecordGate) {
+pub(super) async fn state(h: &Harness) -> (RecordsState<RecordGate>, RecordGate) {
     let nats = kn_nats::Nats::connect(&h._server.config(), "run-identity", kn_nats::NatsOptions::default()).unwrap();
     nats.wait_connected(Duration::from_secs(10)).await.unwrap();
     let authorization = Arc::new(core_authz::runtime::TenantAuthorization::new(

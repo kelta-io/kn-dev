@@ -3,7 +3,7 @@
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use core_flow_runs::{Engine, FlowError, FlowRunJob, Tool, ToolCall, Tools, errors};
+use core_flow_runs::{Engine, FlowError, FlowRunJob, Prepared, StepAnswer, StepTool, Tool, ToolCall, Tools, errors};
 use core_jobs::engine;
 use futures::FutureExt as _;
 use kn_jobs::Workers;
@@ -23,7 +23,13 @@ async fn workers(h: &Harness, tools: Tools) -> Workers {
     tenants.load().await.unwrap();
     let settings = settings(h).await;
     let queue = engine::queue();
-    let flows = Engine::new(h.db.clone(), settings.clone(), queue.clone(), tools);
+    let flows = Engine::new(
+        h.db.clone(),
+        settings.clone(),
+        queue.clone(),
+        h.emitter.outbox().clone(),
+        tools,
+    );
     let job = FlowRunJob::new(h.db.clone(), settings.clone(), queue.clone());
     let mut engines = super::jobs::engines(h).await;
     engines.types = vec![(core_flow_runs::JOB_TYPE, Arc::new(job))];
@@ -182,6 +188,84 @@ impl Tool for Held {
         }
         .boxed()
     }
+}
+
+/// A record tool's stand-in (kn-dev spec p3/06 C7): writes a mark in the step's transaction;
+/// with `hold`, its first call then waits for `release`, saying on `entered` that it wrote; with
+/// `fail`, it fails after writing; with `lose_state`, it also points its run at a state the
+/// definition lacks, so the engine cannot read the step's context after the call.
+#[derive(Default)]
+struct Writer {
+    calls: AtomicUsize,
+    hold: bool,
+    fail: bool,
+    lose_state: bool,
+    entered: Notify,
+    release: Notify,
+}
+
+struct Write<'a> {
+    writer: &'a Writer,
+    step: Uuid,
+}
+
+impl StepTool for Writer {
+    fn prepare<'a>(&'a self, call: ToolCall<'a>) -> BoxFuture<'a, Result<Box<dyn Prepared + 'a>, FlowError>> {
+        let step = call.step_id;
+        async move { Ok(Box::new(Write { writer: self, step }) as Box<dyn Prepared + 'a>) }.boxed()
+    }
+}
+
+impl Prepared for Write<'_> {
+    fn call<'t, 'db>(self: Box<Self>, tx: &'t mut TenantTx<'db>) -> BoxFuture<'t, Result<StepAnswer, FlowError>>
+    where
+        Self: 't,
+    {
+        async move {
+            sqlx::query("INSERT INTO step_mark (step) VALUES ($1)")
+                .bind(self.step)
+                .execute(tx.conn())
+                .await
+                .map_err(|e| FlowError::new(errors::TASK_FAILED, e.to_string()))?;
+            if self.writer.lose_state {
+                sqlx::query("UPDATE flow_run SET current_state = 'Nowhere' WHERE step_id = $1")
+                    .bind(self.step)
+                    .execute(tx.conn())
+                    .await
+                    .map_err(|e| FlowError::new(errors::TASK_FAILED, e.to_string()))?;
+            }
+            let first = self.writer.calls.fetch_add(1, Ordering::SeqCst) == 0;
+            if first && self.writer.hold {
+                self.writer.entered.notify_one();
+                self.writer.release.notified().await;
+            }
+            if self.writer.fail {
+                return Err(FlowError::new("Test.Fail", "the test tool failed after writing"));
+            }
+            Ok(StepAnswer {
+                output: json!({"wrote": true}),
+                pending: Vec::new(),
+            })
+        }
+        .boxed()
+    }
+}
+
+/// The table the [`Writer`] marks, and its marks.
+async fn step_marks(h: &Harness) {
+    let mut admin = h.tdb.admin().await;
+    sqlx::raw_sql("CREATE TABLE step_mark (step uuid NOT NULL); GRANT SELECT, INSERT ON step_mark TO PUBLIC")
+        .execute(&mut admin)
+        .await
+        .unwrap();
+}
+
+async fn marks(h: &Harness) -> i64 {
+    let mut admin = h.tdb.admin().await;
+    sqlx::query_scalar("SELECT count(*) FROM step_mark")
+        .fetch_one(&mut admin)
+        .await
+        .unwrap()
 }
 
 fn prepare_then(task: Value) -> Value {
@@ -485,6 +569,125 @@ async fn abandoned_step_fails_the_run(pool: PgPoolOptions, connect: PgConnectOpt
     let ended = run(&h, &run_id).await;
     assert_eq!(ended["status"], "FAILED", "{ended}");
     assert_eq!(error_name(&ended), errors::ABANDONED, "{ended}");
+    h.stop().await;
+}
+
+/// Kn-dev spec p3/06 C7: a step tool's write commits with its step: a tool that fails after
+/// writing leaves nothing, and Catch follows a step that wrote nothing.
+#[sqlx::test(migrations = false)]
+async fn a_failed_step_tool_leaves_nothing(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    step_marks(&h).await;
+    tool_row(&h, "test.write").await;
+    let writer = Arc::new(Writer {
+        fail: true,
+        ..Writer::default()
+    });
+    let workers = workers(&h, Tools::new().with_step("test.write", writer.clone())).await;
+    let definition = json!({"startAt": "Work", "states": {
+        "Work": {"type": "task", "tool": "test.write", "next": "Done",
+            "catch": [{"errorEquals": ["Test.Fail"], "next": "Caught"}]},
+        "Caught": {"type": "succeed"},
+        "Done": {"type": "succeed"},
+    }});
+    let id = flow(&h, "fails-after-writing", definition, json!({})).await;
+    let run_id = launch(&h, &id, json!({})).await;
+    drain(&workers).await;
+    let ended = run(&h, &run_id).await;
+    assert_eq!(ended["status"], "SUCCEEDED", "{ended}");
+    assert_eq!(writer.calls.load(Ordering::SeqCst), 1);
+    assert_eq!(marks(&h).await, 0, "the failed step's write rolled back");
+    h.stop().await;
+}
+
+/// Kn-dev spec p3/06 C7: a step whose context cannot be read after its tool's call fails its
+/// run with `States.TaskFailed`, and the tool's write goes: the failure is not rolled back with
+/// the write, so the run never stays running without a step job.
+#[sqlx::test(migrations = false)]
+async fn an_unreadable_step_after_a_tool_fails_the_run(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    step_marks(&h).await;
+    tool_row(&h, "test.write").await;
+    let writer = Arc::new(Writer {
+        lose_state: true,
+        ..Writer::default()
+    });
+    let workers = workers(&h, Tools::new().with_step("test.write", writer.clone())).await;
+    let definition =
+        json!({"startAt": "Work", "states": {"Work": {"type": "task", "tool": "test.write", "end": true}}});
+    let id = flow(&h, "loses-its-state", definition, json!({})).await;
+    let run_id = launch(&h, &id, json!({})).await;
+    drain(&workers).await;
+    let ended = run(&h, &run_id).await;
+    assert_eq!(ended["status"], "FAILED", "{ended}");
+    assert_eq!(error_name(&ended), errors::TASK_FAILED, "{ended}");
+    assert_eq!(writer.calls.load(Ordering::SeqCst), 1);
+    assert_eq!(marks(&h).await, 0, "the step's write rolled back");
+    h.stop().await;
+}
+
+/// Kn-dev spec p3/06 C7: a run cancelled while a step tool runs discards the tool's write.
+#[sqlx::test(migrations = false)]
+async fn cancel_during_a_record_step_discards_its_write(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    step_marks(&h).await;
+    tool_row(&h, "test.write").await;
+    let writer = Arc::new(Writer {
+        hold: true,
+        ..Writer::default()
+    });
+    let workers = Arc::new(workers(&h, Tools::new().with_step("test.write", writer.clone())).await);
+    let definition =
+        json!({"startAt": "Work", "states": {"Work": {"type": "task", "tool": "test.write", "end": true}}});
+    let id = flow(&h, "writes", definition, json!({})).await;
+    let run_id = launch(&h, &id, json!({})).await;
+    let stepping = {
+        let workers = workers.clone();
+        tokio::spawn(async move { workers.run_once().await.unwrap() })
+    };
+    tokio::time::timeout(Duration::from_secs(10), writer.entered.notified())
+        .await
+        .unwrap();
+    let (status, body) = cancel(&h, &run_id).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    writer.release.notify_one();
+    stepping.await.unwrap();
+    drain(&workers).await;
+    let ended = run(&h, &run_id).await;
+    assert_eq!(ended["status"], "CANCELLED", "{ended}");
+    assert_eq!(ended["output"], Value::Null, "{ended}");
+    assert_eq!(marks(&h).await, 0, "the cancelled step's write rolled back");
+    h.stop().await;
+}
+
+/// Kn-dev spec p3/06 C7: a crash in a step tool's call repeats only the step, whose first
+/// attempt never committed: the write happens once.
+#[sqlx::test(migrations = false)]
+async fn crash_after_a_record_write_writes_once(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    step_marks(&h).await;
+    tool_row(&h, "test.write").await;
+    let writer = Arc::new(Writer {
+        hold: true,
+        ..Writer::default()
+    });
+    let workers = workers(&h, Tools::new().with_step("test.write", writer.clone())).await;
+    let definition =
+        json!({"startAt": "Work", "states": {"Work": {"type": "task", "tool": "test.write", "end": true}}});
+    let id = flow(&h, "crashes", definition, json!({})).await;
+    let run_id = launch(&h, &id, json!({})).await;
+    assert!(
+        crash_after(&workers, Duration::from_secs(2)).await,
+        "the first call holds"
+    );
+    assert_eq!(writer.calls.load(Ordering::SeqCst), 1);
+    assert_eq!(marks(&h).await, 0, "the dropped attempt committed nothing");
+    expire_leases(&h).await;
+    drain(&workers).await;
+    let ended = run(&h, &run_id).await;
+    assert_eq!(ended["status"], "SUCCEEDED", "{ended}");
+    assert_eq!(writer.calls.load(Ordering::SeqCst), 2);
+    assert_eq!(marks(&h).await, 1, "the write happened once");
     h.stop().await;
 }
 

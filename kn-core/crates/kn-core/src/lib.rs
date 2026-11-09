@@ -25,6 +25,7 @@ pub mod migrate;
 pub mod protection;
 pub mod quota;
 pub mod realtime;
+pub mod record_tools;
 pub mod routes;
 pub mod schema;
 pub mod settings;
@@ -281,25 +282,6 @@ pub(crate) fn service_observed(
     // so a step that enqueues the next wakes them.
     let job_scheduler = core_jobs::engine::scheduler(db.clone(), tenants.clone(), settings.clone());
     let job_queue = core_jobs::engine::queue();
-    let flow_engine = core_flow_runs::Engine::new(
-        db.clone(),
-        settings.clone(),
-        job_queue.clone(),
-        core_flow_runs::Tools::new(),
-    );
-    let flow_run_job = core_flow_runs::FlowRunJob::new(db.clone(), settings.clone(), job_queue.clone());
-    // Spec p3/09 C6: events of triggerable entries start event flows on the same queue.
-    let flow_events = Arc::new(kn_nats::work::Work::new(
-        &nats,
-        flow_events::SUBSCRIPTION,
-        flow_events::handler(flow_events::FlowEvents::new(
-            db.clone(),
-            tenants.clone(),
-            settings.clone(),
-            core_flow_runs::events::EventRuns::new(job_queue.clone()),
-        )),
-        settings::work(&settings),
-    ));
     let collections = core_storage::UserCollections::new(db.clone(), Arc::new(collections::Scopes(tenants.clone())));
     let auth = Authenticator::new(verifier, tenants.clone(), db.clone())
         .with_authorization(authorization.clone())
@@ -342,6 +324,28 @@ pub(crate) fn service_observed(
     // Spec p3/05 C3, C5: the secret leaves a credential write's body; answers carry the
     // computed attributes.
     .with_extension(vault::CREDENTIALS, Arc::new(vault::Extension));
+    // Kn-dev spec p3/06: the record tools run in their step's transaction, through the record
+    // entry the API uses, as the run's actor.
+    let flow_engine = core_flow_runs::Engine::new(
+        db.clone(),
+        settings.clone(),
+        job_queue.clone(),
+        outbox.clone(),
+        record_tools::tools(records.clone()),
+    );
+    // Spec p3/09 C6: events of triggerable entries start event flows on the same queue.
+    let flow_events = Arc::new(kn_nats::work::Work::new(
+        &nats,
+        flow_events::SUBSCRIPTION,
+        flow_events::handler(flow_events::FlowEvents::new(
+            db.clone(),
+            tenants.clone(),
+            settings.clone(),
+            core_flow_runs::events::EventRuns::new(job_queue.clone()),
+        )),
+        settings::work(&settings),
+    ));
+    let flow_run_job = core_flow_runs::FlowRunJob::new(db.clone(), settings.clone(), job_queue.clone());
     let vault_closer = (db.clone(), vault_emitter.clone(), settings.clone());
     let authz_state = AuthzState::new(AuthzParts {
         auth: auth.clone(),

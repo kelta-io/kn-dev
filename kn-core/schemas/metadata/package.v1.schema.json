@@ -28272,6 +28272,566 @@
             "type": "object"
           },
           "since": "p3/03"
+        },
+        {
+          "category": "records",
+          "description": "Creates one record as the run's actor through the record route POST /api/{collection}: authorization, field security, validation rules, quotas, history and the record event. Answers the record as the actor reads it (spec p3/06 C1).",
+          "displayName": "Create a record",
+          "errors": [
+            "Record.Forbidden",
+            "Record.Invalid",
+            "Record.RuleFailed",
+            "Record.Conflict",
+            "Record.QuotaExceeded",
+            "Record.NotFound",
+            "Record.Busy",
+            "Record.ActorUnavailable"
+          ],
+          "idempotent": true,
+          "inputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "attributes": {
+                "description": "The record's attributes, as a `POST`'s `data.attributes`. A system-maintained field of a user collection may be written only when named literally here (spec p3/06 C5).",
+                "type": "object"
+              },
+              "collection": {
+                "description": "The collection's name. A literal is a reference of the flow (`x-kn-ref`): it must name a collection whose `flowAccess` the tool needs, or the save answers `400 reference` (no such collection) or `422 FLOW_PARAMETERS_INVALID` (no flow access); the collection cannot be deleted while a flow names it (`409 IN_USE`). A dynamic `collection.$` is checked when the step runs.",
+                "maxLength": 63,
+                "pattern": "^[a-z][a-z0-9_-]*$",
+                "type": "string",
+                "x-kn-ref": {
+                  "by": "key",
+                  "onDelete": "restrict",
+                  "scope": "tenant",
+                  "type": "collections"
+                }
+              },
+              "references": {
+                "description": "To-one references by field name, each the target's resource identifier or `null` to clear it: `{\"owner\": {\"type\": \"users\", \"id\": \"…\"}}`. The tool sends each as the API's `data.relationships.<field>.data`. The member is not `relationships`: run state and flow definitions are served as JSON:API attribute values, which never hold a `relationships` or `links` member (JSON:API 1.1 → Attributes).",
+                "type": "object"
+              }
+            },
+            "required": [
+              "collection",
+              "attributes"
+            ],
+            "type": "object"
+          },
+          "key": "record.create",
+          "kind": "core",
+          "maxTimeoutSeconds": 60,
+          "outputSchema": {
+            "additionalProperties": false,
+            "description": "A record as the actor reads it on the API: fields hidden from the actor are absent, and so are encrypted values and formulas or rollups over them (kn-dev spec p3/06 C8).",
+            "properties": {
+              "attributes": {
+                "type": "object"
+              },
+              "id": {
+                "type": "string"
+              },
+              "meta": {
+                "description": "`protectedFields`: the encrypted fields left out that the actor would be served on the API (spec p2/21 R3).",
+                "type": "object"
+              },
+              "references": {
+                "description": "The to-one references the actor reads, by field name: the target's resource identifier `{type, id}`, or `null`.",
+                "type": "object"
+              },
+              "type": {
+                "description": "The collection's name.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "id",
+              "attributes"
+            ],
+            "type": "object"
+          },
+          "retry": [
+            {
+              "errorEquals": [
+                "Record.Busy"
+              ],
+              "maxRetries": 2
+            }
+          ],
+          "since": "p3/06",
+          "timeoutSeconds": 30
+        },
+        {
+          "category": "records",
+          "description": "Changes the named attributes and references of one record as the run's actor through PATCH /api/{collection}/{id}; the record's other fields stay. Answers the record as the actor reads it (spec p3/06 C1).",
+          "displayName": "Update a record",
+          "errors": [
+            "Record.NotFound",
+            "Record.Forbidden",
+            "Record.Invalid",
+            "Record.RuleFailed",
+            "Record.Conflict",
+            "Record.QuotaExceeded",
+            "Record.Busy",
+            "Record.ActorUnavailable"
+          ],
+          "idempotent": true,
+          "inputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "attributes": {
+                "description": "The attributes to change, as a `PATCH`'s `data.attributes`; the record's others stay as they are. A system-maintained field of a user collection may be written only when named literally here (spec p3/06 C5).",
+                "type": "object"
+              },
+              "collection": {
+                "description": "The collection's name. A literal is a reference of the flow (`x-kn-ref`): it must name a collection whose `flowAccess` the tool needs, or the save answers `400 reference` (no such collection) or `422 FLOW_PARAMETERS_INVALID` (no flow access); the collection cannot be deleted while a flow names it (`409 IN_USE`). A dynamic `collection.$` is checked when the step runs.",
+                "maxLength": 63,
+                "pattern": "^[a-z][a-z0-9_-]*$",
+                "type": "string",
+                "x-kn-ref": {
+                  "by": "key",
+                  "onDelete": "restrict",
+                  "scope": "tenant",
+                  "type": "collections"
+                }
+              },
+              "id": {
+                "description": "The record's id. An id the actor cannot see (missing, outside its owner scope, another tenant's) is `Record.NotFound`.",
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              "references": {
+                "description": "To-one references by field name, each the target's resource identifier or `null` to clear it: `{\"owner\": {\"type\": \"users\", \"id\": \"…\"}}`. The tool sends each as the API's `data.relationships.<field>.data`. The member is not `relationships`: run state and flow definitions are served as JSON:API attribute values, which never hold a `relationships` or `links` member (JSON:API 1.1 → Attributes).",
+                "type": "object"
+              }
+            },
+            "required": [
+              "collection",
+              "id"
+            ],
+            "type": "object"
+          },
+          "key": "record.update",
+          "kind": "core",
+          "maxTimeoutSeconds": 60,
+          "outputSchema": {
+            "additionalProperties": false,
+            "description": "A record as the actor reads it on the API: fields hidden from the actor are absent, and so are encrypted values and formulas or rollups over them (kn-dev spec p3/06 C8).",
+            "properties": {
+              "attributes": {
+                "type": "object"
+              },
+              "id": {
+                "type": "string"
+              },
+              "meta": {
+                "description": "`protectedFields`: the encrypted fields left out that the actor would be served on the API (spec p2/21 R3).",
+                "type": "object"
+              },
+              "references": {
+                "description": "The to-one references the actor reads, by field name: the target's resource identifier `{type, id}`, or `null`.",
+                "type": "object"
+              },
+              "type": {
+                "description": "The collection's name.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "id",
+              "attributes"
+            ],
+            "type": "object"
+          },
+          "retry": [
+            {
+              "errorEquals": [
+                "Record.Busy"
+              ],
+              "maxRetries": 2
+            }
+          ],
+          "since": "p3/06",
+          "timeoutSeconds": 30
+        },
+        {
+          "category": "records",
+          "description": "Deletes one record as the run's actor through DELETE /api/{collection}/{id}: delete guards, cascades, history and the record event (spec p3/06 C4).",
+          "displayName": "Delete a record",
+          "errors": [
+            "Record.NotFound",
+            "Record.Forbidden",
+            "Record.Conflict",
+            "Record.Busy",
+            "Record.ActorUnavailable"
+          ],
+          "idempotent": true,
+          "inputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "collection": {
+                "description": "The collection's name. A literal is a reference of the flow (`x-kn-ref`): it must name a collection whose `flowAccess` the tool needs, or the save answers `400 reference` (no such collection) or `422 FLOW_PARAMETERS_INVALID` (no flow access); the collection cannot be deleted while a flow names it (`409 IN_USE`). A dynamic `collection.$` is checked when the step runs.",
+                "maxLength": 63,
+                "pattern": "^[a-z][a-z0-9_-]*$",
+                "type": "string",
+                "x-kn-ref": {
+                  "by": "key",
+                  "onDelete": "restrict",
+                  "scope": "tenant",
+                  "type": "collections"
+                }
+              },
+              "id": {
+                "description": "The record's id. An id the actor cannot see (missing, outside its owner scope, another tenant's) is `Record.NotFound`.",
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "collection",
+              "id"
+            ],
+            "type": "object"
+          },
+          "key": "record.delete",
+          "kind": "core",
+          "maxTimeoutSeconds": 60,
+          "outputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "deleted": {
+                "const": true
+              },
+              "id": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "id",
+              "deleted"
+            ],
+            "type": "object"
+          },
+          "retry": [
+            {
+              "errorEquals": [
+                "Record.Busy"
+              ],
+              "maxRetries": 2
+            }
+          ],
+          "since": "p3/06",
+          "timeoutSeconds": 30
+        },
+        {
+          "category": "records",
+          "description": "Reads one page of records as the run's actor with the list API's filter, sort and sparse fieldset; hasMore says whether a later page has any, and no count runs (spec p3/06 C9).",
+          "displayName": "Query records",
+          "errors": [
+            "Record.NotFound",
+            "Record.Forbidden",
+            "Record.QueryInvalid",
+            "Record.Busy",
+            "Record.ActorUnavailable"
+          ],
+          "idempotent": true,
+          "inputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "collection": {
+                "description": "The collection's name. A literal is a reference of the flow (`x-kn-ref`): it must name a collection whose `flowAccess` the tool needs, or the save answers `400 reference` (no such collection) or `422 FLOW_PARAMETERS_INVALID` (no flow access); the collection cannot be deleted while a flow names it (`409 IN_USE`). A dynamic `collection.$` is checked when the step runs.",
+                "maxLength": 63,
+                "pattern": "^[a-z][a-z0-9_-]*$",
+                "type": "string",
+                "x-kn-ref": {
+                  "by": "key",
+                  "onDelete": "restrict",
+                  "scope": "tenant",
+                  "type": "collections"
+                }
+              },
+              "fields": {
+                "description": "The sparse fieldset: the attributes and references each record carries.",
+                "items": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "type": "array",
+                "uniqueItems": true
+              },
+              "filter": {
+                "additionalProperties": {
+                  "type": "object"
+                },
+                "description": "AND-ed field conditions in the API's grammar: `{\"<field>\": {\"<op>\": value}}` with the operators `eq`, `neq`, `in`, `isnull`, `gt`, `gte`, `lt`, `lte`, `contains`, `starts`, `ends`, `icontains`, `istarts`, `iends`, `ieq`, `containsAny`, `containsAll` (spec p2/03); `in`, `containsAny` and `containsAll` take an array. An unknown operator is refused, never read as `eq`.",
+                "type": "object"
+              },
+              "page": {
+                "description": "The page, from 1.",
+                "minimum": 1,
+                "type": "integer"
+              },
+              "pageSize": {
+                "description": "Records per page: default `flows.record-query.page-size`, at most `query.page-size.max-internal`; a larger one is served at that maximum, as on the API (spec p1/08 R10), and `page.size` names the size served.",
+                "minimum": 1,
+                "type": "integer"
+              },
+              "sort": {
+                "description": "Fields to sort by, `-` for descending (`[\"-amount\", \"name\"]`); `id` last, as on the API.",
+                "items": {
+                  "pattern": "^-?[A-Za-z][A-Za-z0-9_]*$",
+                  "type": "string"
+                },
+                "type": "array",
+                "uniqueItems": true
+              }
+            },
+            "required": [
+              "collection"
+            ],
+            "type": "object"
+          },
+          "key": "record.query",
+          "kind": "core",
+          "maxTimeoutSeconds": 60,
+          "outputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "hasMore": {
+                "description": "Whether a later page has records.",
+                "type": "boolean"
+              },
+              "page": {
+                "additionalProperties": false,
+                "properties": {
+                  "number": {
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "size": {
+                    "minimum": 1,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "number",
+                  "size"
+                ],
+                "type": "object"
+              },
+              "records": {
+                "items": {
+                  "additionalProperties": false,
+                  "description": "A record as the actor reads it on the API: fields hidden from the actor are absent, and so are encrypted values and formulas or rollups over them (kn-dev spec p3/06 C8).",
+                  "properties": {
+                    "attributes": {
+                      "type": "object"
+                    },
+                    "id": {
+                      "type": "string"
+                    },
+                    "meta": {
+                      "description": "`protectedFields`: the encrypted fields left out that the actor would be served on the API (spec p2/21 R3).",
+                      "type": "object"
+                    },
+                    "references": {
+                      "description": "The to-one references the actor reads, by field name: the target's resource identifier `{type, id}`, or `null`.",
+                      "type": "object"
+                    },
+                    "type": {
+                      "description": "The collection's name.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "id",
+                    "attributes"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "records",
+              "page",
+              "hasMore"
+            ],
+            "type": "object"
+          },
+          "retry": [
+            {
+              "errorEquals": [
+                "Record.Busy"
+              ],
+              "maxRetries": 2
+            }
+          ],
+          "since": "p3/06",
+          "timeoutSeconds": 30
+        },
+        {
+          "category": "records",
+          "description": "Counts, sums, averages and takes the minimum and maximum over the filtered records, optionally by group, as the run's actor with the aggregate API's parameters (spec p3/06 C10).",
+          "displayName": "Aggregate records",
+          "errors": [
+            "Record.NotFound",
+            "Record.Forbidden",
+            "Record.QueryInvalid",
+            "Record.Busy",
+            "Record.ActorUnavailable"
+          ],
+          "idempotent": true,
+          "inputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "avgOf": {
+                "description": "Numeric fields to average.",
+                "items": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "type": "array",
+                "uniqueItems": true
+              },
+              "collection": {
+                "description": "The collection's name. A literal is a reference of the flow (`x-kn-ref`): it must name a collection whose `flowAccess` the tool needs, or the save answers `400 reference` (no such collection) or `422 FLOW_PARAMETERS_INVALID` (no flow access); the collection cannot be deleted while a flow names it (`409 IN_USE`). A dynamic `collection.$` is checked when the step runs.",
+                "maxLength": 63,
+                "pattern": "^[a-z][a-z0-9_-]*$",
+                "type": "string",
+                "x-kn-ref": {
+                  "by": "key",
+                  "onDelete": "restrict",
+                  "scope": "tenant",
+                  "type": "collections"
+                }
+              },
+              "filter": {
+                "additionalProperties": {
+                  "type": "object"
+                },
+                "description": "AND-ed field conditions in the API's grammar: `{\"<field>\": {\"<op>\": value}}` with the operators `eq`, `neq`, `in`, `isnull`, `gt`, `gte`, `lt`, `lte`, `contains`, `starts`, `ends`, `icontains`, `istarts`, `iends`, `ieq`, `containsAny`, `containsAll` (spec p2/03); `in`, `containsAny` and `containsAll` take an array. An unknown operator is refused, never read as `eq`.",
+                "type": "object"
+              },
+              "groupBy": {
+                "description": "The fields to group by (at most `query.aggregate.max-group-by`); none: one group, the whole set.",
+                "items": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "type": "array",
+                "uniqueItems": true
+              },
+              "maxOf": {
+                "description": "Fields to take the maximum of.",
+                "items": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "type": "array",
+                "uniqueItems": true
+              },
+              "minOf": {
+                "description": "Fields to take the minimum of.",
+                "items": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "type": "array",
+                "uniqueItems": true
+              },
+              "sumOf": {
+                "description": "Numeric fields to sum.",
+                "items": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "type": "array",
+                "uniqueItems": true
+              }
+            },
+            "required": [
+              "collection"
+            ],
+            "type": "object"
+          },
+          "key": "record.aggregate",
+          "kind": "core",
+          "maxTimeoutSeconds": 60,
+          "outputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "groupBy": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "groups": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "avg": {
+                      "type": "object"
+                    },
+                    "count": {
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "key": {
+                      "description": "The group's value of each `groupBy` field.",
+                      "type": "object"
+                    },
+                    "max": {
+                      "type": "object"
+                    },
+                    "min": {
+                      "type": "object"
+                    },
+                    "sum": {
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "key",
+                    "count"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "total": {
+                "description": "The filtered set's size.",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "total",
+              "groupBy",
+              "groups"
+            ],
+            "type": "object"
+          },
+          "retry": [
+            {
+              "errorEquals": [
+                "Record.Busy"
+              ],
+              "maxRetries": 2
+            }
+          ],
+          "since": "p3/06",
+          "timeoutSeconds": 30
         }
       ]
     },
@@ -33051,6 +33611,24 @@
           "schema": {
             "maximum": 4194304,
             "minimum": 1024,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "flows",
+          "default": 200,
+          "description": "The page record.query reads when its task names no pageSize; at most query.page-size.max-internal (spec p3/06 C9).",
+          "exposure": "admin",
+          "key": "flows.record-query.page-size",
+          "label": "Record query page size",
+          "schema": {
+            "maximum": 10000,
+            "minimum": 1,
             "type": "integer"
           }
         },

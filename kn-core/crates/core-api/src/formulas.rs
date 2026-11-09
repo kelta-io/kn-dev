@@ -56,6 +56,8 @@ struct Opened {
     values: BTreeMap<String, Value>,
     /// The fields that did not (spec p2/21 R3).
     failed: BTreeSet<String>,
+    /// The fields a keyless projection left sealed (kn-dev spec p3/06 C8).
+    withheld: BTreeSet<String>,
 }
 
 /// One immutable collection plan, shared by every row of a list.
@@ -65,6 +67,8 @@ pub struct Projection<'a> {
     plan: Option<CollectionFormulas>,
     compiler_failures: BTreeMap<String, core_formula::Diagnostic>,
     keys: Option<(&'a FieldKeys, Uuid)>,
+    /// Leaves every encrypted value sealed instead of opening it ([`Projection::withholding`]).
+    withhold: bool,
 }
 impl<'a> Projection<'a> {
     /// Compile metadata once before rendering rows, after the access stage admitted the read.
@@ -103,6 +107,7 @@ impl<'a> Projection<'a> {
             plan,
             compiler_failures,
             keys: None,
+            withhold: false,
         })
     }
 
@@ -111,6 +116,16 @@ impl<'a> Projection<'a> {
     #[must_use]
     pub fn opening(mut self, keys: Option<&'a FieldKeys>, tenant: Uuid) -> Self {
         self.keys = keys.map(|keys| (keys, tenant));
+        self
+    }
+
+    /// Opens no encrypted value: each one this response would serve, and each served formula
+    /// reading one, is left out and named in `meta.protectedFields`. A record tool's read
+    /// (kn-dev spec p3/06 C8), whose answer lands in a run state outside the key ring.
+    #[must_use]
+    pub fn withholding(mut self) -> Self {
+        self.keys = None;
+        self.withhold = true;
         self
     }
 
@@ -148,6 +163,21 @@ impl<'a> Projection<'a> {
             }
         }
         if needed.is_empty() {
+            return Ok(opened);
+        }
+        if self.withhold {
+            for name in needed {
+                match sealed.get(&name) {
+                    Some(Some(_)) => {
+                        opened.withheld.insert(name);
+                    }
+                    // A null holds no secret: it reads as on the API.
+                    Some(None) => {
+                        opened.values.insert(name, Value::Null);
+                    }
+                    None => {}
+                }
+            }
             return Ok(opened);
         }
         let (keys, tenant) = self
@@ -190,26 +220,26 @@ impl<'a> Projection<'a> {
         Ok(opened)
     }
 
-    /// The fields this response serves that a failed open took away: the attribute, and each
-    /// served formula reading it (spec p2/21 R3).
+    /// The fields this response serves that `missing` took away: the attribute, and each served
+    /// formula reading it (spec p2/21 R3; kn-dev spec p3/06 C8).
     fn unavailable(
         &self,
-        opened: &Opened,
+        missing: &BTreeSet<String>,
         fields: Option<&BTreeSet<String>>,
         allowed: &impl Fn(&str) -> bool,
     ) -> BTreeSet<String> {
-        if opened.failed.is_empty() {
+        if missing.is_empty() {
             return BTreeSet::new();
         }
         let served = |name: &str| allowed(name) && core_query::engine::keep(fields, name);
-        let mut names: BTreeSet<String> = opened.failed.iter().filter(|name| served(name)).cloned().collect();
+        let mut names: BTreeSet<String> = missing.iter().filter(|name| served(name)).cloned().collect();
         if let Some(plan) = &self.plan {
             names.extend(
                 self.collection
                     .fields
                     .iter()
                     .filter(|field| field.entry.computed && served(field.name()))
-                    .filter(|field| !plan.closure_of(field.name()).is_disjoint(&opened.failed))
+                    .filter(|field| !plan.closure_of(field.name()).is_disjoint(missing))
                     .map(|field| field.name().to_owned()),
             );
         }
@@ -260,9 +290,12 @@ impl<'a> Projection<'a> {
             (Some(fields), Some(allowed)) => Some(fields.intersection(allowed).cloned().collect()),
         };
         let opened = self.open(record, sealed, fields.as_ref(), &allowed, &formula_allowed)?;
-        let unavailable = self.unavailable(&opened, fields.as_ref(), &allowed);
-        // A failed open is a denied input: its formula is suppressed, never computed (R3).
-        let formula_allowed = |name: &str| formula_allowed(name) && !opened.failed.contains(name);
+        let unavailable = self.unavailable(&opened.failed, fields.as_ref(), &allowed);
+        let protected = self.unavailable(&opened.withheld, fields.as_ref(), &allowed);
+        // A failed open is a denied input: its formula is suppressed, never computed (R3); so is
+        // a withheld one (kn-dev spec p3/06 C8).
+        let formula_allowed =
+            |name: &str| formula_allowed(name) && !opened.failed.contains(name) && !opened.withheld.contains(name);
         let mut results = self
             .plan
             .as_ref()
@@ -299,6 +332,9 @@ impl<'a> Projection<'a> {
         }
         if !unavailable.is_empty() {
             meta.insert("unavailableFields".to_owned(), json!(unavailable));
+        }
+        if !protected.is_empty() {
+            meta.insert("protectedFields".to_owned(), json!(protected));
         }
         if !meta.is_empty()
             && let Value::Object(object) = &mut resource

@@ -1,0 +1,742 @@
+//! Kn-dev spec p3/06 on the core process: flows whose tasks call the record tools, run by the
+//! process's own job workers as the run's actor, and the tools called beside the record routes.
+
+use core_flow_runs::ToolCall;
+
+use super::run_identity::state;
+use super::*;
+use crate::record_tools;
+
+const AUTHOR: &str = "Widget Author";
+const AUTHOR_EMAIL: &str = "author@tenant-b.example.com";
+
+/// `widgets` of `b`: `title`, `amount`, `code` and the encrypted `note`.
+async fn widgets(h: &Harness) {
+    let fields = json!([
+        {"name": "title", "type": "STRING"},
+        {"name": "amount", "type": "INTEGER"},
+        {"name": "code", "type": "STRING"},
+        {"name": "note", "type": "STRING", "encrypted": true},
+    ]);
+    let (status, body) = h
+        .call(
+            Method::POST,
+            &definitions_path(&h.b, None),
+            &h.b,
+            Some(h.b.admin),
+            Some(definition("widgets", fields)),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+}
+
+/// A profile of `b` that may launch flows (`API_ACCESS`, `MANAGE_WORKFLOWS`) with `crud` on
+/// `widgets`, and its user: `(profile, its API_ACCESS row, its widgets row, user)`.
+async fn author(h: &Harness, crud: Value) -> (String, String, String, Uuid) {
+    let admin = h.b.admin;
+    let (status, body) = h.post(&h.b, admin, "profiles", json!({"name": AUTHOR})).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let profile = resource_id(&body);
+    let mut rows = Vec::new();
+    for permission in ["API_ACCESS", "MANAGE_WORKFLOWS"] {
+        let grant = json!({"profileId": profile, "permissionName": permission});
+        let (status, body) = h.post(&h.b, admin, "profile-system-permissions", grant).await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        rows.push(resource_id(&body));
+    }
+    let creates = crud["canCreate"] == true;
+    let mut object = crud;
+    object["profileId"] = json!(profile);
+    object["collectionId"] = json!(h.collection_id(&h.b, "widgets").await);
+    let (status, body) = h.post(&h.b, admin, "profile-object-permissions", object).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let widgets = resource_id(&body);
+    // A launch names the actor, a `users` reference (as `flow_runs::runner_profile`).
+    let users = json!({"profileId": profile, "collectionId": h.collection_id(&h.b, "users").await, "canRead": true});
+    let (status, body) = h.post(&h.b, admin, "profile-object-permissions", users).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let user = h.user(&h.b, AUTHOR_EMAIL, AUTHOR).await;
+    converged(h, user, |access| {
+        access["systemPermissions"]["MANAGE_WORKFLOWS"] == true
+            && (access["objectPermissions"]["widgets"]["canCreate"] == true) == creates
+    })
+    .await;
+    (profile, rows.swap_remove(0), widgets, user)
+}
+
+/// Waits until `user`'s `/me/permissions` attributes pass `check`: the profile's bundle reached
+/// the process.
+async fn converged(h: &Harness, user: Uuid, check: impl Fn(&Value) -> bool) {
+    let path = format!("/{}/api/me/permissions", h.b.slug);
+    for _ in 0..200 {
+        let (status, body) = h.get(&path, &h.b, user).await;
+        if status == StatusCode::OK && check(&body["data"]["attributes"]) {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!("the permissions of {user} never converged");
+}
+
+fn crud() -> Value {
+    json!({"canCreate": true, "canRead": true, "canEdit": true, "canDelete": true})
+}
+
+/// An active manual flow `name` of `b`: its id.
+async fn flow(h: &Harness, name: &str, definition: Value) -> String {
+    let body = json!({"name": name, "displayName": name, "trigger": {"type": "manual", "config": {}},
+        "definition": definition, "active": true});
+    let (status, body) = h.post(&h.b, h.b.admin, "flows", body).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    resource_id(&body)
+}
+
+/// One task state `tool` with `parameters` that ends the flow, its result at `$.result`.
+fn task(tool: &str, parameters: Value) -> Value {
+    json!({"startAt": "Task", "states": {"Task": {"type": "task", "tool": tool, "parameters": parameters,
+        "resultPath": "$.result", "end": true}}})
+}
+
+/// Launches `flow` as `user` with `input`: the run's id.
+async fn launch(h: &Harness, flow: &str, user: Uuid, input: Value) -> String {
+    let body = json!({"data": {"type": "flow-runs", "attributes": {"input": input},
+        "relationships": {"flow": {"data": {"type": "flows", "id": flow}}}}});
+    let (status, body) = h
+        .call(Method::POST, &api_path(&h.b, "flow-runs"), &h.b, Some(user), Some(body))
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    resource_id(&body)
+}
+
+/// A retry of `run` from its start as the tenant's admin: the new run's id.
+async fn retry(h: &Harness, run: &str) -> String {
+    let body = json!({"data": {"type": "flow-runs", "attributes": {"mode": "full"},
+        "relationships": {"retryOf": {"data": {"type": "flow-runs", "id": run}}}}});
+    let (status, body) = h
+        .call(
+            Method::POST,
+            &api_path(&h.b, "flow-runs"),
+            &h.b,
+            Some(h.b.admin),
+            Some(body),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    resource_id(&body)
+}
+
+/// Run `id`'s attributes once it ended.
+async fn ended(h: &Harness, id: &str) -> Value {
+    let path = api_path(&h.b, &format!("flow-runs/{id}"));
+    for _ in 0..300 {
+        let (status, body) = h.get(&path, &h.b, h.b.admin).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let attributes = &body["data"]["attributes"];
+        if ["SUCCEEDED", "FAILED", "CANCELLED"].contains(&attributes["status"].as_str().unwrap_or_default()) {
+            return attributes.clone();
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    panic!("the run {id} did not end");
+}
+
+fn error_name(run: &Value) -> &str {
+    run["error"]["name"].as_str().unwrap_or_default()
+}
+
+async fn widget_count(h: &Harness) -> i64 {
+    let schema = h.scope(&h.b).await.data_schema().as_str().to_owned();
+    let mut admin = h.tdb.admin().await;
+    sqlx::QueryBuilder::<sqlx::Postgres>::new(format!("SELECT count(*) FROM \"{schema}\".widgets"))
+        .build_query_scalar()
+        .fetch_one(&mut admin)
+        .await
+        .unwrap()
+}
+
+/// C1, C2, C9, C10: a flow writes, reads, counts and deletes as its actor; each output is the
+/// API's resource without links, and a query reads one row past its page instead of a count.
+#[sqlx::test(migrations = false)]
+async fn a_flow_writes_and_reads_as_its_actor(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    widgets(&h).await;
+    let (_, _, _, user) = author(&h, crud()).await;
+    let (status, body) = h
+        .post(&h.b, h.b.admin, "widgets", json!({"title": "other", "amount": 3}))
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let definition = json!({"startAt": "Create", "states": {
+        "Create": {"type": "task", "tool": "record.create", "parameters": {"collection": "widgets",
+            "attributes": {"title.$": "$.input.title", "amount": 5}}, "resultPath": "$.created", "next": "Update"},
+        "Update": {"type": "task", "tool": "record.update", "parameters": {"collection": "widgets",
+            "id.$": "$.created.id", "attributes": {"amount": 7}}, "resultPath": "$.updated", "next": "Query"},
+        "Query": {"type": "task", "tool": "record.query", "parameters": {"collection": "widgets",
+            "filter": {"amount": {"gte": 1}}, "sort": ["-amount"], "fields": ["title", "amount"], "pageSize": 1},
+            "resultPath": "$.found", "next": "Count"},
+        "Count": {"type": "task", "tool": "record.aggregate", "parameters": {"collection": "widgets",
+            "sumOf": ["amount"]}, "resultPath": "$.counted", "next": "Delete"},
+        "Delete": {"type": "task", "tool": "record.delete", "parameters": {"collection": "widgets",
+            "id.$": "$.created.id"}, "resultPath": "$.deleted", "end": true}}});
+    let flow = flow(&h, "widget-round-trip", definition).await;
+    let run = launch(&h, &flow, user, json!({"title": "made by a flow"})).await;
+    let run = ended(&h, &run).await;
+    assert_eq!(run["status"], "SUCCEEDED", "{run}");
+    let output = &run["output"];
+    let created = &output["created"];
+    assert_eq!(created["type"], "widgets", "{output}");
+    assert_eq!(created["attributes"]["title"], "made by a flow", "{output}");
+    assert_eq!(created["attributes"]["amount"], 5, "{output}");
+    assert!(created.get("links").is_none(), "no links: {output}");
+    assert_eq!(output["updated"]["attributes"]["amount"], 7, "{output}");
+    let found = &output["found"];
+    assert_eq!(found["records"].as_array().unwrap().len(), 1, "{output}");
+    assert_eq!(found["records"][0]["id"], created["id"], "{output}");
+    assert_eq!(found["page"], json!({"number": 1, "size": 1}), "{output}");
+    assert_eq!(found["hasMore"], true, "{output}");
+    assert!(found.get("total").is_none(), "no count: {output}");
+    assert_eq!(output["counted"]["total"], 2, "{output}");
+    assert!(output["counted"]["groups"].to_string().contains("10"), "{output}");
+    assert_eq!(
+        output["deleted"],
+        json!({"type": "widgets", "id": created["id"], "deleted": true}),
+        "{output}"
+    );
+    assert_eq!(widget_count(&h).await, 1);
+}
+
+/// C2: before each call the actor must be an `ACTIVE` user whose profile holds `API_ACCESS`, and
+/// a grant change applies from the next call: a retry of the same run acts as the same actor.
+#[sqlx::test(migrations = false)]
+async fn actor_must_be_active_with_api_access(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    widgets(&h).await;
+    let (profile, api_access, object, user) = author(&h, crud()).await;
+    let definition = json!({"startAt": "Create", "states": {
+        "Create": {"type": "task", "tool": "record.create", "parameters": {"collection": "widgets",
+            "attributes": {"title": "w"}}, "resultPath": "$.created", "next": "Stop"},
+        "Stop": {"type": "fail", "error": "Test.Stop"}}});
+    let flow = flow(&h, "create-then-stop", definition).await;
+    let first = launch(&h, &flow, user, json!({})).await;
+    assert_eq!(error_name(&ended(&h, &first).await), "Test.Stop");
+    assert_eq!(widget_count(&h).await, 1);
+
+    // No API_ACCESS: the actor is unavailable.
+    let (status, body) = h
+        .delete(&h.b, h.b.admin, "profile-system-permissions", &api_access)
+        .await;
+    assert!(status.is_success(), "{body}");
+    converged(&h, user, |access| access["systemPermissions"]["API_ACCESS"] != true).await;
+    let run = ended(&h, &retry(&h, &first).await).await;
+    assert_eq!(error_name(&run), record_tools::ACTOR_UNAVAILABLE, "{run}");
+    assert_eq!(widget_count(&h).await, 1);
+
+    // Back with API_ACCESS, but without create on `widgets`: forbidden from the next call.
+    let grant = json!({"profileId": profile, "permissionName": "API_ACCESS"});
+    let (status, body) = h.post(&h.b, h.b.admin, "profile-system-permissions", grant).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let (status, body) = h
+        .patch(
+            &h.b,
+            h.b.admin,
+            "profile-object-permissions",
+            &object,
+            json!({"canCreate": false}),
+        )
+        .await;
+    assert!(status.is_success(), "{body}");
+    converged(&h, user, |access| {
+        access["systemPermissions"]["API_ACCESS"] == true
+            && access["objectPermissions"]["widgets"]["canCreate"] == false
+    })
+    .await;
+    let run = ended(&h, &retry(&h, &first).await).await;
+    assert_eq!(error_name(&run), record_tools::FORBIDDEN, "{run}");
+
+    // An inactive actor is unavailable.
+    let (status, body) = h
+        .patch(
+            &h.b,
+            h.b.admin,
+            "profile-object-permissions",
+            &object,
+            json!({"canCreate": true}),
+        )
+        .await;
+    assert!(status.is_success(), "{body}");
+    converged(&h, user, |access| {
+        access["objectPermissions"]["widgets"]["canCreate"] == true
+    })
+    .await;
+    h.write_user(&h.b, &PLATFORM, Some(user), json!({"status": "INACTIVE"}))
+        .await
+        .unwrap();
+    let run = ended(&h, &retry(&h, &first).await).await;
+    assert_eq!(error_name(&run), record_tools::ACTOR_UNAVAILABLE, "{run}");
+    assert_eq!(widget_count(&h).await, 1);
+}
+
+/// C7: a step whose result fails its checks rolls its write back: the record was written, then
+/// the run state's size limit refused the output.
+#[sqlx::test(migrations = false)]
+async fn a_failed_step_rolls_back_its_write(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::with_settings(pool, connect, &[("flows.run.max-state-bytes", "1024")]).await;
+    widgets(&h).await;
+    let (_, _, _, user) = author(&h, crud()).await;
+    let long = "x".repeat(2000);
+    let flow = flow(
+        &h,
+        "too-large",
+        task(
+            "record.create",
+            json!({"collection": "widgets", "attributes": {"title": long}}),
+        ),
+    )
+    .await;
+    let run = ended(&h, &launch(&h, &flow, user, json!({})).await).await;
+    assert_eq!(error_name(&run), core_flow_runs::errors::RESULT_TOO_LARGE, "{run}");
+    assert_eq!(widget_count(&h).await, 0, "the write rolled back with its step");
+}
+
+/// C13: a statement waits at most the task's remaining budget, and at most
+/// `db.tenant-tx.statement-timeout-ms`: both end the step `States.Timeout`, its write undone.
+#[sqlx::test(migrations = false)]
+async fn statements_wait_at_most_the_smaller_budget(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::with_settings(pool, connect, &[("db.tenant-tx.statement-timeout-ms", "3000")]).await;
+    widgets(&h).await;
+    let (_, _, _, user) = author(&h, crud()).await;
+    let schema = h.scope(&h.b).await.data_schema().as_str().to_owned();
+    let mut lock = h.tdb.admin().await;
+    sqlx::query("BEGIN").execute(&mut lock).await.unwrap();
+    sqlx::QueryBuilder::<sqlx::Postgres>::new(format!("LOCK TABLE \"{schema}\".widgets IN ACCESS EXCLUSIVE MODE"))
+        .build()
+        .execute(&mut lock)
+        .await
+        .unwrap();
+
+    // The task's budget, 1 s, is the smaller.
+    let mut short = task(
+        "record.create",
+        json!({"collection": "widgets", "attributes": {"title": "w"}}),
+    );
+    short["states"]["Task"]["timeoutSeconds"] = json!(1);
+    let short = flow(&h, "short-budget", short).await;
+    let started = std::time::Instant::now();
+    let run = ended(&h, &launch(&h, &short, user, json!({})).await).await;
+    assert_eq!(error_name(&run), core_flow_runs::errors::TIMEOUT, "{run}");
+    let short_took = started.elapsed();
+
+    // The setting, 3 s, is smaller than the default budget of 30 s.
+    let long = task(
+        "record.create",
+        json!({"collection": "widgets", "attributes": {"title": "w"}}),
+    );
+    let long = flow(&h, "default-budget", long).await;
+    let started = std::time::Instant::now();
+    let run = ended(&h, &launch(&h, &long, user, json!({})).await).await;
+    assert_eq!(error_name(&run), core_flow_runs::errors::TIMEOUT, "{run}");
+    let long_took = started.elapsed();
+    sqlx::query("ROLLBACK").execute(&mut lock).await.unwrap();
+    assert!(short_took < Duration::from_secs(15), "{short_took:?}");
+    assert!(long_took < Duration::from_secs(20), "{long_took:?}");
+    assert_eq!(widget_count(&h).await, 0);
+}
+
+/// C9: `pageSize` defaults to `flows.record-query.page-size` and is at most
+/// `query.page-size.max-internal` (a larger one is served at it); `hasMore` comes from one row
+/// past the page.
+#[sqlx::test(migrations = false)]
+async fn page_size_default_and_max_are_settings(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::with_settings(
+        pool,
+        connect,
+        &[
+            ("flows.record-query.page-size", "2"),
+            ("query.page-size.max-internal", "3"),
+        ],
+    )
+    .await;
+    widgets(&h).await;
+    let (_, _, _, user) = author(&h, crud()).await;
+    for n in 0..3 {
+        let (status, body) = h
+            .post(
+                &h.b,
+                h.b.admin,
+                "widgets",
+                json!({"title": format!("w{n}"), "amount": n}),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+    }
+    let definition = json!({"startAt": "First", "states": {
+        "First": {"type": "task", "tool": "record.query", "parameters": {"collection": "widgets", "sort": ["amount"]},
+            "resultPath": "$.first", "next": "Second"},
+        "Second": {"type": "task", "tool": "record.query", "parameters": {"collection": "widgets", "sort": ["amount"],
+            "page": 2}, "resultPath": "$.second", "end": true}}});
+    let pages = flow(&h, "pages", definition).await;
+    let run = ended(&h, &launch(&h, &pages, user, json!({})).await).await;
+    assert_eq!(run["status"], "SUCCEEDED", "{run}");
+    let output = &run["output"];
+    assert_eq!(output["first"]["records"].as_array().unwrap().len(), 2, "{output}");
+    assert_eq!(output["first"]["page"], json!({"number": 1, "size": 2}), "{output}");
+    assert_eq!(output["first"]["hasMore"], true, "{output}");
+    assert_eq!(output["second"]["records"].as_array().unwrap().len(), 1, "{output}");
+    assert_eq!(output["second"]["hasMore"], false, "{output}");
+
+    let over = flow(
+        &h,
+        "over-max",
+        task("record.query", json!({"collection": "widgets", "pageSize": 4})),
+    )
+    .await;
+    // As on the API (spec p1/08 R10): a larger page is served at the maximum, which `page` names.
+    let run = ended(&h, &launch(&h, &over, user, json!({})).await).await;
+    assert_eq!(run["status"], "SUCCEEDED", "{run}");
+    assert_eq!(
+        run["output"]["result"]["page"],
+        json!({"number": 1, "size": 3}),
+        "{run}"
+    );
+    assert_eq!(run["output"]["result"]["records"].as_array().unwrap().len(), 3, "{run}");
+}
+
+/// C8: a tool reads as its actor: a hidden field is absent and naming it is `Record.Forbidden`;
+/// an encrypted value never reaches the run state, and `meta.protectedFields` names it.
+#[sqlx::test(migrations = false)]
+async fn the_run_state_holds_only_what_the_actor_reads(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    widgets(&h).await;
+    let (profile, _, _, user) = author(&h, crud()).await;
+    let (status, body) = h
+        .post(
+            &h.b,
+            h.b.admin,
+            "widgets",
+            json!({"title": "seed", "code": "private-code", "note": "private-note"}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let mut sql = h.tdb.admin().await;
+    let code: Uuid = sqlx::query_scalar(
+        "SELECT f.id FROM field f JOIN collection c ON c.tenant_id = f.tenant_id AND c.id = f.collection_id \
+         WHERE f.tenant_id = $1 AND c.name = 'widgets' AND f.name = 'code'",
+    )
+    .bind(h.b.uuid())
+    .fetch_one(&mut sql)
+    .await
+    .unwrap();
+    let grant = json!({"profileId": profile, "fieldId": code, "visibility": "HIDDEN"});
+    let (status, body) = h.post(&h.b, h.b.admin, "profile-field-permissions", grant).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let path = format!("/{}/api/me/permissions", h.b.slug);
+    for _ in 0..100 {
+        let (_, body) = h.get(&path, &h.b, user).await;
+        if body["data"]["attributes"]["fieldPermissions"]["widgets"]["code"] == "HIDDEN" {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+
+    let read = flow(
+        &h,
+        "read-widgets",
+        task("record.query", json!({"collection": "widgets"})),
+    )
+    .await;
+    let run = ended(&h, &launch(&h, &read, user, json!({})).await).await;
+    assert_eq!(run["status"], "SUCCEEDED", "{run}");
+    let records = &run["output"]["result"]["records"];
+    assert_eq!(records[0]["attributes"]["title"], "seed", "{run}");
+    assert!(records[0]["attributes"].get("code").is_none(), "{run}");
+    assert!(records[0]["attributes"].get("note").is_none(), "{run}");
+    assert!(!run.to_string().contains("private-"), "{run}");
+    assert_eq!(records[0]["meta"]["protectedFields"], json!(["note"]), "{run}");
+
+    let probe = flow(
+        &h,
+        "probe-hidden",
+        task(
+            "record.query",
+            json!({"collection": "widgets", "filter": {"code": {"eq": "private-code"}}}),
+        ),
+    )
+    .await;
+    let run = ended(&h, &launch(&h, &probe, user, json!({})).await).await;
+    assert_eq!(error_name(&run), record_tools::FORBIDDEN, "{run}");
+    assert!(!run.to_string().contains("private-"), "{run}");
+
+    // A tool may write an encrypted field; its value reaches neither the output nor a step log,
+    // which keeps the state's input and the step's output, never the resolved parameters.
+    let write = flow(
+        &h,
+        "write-note",
+        task(
+            "record.create",
+            json!({"collection": "widgets", "attributes": {"title": "noted", "note.$": "$.input.note"}}),
+        ),
+    )
+    .await;
+    let id = launch(&h, &write, user, json!({"note": "private-written"})).await;
+    let run = ended(&h, &id).await;
+    assert_eq!(run["status"], "SUCCEEDED", "{run}");
+    assert!(
+        !run["output"]["result"].to_string().contains("private-written"),
+        "{run}"
+    );
+    // A step log holds the state after the step: the launch put the value at `$.input`, and the
+    // tool's result beside it holds none.
+    let logged: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM flow_run_step WHERE run_id = $1 AND (output -> 'result')::text LIKE '%private-written%'",
+    )
+    .bind(Uuid::parse_str(&id).unwrap())
+    .fetch_one(&mut sql)
+    .await
+    .unwrap();
+    assert_eq!(logged, 0, "no step's result holds the value");
+}
+
+/// C3, C6: a tool and its record route answer alike: for each refusal the route's status and code
+/// name the tool's error.
+#[sqlx::test(migrations = false)]
+async fn route_and_tool_answer_alike(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    widgets(&h).await;
+    let (_, _, _, user) = author(&h, json!({"canRead": true, "canEdit": true})).await;
+    let (status, body) = h
+        .post(&h.b, h.b.admin, "widgets", json!({"title": "taken", "code": "taken"}))
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let taken = resource_id(&body);
+    let (records, _) = state(&h).await;
+    let tools = record_tools::tools(records);
+    let scope = h.scope(&h.b).await;
+    let missing = Uuid::now_v7().to_string();
+    let cases: Vec<(&str, Value, Method, String, Option<Value>)> = vec![
+        (
+            record_tools::CREATE,
+            json!({"collection": "nothing", "attributes": {"title": "w"}}),
+            Method::POST,
+            "nothing".into(),
+            Some(create_body("nothing", json!({"title": "w"}))),
+        ),
+        (
+            record_tools::CREATE,
+            json!({"collection": "widgets", "attributes": {"title": "w"}}),
+            Method::POST,
+            "widgets".into(),
+            Some(create_body("widgets", json!({"title": "w"}))),
+        ),
+        (
+            record_tools::UPDATE,
+            json!({"collection": "widgets", "id": missing, "attributes": {"title": "w"}}),
+            Method::PATCH,
+            format!("widgets/{missing}"),
+            Some(json!({"data": {"type": "widgets", "id": missing, "attributes": {"title": "w"}}})),
+        ),
+        (
+            record_tools::UPDATE,
+            json!({"collection": "widgets", "id": taken, "attributes": {"bogus": 1}}),
+            Method::PATCH,
+            format!("widgets/{taken}"),
+            Some(json!({"data": {"type": "widgets", "id": taken, "attributes": {"bogus": 1}}})),
+        ),
+        (
+            record_tools::QUERY,
+            json!({"collection": "widgets", "filter": {"title": {"nope": "w"}}}),
+            Method::GET,
+            "widgets?filter[title][nope]=w".into(),
+            None,
+        ),
+        (
+            record_tools::DELETE,
+            json!({"collection": "widgets", "id": taken}),
+            Method::DELETE,
+            format!("widgets/{taken}"),
+            None,
+        ),
+    ];
+    let mut attempts = 0;
+    let mut cases = cases.into_iter().peekable();
+    while let Some((key, parameters, method, rest, body)) = cases.peek().cloned() {
+        let (status, answer) = h.call(method, &api_path(&h.b, &rest), &h.b, Some(user), body).await;
+        assert!(!status.is_success(), "{key} {parameters}: {answer}");
+        let expected = record_tools::name_of(status.as_u16(), code(&answer));
+        let tool = tools.get_step(key).unwrap();
+        let call = ToolCall {
+            tenant: &scope,
+            run_id: Uuid::now_v7(),
+            step_id: Uuid::now_v7(),
+            root_run_id: Uuid::now_v7(),
+            actor: Some(user),
+            parameters: &parameters,
+            written: Some(&parameters),
+        };
+        let error = match tool.prepare(call).await {
+            Err(error) => error,
+            Ok(prepared) => {
+                let mut tx = h.db.begin_tenant(&scope).await.unwrap();
+                let answer = prepared.call(&mut tx).await;
+                tx.rollback().await.unwrap();
+                answer.err().unwrap()
+            }
+        };
+        // The route waited for the profile's bundle; a tool never waits (C3).
+        if error.name == record_tools::BUSY && attempts < 50 {
+            attempts += 1;
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            continue;
+        }
+        assert_eq!(
+            error.name, expected,
+            "{key} {parameters}: the route said {status} {answer}"
+        );
+        cases.next();
+    }
+}
+
+/// C3: a step holds one connection: a flow's record tools run on a pool of one.
+#[sqlx::test(migrations = false)]
+async fn a_step_holds_one_connection(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::with_pool_limit(pool, connect, Some(1)).await;
+    widgets(&h).await;
+    let (_, _, _, user) = author(&h, crud()).await;
+    let definition = json!({"startAt": "Create", "states": {
+        "Create": {"type": "task", "tool": "record.create", "parameters": {"collection": "widgets",
+            "attributes": {"title": "w"}}, "resultPath": "$.created", "next": "Query"},
+        "Query": {"type": "task", "tool": "record.query", "parameters": {"collection": "widgets"},
+            "resultPath": "$.found", "end": true}}});
+    let flow = flow(&h, "one-connection", definition).await;
+    let run = ended(&h, &launch(&h, &flow, user, json!({})).await).await;
+    assert_eq!(run["status"], "SUCCEEDED", "{run}");
+    assert_eq!(run["output"]["found"]["records"].as_array().unwrap().len(), 1, "{run}");
+}
+
+/// C4: `record.delete` deletes through the pipeline as `DELETE` does: a master's details go with
+/// it.
+#[sqlx::test(migrations = false)]
+async fn delete_cascades_like_the_route(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    widgets(&h).await;
+    let fields = json!([
+        {"name": "title", "type": "STRING"},
+        {"name": "widget", "type": "MASTER_DETAIL", "reference": {"collection": "widgets"}},
+    ]);
+    let (status, body) = h
+        .call(
+            Method::POST,
+            &definitions_path(&h.b, None),
+            &h.b,
+            Some(h.b.admin),
+            Some(definition("parts", fields)),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let (profile, _, _, user) = author(&h, crud()).await;
+    let mut parts = crud();
+    parts["profileId"] = json!(profile);
+    parts["collectionId"] = json!(h.collection_id(&h.b, "parts").await);
+    let (status, body) = h.post(&h.b, h.b.admin, "profile-object-permissions", parts).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    converged(&h, user, |access| {
+        access["objectPermissions"]["parts"]["canDelete"] == true
+    })
+    .await;
+    let (status, body) = h.post(&h.b, h.b.admin, "widgets", json!({"title": "master"})).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let widget = resource_id(&body);
+
+    // A reference goes in and comes out as the target's identifier under `references`.
+    let make = flow(
+        &h,
+        "make-part",
+        task(
+            "record.create",
+            json!({"collection": "parts", "attributes": {"title": "detail"},
+                "references": {"widget": {"type": "widgets", "id.$": "$.input.widget"}}}),
+        ),
+    )
+    .await;
+    let run = ended(&h, &launch(&h, &make, user, json!({"widget": widget})).await).await;
+    assert_eq!(run["status"], "SUCCEEDED", "{run}");
+    let made = &run["output"]["result"];
+    assert_eq!(
+        made["references"]["widget"],
+        json!({"type": "widgets", "id": widget}),
+        "{run}"
+    );
+    let part = made["id"].as_str().unwrap().to_owned();
+
+    let flow = flow(
+        &h,
+        "delete-master",
+        task("record.delete", json!({"collection": "widgets", "id.$": "$.input.id"})),
+    )
+    .await;
+    let run = ended(&h, &launch(&h, &flow, user, json!({"id": widget})).await).await;
+    assert_eq!(run["status"], "SUCCEEDED", "{run}");
+    assert_eq!(
+        run["output"]["result"],
+        json!({"type": "widgets", "id": widget, "deleted": true}),
+        "{run}"
+    );
+    let (status, _) = h.get(&api_path(&h.b, &format!("parts/{part}")), &h.b, h.b.admin).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "the detail went with its master");
+}
+
+/// R3, C6: a tool's write runs the platform's write rules: a missing required field is
+/// `Record.Invalid` whose details name the code and the pointer, never a value.
+#[sqlx::test(migrations = false)]
+async fn write_rules_apply_to_tool_writes(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let fields = json!([
+        {"name": "title", "type": "STRING"},
+        {"name": "must", "type": "STRING", "required": true},
+    ]);
+    let (status, body) = h
+        .call(
+            Method::POST,
+            &definitions_path(&h.b, None),
+            &h.b,
+            Some(h.b.admin),
+            Some(definition("widgets", fields)),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let (_, _, _, user) = author(&h, crud()).await;
+    let given = flow(
+        &h,
+        "given",
+        task(
+            "record.create",
+            json!({"collection": "widgets", "attributes": {"title": "a", "must": "m"}}),
+        ),
+    )
+    .await;
+    let run = ended(&h, &launch(&h, &given, user, json!({})).await).await;
+    assert_eq!(run["status"], "SUCCEEDED", "{run}");
+    assert_eq!(run["output"]["result"]["attributes"]["must"], "m", "{run}");
+
+    let missing = flow(
+        &h,
+        "missing",
+        task(
+            "record.create",
+            json!({"collection": "widgets", "attributes": {"title": "secret-title"}}),
+        ),
+    )
+    .await;
+    let run = ended(&h, &launch(&h, &missing, user, json!({})).await).await;
+    assert_eq!(error_name(&run), record_tools::INVALID, "{run}");
+    // The details are the route's own error objects' codes and pointers.
+    let (status, route) = h.post(&h.b, user, "widgets", json!({"title": "secret-title"})).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{route}");
+    let expected: Vec<Value> = route["errors"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|error| json!({"code": error["code"], "pointer": error["source"]["pointer"]}))
+        .collect();
+    assert_eq!(run["error"]["details"], json!(expected), "{run}");
+    assert_eq!(expected[0]["pointer"], "/data/attributes/must", "{route}");
+    assert!(!run["error"].to_string().contains("secret-title"), "{run}");
+}

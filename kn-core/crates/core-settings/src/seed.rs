@@ -359,6 +359,8 @@ mod tests {
         ("flows.map.max-items", r#"1000"#, "P T", "admin", false),
         ("flows.map.max-concurrency", r#"10"#, "P T", "admin", false),
         ("flows.step-log.max-snapshot-bytes", r#"65536"#, "P T", "admin", false),
+        // Kn-dev spec p3/06 C9.
+        ("flows.record-query.page-size", r#"200"#, "P T N", "admin", false),
         // Spec p3/08 C1, C3, C8.
         ("flows.wait.max-seconds", r#"31536000"#, "P T", "admin", false),
         ("flows.signal.max-payload-bytes", r#"65536"#, "P T", "admin", false),

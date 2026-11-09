@@ -178,10 +178,15 @@ impl Harness {
         let granted = grant_platform_admin(&emitter, &mut tx, a.id, a.admin).await.unwrap();
         emitter.outbox().commit_platform(tx, granted.pending).await.unwrap();
         let (server, nats) = if private { private_nats().await } else { nats().await };
-        let tenants = TenantRegistry::new(db.clone());
-        let settings = crate::settings::over(&db, &tenants);
+        // As `settings::connect`: the service's transactions take their timeouts from settings
+        // (`db.tenant-tx.statement-timeout-ms`, …), which a kn-dev spec p3/06 C13 test lowers.
+        let timeouts = core_settings::SettingsTimeouts::new(DbOptions::default());
+        let served = db.clone().with_timeouts(Arc::new(timeouts.clone()));
+        let tenants = TenantRegistry::new(served.clone());
+        let settings = crate::settings::over(&served, &tenants);
+        timeouts.bind(settings.clone());
         let outbound = crate::testing::outbound(notify);
-        let running = Running::start_outbound(db.clone(), nats.clone(), settings, tenants, outbound).await;
+        let running = Running::start_outbound(served, nats.clone(), settings, tenants, outbound).await;
         running.wait_ready().await;
         Self {
             tdb,
@@ -2936,6 +2941,7 @@ mod admin_views;
 mod list_views;
 mod menus;
 mod messages;
+mod record_tools;
 mod recovery;
 mod routes;
 mod run_as;
