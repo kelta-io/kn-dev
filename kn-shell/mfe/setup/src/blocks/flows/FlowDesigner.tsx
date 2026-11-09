@@ -553,7 +553,7 @@ function Editor({
         description={<span className="font-mono text-xs">{savedName}</span>}
         actions={
           <div className="flex flex-wrap items-center gap-3">
-            {dirty ? <Badge data-testid="flow-designer-dirty">{t('core.flows.unsaved')}</Badge> : null}
+            {dirty ? <Badge testId="flow-designer-dirty">{t('core.flows.unsaved')}</Badge> : null}
             <div className="flex items-center gap-2" title={dirty ? t('core.flows.activeWaits') : undefined}>
               <Switch
                 id="flow-designer-active"

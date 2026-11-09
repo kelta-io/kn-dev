@@ -60,12 +60,14 @@ const TONE: Readonly<Record<string, string>> = {
 
 const StateBox = memo(function StateBox({ data }: NodeProps<StateNode>): ReactNode {
   const t = useT();
+  const detail =
+    data.status === null ? data.label : t('core.flows.nodeStatus', { type: data.label, status: data.status });
   return (
     // biome-ignore lint/a11y/useSemanticElements: the node holds xyflow's handles, which are divs and cannot sit in a button.
     <div
       role="button"
       tabIndex={0}
-      aria-label={t('core.flows.nodeLabel', { name: data.name, type: data.label })}
+      aria-label={t('core.flows.nodeLabel', { name: data.name, type: detail })}
       aria-pressed={data.selected}
       data-testid={`flow-node-${data.name}`}
       data-start={data.start ? 'true' : undefined}
@@ -90,9 +92,8 @@ const StateBox = memo(function StateBox({ data }: NodeProps<StateNode>): ReactNo
         {data.start ? <span aria-hidden="true">{'▸ '}</span> : null}
         {data.name}
       </span>
-      <span className="truncate text-muted-fg text-xs">
-        {data.status === null ? data.label : t('core.flows.nodeStatus', { type: data.label, status: data.status })}
-      </span>
+      {/* A space between the lines, so the visible text reads as the label does (WCAG 2.5.3). */}{' '}
+      <span className="truncate text-muted-fg text-xs">{detail}</span>
       {data.exits.map((exit, index) => (
         <Handle
           key={exit.id}

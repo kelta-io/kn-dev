@@ -135,8 +135,11 @@ export function FlowRunView({ runId, flowRoute, runRoute, pollSeconds }: FlowRun
   });
   const status = String(run.data?.row.attributes.status ?? '');
   const final = FINAL_RUN.has(status);
-  const steps = useQuery({
-    queryKey: ['flow-run', runId, 'steps'],
+  // `final` is in the keys of the steps and child runs: the run turning final reads them once more,
+  // since the last poll may have run before the last step was written. The rows stay on screen.
+  const steps = useQuery<readonly Row<Step>[]>({
+    queryKey: ['flow-run', runId, 'steps', final],
+    placeholderData: (previous) => previous,
     queryFn: async ({ signal }) =>
       (
         await api.get<{ readonly data: readonly Row<Step>[] }>(`/api/${FLOW_RUN_STEPS}`, {
@@ -168,8 +171,9 @@ export function FlowRunView({ runId, flowRoute, runRoute, pollSeconds }: FlowRun
       }
     },
   });
-  const children = useQuery({
-    queryKey: ['flow-run', runId, 'children'],
+  const children = useQuery<readonly Row<Run>[]>({
+    queryKey: ['flow-run', runId, 'children', final],
+    placeholderData: (previous) => previous,
     enabled: run.data !== undefined,
     queryFn: async ({ signal }) =>
       (

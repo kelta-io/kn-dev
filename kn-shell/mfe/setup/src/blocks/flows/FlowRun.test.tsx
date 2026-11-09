@@ -80,6 +80,37 @@ describe('FlowRun', () => {
     expect(requests).toHaveLength(reads);
   });
 
+  it('the steps are read once more when the run turns final', async () => {
+    // The run is final at its second read; the last step is written only by then.
+    let reads = 0;
+    renderBlock(
+      FlowRun,
+      { run: RUN, pollSeconds: 1 },
+      {
+        system: { MANAGE_WORKFLOWS: true },
+        api: {
+          [`GET /api/flow-runs/${RUN}`]: () => {
+            reads += 1;
+            return run(reads === 1 ? 'RUNNING' : 'SUCCEEDED');
+          },
+          'GET /api/flow-run-steps': () =>
+            list(
+              reads === 1
+                ? [step(1, 'Start', 'SUCCEEDED')]
+                : [step(1, 'Start', 'SUCCEEDED'), step(2, 'Done', 'SUCCEEDED')],
+              '/api/flow-run-steps',
+            ),
+          'GET /api/flow-runs': () => list([], '/api/flow-runs'),
+          [`GET /api/flows/${FLOW}/_history/1`]: () => version(),
+        },
+      },
+    );
+    await waitFor(() => expect(screen.getByTestId('flow-run')).toHaveAttribute('data-status', 'SUCCEEDED'), {
+      timeout: 4000,
+    });
+    await waitFor(() => expect(screen.getAllByTestId('flow-run-step')).toHaveLength(2));
+  });
+
   it("a deleted flow's run shows its steps without a canvas", async () => {
     render(['SUCCEEDED'], { flow: null });
     expect(await screen.findByTestId('flow-run-version-missing')).toBeInTheDocument();
