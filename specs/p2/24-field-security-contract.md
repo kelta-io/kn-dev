@@ -185,6 +185,7 @@ the set declared on its enum variant; `screen` checks the set.
 | Sign-in counters (`core-identity-data/signin.rs:23-26`), token and security SQL | direct SQL, no pipeline | stays direct, listed as the owner of `users.lastLoginAt`, `loginCount` | n/a |
 | `users.mfaEnabled` | kernel maintained; no writer exists at these SHAs | stays unwritable; the slice that adds MFA adds its owner here | none |
 | Converter (Phase 7) | planned label | `PlatformWriter::CONVERTER` when it lands | its own validated set |
+| Approval outcomes (Phase 3, spec p3/11 C9) | raw SQL in `ApprovalService` today | `PlatformWriter::APPROVALS` (core-approvals), with the acting user as attribution and change source `APPROVAL`; its reach is bounded on save by the process author's write rights (p3/11 C12) | tenant-set `systemMaintained` fields of user collections, not computed |
 | Record tools (Phase 3, spec p3/06 C2, C5) | none | `Actor::User` through the run identity and `Request::caller`, with the change source `WORKFLOW` set by its one scan-pinned constructor; no `PlatformWriter` | tenant-set `systemMaintained` fields of user collections, not computed, named literally in the task |
 
 SERVICE principals and PATs are callers: they arrive as `Actor::User` with the same admission.

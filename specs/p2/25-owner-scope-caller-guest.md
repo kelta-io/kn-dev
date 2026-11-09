@@ -245,6 +245,11 @@ unless { resource has owner && resource.owner == principal };
 is a second forbid, `guest:<uuid>:read`, `principal is Guest`, with no condition: a guest has no
 owner branch.
 
+**Pending approvers (spec p3/11 C14).** The `read` forbid's `unless` also admits a record for which
+the principal is a pending approver, an attribute the evaluation leaves unknown like `owner` and
+the lowering turns into one `EXISTS` on `approval_assignment` (the caller, `PENDING`, its request
+`PENDING`). `edit` and `delete` are unchanged, and the guest forbid has no such branch.
+
 **One decision for all four actions.** `decision` returns `Deny`, `All` or `Conditions` for `read`,
 `edit` and `delete`, and `Deny` or `All` for `create`, which no owner forbid covers. `All` on `create`
 carries a `CreateScope`: `Owned` when the collection is owner-scoped and the caller is scoped for
