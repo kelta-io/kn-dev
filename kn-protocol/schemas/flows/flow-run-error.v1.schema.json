@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/flows/flow-run-error.v1.schema.json",
+  "title": "Flow run error v1",
+  "description": "The `error` of a failed flow run or step, and the object a catcher writes at its `resultPath` (kn-dev spec p3/03 C5, C6). `name` is what Retry and Catch match: a `fail` state's `error`, a name a tool's catalog entry lists in `errors`, or one of the engine's. The engine's names: `States.Timeout` (a task past its timeout), `States.TaskFailed` (a tool failure without a name), `States.ParametersInvalid` (resolved parameters outside the tool's `inputSchema`), `States.PathNotFound` (a query that selects nothing), `States.NoChoiceMatched`, `States.ResultTooLarge` (a run state over `flows.run.max-state-bytes`), `States.BranchFailed` (a parallel branch's uncaught error, its name in `cause`), `States.ItemFailed` (more map items failed than `toleratedFailures`), `Flow.Failed` (a subflow's uncaught error, its name in `cause`), `Flow.DepthExceeded` (`flows.run.max-depth`); and the run-level names no catcher takes, nor `States.ALL`: `States.RunTimeout` (the run's `timeoutSeconds`), `Flow.StepLimitExceeded` (`flows.run.max-steps`, counted over the run and its child runs) and `States.Abandoned` (the step's worker stopped on its last attempt). A cancelled run has no error; a parent that waited for it fails its task with `Flow.Failed` (a subflow) or `States.BranchFailed` / `States.ItemFailed`. `cause` is text without record values: a validation message names the field, not the value.",
+  "type": "object",
+  "required": [
+    "name"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "name": {
+      "type": "string",
+      "pattern": "^[A-Za-z][A-Za-z0-9_.-]{0,99}$"
+    },
+    "cause": {
+      "type": "string",
+      "maxLength": 1000
+    }
+  },
+  "examples": [
+    {
+      "name": "Flow.Failed",
+      "cause": "Acc.Boom: it failed on purpose"
+    },
+    {
+      "name": "States.PathNotFound",
+      "cause": "$.input.absent selects nothing"
+    }
+  ]
+}

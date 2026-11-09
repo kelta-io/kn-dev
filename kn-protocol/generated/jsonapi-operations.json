@@ -1173,6 +1173,120 @@
     },
     {
       "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/flow-run-steps/{id}",
+      "operationId": "getFlowRunStep",
+      "caller": "admin",
+      "body": false,
+      "families": [
+        "fields"
+      ],
+      "familyParameters": [
+        "fields[{type}]"
+      ],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/flow-runs.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/flow-runs",
+      "operationId": "listFlowRuns",
+      "caller": "admin",
+      "body": false,
+      "families": [
+        "fields",
+        "filter",
+        "page",
+        "sort"
+      ],
+      "familyParameters": [
+        "fields[{type}]",
+        "filter[flow]",
+        "filter[jobRun]",
+        "filter[parentRun]",
+        "filter[retryOf]",
+        "filter[status]",
+        "filter[test]",
+        "page[number]",
+        "page[size]",
+        "sort"
+      ],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/flow-runs.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/flow-runs",
+      "operationId": "createFlowRun",
+      "caller": "admin",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 201,
+      "file": "openapi/core/flow-runs.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/flow-runs/{id}",
+      "operationId": "getFlowRun",
+      "caller": "admin",
+      "body": false,
+      "families": [
+        "fields"
+      ],
+      "familyParameters": [
+        "fields[{type}]"
+      ],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/flow-runs.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "PATCH",
+      "path": "/api/flow-runs/{id}",
+      "operationId": "cancelFlowRun",
+      "caller": "admin",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/flow-runs.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/flow-runs/{id}/steps",
+      "operationId": "listFlowRunSteps",
+      "caller": "admin",
+      "body": false,
+      "families": [
+        "fields",
+        "filter",
+        "page",
+        "sort"
+      ],
+      "familyParameters": [
+        "fields[{type}]",
+        "filter[stateName]",
+        "filter[status]",
+        "page[number]",
+        "page[size]",
+        "sort"
+      ],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/flow-runs.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
       "method": "POST",
       "path": "/api/formula-checks",
       "operationId": "createFormulaCheck",

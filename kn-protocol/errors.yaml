@@ -755,6 +755,36 @@ codes:
     detail: "A run of this job is still in progress"
     since: p3/01
     description: "Run now (`POST /api/job-runs`) of a scheduled job with `overlap: skip` while it has a `QUEUED` or `RUNNING` run (kn-dev spec p3/01 C8). `meta.runId` is that run; nothing is written."
+  - code: FLOW_INACTIVE
+    status: 409
+    title: Conflict
+    detail: "The flow is not active"
+    since: p3/03
+    description: "A launch (`POST /api/flow-runs` with relationship `flow`) of a flow with `active: false` (kn-dev spec p3/03 R2). A test run (`test: true`) runs an inactive flow. Nothing is written."
+  - code: FLOW_RUN_FINAL
+    status: 409
+    title: Conflict
+    detail: "The run has already ended"
+    since: p3/03
+    description: "A cancel (`PATCH /api/flow-runs/{id}` with `status: CANCELLED`) of a run that is `SUCCEEDED`, `FAILED` or `CANCELLED` (kn-dev spec p3/03 C12). Nothing is written."
+  - code: FLOW_RUN_NOT_RETRYABLE
+    status: 409
+    title: Conflict
+    detail: "The run cannot be retried"
+    since: p3/03
+    description: "A retry (`POST /api/flow-runs` with relationship `retryOf`) of a run that is not `FAILED` or `CANCELLED`, or of a parallel branch's or a map item's child run (retry its root run instead) (kn-dev spec p3/03 C13). Nothing is written."
+  - code: FLOW_HAS_ACTIVE_RUNS
+    status: 409
+    title: Conflict
+    detail: "The flow has runs that have not ended"
+    since: p3/03
+    description: "A delete of a flow with runs that are `QUEUED`, `RUNNING` or `WAITING` (kn-dev spec p3/03 C17). `meta.activeRuns` holds their ids (at most 50); cancel them first. A flow's final runs never block its delete: they stay, with `flow` null and `flowName` kept."
+  - code: RUN_AS_NOT_PERMITTED
+    status: 403
+    title: Forbidden
+    detail: "Your profile does not give every permission the run's actor's profile gives"
+    since: p3/03
+    description: "A retry of a run whose actor is another user, by a caller whose profile does not give every system permission, collection action and field visibility the actor's profile gives in the tenant's compiled bundle (kn-dev spec p3/03 C13, spec p3/06 C17 (c)). The same profile always passes. A run's retry acts as its original actor, so retrying it is acting as that user. Nothing is written."
 constraints:
   - code: maxBytes
     since: p1/04
@@ -985,6 +1015,9 @@ meta:
   - key: runId
     since: p3/01
     description: The run in progress that refused a run now (`JOB_RUN_IN_PROGRESS`, kn-dev spec p3/01 C8).
+  - key: activeRuns
+    since: p3/03
+    description: The ids of a flow's runs that have not ended, at most 50 (`FLOW_HAS_ACTIVE_RUNS`, kn-dev spec p3/03 C17).
 notServed:
   - code: COLLECTION_REFERENCED
     status: 409

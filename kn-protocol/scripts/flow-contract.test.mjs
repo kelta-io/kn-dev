@@ -16,11 +16,15 @@ const language = read('schemas/flows/flow-definition.v1.schema.json')
 const trigger = read('schemas/flows/flow-trigger.v1.schema.json')
 const tools = read('schemas/catalogs/flow-tools.v1.schema.json')
 const triggerTypes = read('schemas/catalogs/trigger-types.v1.schema.json')
-for (const schema of [subset, language, trigger, tools, triggerTypes]) ajv.addSchema(schema)
+const runTrigger = read('schemas/flows/flow-run-trigger.v1.schema.json')
+const runError = read('schemas/flows/flow-run-error.v1.schema.json')
+for (const schema of [subset, language, trigger, tools, triggerTypes, runTrigger, runError]) ajv.addSchema(schema)
 const checkDefinition = ajv.getSchema(language.$id)
 const checkTrigger = ajv.getSchema(trigger.$id)
 const checkTool = ajv.getSchema(tools.$id)
 const checkTriggerType = ajv.getSchema(triggerTypes.$id)
+const checkRunTrigger = ajv.getSchema(runTrigger.$id)
+const checkRunError = ajv.getSchema(runError.$id)
 const corpus = read('schemas/flows/flow-corpus.v1.json')
 const errors = YAML.parse(readFileSync(new URL('../errors.yaml', import.meta.url), 'utf8'))
 
@@ -47,7 +51,7 @@ test('every corpus code is a published 422 flow code with a pointer', () => {
 test('the corpus names every flow code a definition alone can cause', () => {
   const used = new Set(corpus.cases.flatMap((item) => item.errors.map((error) => error.code)))
   const definitionOnly = errors.codes
-    .filter((code) => code.code.startsWith('FLOW_') && code.code !== 'FLOW_NOT_RUNNABLE')
+    .filter((code) => code.code.startsWith('FLOW_') && code.since === 'p3/02' && code.code !== 'FLOW_NOT_RUNNABLE')
     .map((code) => code.code)
   for (const code of definitionOnly) assert.ok(used.has(code), `no corpus case answers ${code}`)
 })
@@ -98,4 +102,30 @@ test('a subflow tool names a flow and takes its schemas from it', () => {
   assert.ok(!checkTool({ ...core, outputSchema: undefined }), 'a core tool declares both schemas')
   assert.ok(!checkTool({ ...core, flow: 'x' }), 'only a flow tool names a flow')
   assert.ok(!checkTool({ ...core, retry: [{ maxRetries: 1 }] }), 'a default retrier names its errors')
+})
+
+// Flow runs (kn-dev spec p3/03).
+
+test('a map item reads its context; itemSelector is gone', () => {
+  const map = (each) => ({ startAt: 'Each', states: { Each: { type: 'map', iterator: { startAt: 'A', states: { A: { type: 'pass', end: true } } }, end: true, ...each } } })
+  assert.ok(checkDefinition(map({ itemsPath: '$.input.items', itemContext: { 'tag.$': '$.input.tag' }, toleratedFailures: 1 })), JSON.stringify(checkDefinition.errors))
+  assert.ok(!checkDefinition(map({ itemSelector: { 'item.$': '$' } })), 'itemSelector is replaced by itemContext')
+  assert.ok(!checkDefinition(map({ toleratedFailures: -1 })), 'toleratedFailures is not negative')
+})
+
+test('a run names how it started and how it failed', () => {
+  for (const type of ['launch', 'schedule', 'retry', 'subflow']) assert.ok(checkRunTrigger({ type }), type)
+  assert.ok(checkRunTrigger({ type: 'item', index: 0 }))
+  assert.ok(!checkRunTrigger({ type: 'manual' }), 'manual is a trigger type of a flow, not how a run started')
+  assert.ok(checkRunError({ name: 'Flow.Failed', cause: 'Acc.Boom: it failed on purpose' }))
+  assert.ok(checkRunError({ name: 'States.Timeout' }))
+  assert.ok(!checkRunError({ name: 'States Timeout' }), 'a name is one token')
+  assert.ok(!checkRunError({ name: 'X', cause: 'x'.repeat(1001) }), 'a cause is at most 1000 characters')
+})
+
+test('the slice p3/03 codes are published with their statuses', () => {
+  const codes = new Map(errors.codes.map((code) => [code.code, code.status]))
+  const expected = { FLOW_INACTIVE: 409, FLOW_RUN_FINAL: 409, FLOW_RUN_NOT_RETRYABLE: 409, FLOW_HAS_ACTIVE_RUNS: 409, RUN_AS_NOT_PERMITTED: 403 }
+  for (const [code, status] of Object.entries(expected)) assert.equal(codes.get(code), status, code)
+  assert.ok(errors.meta.some((entry) => entry.key === 'activeRuns'), 'meta.activeRuns')
 })
