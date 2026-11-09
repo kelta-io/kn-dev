@@ -126,8 +126,9 @@ Import client/types/helpers from `@kn/sdk`; context/hooks and `recordKeys` from 
 `useCollectionDefinition` replaces `useCollectionSchema`. Both SDK entries have host facades;
 the setup MFE takes the React entry from the import map so its context matches the host.
 All four SDK package dependencies use one exact source commit until a tested release cohort
-replaces these pins. All new version tags and releases remain held until whole Phase2
-completion and its complete cumulative gate twice on both topologies.
+replaces these pins. The hold on tags and releases ended 2026-11-06 (kn-dev `CLAUDE.md` →
+Phase 2 delivery and releases): a release bumps `package.json`'s `version` in its own PR, then
+tags that PR's merge commit `v<version>` (a lightweight tag, as `v0.6.1`).
 The opt-in sibling SDK preview aliases both entries explicitly.
 
 React record hooks take structured `CollectionQuery` inputs and preserve generated record/write
