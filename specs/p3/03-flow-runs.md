@@ -157,7 +157,7 @@ None for Craig. Design calls open to review:
 | C10 | `core_flows::engine::branch_failure_cancels_siblings` | kn-core |
 | C12 | `core_flows::engine::cancel_discards_the_in_flight_result_and_cancels_children` | kn-core |
 | C13 | `core_flows::retry::another_actors_run_needs_a_superset_of_their_grants` (a member's run retried by a member of another profile is `403`; the same profile and a superset pass) | kn-core |
-| C17, R13 | `core_flows::hooks::delete_with_active_runs_is_refused` (a waiting run in the black-box case lands with slice 08) | kn-core |
+| C17, R13 | `core_flows::hooks::delete_with_active_runs_is_refused` (the waiting-run case is spec p3/08's `wait-resume.spec.ts › a flow with a waiting run cannot be deleted`) | kn-core |
 | C19 | `core_flows::engine::abandoned_step_fails_the_run` | kn-core |
 | C6 | `core_flows::errors::states_all_skips_run_level_errors` | kn-core |
 | R6 | `core_flows::log::snapshot_over_the_cap_is_marked_truncated` | kn-core |

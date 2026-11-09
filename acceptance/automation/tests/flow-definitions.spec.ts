@@ -27,7 +27,7 @@ import {
   update,
 } from '../support/api';
 import { createFlow, deleteFlow, passThrough, postFlow } from '../support/flows';
-import { forSlice } from '../support/slices';
+import { forSlice, sliceBuilt } from '../support/slices';
 
 const POINTER = '/data/attributes/definition';
 
@@ -171,6 +171,7 @@ test.describe('P3.02 flow definitions', forSlice('p3/02'), () => {
   });
 
   test('a wait state is refused until wait lands', async ({ request }) => {
+    test.skip(sliceBuilt('p3/08'), 'slice p3/08 accepts waits (spec p3/08 C1)');
     const result = await postFlow(request, admin, {
       definition: { startAt: 'W', states: { W: { type: 'wait', seconds: 5, next: 'D' }, D: { type: 'succeed' } } },
     });

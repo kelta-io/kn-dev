@@ -473,7 +473,7 @@
   {
     "id": "kn-dev:acceptance/automation/tests/approvals.spec.ts",
     "file": "acceptance/automation/README.md",
-    "line": 67,
+    "line": 71,
     "suite": "acceptance/automation",
     "rows": [
       "core.approvals.processes",
@@ -484,7 +484,7 @@
   {
     "id": "kn-dev:acceptance/automation/tests/credentials.spec.ts",
     "file": "acceptance/automation/README.md",
-    "line": 65,
+    "line": 68,
     "suite": "acceptance/automation",
     "rows": [
       "core.tenancy.credentials-vault"
@@ -494,7 +494,7 @@
   {
     "id": "kn-dev:acceptance/automation/tests/flow-definitions.spec.ts",
     "file": "acceptance/automation/README.md",
-    "line": 62,
+    "line": 65,
     "suite": "acceptance/automation",
     "rows": [
       "core.flows.definitions",
@@ -505,7 +505,7 @@
   {
     "id": "kn-dev:acceptance/automation/tests/flow-runs.spec.ts",
     "file": "acceptance/automation/README.md",
-    "line": 63,
+    "line": 66,
     "suite": "acceptance/automation",
     "rows": [
       "core.flows.engine",
@@ -517,7 +517,7 @@
   {
     "id": "kn-dev:acceptance/automation/tests/git-connector.spec.ts",
     "file": "acceptance/automation/README.md",
-    "line": 68,
+    "line": 72,
     "suite": "acceptance/automation",
     "rows": [],
     "tags": []
@@ -525,7 +525,7 @@
   {
     "id": "kn-dev:acceptance/automation/tests/record-tools.spec.ts",
     "file": "acceptance/automation/README.md",
-    "line": 66,
+    "line": 69,
     "suite": "acceptance/automation",
     "rows": [
       "core.flows.record-actions",
@@ -536,7 +536,7 @@
   {
     "id": "kn-dev:acceptance/automation/tests/retention.spec.ts",
     "file": "acceptance/automation/README.md",
-    "line": 64,
+    "line": 67,
     "suite": "acceptance/automation",
     "rows": [
       "core.flows.log-retention"
@@ -546,10 +546,20 @@
   {
     "id": "kn-dev:acceptance/automation/tests/scheduled-jobs.spec.ts",
     "file": "acceptance/automation/README.md",
-    "line": 61,
+    "line": 64,
     "suite": "acceptance/automation",
     "rows": [
       "core.flows.scheduled-jobs"
+    ],
+    "tags": []
+  },
+  {
+    "id": "kn-dev:acceptance/automation/tests/wait-resume.spec.ts",
+    "file": "acceptance/automation/README.md",
+    "line": 70,
+    "suite": "acceptance/automation",
+    "rows": [
+      "core.flows.wait-resume"
     ],
     "tags": []
   },
