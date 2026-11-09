@@ -364,7 +364,11 @@ collections and never finished one. `serve` runs the consumer as the critical ta
 indexer`, and retries, reindex jobs and coverage walks as the task `search reindex`; its startup
 task `search database settings` warns, without gating readiness, when PostgreSQL's
 `log_parameter_max_length` is not `0` (`compose/infra.yaml` sets it) or `ts_match_vq` /
-`ts_match_qv` is LEAKPROOF. Identity's step creates its four buckets `KN_IDENTITY_PENDING`, `KN_IDENTITY_CODES`,
+`ts_match_qv` is LEAKPROOF. It also creates the stream `KELTA_EVENTS` (`kelta.event.<tenantId>.<eventType>`,
+24 h) and the flow events consumer's durable `kn-core-flow-events` at "new" (spec p3/09 C4;
+`KELTA_TRIGGERS` is never provisioned): the audit writer copies each stored event of a
+triggerable `event-types` entry there through core's outbox, and `serve` runs the consumer as the
+critical task `flow event triggers`, which starts the tenant's active event flows. Identity's step creates its four buckets `KN_IDENTITY_PENDING`, `KN_IDENTITY_CODES`,
 `KN_IDENTITY_SESSIONS` and `KN_IDENTITY_TICKETS` and, idempotently, `KN_REVOCATIONS` too.
 
 kn-identity has its own transactional outbox in schema `identity` (its migration

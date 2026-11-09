@@ -2096,7 +2096,7 @@
     entries of their Phase 6 modules. At extraction: 14 flows in 6 tenants (8 active, 4 tenants), 6
     topics, 9,111 runs in 30 days from 2 tenants. Finding: a failed start or a database error drops
     the message silently; nothing dedupes.
-    planned: slice p3/09
+    built: slice p3/09 (kn-core: the `event` trigger type, `triggerable`/`readPermission`/`inputSchema` on `event-types` for eight tenant audit entries, the audit writer's outbox copy to `KELTA_EVENTS`, the `kn-core-flow-events` consumer with dedupe per (flow, event), dead letters and the chain-depth guard `flows.trigger.max-chain-depth`).
 
 - id: core.flows.member-launchable
   name: "Screen / member-launchable flows"
