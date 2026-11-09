@@ -259,6 +259,54 @@ async fn refused_without_run_as_when_the_trigger_needs_one(pool: PgPoolOptions, 
     assert_eq!(status, StatusCode::CREATED, "manual needs no run-as user: {body}");
 }
 
+/// Spec p3/13 C5: `layout` is kn-protocol `flow-layout.v1`; a layout outside it is `400` at its
+/// pointer with the schema's constraint code, and a valid one is stored as sent.
+#[sqlx::test(migrations = false)]
+async fn a_layout_outside_its_schema_is_refused(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let far = json!({"layout": {"version": 1, "positions": {"/states/Done": {"x": 2_000_000, "y": 0}}}});
+    let (status, body) = h.flows(Method::POST, "flows", Some(flow("laid", far))).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(
+        problems(&body),
+        [(
+            "/data/attributes/layout/positions/~1states~1Done/x".to_owned(),
+            "maxValue".to_owned()
+        )]
+    );
+    let layout = json!({"version": 1, "positions": {
+        "/states/Prepare": {"x": 0, "y": 0},
+        "/states/Done": {"x": 0, "y": 120.5}
+    }});
+    let (status, body) = h
+        .flows(Method::POST, "flows", Some(flow("laid", json!({"layout": layout}))))
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    assert_eq!(body["data"]["attributes"]["layout"], layout);
+}
+
+/// Spec p3/13 C10, D6: whether a flow declares `inputSchema` is its trigger type's
+/// `inputSchemaAllowed`; `manual` allows it, a type that supplies the input refuses it.
+#[sqlx::test(migrations = false)]
+async fn input_schema_follows_the_trigger_type(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    h.trigger_type_needing_run_as().await;
+    let schema = json!({"type": "object", "properties": {"amount": {"type": "number"}}});
+    let acted = json!({"trigger": {"type": "acted", "config": {}}, "inputSchema": schema});
+    let (status, body) = h.flows(Method::POST, "flows", Some(flow("acted", acted))).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(
+        problems(&body),
+        [(
+            "/data/attributes/inputSchema".to_owned(),
+            "inputSchemaNotAllowed".to_owned()
+        )]
+    );
+    let manual = flow("manual", json!({"inputSchema": schema}));
+    let (status, body) = h.flows(Method::POST, "flows", Some(manual)).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+}
+
 /// C9, C11: a subflow tool names an existing flow with an input schema; the flow is kept while
 /// the tool names it; an active flow may call it (slice p3/03); packages own every other kind.
 #[sqlx::test(migrations = false)]

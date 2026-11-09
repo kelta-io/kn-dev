@@ -3,6 +3,7 @@
   "records": [
     {"name":"dataModel","displayName":"Data model","description":"Collections, fields and records","icon":"database","group":"core","sortOrder":10},
     {"name":"administration","displayName":"Administration","description":"Users and access","icon":"shield","group":"core","sortOrder":20},
-    {"name":"userInterface","displayName":"User interface","description":"Routes, menus, themes and components","icon":"layout-template","group":"core","sortOrder":30}
+    {"name":"userInterface","displayName":"User interface","description":"Routes, menus, themes and components","icon":"layout-template","group":"core","sortOrder":30},
+    {"name":"automation","displayName":"Automation","description":"Flows, their runs and scheduled jobs","icon":"refresh","group":"core","sortOrder":40}
   ]
 }

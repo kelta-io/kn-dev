@@ -2428,6 +2428,371 @@
           }
         ]
       }
+    },
+    {
+      "name": "core.flows",
+      "displayName": "Flows",
+      "description": "The tenant's flows: name, whether active, last change; opens the designer.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "record-list",
+            "type": "kn.record-list",
+            "componentVersion": "1.0.0",
+            "props": {
+              "collection": "flows",
+              "routes": {
+                "list": "core.flows",
+                "detail": "core.flows.detail",
+                "new": "core.flows.new"
+              },
+              "columns": [
+                "displayName",
+                "name",
+                "active",
+                "updatedAt"
+              ],
+              "rowActions": [
+                "delete"
+              ]
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.flows.new",
+      "displayName": "New flow",
+      "description": "Creates an inactive flow from a name, a display name and a trigger type, then opens it in the designer.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "designer",
+            "type": "kn.flow-designer",
+            "componentVersion": "1.0.0",
+            "props": {
+              "mode": "new",
+              "listRoute": "core.flows",
+              "flowRoute": "core.flows.detail",
+              "runRoute": "core.flow-runs.detail",
+              "runsRoute": "core.flow-runs",
+              "scheduledJobRoute": "core.scheduled-jobs.detail"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.flows.detail",
+      "displayName": "Flow designer",
+      "description": "One flow: its canvas, settings, JSON, runs and history.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "designer",
+            "type": "kn.flow-designer",
+            "componentVersion": "1.0.0",
+            "props": {
+              "flow": {
+                "$route": "id"
+              },
+              "listRoute": "core.flows",
+              "flowRoute": "core.flows.detail",
+              "runRoute": "core.flow-runs.detail",
+              "runsRoute": "core.flow-runs",
+              "scheduledJobRoute": "core.scheduled-jobs.detail"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.flow-runs",
+      "displayName": "Flow runs",
+      "description": "The run monitor: every flow run, filtered by status, live or test and flow name; opens the run screen.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "record-list",
+            "type": "kn.record-list",
+            "componentVersion": "1.0.0",
+            "props": {
+              "collection": "flow-runs",
+              "routes": {
+                "list": "core.flow-runs",
+                "detail": "core.flow-runs.detail"
+              },
+              "columns": [
+                "flowName",
+                "flowVersion",
+                "status",
+                "actorSource",
+                "queuedAt",
+                "finishedAt",
+                "stepCount"
+              ],
+              "filters": [
+                {
+                  "field": "status",
+                  "control": "select",
+                  "op": "eq",
+                  "label": "Status",
+                  "options": [
+                    {
+                      "label": "Any status",
+                      "value": "any"
+                    },
+                    {
+                      "label": "Queued",
+                      "value": "QUEUED",
+                      "filterValue": "QUEUED"
+                    },
+                    {
+                      "label": "Running",
+                      "value": "RUNNING",
+                      "filterValue": "RUNNING"
+                    },
+                    {
+                      "label": "Waiting",
+                      "value": "WAITING",
+                      "filterValue": "WAITING"
+                    },
+                    {
+                      "label": "Succeeded",
+                      "value": "SUCCEEDED",
+                      "filterValue": "SUCCEEDED"
+                    },
+                    {
+                      "label": "Failed",
+                      "value": "FAILED",
+                      "filterValue": "FAILED"
+                    },
+                    {
+                      "label": "Cancelled",
+                      "value": "CANCELLED",
+                      "filterValue": "CANCELLED"
+                    }
+                  ]
+                },
+                {
+                  "field": "test",
+                  "control": "select",
+                  "op": "eq",
+                  "label": "Runs",
+                  "options": [
+                    {
+                      "label": "Live and test",
+                      "value": "all"
+                    },
+                    {
+                      "label": "Test",
+                      "value": "test",
+                      "filterValue": true
+                    }
+                  ]
+                },
+                {
+                  "field": "flowName",
+                  "control": "text",
+                  "op": "eq",
+                  "label": "Flow name"
+                }
+              ],
+              "defaultSort": "-queuedAt"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.flow-runs.detail",
+      "displayName": "Flow run",
+      "description": "One run: its version's canvas with each state's status, every step's snapshots, cancel and retry.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "run",
+            "type": "kn.flow-run",
+            "componentVersion": "1.0.0",
+            "props": {
+              "run": {
+                "$route": "id"
+              },
+              "flowRoute": "core.flows.detail",
+              "runRoute": "core.flow-runs.detail"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.scheduled-jobs",
+      "displayName": "Scheduled jobs",
+      "description": "Every scheduled job: type, schedule, whether active, next run and last status.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "record-list",
+            "type": "kn.record-list",
+            "componentVersion": "1.0.0",
+            "props": {
+              "collection": "scheduled-jobs",
+              "routes": {
+                "list": "core.scheduled-jobs",
+                "detail": "core.scheduled-jobs.detail",
+                "new": "core.scheduled-jobs.new"
+              },
+              "columns": [
+                "name",
+                "jobType",
+                "cron",
+                "timeZone",
+                "active",
+                "nextRunAt",
+                "lastStatus"
+              ]
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.scheduled-jobs.new",
+      "displayName": "New scheduled job",
+      "description": "The scheduled job form.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "editor",
+            "type": "kn.config-editor",
+            "componentVersion": "1.0.0",
+            "props": {
+              "configType": "scheduled-jobs",
+              "mode": "new",
+              "listRoute": "core.scheduled-jobs",
+              "recordRoute": "core.scheduled-jobs.detail",
+              "newRoute": "core.scheduled-jobs.new"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.scheduled-jobs.detail",
+      "displayName": "Scheduled job",
+      "description": "One scheduled job: its form and history, then its runs with Run now.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "editor",
+            "type": "kn.config-editor",
+            "componentVersion": "1.0.0",
+            "props": {
+              "configType": "scheduled-jobs",
+              "id": {
+                "$route": "id"
+              },
+              "listRoute": "core.scheduled-jobs",
+              "recordRoute": "core.scheduled-jobs.detail",
+              "newRoute": "core.scheduled-jobs.new"
+            },
+            "slots": {},
+            "events": {}
+          },
+          {
+            "kind": "component",
+            "id": "runs",
+            "type": "kn.job-runs",
+            "componentVersion": "1.0.0",
+            "props": {
+              "scheduledJob": {
+                "$route": "id"
+              },
+              "flowRunRoute": "core.flow-runs.detail"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
     }
   ]
 }

@@ -4,6 +4,8 @@ core.collections dataModel
 core.components userInterface
 core.config-dictionary dataModel
 core.credentials administration
+core.flow-runs automation
+core.flows automation
 core.login-history administration
 core.packages dataModel
 core.platform-credentials administration
@@ -12,6 +14,7 @@ core.quotas administration
 core.recovery userInterface
 core.resources dataModel
 core.routes userInterface
+core.scheduled-jobs automation
 core.search-settings dataModel
 core.security-audit administration
 core.settings administration

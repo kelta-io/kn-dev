@@ -8,9 +8,9 @@ This page covers what a save checks and how a run runs (spec p3/03). The operato
 
 | Type | Table | Who writes | What it is |
 |---|---|---|---|
-| `flows` | `flow` | `MANAGE_WORKFLOWS` | A flow: `name` (natural key), `displayName`, `description`, `active` (default `false`), `trigger`, `inputSchema`, `outputSchema`, `definition`, `runAs` (a user's email; an access attribute, spec p2/31 R21: a PAT sets or changes it only with the tenant's consent), `stepLogging` (`full`, `errors`, `none`), `timeoutSeconds`, `retentionDays` (1 to 3650), `layout` (the designer's, never read by the engine). |
+| `flows` | `flow` | `MANAGE_WORKFLOWS` | A flow: `name` (natural key), `displayName`, `description`, `active` (default `false`), `trigger`, `inputSchema`, `outputSchema`, `definition`, `runAs` (a user's email; an access attribute, spec p2/31 R21: a PAT sets or changes it only with the tenant's consent), `stepLogging` (`full`, `errors`, `none`), `timeoutSeconds`, `retentionDays` (1 to 3650), `layout` (the designer's canvas positions, kn-protocol `flows/flow-layout.v1`: a layout outside it is `400` at `/data/attributes/layout` with the schema's code; never read by the engine, spec p3/13 C5). |
 | `flow-tools` | `flow_tool` | packages; a tenant only kind `flow` | What a `task` state calls: `key`, `kind` (`core`, `port`, `flow`; `module`, `api-operation`, `script` reserved), `inputSchema`, `outputSchema`, `errors`, `triggerTypes`, `timeoutSeconds`, `maxTimeoutSeconds`, `retry`, `idempotent`, `configEditor` (a `components` key), `flow` (kind `flow`). |
-| `trigger-types` | `trigger_type` | packages only (read-only) | What starts a flow: `key`, `configSchema`, `requiresRunAs`, `runState`. The core package ships `manual`. |
+| `trigger-types` | `trigger_type` | packages only (read-only) | What starts a flow: `key`, `configSchema`, `requiresRunAs`, `inputSchemaAllowed` (whether a flow of the type may declare `inputSchema`, spec p3/13 C10), `runState`. The core package ships `manual` (`inputSchemaAllowed: true`). |
 | `flow-runs` | `flow_run` | `MANAGE_WORKFLOWS` (launch, retry, cancel); the engine | A run (log collection): `flow`, `flowName`, `flowVersion`, `status`, `test`, `trigger` (`flow-run-trigger.v1`), `input`, `output`, `error` (`flow-run-error.v1`), `actor`, `actorSource`, `queuedAt`, `startedAt`, `finishedAt`, `stepCount`, `mode` and `retryOf` (a retry), `parentRun`, `jobRun`. |
 | `flow-run-steps` | `flow_run_step` | the engine only (read-only) | One attempt of one state: `run`, `sequence`, `stateName`, `stateType`, `tool`, `status`, `attempt`, `caught`, `retrying`, `input`, `output`, `truncated`, `error`, `startedAt`, `finishedAt`, `durationMs`. |
 
@@ -29,6 +29,8 @@ draft or publish step. kn-protocol owns the shapes: `flows/flow-definition.v1`,
    - `trigger.type` names a `trigger-types` row, else `reference` at `/data/attributes/trigger/type`;
    - `trigger.config` against that row's `configSchema`, each violation at
      `/data/attributes/trigger/config/...`;
+   - `inputSchema` on a flow whose trigger type has `inputSchemaAllowed: false` is
+     `inputSchemaNotAllowed` (spec p3/13 C10, D6: the trigger supplies `$.input`);
    - `inputSchema` and `outputSchema` are spec p1/04's subset, else `format`;
    - removing the `inputSchema` of a flow a subflow tool names is `flowInputSchemaMissing`;
    - `runAs` is a user's email: no user of the tenant with it is `reference`; with `active: true`
@@ -52,6 +54,18 @@ draft or publish step. kn-protocol owns the shapes: `flows/flow-definition.v1`,
 `inputSchema` (`flowInputSchemaMissing`). The reference guards answer a missing flow (`400
 reference`) and keep a flow that a tool names (`409 IN_USE`). A duplicate flow name or tool key is
 `400 unique`, like every config type's natural key.
+
+## Setup screens
+
+Spec p3/13 seeds the designer as setup views (core's package, `metadata/system/records/`): the hub
+category `automation` and eight `MANAGE_WORKFLOWS` routes, each a view of its name. `core.flows`
+(`/flows`) is a `kn.record-list` of `flows`; `core.flows.new` and `core.flows.detail`
+(`/flows/:id`) are `kn.flow-designer`; `core.flow-runs` (`/flow-runs`) is the run monitor, a
+`kn.record-list` of `flow-runs` filtered by status, live or test and flow name, newest first;
+`core.flow-runs.detail` is `kn.flow-run`; `core.scheduled-jobs` lists every scheduled job, and its
+`new` and `detail` routes are `kn.config-editor` with `kn.job-runs` under the detail. The blocks
+are kn-shell's setup bundle; their catalog entries (`components.json`) and copy
+(`ui-messages.en.json`, `core.flows.*`, `core.jobs.*`) are kn-shell's files, copied here.
 
 ## Language
 

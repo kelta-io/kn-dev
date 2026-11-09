@@ -59,6 +59,13 @@
       "description": "True: an active flow of this type needs runAs, an active user of the tenant."
     },
     {
+      "name": "inputSchemaAllowed",
+      "type": "BOOLEAN",
+      "required": true,
+      "default": false,
+      "description": "True: a flow of this type may declare its launch input with inputSchema. False: the trigger supplies $.input, so a flow that sets inputSchema is refused (inputSchemaNotAllowed, spec p3/13 C10)."
+    },
+    {
       "name": "runState",
       "type": "JSON",
       "required": true,

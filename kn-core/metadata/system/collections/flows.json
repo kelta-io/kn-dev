@@ -120,7 +120,8 @@
     {
       "name": "layout",
       "type": "JSON",
-      "description": "The designer's canvas positions. The engine never reads it."
+      "description": "The designer's canvas positions (kn-protocol flow-layout.v1, spec p3/13 C5): each state's x and y keyed by its pointer in definition. The engine never reads it.",
+      "schema": "https://schemas.kelta.io/kn-protocol/schemas/flows/flow-layout.v1.schema.json"
     }
   ]
 }

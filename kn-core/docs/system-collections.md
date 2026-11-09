@@ -778,6 +778,7 @@ Immutable: `key`.
 | `description` | `STRING` | `description` | required, ≤ 1000 chars | What starts a flow of this type. |
 | `configSchema` | `JSON` | `config_schema` | required | The JSON Schema (spec p1/04's subset) of a flow's trigger.config. |
 | `requiresRunAs` | `BOOLEAN` | `requires_run_as` | required, default `false` | True: an active flow of this type needs runAs, an active user of the tenant. |
+| `inputSchemaAllowed` | `BOOLEAN` | `input_schema_allowed` | required, default `false` | True: a flow of this type may declare its launch input with inputSchema. False: the trigger supplies $.input, so a flow that sets inputSchema is refused (inputSchemaNotAllowed, spec p3/13 C10). |
 | `runState` | `JSON` | `run_state` | required | The JSON Schema of what the trigger puts in the run state (spec p3/03). |
 | `since` | `STRING` | `since` | required, ≤ 20 chars, pattern `^p[0-9]+/[0-9a-z]+$` | The slice that added it. |
 
@@ -838,7 +839,7 @@ Immutable: `name`.
 | `stepLogging` | `STRING` | `step_logging` | required, default `"full"`, one of full, errors, none | What a run records per step: every step, failed steps only, or none. |
 | `timeoutSeconds` | `INTEGER` | `timeout_seconds` |  | A run's deadline; empty uses the platform's. |
 | `retentionDays` | `INTEGER` | `retention_days` |  | How long finished runs are kept, 1 to 3650 days; empty uses the platform's. |
-| `layout` | `JSON` | `layout` |  | The designer's canvas positions. The engine never reads it. |
+| `layout` | `JSON` | `layout` |  | The designer's canvas positions (kn-protocol flow-layout.v1, spec p3/13 C5): each state's x and y keyed by its pointer in definition. The engine never reads it. |
 
 ## `flow-runs`
 

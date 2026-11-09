@@ -1145,6 +1145,143 @@
         "CUSTOMIZE_APPLICATION"
       ],
       "sortOrder": 0
+    },
+    {
+      "name": "core.flows",
+      "path": "/flows",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.flows"
+      },
+      "title": "Flows",
+      "description": "Automations: what starts each one and the steps it runs",
+      "icon": "layers",
+      "setupCategory": "automation",
+      "sortOrder": 10,
+      "permissions": [
+        "MANAGE_WORKFLOWS"
+      ],
+      "enabled": true
+    },
+    {
+      "name": "core.flows.new",
+      "path": "/flows/new",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.flows.new"
+      },
+      "title": "New flow",
+      "permissions": [
+        "MANAGE_WORKFLOWS"
+      ],
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.flows.detail",
+      "path": "/flows/:id",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.flows.detail"
+      },
+      "title": "Flow",
+      "permissions": [
+        "MANAGE_WORKFLOWS"
+      ],
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.flow-runs",
+      "path": "/flow-runs",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.flow-runs"
+      },
+      "title": "Flow runs",
+      "description": "Every run of every flow, live and test, with its steps",
+      "icon": "list",
+      "setupCategory": "automation",
+      "sortOrder": 20,
+      "permissions": [
+        "MANAGE_WORKFLOWS"
+      ],
+      "enabled": true
+    },
+    {
+      "name": "core.flow-runs.detail",
+      "path": "/flow-runs/:id",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.flow-runs.detail"
+      },
+      "title": "Flow run",
+      "permissions": [
+        "MANAGE_WORKFLOWS"
+      ],
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.scheduled-jobs",
+      "path": "/scheduled-jobs",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.scheduled-jobs"
+      },
+      "title": "Scheduled jobs",
+      "description": "Jobs that run on a schedule, and their runs",
+      "icon": "clock",
+      "setupCategory": "automation",
+      "sortOrder": 30,
+      "permissions": [
+        "MANAGE_WORKFLOWS"
+      ],
+      "enabled": true
+    },
+    {
+      "name": "core.scheduled-jobs.new",
+      "path": "/scheduled-jobs/new",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.scheduled-jobs.new"
+      },
+      "title": "New scheduled job",
+      "permissions": [
+        "MANAGE_WORKFLOWS"
+      ],
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.scheduled-jobs.detail",
+      "path": "/scheduled-jobs/:id",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.scheduled-jobs.detail"
+      },
+      "title": "Scheduled job",
+      "permissions": [
+        "MANAGE_WORKFLOWS"
+      ],
+      "enabled": true,
+      "sortOrder": 0
     }
   ]
 }

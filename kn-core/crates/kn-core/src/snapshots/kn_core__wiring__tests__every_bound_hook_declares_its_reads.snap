@@ -683,11 +683,13 @@ flows on AnyCreate: flow-tools.triggerTypes
 flows on AnyCreate: flows.active
 flows on AnyCreate: flows.definition
 flows on AnyCreate: flows.inputSchema
+flows on AnyCreate: flows.layout
 flows on AnyCreate: flows.name
 flows on AnyCreate: flows.outputSchema
 flows on AnyCreate: flows.runAs
 flows on AnyCreate: flows.trigger
 flows on AnyCreate: trigger-types.configSchema
+flows on AnyCreate: trigger-types.inputSchemaAllowed
 flows on AnyCreate: trigger-types.key
 flows on AnyCreate: trigger-types.requiresRunAs
 flows on AnyCreate: users.email
@@ -701,11 +703,13 @@ flows on AnyUpdate: flow-tools.triggerTypes
 flows on AnyUpdate: flows.active
 flows on AnyUpdate: flows.definition
 flows on AnyUpdate: flows.inputSchema
+flows on AnyUpdate: flows.layout
 flows on AnyUpdate: flows.name
 flows on AnyUpdate: flows.outputSchema
 flows on AnyUpdate: flows.runAs
 flows on AnyUpdate: flows.trigger
 flows on AnyUpdate: trigger-types.configSchema
+flows on AnyUpdate: trigger-types.inputSchemaAllowed
 flows on AnyUpdate: trigger-types.key
 flows on AnyUpdate: trigger-types.requiresRunAs
 flows on AnyUpdate: users.email

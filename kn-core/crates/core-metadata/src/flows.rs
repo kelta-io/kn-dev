@@ -2,7 +2,9 @@
 //!
 //! The field checks answer `400` at their pointer, like every config type (spec p2/08): the
 //! trigger's shape, `trigger.type` naming a `trigger-types` row (`reference`), `trigger.config`
-//! against that type's `configSchema` (its constraint codes), the schemas, and, on activation,
+//! against that type's `configSchema` (its constraint codes), `inputSchema` only when the type's
+//! `inputSchemaAllowed` (`inputSchemaNotAllowed`), `layout` against `flow-layout.v1` (spec p3/13
+//! C5, C10), the schemas, and, on activation,
 //! the run-as user's email naming a user of the tenant (`reference`) and, on activation, an active
 //! one when the trigger type needs it (`required`, `runAsInactive`, C7). Only when
 //! every field passes is `definition` checked by core-flows against the tenant's tools and the
@@ -49,6 +51,9 @@ pub const TOOL_SCHEMA_FROM_FLOW: &str = "toolSchemaFromFlow";
 /// A subflow tool's flow without an `inputSchema`, or a flow write that removes it (C11, C13).
 pub const FLOW_INPUT_SCHEMA_MISSING: &str = "flowInputSchemaMissing";
 
+/// A flow that sets `inputSchema` while its trigger type supplies the input (spec p3/13 C10, D6).
+pub const INPUT_SCHEMA_NOT_ALLOWED: &str = "inputSchemaNotAllowed";
+
 /// The prefix of every tenant-created tool key.
 pub const TENANT_TOOL_PREFIX: &str = "tenant.";
 
@@ -60,6 +65,15 @@ const FLOW: &str = "flow";
 static TRIGGER_SCHEMA: LazyLock<Value> = LazyLock::new(|| {
     core_model::protocol::schema(&format!(
         "{}flows/flow-trigger.v1.schema.json",
+        core_model::protocol::PROTOCOL_BASE
+    ))
+    .map(|schema| schema.document.clone())
+    .unwrap_or(Value::Bool(true))
+});
+
+static LAYOUT_SCHEMA: LazyLock<Value> = LazyLock::new(|| {
+    core_model::protocol::schema(&format!(
+        "{}flows/flow-layout.v1.schema.json",
         core_model::protocol::PROTOCOL_BASE
     ))
     .map(|schema| schema.document.clone())
@@ -81,6 +95,19 @@ fn backtrack_limit(collection: &Collection, field: &str) -> usize {
         .map_or(core_model::registry::DEFAULT_REGEX_BACKTRACK_LIMIT, |field| {
             field.backtrack_limit()
         })
+}
+
+/// C10, D6 (spec p3/13): a flow sets `inputSchema` only when its trigger type's
+/// `inputSchemaAllowed` is true; a type that supplies `$.input` itself (record, event) refuses it.
+fn input_schema_not_allowed(trigger_type: Option<&Record>, after: &Record) -> Option<FieldError> {
+    let allowed = trigger_type?.get("inputSchemaAllowed").and_then(Value::as_bool) == Some(true);
+    (!allowed && present(after, "inputSchema")).then(|| {
+        FieldError::new(
+            "inputSchema",
+            INPUT_SCHEMA_NOT_ALLOWED,
+            "A flow of this trigger type takes its input from the trigger, so it has no input schema",
+        )
+    })
 }
 
 fn tenant_of(tx: &Tx<'_, '_>) -> Result<kn_db::TenantId, WriteError> {
@@ -208,6 +235,11 @@ impl Rules {
             }
         }
         errors.extend(shape);
+        errors.extend(input_schema_not_allowed(trigger_type.as_ref(), after));
+        // Spec p3/13 C5: the designer's positions are kn-protocol flow-layout.v1.
+        if let Some(layout) = after.get("layout").filter(|layout| !layout.is_null()) {
+            errors.extend(violations("layout", &LAYOUT_SCHEMA, layout, limit));
+        }
         errors.extend(schema_problems(after, "inputSchema", limit));
         errors.extend(schema_problems(after, "outputSchema", limit));
         // C11, C13: a subflow tool's parameters are its flow's input schema.
@@ -358,12 +390,13 @@ impl ValidatorHook for Rules {
                         "outputSchema",
                         "definition",
                         "runAs",
+                        "layout",
                     ],
                 );
                 reads.extend(StoredRead::each(
                     trigger,
                     TRIGGER_TYPES,
-                    &["key", "configSchema", "requiresRunAs"],
+                    &["key", "configSchema", "requiresRunAs", "inputSchemaAllowed"],
                 ));
                 reads.extend(StoredRead::each(
                     trigger,
@@ -498,5 +531,36 @@ impl DeleteGuard for ToolRules {
 
     fn reads(&self, _collection: &Collection) -> Vec<StoredRead> {
         StoredRead::each(&Trigger::Delete, FLOW_TOOLS, &["kind"])
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    fn record(value: Value) -> Record {
+        match value {
+            Value::Object(map) => map,
+            _ => unreachable!("a test record is an object"),
+        }
+    }
+
+    #[test]
+    fn input_schema_allowed_is_read_from_the_trigger_type() {
+        let schema = record(json!({"inputSchema": {"type": "object"}}));
+        let none = record(json!({"inputSchema": null}));
+        let allowed = record(json!({"key": "manual", "inputSchemaAllowed": true}));
+        let refused = record(json!({"key": "record", "inputSchemaAllowed": false}));
+        let unstated = record(json!({"key": "record"}));
+        assert!(input_schema_not_allowed(Some(&allowed), &schema).is_none());
+        let error = input_schema_not_allowed(Some(&refused), &schema).expect("refused");
+        assert_eq!(error.code.as_deref(), Some(INPUT_SCHEMA_NOT_ALLOWED));
+        assert_eq!(error.field.as_deref(), Some("inputSchema"));
+        assert!(input_schema_not_allowed(Some(&unstated), &schema).is_some());
+        assert!(input_schema_not_allowed(Some(&refused), &none).is_none());
+        // An unknown trigger type is the reference error's to report.
+        assert!(input_schema_not_allowed(None, &schema).is_none());
     }
 }

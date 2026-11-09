@@ -3097,6 +3097,171 @@
           "a11y": {
             "keyboard": [
               {
+                "action": "Moves through the settings, the save actions, the push rows and their links.",
+                "keys": "Tab"
+              },
+              {
+                "action": "Closes the Save to git confirm.",
+                "keys": "Escape"
+              }
+            ],
+            "notes": "Every control is labelled with its hint; a refused value is announced at its control; the confirm names the destination as text; a pull request link opens in a new tab.",
+            "pattern": "form"
+          },
+          "authorPermission": "CUSTOMIZE_APPLICATION",
+          "bundle": "setup",
+          "category": "setup",
+          "codeExport": null,
+          "description": "Edits the git connection's six local settings, saves the configuration to git after a confirm that shows the destination, lists the saves with their pull request links and, for MANAGE_WORKFLOWS readers, shows the latest drift run.",
+          "displayName": "Git",
+          "events": [],
+          "icon": "link",
+          "key": "kn.config-git",
+          "placements": [
+            "view"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "scheduledJobRoute": {
+                "description": "Opens the drift job's scheduled job, with the params collection (scheduled-jobs) and id. Unset: no link.",
+                "title": "Scheduled job route",
+                "type": "string",
+                "x-kn-order": 0,
+                "x-kn-ref": {
+                  "by": "key",
+                  "onDelete": "restrict",
+                  "scope": "tenant",
+                  "type": "ui-routes"
+                }
+              }
+            },
+            "type": "object"
+          },
+          "slots": [],
+          "testIds": {
+            "parts": [
+              {
+                "description": "The allow-public-repository checkbox.",
+                "id": "config-git-allow-public-repository"
+              },
+              {
+                "description": "The base branch input; empty is the default branch.",
+                "id": "config-git-branch"
+              },
+              {
+                "description": "The save branch prefix input.",
+                "id": "config-git-branch-prefix"
+              },
+              {
+                "description": "The connection section.",
+                "id": "config-git-connection"
+              },
+              {
+                "description": "The connection form's error (a refused write).",
+                "id": "config-git-connection-error"
+              },
+              {
+                "description": "The connection form: the six settings and their save.",
+                "id": "config-git-connection-form"
+              },
+              {
+                "description": "The outcome of the last connection save.",
+                "id": "config-git-connection-notice"
+              },
+              {
+                "description": "Saves the changed connection settings.",
+                "id": "config-git-connection-save"
+              },
+              {
+                "description": "The credential picker: github-token credentials by name.",
+                "id": "config-git-credential"
+              },
+              {
+                "description": "The chosen credential's repository and API base URL.",
+                "id": "config-git-credential-destination"
+              },
+              {
+                "description": "Where a save goes: repository, base branch, save branch.",
+                "id": "config-git-destination"
+              },
+              {
+                "description": "The drift section; absent without MANAGE_WORKFLOWS.",
+                "id": "config-git-drift"
+              },
+              {
+                "description": "The link to the drift job's scheduled job.",
+                "id": "config-git-drift-job"
+              },
+              {
+                "description": "The latest drift run's status, time and counts.",
+                "id": "config-git-drift-run"
+              },
+              {
+                "description": "The environment label input.",
+                "id": "config-git-environment"
+              },
+              {
+                "description": "The tree's path input.",
+                "id": "config-git-path"
+              },
+              {
+                "description": "A push's pull request link, opened in a new tab.",
+                "id": "config-git-pull-request"
+              },
+              {
+                "description": "A push row, newest first.",
+                "id": "config-git-push-{index}"
+              },
+              {
+                "description": "A push's outcome, or its code and message.",
+                "id": "config-git-push-result"
+              },
+              {
+                "description": "The push list section.",
+                "id": "config-git-pushes"
+              },
+              {
+                "description": "Opens the Save to git confirm.",
+                "id": "config-git-save"
+              },
+              {
+                "description": "Closes the confirm without saving.",
+                "id": "config-git-save-cancel"
+              },
+              {
+                "description": "Posts one config-git-pushes; disabled while pending.",
+                "id": "config-git-save-confirm"
+              },
+              {
+                "description": "The Save to git confirm.",
+                "id": "config-git-save-dialog"
+              },
+              {
+                "description": "Why a save was refused.",
+                "id": "config-git-save-error"
+              },
+              {
+                "description": "Says the save was queued.",
+                "id": "config-git-save-notice"
+              },
+              {
+                "description": "The confirm's destination: repository, base and save branch.",
+                "id": "config-git-save-target"
+              },
+              {
+                "description": "The save's optional title input.",
+                "id": "config-git-title"
+              }
+            ],
+            "root": "config-git"
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
+            "keyboard": [
+              {
                 "action": "Moves between Cancel and confirm; focus starts on Cancel.",
                 "keys": "Tab"
               },
@@ -4167,6 +4332,448 @@
           "a11y": {
             "keyboard": [
               {
+                "action": "Moves through the header, the palette, the outline, the canvas nodes and the form.",
+                "keys": "Tab"
+              },
+              {
+                "action": "On a palette entry: adds that state after the selected one. On a node: selects it.",
+                "keys": "Enter"
+              },
+              {
+                "action": "Move the focused node (Shift: further).",
+                "keys": "Arrow keys"
+              },
+              {
+                "action": "Deletes the focused node after a confirmation.",
+                "keys": "Delete"
+              },
+              {
+                "action": "Undoes the last change of the draft; Shift+Z or Y redoes it.",
+                "keys": "Ctrl/Cmd+Z"
+              },
+              {
+                "action": "Copies the selected state and pastes it with a free name.",
+                "keys": "Ctrl/Cmd+C, Ctrl/Cmd+V"
+              },
+              {
+                "action": "Saves.",
+                "keys": "Ctrl/Cmd+S"
+              }
+            ],
+            "notes": "Nothing needs dragging (WCAG 2.2 SC 2.5.7): every state is reached from the outline and every transition is a select. Nodes are buttons named by state and type; problems are listed as buttons that select their state.",
+            "pattern": "region"
+          },
+          "authorPermission": "MANAGE_WORKFLOWS",
+          "bundle": "setup",
+          "category": "setup",
+          "codeExport": null,
+          "description": "Edits one flow in place: its states on a canvas with an outline and a keyboard path for every action, each step's form from its tool's catalog entry, the trigger and settings, the definition as JSON, the flow's runs and versions; saves with If-Match and shows each refusal at its state and field. In mode new, creates an inactive flow.",
+          "displayName": "Flow designer",
+          "events": [],
+          "icon": "workflow",
+          "key": "kn.flow-designer",
+          "placements": [
+            "view"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "flow": {
+                "description": "The flow's id; empty with mode new.",
+                "title": "Flow",
+                "type": "string",
+                "x-kn-bindable": true,
+                "x-kn-order": 0
+              },
+              "flowRoute": {
+                "description": "Opens a flow, with the param id: after create and copy.",
+                "title": "Flow route",
+                "type": "string",
+                "x-kn-order": 3,
+                "x-kn-ref": {
+                  "by": "key",
+                  "onDelete": "restrict",
+                  "scope": "tenant",
+                  "type": "ui-routes"
+                }
+              },
+              "listRoute": {
+                "description": "Opened after a delete and by Cancel on the create form.",
+                "title": "Flow list route",
+                "type": "string",
+                "x-kn-order": 2,
+                "x-kn-ref": {
+                  "by": "key",
+                  "onDelete": "restrict",
+                  "scope": "tenant",
+                  "type": "ui-routes"
+                }
+              },
+              "mode": {
+                "description": "`new` shows the create form.",
+                "enum": [
+                  "edit",
+                  "new"
+                ],
+                "title": "Mode",
+                "type": "string",
+                "x-kn-bindable": true,
+                "x-kn-order": 1
+              },
+              "runRoute": {
+                "description": "Opens a run, with the param id: after a test run and from the Runs tab.",
+                "title": "Run route",
+                "type": "string",
+                "x-kn-order": 4,
+                "x-kn-ref": {
+                  "by": "key",
+                  "onDelete": "restrict",
+                  "scope": "tenant",
+                  "type": "ui-routes"
+                }
+              },
+              "runsRoute": {
+                "description": "The run monitor, the list route of the Runs tab.",
+                "title": "Run monitor route",
+                "type": "string",
+                "x-kn-order": 5,
+                "x-kn-ref": {
+                  "by": "key",
+                  "onDelete": "restrict",
+                  "scope": "tenant",
+                  "type": "ui-routes"
+                }
+              },
+              "scheduledJobRoute": {
+                "description": "Edits one of the flow's schedules, with the param id.",
+                "title": "Scheduled job route",
+                "type": "string",
+                "x-kn-order": 6,
+                "x-kn-ref": {
+                  "by": "key",
+                  "onDelete": "restrict",
+                  "scope": "tenant",
+                  "type": "ui-routes"
+                }
+              }
+            },
+            "required": [
+              "flowRoute"
+            ],
+            "type": "object"
+          },
+          "slots": [],
+          "testIds": {
+            "parts": [
+              {
+                "description": "Saves the changed attributes with If-Match; disabled without changes.",
+                "id": "flow-designer-save"
+              },
+              {
+                "description": "Opens the test dialog; disabled while the draft has unsaved changes.",
+                "id": "flow-designer-test"
+              },
+              {
+                "description": "The Active switch: writes active alone; disabled while the draft has unsaved changes.",
+                "id": "flow-designer-active"
+              },
+              {
+                "description": "Shown while the draft differs from the saved version.",
+                "id": "flow-designer-dirty"
+              },
+              {
+                "description": "Opens the More menu.",
+                "id": "flow-designer-more"
+              },
+              {
+                "description": "More menu: copies the flow, inactive, under a new name.",
+                "id": "flow-designer-copy"
+              },
+              {
+                "description": "More menu: deletes the flow after a confirmation.",
+                "id": "flow-designer-delete"
+              },
+              {
+                "description": "A tab: design, settings, json, runs or history.",
+                "id": "flow-designer-tab-{tab}"
+              },
+              {
+                "description": "The palette: state types and tools by category.",
+                "id": "flow-palette"
+              },
+              {
+                "description": "Adds a state of the type after the selected one.",
+                "id": "flow-palette-state-{type}"
+              },
+              {
+                "description": "Adds a task of the tool after the selected state.",
+                "id": "flow-palette-tool-{key}"
+              },
+              {
+                "description": "The machine's canvas.",
+                "id": "flow-canvas"
+              },
+              {
+                "description": "A state on a canvas, with data-start, data-problem and data-status.",
+                "id": "flow-node-{state}"
+              },
+              {
+                "description": "The machines from the definition down to the one shown.",
+                "id": "flow-breadcrumb"
+              },
+              {
+                "description": "The machine's states.",
+                "id": "flow-outline"
+              },
+              {
+                "description": "Selects the state.",
+                "id": "flow-outline-{state}"
+              },
+              {
+                "description": "The selected state's form.",
+                "id": "flow-inspector"
+              },
+              {
+                "description": "The state's name; Enter renames it and every transition to it.",
+                "id": "flow-state-name"
+              },
+              {
+                "description": "Makes the state its machine's start.",
+                "id": "flow-state-set-start"
+              },
+              {
+                "description": "Deletes the state after a confirmation; disabled on the start.",
+                "id": "flow-state-delete"
+              },
+              {
+                "description": "The state that follows, or the end.",
+                "id": "flow-state-next"
+              },
+              {
+                "description": "Switches a parameter between a value and a path from the run.",
+                "id": "flow-param-mode-{pointer}"
+              },
+              {
+                "description": "The refused save's problems.",
+                "id": "flow-problems"
+              },
+              {
+                "description": "One problem, with data-code and data-state; selects its state.",
+                "id": "flow-problem"
+              },
+              {
+                "description": "The definition as JSON.",
+                "id": "flow-json"
+              },
+              {
+                "description": "Replaces the draft's definition with the parsed JSON.",
+                "id": "flow-json-apply"
+              },
+              {
+                "description": "The stale-save dialog.",
+                "id": "flow-conflict"
+              },
+              {
+                "description": "Loads the saved version, dropping the draft.",
+                "id": "flow-conflict-load"
+              },
+              {
+                "description": "Saves the draft over the newer version.",
+                "id": "flow-conflict-overwrite"
+              },
+              {
+                "description": "Offers back the draft kept in the tab.",
+                "id": "flow-draft-restore"
+              },
+              {
+                "description": "Confirms deleting states, naming the states that lead to them.",
+                "id": "flow-confirm"
+              },
+              {
+                "description": "The create form (mode new).",
+                "id": "flow-new"
+              },
+              {
+                "description": "Creates the flow.",
+                "id": "flow-new-create"
+              },
+              {
+                "description": "The Settings tab.",
+                "id": "flow-settings"
+              },
+              {
+                "description": "The input schema table.",
+                "id": "flow-input-schema"
+              },
+              {
+                "description": "The flow's schedules.",
+                "id": "flow-schedules"
+              },
+              {
+                "description": "Opens the schedule form.",
+                "id": "flow-schedule-add"
+              },
+              {
+                "description": "Posts the schedule.",
+                "id": "flow-schedule-save"
+              },
+              {
+                "description": "One schedule, with data-id.",
+                "id": "flow-schedule"
+              },
+              {
+                "description": "The test dialog.",
+                "id": "flow-test-dialog"
+              },
+              {
+                "description": "Starts a test run of the saved version and opens it.",
+                "id": "flow-test-run"
+              },
+              {
+                "description": "A refused copy, delete or reload.",
+                "id": "flow-designer-error"
+              }
+            ],
+            "root": "flow-designer"
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
+            "keyboard": [
+              {
+                "action": "Moves through the actions, the links and the step rows.",
+                "keys": "Tab"
+              },
+              {
+                "action": "On a step row: opens its snapshots.",
+                "keys": "Enter"
+              }
+            ],
+            "notes": "The status is text, not only colour; the canvas is read-only and the steps table carries the same information.",
+            "pattern": "region"
+          },
+          "authorPermission": "MANAGE_WORKFLOWS",
+          "bundle": "setup",
+          "category": "setup",
+          "codeExport": null,
+          "description": "Shows one flow run: its status, actor and times, the version it pinned on a read-only canvas with each state's latest step status, every step attempt with its snapshots, and Cancel or Retry by status. Reads again while the run is not final.",
+          "displayName": "Flow run",
+          "events": [],
+          "icon": "activity",
+          "key": "kn.flow-run",
+          "placements": [
+            "view"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "flowRoute": {
+                "description": "Opens the run's flow, with the param id.",
+                "title": "Flow route",
+                "type": "string",
+                "x-kn-order": 1,
+                "x-kn-ref": {
+                  "by": "key",
+                  "onDelete": "restrict",
+                  "scope": "tenant",
+                  "type": "ui-routes"
+                }
+              },
+              "pollSeconds": {
+                "default": 2,
+                "description": "How often a run that is not final is read again.",
+                "maximum": 60,
+                "minimum": 1,
+                "title": "Poll seconds",
+                "type": "integer",
+                "x-kn-order": 3
+              },
+              "run": {
+                "description": "The run's id.",
+                "title": "Run",
+                "type": "string",
+                "x-kn-bindable": true,
+                "x-kn-order": 0
+              },
+              "runRoute": {
+                "description": "Opens another run (a retry, a parent or a child), with the param id.",
+                "title": "Run route",
+                "type": "string",
+                "x-kn-order": 2,
+                "x-kn-ref": {
+                  "by": "key",
+                  "onDelete": "restrict",
+                  "scope": "tenant",
+                  "type": "ui-routes"
+                }
+              }
+            },
+            "required": [
+              "run"
+            ],
+            "type": "object"
+          },
+          "slots": [],
+          "testIds": {
+            "parts": [
+              {
+                "description": "The pinned version, read-only.",
+                "id": "flow-run-canvas"
+              },
+              {
+                "description": "Replaces the canvas when the version cannot be read.",
+                "id": "flow-run-version-missing"
+              },
+              {
+                "description": "The steps table.",
+                "id": "flow-run-steps"
+              },
+              {
+                "description": "One attempt, with data-state, data-attempt and data-status; opens its snapshots.",
+                "id": "flow-run-step"
+              },
+              {
+                "description": "The opened step's input.",
+                "id": "flow-run-step-input"
+              },
+              {
+                "description": "The opened step's output.",
+                "id": "flow-run-step-output"
+              },
+              {
+                "description": "The opened step's error.",
+                "id": "flow-run-step-error"
+              },
+              {
+                "description": "Cancels a queued, running or waiting run.",
+                "id": "flow-run-cancel"
+              },
+              {
+                "description": "Opens the retry menu of a failed or cancelled run.",
+                "id": "flow-run-retry"
+              },
+              {
+                "description": "Retries from the start and opens the new run.",
+                "id": "flow-run-retry-full"
+              },
+              {
+                "description": "Retries from the failed state and opens the new run.",
+                "id": "flow-run-retry-from-failure"
+              },
+              {
+                "description": "Why a cancel or retry was refused.",
+                "id": "flow-run-refusal"
+              }
+            ],
+            "root": "flow-run"
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
+            "keyboard": [
+              {
                 "action": "Moves through the expression, result type, Check formula and Preview controls.",
                 "keys": "Tab"
               },
@@ -4603,6 +5210,102 @@
         },
         {
           "a11y": {
+            "keyboard": [
+              {
+                "action": "Moves to Run now and the flow run links.",
+                "keys": "Tab"
+              }
+            ],
+            "notes": "A refused run now is announced with its detail.",
+            "pattern": "table"
+          },
+          "authorPermission": "MANAGE_WORKFLOWS",
+          "bundle": "setup",
+          "category": "setup",
+          "codeExport": null,
+          "description": "Lists one scheduled job's runs, newest first, with status, trigger, times and error, reads them again while one is not final, and offers Run now.",
+          "displayName": "Job runs",
+          "events": [],
+          "icon": "list",
+          "key": "kn.job-runs",
+          "placements": [
+            "view"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "flowRunRoute": {
+                "description": "Opens a flow.run job run's flow run, with the param id.",
+                "title": "Flow run route",
+                "type": "string",
+                "x-kn-order": 4,
+                "x-kn-ref": {
+                  "by": "key",
+                  "onDelete": "restrict",
+                  "scope": "tenant",
+                  "type": "ui-routes"
+                }
+              },
+              "pageSize": {
+                "default": 10,
+                "description": "How many runs are listed.",
+                "maximum": 100,
+                "minimum": 1,
+                "title": "Page size",
+                "type": "integer",
+                "x-kn-order": 2
+              },
+              "pollSeconds": {
+                "default": 2,
+                "description": "How often runs that are not final are read again.",
+                "maximum": 60,
+                "minimum": 1,
+                "title": "Poll seconds",
+                "type": "integer",
+                "x-kn-order": 3
+              },
+              "runNow": {
+                "default": true,
+                "description": "Offers Run now.",
+                "title": "Run now",
+                "type": "boolean",
+                "x-kn-order": 1
+              },
+              "scheduledJob": {
+                "description": "The scheduled job's id.",
+                "title": "Scheduled job",
+                "type": "string",
+                "x-kn-bindable": true,
+                "x-kn-order": 0
+              }
+            },
+            "required": [
+              "scheduledJob"
+            ],
+            "type": "object"
+          },
+          "slots": [],
+          "testIds": {
+            "parts": [
+              {
+                "description": "Posts one job run.",
+                "id": "job-runs-run-now"
+              },
+              {
+                "description": "Why Run now was refused.",
+                "id": "job-runs-error"
+              },
+              {
+                "description": "One run, with data-status.",
+                "id": "job-run"
+              }
+            ],
+            "root": "job-runs"
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
             "keyboard": [],
             "notes": "Every control is labelled by its schema title; errors are tied by aria-describedby.",
             "pattern": "none"
@@ -4621,6 +5324,12 @@
           "propsSchema": {
             "additionalProperties": false,
             "properties": {
+              "collection": {
+                "description": "A widget with x-kn-collection-from lists the collection its sibling member names instead.",
+                "title": "Collection whose fields the field-names and field-map widgets list",
+                "type": "string",
+                "x-kn-order": 3
+              },
               "disabled": {
                 "title": "Disabled",
                 "type": "boolean",
@@ -4647,7 +5356,7 @@
             "parts": [],
             "root": null
           },
-          "version": "1.1.0"
+          "version": "1.2.0"
         },
         {
           "a11y": {
@@ -13419,6 +14128,14 @@
           "icon": "layout-template",
           "name": "userInterface",
           "sortOrder": 30
+        },
+        {
+          "description": "Flows, their runs and scheduled jobs",
+          "displayName": "Automation",
+          "group": "core",
+          "icon": "refresh",
+          "name": "automation",
+          "sortOrder": 40
         }
       ]
     },
@@ -14688,6 +15405,143 @@
             "ref": "core.themes.edit"
           },
           "title": "Theme"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "description": "Automations: what starts each one and the steps it runs",
+          "enabled": true,
+          "icon": "layers",
+          "name": "core.flows",
+          "path": "/flows",
+          "permissions": [
+            "MANAGE_WORKFLOWS"
+          ],
+          "setupCategory": "automation",
+          "sortOrder": 10,
+          "target": {
+            "kind": "view",
+            "ref": "core.flows"
+          },
+          "title": "Flows"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.flows.new",
+          "path": "/flows/new",
+          "permissions": [
+            "MANAGE_WORKFLOWS"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "ref": "core.flows.new"
+          },
+          "title": "New flow"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.flows.detail",
+          "path": "/flows/:id",
+          "permissions": [
+            "MANAGE_WORKFLOWS"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "ref": "core.flows.detail"
+          },
+          "title": "Flow"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "description": "Every run of every flow, live and test, with its steps",
+          "enabled": true,
+          "icon": "list",
+          "name": "core.flow-runs",
+          "path": "/flow-runs",
+          "permissions": [
+            "MANAGE_WORKFLOWS"
+          ],
+          "setupCategory": "automation",
+          "sortOrder": 20,
+          "target": {
+            "kind": "view",
+            "ref": "core.flow-runs"
+          },
+          "title": "Flow runs"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.flow-runs.detail",
+          "path": "/flow-runs/:id",
+          "permissions": [
+            "MANAGE_WORKFLOWS"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "ref": "core.flow-runs.detail"
+          },
+          "title": "Flow run"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "description": "Jobs that run on a schedule, and their runs",
+          "enabled": true,
+          "icon": "clock",
+          "name": "core.scheduled-jobs",
+          "path": "/scheduled-jobs",
+          "permissions": [
+            "MANAGE_WORKFLOWS"
+          ],
+          "setupCategory": "automation",
+          "sortOrder": 30,
+          "target": {
+            "kind": "view",
+            "ref": "core.scheduled-jobs"
+          },
+          "title": "Scheduled jobs"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.scheduled-jobs.new",
+          "path": "/scheduled-jobs/new",
+          "permissions": [
+            "MANAGE_WORKFLOWS"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "ref": "core.scheduled-jobs.new"
+          },
+          "title": "New scheduled job"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.scheduled-jobs.detail",
+          "path": "/scheduled-jobs/:id",
+          "permissions": [
+            "MANAGE_WORKFLOWS"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "ref": "core.scheduled-jobs.detail"
+          },
+          "title": "Scheduled job"
         }
       ]
     },
@@ -16712,6 +17566,732 @@
         },
         {
           "area": "setup",
+          "key": "core.configGit.allowPublic",
+          "locale": "en",
+          "text": "Allow a public repository"
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.allowPublicHint",
+          "locale": "en",
+          "text": "A save to a public repository publishes the whole configuration. Changing this needs the permission to manage credentials."
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.allowPublicRefused",
+          "locale": "en",
+          "text": "Not a valid choice."
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.apiBaseUrl",
+          "locale": "en",
+          "text": "API base URL"
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.baseBranch",
+          "locale": "en",
+          "text": "Base branch"
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.branch",
+          "locale": "en",
+          "text": "Base branch"
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.branchHint",
+          "locale": "en",
+          "text": "The branch pull requests target and drift compares with. Empty: the repository's default branch."
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.branchPrefix",
+          "locale": "en",
+          "text": "Save branch prefix"
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.branchPrefixHint",
+          "locale": "en",
+          "text": "Each save goes to one branch: this prefix followed by the environment. 1 to 5 parts, each ending in /."
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.branchPrefixRefused",
+          "locale": "en",
+          "text": "Not a branch prefix: 1 to 5 parts of letters, digits, _ and -, with single inner dots, each followed by /; no part ends in .lock."
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.branchRefused",
+          "locale": "en",
+          "text": "Not a branch name git accepts: up to 10 parts of letters, digits, _ and -, with single inner dots, joined by /; no part ends in .lock."
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.cancel",
+          "locale": "en",
+          "text": "Cancel"
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.changes",
+          "locale": "en",
+          "text": "Changes"
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.code.abandoned",
+          "locale": "en",
+          "text": "The save stopped and was not resumed."
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.code.config-git-connection-changed",
+          "locale": "en",
+          "text": "The connection changed after the save was requested; save again."
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.code.credential-unavailable",
+          "locale": "en",
+          "text": "The credential is missing, inactive, of another type or has no secret."
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.code.deadline-exceeded",
+          "locale": "en",
+          "text": "The save took longer than its deadline."
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.code.destination-blocked",
+          "locale": "en",
+          "text": "The outbound guard refused the credential's API base URL; nothing was sent."
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.code.export-incomplete-visibility",
+          "locale": "en",
+          "text": "The requester cannot read every item, so the export would be partial."
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.code.export-limit-exceeded",
+          "locale": "en",
+          "text": "The configuration is larger than an export may be."
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.code.export-path-unrepresentable",
+          "locale": "en",
+          "text": "An item's name cannot be written as a file path."
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.code.export-reference-unresolved",
+          "locale": "en",
+          "text": "The configuration names an item that does not exist."
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.code.git-branch-conflict",
+          "locale": "en",
+          "text": "The save branch is the base branch: change the base branch or the save branch prefix."
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.code.git-branch-moved",
+          "locale": "en",
+          "text": "Someone else changed the save branch: merge or close its pull request and delete the save branch, then save again."
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.code.git-branch-not-found",
+          "locale": "en",
+          "text": "The base branch does not exist in the repository."
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.code.git-rate-limited",
+          "locale": "en",
+          "text": "The git server's rate limit would outlast the save; save again later."
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.code.git-repository-empty",
+          "locale": "en",
+          "text": "The repository has no commit yet: push a first commit to its base branch."
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.code.git-repository-not-found",
+          "locale": "en",
+          "text": "The repository was not found, or the token cannot see it."
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.code.git-repository-public",
+          "locale": "en",
+          "text": "The repository is public: allow a public repository to save to it."
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.code.git-server-error",
+          "locale": "en",
+          "text": "The git server failed on every attempt."
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.code.git-tree-too-large",
+          "locale": "en",
+          "text": "The repository's tree under the path is too large to compare."
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.code.git-tree-unsupported",
+          "locale": "en",
+          "text": "The repository's path holds a file, a symbolic link or a submodule where a folder is needed."
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.code.insufficient-access",
+          "locale": "en",
+          "text": "The token cannot write to the repository: it needs contents and pull requests read and write."
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.code.internal-error",
+          "locale": "en",
+          "text": "The save failed inside the platform."
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.code.not-permitted",
+          "locale": "en",
+          "text": "The requester may no longer export the configuration."
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.code.rejected",
+          "locale": "en",
+          "text": "The git server refused the credential's token."
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.code.timeout",
+          "locale": "en",
+          "text": "A call to the git server took too long."
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.code.tls-failed",
+          "locale": "en",
+          "text": "The git server's certificate was not trusted: check the credential's API base URL."
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.code.unexpected-answer",
+          "locale": "en",
+          "text": "The git server answered in a way the connector does not accept, such as a redirect."
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.code.unreachable",
+          "locale": "en",
+          "text": "The git server could not be reached."
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.commit",
+          "locale": "en",
+          "text": "Commit"
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.commitSummary",
+          "locale": "en",
+          "text": "Saved from Kelta Next: {written} written, {removed} removed."
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.commitTitle",
+          "locale": "en",
+          "text": "Configuration from {environment}"
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.committed",
+          "locale": "en",
+          "text": "Committed"
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.confirm",
+          "locale": "en",
+          "text": "Save to git"
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.connection",
+          "locale": "en",
+          "text": "Connection"
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.connectionDenied",
+          "locale": "en",
+          "text": "You may not change this setting: choosing the credential or allowing a public repository needs the permission to manage credentials."
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.connectionError",
+          "locale": "en",
+          "text": "The connection could not be saved."
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.connectionHint",
+          "locale": "en",
+          "text": "These values belong to this environment: a save never carries them to git."
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.connectionSaved",
+          "locale": "en",
+          "text": "Connection saved"
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.counts",
+          "locale": "en",
+          "text": "{written} written, {removed} removed, {unchanged} unchanged"
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.credential",
+          "locale": "en",
+          "text": "Credential"
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.credentialHint",
+          "locale": "en",
+          "text": "A GitHub token credential: its repository and API base URL are where saves go. Choosing it needs the permission to manage credentials."
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.credentialInactive",
+          "locale": "en",
+          "text": "{label} ({name}, inactive)"
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.credentialOption",
+          "locale": "en",
+          "text": "{label} ({name})"
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.credentialRefused",
+          "locale": "en",
+          "text": "Choose an existing GitHub token credential."
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.defaultBranch",
+          "locale": "en",
+          "text": "The repository's default branch"
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.description",
+          "locale": "en",
+          "text": "Save this environment's configuration to a git repository as a pull request, and see whether the repository still matches it."
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.drift",
+          "locale": "en",
+          "text": "Drift"
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.driftCounts",
+          "locale": "en",
+          "text": "{written} to write, {removed} to remove, {unchanged} unchanged"
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.driftError",
+          "locale": "en",
+          "text": "The latest drift run could not be loaded."
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.driftHint",
+          "locale": "en",
+          "text": "A scheduled job compares this environment with the base branch's head and counts what a save would change."
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.driftNoJob",
+          "locale": "en",
+          "text": "The drift job is not scheduled."
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.driftNoRun",
+          "locale": "en",
+          "text": "Drift has not run yet."
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.driftNotConfigured",
+          "locale": "en",
+          "text": "No connection was configured when it ran."
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.driftState",
+          "locale": "en",
+          "text": "State"
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.drifted",
+          "locale": "en",
+          "text": "Differs from git"
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.environment",
+          "locale": "en",
+          "text": "Environment"
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.environmentHint",
+          "locale": "en",
+          "text": "This environment's label: a save writes its overlay file, and the save branch ends in it."
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.environmentRefused",
+          "locale": "en",
+          "text": "Lowercase letters, digits and -, starting with a letter, at most 63 characters."
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.exportDenied",
+          "locale": "en",
+          "text": "You may not save this configuration to git: saving needs the permission to export it."
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.failedUnknown",
+          "locale": "en",
+          "text": "The save failed."
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.finishedAt",
+          "locale": "en",
+          "text": "Finished"
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.inProgress",
+          "locale": "en",
+          "text": "A save is still in progress: wait for it to finish, then save again."
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.inSync",
+          "locale": "en",
+          "text": "In sync"
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.loadError",
+          "locale": "en",
+          "text": "The git connection could not be loaded."
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.needsSession",
+          "locale": "en",
+          "text": "The connection can be changed only in a signed-in session, not with an API token."
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.next",
+          "locale": "en",
+          "text": "Next"
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.noChanges",
+          "locale": "en",
+          "text": "No changes"
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.noDestination",
+          "locale": "en",
+          "text": "The credential has no repository."
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.noPushes",
+          "locale": "en",
+          "text": "Nothing has been saved to git yet."
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.notConfigured",
+          "locale": "en",
+          "text": "Connect a credential first: no git connection is configured."
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.notConnected",
+          "locale": "en",
+          "text": "Not connected"
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.openJob",
+          "locale": "en",
+          "text": "Open the scheduled job"
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.path",
+          "locale": "en",
+          "text": "Path in the repository"
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.pathHint",
+          "locale": "en",
+          "text": "The folder that holds the configuration; . is the repository's root."
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.pathRefused",
+          "locale": "en",
+          "text": "Not a path in the repository: . or a relative path of letters, digits and _ % ~ . -, without . or .. parts."
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.previous",
+          "locale": "en",
+          "text": "Previous"
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.pullRequest",
+          "locale": "en",
+          "text": "Pull request"
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.pullRequestClosed",
+          "locale": "en",
+          "text": "#{number} (closed)"
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.pullRequestLink",
+          "locale": "en",
+          "text": "#{number}"
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.pushes",
+          "locale": "en",
+          "text": "Saves"
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.pushesError",
+          "locale": "en",
+          "text": "The saves could not be loaded."
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.repository",
+          "locale": "en",
+          "text": "Repository"
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.requestedBy",
+          "locale": "en",
+          "text": "Requested by"
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.result",
+          "locale": "en",
+          "text": "Result"
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.runCancelled",
+          "locale": "en",
+          "text": "Cancelled"
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.runFailed",
+          "locale": "en",
+          "text": "Failed"
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.runQueued",
+          "locale": "en",
+          "text": "Queued"
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.runRunning",
+          "locale": "en",
+          "text": "Running"
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.runSkipped",
+          "locale": "en",
+          "text": "Skipped"
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.runSucceeded",
+          "locale": "en",
+          "text": "Succeeded"
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.save",
+          "locale": "en",
+          "text": "Save to git"
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.saveBranch",
+          "locale": "en",
+          "text": "Save branch"
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.saveConnection",
+          "locale": "en",
+          "text": "Save connection"
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.saveEffect",
+          "locale": "en",
+          "text": "Commits this environment's configuration on the save branch and opens a pull request into the base branch, or updates the open one. Nothing is merged."
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.saveError",
+          "locale": "en",
+          "text": "The save could not be started."
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.saveQueued",
+          "locale": "en",
+          "text": "Save queued"
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.saveSection",
+          "locale": "en",
+          "text": "Save to git"
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.saveTitle",
+          "locale": "en",
+          "text": "Save to git"
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.saving",
+          "locale": "en",
+          "text": "Saving…"
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.status",
+          "locale": "en",
+          "text": "Status"
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.statusFailed",
+          "locale": "en",
+          "text": "Failed"
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.statusQueued",
+          "locale": "en",
+          "text": "Queued"
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.statusRunning",
+          "locale": "en",
+          "text": "Running"
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.statusSucceeded",
+          "locale": "en",
+          "text": "Succeeded"
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.title",
+          "locale": "en",
+          "text": "Git"
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.titleHint",
+          "locale": "en",
+          "text": "The commit's and the pull request's title. Empty: a title naming the environment."
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.titleInvalid",
+          "locale": "en",
+          "text": "At most 200 characters, on one line."
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.titleLabel",
+          "locale": "en",
+          "text": "Title (optional)"
+        },
+        {
+          "area": "setup",
+          "key": "core.configGit.unknownDestination",
+          "locale": "en",
+          "text": "The repository is not shown: reading credentials needs the permission to view or manage them."
+        },
+        {
+          "area": "setup",
           "key": "core.credentialEditor.active",
           "locale": "en",
           "text": "Active"
@@ -17339,6 +18919,1296 @@
         },
         {
           "area": "setup",
+          "key": "core.flows.active",
+          "locale": "en",
+          "text": "Active"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.activeWaits",
+          "locale": "en",
+          "text": "Save or discard your changes first"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.addBranch",
+          "locale": "en",
+          "text": "Add branch"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.addCatch",
+          "locale": "en",
+          "text": "Add catcher"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.addProperty",
+          "locale": "en",
+          "text": "Add input"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.addRule",
+          "locale": "en",
+          "text": "Add rule"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.addSchedule",
+          "locale": "en",
+          "text": "Add schedule"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.applyJson",
+          "locale": "en",
+          "text": "Apply JSON"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.branch",
+          "locale": "en",
+          "text": "Branch {n}"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.branchCrumb",
+          "locale": "en",
+          "text": "{state}, branch {n}"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.branches",
+          "locale": "en",
+          "text": "Branches"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.breadcrumb",
+          "locale": "en",
+          "text": "Machines"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.cancel",
+          "locale": "en",
+          "text": "Cancel"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.cancelRun",
+          "locale": "en",
+          "text": "Cancel run"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.catch",
+          "locale": "en",
+          "text": "Catchers"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.catchErrors",
+          "locale": "en",
+          "text": "Catcher {n} errors"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.catchNext",
+          "locale": "en",
+          "text": "Catcher {n} goes to"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.caught",
+          "locale": "en",
+          "text": "caught"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.cause",
+          "locale": "en",
+          "text": "Cause"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.childRun",
+          "locale": "en",
+          "text": "{flow}: {status}"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.childRuns",
+          "locale": "en",
+          "text": "Child runs"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.chooseState",
+          "locale": "en",
+          "text": "Choose a state"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.comment",
+          "locale": "en",
+          "text": "Comment"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.conflictBody",
+          "locale": "en",
+          "text": "Someone saved this flow after you opened it. Load the saved version, or save your draft over it. Your definition is below to copy."
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.conflictDraft",
+          "locale": "en",
+          "text": "Your draft definition"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.conflictLoad",
+          "locale": "en",
+          "text": "Load the saved version"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.conflictOverwrite",
+          "locale": "en",
+          "text": "Save mine over it"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.conflictTitle",
+          "locale": "en",
+          "text": "This flow changed"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.copy",
+          "locale": "en",
+          "text": "Copy"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.copyBody",
+          "locale": "en",
+          "text": "The copy is inactive and keeps every attribute but the name; schedules are not copied."
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.copyTitle",
+          "locale": "en",
+          "text": "Copy flow"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.copyUrl",
+          "locale": "en",
+          "text": "Copy URL"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.create",
+          "locale": "en",
+          "text": "Create flow"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.cron",
+          "locale": "en",
+          "text": "Cron"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.cronHint",
+          "locale": "en",
+          "text": "Five fields, or @hourly, @daily, @weekly, @monthly, @yearly."
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.data",
+          "locale": "en",
+          "text": "Input and output"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.default",
+          "locale": "en",
+          "text": "Otherwise go to"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.definitionJson",
+          "locale": "en",
+          "text": "Definition"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.deleteFlow",
+          "locale": "en",
+          "text": "Delete flow"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.deleteFlowBody",
+          "locale": "en",
+          "text": "Delete {name}? Its ended runs stay; a flow with runs in progress cannot be deleted."
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.deleteFlowTitle",
+          "locale": "en",
+          "text": "Delete {name}"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.deleteState",
+          "locale": "en",
+          "text": "Delete state"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.deleteStates",
+          "locale": "en",
+          "text": "Delete states"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.deleteStatesBody",
+          "locale": "en",
+          "text": "No state leads to it."
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.deleteStatesFrom",
+          "locale": "en",
+          "text": "The transitions from {names} are removed."
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.deleteStatesTitle",
+          "locale": "en",
+          "text": "Delete {names}?"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.description",
+          "locale": "en",
+          "text": "Description"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.discard",
+          "locale": "en",
+          "text": "Discard changes"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.discardDraft",
+          "locale": "en",
+          "text": "Discard"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.displayName",
+          "locale": "en",
+          "text": "Display name"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.editSchedule",
+          "locale": "en",
+          "text": "Edit"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.end",
+          "locale": "en",
+          "text": "End the flow"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.errorName",
+          "locale": "en",
+          "text": "Error"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.exitCatch",
+          "locale": "en",
+          "text": "Catch {errors}"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.exitDefault",
+          "locale": "en",
+          "text": "Otherwise"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.exitNext",
+          "locale": "en",
+          "text": "Next"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.exitRule",
+          "locale": "en",
+          "text": "Rule {n}"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.flowTimeout",
+          "locale": "en",
+          "text": "Run timeout (seconds)"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.fromJobRun",
+          "locale": "en",
+          "text": "Started by job run {id}"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.fromRun",
+          "locale": "en",
+          "text": "From the run"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.fromRunFor",
+          "locale": "en",
+          "text": "{label}: from the run"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.general",
+          "locale": "en",
+          "text": "General"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.hasProblem",
+          "locale": "en",
+          "text": "has a problem"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.inputFromTrigger",
+          "locale": "en",
+          "text": "This trigger supplies the input; the flow declares no input schema."
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.inputPath",
+          "locale": "en",
+          "text": "Input path"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.inputSchema",
+          "locale": "en",
+          "text": "Inputs"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.inspectorTitle",
+          "locale": "en",
+          "text": "{name} ({type})"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.invalidJson",
+          "locale": "en",
+          "text": "This is not valid JSON; nothing was changed."
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.itemContext",
+          "locale": "en",
+          "text": "Item context"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.itemsPath",
+          "locale": "en",
+          "text": "Items path"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.iteratorCrumb",
+          "locale": "en",
+          "text": "{state}, each item"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.lastStatus",
+          "locale": "en",
+          "text": "Last: {status}"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.leave",
+          "locale": "en",
+          "text": "Leave"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.leaveBody",
+          "locale": "en",
+          "text": "Your unsaved changes stay in this tab and are offered back when you return."
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.leaveTitle",
+          "locale": "en",
+          "text": "Leave with unsaved changes?"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.loadError",
+          "locale": "en",
+          "text": "The flow could not be loaded"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.maxConcurrency",
+          "locale": "en",
+          "text": "Max concurrency"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.maxTimeout",
+          "locale": "en",
+          "text": "The tool allows at most {seconds} seconds."
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.more",
+          "locale": "en",
+          "text": "More"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.moveBranchUp",
+          "locale": "en",
+          "text": "Move branch {n} up"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.name",
+          "locale": "en",
+          "text": "Name"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.name.grammar",
+          "locale": "en",
+          "text": "Start with a letter; letters, digits, _ and - only, at most 80."
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.name.taken",
+          "locale": "en",
+          "text": "Another state in this machine has this name."
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.nameHint",
+          "locale": "en",
+          "text": "Lowercase letters, digits and hyphens; it cannot change later."
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.newTitle",
+          "locale": "en",
+          "text": "New flow"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.next",
+          "locale": "en",
+          "text": "Next"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.nextRun",
+          "locale": "en",
+          "text": "Next run: {at}"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.noDefault",
+          "locale": "en",
+          "text": "No default"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.noInputs",
+          "locale": "en",
+          "text": "No inputs declared."
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.noPublicBaseUrl",
+          "locale": "en",
+          "text": "The platform's public base URL (platform.public-base-url) is not set, so this flow has no webhook URL."
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.nodeLabel",
+          "locale": "en",
+          "text": "{name}, {type}"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.nodeStatus",
+          "locale": "en",
+          "text": "{type}: {status}"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.notScheduled",
+          "locale": "en",
+          "text": "not scheduled"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.openBranch",
+          "locale": "en",
+          "text": "Open branch {n}"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.openIterator",
+          "locale": "en",
+          "text": "Open the item steps"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.outline",
+          "locale": "en",
+          "text": "States"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.outlineItem",
+          "locale": "en",
+          "text": "{name} ({type})"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.outlineStart",
+          "locale": "en",
+          "text": "{name} ({type}), start"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.outputPath",
+          "locale": "en",
+          "text": "Output path"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.outputSchema",
+          "locale": "en",
+          "text": "Output schema"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.palette",
+          "locale": "en",
+          "text": "Add a step"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.paletteHint",
+          "locale": "en",
+          "text": "Select a state, then choose a step to add after it."
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.paletteStates",
+          "locale": "en",
+          "text": "States"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.paletteTools",
+          "locale": "en",
+          "text": "Tools"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.parameters",
+          "locale": "en",
+          "text": "Parameters"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.parentRun",
+          "locale": "en",
+          "text": "Parent run"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.paused",
+          "locale": "en",
+          "text": "Paused"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.problemAttribute",
+          "locale": "en",
+          "text": "{attribute}: {message}"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.problemState",
+          "locale": "en",
+          "text": "{state}: {message}"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.problems",
+          "locale": "en",
+          "text": "Problems"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.propertyDescription",
+          "locale": "en",
+          "text": "Input description"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.propertyEnum",
+          "locale": "en",
+          "text": "Allowed values (comma separated)"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.propertyName",
+          "locale": "en",
+          "text": "Input name"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.propertyRequired",
+          "locale": "en",
+          "text": "Required"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.propertySchema",
+          "locale": "en",
+          "text": "Input schema (JSON)"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.propertyType",
+          "locale": "en",
+          "text": "Input type"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.removeBranch",
+          "locale": "en",
+          "text": "Remove branch {n}"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.removeCatch",
+          "locale": "en",
+          "text": "Remove catcher {n}"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.removeProperty",
+          "locale": "en",
+          "text": "Remove"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.removeRule",
+          "locale": "en",
+          "text": "Remove rule {n}"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.restore",
+          "locale": "en",
+          "text": "Restore draft"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.restoreBody",
+          "locale": "en",
+          "text": "This tab kept unsaved changes to this flow."
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.restoreTitle",
+          "locale": "en",
+          "text": "Unsaved draft"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.result",
+          "locale": "en",
+          "text": "Result"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.resultPath",
+          "locale": "en",
+          "text": "Result path"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.retentionDays",
+          "locale": "en",
+          "text": "Run history (days)"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.retriedRun",
+          "locale": "en",
+          "text": "Retried run"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.retry",
+          "locale": "en",
+          "text": "Retry"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.retryFromFailure",
+          "locale": "en",
+          "text": "Retry from the failure"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.retryFull",
+          "locale": "en",
+          "text": "Retry from the start"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.retryRun",
+          "locale": "en",
+          "text": "Retry"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.retrying",
+          "locale": "en",
+          "text": "retrying"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.revertReplaces",
+          "locale": "en",
+          "text": "Reverting replaces your unsaved changes."
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.rootMachine",
+          "locale": "en",
+          "text": "Flow"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.rule",
+          "locale": "en",
+          "text": "Rule {n}"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.ruleNext",
+          "locale": "en",
+          "text": "Rule {n} goes to"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.rules",
+          "locale": "en",
+          "text": "Rules"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.runActor",
+          "locale": "en",
+          "text": "Ran as"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.runAs",
+          "locale": "en",
+          "text": "Run as"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.runAsHint",
+          "locale": "en",
+          "text": "An active user's email."
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.runDuration",
+          "locale": "en",
+          "text": "Duration"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.runError",
+          "locale": "en",
+          "text": "The run could not be loaded"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.runErrorName",
+          "locale": "en",
+          "text": "Error"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.runFlow",
+          "locale": "en",
+          "text": "Flow"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.runStatus",
+          "locale": "en",
+          "text": "Status"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.runTimes",
+          "locale": "en",
+          "text": "Times"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.runTimesValue",
+          "locale": "en",
+          "text": "queued {queued}, started {started}, finished {finished}"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.runTitle",
+          "locale": "en",
+          "text": "{flow}, version {version}"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.runTrigger",
+          "locale": "en",
+          "text": "Trigger"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.runsTitle",
+          "locale": "en",
+          "text": "Runs"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.save",
+          "locale": "en",
+          "text": "Save"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.saveSchedule",
+          "locale": "en",
+          "text": "Save schedule"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.saveToTest",
+          "locale": "en",
+          "text": "Save to test"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.scheduleActive",
+          "locale": "en",
+          "text": "Active"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.scheduleInput",
+          "locale": "en",
+          "text": "Input"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.scheduleRuns",
+          "locale": "en",
+          "text": "Runs of this schedule"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.schedules",
+          "locale": "en",
+          "text": "Schedules"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.schedulesError",
+          "locale": "en",
+          "text": "The schedules could not be loaded"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.seconds",
+          "locale": "en",
+          "text": "Seconds"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.secondsPath",
+          "locale": "en",
+          "text": "Seconds path"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.selectHint",
+          "locale": "en",
+          "text": "Select a state on the canvas or in the list to edit it."
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.setStart",
+          "locale": "en",
+          "text": "Set as start"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.startHint",
+          "locale": "en",
+          "text": "The start cannot be deleted until another state is the start."
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.stateName",
+          "locale": "en",
+          "text": "State name"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.stateNameHint",
+          "locale": "en",
+          "text": "Enter renames it and every transition to it."
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.stay",
+          "locale": "en",
+          "text": "Stay"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.stepAttempt",
+          "locale": "en",
+          "text": "Attempt"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.stepDetail",
+          "locale": "en",
+          "text": "{state}, attempt {attempt}"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.stepDuration",
+          "locale": "en",
+          "text": "Duration"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.stepError",
+          "locale": "en",
+          "text": "Error"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.stepInput",
+          "locale": "en",
+          "text": "Input"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.stepLogging",
+          "locale": "en",
+          "text": "Step logging"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.stepLogging.errors",
+          "locale": "en",
+          "text": "Errors only"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.stepLogging.full",
+          "locale": "en",
+          "text": "Every step"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.stepLogging.none",
+          "locale": "en",
+          "text": "None"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.stepOutput",
+          "locale": "en",
+          "text": "Output"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.stepSequence",
+          "locale": "en",
+          "text": "#"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.stepState",
+          "locale": "en",
+          "text": "State"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.stepStatus",
+          "locale": "en",
+          "text": "Status"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.stepTool",
+          "locale": "en",
+          "text": "Tool"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.stepType",
+          "locale": "en",
+          "text": "Type"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.steps",
+          "locale": "en",
+          "text": "Steps"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.tab.design",
+          "locale": "en",
+          "text": "Design"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.tab.history",
+          "locale": "en",
+          "text": "History"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.tab.json",
+          "locale": "en",
+          "text": "JSON"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.tab.runs",
+          "locale": "en",
+          "text": "Runs"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.tab.settings",
+          "locale": "en",
+          "text": "Settings"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.tabs",
+          "locale": "en",
+          "text": "Flow designer"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.test",
+          "locale": "en",
+          "text": "Test"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.testAsForm",
+          "locale": "en",
+          "text": "Use the form"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.testAsJson",
+          "locale": "en",
+          "text": "Edit as JSON"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.testHint",
+          "locale": "en",
+          "text": "Runs the saved version as a test run."
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.testInput",
+          "locale": "en",
+          "text": "Input"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.testMarker",
+          "locale": "en",
+          "text": "Test"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.testRun",
+          "locale": "en",
+          "text": "Run test"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.testTitle",
+          "locale": "en",
+          "text": "Test run"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.timeZone",
+          "locale": "en",
+          "text": "Time zone"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.timeoutSeconds",
+          "locale": "en",
+          "text": "Timeout (seconds)"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.timestamp",
+          "locale": "en",
+          "text": "Timestamp"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.timestampPath",
+          "locale": "en",
+          "text": "Timestamp path"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.toolRetry",
+          "locale": "en",
+          "text": "The tool's default: {retry}"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.trigger",
+          "locale": "en",
+          "text": "Trigger"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.triggerType",
+          "locale": "en",
+          "text": "Trigger"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.truncated",
+          "locale": "en",
+          "text": "These snapshots were truncated."
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.type.choice",
+          "locale": "en",
+          "text": "Choice"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.type.fail",
+          "locale": "en",
+          "text": "Fail"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.type.map",
+          "locale": "en",
+          "text": "Map"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.type.parallel",
+          "locale": "en",
+          "text": "Parallel"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.type.pass",
+          "locale": "en",
+          "text": "Pass"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.type.succeed",
+          "locale": "en",
+          "text": "Succeed"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.type.task",
+          "locale": "en",
+          "text": "Task"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.type.wait",
+          "locale": "en",
+          "text": "Wait"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.unknownTool",
+          "locale": "en",
+          "text": "The tool {tool} is not in the catalog."
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.unsaved",
+          "locale": "en",
+          "text": "Unsaved changes"
+        },
+        {
+          "area": "setup",
+          "key": "core.flows.versionMissing",
+          "locale": "en",
+          "text": "The version this run pinned cannot be read (the flow was deleted). Its steps are below."
+        },
+        {
+          "area": "setup",
           "key": "core.formula.samples",
           "locale": "en",
           "text": "Preview sample values (JSON)"
@@ -17354,6 +20224,72 @@
           "key": "core.formula.samplesInvalid",
           "locale": "en",
           "text": "Enter a JSON object using current source field names and quoted decimal strings for numeric fields. Numbers inside JSON must not lose precision."
+        },
+        {
+          "area": "setup",
+          "key": "core.jobs.error",
+          "locale": "en",
+          "text": "Error"
+        },
+        {
+          "area": "setup",
+          "key": "core.jobs.finishedAt",
+          "locale": "en",
+          "text": "Finished"
+        },
+        {
+          "area": "setup",
+          "key": "core.jobs.noRuns",
+          "locale": "en",
+          "text": "No runs yet."
+        },
+        {
+          "area": "setup",
+          "key": "core.jobs.openFlowRun",
+          "locale": "en",
+          "text": "Flow run"
+        },
+        {
+          "area": "setup",
+          "key": "core.jobs.queuedAt",
+          "locale": "en",
+          "text": "Queued"
+        },
+        {
+          "area": "setup",
+          "key": "core.jobs.runNow",
+          "locale": "en",
+          "text": "Run now"
+        },
+        {
+          "area": "setup",
+          "key": "core.jobs.runs",
+          "locale": "en",
+          "text": "Runs"
+        },
+        {
+          "area": "setup",
+          "key": "core.jobs.runsError",
+          "locale": "en",
+          "text": "The runs could not be loaded"
+        },
+        {
+          "area": "setup",
+          "key": "core.jobs.startedAt",
+          "locale": "en",
+          "text": "Started"
+        },
+        {
+          "area": "setup",
+          "key": "core.jobs.status",
+          "locale": "en",
+          "text": "Status"
+        },
+        {
+          "area": "setup",
+          "key": "core.jobs.trigger",
+          "locale": "en",
+          "text": "Trigger"
         },
         {
           "area": "setup",
@@ -22089,6 +25025,371 @@
           "displayName": "Setup chrome",
           "name": "core.chrome.setup",
           "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "record-list",
+                "kind": "component",
+                "props": {
+                  "collection": "flows",
+                  "columns": [
+                    "displayName",
+                    "name",
+                    "active",
+                    "updatedAt"
+                  ],
+                  "routes": {
+                    "detail": "core.flows.detail",
+                    "list": "core.flows",
+                    "new": "core.flows.new"
+                  },
+                  "rowActions": [
+                    "delete"
+                  ]
+                },
+                "slots": {},
+                "type": "kn.record-list"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "The tenant's flows: name, whether active, last change; opens the designer.",
+          "displayName": "Flows",
+          "name": "core.flows",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "designer",
+                "kind": "component",
+                "props": {
+                  "flowRoute": "core.flows.detail",
+                  "listRoute": "core.flows",
+                  "mode": "new",
+                  "runRoute": "core.flow-runs.detail",
+                  "runsRoute": "core.flow-runs",
+                  "scheduledJobRoute": "core.scheduled-jobs.detail"
+                },
+                "slots": {},
+                "type": "kn.flow-designer"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "Creates an inactive flow from a name, a display name and a trigger type, then opens it in the designer.",
+          "displayName": "New flow",
+          "name": "core.flows.new",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "designer",
+                "kind": "component",
+                "props": {
+                  "flow": {
+                    "$route": "id"
+                  },
+                  "flowRoute": "core.flows.detail",
+                  "listRoute": "core.flows",
+                  "runRoute": "core.flow-runs.detail",
+                  "runsRoute": "core.flow-runs",
+                  "scheduledJobRoute": "core.scheduled-jobs.detail"
+                },
+                "slots": {},
+                "type": "kn.flow-designer"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "One flow: its canvas, settings, JSON, runs and history.",
+          "displayName": "Flow designer",
+          "name": "core.flows.detail",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "record-list",
+                "kind": "component",
+                "props": {
+                  "collection": "flow-runs",
+                  "columns": [
+                    "flowName",
+                    "flowVersion",
+                    "status",
+                    "actorSource",
+                    "queuedAt",
+                    "finishedAt",
+                    "stepCount"
+                  ],
+                  "defaultSort": "-queuedAt",
+                  "filters": [
+                    {
+                      "control": "select",
+                      "field": "status",
+                      "label": "Status",
+                      "op": "eq",
+                      "options": [
+                        {
+                          "label": "Any status",
+                          "value": "any"
+                        },
+                        {
+                          "filterValue": "QUEUED",
+                          "label": "Queued",
+                          "value": "QUEUED"
+                        },
+                        {
+                          "filterValue": "RUNNING",
+                          "label": "Running",
+                          "value": "RUNNING"
+                        },
+                        {
+                          "filterValue": "WAITING",
+                          "label": "Waiting",
+                          "value": "WAITING"
+                        },
+                        {
+                          "filterValue": "SUCCEEDED",
+                          "label": "Succeeded",
+                          "value": "SUCCEEDED"
+                        },
+                        {
+                          "filterValue": "FAILED",
+                          "label": "Failed",
+                          "value": "FAILED"
+                        },
+                        {
+                          "filterValue": "CANCELLED",
+                          "label": "Cancelled",
+                          "value": "CANCELLED"
+                        }
+                      ]
+                    },
+                    {
+                      "control": "select",
+                      "field": "test",
+                      "label": "Runs",
+                      "op": "eq",
+                      "options": [
+                        {
+                          "label": "Live and test",
+                          "value": "all"
+                        },
+                        {
+                          "filterValue": true,
+                          "label": "Test",
+                          "value": "test"
+                        }
+                      ]
+                    },
+                    {
+                      "control": "text",
+                      "field": "flowName",
+                      "label": "Flow name",
+                      "op": "eq"
+                    }
+                  ],
+                  "routes": {
+                    "detail": "core.flow-runs.detail",
+                    "list": "core.flow-runs"
+                  }
+                },
+                "slots": {},
+                "type": "kn.record-list"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "The run monitor: every flow run, filtered by status, live or test and flow name; opens the run screen.",
+          "displayName": "Flow runs",
+          "name": "core.flow-runs",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "run",
+                "kind": "component",
+                "props": {
+                  "flowRoute": "core.flows.detail",
+                  "run": {
+                    "$route": "id"
+                  },
+                  "runRoute": "core.flow-runs.detail"
+                },
+                "slots": {},
+                "type": "kn.flow-run"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "One run: its version's canvas with each state's status, every step's snapshots, cancel and retry.",
+          "displayName": "Flow run",
+          "name": "core.flow-runs.detail",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "record-list",
+                "kind": "component",
+                "props": {
+                  "collection": "scheduled-jobs",
+                  "columns": [
+                    "name",
+                    "jobType",
+                    "cron",
+                    "timeZone",
+                    "active",
+                    "nextRunAt",
+                    "lastStatus"
+                  ],
+                  "routes": {
+                    "detail": "core.scheduled-jobs.detail",
+                    "list": "core.scheduled-jobs",
+                    "new": "core.scheduled-jobs.new"
+                  }
+                },
+                "slots": {},
+                "type": "kn.record-list"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "Every scheduled job: type, schedule, whether active, next run and last status.",
+          "displayName": "Scheduled jobs",
+          "name": "core.scheduled-jobs",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "editor",
+                "kind": "component",
+                "props": {
+                  "configType": "scheduled-jobs",
+                  "listRoute": "core.scheduled-jobs",
+                  "mode": "new",
+                  "newRoute": "core.scheduled-jobs.new",
+                  "recordRoute": "core.scheduled-jobs.detail"
+                },
+                "slots": {},
+                "type": "kn.config-editor"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "The scheduled job form.",
+          "displayName": "New scheduled job",
+          "name": "core.scheduled-jobs.new",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "editor",
+                "kind": "component",
+                "props": {
+                  "configType": "scheduled-jobs",
+                  "id": {
+                    "$route": "id"
+                  },
+                  "listRoute": "core.scheduled-jobs",
+                  "newRoute": "core.scheduled-jobs.new",
+                  "recordRoute": "core.scheduled-jobs.detail"
+                },
+                "slots": {},
+                "type": "kn.config-editor"
+              },
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "runs",
+                "kind": "component",
+                "props": {
+                  "flowRunRoute": "core.flow-runs.detail",
+                  "scheduledJob": {
+                    "$route": "id"
+                  }
+                },
+                "slots": {},
+                "type": "kn.job-runs"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "One scheduled job: its form and history, then its runs with Run now.",
+          "displayName": "Scheduled job",
+          "name": "core.scheduled-jobs.detail",
+          "published": true
         }
       ]
     },
@@ -23077,6 +26378,13 @@
           "type": "BOOLEAN"
         },
         {
+          "default": false,
+          "description": "True: a flow of this type may declare its launch input with inputSchema. False: the trigger supplies $.input, so a flow that sets inputSchema is refused (inputSchemaNotAllowed, spec p3/13 C10).",
+          "name": "inputSchemaAllowed",
+          "required": true,
+          "type": "BOOLEAN"
+        },
+        {
           "description": "The JSON Schema of what the trigger puts in the run state (spec p3/03).",
           "name": "runState",
           "required": true,
@@ -23115,6 +26423,7 @@
           },
           "description": "Started by the launch API or by a scheduled job of the flow.run job type. The run acts as its caller or the job's runAs.",
           "displayName": "Manual",
+          "inputSchemaAllowed": true,
           "key": "manual",
           "requiresRunAs": false,
           "runState": {
@@ -23402,8 +26711,9 @@
           }
         },
         {
-          "description": "The designer's canvas positions. The engine never reads it.",
+          "description": "The designer's canvas positions (kn-protocol flow-layout.v1, spec p3/13 C5): each state's x and y keyed by its pointer in definition. The engine never reads it.",
           "name": "layout",
+          "schema": "https://schemas.kelta.io/kn-protocol/schemas/flows/flow-layout.v1.schema.json",
           "type": "JSON"
         }
       ],
