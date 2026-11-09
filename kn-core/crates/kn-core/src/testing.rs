@@ -192,6 +192,19 @@ pub(crate) struct Running {
     pub(crate) authorization: Arc<core_authz::runtime::TenantAuthorization>,
     stop: SignalSender,
     task: JoinHandle<Exit>,
+    _stop_on_drop: StopOnDrop,
+}
+
+/// Starts the process's graceful shutdown when its [`Running`] is dropped without
+/// [`Running::stop`]. Shutdown closes the pool, every clone's connections included, while
+/// `#[sqlx::test]` drops the test database: open connections would hold that `DROP DATABASE`
+/// for Postgres' 5 s wait, then fail it and leave the database behind.
+struct StopOnDrop(SignalSender);
+
+impl Drop for StopOnDrop {
+    fn drop(&mut self) {
+        self.0.send();
+    }
 }
 
 /// The internal token of test processes.
@@ -468,6 +481,7 @@ impl Running {
             addr,
             signer,
             authorization,
+            _stop_on_drop: StopOnDrop(stop.clone()),
             stop,
             task,
         }
