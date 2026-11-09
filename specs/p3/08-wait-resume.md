@@ -177,8 +177,9 @@ Design calls made while building (implementer, 2026-11-09):
 - **D10. `deliveredTo` names the step without a foreign key.** `flow-run-steps` rows follow the
   run's `stepLogging` (`none` writes none), so the signal keeps the step id the engine would have
   written; the step row exists only at `full`.
-- **D11. Migration `0056_wait_resume.sql`.** Slices p3/04 and p3/06 each added a `0054`, so this
-  slice takes the next number free on `main` when it was written.
+- **D11. Migration `0056_wait_resume.sql`.** The open PRs of slices p3/06 and p3/15 each hold a
+  `0054`, so this slice takes `0056` to collide with neither. kn-db's migrator applies a lower
+  pending version after a higher one, so the order they merge in does not matter.
 
 ## 6. Test map
 
@@ -228,7 +229,7 @@ the rules that need the queue, the run's lock and PostgreSQL are DB tests in kn-
 | C10 | `core_flows::wait::a_signal_payload_lands_at_the_result_path`; `…::waits::a_signal_resumes_its_wait_with_the_payload` (`sentBy`, `deliveredTo`), `…::the_resumed_run_keeps_its_actor` | kn-core |
 | C12 | `…::waits::a_branch_failure_cancels_waiting_siblings`, `…::a_waiting_item_keeps_its_concurrency_slot`; `core_flows::wait::key_path_values_are_strings_or_integers` | kn-core |
 | C13 | `…::waits::pending_signals_are_discarded_when_the_run_ends` (and no client update or delete) | kn-core |
-| C13 | `kn_core::records_it::retention::signals_go_with_their_run` (spec p3/04 C9) | kn-core |
+| C13 | `kn_core::records_it::retention::signals_go_with_their_run` (spec p3/04 C9: the `flow_signal` foreign key cascades) | kn-core |
 | C17 | `…::waits::from_failure_at_a_wait_starts_it_anew` | kn-core |
 
 ## 7. Contracts touched
