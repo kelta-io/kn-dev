@@ -1,11 +1,16 @@
 # P3.04 — Retention job types: every growing log gets a sweep
 
-> **Status:** ✅ Built (2026-11-09), except C9: `core.flow-runs.retention` joins after slice p3/03's
-> run tables ship in a kn-core release (B9). PRs: kn-protocol
-> [#157](https://github.com/kelta-io/kn-protocol/pull/157) (the job port, the output schema);
-> kn-sdk-rust [#67](https://github.com/kelta-io/kn-sdk-rust/pull/67) (v0.24.1,
-> `audit.retention-applied`); kn-core [#173](https://github.com/kelta-io/kn-core/pull/173); kn-notify
-> [#43](https://github.com/kelta-io/kn-notify/pull/43); kn-dev (`kn` pins, this status). Spec reviewed
+> **Status:** ✅ Built (2026-11-09). PRs: kn-protocol
+> [#157](https://github.com/kelta-io/kn-protocol/pull/157) (the job port, the output schema) and
+> [#164](https://github.com/kelta-io/kn-protocol/pull/164) (package examples); kn-sdk-rust
+> [#67](https://github.com/kelta-io/kn-sdk-rust/pull/67) (v0.24.1, `audit.retention-applied`);
+> kn-core [#173](https://github.com/kelta-io/kn-core/pull/173) (v0.38.0) and
+> [#177](https://github.com/kelta-io/kn-core/pull/177) (v0.40.0: `core.flow-runs.retention`, C9,
+> B9; kn-sdk-rust v0.26.0); kn-notify [#43](https://github.com/kelta-io/kn-notify/pull/43) (v0.3.0)
+> and [#44](https://github.com/kelta-io/kn-notify/pull/44) (v0.3.1); kn-identity
+> [#65](https://github.com/kelta-io/kn-identity/pull/65) (v0.6.10) and
+> [#66](https://github.com/kelta-io/kn-identity/pull/66) (v0.6.11); kn-dev
+> [#449](https://github.com/kelta-io/kn-dev/pull/449) (`kn` pins, this status). Spec reviewed
 > (Craig, 2026-11-08: "i approve them all"; drafted 2026-11-08).
 > **Repos:** kn-core (six retention job types, their seeded `scheduled-jobs` rows and settings, the
 > module job port's caller, indexes), kn-notify (`notify.email-log.retention` and the module job
