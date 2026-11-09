@@ -1449,7 +1449,15 @@
               ]
             }
           ],
-          "description": "Waits for a duration, a time or a signal (slice p3/08); refused on save until then.",
+          "dependentRequired": {
+            "resultPath": [
+              "signal"
+            ],
+            "timeoutSeconds": [
+              "signal"
+            ]
+          },
+          "description": "Waits for a duration, a time or a signal (kn-dev spec p3/08): exactly one of `seconds`, `secondsPath`, `timestamp`, `timestampPath` and `signal`. A time wait continues at its due time (its start plus `seconds`, or its `timestamp`); a due time already past continues at once. A signal wait continues when a signal of its name (and key) reaches the run (`POST /api/flow-signals`); `timeoutSeconds` bounds it with `States.Timeout`, and `resultPath` writes the signal's payload into the run state. Without `resultPath` a wait passes its input through. A value read from the run state is checked, never coerced (`States.WaitInvalid`). A wait has no `retry`; `catch` takes its errors.",
           "oneOf": [
             {
               "not": {
@@ -1473,6 +1481,12 @@
             }
           ],
           "properties": {
+            "catch": {
+              "items": {
+                "$ref": "#/$defs/catcher"
+              },
+              "type": "array"
+            },
             "comment": {
               "$ref": "#/$defs/comment"
             },
@@ -1488,16 +1502,39 @@
             "outputPath": {
               "$ref": "#/$defs/path"
             },
+            "resultPath": {
+              "$ref": "#/$defs/resultPath",
+              "description": "Where a signal wait writes the signal's payload; absent or null passes the input through."
+            },
             "seconds": {
+              "description": "Seconds to wait from the wait's start; at most `flows.wait.max-seconds`.",
               "minimum": 0,
               "type": "integer"
             },
             "secondsPath": {
-              "$ref": "#/$defs/singularPath"
+              "$ref": "#/$defs/singularPath",
+              "description": "Selects an integer of at least 0 (a JSON number without a fraction; a string is not converted)."
             },
             "signal": {
               "additionalProperties": false,
+              "description": "The signal this wait waits for: a name the flow declares, and optionally a key that tells apart waits for the same signal in one run tree (a map item's id). At most one of `key` and `keyPath`.",
+              "not": {
+                "required": [
+                  "key",
+                  "keyPath"
+                ]
+              },
               "properties": {
+                "key": {
+                  "description": "A literal key.",
+                  "maxLength": 200,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "keyPath": {
+                  "$ref": "#/$defs/singularPath",
+                  "description": "Selects the key when the wait starts: a string, or an integer taken as its decimal digits."
+                },
                 "name": {
                   "pattern": "^[a-z][a-z0-9-]{0,62}$",
                   "type": "string"
@@ -1508,12 +1545,19 @@
               ],
               "type": "object"
             },
+            "timeoutSeconds": {
+              "description": "A signal wait's bound: `States.Timeout` when no signal arrives in time; at most `flows.wait.max-seconds`.",
+              "minimum": 1,
+              "type": "integer"
+            },
             "timestamp": {
+              "description": "An RFC 3339 date-time with an offset.",
               "format": "date-time",
               "type": "string"
             },
             "timestampPath": {
-              "$ref": "#/$defs/singularPath"
+              "$ref": "#/$defs/singularPath",
+              "description": "Selects an RFC 3339 date-time string with an offset."
             },
             "type": {
               "const": "wait"
@@ -1527,7 +1571,7 @@
       },
       "$id": "https://schemas.kelta.io/kn-protocol/schemas/flows/flow-definition.v1.schema.json",
       "$ref": "#/$defs/machine",
-      "description": "The flow language of Kelta Next (kn-dev spec p3/02 C1, C2, C8, C15-C17): a state machine in the style of the Amazon States Language, with camelCase members. A definition names its first state (`startAt`) and a map of named states; each state has a lower-case `type`. Every non-terminal state other than `choice` has exactly one of `next` and `end`; `succeed` and `fail` end the run; `choice` leaves through its rules' `next` or `default`. Values read from the run state are dynamic keys: a member of `parameters`, `resultSelector` or `itemContext` whose name ends in `.$` holds one RFC 9535 JSONPath query, and a literal string is never parsed. kn-core checks a flow completely on save: this schema's structure, then every transition, reachability, each task's tool in `flow-tools` and its parameters against the tool's `inputSchema`, every query, and the limits `flows.definition.*` (spec p3/02 C3, C12). The queries a server accepts are a subset of RFC 9535 (no filter selectors); `resultPath`, `variable`, `valuePath`, `secondsPath` and `timestampPath` are singular queries (names and indexes only). Wait states are in the language but refused until slice p3/08 lands (C17).",
+      "description": "The flow language of Kelta Next (kn-dev spec p3/02 C1, C2, C8, C15-C17): a state machine in the style of the Amazon States Language, with camelCase members. A definition names its first state (`startAt`) and a map of named states; each state has a lower-case `type`. Every non-terminal state other than `choice` has exactly one of `next` and `end`; `succeed` and `fail` end the run; `choice` leaves through its rules' `next` or `default`. Values read from the run state are dynamic keys: a member of `parameters`, `resultSelector` or `itemContext` whose name ends in `.$` holds one RFC 9535 JSONPath query, and a literal string is never parsed. kn-core checks a flow completely on save: this schema's structure, then every transition, reachability, each task's tool in `flow-tools` and its parameters against the tool's `inputSchema`, every query, and the limits `flows.definition.*` (spec p3/02 C3, C12). The queries a server accepts are a subset of RFC 9535 (no filter selectors); `resultPath`, `variable`, `valuePath`, `secondsPath` and `timestampPath` are singular queries (names and indexes only). A wait (kn-dev spec p3/08) waits for a number of seconds, until a time, or for a signal the flow declares in its `signals`; a signal wait's `signal.name` must name a declared signal (`FLOW_SIGNAL_UNDECLARED`), and a literal `seconds` or a signal wait's `timeoutSeconds` is at most `flows.wait.max-seconds` (`FLOW_LIMIT_EXCEEDED`).",
       "title": "Flow definition v1"
     },
     "flow-tools.v1": {

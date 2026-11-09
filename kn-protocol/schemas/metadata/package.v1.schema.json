@@ -22978,6 +22978,12 @@
           "type": "JSON"
         },
         {
+          "description": "The signals its waits may wait for (kn-protocol flow-signals.v1, spec p3/08 C7): each member a signal name, with an optional description and payloadSchema (spec p1/04's subset). A signal wait naming no member is 422 FLOW_SIGNAL_UNDECLARED.",
+          "name": "signals",
+          "schema": "https://schemas.kelta.io/kn-protocol/schemas/flows/flow-signals.v1.schema.json",
+          "type": "JSON"
+        },
+        {
           "description": "The state machine (kn-protocol flow-definition.v1): startAt and states. Each problem is a 422 FLOW_* error at its member.",
           "name": "definition",
           "required": true,
@@ -23195,6 +23201,12 @@
           "type": "INTEGER"
         },
         {
+          "description": "What a WAITING run waits for (spec p3/08 C5): {state, step, until, signal: {name, key}}; until is a time wait's due time or a signal wait's timeout, signal a signal wait's. Null when the run is not waiting.",
+          "name": "waiting",
+          "systemMaintained": true,
+          "type": "JSON"
+        },
+        {
           "description": "A retry's mode: full (from startAt) or from-failure (at the failed state, with the run state before it).",
           "name": "mode",
           "type": "STRING",
@@ -23299,13 +23311,13 @@
           }
         },
         {
-          "description": "RUNNING, SUCCEEDED or FAILED.",
+          "description": "RUNNING, WAITING (a wait that has not ended, spec p3/08 C5), SUCCEEDED, FAILED or CANCELLED (its run was cancelled while it ran or waited).",
           "name": "status",
           "systemMaintained": true,
           "type": "STRING",
           "validation": {
             "maxLength": 10,
-            "pattern": "^(RUNNING|SUCCEEDED|FAILED)$"
+            "pattern": "^(RUNNING|WAITING|SUCCEEDED|FAILED|CANCELLED)$"
           }
         },
         {
@@ -23376,6 +23388,97 @@
         "MANAGE_WORKFLOWS"
       ],
       "table": "flow_run_step",
+      "writePermission": [
+        "MANAGE_WORKFLOWS"
+      ]
+    },
+    {
+      "description": "A signal sent to a root flow run (spec p3/08 C8, C13): POST names the run, the signal's name, an optional key and payload. It ends the wait in the run tree that started waiting first for that name and key (DELIVERED), else waits for one (PENDING); when the run ends first it is DISCARDED. Never updated or deleted by a client; readable and sent with MANAGE_WORKFLOWS only.",
+      "displayName": "Flow signals",
+      "fields": [
+        {
+          "column": "run_id",
+          "description": "The root run it is sent to; a run another run started is refused (FLOW_RUN_NOT_ROOT).",
+          "name": "run",
+          "reference": {
+            "collection": "flow-runs"
+          },
+          "required": true,
+          "type": "LOOKUP"
+        },
+        {
+          "description": "A signal the run's flow version declares in its signals (FLOW_SIGNAL_UNDECLARED otherwise).",
+          "name": "name",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 63,
+            "pattern": "^[a-z][a-z0-9-]{0,62}$"
+          }
+        },
+        {
+          "description": "Tells apart waits for the same signal in one run tree; empty matches only a wait without a key.",
+          "name": "key",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 200,
+            "minLength": 1
+          }
+        },
+        {
+          "description": "The wait's result at its resultPath; checked against the declaration's payloadSchema and flows.signal.max-payload-bytes.",
+          "name": "payload",
+          "type": "JSON"
+        },
+        {
+          "description": "PENDING, DELIVERED or DISCARDED.",
+          "name": "status",
+          "systemMaintained": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 10,
+            "pattern": "^(PENDING|DELIVERED|DISCARDED)$"
+          }
+        },
+        {
+          "column": "delivered_to_id",
+          "description": "The wait's step that took it.",
+          "name": "deliveredTo",
+          "reference": {
+            "collection": "flow-run-steps"
+          },
+          "systemMaintained": true,
+          "type": "LOOKUP"
+        },
+        {
+          "description": "When a wait took it.",
+          "name": "deliveredAt",
+          "systemMaintained": true,
+          "type": "DATETIME"
+        },
+        {
+          "column": "sent_by_id",
+          "description": "The user who sent it. The resumed run still acts as its own actor.",
+          "name": "sentBy",
+          "reference": {
+            "collection": "users"
+          },
+          "systemMaintained": true,
+          "type": "LOOKUP"
+        }
+      ],
+      "immutableFields": [
+        "run",
+        "name",
+        "key",
+        "payload"
+      ],
+      "kind": "log",
+      "name": "flow-signals",
+      "readPermission": [
+        "MANAGE_WORKFLOWS"
+      ],
+      "table": "flow_signal",
       "writePermission": [
         "MANAGE_WORKFLOWS"
       ]
@@ -27357,6 +27460,57 @@
           "schema": {
             "maximum": 4194304,
             "minimum": 0,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier"
+          ],
+          "category": "flows",
+          "default": 31536000,
+          "description": "The longest a wait waits: a wait's seconds, a due time from now, and a signal wait's timeoutSeconds (spec p3/08 C1, C3). A literal over it is refused on save; a value read from the run state over it raises States.WaitInvalid.",
+          "exposure": "admin",
+          "key": "flows.wait.max-seconds",
+          "label": "Longest wait",
+          "schema": {
+            "maximum": 315360000,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier"
+          ],
+          "category": "flows",
+          "default": 65536,
+          "description": "The largest signal payload, as compact JSON (spec p3/08 C8): a larger one is 400 maxBytes.",
+          "exposure": "admin",
+          "key": "flows.signal.max-payload-bytes",
+          "label": "Signal payload size",
+          "schema": {
+            "maximum": 1048576,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier"
+          ],
+          "category": "flows",
+          "default": 100,
+          "description": "The most PENDING signals one run tree holds (spec p3/08 C8): another that no wait takes is 409 FLOW_SIGNAL_BUFFER_FULL.",
+          "exposure": "admin",
+          "key": "flows.signal.max-pending-per-run",
+          "label": "Pending signals per run",
+          "schema": {
+            "maximum": 10000,
+            "minimum": 1,
             "type": "integer"
           }
         },
