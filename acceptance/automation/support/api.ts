@@ -5,7 +5,7 @@
  * Kelta Next only. Every route is JSON:API (spec p2/40): requests and answers are
  * `application/vnd.api+json`.
  *
- * Status (2026-11-09): written with specs p3/01–06, p3/11 and p3/15. Every case
+ * Status (2026-11-09): written with specs p3/01–09, p3/11 and p3/13–15. Every case
  * is declared with `forSlice('p3/NN')` and skips until its slice lands.
  *
  * Environment:
