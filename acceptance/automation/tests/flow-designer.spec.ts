@@ -211,7 +211,7 @@ test.describe('P3.13 flow designer', forSlice('p3/13'), () => {
       await expect(page.getByTestId('flow-node-Task1')).toBeVisible();
       await selectState(page, 'Task1');
       const inspector = page.getByTestId('flow-inspector');
-      await inspector.getByLabel(/^flow$/i).fill(String(sub.attributes.name));
+      await inspector.getByRole('textbox', { name: /^flow\b/i }).fill(String(sub.attributes.name));
       await inspector.getByTestId('flow-param-mode-/input').click();
       const path = inspector.getByLabel(/^input$/i);
       await path.fill('$.input');
@@ -497,14 +497,14 @@ test.describe('P3.13 flow designer', forSlice('p3/13'), () => {
       await page.goto(uiPath('/flow-runs'));
       await expect(page.getByTestId('data-table')).toBeVisible();
       const rows = page.getByTestId(/^row-\d+$/);
-      await page.getByTestId('filter-flowName').locator('input').fill(name);
-      await page.getByTestId('filter-flowName').locator('input').press('Enter');
+      await page.getByTestId('filter-flowName').fill(name);
+      await page.getByTestId('filter-flowName').press('Enter');
       await expect(rows, 'live runs only').toHaveCount(2);
-      await page.getByTestId('filter-status').locator('select').selectOption({ label: 'Failed' });
+      await page.getByTestId('filter-status').selectOption({ label: 'Failed' });
       await expect(rows).toHaveCount(1);
       await expect(rows.first()).toContainText('FAILED');
-      await page.getByTestId('filter-status').locator('select').selectOption({ index: 0 });
-      await page.getByTestId('filter-test').locator('select').selectOption({ label: 'Test' });
+      await page.getByTestId('filter-status').selectOption({ index: 0 });
+      await page.getByTestId('filter-test').selectOption({ label: 'Test' });
       await expect(rows, 'test runs are listed only when asked').toHaveCount(1);
       await expect(rows.first()).toContainText('SUCCEEDED');
     } finally {
