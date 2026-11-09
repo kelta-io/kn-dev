@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/internal/job-run.v1.schema.json",
+  "title": "Module job run v1",
+  "description": "`POST /internal/jobs/runs` (kn-dev spec p3/04 C15): core's scheduler and queue own every run; for a `job-types` entry whose `owner` is `module:<id>`, core's run handler calls the module's internal listener with the internal token and a deadline of the run's remaining timeout. The module runs the type in its own schema, one `TenantTx` per batch, and answers the type's output, which core stores on the run. A timeout, a refused connection or a `5xx` is transient (the type's retry); a `4xx` fails the run `HANDLER_FAILED` with the module's code. `runId` is the idempotency key: a repeated call runs the job again, which every module type must make safe.",
+  "$defs": {
+    "request": {
+      "type": "object",
+      "required": ["runId", "tenantId", "jobType", "dueAt", "parameters"],
+      "additionalProperties": false,
+      "properties": {
+        "runId": { "type": "string", "format": "uuid", "description": "The `job-runs` row." },
+        "tenantId": { "type": "string", "format": "uuid", "description": "The run's tenant: every transaction of the run binds it." },
+        "jobType": { "type": "string", "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$", "maxLength": 100 },
+        "dueAt": { "type": "string", "format": "date-time", "description": "The slot the run is for." },
+        "parameters": { "type": "object", "description": "The scheduled job's parameters, already checked against the type's `parametersSchema`." }
+      }
+    },
+    "answer": {
+      "type": "object",
+      "required": ["output"],
+      "additionalProperties": false,
+      "properties": {
+        "output": { "type": "object", "description": "The run's output, per the type's `outputSchema`." }
+      }
+    }
+  },
+  "type": "object",
+  "oneOf": [{ "$ref": "#/$defs/request" }, { "$ref": "#/$defs/answer" }],
+  "examples": [
+    {
+      "runId": "019a4b2c-3d4e-7f50-8a61-000000000401",
+      "tenantId": "7d3c3a5e-1f2b-4c6d-8e9f-0a1b2c3d4e5f",
+      "jobType": "notify.email-log.retention",
+      "dueAt": "2026-11-08T04:07:00Z",
+      "parameters": {}
+    },
+    { "output": { "dryRun": true, "cutoff": "2026-08-10T04:07:00.051000Z", "matched": 37, "deleted": 0, "remaining": false } }
+  ]
+}

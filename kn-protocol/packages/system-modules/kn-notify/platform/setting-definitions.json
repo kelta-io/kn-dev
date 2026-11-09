@@ -319,6 +319,39 @@
         "platform"
       ],
       "exposure": "platform"
+    },
+    {
+      "key": "notify.log-retention.max-age-days",
+      "label": "Email log retention",
+      "description": "Sent and failed messages created longer ago than this are deleted by notify.email-log.retention; queued and sending messages stay (kn-dev spec p3/04 C14).",
+      "category": "retention",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 3650
+      },
+      "default": 90,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "notify.log-retention.dry-run",
+      "label": "Email log retention dry run",
+      "description": "notify.email-log.retention counts what it would delete and deletes nothing (kn-dev spec p3/04 C14).",
+      "category": "retention",
+      "schema": {
+        "type": "boolean"
+      },
+      "default": true,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin"
     }
   ]
 }

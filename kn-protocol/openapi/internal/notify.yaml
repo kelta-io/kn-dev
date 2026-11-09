@@ -20,6 +20,10 @@ info:
 
     `POST /internal/notify/credential-tests` is served by kn-notify (kn-dev spec p3/05 C17).
     Caller: kn-core, running an `smtp-login` platform credential's test. Neither body is logged.
+
+    `POST /internal/jobs/runs` is served by kn-notify (kn-dev spec p3/04 C15): the module job port.
+    Caller: kn-core's run handler, for a `job-types` entry owned by `module:kn-notify`
+    (`notify.email-log.retention`), with a deadline of the run's remaining timeout.
 paths:
   /internal/notify/send:
     post:
@@ -71,6 +75,33 @@ paths:
         '400': { $ref: '#/components/responses/Error' }
         '401':
           description: A missing or wrong internal token.
+        '503': { $ref: '#/components/responses/Error' }
+  /internal/jobs/runs:
+    post:
+      operationId: notifyJobRun
+      summary: Runs one of the module's job types for a tenant and answers its output (kn-notify).
+      description: |
+        Core's queue owns the run; the module runs it and answers. `runId` is the idempotency key:
+        a repeated call runs the job again, which every module type makes safe (a retention run is
+        idempotent). An unknown `jobType` or parameters its type refuses answer `400`; an unknown
+        or inactive tenant `404`; `503` until the service is admitted or when its database fails.
+      security:
+        - internalToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '../../schemas/internal/job-run.v1.schema.json#/$defs/request' }
+      responses:
+        '200':
+          description: The run's output.
+          content:
+            application/json:
+              schema: { $ref: '../../schemas/internal/job-run.v1.schema.json#/$defs/answer' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401':
+          description: A missing or wrong internal token.
+        '404': { $ref: '#/components/responses/Error' }
         '503': { $ref: '#/components/responses/Error' }
   /internal/message-templates/{tenantId}/{key}:
     get:
