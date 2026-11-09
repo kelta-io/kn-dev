@@ -225,7 +225,7 @@ spec p2/11, p2/01, p2/06, p2/07 and p2/30's Phase 3 follow-ups (a pointer here);
 
 ## 9. Build notes
 
-Design calls the build made where the spec left a question open (2026-11-09).
+Design calls the build made where the spec left a question open, and one fix the build found (B13), 2026-11-09.
 
 - **B1. The output schema is inlined.** Each retention entry's `outputSchema` is the C3 schema
   itself, not a `$ref`: a published catalog row embeds no `$ref` (kn-protocol's compound rule).
@@ -275,3 +275,14 @@ Design calls the build made where the spec left a question open (2026-11-09).
 - **B12. An idempotent send after its row is gone** is a new message: kn-notify's idempotency key
   lives on the `email_message` row, so a send retried after the sweep removed its row (90 days by
   default) sends again. No producer retries a send that late.
+- **B13. System-maintained fields are not package content** (kn-core
+  `core_metadata::provenance::content_hash`; spec p1/03 R28 amended). The hash counted them, so
+  the scheduler's first `nextRunAt` write made every seeded `scheduled-jobs` row read as
+  tenant-modified. Package updates to those rows then stopped applying, and a full plan of a tree
+  exported before the write reset each row: a destructive step, which made the config-plan tests
+  flaky under load. The hash now leaves them out, as the item form (F2) does. A hash recorded
+  under the earlier rule still reads as unedited while it matches the row, and the package loader
+  re-records it. Tests:
+  `core_metadata::provenance::tests::system_maintained_fields_are_not_content`,
+  `::db::a_hash_of_the_previous_rule_reads_as_unedited`,
+  `kn_core::authz_it::config_plan::scheduler_writes_leave_seeded_jobs_unmodified`.
