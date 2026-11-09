@@ -1,0 +1,172 @@
+# P3.16 — The Phase 3 gate: the cumulative list, the automation suite and its stack, parity v3
+
+> **Status:** 🟡 Spec reviewed (Craig, 2026-11-09: "auto approve everything"); drafted 2026-11-09.
+> Not a security slice: no path of CLAUDE.md rule 10 changes. Its exit ends the Phase 3 security
+> auto-merge exception.
+> **Repos:** kn-dev (`acceptance/gate/`, `scripts/gate.sh`, `scripts/distribution.py`,
+> `.github/workflows/gate.yml` and `acceptance.yml`, the Phase 3 gate overlay, `distribution.yaml`,
+> `inventory/gen/parity.py`, `reports/`) · **Extractor session:** the Phase 3 planner session,
+> 2026-11-09 · **Implementer session:** —
+> **Reference:** Kelta Next only: kn-dev `da97863` (spec p2/39's runner as built, specs p1/12 and
+> p2/39, [`README.md`](README.md) → The gate). Today's Kelta has no gate; nothing there is read.
+
+## 1. Scope
+
+The Phase 3 gate (ROADMAP → Phase 3; [`README.md`](README.md) → The gate): every Phase 1 and
+Phase 2 suite again plus the Phase 3 suite `acceptance/automation/`, green twice in a row on both
+topologies from fresh volumes, on one pinned `distribution.yaml` and one kn-dev commit; then
+`reports/p3-gate.json`, `reports/p3-parity.md` and the tag `phase-3`. Slice p2/39 generalized the
+runner by phase; this slice supplies what Phase 3 adds and removes the places that still name only
+phases 1 and 2. It changes no product behavior and asserts nothing new: its cases are the slices'.
+
+It starts when slices 01–15 are ✅ Built (README → Order and waves, wave 6) **and** Phase 2's gate
+has passed (`reports/p2-gate.json` committed, spec p2/39 → Exit): the Phase 3 list holds every
+Phase 2 entry, so a Phase 3 pass before Phase 2's would claim what Phase 2 never proved on its own
+list. Runs before then are diagnostics (spec p2/39 → The Phase 2 list and fixtures), never a gate.
+
+### Terms
+
+| Term | Meaning |
+|---|---|
+| gate list | `acceptance/gate/p<n>.yaml`, the checked list of suites, counts, probes, exclusions and timeouts (spec p1/12). |
+| test overlay | A compose file that only test stacks layer (`compose.test.yaml`, `compose.p3.test.yaml`, …); a dev stack never does. |
+| gate overlay | A compose file that only gate stacks layer: no published port, inputs by content (`compose.gate.yaml`, `compose.p<n>.gate.yaml`). |
+| run budget | The minutes one run (stack up, fixtures, every suite, teardown) may take. |
+
+### Current state (kn-dev `da97863`)
+
+What already carries over to phase 3 (spec p2/39 as built):
+
+- `scripts/gate.sh` takes any positive `KN_GATE_PHASE`, reads `acceptance/gate/p<n>.yaml`, checks
+  the list's `phase` and `env.KN_PHASE` and the distribution's phase, writes `out/p<n>`, names the
+  project `<prefix>-p<n>`, and gates Mailpit, the `kn` binary copy and the Node probe on `>= 2`.
+- `verdict.mjs` and `lib/` are phase-generic (run, merge and list phases must agree; the
+  later-phase rule drops `forSlice('p4/…')` and later). Both gate schemas take any `phase >= 1`.
+- `distribution.py stack-files <topology> --phase n` adds `compose.p<m>.yaml`,
+  `compose.split.p<m>.yaml` and `compose.p<m>.gate.yaml` for each `2 <= m <= n`, skipping a missing
+  overlay above phase 2. Today phase 3 resolves to the Phase 2 files, plus `compose.split.p3.yaml`
+  on split.
+- `parity.py --phase 3` reads `reports/p3-gate.json`, `p3-acceptance-tests.json` and
+  `p3-acceptance-meta.json`, covers rows with `target.phase <= 3` and specs p1–p3, and
+  `parity.yml` checks every committed `reports/p*-gate.json` and `p*-parity.md`.
+
+What still names only phases 1 and 2, or is missing:
+
+1. `.github/workflows/gate.yml`: the `phase` input's options are `['1', '2']`, a `case … in 1|2)`
+   refuses others, the Rust toolchain step runs only for phase `2` or a candidate, and the upload
+   path is `out/p2` for phase 2 and `out` otherwise (phase 3 writes `out/p3`). The push trigger
+   (a change to `distribution.yaml`) always runs phase 1. Run 1 and Run 2 have a literal 270 min
+   each and the job 600 min.
+2. `acceptance/gate/env.sh` has no `kn-automation` entry, and `kn-platform` checks
+   `KN_PHASE == 2`, so at phase 3 it would drop the Phase 2 variables (`SEARCH_CHECK`, the PORTAL,
+   realtime and rate-limit values).
+3. The runner image (`acceptance/gate/Dockerfile`) installs a fixed suite list without
+   `acceptance/automation`; `test/dockerfile.test.mjs` and `test/env.test.mjs` read only
+   `p1.yaml` and `p2.yaml`; `acceptance.yml` validates and counts only those two lists.
+4. `distribution.py pin` has no phase: it copies the current file's `phase` and service keys, so
+   it cannot add `kn-notify` or the Phase 2 and 3 infrastructure. `distribution.yaml` is released
+   mode at phase 1 (no `phase` key).
+5. The GitHub stand-in (spec p3/15 C17, C18) lives in test overlays (`compose.p3.test.yaml`,
+   `compose.split.p3.test.yaml`, `compose/github-stand-in.yaml`), which `stack-files` never
+   layers, and a gate overlay for it does not exist. A shared `compose/github-stand-in.yaml`
+   without `x-kn-phase: 3` would count as Phase 1 infrastructure in `compose_services`.
+6. `acceptance/automation/` mints and reads secrets (vault credentials, webhook signing secrets,
+   tokens) but registers none with the run's secret inventory, as `acceptance/api/support/run-secrets.ts`
+   does.
+7. `acceptance/gate/p3.yaml` does not exist.
+
+The automation suite (`KN_PHASE=3 npx playwright test --list`, 2026-11-09, before slice 12's
+cases): 244 cases in 14 files; spec p3/12 adds 20. `workers: 1`; several cases wait for a
+once-a-minute schedule (up to 3 min) or for record-trigger and webhook runs. No other suite has a
+`forSlice('p3/…')` case; every other suite lists the same number of cases at `KN_PHASE=2` and `3`.
+One Phase 2 exclusion turns live: `streams.spec.ts › the other kept streams…` expects
+`KELTA_EVENTS`, a Phase 3 stream (spec p3/09 C4).
+
+## 2. Behavior to keep
+
+Spec p2/39's R5–R18 hold for phase 3 unchanged; restated here only as they bind this slice.
+
+| # | Rule | Source |
+|---|---|---|
+| R1 | Phase 3 selects `acceptance/gate/p3.yaml`, sets `KN_PHASE=3` everywhere, refuses a set `KN_SLICES`, and every command and report uses phase 3. | spec p2/39 R5 |
+| R2 | The list holds every Phase 1 and Phase 2 suite again and every Phase 3 case; no missing suite or fixture is skipped silently. A later-phase case is out by rule; any other exclusion needs Craig. | spec p2/39 R6, R7 |
+| R3 | Cases resolve before the run and the list's counts are checked; a missing, skipped, failed, timed-out, interrupted, flaky or retried selected case fails the run; `--retries=0`. | spec p2/39 R8, R9 |
+| R4 | A topology passes after two consecutive passing runs in one job attempt, each from fresh project-scoped volumes and fixtures, both topologies on one distribution hash and one kn-dev tests commit. | spec p2/39 R10, R11 |
+| R5 | Images are pulled by digest and every running container's digest is checked before fixtures; a local image run is a diagnostic. | spec p2/39 R12 |
+| R6 | Both topologies keep their origins, assertion keys, test overrides and no-host-port gate layout; no test mail and no git push leaves the stack. | spec p2/39 R13; README → The gate |
+| R7 | Each run is isolated by phase, topology and project, tears down on every path, and every job and step has a bounded timeout. | spec p2/39 R14 |
+| R8 | Run secrets stay private and are scanned out of every retained log and artifact. | spec p2/39 R15 |
+| R9 | Artifacts and reports are `p3-gate-*`, `reports/p3-gate.json`, `reports/p3-parity.md`; Phase 1 and 2 reports stay reproducible. | spec p2/39 R16 |
+| R10 | Parity v3 covers rows with `target.phase <= 3` and the visible deliberate changes of specs p1–p3; Phase 3 closes only with both pairs passing, the reports committed and no required row red or untested. | spec p2/39 R17, R18 |
+
+## 3. Deliberate changes
+
+| # | Change | Visible to a client? | Why |
+|---|---|---|---|
+| C1 | **The gate list `acceptance/gate/p3.yaml`**: `schema: 1`, `phase: 3`, `topologies: [all-in-one, split]`, `env: { KN_PHASE: "3" }`; every entry of `p2.yaml` in its order, with counts measured at `KN_PHASE=3` (`node acceptance/gate/verdict.mjs counts`), then `kn-automation` (`dir: acceptance/automation`, every case, `timeout` from C6). `exclude` is `p2.yaml`'s without the "other kept streams" entry, which runs at phase 3. `timeouts` is `p2.yaml`'s plus `run` (C6). | no | R2; README → The gate |
+| C2 | **The automation suite joins the runner.** `env.sh` maps `kn-automation` to: `admin_a`, `member`, `tenant_b` and `platform` (as other suites); `MAILPIT_URL=http://mailpit:8025`; the git tenant's `GIT_TENANT_BASE_URL`, `GIT_TENANT_TOKEN` and `GIT_TENANT_PAT` (minted as `fixtures.sh` bootstraps that tenant, spec p3/15 §6 → Environment) and `GITHUB_STAND_IN_URL=http://github-stand-in:8080`; the shell sign-in `UI_BASE_URL`, `UI_TENANT_SLUG`, `UI_USERNAME`, `UI_PASSWORD` and `UI_SECURE_ORIGINS=1` (as `kn-ui-runtime`); and `probe_common`. Every token it mints is registered with the run's secret inventory, as for the other suites. The runner image installs `acceptance/automation` (`npm ci`), and the Dockerfile's suite list, `test/dockerfile.test.mjs` and `test/env.test.mjs` read the suites of every `acceptance/gate/p*.yaml` instead of a fixed list. `acceptance/automation/support/run-secrets.ts` registers each secret a case mints or reads back (a credential's value, a webhook signing secret, a token) as `acceptance/api` does, so a leak in the report is found by the scan. | no | R2, R8 |
+| C3 | **No phase is named in the runner's code.** `env.sh`, `fixtures.sh` and `scripts/stack-origin.sh` test `KN_PHASE >= n` where a phase adds something, never `== n` (`kn-platform`'s `== 2` becomes `>= 2`). `gate.yml`'s `phase` input is any phase whose list is committed (the preflight refuses one without `acceptance/gate/p<n>.yaml`), the Rust toolchain step runs for every phase `>= 2`, and the upload path is `out/p<n>` for every phase `>= 2`. `acceptance.yml` validates and counts every committed `acceptance/gate/p*.yaml` at its own `KN_PHASE`. `parity.py`'s "Phase 2" wording names the selected phase. | no | p2/39 C3 meant every later phase to reuse the runner; four places still hard-code 1 and 2 |
+| C4 | **The stand-in joins the gate stacks.** `stack-files` layers, for each phase `m >= 3`, `compose.p<m>.yaml`, then `compose.p<m>.test.yaml` (all-in-one) or `compose.split.p<m>.yaml` and `compose.split.p<m>.test.yaml` (split), then `compose.p<m>.gate.yaml`, each optional when absent and each required to declare `x-kn-phase: m`. Phase 3 all-in-one: `compose.yaml`, `compose.test.yaml`, `compose.gate.yaml`, `compose.p2.yaml`, `compose.p2.gate.yaml`, `compose.p3.test.yaml`, `compose.p3.gate.yaml`; split: `compose.split.yaml`, `compose.split.test.yaml`, `compose.split.gate.yaml`, `compose.p2.yaml`, `compose.split.p2.yaml`, `compose.p2.gate.yaml`, `compose.split.p3.yaml`, `compose.split.p3.test.yaml`, `compose.p3.gate.yaml`. `compose.p3.gate.yaml` (`x-kn-phase: 3`) resets the stand-in's ports and replaces the stand-in CA config that `kn` (all-in-one) or `kn-core` (split) trusts with `!override {environment: KN_GATE_GITHUB_STAND_IN_CA}`, as `compose.gate.yaml` hands over the role script and the edge key: the daemon on `kn-runner` cannot see the checkout. `gate.sh` reads `github-stand-in/certs/ca.test-only.pem` into that variable and forwards it to the runner container. The stand-in image carries its own leaf certificate (`github-stand-in/Dockerfile`). `compose/github-stand-in.yaml` declares `x-kn-phase: 3`, so `compose_services` counts the stand-in as Phase 3 infrastructure. `kn/tests/compose.rs` checks the overlay: no published port, the CA by content, and the stand-in in no stack that is not a test or gate stack. | no | spec p3/15 C18 left these to this slice; R6 |
+| C5 | **The platform at phase 3 is a released `distribution.yaml`.** `distribution.py pin --phase <n>` writes `phase: n` and `name: phase-<n>` and takes the services and the infrastructure from phase `n`'s compose files (as candidate construction does for phase 2), so a Phase 3 pin lists `kn-notify`, the clock provider as `postgres`, Mailpit and the stand-in, each by digest; without `--phase` it keeps the file's phase. The stand-in's image is `ghcr.io/kelta-io/kn-github-stand-in:<commit>` from kn-dev `main` (its workflow, spec p3/15 C17), pinned in `compose/github-stand-in.yaml` by digest like the clock provider. `check` validates a phase-3 file as any released file. The push-triggered gate (a change to `distribution.yaml` on `main`) runs the phase that `distribution.py get phase` reports, not phase 1. The Phase 3 pin is one kn-dev PR, after the last Phase 3 release and the `kn/Cargo.toml` pin. | no | D1 |
+| C6 | **Budgets come from the list.** The list's `timeouts` gains `run` (minutes one run may take, every step included). `gate.yml` gains a `plan` job that reads the selected list and outputs the run budget and the job budget (`2 × run + 45`); the matrix job's `timeout-minutes` and the Run 1 and Run 2 steps' `timeout-minutes` use them instead of the literals 600 and 270. `p2.yaml` gets `run: 270`, today's value. For `p3.yaml`, the implementer measures two local runs of the full list per topology and sets `run` to the longer plus 50 %, and `kn-automation`'s `timeout` to its longest suite time plus 50 %, recording both measurements in the PR. `kn-runner` runs self-hosted, so a job over six hours is allowed. | no | rule 1: a longer list must not need a workflow edit; R7 |
+| C7 | **Exit.** After both topology pairs pass in one workflow run: `verdict.mjs merge` writes `reports/p3-gate.json`, the mapping is frozen as `reports/p3-acceptance-tests.json` and `p3-acceptance-meta.json`, and `parity.py --phase 3 --exit` writes `reports/p3-parity.md` (no row red or untested). One kn-dev PR commits them, sets ROADMAP's Phase 3 status and [`README.md`](README.md)'s status and row 16 to ✅, and tags its merge commit `phase-3`. The Phase 3 security exception then ends (CLAUDE.md rule 10): `allow_auto_merge` is turned off on kn-identity and kn-edge, CLAUDE.md rule 10 says so, and security PRs need Craig's review again. | no | R10; CLAUDE.md rule 10 |
+
+## 4. Not ported
+
+| What | Why | Evidence |
+|---|---|---|
+| A Phase 3 source candidate (`candidates/phase-3.yaml`) | Phase 3's repos tag and release after each merge, so a released pin exists (D1); candidate construction stays Phase 2's and is not generalized | `scripts/candidate_distribution.py`, `candidate_request.py` (phase 2 only) |
+| Milestone runs for phase 3 | the slices ran their cases on local stacks before ✅ Built; a milestone was Phase 2's interim evidence | `scripts/gate.sh` (milestone mode is phase 2 only) |
+| A gate run against github.com or a real mail relay | the stand-in and Mailpit stand for them; `github-conformance.yml` checks the stand-in against GitHub outside the gate | spec p3/15 C17; README → The gate |
+
+## 5. Open questions
+
+None for Craig. Design calls open to review:
+
+- **D1. Released, not a source candidate.** Phase 2 gated a source candidate because Craig chose
+  no intermediate tags for it (spec p2/39 → Release decision, 2026-11-07). Phase 3's slices tag
+  after each merge (CLAUDE.md → Phase 2 delivery and releases; kn-core v0.36.0 shipped slice 01), so
+  a released `distribution.yaml` at phase 3 pins what users install, with no source-CI or artifact
+  evidence chain to extend to a new phase. Should Craig want one coordinated Phase 3 release
+  instead, the candidate path is generalized by phase (its two `2` literals) and the gate runs on
+  `candidates/phase-3.yaml`; nothing else in this spec changes.
+- **D2. The stand-in stays in test overlays.** Folding it into a `compose.p3.yaml` would put a test
+  CA in the dev stack, which spec p3/15 C18 forbids (a dev stack used with a real token must never
+  trust it). The gate order layers each phase's test overlay before its gate overlay instead.
+- **D3. Phase 2 first.** A Phase 3 pass would prove the Phase 2 suites too, but only on the Phase 3
+  list and parity; `reports/p2-gate.json` and its parity are Phase 2's own exit (spec p2/39 R18).
+  Running the gates in order keeps each phase's evidence its own.
+- **D4. Budgets as list data.** A run budget in the list moves with the suites it bounds; the
+  workflow keeps only the arithmetic. The `+45` covers preflight (5 min) and prepare (40 min).
+
+## 6. Test map
+
+The black-box result of this slice is the gate itself: `gate.yml` with phase 3, both topology
+pairs passing, merged into `reports/p3-gate.json`. Its tooling has these tests.
+
+| Rule | Test | Where |
+|---|---|---|
+| C1 | `acceptance.yml`: `verdict.mjs validate` and `counts` on `p3.yaml` at `KN_PHASE=3`; `list.test.mjs › every committed list validates at its own phase` | kn-dev |
+| C2 | `env.test.mjs › kn-automation receives its variables and no other suite's`, `dockerfile.test.mjs › the image installs every suite a list names`, `scan-secrets.test.mjs › an automation run secret is found` | kn-dev |
+| C3 | `scripts/test_gate_workflow.py › any committed phase is accepted and an uncommitted one refused`, `…› the upload path is out/p<n> from phase 2`, `…› the toolchain step runs from phase 2`; `scripts/gate_test.sh` (phase 3 selects its list, project and output; `KN_SLICES` refused) | kn-dev |
+| C4 | `scripts/test_distribution_phase.py › phase 3 stack files layer the test overlay before the gate overlay`, `…› a phase overlay without its marker is refused`, `…› the stand-in is phase 3 infrastructure`; `scripts/gate_test.sh › the stand-in CA reaches the runner by content`; `kn/tests/compose.rs › the phase 3 gate overlay publishes nothing and passes the CA by content` | kn-dev |
+| C5 | `scripts/test_distribution.py › pin --phase 3 takes phase 3's services and infrastructure`, `…› pin without --phase keeps the file's phase`; `scripts/test_gate_workflow.py › a push runs the distribution's phase` | kn-dev |
+| C6 | `scripts/test_gate_workflow.py › the plan job's budgets come from the list`; `list.test.mjs › timeouts.run is required and positive` | kn-dev |
+| C7 | `inventory/gen/test_parity.py › phase 3 reads and writes its own files`, `…› the passing-pair error names the selected phase` | kn-dev |
+
+## 7. Contracts touched
+
+- `acceptance/gate/schema/gate-list.schema.json`: `timeouts.run` (required, minutes); the
+  `fixture` enum gains `kn-automation` only if an entry names it.
+- `schemas/distribution.schema.json`: unchanged (`phase` exists).
+- No kn-protocol change.
+
+## 8. Docs to update
+
+- kn-dev `CLAUDE.md`: Gate runner (phase 3, budgets from the list, the stand-in overlays and
+  `KN_GATE_GITHUB_STAND_IN_CA`), `distribution.yaml` (`pin --phase`, the push-triggered phase), and
+  at exit rule 10 (the Phase 3 exception ended).
+- `acceptance/gate/README.md`: the Phase 3 list, the automation suite's variables, `timeouts.run`.
+- `acceptance/automation/README.md`: the gate's values for its variables; `support/run-secrets.ts`.
+- [`README.md`](README.md) row 16 and status; ROADMAP's Phase 3 status at exit.
+- `inventory/README.md`: parity v3.
