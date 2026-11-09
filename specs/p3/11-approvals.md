@@ -1,6 +1,6 @@
 # P3.11 — Approvals: processes, requests, decisions and the record lock
 
-> **Status:** ⚪ Draft (2026-11-08). Security slice: its code adds a platform writer purpose with a
+> **Status:** 🟡 Spec reviewed (Craig, 2026-11-09: "auto approve everything"); drafted 2026-11-08. Security slice: its code adds a platform writer purpose with a
 > user's attribution and a change source to the record write pipeline, a lock check to that
 > pipeline, a read scope for two system collections, and a pending approver's read to owner scope
 > (CLAUDE.md rule 10, kn-core authz paths). Reviewed by the reviewer bot on 2026-11-08 (2 blockers,

@@ -1,6 +1,6 @@
 # P3.06 — Record tools: `record.create`, `record.update`, `record.delete`, `record.query`, `record.aggregate`
 
-> **Status:** ⚪ Draft (2026-11-08). Security slice: its code adds a run's identity to core-authz
+> **Status:** 🟡 Spec reviewed (Craig, 2026-11-09: "auto approve everything"); drafted 2026-11-08. Security slice: its code adds a run's identity to core-authz
 > beside the HTTP assertion (CLAUDE.md rule 10, kn-core authz paths) and a change source to the
 > record write pipeline. Reviewed by the reviewer bot on 2026-11-08 (kn-dev#426 comment
 > 6727622510: 2 blockers, 8 major, 11 minor); every finding is accepted and answered in this

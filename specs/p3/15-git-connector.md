@@ -1,6 +1,6 @@
 # P3.15 — Git connector: save to git, drift, the `config.git` capability
 
-> **Status:** ⚪ Draft (2026-11-09), revised after the reviewer bot (§9). Security slice: the code
+> **Status:** 🟡 Spec reviewed (Craig, 2026-11-09: "auto approve everything"); drafted 2026-11-09, revised after the reviewer bot (§9). Security slice: the code
 > PRs touch security paths: the `config.git` read capability and the GitHub client (kn-core), the
 > export a system job runs (kn-core), and the stand-in's test-only CA in the Phase 3 test stacks
 > (kn-dev).
