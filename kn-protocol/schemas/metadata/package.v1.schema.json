@@ -730,6 +730,13 @@
             "null"
           ]
         },
+        "typeField": {
+          "description": "A polymorphic reference (kn-dev spec p3/11 C3: an approval request's `record`): the name of\nthe sibling `STRING` field holding the target collection's name, in place of `collection`.\nA `LOOKUP` of a system collection only. It is served as a relationship of that type and set\nby a linkage of any type, which writes the sibling too; no foreign key, guard or include\nfollows it: the collection's hooks resolve the target.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "within": {
           "anyOf": [
             {

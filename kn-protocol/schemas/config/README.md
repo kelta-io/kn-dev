@@ -192,8 +192,9 @@ attribute references the first key part's type. Existing `within: "self"` is unc
 natural-key part is the value of that sibling member, in the object that holds the reference
 or, for an array item, in the object that holds the array. The member is itself a tenant
 reference by key to the first part's type (a record trigger's `config.collection`, whose
-`fields` items are field names of that collection). An absent or unresolved member leaves the
-reference unresolved, so it is `400 reference` like a missing target.
+`fields` items are field names of that collection). An absent member is skipped: the config
+schema's `required` answers for it. A member that names no row leaves the reference
+unresolved, so it is `400 reference` like a missing target.
 
 `PICKLIST` uses string storage (`picklist` alias/renderer, exact search).
 `MULTI_PICKLIST` uses string storage with `storageConfig.many: true`
