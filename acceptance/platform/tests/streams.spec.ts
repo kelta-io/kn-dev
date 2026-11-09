@@ -34,10 +34,12 @@ interface DeclaredStream {
   readonly phase: number;
 }
 
-/** Streams kept from today with their names, subjects and max ages (spec R13, R14). */
+/**
+ * Streams kept from today with their names, subjects and max ages (spec R13, R14).
+ * `KELTA_TRIGGERS` is not kept: event triggers read `KELTA_EVENTS` (spec p3/09 C4).
+ */
 const KEPT_STREAMS: readonly DeclaredStream[] = [
   { name: RECORDS_STREAM, subjects: ['kelta.record.changed.>'], maxAgeNs: 24 * HOUR_NS, phase: 1 },
-  { name: 'KELTA_TRIGGERS', subjects: ['kelta.trigger.>'], maxAgeNs: 24 * HOUR_NS, phase: 3 },
   { name: 'KELTA_EVENTS', subjects: ['kelta.event.>'], maxAgeNs: 24 * HOUR_NS, phase: 3 },
   { name: 'KELTA_AVAILABILITY', subjects: ['kelta.availability.>'], maxAgeNs: 1 * HOUR_NS, phase: 6 },
   { name: 'KELTA_VIDEO_SESSION', subjects: ['kelta.video.session.>'], maxAgeNs: 24 * HOUR_NS, phase: 6 },

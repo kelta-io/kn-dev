@@ -304,7 +304,7 @@ with its declared subjects and stays not ready until then (spec 01 C10).
 | `KELTA_RECORDS` | `kelta.record.changed.>` | 24 h | 2 min | this slice | 1 |
 | `KN_CONFIG` | `kn.config.>` | 24 h (Q9) | 2 min | this slice | 1 |
 | `KN_INVAL` | `kn.inval.>` | 5 min (Q9) | 2 min | this slice | 1 (first user 09b/10) |
-| `KELTA_TRIGGERS` | `kelta.trigger.>` | 24 h | 2 min | flow slice | 3 |
+| `KELTA_TRIGGERS` | `kelta.trigger.>` | — | — | dropped (spec p3/09 C4) | — |
 | `KELTA_EVENTS` | `kelta.event.>` | 24 h | 2 min | flow slice | 3 |
 | `KELTA_AVAILABILITY` | `kelta.availability.>` | 1 h | 2 min | kn-alerting module | 6 |
 | `KELTA_VIDEO_SESSION` | `kelta.video.session.>` | 24 h | 2 min | kn-telehealth module | 6 |
@@ -451,7 +451,7 @@ settings (Q33). The partition count is not a setting either: it is the row count
 | R11 | Every event carries `Nats-Msg-Id` = `eventId` and `X-Tenant-Id` = `tenantId`, plus W3C trace context when a trace is active. | `NATS/NatsEventPublisher.java:62,187-193` |
 | R12 | A consumer compares `X-Tenant-Id` with the body's `tenantId`; on a mismatch the message is acknowledged and discarded, never applied or retried. | `NATS/NatsSubscriptionManager.java:444-476` |
 | R13 | `KELTA_RECORDS` holds `kelta.record.changed.>` for 24 h, with a duplicate window of the smaller of 2 minutes and the max age. | `NATS/JetStreamInitializer.java:43-45,101-104` |
-| R14 | The other streams kept from today (review 2026-11-01: internal except `KELTA_AVAILABILITY`'s ingest subject, Q32) keep their names, subjects and max ages: `KELTA_TRIGGERS` 24 h, `KELTA_EVENTS` 24 h, `KELTA_AVAILABILITY` 1 h, `KELTA_VIDEO_SESSION` 24 h. Each is provisioned by the slice or module that owns it, through this slice's mechanism. | `NATS/JetStreamInitializer.java:51-53,63-65,79-81,85-87` |
+| R14 | The other streams kept from today (review 2026-11-01: internal except `KELTA_AVAILABILITY`'s ingest subject, Q32) keep their names, subjects and max ages: `KELTA_EVENTS` 24 h (`KELTA_TRIGGERS` is dropped: spec p3/09 C4), `KELTA_AVAILABILITY` 1 h, `KELTA_VIDEO_SESSION` 24 h. Each is provisioned by the slice or module that owns it, through this slice's mechanism. | `NATS/JetStreamInitializer.java:51-53,63-65,79-81,85-87` |
 | R15 | A broadcast subscription delivers every message to every running process of the service, starting from the subscription's start (no backlog replay). | `NATS/NatsSubscriptionManager.java:371-407` (`DeliverPolicy.New` at 377) |
 | R16 | A work subscription delivers each message to one process of its group; it is acked after the handler succeeds; a failure is redelivered after a 2 s delay or the subscription's backoff list, up to 5 deliveries; the ack wait is 30 s. | `NATS/NatsSubscriptionManager.java:57-68,177-263,305-339`; `EV/EventSubscription.java:85-101,182` |
 | R17 | A durable work consumer keeps its position across restarts and across a change of its configuration. | `NATS/NatsSubscriptionManager.java:265-303` |
@@ -1142,7 +1142,7 @@ under `W/`, in the gateway under `G/`.
 |---|---|---|---|---|
 | 28 | `KELTA_RECORDS` | `kelta.record.changed.>` | 24 h | kept (this slice) |
 | 29 | `KELTA_CONFIG` | `kelta.config.>`, `kelta.cerbos.>`, `kelta.worker.>`, `kelta.data.>` | 7 d | dropped; replaced by `KN_CONFIG` (C16) |
-| 30 | `KELTA_TRIGGERS` | `kelta.trigger.>` | 24 h | kept (Phase 3) |
+| 30 | `KELTA_TRIGGERS` | `kelta.trigger.>` | 24 h | dropped (spec p3/09 C4: event triggers read `KELTA_EVENTS`) |
 | 31 | `KELTA_PRESENCE` | `kelta.presence.>` | 1 min | dropped (presence on core NATS, edge slice) |
 | 32 | `KELTA_VIDEO_SESSION` | `kelta.video.session.>` | 24 h | moved to kn-telehealth, name kept |
 | 33 | `KELTA_CHAT` | `kelta.chat.message.>`, `kelta.chat.conversation.>` | 24 h | moved to kn-telehealth |

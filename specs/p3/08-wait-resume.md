@@ -36,7 +36,7 @@ makes waiting part of the engine of slice 03:
 - **Cancel and run timeout** end a waiting run at once; a flow with a waiting run cannot be
   deleted.
 
-Signals sent by events (slice 09), a flow waiting on an approval decision (slice 11) and a third
+Signals sent by events (`later`, spec p3/09 D5), a flow waiting on an approval decision (slice 11) and a third
 party's callback (slice 14) are decided in §5. Its cases are
 `acceptance/automation/tests/wait-resume.spec.ts` (`forSlice('p3/08')`).
 
@@ -136,11 +136,11 @@ None for Craig. Design calls open to review:
   parent's. A key from the item (its record id, an order number) tells waits apart, and the run
   tree's lock makes delivery exact (C9). Addressing child runs by id would make the sender know the
   engine's shape.
-- **D2. Events as a signal source are slice 09's.** Slice 09 builds the `KELTA_EVENTS` consumer and
-  `event-types` payloads; there a signal declaration may name an event type and where its key is in
-  the payload. Its spec must keep C9's guarantee: an event that arrives between a flow's check and
-  its wait must still end the wait. This slice builds the API source, which every later source
-  writes through (`flow-signals` rows). README row 08 says so.
+- **D2. Events as a signal source are `later`** (spec p3/09 D5: no flow waits on an event today).
+  When a tenant needs it, a signal declaration may name a triggerable event type and where its key
+  is in the payload, and the source must keep C9's guarantee: an event that arrives between a
+  flow's check and its wait must still end the wait. This slice builds the API source, which every
+  later source writes through (`flow-signals` rows). README row 08 says so.
 - **D3. Waiting on an approval decision is not a signal.** The decision is already a change of the
   request (spec p3/11 C18). A flow waits on it with `approval.submit` waiting for the request to be
   final, as a subflow task waits for its child run (spec p3/03 C11): no signal to send, no race
