@@ -1,6 +1,10 @@
 # P3.13 — Flow designer: flows, runs and schedules as setup views
 
-> **Status:** 🟡 Spec reviewed (Craig, 2026-11-09: "auto approve everything"); drafted 2026-11-09. Not a
+> **Status:** ✅ Built 2026-11-09: kelta-io/kn-protocol#165; kelta-io/kn-sdk-web#69 (v0.6.0);
+> kelta-io/kn-core#179, #181 and #182 (`kn` takes them with kn-core's next release and pin);
+> kelta-io/kn-shell#90, #92 and #93 (v0.8.0, v0.8.1). `acceptance/automation/tests/flow-designer.spec.ts`
+> passed 18/18 twice on a local all-in-one test stack at `KN_PHASE=3`, built from those branches.
+> Spec reviewed (Craig, 2026-11-09: "auto approve everything"); drafted 2026-11-09. Not a
 > security slice: it adds setup blocks behind the setup-grade `MANAGE_WORKFLOWS` (spec p2/41) and
 > changes no server authorization. It adds runtime dependencies to kn-shell's setup bundle, and
 > kn-shell's dependency manifests are a security path (CLAUDE.md rule 10): that PR names them.
@@ -10,7 +14,7 @@
 > entries, the `ui-messages` seed, the `layout` check, `trigger-types.inputSchemaAllowed`, the form
 > hints on slice 06's and 07's catalog entries), kn-protocol (as spec text until Craig approves),
 > kn-dev (`acceptance/automation/`) · **Extractor session:** the Phase 3 planner session, 2026-11-09 ·
-> **Implementer session:** —
+> **Implementer session:** the p3/13 implementer session, 2026-11-09
 > **Reference:** `kelta-io/kelta` at `f0d4278` — trust the code at that SHA over any doc. It shows
 > the jobs, not the shapes: Java compatibility is dropped (Craig, 2026-11-02).
 
@@ -189,6 +193,74 @@ None for Craig. Design calls open to review:
   `x-kn-ref` would make every subflow call a dependency edge, and a flow that calls itself (spec
   p3/03's depth test) would be a cycle in the dependency graph.
 
+Implementer's design calls (2026-11-09), each recorded here as the slice built it:
+
+- **D11. The canvas stylesheet is the shell's.** The setup bundle ships no stylesheet of its own, so
+  kn-shell's `src/styles.css` imports `@xyflow/react/dist/base.css` (the structural rules only; the
+  theme comes from the tokens). The JavaScript stays in the setup bundle (D1).
+- **D12. The three blocks are one chunk.** `blocks/flows/index.ts` is their own entry in
+  `exposes.json`, so the canvas libraries load only when a flow screen does, never with the other
+  setup blocks.
+- **D13. The draft key's user is `GET /api/me`'s id.** The block holds no token, and `/api/me` is
+  what the shell already reads.
+- **D14. Undo covers typing.** Every change is one undo step, but consecutive changes typed in one
+  field coalesce into one, so undo restores the field's last value, not one character. The
+  shortcuts listen on the window, and are skipped inside a dialog and, for copy and paste, inside
+  an editable element (that element's own copy and paste win).
+- **D15. A pasted state's name is the lowest free `<Type><n>`** across the whole definition, as a
+  palette state's is (C6), so a paste never collides with a nested machine's state.
+- **D16. Values or paths at every depth.** The value/path toggle (`flow-param-mode-{pointer}`) sits
+  on every scalar field of a tool's form, through `JsonSchemaForm`'s `renderField`, so a nested
+  member can read the run as well as a top-level one.
+- **D17. The input-schema table's labels name the column** ("Input name", "Input type", "Input
+  description", "Allowed values"), so each control's accessible name is unique on the Settings tab.
+- **D18. An inline schedule's `name` is generated** (`<flow>-<base36 time>`): the row needs a
+  natural key and the author never sees it; the generic editor (Edit) renames it.
+- **D19. The run monitor and the Runs tab are `@kn/blocks`' `RecordList`.** The Runs tab is the
+  monitor's list with `fixedFilters` `flow eq <id>`; the monitor's "Runs" filter offers "Live" (no
+  filter: the route lists live runs alone, spec p3/03 D11) and "Test" (`test eq true`).
+- **D20. `kn.flow-designer`'s routes are flat props** (`listRoute`, `flowRoute`, `runRoute`,
+  `runsRoute`, `scheduledJobRoute`), like `kn.config-editor`'s, so the builder's route pickers
+  edit each one.
+- **D21. The flow list is `kn.record-list` alone.** The list block already shows the collection's
+  title and the New button (`new-button`), so C1's `kn.page-header` on `core.flows` would repeat
+  the heading; `core.flows` is one node, like `core.credentials`.
+- **D22. The setup icons are `@kn/ui`'s.** The hub draws only the icon names `@kn/ui` ships:
+  the category `automation` is `refresh`, `core.flows` `layers`, `core.flow-runs` `list` and
+  `core.scheduled-jobs` `clock`.
+- **D23. `layout` is checked by the `flows` save rules.** A JSON field's `schema` documents its shape
+  but is not enforced on write by itself, so `core_metadata::flows::Rules` checks `layout` against
+  the embedded `flow-layout.v1` and answers its violations at `/data/attributes/layout/…`, with the
+  subset validator's codes (`maxValue` for `maximum`).
+- **D24. The component catalog and the setup copy are copied from kn-shell into kn-core**, as slice
+  p3/05 did: kn-protocol's copy of the catalog is refreshed with its package examples at a kn-core
+  release, not per slice.
+- **D25. The form hints on the `record` trigger and the `record.*` tools ship with their rows.**
+  kn-protocol already marks the tools' `attributes` (`field-map`, `x-kn-collection-from`); kn-core
+  seeds neither the `record` trigger type nor the record tools yet, so slices p3/06 and p3/07 add
+  the hints with their catalog rows.
+- **D26. The setup bundle carries no Node-only code.** A Vite library build leaves
+  `process.env.NODE_ENV` as written, and a CommonJS `require` of a shared package (React, which
+  the bundle imports from the shell) becomes a `require` that throws in the browser. The canvas
+  library's store (zustand's `traditional`, over `use-sync-external-store/shim/with-selector`)
+  does both, so the flows chunk threw when it loaded and the designer stayed on "Loading".
+  kn-shell's `@kn/mfe-vite` (`knMfe`) defines `process.env.NODE_ENV` from the build mode for every
+  bundle, and the setup build aliases the selector shim to a small ES module over React's own
+  `useSyncExternalStore`, reading React's default export so the shared React facade needs no new
+  name. `check-bundles` gains B13: bundle code that reads `process.env` or holds the bundler's
+  `require` shim fails the build.
+- **D27. The run screen reads the steps once more when the run turns final.** The steps and child
+  runs poll with the run, and a run that finishes between two polls would keep the steps of the
+  last poll. Their query keys hold whether the run is final, so the change reads them again; the
+  rows on screen stay until the new ones arrive.
+- **D28. A canvas node's accessible name contains its visible text** (WCAG 2.5.3, axe
+  `label-content-name-mismatch`): the label is the state's name and the same type-and-status text
+  the node shows, not a separate wording.
+- **D29. A filter with an operator names its field.** RecordList sends every filter with its
+  operator (`filter[test][eq]=true`), so `GET /api/flow-runs` treats `filter[test]` and
+  `filter[test][<op>]` alike when it decides whether to add its live-only default (spec p3/03 D11),
+  and the steps route replaces both forms of `filter[run]`.
+
 ## 6. Test map
 
 ### Black-box (`acceptance/automation/tests/flow-designer.spec.ts`, `forSlice('p3/13')`)
@@ -221,19 +293,22 @@ Browser cases sign in as the tenant admin (`UI_USERNAME`, `UI_PASSWORD`) through
 
 | Rule | Test | Where |
 |---|---|---|
-| C4 | `flowDesigner/document.test.ts › every valid corpus document round-trips unchanged` (kn-protocol `flow-corpus.v1.json`) | kn-shell |
+| C4 | `mfe/setup/src/blocks/flows/document.test.ts › every valid corpus document round-trips unchanged` (kn-protocol `flow-corpus.v1.json`) | kn-shell |
 | C6 | `document.test.ts › renaming rewrites every transition and the layout key`, `› next and end stay exclusive`, `› deleting removes transitions and ends predecessors`, `› new names are the lowest free across the definition`, `› pasted states keep only transitions they can`, `› undo and redo restore the draft` | kn-shell |
 | C5 | `layout.test.ts › a save keeps positions of existing states only`; `kn_core::authz_it::flows::a_layout_outside_its_schema_is_refused` | kn-shell; kn-core |
 | C7 | `document.test.ts › branches and iterators are edited at their pointers` | kn-shell |
 | C8 | `parameters.test.ts › a path field writes a .$ key at its depth and back`, `› a subflow tool's form is its flow's input schema`, `› placeholders are not written` | kn-shell |
 | C9 | `paths.test.ts › suggestions come from the input, record, trigger, run and earlier results` | kn-shell |
 | C10 | `JsonSchemaForm.test.tsx › field-names offers the context collection's fields`, `› field-map keys are the context collection's fields` | kn-sdk-web |
-| C10, D6 | `core_flows::definition::tests::input_schema_allowed_is_read_from_the_trigger_type`; the catalog drift test for `trigger-types` | kn-core |
+| C10, D6 | `core_metadata::flows::tests::input_schema_allowed_is_read_from_the_trigger_type`; `kn_core::authz_it::flows::input_schema_follows_the_trigger_type`; the catalog drift test for `trigger-types` | kn-core |
 | C11 | `problems.test.ts › a pointer marks its state and field`, `› an error without a pointer is a banner`; `draft.test.ts › a refused draft survives a reload in the tab` | kn-shell |
-| C16, D4 | `FlowRun.test.tsx › polling stops when the run is final`, `› a deleted flow's run shows its steps without a canvas`, `› cancel and retry follow the status` | kn-shell |
+| C16, D27 | `FlowRun.test.tsx › the steps are read once more when the run turns final` | kn-shell |
+| C17, D29 | `kn_core::flow_runs::tests::the_run_list_hides_test_runs_unless_asked`, `…::the_steps_link_filters_on_its_run_alone` | kn-core |
+| C16, D4 | `FlowRun.test.tsx › polling stops when the run is final`, `› a deleted flow's run shows its steps without a canvas`, `› cancel and retry follow the status`, `› a failed run offers retry and no cancel` | kn-shell |
 | C18 | `JobRuns.test.tsx › run now posts a job run and shows a refusal` | kn-shell |
 | C1 | `ui_routes::tests::seeded_hub_entries_match_the_golden` (the three hub entries); spec p2/41's `setup_rows_target_views` | kn-core |
 | C2 | `distribution.py check` (the component catalog and the setup copy byte-equal); the catalog's own checks (test ids, accessibility notes, `authorPermission`) | kn-dev; kn-core |
+| D26 | `scripts/check-bundles.test.mjs › B13: bundle code reading process.env or requiring a module`; `mfe/setup/src/esm/with-selector.test.tsx`; `packages/mfe-vite/src/mfe.test.ts › replaces process.env.NODE_ENV with the build mode`; `check-bundles.mjs` B13 on every build | kn-shell |
 
 ## 7. Contracts touched
 
