@@ -8,7 +8,9 @@
 //      payload schema, with the envelope's keys in the contract's order and the eventType
 //      the catalog entry names; an `audit` entry's examples' `payload.details` validate against its
 //      `detailsSchema`, and its subject and scope agree (`kn.audit.<tenantId>.` for tenant,
-//      `kn.audit.platform.` for platform);
+//      `kn.audit.platform.` for platform); a `triggerable` entry's `inputSchema` is the one
+//      scripts/event-input-schema.mjs derives, uses only kn-core's JSON Schema subset, and takes
+//      each of its examples' payload (kn-dev spec p3/09 C2);
 //   4. every relative file $ref in asyncapi/*.yaml and openapi/**/*.yaml points at a file that
 //      exists, and a `#/…` fragment after it at a member of that file; every OpenAPI document
 //      is version 3.1 and every local `#/…` $ref in it resolves;
@@ -31,6 +33,7 @@
 
 import { catalogProblems } from './component-catalog.mjs'
 import { compileStandalone } from './standalone-schema.mjs'
+import { inputSchemaOf, subsetProblems } from './event-input-schema.mjs'
 import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs'
 import { join, relative, dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -185,6 +188,19 @@ for (const entry of catalog.eventTypes ?? []) {
     if (!(entry.examples ?? []).length) fail(where, 'an audit entry has at least one example')
     if (entry.scope !== 'tenant' && entry.lane) fail(where, 'only a tenant entry has a lane')
   }
+  let validateInput = null
+  if (entry.triggerable) {
+    const expected = inputSchemaOf(payloadSchema, entry.detailsSchema)
+    if (JSON.stringify(entry.inputSchema) !== JSON.stringify(expected)) {
+      fail(where, 'inputSchema differs from the payload with its details: run node scripts/event-input-schema.mjs --write')
+    }
+    for (const problem of subsetProblems(entry.inputSchema)) fail(where, `inputSchema outside kn-core's subset at ${problem}`)
+    try {
+      validateInput = ajv.compile(entry.inputSchema)
+    } catch (e) {
+      fail(where, `inputSchema: ${e.message}`)
+    }
+  }
   for (const name of entry.examples ?? []) {
     const file = join(eventsDir, name)
     if (!existsSync(file)) {
@@ -199,6 +215,7 @@ for (const entry of catalog.eventTypes ?? []) {
     if (validateDetails && !validateDetails(event.payload?.details)) {
       fail(rel(file), `details: ${formatErrors(validateDetails.errors)}`)
     }
+    if (validateInput && !validateInput(event.payload)) fail(rel(file), `input: ${formatErrors(validateInput.errors)}`)
     if (entry.audit && entry.scope === 'platform' && event.tenantId !== null) fail(rel(file), 'a platform audit event has tenantId null')
     if (entry.audit && entry.scope === 'tenant' && event.tenantId === null) fail(rel(file), 'a tenant audit event has a tenantId')
     if (entry.audit) for (const problem of auditEventProblems(event, entry)) fail(rel(file), problem)

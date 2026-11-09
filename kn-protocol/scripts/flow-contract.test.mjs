@@ -427,3 +427,50 @@ test('the route flows.webhook is public, POST only and capped at 1 MiB (C6)', ()
     { base: 'root', tenant: true, path: '/hooks/*', methods: ['POST'], auth: 'public', maxBodyBytes: 1048576, forwardCredentials: undefined },
   )
 })
+
+// Event triggers (kn-dev spec p3/09).
+
+const catalog = YAML.parse(readFileSync(new URL('../schemas/events/event-types.v1.yaml', import.meta.url), 'utf8'))
+
+test('the event trigger type names an event-types entry and takes its input schema from it', () => {
+  const event = {
+    key: 'event',
+    displayName: 'Event',
+    description: 'Started by an event of a triggerable event-types entry.',
+    configSchema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['event'],
+      properties: { event: { type: 'string', maxLength: 100, 'x-kn-ref': { type: 'event-types', by: 'name', scope: 'tenant', onDelete: 'restrict' } } },
+    },
+    requiresRunAs: true,
+    inputSchemaAllowed: false,
+    runState: { type: 'object', properties: { input: { type: 'object' }, trigger: { type: 'object' } }, required: ['trigger', 'input'] },
+    since: 'p3/09',
+  }
+  assert.ok(checkTriggerType(event), JSON.stringify(checkTriggerType.errors))
+})
+
+test('an event run names its event, its id and when it happened', () => {
+  const run = { type: 'event', event: 'vault-credential.created', eventId: '0193a1b2-0000-7000-8000-000000000009', occurredAt: '2026-11-09T08:00:00Z' }
+  assert.ok(checkRunTrigger(run), JSON.stringify(checkRunTrigger.errors))
+  assert.ok(!checkRunTrigger({ ...run, eventId: undefined }), 'an event run names the event id')
+  assert.ok(!checkRunTrigger({ type: 'launch', event: run.event }), 'only an event run names an event')
+  assert.ok(checkRunError({ name: 'Flow.RunAsInactive' }))
+  assert.ok(checkRunError({ name: 'Flow.ChainDepthExceeded' }))
+})
+
+test('phase 3 starts flows on eight tenant audit entries, read with MANAGE_USERS', () => {
+  const triggerable = catalog.eventTypes.filter((entry) => entry.triggerable)
+  assert.deepEqual(
+    triggerable.map((entry) => entry.eventType).sort(),
+    ['account.locked', 'pat.created', 'pat.revoked', 'token.reuse-detected', 'user.profile-changed', 'user.status-changed', 'vault-credential.created', 'vault-credential.deleted'],
+  )
+  for (const entry of triggerable) {
+    assert.equal(entry.scope, 'tenant', entry.eventType)
+    assert.equal(entry.readPermission, 'MANAGE_USERS', entry.eventType)
+    assert.deepEqual(entry.inputSchema.properties.details, entry.detailsSchema, entry.eventType)
+  }
+  const codes = new Set(errors.constraints.map((c) => c.code))
+  for (const code of ['eventNotTriggerable', 'eventNotPermitted', 'inputSchemaNotAllowed']) assert.ok(codes.has(code), code)
+})

@@ -998,6 +998,12 @@ constraints:
   - code: webhookSecretUnavailable
     since: p3/14
     description: "A `flows` write that leaves a webhook flow active (activates it, or changes an active one) while the `webhook-secret` credential its `trigger.config.secret` names is inactive, has no secret set, or binds another flow (its `properties.flow` is not this flow's `name`): the receiver could verify no delivery (kn-dev spec p3/14 C3). A missing credential or one of another type is `reference` at the same pointer. Pointer `/data/attributes/trigger/config/secret`."
+  - code: eventNotTriggerable
+    since: p3/09
+    description: "A `flows` `trigger.config.event` naming an `event-types` entry that is not `triggerable` or is a platform entry (kn-dev spec p3/09 C3). Pointer `/data/attributes/trigger/config/event`."
+  - code: eventNotPermitted
+    since: p3/09
+    description: "A write that leaves a flow's trigger naming an `event-types` entry whose `readPermission` the writer's profile does not give (kn-dev spec p3/09 C3, D3). Pointer `/data/attributes/trigger/config/event`."
 meta:
   - key: diagnostic
     since: p2/29

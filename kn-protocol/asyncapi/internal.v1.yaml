@@ -5,7 +5,8 @@
 # the subject they are read from is not. The one public NATS subject, `kelta.availability.event.>`,
 # goes into asyncapi/public.v1.yaml with kn-alerting (Phase 6).
 #
-# Later slices add their channels here: `kelta.trigger.>` and `kelta.event.>` (Phase 3 flows).
+# Later slices add their channels here. `kelta.event.>` carries triggerable events (kn-dev spec
+# p3/09); `kelta.trigger.>` is not a channel of Kelta Next (README design call 9).
 # The `kv` family (KV bucket writes through an outbox) starts with `KN_REVOCATIONS` (slices 10, 09b).
 asyncapi: 3.0.0
 info:
@@ -153,6 +154,25 @@ channels:
     messages:
       auditEvent:
         $ref: '#/components/messages/auditEvent'
+  triggerEvent:
+    address: kelta.event.{tenantId}.{eventType}
+    description: |
+      One event of a `triggerable` entry of `schemas/events/event-types.v1.yaml` (kn-dev spec p3/09
+      C4, C5): the flows of the tenant that name the entry start on it. Stream `KELTA_EVENTS`
+      (subjects `kelta.event.>`, max age `events.stream.kelta-events.max-age-ms` (24 h), duplicate
+      window `events.stream.kelta-events.duplicate-window-ms` (2 min)). The envelope carries the
+      entry's payload, and `Nats-Msg-Id` is its `eventId`. An audit entry's copy is enqueued by
+      kn-core's audit writer in the `TenantTx` that stores the audit row, with the audit event's
+      `eventId`, so an event the audit log does not store is never copied. Read only by kn-core's
+      durable work consumer `kn-core-flow-events`. Tenant events only.
+    parameters:
+      tenantId:
+        description: The event's tenant.
+      eventType:
+        description: The catalog entry's name, for example `vault-credential.created`.
+    messages:
+      triggerEvent:
+        $ref: '#/components/messages/triggerEvent'
   notifyEmailQueued:
     address: kn.notify.email.queued.{tenantId}
     description: Private work queue KN_NOTIFY (file storage, work-queue retention). The delivery worker claims the DB row under a lease; active leases defer redelivery, terminal/missing rows may ACK. The stream is provisioned by kn-notify migrate, never serve. Its max bytes are notify.stream.max-bytes.
@@ -236,6 +256,11 @@ operations:
       revoke, or a users write that moves the owner out of `ACTIVE`, enqueues one row per revoked
       token in its `TenantTx`, with `Nats-TTL` from the token's `expiresAt` + 120 s (at least 1 s,
       at most the bucket's `max_age`). Core's NATS user may publish `$KV.KN_REVOCATIONS.pat.>`.
+  publishTriggerEvent:
+    action: send
+    channel:
+      $ref: '#/channels/triggerEvent'
+    description: kn-core's outbox relay. Phase 3's producer is the audit writer (C5); a module's triggerable entry names `KELTA_EVENTS` as its stream and its producer enqueues the event through its own outbox.
   publishAuditEventTenant:
     action: send
     channel:
@@ -307,6 +332,14 @@ components:
           - properties:
               payload:
                 $ref: '../schemas/events/notify-email-queued.v1.schema.json'
+    triggerEvent:
+      name: triggerEvent
+      title: a triggerable event
+      traits:
+        - $ref: '#/components/messageTraits/outbox'
+      payload:
+        $ref: '../schemas/events/platform-event.v1.schema.json'
+        description: The envelope with the entry's payload (`audit-event.v1` for every Phase 3 entry); the entry's `inputSchema` is the payload's schema as flows read it.
     recordChanged:
       name: recordChanged
       title: record.created, record.updated, record.deleted

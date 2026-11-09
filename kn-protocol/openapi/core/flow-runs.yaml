@@ -13,7 +13,7 @@ info:
     A run executes one state per queue job, its run state saved between steps (C4). Its `trigger` is `schemas/flows/flow-run-trigger.v1.schema.json`,
     its `error` and each step''s `error` `schemas/flows/flow-run-error.v1.schema.json`. The run state `$` is `{"input", "trigger",
     "run": {"id", "flow", "version", "startedAt"}}` (C2); a map item''s is `{"item", "index", "context"}`, a parallel branch''s
-    the parallel''s input (C10). A run acts as `actor` (`actorSource`: `CALLER` for a launch, `RUN_AS` for a schedule or a webhook,
+    the parallel''s input (C10). A run acts as `actor` (`actorSource`: `CALLER` for a launch, `RUN_AS` for a schedule, a webhook or an event,
     `ORIGINAL` for a retry, `PARENT` for a child run) (C14).
 
 
@@ -21,6 +21,16 @@ info:
     "webhookId", "sentAt", "receivedAt"}` and the read-only `triggerDelivery`: the delivery''s verified `webhook-id`, unique
     per flow, so a redelivery with the same id starts no second run (C10). Every other run has `triggerDelivery` null, a
     retry of a webhook run included.
+
+
+    An event run (kn-dev spec p3/09) is created by the consumer `kn-core-flow-events`, never by a client: `trigger`
+    `{"type": "event", "event", "eventId", "occurredAt"}`, `input` the event''s payload, `actorSource` `RUN_AS`.
+    `triggerEvent` is its event''s id, unique per flow, so a redelivered event starts no second run (C6). `chainDepth`
+    counts the runs that led to a run through the events they caused: `0` for a launch, a schedule or an event no run
+    caused, the original''s for a retry, the parent''s for a child run (C10). A run past `flows.trigger.max-chain-depth`,
+    or whose run-as user is inactive at the event, is created `FAILED` with no `input` and `error` `Flow.ChainDepthExceeded`
+    or `Flow.RunAsInactive` (C8, C10). A launch of an event flow checks `input` against its `event-types` entry''s
+    `inputSchema` (C9).
 
 
     Waits (kn-dev spec p3/08): a run at a `wait` state that has not ended is `WAITING` and holds no worker; its `waiting`
