@@ -288,6 +288,11 @@ procedure 3):
   engine's tool table beside its other tools, and calls `core_api::records::tool_ready` /
   `tool_call` with `RecordGate::run_identity`. The scan
   `core_authz::run_identity::only_the_record_tools_build_it` pins that module.
+- **Who writes a run's actor** (C2): `core_authz::run_identity::actor_columns_are_written_only_by_the_engine`
+  lets three `core-flow-runs` files build a `NewRun`: `engine.rs` (a child run, its parent's
+  actor), `job.rs` (a scheduled `flow.run` job's run, the job's `runAs` user, spec p3/03 C14)
+  and `events.rs` (an event's run, the flow's active `runAs` user, spec p3/09 C8). Any other
+  file that builds one fails the scan.
 - **The record entry's tool API** (C3) is `core_api::records::{tool_ready, tool_call}`. A tool's
   call builds the matching route's request head (method, `/{slug}/api/{collection}[/{id}]`, the
   query parameters, no headers), so every stage, error and answer is the route's own;
