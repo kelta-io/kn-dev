@@ -92,7 +92,7 @@ test('GET projections allow exact sparse fields while POST guarantees the comple
   assert.equal(created({ jsonapi: { version: '1.1' }, data: resource }), false)
   const full = structuredClone(resource)
   full.attributes = { to: 'ada@example.com', templateKey: 'user.invite', locale: 'en', subject: 'Hi', status: 'QUEUED', attempts: 0, lastError: null, source: 'api', createdAt: '2026-11-03T08:00:00Z', sentAt: null }
-  full.relationships = { record: { data: null }, sentBy: { data: null } }
+  full.relationships = { record: { data: null }, sentBy: { data: null }, flowRun: { data: null } }
   assert.equal(created({ jsonapi: { version: '1.1' }, data: full }), true, JSON.stringify(created.errors))
   delete resource.attributes
   assert.equal(sparse(resource), true, JSON.stringify(sparse.errors))

@@ -8,6 +8,7 @@
         "key": "test.echo",
         "displayName": "Echo",
         "kind": "core",
+        "owner": "core",
         "inputSchema": {
           "type": "object",
           "required": [
@@ -39,6 +40,7 @@
         "key": "test.record-only",
         "displayName": "Record only",
         "kind": "core",
+        "owner": "core",
         "inputSchema": {
           "type": "object"
         },

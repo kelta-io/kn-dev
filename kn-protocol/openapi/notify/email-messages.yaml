@@ -46,9 +46,10 @@ paths:
         - { name: 'filter[status]', in: query, required: false, schema: { type: string }, description: 'One status or a comma-separated list: `QUEUED`, `SENDING`, `SENT`, `FAILED`.' }
         - { name: 'filter[templateKey]', in: query, required: false, schema: { type: string }, description: One key or a comma-separated list. }
         - { name: 'filter[to]', in: query, required: false, schema: { type: string }, description: 'One address, case-insensitive, or a comma-separated list.' }
-        - { name: 'filter[source]', in: query, required: false, schema: { type: string }, description: '`api` or a service name; one or a comma-separated list.' }
+        - { name: 'filter[source]', in: query, required: false, schema: { type: string }, description: '`api`, `flow` or a service name; one or a comma-separated list.' }
         - { name: 'filter[record]', in: query, required: false, schema: { type: string }, description: The id of the record the mail is about. }
         - { name: 'filter[recordType]', in: query, required: false, schema: { type: string }, description: 'The record''s collection name, with `filter[record]`.' }
+        - { name: 'filter[flowRun]', in: query, required: false, schema: { type: string }, description: 'The id of the flow run whose email steps queued the mail (kn-dev spec p3/10 C12); one or a comma-separated list.' }
         - { name: 'fields[email-messages]', in: query, required: false, schema: { type: string }, description: 'Exactly the named log attributes/relationships; unknown names are INVALID_QUERY. An empty value selects none.' }
         - { name: sort, in: query, required: false, schema: { enum: [createdAt, -createdAt] }, description: 'Default `-createdAt`; ties by `id`.' }
         - { name: 'page[number]', in: query, required: false, schema: { type: integer, minimum: 1 } }

@@ -12,8 +12,8 @@ info:
 
     `POST /internal/notify/send` is served by kn-notify on its internal listener
     (`KN_NOTIFY_INTERNAL_PORT` in a split install; the loopback listener in `kn serve`). Callers:
-    kn-identity (slice p2/17: invites, admin resets, password-changed and account-locked mail);
-    core and Phase 3's flow step later.
+    kn-identity (slice p2/17: invites, admin resets, password-changed and account-locked mail).
+    A flow's email step does not call it: it is kn-notify's `notify.email` tool, below.
 
     `GET /internal/message-templates/{tenantId}/{key}` is served by kn-core. Caller: kn-notify,
     on every send (no cache).
@@ -24,6 +24,10 @@ info:
     `POST /internal/jobs/runs` is served by kn-notify (kn-dev spec p3/04 C15): the module job port.
     Caller: kn-core's run handler, for a `job-types` entry owned by `module:kn-notify`
     (`notify.email-log.retention`), with a deadline of the run's remaining timeout.
+
+    `POST /internal/flow-tools/calls` is served by kn-notify (kn-dev spec p3/10 C2): the module
+    tool port. Caller: kn-core's flow engine, for a `flow-tools` entry of `kind: port` owned by
+    `module:kn-notify` (`notify.email`), with a deadline of the task's remaining timeout.
 paths:
   /internal/notify/send:
     post:
@@ -98,6 +102,42 @@ paths:
           content:
             application/json:
               schema: { $ref: '../../schemas/internal/job-run.v1.schema.json#/$defs/answer' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401':
+          description: A missing or wrong internal token.
+        '404': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+  /internal/flow-tools/calls:
+    post:
+      operationId: notifyFlowToolCall
+      summary: Runs one of the module's flow tools for a task visit and answers its output or its named error (kn-notify).
+      description: |
+        `notify.email` (kn-dev spec p3/10 C1, C4–C14) queues one mail through the send of
+        `notify.send` with `source` `flow`, `idempotencyKey` `flow:<callId>` (a repeated call
+        answers the first message and queues nothing), `flowRun` the run, `sentBy` the actor and
+        `record` the parameter's (absent: the call's `record`; `null`: none). No `SEND_EMAIL` is
+        needed: the flow's author chose the template and the recipients. Send checks map to the
+        tool's errors, answered `200` with `error`: `UNKNOWN_TEMPLATE` is `Notify.UnknownTemplate`;
+        a variable, recipient, reserved-name or secret-variable refusal or a render failure is
+        `Notify.Invalid` (`cause` the constraint codes and pointers, never a value); more of the
+        tenant's flow mail in the last hour than `notify.flows.max-sends-per-hour` is
+        `Notify.LimitExceeded` (`cause` the seconds until the oldest counted send leaves the hour;
+        a replayed call is not counted). Core's template read failing or timing out answers `503`.
+        An unknown tool or a body that is not the request answers `400`; an unknown or inactive
+        tenant `404`.
+      security:
+        - internalToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '../../schemas/internal/flow-tool-call.v1.schema.json#/$defs/request' }
+      responses:
+        '200':
+          description: The tool's output, or a named tool error.
+          content:
+            application/json:
+              schema: { $ref: '../../schemas/internal/flow-tool-call.v1.schema.json#/$defs/answer' }
         '400': { $ref: '#/components/responses/Error' }
         '401':
           description: A missing or wrong internal token.

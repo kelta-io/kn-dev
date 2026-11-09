@@ -106,7 +106,7 @@ test('a subflow tool names a flow and takes its schemas from it', () => {
   assert.ok(checkTool(subflow), JSON.stringify(checkTool.errors))
   assert.ok(!checkTool({ ...subflow, flow: undefined }), 'a flow tool names its flow')
   assert.ok(!checkTool({ ...subflow, inputSchema: { type: 'object' } }), 'its schemas are the flow’s')
-  const core = { key: 'record.create', displayName: 'Create a record', kind: 'core', inputSchema: { type: 'object' }, outputSchema: { type: 'object' } }
+  const core = { key: 'record.create', displayName: 'Create a record', kind: 'core', owner: 'core', inputSchema: { type: 'object' }, outputSchema: { type: 'object' } }
   assert.ok(checkTool(core), JSON.stringify(checkTool.errors))
   assert.ok(!checkTool({ ...core, outputSchema: undefined }), 'a core tool declares both schemas')
   assert.ok(!checkTool({ ...core, flow: 'x' }), 'only a flow tool names a flow')
@@ -186,7 +186,7 @@ test('each record tool has an input and an output schema in the p1/04 subset', (
     for (const part of ['input', 'output']) {
       assert.ok(checkSubset(schema.$defs[part]), `${key} ${part}: ${JSON.stringify(checkSubset.errors)}`)
     }
-    const entry = { key, displayName: key, kind: 'core', category: 'records', inputSchema: schema.$defs.input, outputSchema: schema.$defs.output }
+    const entry = { key, displayName: key, kind: 'core', owner: 'core', category: 'records', inputSchema: schema.$defs.input, outputSchema: schema.$defs.output }
     assert.ok(checkTool(entry), `${key}: ${JSON.stringify(checkTool.errors)}`)
   }
 })

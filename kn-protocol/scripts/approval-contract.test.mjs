@@ -91,7 +91,7 @@ test('approval.submit is a tool in the p1/04 subset, without JSON:API reserved m
   const checkSubset = ajv.getSchema(subset.$id)
   const checkTool = ajv.getSchema(tools.$id)
   for (const part of ['input', 'output']) assert.ok(checkSubset(submit.$defs[part]), `${part}: ${JSON.stringify(checkSubset.errors)}`)
-  const entry = { key: 'approval.submit', displayName: 'Submit for approval', kind: 'core', category: 'approvals', inputSchema: submit.$defs.input, outputSchema: submit.$defs.output }
+  const entry = { key: 'approval.submit', displayName: 'Submit for approval', kind: 'core', owner: 'core', category: 'approvals', inputSchema: submit.$defs.input, outputSchema: submit.$defs.output }
   assert.ok(checkTool(entry), JSON.stringify(checkTool.errors))
   const input = new Ajv2020({ strict: false }).compile(submit.$defs.input)
   assert.ok(input({ collection: 'expenses', id: 'r1', process: 'expense-review', comment: 'from a flow' }))

@@ -727,7 +727,7 @@ codes:
     detail: "The task's parameters do not satisfy the tool's input schema"
     source: pointer
     since: p3/02
-    description: "A literal parameter fails the tool's `inputSchema` (pointer at the parameter, or below it), a required parameter is neither a literal nor a dynamic `.$` member (pointer at `parameters`), or a member the schema does not allow (pointer at it). `meta.constraint` is the schema keyword's constraint code (`type`, `required`, `additionalProperties`, …). A dynamic value is checked when the run reads it (kn-dev spec p3/03)."
+    description: "A literal parameter fails the tool's `inputSchema` (pointer at the parameter, or below it), a required parameter is neither a literal nor a dynamic `.$` member (pointer at `parameters`), or a member the schema does not allow (pointer at it). `meta.constraint` is the schema keyword's constraint code (`type`, `required`, `additionalProperties`, …). A dynamic value is checked when the run reads it (kn-dev spec p3/03). (kn-dev spec p3/10 C7, C8) A literal `templateKey` of `notify.email`: no variant has the key (`templateUnknown`) or the key has a secret variable (`secretVariable`), pointer at `templateKey`; a literal variable name the variant chosen by the tenant's default locale does not declare (`undeclaredVariable`), pointer at `variables/<name>`; a required variable of that variant `variables` gives neither as a literal nor as a `.$` key (`required`), pointer at `variables`; a literal value that variable's schema refuses (its keyword's code), pointer at the value. The detail names the key or the variable, never a value."
   - code: FLOW_PATH_INVALID
     status: 422
     title: Unprocessable Content
@@ -931,10 +931,13 @@ constraints:
     description: "A `message-templates` part (`subject`, `html`, `text`) that `kn-template` cannot parse: `Template syntax error at line <n>: <message>` (kn-dev spec p2/07 → Templates, validator rule 1)."
   - code: undeclaredVariable
     since: p2/07
-    description: "A `message-templates` part that names a variable its `variables` schema does not declare and that is not `tenant` or `recipient`: `Variable '<name>' is not declared` (validator rule 3)."
+    description: "A `message-templates` part that names a variable its `variables` schema does not declare and that is not `tenant` or `recipient`: `Variable '<name>' is not declared` (validator rule 3). (kn-dev spec p3/10 C8) A flow's literal `notify.email` variable name that the variant chosen by the tenant's default locale does not declare: `Template '<key>' declares no variable '<name>'`, `FLOW_PARAMETERS_INVALID` at `variables/<name>`."
+  - code: templateUnknown
+    since: p3/10
+    description: "A flow's literal `notify.email` `templateKey` that no `message-templates` variant of the tenant has: `Template '<key>' does not exist`, `FLOW_PARAMETERS_INVALID` at the `templateKey` parameter (kn-dev spec p3/10 C8). The key is not a reference: deleting a template a flow names is not refused."
   - code: secretVariable
     since: p2/07
-    description: "A `message-templates` subject that names a secret variable (`x-kn-secret`): `The subject cannot use the secret variable '<name>'`, pointer `/data/attributes/subject` (validator rule 4)."
+    description: "A `message-templates` subject that names a secret variable (`x-kn-secret`): `The subject cannot use the secret variable '<name>'`, pointer `/data/attributes/subject` (validator rule 4). (kn-dev spec p3/10 C7) A flow's literal `notify.email` `templateKey` whose key has a secret variable in any variant: `Template '<key>' has a secret variable and cannot be sent by a flow`, `FLOW_PARAMETERS_INVALID` at the `templateKey` parameter."
   - code: computed
     since: p2/16
     description: A caller supplied a computed formula attribute, even if equal to its computed result. Source pointer names that record attribute; no record/history/event mutation occurs.
@@ -1004,6 +1007,9 @@ constraints:
   - code: toolKeyReserved
     since: p3/02
     description: "A tenant-created `flow-tools` key that does not start `tenant.`: package keys never do, so an upgrade never collides with a tenant tool (kn-dev spec p3/02 C11). Pointer `/data/attributes/key`."
+  - code: toolOwnerInvalid
+    since: p3/10
+    description: "A `flow-tools` `owner` that does not fit its `kind`: a `core` row without `owner` `core`, a `port` row without `owner` `module:<id>`, or a `flow` row with an `owner` (kn-dev spec p3/10 C2). Pointer `/data/attributes/owner`."
   - code: toolSchemaFromFlow
     since: p3/02
     description: "A `flow-tools` row of kind `flow` that sets `inputSchema` or `outputSchema`: a subflow tool's schemas are its flow's (kn-dev spec p3/02 C11). Pointer at the attribute."
