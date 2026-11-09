@@ -7,3 +7,7 @@
 # kn serve's edge wiring (spec p1/10): the edge's signing key is the key core and identity trust,
 # and their loopback listener is the edge's upstream. Owned like kn-edge.
 /kn/src/serve.rs @cklinker
+#
+# The GitHub stand-in's test-only certificates (spec p3/15 C17, C18): the Phase 3 test stacks'
+# kn-core trusts this CA, so a replaced CA or leaf decides what those stacks' outbound TLS accepts.
+/github-stand-in/certs/ @cklinker

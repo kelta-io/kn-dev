@@ -100,7 +100,10 @@ guide and the code disagree, trust the code and fix this guide in the same PR.
     trust in `kn serve`, spec p1/10; the credentials vault, spec p3/05: kn-core's sealing, store
     and read capabilities (`crates/core-vault/`, `crates/core-protection/src/vault.rs`,
     `crates/kn-core/src/vault/`), kn-sdk-rust's outbound guard `crates/kn-egress`, and kn-notify's
-    SMTP authentication): CODEOWNERS + required human review, never auto-merge,
+    SMTP authentication; the git connector, spec p3/15: the `config.git` capability and the GitHub
+    client (kn-core `crates/kn-core/src/vault/config_git.rs`, `crates/core-config-git/`), and
+    kn-dev's `github-stand-in/certs/`, the CA the Phase 3 test stacks trust): CODEOWNERS +
+    required human review, never auto-merge,
     although other kn-dev PRs are. Auto-merge has appeared on security PRs unasked before:
     check the PR ~10 minutes after creating it.
     **Exception (Craig, 2026-11-01): pin-only bumps.** A PR whose only change is the `tag` of
@@ -140,8 +143,12 @@ construction here (rules 3–8); keep them that way.
 - A bean gated on a property supplied only as an env var → silently missing in native builds
   (rule 6; there are no gated beans here).
 - A catch-all route registered under `/api` → shadows every more specific GET (rule 7).
-- A flow input read as `$.<key>` instead of `$.input.<key>` → one boundary shape only.
-- A flow `TimeoutSeconds` that is parsed but never enforced (rule 8).
+- A flow input read as `$.<key>` instead of `$.input.<key>` → one boundary shape only (spec p3/03
+  C2: every trigger starts the run state `{input, trigger, run}`, kn-core
+  `core_flows::state::tests::one_shape_per_trigger`).
+- A flow `TimeoutSeconds` that is parsed but never enforced (rule 8; spec p3/03 C8 enforces the
+  task's and the run's, kn-core `records_it::flow_runs::task_timeout_raises_states_timeout` and
+  `run_timeout_is_not_catchable`).
 - An authenticated API call during UI bootstrap → a 401 there loops login on every tenant.
 - `switchIfEmpty` / "empty means not found" logic after a call that always completes empty on
   success → decide on the lookup itself, and test the negative path.
@@ -359,7 +366,11 @@ collections and never finished one. `serve` runs the consumer as the critical ta
 indexer`, and retries, reindex jobs and coverage walks as the task `search reindex`; its startup
 task `search database settings` warns, without gating readiness, when PostgreSQL's
 `log_parameter_max_length` is not `0` (`compose/infra.yaml` sets it) or `ts_match_vq` /
-`ts_match_qv` is LEAKPROOF. Identity's step creates its four buckets `KN_IDENTITY_PENDING`, `KN_IDENTITY_CODES`,
+`ts_match_qv` is LEAKPROOF. It also creates the stream `KELTA_EVENTS` (`kelta.event.<tenantId>.<eventType>`,
+24 h) and the flow events consumer's durable `kn-core-flow-events` at "new" (spec p3/09 C4;
+`KELTA_TRIGGERS` is never provisioned): the audit writer copies each stored event of a
+triggerable `event-types` entry there through core's outbox, and `serve` runs the consumer as the
+critical task `flow event triggers`, which starts the tenant's active event flows. Identity's step creates its four buckets `KN_IDENTITY_PENDING`, `KN_IDENTITY_CODES`,
 `KN_IDENTITY_SESSIONS` and `KN_IDENTITY_TICKETS` and, idempotently, `KN_REVOCATIONS` too.
 
 kn-identity has its own transactional outbox in schema `identity` (its migration
@@ -512,7 +523,7 @@ in the agent).
   loopback listener, and the edge's startup tasks done (its settings, tenants, route table,
   policies, JWKS and revocation view). `stop_grace_period` covers the 30 s shutdown deadline.
 - **`kn-shell`** (spec p1/11): the shell's nginx image, built from the private git context
-  `https://github.com/kelta-io/kn-shell.git#${KN_DEV_SHELL_REF:-v0.4.0}` with the same
+  `https://github.com/kelta-io/kn-shell.git#${KN_DEV_SHELL_REF:-v0.8.1}` with the same
   `GH_TOKEN` (BuildKit secret `GIT_AUTH_TOKEN` for the context, `github_token` for its `@kn/*`
   git dependencies). Its entrypoint writes `/ui/shell/config.json` from the stack's
   `KELTA_AUTH_ISSUER_URI`; it holds no secret and is not published: the edge in `kn` routes `/`,
@@ -615,6 +626,52 @@ Project name `kelta-next-split`; Postgres and NATS are `compose/infra.yaml`'s.
 - `kn/tests/compose.rs` checks the public half matches the PEM, the shared token and dev values,
   the origins, that only the edge is published, and that the stack names only
   `distribution.yaml`'s image variables.
+
+## Phase 3 test stacks (`compose.p3.test.yaml`, `compose.split.p3.test.yaml`)
+
+Spec p3/15 C17, C18: the git connector's cases push to a GitHub stand-in, never to github.com.
+
+```bash
+# all-in-one
+GH_TOKEN=$(gh auth token) docker compose -f compose.yaml -f compose.test.yaml -f compose.p2.yaml \
+  -f compose.p3.test.yaml up --build --wait
+# split: Phase 3 images in the *_IMAGE variables (a candidate file's `env`)
+docker compose -f compose.split.yaml -f compose.split.test.yaml -f compose.p2.yaml \
+  -f compose.split.p2.yaml -f compose.split.p3.yaml -f compose.split.p3.test.yaml up --wait
+```
+
+- **`github-stand-in/`** (its `README.md` is the manual): `server.mjs`, one Node 24 file with no
+  dependency and its state in memory, serves spec p3/15 §7's GitHub paths over HTTPS on 443 for
+  the host `github-stand-in`, and the test-only admin API (Annex A) over HTTP on 8080. Its CA,
+  `certs/ca.test-only.pem`, permits only `DNS:github-stand-in` (`nameConstraints`), and its key
+  was never written under the repo; `certs/` is a security path (rule 10, CODEOWNERS). The
+  `github-stand-in` workflow runs its `node --test` and `smoke.sh` on each pull request that
+  touches it and pushes `ghcr.io/kelta-io/kn-github-stand-in:<commit>` from `main` (the digest is
+  in the job summary). `github-conformance.yml`, manual and outside the gate, runs
+  `conformance.mjs` against two scratch github.com repositories with the repository secret
+  `KN_GITHUB_CONFORMANCE_TOKEN` and fails unless the transcript equals `conformance/expected.json`.
+- **`compose/github-stand-in.yaml`** (`x-kn-phase: 3`, so released Phase 1 and 2 distributions
+  leave it out): the one stand-in definition, pinned by digest, `sysctls` so `node` binds 443,
+  healthy once `/_admin/health` answers. Only the admin API is published, on
+  `127.0.0.1:${KN_DEV_GITHUB_PORT:-8027}`; port 443 is reached on the stack's network.
+- **The overlays** (`x-kn-phase: 3`): `compose.p3.test.yaml` follows `compose.test.yaml` and
+  `compose.p2.yaml`; `compose.split.p3.test.yaml` follows `compose.split.p3.yaml`. Each includes
+  the stand-in and mounts its CA as the compose config `github-stand-in-ca` on core's service
+  (`kn`, `kn-core`), with `KN_TLS_EXTRA_CA_FILE` naming the file. Both need Phase 3 images: a
+  released Phase 1 or 2 core refuses the variable (`78`). `kn/tests/compose.rs` checks them, and
+  that no other compose file sets `KN_TLS_EXTRA_CA_FILE`, names the CA or includes the stand-in: a
+  dev stack used with a real token never trusts a test CA.
+- **`KN_PHASE=3`**: `scripts/stack-origin.sh` and `acceptance/gate/fixtures.sh` add
+  `github-stand-in:443` to the platform setting `net.egress.allowed-hosts` (the stand-in's address
+  is private, spec p3/05 C22), keeping its entries and writing nothing when it is listed;
+  fixtures.sh also bootstraps the git tenant `gate-git`, which no other case writes.
+  `acceptance/gate/env.sh kn-automation` gives `acceptance/automation` tenant A's accounts and
+  `GIT_TENANT_BASE_URL`, `GIT_TENANT_TOKEN` (the git admin's session), `GIT_TENANT_PAT` (that
+  admin's PAT), `GITHUB_STAND_IN_URL` (`http://localhost:${KN_DEV_GITHUB_PORT:-8027}`, unless the
+  caller sets it: `gate.sh` gives a Phase 3 runner `http://github-stand-in:8080`) and
+  `GITHUB_STAND_IN_API` (`https://github-stand-in`).
+- Slice p3/16 adds the overlays to `distribution.py stack-files`' Phase 3 order with a gate
+  overlay (no published port, the CA by content) and pins the stand-in in `candidates/`.
 
 ## Gate stacks (`compose.gate.yaml`, `compose.split.gate.yaml`)
 
@@ -977,7 +1034,11 @@ or Core sources.
 
 Notify's public and internal routes join the shared loopback listener in `kn`; the edge receives
 that loopback as `Upstreams.notify`. Explicit `KN_NOTIFY_URL`, `KN_NOTIFY_INTERNAL_URL` and
-`KN_NOTIFY_INTERNAL_PORT` are refused by the combined serve command. Split Notify has a distinct
+`KN_NOTIFY_INTERNAL_PORT` are refused by the combined serve command. Core's module job port (spec
+p3/04 C15) calls Notify's `POST /internal/jobs/runs` on that same loopback, so
+`notify.email-log.retention` runs in `kn` with nothing to set
+(`kn/tests/notify.rs › core_runs_notify_jobs_through_the_loopback_listener`); a split kn-core
+reaches it at `KN_NOTIFY_INTERNAL_URL`. Split Notify has a distinct
 internal listener on 8081 and trusts the edge's assertion key plus the shared internal token.
 
 Released Phase 1 compose files retain their original images and service set. Phase 2 adds

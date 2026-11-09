@@ -27,6 +27,10 @@
 #   KN_GATE_SECRETS        required. The fixtures file: mode 0600, owned by this user.
 #   KN_GATE_PLATFORM_DIR   the acceptance/platform scripts (default ../platform next to this file).
 #   KN_GATE_POLL_SECONDS   the pause between direct-login probes (0.5).
+#   GITHUB_STAND_IN_URL    kn-automation: the GitHub stand-in's admin API as this host reaches it
+#                          (default http://localhost:${KN_DEV_GITHUB_PORT:-8027}, a local Phase 3
+#                          test stack's published port; the gate runner is given
+#                          http://github-stand-in:8080, the stack's network).
 #
 # Exit codes: the command's; 2 for a usage error or an unknown suite; 1 when the fixtures file
 # is missing or unsafe, or an account cannot sign in. Needs bash 4.4+, curl, jq, openssl and, for
@@ -64,7 +68,7 @@ fi
 
 # The suites and probe scripts this file maps; keep in step with p1.yaml (test/env.test.mjs).
 case "$suite" in
-  kn-api | kn-edge | kn-identity | kn-identity-direct-login-off | kn-platform | kn-ui | kn-authz | kn-authz-runtime | kn-metadata-contract | kn-config | kn-ui-runtime)
+  kn-api | kn-edge | kn-identity | kn-identity-direct-login-off | kn-platform | kn-ui | kn-authz | kn-authz-runtime | kn-metadata-contract | kn-config | kn-ui-runtime | kn-automation)
     [[ -z "$script" ]] || usage ;;
   kn-sdk-node) [[ "$script" == sdk-node.sh ]] || usage ;;
   kn-probes)
@@ -116,15 +120,16 @@ mint() {
   (umask 077 && sed -n 's/^\(ACCESS\|ID\)_TOKEN=//p' <<<"$out" >>"$file.minted")
   export "${1?}"
 }
-# pat <var> <tenant base> <name> [path]: a one-day personal access token, minted with API_TOKEN
-# (POST <path>, default /api/me/tokens: its own), registered for ./scan-secrets.sh like the minted tokens.
+# pat <var> <tenant base> <name> [path] [bearer var]: a one-day personal access token, minted with
+# the token in <bearer var> (default API_TOKEN) (POST <path>, default /api/me/tokens: its own),
+# registered for ./scan-secrets.sh like the minted tokens.
 pat() {
-  local out path="${4:-/api/me/tokens}"
+  local out path="${4:-/api/me/tokens}" bearer="${5:-API_TOKEN}"
   out="$(mktemp -p "$(dirname "$file")" .env.XXXXXX)"
   jq -cn --arg n "$3-$(date +%s)" --arg e "$(date -u -d '+1 day' +%Y-%m-%dT%H:%M:%SZ)" \
       '{data: {type: "personal-access-tokens", attributes: {name: $n, expiresAt: $e}}}' \
     | curl -sS --max-time 30 -o "$out" -w '%{http_code}' -X POST "$2$path" \
-        -H @<(printf 'Authorization: Bearer %s\n' "$API_TOKEN") \
+        -H @<(printf 'Authorization: Bearer %s\n' "${!bearer}") \
         -H 'Content-Type: application/vnd.api+json' -H 'Accept: application/vnd.api+json' --data-binary @- \
     | grep -qx 201 || { rm -f "$out"; die "minting a PAT at $2 failed"; }
   printf -v "$1" '%s' "$(jq -r '.data.attributes.token // empty' "$out")"
@@ -271,6 +276,22 @@ case "$suite" in
     if [[ -n "${GATE_LIMITED_USERNAME:-}" ]]; then
       mint LIMITED_AUTHOR_TOKEN "$GATE_A_ISSUER" "$GATE_LIMITED_USERNAME" GATE_LIMITED_PASSWORD
     fi ;;
+  kn-automation)
+    # acceptance/automation (Phase 3): tenant A's admin, member, tenant B and the platform admin,
+    # the flow designer's browser sign-in (tenant A's admin), and the git connector's tenant (spec
+    # p3/15 §6 → Environment): its admin's session (the connection settings are guard settings)
+    # and a PAT of that admin, the GitHub stand-in's admin API and its API base as kn-core
+    # reaches it.
+    [[ -n "${GATE_TENANT_GIT:-}" ]] || die "kn-automation needs the git tenant (fixtures.sh with KN_PHASE=3)"
+    export API_BASE_URL="$A_BASE"
+    export UI_BASE_URL="$ORIGIN" UI_TENANT_SLUG="$GATE_TENANT_A" UI_SECURE_ORIGINS=1
+    export UI_USERNAME="$GATE_A_USERNAME" UI_PASSWORD="$GATE_A_PASSWORD"
+    admin_a; member; platform; tenant_b
+    export GIT_TENANT_BASE_URL="$ORIGIN/$GATE_TENANT_GIT"
+    mint GIT_TENANT_TOKEN "$GATE_GIT_ISSUER" "$GATE_GIT_USERNAME" GATE_GIT_PASSWORD
+    pat GIT_TENANT_PAT "$GIT_TENANT_BASE_URL" kn-gate-git "" GIT_TENANT_TOKEN
+    export GITHUB_STAND_IN_URL="${GITHUB_STAND_IN_URL:-http://localhost:${KN_DEV_GITHUB_PORT:-8027}}"
+    export GITHUB_STAND_IN_API=https://github-stand-in ;;
   kn-authz | kn-authz-runtime)
     export API_BASE_URL="$A_BASE" OIDC_ISSUER_BASE="$GATE_ISSUER_BASE" ALLOW_MUTATION=1
     admin_a; platform; tenant_b

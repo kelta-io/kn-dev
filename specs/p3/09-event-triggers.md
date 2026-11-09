@@ -1,13 +1,14 @@
 # P3.09 — Event triggers: flows started by catalog events on `KELTA_EVENTS`
 
-> **Status:** 🟡 Spec reviewed (Craig, 2026-11-09: "auto approve everything"); drafted 2026-11-09. Field errors follow the platform: `400` at the field's
+> **Status:** ✅ Built (2026-11-09). Released in kn-core v0.43.0; `kn` pins it at kn-dev [#459](https://github.com/kelta-io/kn-dev/pull/459). PRs: kn-core [#180](https://github.com/kelta-io/kn-core/pull/180); kn-sdk-rust [#71](https://github.com/kelta-io/kn-sdk-rust/pull/71) (v0.27.0); kn-protocol [#166](https://github.com/kelta-io/kn-protocol/pull/166). The 10 `@p3-09` cases and `streams.spec.ts` (`KELTA_EVENTS`) passed with `KN_PHASE=3` on a local all-in-one test stack of that pin. Spec reviewed (Craig, 2026-11-09: "auto approve everything"); drafted 2026-11-09. Field errors follow the platform: `400` at the field's
 > pointer with a camelCase constraint code from `errors.yaml` → `constraints` (spec p2/08); `422`
 > stays for checks inside `definition` and for action refusals (spec p3/02 D3, D4).
 > **Repos:** kn-core (the `event` trigger type; `triggerable`, `readPermission` and `inputSchema` on
 > `event-types`; the audit writer's copy to `KELTA_EVENTS`; the stream, its work consumer and the
 > runs it starts; the chain-depth guard), kn-protocol (as spec text until Craig approves), kn-dev
 > (`acceptance/automation/`, `acceptance/platform/tests/streams.spec.ts`) · **Extractor
-> session:** the Phase 3 planner session, 2026-11-09 · **Implementer session:** —
+> session:** the Phase 3 planner session, 2026-11-09 · **Implementer session:** the p3/09
+> implementer session, 2026-11-09
 > **Reference:** `kelta-io/kelta` at `f0d4278` — trust the code at that SHA over any doc. It shows
 > the jobs, not the shapes: Java compatibility is dropped (Craig, 2026-11-02).
 
@@ -159,6 +160,48 @@ None for Craig. Design calls open to review:
   inactive target records a `FAILED` run (spec p3/01 R8): the monitor shows it, and nothing is
   skipped silently. The input is not stored because no active principal may read it.
 
+Design calls made while building (2026-11-09):
+
+- **D7. `inputSchemaAllowed` is data now.** `trigger-types` gains it with this slice
+  (`trigger_type.input_schema_allowed`, default `true`; `manual` true, `event` false), and the
+  `inputSchemaNotAllowed` check reads it, so spec p3/07's `record` and spec p3/14's `webhook` types
+  set it in their package rows with no code.
+- **D8. A trigger config's `x-kn-ref` is checked generically.** Any top-level member of a trigger
+  type's `configSchema` that carries `x-kn-ref` (`{type, by}`) must name a row of that catalog
+  (`reference` at `/data/attributes/trigger/config/<member>`); a row whose `triggerable` is set and
+  not true, or whose `scope` is `platform`, is `eventNotTriggerable` there. The permission check
+  (D9) reads the same annotation and the row's `readPermission`. A later trigger type that names a
+  catalog row needs no code.
+- **D9. The permission check is core-authz's `trigger_permission`** (a security path), a validator
+  on `flows` bound after `RunAsCovered`. The writer's permissions are their profile's system
+  permissions in the tenant's compiled bundle; a PAT applying a plan is checked against its pinned
+  permissions (spec p2/31 R37); a package write is not checked. A bundle that is converging answers
+  `503 DATABASE_BUSY`, as the other authz hooks do.
+- **D10. The chain-depth ceiling is applied at use.** The settings service has no "lowered only"
+  rule (spec p3/03 D4), so `RunLimits` takes the first non-tenant value of the chain (tier, else
+  platform) and the tenant's own only when it is smaller.
+- **D11. A refused run** (C8, C10) stores `input` `{}` (the column is required), `actorSource`
+  `RUN_AS` and no actor, and enqueues no step; `finishedAt` is its creation time.
+- **D12. `triggerEvent` is text** (the event id's 36-character form): collections have no UUID
+  field type. A partial unique index `(tenant_id, flow_id, trigger_event)` makes a redelivery start
+  nothing, and the consumer also checks before inserting, so a redelivery is not an error.
+- **D13. The audit writer reads `triggerable` from the tenant's `event_type` row** in the storing
+  transaction, not from the embedded catalog: the flag stays package data. The copy is the
+  `KN_AUDIT` envelope as received, on core's own outbox (partition key: tenant and type).
+- **D14. The consumer checks what it trusts.** The subject's tenant, `X-Tenant-Id` and the
+  envelope's `tenantId` must agree (`no-tenant`), and `Nats-Msg-Id` and the subject's type must
+  match the envelope (`malformed`). Ignored reasons are `malformed`, `no-tenant`,
+  `unknown-tenant`, `unknown-type`, `not-triggerable` and `no-flow` (the common case: every
+  triggerable event is copied, D1). Its dead letters go to `event_dead_letter` under the event's
+  tenant when it agrees and exists, else to `platform_event_dead_letter`, through the audit
+  writer's filing code.
+- **D15. `KELTA_EVENTS` is declared in kn-core** (`kn_core::streams`), beside kn-sdk-rust's
+  `CORE_STREAMS`: only kn-core provisions and reads it in Phase 3. A Phase 4 producer needs only
+  the subject, through its outbox.
+- **D16. Where the tests are.** The engine part is `core_flow_runs::events`; the consumer is
+  `kn_core::flow_events`, and its rules are tested on the core process's harness
+  (`kn_core::authz_it::event_triggers`), so the §6 names point there.
+
 ## 6. Test map
 
 ### Black-box (`acceptance/automation/tests/event-triggers.spec.ts`, `forSlice('p3/09')`)
@@ -185,15 +228,16 @@ suite may create credentials at the same time, so each case matches runs by the 
 
 | Rule | Test | Where |
 |---|---|---|
-| C5, D1 | `core_audit::writer::a_triggerable_event_is_copied_in_the_storing_transaction`, `…::a_duplicate_or_refused_event_is_not_copied`, `…::an_entry_that_is_not_triggerable_is_not_copied` | kn-core |
-| C6 | `core_flows::events::a_redelivered_event_starts_no_second_run` | kn-core |
-| C6 | `core_flows::events::a_failed_start_is_retried_then_dead_lettered` | kn-core |
-| C6 | `core_flows::events::an_event_no_flow_names_is_acked_and_counted` | kn-core |
-| C8, D6 | `core_flows::events::an_inactive_run_as_fails_the_run_without_its_input` | kn-core |
-| C10 | `core_flows::events::a_chain_past_the_limit_fails_once_and_stops`, `…::retries_and_children_keep_the_depth` | kn-core |
-| C2 | `core_catalogs::event_types::input_schema_is_the_payload_with_its_details` (and the existing drift test with the new fields) | kn-core |
-| C3, D3 | `kn_core::authz_it::flows::an_event_trigger_needs_the_entrys_read_permission` | kn-core |
+| C5, D1, D13 | `kn_core::audit_writer::it::a_triggerable_event_is_copied_in_the_storing_transaction`, `…::a_duplicate_or_refused_event_is_not_copied`, `…::an_entry_that_is_not_triggerable_is_not_copied` | kn-core |
+| C6 | `kn_core::authz_it::event_triggers::a_redelivered_event_starts_no_second_run` | kn-core |
+| C6 | `kn_core::authz_it::event_triggers::a_failed_start_is_retried_then_dead_lettered` | kn-core |
+| C6, D14 | `kn_core::authz_it::event_triggers::an_event_no_flow_names_is_acked_and_counted`, `kn_core::flow_events::tests::subject_header_and_envelope_must_name_one_tenant` | kn-core |
+| C8, D6, D11 | `kn_core::authz_it::event_triggers::an_inactive_run_as_fails_the_run_without_its_input` | kn-core |
+| C10 | `kn_core::authz_it::event_triggers::a_chain_past_the_limit_fails_once_and_stops`, `…::retries_and_children_keep_the_depth` | kn-core |
+| C2 | `core_catalogs::event_types::tests::input_schema_is_the_payload_with_its_details` and the drift test `package_records_match_protocol_catalog` with the new fields | kn-core |
+| C3, D3, D8, D9 | `kn_core::authz_it::event_triggers::an_event_trigger_needs_the_entrys_read_permission`, `…::an_event_trigger_is_checked_at_save` | kn-core |
 | C4 | `kn_core::migrate::tests::provision_streams_creates_kelta_events_and_the_flow_events_durable` | kn-core |
+| C1, C2, C7, C8 | `scripts/flow-contract.test.mjs` (the event trigger type, the event run, the eight triggerable entries); `validate.mjs` (each `inputSchema` equals `scripts/event-input-schema.mjs`'s derivation) | kn-protocol |
 
 ## 7. Contracts touched
 

@@ -473,7 +473,7 @@
   {
     "id": "kn-dev:acceptance/automation/tests/approvals-ui.spec.ts",
     "file": "acceptance/automation/README.md",
-    "line": 95,
+    "line": 102,
     "suite": "acceptance/automation",
     "rows": [
       "core.approvals.inbox"
@@ -483,7 +483,7 @@
   {
     "id": "kn-dev:acceptance/automation/tests/approvals.spec.ts",
     "file": "acceptance/automation/README.md",
-    "line": 94,
+    "line": 101,
     "suite": "acceptance/automation",
     "rows": [
       "core.approvals.processes",
@@ -494,7 +494,7 @@
   {
     "id": "kn-dev:acceptance/automation/tests/credentials.spec.ts",
     "file": "acceptance/automation/README.md",
-    "line": 88,
+    "line": 95,
     "suite": "acceptance/automation",
     "rows": [
       "core.tenancy.credentials-vault"
@@ -504,7 +504,7 @@
   {
     "id": "kn-dev:acceptance/automation/tests/email-step.spec.ts",
     "file": "acceptance/automation/README.md",
-    "line": 93,
+    "line": 100,
     "suite": "acceptance/automation",
     "rows": [
       "notify.email-alert-action"
@@ -514,7 +514,7 @@
   {
     "id": "kn-dev:acceptance/automation/tests/event-triggers.spec.ts",
     "file": "acceptance/automation/README.md",
-    "line": 92,
+    "line": 99,
     "suite": "acceptance/automation",
     "rows": [
       "core.flows.nats-triggers"
@@ -524,7 +524,7 @@
   {
     "id": "kn-dev:acceptance/automation/tests/flow-definitions.spec.ts",
     "file": "acceptance/automation/README.md",
-    "line": 85,
+    "line": 92,
     "suite": "acceptance/automation",
     "rows": [
       "core.flows.definitions",
@@ -535,7 +535,7 @@
   {
     "id": "kn-dev:acceptance/automation/tests/flow-designer.spec.ts",
     "file": "acceptance/automation/README.md",
-    "line": 96,
+    "line": 103,
     "suite": "acceptance/automation",
     "rows": [
       "core.flows.designer"
@@ -545,7 +545,7 @@
   {
     "id": "kn-dev:acceptance/automation/tests/flow-runs.spec.ts",
     "file": "acceptance/automation/README.md",
-    "line": 86,
+    "line": 93,
     "suite": "acceptance/automation",
     "rows": [
       "core.flows.engine",
@@ -557,7 +557,7 @@
   {
     "id": "kn-dev:acceptance/automation/tests/git-connector.spec.ts",
     "file": "acceptance/automation/README.md",
-    "line": 98,
+    "line": 105,
     "suite": "acceptance/automation",
     "rows": [],
     "tags": []
@@ -565,7 +565,7 @@
   {
     "id": "kn-dev:acceptance/automation/tests/record-tools.spec.ts",
     "file": "acceptance/automation/README.md",
-    "line": 89,
+    "line": 96,
     "suite": "acceptance/automation",
     "rows": [
       "core.flows.record-actions",
@@ -576,7 +576,7 @@
   {
     "id": "kn-dev:acceptance/automation/tests/record-triggers.spec.ts",
     "file": "acceptance/automation/README.md",
-    "line": 90,
+    "line": 97,
     "suite": "acceptance/automation",
     "rows": [
       "core.flows.record-triggers"
@@ -586,7 +586,7 @@
   {
     "id": "kn-dev:acceptance/automation/tests/retention.spec.ts",
     "file": "acceptance/automation/README.md",
-    "line": 87,
+    "line": 94,
     "suite": "acceptance/automation",
     "rows": [
       "core.flows.log-retention"
@@ -596,7 +596,7 @@
   {
     "id": "kn-dev:acceptance/automation/tests/scheduled-jobs.spec.ts",
     "file": "acceptance/automation/README.md",
-    "line": 84,
+    "line": 91,
     "suite": "acceptance/automation",
     "rows": [
       "core.flows.scheduled-jobs"
@@ -606,7 +606,7 @@
   {
     "id": "kn-dev:acceptance/automation/tests/wait-resume.spec.ts",
     "file": "acceptance/automation/README.md",
-    "line": 91,
+    "line": 98,
     "suite": "acceptance/automation",
     "rows": [
       "core.flows.wait-resume"
@@ -616,7 +616,7 @@
   {
     "id": "kn-dev:acceptance/automation/tests/webhooks.spec.ts",
     "file": "acceptance/automation/README.md",
-    "line": 97,
+    "line": 104,
     "suite": "acceptance/automation",
     "rows": [
       "core.flows.webhook-triggers"
@@ -975,7 +975,7 @@
   {
     "id": "kn-dev:acceptance/metadata-contract/tests/collection-schemas.spec.ts",
     "file": "acceptance/metadata-contract/README.md",
-    "line": 75,
+    "line": 83,
     "suite": "acceptance/metadata-contract",
     "rows": [
       "sdk.client"
@@ -985,7 +985,7 @@
   {
     "id": "kn-dev:acceptance/metadata-contract/tests/config-history.spec.ts",
     "file": "acceptance/metadata-contract/README.md",
-    "line": 76,
+    "line": 84,
     "suite": "acceptance/metadata-contract",
     "rows": [
       "core.audit.setup-audit-trail"
@@ -995,7 +995,7 @@
   {
     "id": "kn-dev:acceptance/metadata-contract/tests/config-types.spec.ts",
     "file": "acceptance/metadata-contract/README.md",
-    "line": 69,
+    "line": 77,
     "suite": "acceptance/metadata-contract",
     "rows": [
       "core.metadata.dependency-graph"
@@ -1005,7 +1005,7 @@
   {
     "id": "kn-dev:acceptance/metadata-contract/tests/export-cli.spec.ts",
     "file": "acceptance/metadata-contract/README.md",
-    "line": 78,
+    "line": 86,
     "suite": "acceptance/metadata-contract",
     "rows": [
       "core.tenancy.packages"
@@ -1015,7 +1015,7 @@
   {
     "id": "kn-dev:acceptance/metadata-contract/tests/export.spec.ts",
     "file": "acceptance/metadata-contract/README.md",
-    "line": 77,
+    "line": 85,
     "suite": "acceptance/metadata-contract",
     "rows": [
       "core.tenancy.packages"
@@ -1025,7 +1025,7 @@
   {
     "id": "kn-dev:acceptance/metadata-contract/tests/graph.spec.ts",
     "file": "acceptance/metadata-contract/README.md",
-    "line": 73,
+    "line": 81,
     "suite": "acceptance/metadata-contract",
     "rows": [
       "core.metadata.dependency-graph"
@@ -1035,7 +1035,7 @@
   {
     "id": "kn-dev:acceptance/metadata-contract/tests/guards.spec.ts",
     "file": "acceptance/metadata-contract/README.md",
-    "line": 74,
+    "line": 82,
     "suite": "acceptance/metadata-contract",
     "rows": [
       "core.metadata.collections",
@@ -1046,7 +1046,7 @@
   {
     "id": "kn-dev:acceptance/metadata-contract/tests/items.spec.ts",
     "file": "acceptance/metadata-contract/README.md",
-    "line": 71,
+    "line": 79,
     "suite": "acceptance/metadata-contract",
     "rows": [
       "core.metadata.dependency-graph"
@@ -1056,7 +1056,7 @@
   {
     "id": "kn-dev:acceptance/metadata-contract/tests/schemas.spec.ts",
     "file": "acceptance/metadata-contract/README.md",
-    "line": 70,
+    "line": 78,
     "suite": "acceptance/metadata-contract",
     "rows": [
       "core.metadata.dependency-graph"
@@ -1066,7 +1066,7 @@
   {
     "id": "kn-dev:acceptance/metadata-contract/tests/validator.spec.ts",
     "file": "acceptance/metadata-contract/README.md",
-    "line": 72,
+    "line": 80,
     "suite": "acceptance/metadata-contract",
     "rows": [
       "core.metadata.dependency-graph"

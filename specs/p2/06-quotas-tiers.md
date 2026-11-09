@@ -171,7 +171,7 @@ CREATE TABLE quota_usage (
 
 RLS: spec 02's `tenant_isolation` policy. It is not a collection: no generic CRUD route reaches
 it. Rows accrue until Phase 3's job types; a sweep then drops periods older than a seeded
-setting (one row per tenant, key and day: small).
+setting (one row per tenant, key and day: small). Built: `core.quota-usage.retention`, spec p3/04 C13.
 
 `kn-core` exposes one port for consumers, `core_tenancy::QuotaMeter`, on a `TenantTx`:
 

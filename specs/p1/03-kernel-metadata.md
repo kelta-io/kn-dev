@@ -658,7 +658,10 @@ only when its package version ships it.
   package tables also have `created_at` and `updated_at` (spec 02 convention 6).
 - **Content hash.** As today (R28): SHA-256 over the UTF-8 canonical JSON (keys sorted at every
   level) of the record read back through its collection, without `id`, `tenantId`,
-  `createdAt`, `updatedAt`, `createdBy`, `updatedBy` and server-only fields.
+  `createdAt`, `updatedAt`, `createdBy`, `updatedBy`, server-only fields and (since spec p3/04
+  B13) system-maintained fields, which no tenant writes: a scheduled job's `nextRunAt` written by
+  the scheduler never makes a package row read as modified. A hash recorded under the earlier
+  rule still reads as unedited while it matches the row, and the package loader re-records it.
 - **Apply rule** for each package record, by natural key, in one tenant:
 
   | Row in DB | Provenance row | Current hash vs recorded | Action |

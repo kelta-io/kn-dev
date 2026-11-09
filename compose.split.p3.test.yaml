@@ -1,0 +1,30 @@
+# Phase 3 split test overlay (spec p3/15 C18), layered after compose.split.p3.yaml:
+#
+#   eval "$(python3 scripts/distribution.py env)"
+#   docker compose -f compose.split.yaml -f compose.split.test.yaml -f compose.p2.yaml \
+#     -f compose.split.p2.yaml -f compose.split.p3.yaml -f compose.split.p3.test.yaml up --wait
+#
+# The split counterpart of compose.p3.test.yaml: the GitHub stand-in (compose/github-stand-in.yaml,
+# the same definition) and its test-only CA in kn-core's outbound TLS roots (KN_TLS_EXTRA_CA_FILE,
+# spec p3/05 C18), on both replicas. Only kn-core calls the stand-in.
+#
+# TEST ONLY. Only the Phase 3 test overlays set KN_TLS_EXTRA_CA_FILE or mount the CA
+# (kn/tests/compose.rs). A released Phase 1 or Phase 2 kn-core refuses the variable, so this
+# overlay needs a Phase 3 kn-core.
+x-kn-phase: 3
+
+include: [compose/github-stand-in.yaml]
+
+services:
+  kn-core:
+    environment:
+      KN_TLS_EXTRA_CA_FILE: /etc/kn/github-stand-in-ca.test-only.pem
+    configs:
+      - source: github-stand-in-ca
+        target: /etc/kn/github-stand-in-ca.test-only.pem
+        mode: 0444
+
+configs:
+  # A config, not a bind mount, so a gate overlay can hand it over by content (slice p3/16).
+  github-stand-in-ca:
+    file: ./github-stand-in/certs/ca.test-only.pem

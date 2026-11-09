@@ -16,6 +16,14 @@ kn-identity v0.5.2) as its bootstrap admin: 36 passed, 11 skipped (the 10 p2/10 
 `› the config read API needs VIEW_SETUP` without `MEMBER_TOKEN`). The validator cases send a
 by-id reference as a relationship, as the type's schema says (spec p2/40 D6).
 
+**Run (2026-11-09, with the `credentials` builder of spec p3/05):** the whole suite with
+`KN_PHASE=3` and `KN_SLICES` unset, against a local all-in-one test stack (`compose.yaml`,
+`compose.test.yaml`, `compose.p2.yaml`; `kn` built from `main` at kn-core v0.37.0; fixtures from
+`../gate/fixtures.sh`, variables from `../gate/env.sh kn-metadata-contract`): 69 passed. An earlier
+run had one transient `403 FORBIDDEN` on a `ui-slot-assignments` create in
+`validator.spec.ts › each schema constraint is refused at its pointer`; the same request answered
+`400` when repeated.
+
 Every describe takes `forSlice('p2/08')`
 (`support/slices.ts`, acceptance/api's file: `../gate/test/slices.test.mjs` checks the copy), which
 tags its cases `@p2-08` and skips them with "runs when p2/08 lands" until the stack has the slice:

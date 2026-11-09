@@ -88,7 +88,7 @@ Findings that shape the design:
   table (README → Cut or merged).
 - **Two setup pages as data**: `ui-routes` rows that point `kn.record-list` at `audit-events`
   (Pages).
-- **Settings**: `audit.retention-days` (the sweep is a Phase 3 job type), the coalescing windows,
+- **Settings**: `audit.retention-days` (the sweep is `core.audit.retention`, spec p3/04 C10), the coalescing windows,
   sign-in admission, the capacity lanes, the storage watermark and the edge's report buffer
   (Settings).
 
@@ -557,7 +557,7 @@ Capacity is per tenant, per source and per lane. Requests share no platform budg
   from the receipt-lookup answer (Durable transfer), so it sees them once it has something pending.
 - **Recovery.** Phase 2 has no retention job and no receipt GC, so a tenant at its watermark stays at
   503 until an operator raises `audit.storage.max-bytes` for it or moves it to a tier with more. Phase
-  3's sweep frees stored rows, never tombstones (Q6). The sum across tenants is a capacity plan against
+  3's sweep (`core.audit.retention`, spec p3/04 C10) frees stored rows, never tombstones (Q6). The sum across tenants is a capacity plan against
   the disk, measured by `kn_core_audit_storage_bytes`; a full disk still fails writes 503.
 
 With coalescing, an anonymous flood's growth is bounded by windows, not attempts: at the seeded 100

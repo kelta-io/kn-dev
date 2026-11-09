@@ -3,8 +3,8 @@
  * (spec: kn-dev/specs/p3/04-retention.md, §6).
  *
  * Kelta Next only. Black-box through `/api/job-types`, `/api/scheduled-jobs`, `/api/job-runs` and
- * the settings routes. Status (2026-11-08): written with the spec, not yet run; every case skips
- * until slice p3/04 is built. Environment: support/api.ts.
+ * the settings routes. Status (2026-11-09): slice p3/04 is built; every case passed twice on a local
+ * all-in-one test stack (README → Status). Environment: support/api.ts.
  *
  * A black-box case cannot make a row old, so deletion by age is kn-core's and kn-notify's
  * integration tests. Only one case arms a sweep (the job log, at its default 60-day window, which a
@@ -127,7 +127,7 @@ test.describe('P3.04 retention', forSlice('p3/04'), () => {
 
   test('a member cannot change retention settings or run a sweep', async ({ request }) => {
     const asMember = need(member, 'MEMBER_TOKEN is not set');
-    const write = await writeTenantSetting(request, asMember, 'jobs.log-retention.dry-run', false);
+    const write = await writeTenantSetting(request, asMember, 'jobs.log-retention.dry-run', false, admin);
     expect(write.status, show(write)).toBe(403);
     const job = await seededRow(request, admin, 'job-runs-retention');
     const run = await runNow(request, asMember, job.id);

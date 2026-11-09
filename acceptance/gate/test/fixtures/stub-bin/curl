@@ -5,21 +5,30 @@
 # identity.direct-login.enabled, id v1; its PATCH keeps the value in $STUB_CURL_LOG.state, and
 # the probe answers 404 while it is false, 400 otherwise. -w prints the status, -o takes the body
 # (stdout without it). A PAT mint (POST …/tokens) answers 201 with the token stub-pat-1 and logs
-# nothing.
+# nothing to $STUB_CURL_LOG; with $STUB_PAT_LOG set, it appends "POST <url> <bearer token>" there.
 set -euo pipefail
-method=GET url="" out=/dev/stdout status=0
+method=GET url="" out=/dev/stdout status=0 headers=()
 while (($#)); do
   case "$1" in
     -X) method="$2"; shift 2 ;;
     -o) out="$2"; shift 2 ;;
     -w) status=1; shift 2 ;;
-    -H | --max-time | --data | --data-binary) shift 2 ;;
+    -H) headers+=("$2"); shift 2 ;;
+    --max-time | --data | --data-binary) shift 2 ;;
     -*) shift ;;
     *) url="$1"; shift ;;
   esac
 done
 if [[ "$method" == POST && "$url" == */tokens ]]; then
   cat >/dev/null  # the body, as curl reads it: an unread pipe would fail the writer
+  if [[ -n "${STUB_PAT_LOG:-}" ]]; then
+    bearer=""
+    for header in "${headers[@]}"; do
+      [[ "$header" != @* ]] || header="$(cat "${header#@}")"  # -H @file, as env.sh passes it
+      [[ "$header" != "Authorization: Bearer "* ]] || bearer="${header#Authorization: Bearer }"
+    done
+    printf 'POST %s %s\n' "$url" "$bearer" >>"$STUB_PAT_LOG"
+  fi
   printf '%s' '{"data":{"type":"personal-access-tokens","id":"t1","attributes":{"token":"stub-pat-1"}}}' >"$out"
   if ((status)); then printf '201'; fi
   exit 0
