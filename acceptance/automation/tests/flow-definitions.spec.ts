@@ -170,12 +170,17 @@ test.describe('P3.02 flow definitions', forSlice('p3/02'), () => {
     expect(result.status, show(result)).toBe(422);
   });
 
-  test('a wait state is refused until wait lands', async ({ request }) => {
-    test.skip(sliceBuilt('p3/08'), 'slice p3/08 accepts waits (spec p3/08 C1)');
+  test('a wait state saves once wait lands', async ({ request }) => {
     const result = await postFlow(request, admin, {
       definition: { startAt: 'W', states: { W: { type: 'wait', seconds: 5, next: 'D' }, D: { type: 'succeed' } } },
     });
-    expectError(result, 422, 'FLOW_STATE_TYPE_UNAVAILABLE', `${POINTER}/states/W/type`);
+    if (!sliceBuilt('p3/08')) {
+      expectError(result, 422, 'FLOW_STATE_TYPE_UNAVAILABLE', `${POINTER}/states/W/type`);
+      return;
+    }
+    // Spec p3/08 C1: the wait state lands, so no state type is unavailable.
+    expect(result.status, show(result)).toBe(201);
+    created.push(resourceOf(result).id);
   });
 
   test('each save is a version with a diff', async ({ request }) => {

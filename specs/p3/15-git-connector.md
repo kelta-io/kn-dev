@@ -1,6 +1,13 @@
 # P3.15 — Git connector: save to git, drift, the `config.git` capability
 
-> **Status:** 🔵 Building (2026-11-09). Spec reviewed (Craig, 2026-11-09: "auto approve everything"); drafted 2026-11-09, revised after the reviewer bot (§9); build notes §10. Security slice: the code
+> **Status:** ✅ Built 2026-11-09: kelta-io/kn-protocol#161 and #162; kelta-io/kn-sdk-rust#69 and
+> #70 (v0.26.0); kelta-io/kn-edge#58 (v0.6.8); kelta-io/kn-core#176, first released in v0.44.0
+> (`kn` is pinned with it by kelta-io/kn-dev#462); kelta-io/kn-shell#87 and #88 (v0.7.0);
+> kelta-io/kn-dev#439, #454 and #463. `acceptance/automation/tests/git-connector.spec.ts` passed
+> 32/32 twice on a local all-in-one test stack with the Phase 3 test overlay (`KN_PHASE=3`),
+> built from kn-dev#462's pin. Open: the conformance run against github.com
+> (`github-conformance.yml`, C17), which waits for the repository secret
+> `KN_GITHUB_CONFORMANCE_TOKEN`. Spec reviewed (Craig, 2026-11-09: "auto approve everything"); drafted 2026-11-09, revised after the reviewer bot (§9); build notes §10. Security slice: the code
 > PRs touch security paths: the `config.git` read capability and the GitHub client (kn-core), the
 > export a system job runs (kn-core), and the stand-in's test-only CA in the Phase 3 test stacks
 > (kn-dev).

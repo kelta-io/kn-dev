@@ -80,11 +80,6 @@ struct Done {
     unchanged: usize,
 }
 
-/// Whether `relative` is a path `pull` owns: an item, a sidecar, or the selected overlay.
-fn managed(relative: &str, overlay: &str) -> bool {
-    relative == overlay || path::parse_item(relative).is_ok() || path::sidecar_extension(relative).is_some()
-}
-
 fn git(checkout: &Path, args: &[&str]) -> Result<String, ConfigFailure> {
     let output = Command::new("git")
         .arg("-C")
@@ -144,8 +139,9 @@ fn pull(args: &PullArgs) -> Result<Done, ConfigFailure> {
             done.written += 1;
         }
     }
+    // kn-core's `path::managed` is the git connector's rule too (spec p3/15 C5).
     for relative in existing.keys() {
-        if managed(relative, &overlay) && !wanted.contains_key(relative) {
+        if path::managed(relative, &overlay) && !wanted.contains_key(relative) {
             tree.remove(relative)?;
             done.removed += 1;
         }
@@ -289,11 +285,11 @@ mod tests {
     #[test]
     fn pull_owns_items_sidecars_and_one_overlay() {
         let overlay = "environments/e~default.json";
-        assert!(managed("collections/k~accounts.json", overlay));
-        assert!(managed(overlay, overlay));
-        assert!(!managed("environments/e~other.json", overlay));
-        assert!(!managed("README.md", overlay));
-        assert!(!managed("collections/notes.txt", overlay));
+        assert!(path::managed("collections/k~accounts.json", overlay));
+        assert!(path::managed(overlay, overlay));
+        assert!(!path::managed("environments/e~other.json", overlay));
+        assert!(!path::managed("README.md", overlay));
+        assert!(!path::managed("collections/notes.txt", overlay));
     }
 
     #[cfg(unix)]

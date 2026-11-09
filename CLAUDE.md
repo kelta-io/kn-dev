@@ -364,7 +364,11 @@ collections and never finished one. `serve` runs the consumer as the critical ta
 indexer`, and retries, reindex jobs and coverage walks as the task `search reindex`; its startup
 task `search database settings` warns, without gating readiness, when PostgreSQL's
 `log_parameter_max_length` is not `0` (`compose/infra.yaml` sets it) or `ts_match_vq` /
-`ts_match_qv` is LEAKPROOF. Identity's step creates its four buckets `KN_IDENTITY_PENDING`, `KN_IDENTITY_CODES`,
+`ts_match_qv` is LEAKPROOF. It also creates the stream `KELTA_EVENTS` (`kelta.event.<tenantId>.<eventType>`,
+24 h) and the flow events consumer's durable `kn-core-flow-events` at "new" (spec p3/09 C4;
+`KELTA_TRIGGERS` is never provisioned): the audit writer copies each stored event of a
+triggerable `event-types` entry there through core's outbox, and `serve` runs the consumer as the
+critical task `flow event triggers`, which starts the tenant's active event flows. Identity's step creates its four buckets `KN_IDENTITY_PENDING`, `KN_IDENTITY_CODES`,
 `KN_IDENTITY_SESSIONS` and `KN_IDENTITY_TICKETS` and, idempotently, `KN_REVOCATIONS` too.
 
 kn-identity has its own transactional outbox in schema `identity` (its migration
@@ -517,7 +521,7 @@ in the agent).
   loopback listener, and the edge's startup tasks done (its settings, tenants, route table,
   policies, JWKS and revocation view). `stop_grace_period` covers the 30 s shutdown deadline.
 - **`kn-shell`** (spec p1/11): the shell's nginx image, built from the private git context
-  `https://github.com/kelta-io/kn-shell.git#${KN_DEV_SHELL_REF:-v0.4.0}` with the same
+  `https://github.com/kelta-io/kn-shell.git#${KN_DEV_SHELL_REF:-v0.8.1}` with the same
   `GH_TOKEN` (BuildKit secret `GIT_AUTH_TOKEN` for the context, `github_token` for its `@kn/*`
   git dependencies). Its entrypoint writes `/ui/shell/config.json` from the stack's
   `KELTA_AUTH_ISSUER_URI`; it holds no secret and is not published: the edge in `kn` routes `/`,
