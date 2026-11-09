@@ -1,12 +1,13 @@
 //! `docs/events.md`'s stream table is generated from the stream declarations
-//! (`kn_nats::streams::CORE_STREAMS`); this test fails when it is stale (spec p1/05 §8).
+//! (`kn_core::streams::STREAMS`); this test fails when it is stale (spec p1/05 §8).
 //! Regenerate it with `KN_UPDATE_DOCS=1 cargo test -p kn-core --test events_doc`.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, missing_docs)]
 
 use std::time::Duration;
 
-use kn_nats::streams::{CORE_STREAMS, Tenancy};
+use kn_core::streams::STREAMS;
+use kn_nats::streams::Tenancy;
 
 const DOC: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/events.md");
 const BEGIN: &str = "<!-- generated: streams (crates/kn-core/tests/events_doc.rs) -->";
@@ -35,7 +36,7 @@ fn table() -> String {
         "| Stream | Subjects | Tenancy per pattern | Max age | Duplicate window | Settings |\n\
          |---|---|---|---|---|---|\n",
     );
-    for decl in &CORE_STREAMS {
+    for decl in &STREAMS {
         let subjects: Vec<String> = decl.subjects.iter().map(|s| format!("`{s}`")).collect();
         let patterns: Vec<String> = decl
             .tenancy

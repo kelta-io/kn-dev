@@ -3,6 +3,11 @@
 //! receipt and the tenant's usage in one transaction, and only then acks. A receipt means every row
 //! of the event is committed, so `STORED` is the source's proof.
 //!
+//! An event of a triggerable `event-types` entry (spec p3/09 C5, D1) is also copied to
+//! `KELTA_EVENTS` through the outbox, in the `TenantTx` that stores its row, with the same
+//! `eventId`: a replay or a refused event stores nothing and copies nothing. Whether an entry is
+//! triggerable is the tenant's `event_type` row, read in that transaction.
+//!
 //! The catalog it checks against is `kn_audit`'s embedded const, not a registry: nothing here can
 //! go stale, so no `ConfigChanged` handler is needed. No normal write pipeline, history or realtime
 //! event runs for this immutable log.
@@ -15,6 +20,7 @@ use kn_db::{Db, TenantId, TenantScope};
 use kn_nats::headers::TENANT_ID;
 use kn_nats::streams::KN_AUDIT;
 use kn_nats::work::{DeadLetter, Start, WorkFailure, WorkHandler, WorkMessage, WorkSubscription};
+use kn_outbox::{Outbox, OutboxMessage, PartitionKey, Subject};
 use serde_json::Value;
 use uuid::Uuid;
 
@@ -56,6 +62,9 @@ const USAGE: &str = "INSERT INTO audit_storage_usage (tenant_id, stored_bytes, s
      stored_bytes = audit_storage_usage.stored_bytes + $2, \
      stored_rows = audit_storage_usage.stored_rows + 1, updated_at = now()";
 
+/// Whether the tenant's entry is copied to `KELTA_EVENTS` (spec p3/09 C2).
+const TRIGGERABLE: &str = "SELECT triggerable FROM event_type WHERE tenant_id = $1 AND name = $2";
+
 const PLATFORM_RECEIPT: &str = "SELECT digest FROM platform_audit_receipt WHERE event_id = $1";
 
 const INSERT_PLATFORM_RECEIPT: &str = "INSERT INTO platform_audit_receipt (event_id, producer, digest, window_id, phase, stored_at) \
@@ -86,6 +95,8 @@ fn permanent(reason: &str) -> WorkFailure {
 /// One checked event.
 struct Received<'a> {
     envelope: AuditEnvelope,
+    /// The envelope as received: the copy on `KELTA_EVENTS` carries it unchanged.
+    raw: bytes::Bytes,
     entry: &'static kn_audit::CatalogEntry,
     producer: &'a str,
     digest: Vec<u8>,
@@ -101,6 +112,7 @@ pub struct AuditWriter {
     tenants: TenantRegistry,
     metrics: AuditMetrics,
     details: DetailsSchemas,
+    outbox: Outbox,
 }
 
 impl std::fmt::Debug for AuditWriter {
@@ -110,13 +122,20 @@ impl std::fmt::Debug for AuditWriter {
 }
 
 impl AuditWriter {
-    /// A writer on `db`.
-    pub fn new(db: Db, tenants: TenantRegistry, metrics: AuditMetrics, details: DetailsSchemas) -> Self {
+    /// A writer on `db` that copies triggerable events through `outbox` (core's).
+    pub fn new(
+        db: Db,
+        tenants: TenantRegistry,
+        metrics: AuditMetrics,
+        details: DetailsSchemas,
+        outbox: Outbox,
+    ) -> Self {
         Self {
             db,
             tenants,
             metrics,
             details,
+            outbox,
         }
     }
 
@@ -155,6 +174,7 @@ impl AuditWriter {
             platform_actor: platform_actor.and_then(PlatformActor::parse),
             details,
             bytes: i64::try_from(message.payload.len()).unwrap_or(i64::MAX),
+            raw: message.payload.clone(),
             envelope,
         })
     }
@@ -260,7 +280,36 @@ impl AuditWriter {
             .execute(tx.conn())
             .await
             .map_err(transient)?;
-        tx.commit().await.map_err(transient)
+        let copy = self.copy(&mut tx, event, event.raw.clone()).await?;
+        self.outbox
+            .commit(tx, copy.into_iter().collect())
+            .await
+            .map(drop)
+            .map_err(transient)
+    }
+
+    /// Enqueues the copy of a triggerable event on `KELTA_EVENTS` (spec p3/09 C4, C5): the
+    /// envelope as received, on `kelta.event.<tenantId>.<eventType>`, `Nats-Msg-Id` its `eventId`.
+    async fn copy(
+        &self,
+        tx: &mut kn_db::TenantTx<'_>,
+        event: &Received<'_>,
+        payload: bytes::Bytes,
+    ) -> Result<Option<kn_outbox::PendingReceipt>, WorkFailure> {
+        let tenant = tx.tenant().as_uuid();
+        let triggerable: Option<bool> = sqlx::query_scalar(TRIGGERABLE)
+            .bind(tenant)
+            .bind(event.entry.name)
+            .fetch_optional(tx.conn())
+            .await
+            .map_err(transient)?;
+        if triggerable != Some(true) {
+            return Ok(None);
+        }
+        let subject = Subject::new(crate::streams::event_subject(tenant, event.entry.name)).map_err(transient)?;
+        let key = PartitionKey::new([tenant.as_bytes().as_slice(), event.entry.name.as_bytes()]);
+        let message = OutboxMessage::new(subject, payload, key).with_id(event.envelope.event_id);
+        self.outbox.enqueue(tx, message).await.map(Some).map_err(transient)
     }
 
     async fn store_platform(&self, event: &Received<'_>) -> Result<(), WorkFailure> {
@@ -316,57 +365,65 @@ impl AuditWriter {
     }
 
     async fn file(&self, letter: &DeadLetter) -> Result<(), String> {
-        let message = &letter.message;
-        let headers = serde_json::to_value(
-            message
-                .headers
-                .iter()
-                .map(|(name, value)| (name.clone(), Value::String(value.clone())))
-                .collect::<serde_json::Map<String, Value>>(),
-        )
-        .map_err(|e| e.to_string())?;
-        let id = Uuid::now_v7();
-        let seq = i64::try_from(message.stream_seq).unwrap_or(i64::MAX);
-        let deliveries = i32::try_from(message.deliveries).unwrap_or(i32::MAX);
-        let event_id = event_id_of(message);
-        match self.trusted(message).await? {
-            Some(scope) => {
-                let mut tx = self.db.begin_tenant(&scope).await.map_err(|e| e.to_string())?;
-                sqlx::query(DEAD_TENANT)
-                    .bind(id)
-                    .bind(scope.id().as_uuid())
-                    .bind(letter.consumer)
-                    .bind(letter.stream)
-                    .bind(seq)
-                    .bind(&message.subject)
-                    .bind(event_id)
-                    .bind(&headers)
-                    .bind(message.payload.as_ref())
-                    .bind(deliveries)
-                    .bind(&letter.last_error)
-                    .execute(tx.conn())
-                    .await
-                    .map_err(|e| e.to_string())?;
-                tx.commit().await.map_err(|e| e.to_string())
-            }
-            None => {
-                let mut tx = self.db.begin_platform(PLATFORM_TX).await.map_err(|e| e.to_string())?;
-                sqlx::query(DEAD_PLATFORM)
-                    .bind(id)
-                    .bind(letter.consumer)
-                    .bind(letter.stream)
-                    .bind(seq)
-                    .bind(&message.subject)
-                    .bind(event_id)
-                    .bind(&headers)
-                    .bind(message.payload.as_ref())
-                    .bind(deliveries)
-                    .bind(&letter.last_error)
-                    .execute(tx.conn())
-                    .await
-                    .map_err(|e| e.to_string())?;
-                tx.commit().await.map_err(|e| e.to_string())
-            }
+        let scope = self.trusted(&letter.message).await?;
+        file_dead_letter(&self.db, scope, letter).await
+    }
+}
+
+/// Files `letter` in `event_dead_letter` under `scope`, the tenant its consumer trusts, else in
+/// `platform_event_dead_letter`; `kn events dead` lists both (spec p2/11). The flow events
+/// consumer (spec p3/09 C6) files its letters here too.
+pub(crate) async fn file_dead_letter(db: &Db, scope: Option<TenantScope>, letter: &DeadLetter) -> Result<(), String> {
+    let message = &letter.message;
+    let headers = serde_json::to_value(
+        message
+            .headers
+            .iter()
+            .map(|(name, value)| (name.clone(), Value::String(value.clone())))
+            .collect::<serde_json::Map<String, Value>>(),
+    )
+    .map_err(|e| e.to_string())?;
+    let id = Uuid::now_v7();
+    let seq = i64::try_from(message.stream_seq).unwrap_or(i64::MAX);
+    let deliveries = i32::try_from(message.deliveries).unwrap_or(i32::MAX);
+    let event_id = event_id_of(message);
+    match scope {
+        Some(scope) => {
+            let mut tx = db.begin_tenant(&scope).await.map_err(|e| e.to_string())?;
+            sqlx::query(DEAD_TENANT)
+                .bind(id)
+                .bind(scope.id().as_uuid())
+                .bind(letter.consumer)
+                .bind(letter.stream)
+                .bind(seq)
+                .bind(&message.subject)
+                .bind(event_id)
+                .bind(&headers)
+                .bind(message.payload.as_ref())
+                .bind(deliveries)
+                .bind(&letter.last_error)
+                .execute(tx.conn())
+                .await
+                .map_err(|e| e.to_string())?;
+            tx.commit().await.map_err(|e| e.to_string())
+        }
+        None => {
+            let mut tx = db.begin_platform(PLATFORM_TX).await.map_err(|e| e.to_string())?;
+            sqlx::query(DEAD_PLATFORM)
+                .bind(id)
+                .bind(letter.consumer)
+                .bind(letter.stream)
+                .bind(seq)
+                .bind(&message.subject)
+                .bind(event_id)
+                .bind(&headers)
+                .bind(message.payload.as_ref())
+                .bind(deliveries)
+                .bind(&letter.last_error)
+                .execute(tx.conn())
+                .await
+                .map_err(|e| e.to_string())?;
+            tx.commit().await.map_err(|e| e.to_string())
         }
     }
 }

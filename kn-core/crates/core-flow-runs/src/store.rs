@@ -465,6 +465,10 @@ pub(crate) struct NewRun<'a> {
     pub(crate) step_logging: &'a str,
     pub(crate) parent_wait: Option<Uuid>,
     pub(crate) child_index: Option<i32>,
+    /// The chain depth (spec p3/09 C10); `None`: the parent's, else `0`.
+    pub(crate) chain_depth: Option<i32>,
+    /// The event that started it (spec p3/09 C6).
+    pub(crate) trigger_event: Option<Uuid>,
 }
 
 /// Inserts a `QUEUED` run (the engine's own: a child run or a scheduled run).
@@ -472,9 +476,11 @@ pub(crate) async fn insert(tx: &mut TenantTx<'_>, run: NewRun<'_>) -> Result<(),
     sqlx::query(
         "INSERT INTO flow_run (id, tenant_id, flow_id, flow_name, flow_version, status, test, trigger, input, \
                                actor_id, actor_source, parent_run_id, root_run_id, job_run_id, depth, machine, \
-                               step_logging, parent_wait, child_index, queued_at, updated_at) \
+                               step_logging, parent_wait, child_index, chain_depth, trigger_event, queued_at, \
+                               updated_at) \
          VALUES ($1, $2, $3, $4, $5, 'QUEUED', $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, \
-                 now(), now())",
+                 COALESCE($19, (SELECT p.chain_depth FROM flow_run p WHERE p.tenant_id = $2 AND p.id = $11), 0), \
+                 $20, now(), now())",
     )
     .bind(run.id)
     .bind(tx.tenant().as_uuid())
@@ -494,6 +500,43 @@ pub(crate) async fn insert(tx: &mut TenantTx<'_>, run: NewRun<'_>) -> Result<(),
     .bind(run.step_logging)
     .bind(run.parent_wait)
     .bind(run.child_index)
+    .bind(run.chain_depth)
+    .bind(run.trigger_event.map(|id| id.to_string()))
+    .execute(tx.conn())
+    .await?;
+    Ok(())
+}
+
+/// A run created `FAILED` without input (spec p3/09 C8, C10): an event run whose run-as user is
+/// inactive or whose chain is too deep. Nothing is enqueued.
+pub(crate) struct RefusedRun<'a> {
+    pub(crate) id: Uuid,
+    pub(crate) flow_id: Uuid,
+    pub(crate) flow_name: &'a str,
+    pub(crate) flow_version: i32,
+    pub(crate) trigger: &'a Value,
+    pub(crate) error: &'a Value,
+    pub(crate) chain_depth: i32,
+    pub(crate) trigger_event: Uuid,
+}
+
+/// Inserts a [`RefusedRun`].
+pub(crate) async fn insert_refused(tx: &mut TenantTx<'_>, run: RefusedRun<'_>) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO flow_run (id, tenant_id, flow_id, flow_name, flow_version, status, test, trigger, input, error, \
+                               actor_source, root_run_id, chain_depth, trigger_event, queued_at, finished_at, \
+                               updated_at) \
+         VALUES ($1, $2, $3, $4, $5, 'FAILED', false, $6, '{}', $7, 'RUN_AS', $1, $8, $9, now(), now(), now())",
+    )
+    .bind(run.id)
+    .bind(tx.tenant().as_uuid())
+    .bind(run.flow_id)
+    .bind(run.flow_name)
+    .bind(run.flow_version)
+    .bind(run.trigger)
+    .bind(run.error)
+    .bind(run.chain_depth)
+    .bind(run.trigger_event.to_string())
     .execute(tx.conn())
     .await?;
     Ok(())
@@ -605,11 +648,12 @@ pub(crate) struct FlowRow {
     pub(crate) name: String,
     pub(crate) active: bool,
     pub(crate) input_schema: Option<Value>,
+    pub(crate) trigger: Value,
 }
 
 /// The flow `name`.
 pub(crate) async fn flow_by_name(tx: &mut TenantTx<'_>, name: &str) -> Result<Option<FlowRow>, sqlx::Error> {
-    sqlx::query_as("SELECT id, name, active, input_schema FROM flow WHERE tenant_id = $1 AND name = $2")
+    sqlx::query_as("SELECT id, name, active, input_schema, trigger FROM flow WHERE tenant_id = $1 AND name = $2")
         .bind(tx.tenant().as_uuid())
         .bind(name)
         .fetch_optional(tx.conn())
@@ -618,7 +662,7 @@ pub(crate) async fn flow_by_name(tx: &mut TenantTx<'_>, name: &str) -> Result<Op
 
 /// The flow `id`.
 pub(crate) async fn flow_by_id(tx: &mut TenantTx<'_>, id: Uuid) -> Result<Option<FlowRow>, sqlx::Error> {
-    sqlx::query_as("SELECT id, name, active, input_schema FROM flow WHERE tenant_id = $1 AND id = $2")
+    sqlx::query_as("SELECT id, name, active, input_schema, trigger FROM flow WHERE tenant_id = $1 AND id = $2")
         .bind(tx.tenant().as_uuid())
         .bind(id)
         .fetch_optional(tx.conn())
@@ -638,13 +682,14 @@ pub(crate) struct RetrySource {
     pub(crate) actor_id: Option<Uuid>,
     pub(crate) resume_state: Option<Value>,
     pub(crate) resume_at: Option<String>,
+    pub(crate) chain_depth: i32,
 }
 
 /// The run `id` as a retry reads it.
 pub(crate) async fn retry_source(tx: &mut TenantTx<'_>, id: Uuid) -> Result<Option<RetrySource>, sqlx::Error> {
     sqlx::query_as(
         "SELECT status, parent_run_id, flow_id, flow_name, flow_version, input, test, actor_id, resume_state, \
-                resume_at FROM flow_run WHERE tenant_id = $1 AND id = $2",
+                resume_at, chain_depth FROM flow_run WHERE tenant_id = $1 AND id = $2",
     )
     .bind(tx.tenant().as_uuid())
     .bind(id)
@@ -709,4 +754,26 @@ pub(crate) async fn active_user(tx: &mut TenantTx<'_>, email: &str) -> Result<Op
     .bind(email)
     .fetch_optional(tx.conn())
     .await
+}
+
+/// The input schema runs of a flow are checked against: its own `inputSchema`, or for an event
+/// flow its `event-types` entry's (spec p3/09 C9).
+pub(crate) async fn input_schema_of(
+    tx: &mut TenantTx<'_>,
+    own: Option<&Value>,
+    trigger: &Value,
+) -> Result<Option<Value>, sqlx::Error> {
+    if let Some(schema) = own.filter(|schema| !schema.is_null()) {
+        return Ok(Some(schema.clone()));
+    }
+    let Some(event) = crate::events::event_of(trigger) else {
+        return Ok(None);
+    };
+    let schema: Option<Option<Value>> =
+        sqlx::query_scalar("SELECT input_schema FROM event_type WHERE tenant_id = $1 AND name = $2")
+            .bind(tx.tenant().as_uuid())
+            .bind(event)
+            .fetch_optional(tx.conn())
+            .await?;
+    Ok(schema.flatten())
 }

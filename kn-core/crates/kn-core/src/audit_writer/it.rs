@@ -284,3 +284,71 @@ fn platform_entries_build() {
         .build_platform()
         .unwrap();
 }
+
+/// The copies on `KELTA_EVENTS` waiting in core's outbox (spec p3/09 C5).
+async fn copies(f: &Fixture) -> Vec<(Uuid, Uuid, String, Vec<u8>)> {
+    let mut admin = f.tdb.admin().await;
+    sqlx::query_as("SELECT id, tenant_id, kind, payload FROM outbox WHERE kind LIKE 'kelta.event.%' ORDER BY seq")
+        .fetch_all(&mut admin)
+        .await
+        .unwrap()
+}
+
+/// Spec p3/09 C5, D1: the stored event of a triggerable entry is enqueued on `KELTA_EVENTS`, as
+/// received and under its own id, in the transaction that stores its row: when the copy fails,
+/// the row is not stored either.
+#[sqlx::test(migrations = false)]
+async fn a_triggerable_event_is_copied_in_the_storing_transaction(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    let message = one(&f).await;
+    f.admin("ALTER TABLE event_type RENAME COLUMN triggerable TO triggerable_gone")
+        .await;
+    assert!(matches!(
+        f.writer.handle(&message).await,
+        Err(WorkFailure::Transient(_))
+    ));
+    assert_eq!(f.count("SELECT count(*) FROM audit_event").await, 0);
+    assert_eq!(f.count("SELECT count(*) FROM audit_receipt").await, 0);
+    assert!(copies(&f).await.is_empty());
+    f.admin("ALTER TABLE event_type RENAME COLUMN triggerable_gone TO triggerable")
+        .await;
+    settle(&f, &message).await.unwrap();
+    assert_eq!(f.count("SELECT count(*) FROM audit_event").await, 1);
+    let copies = copies(&f).await;
+    assert_eq!(copies.len(), 1);
+    let (id, tenant, subject, payload) = &copies[0];
+    assert_eq!(Some(*id), message.message_id);
+    assert_eq!(*tenant, f.a.uuid());
+    assert_eq!(subject, &format!("kelta.event.{}.pat.created", f.a.uuid()));
+    assert_eq!(payload.as_slice(), message.payload.as_ref());
+}
+
+/// Spec p3/09 C5: a replay stores nothing and copies nothing; neither does a refused event.
+#[sqlx::test(migrations = false)]
+async fn a_duplicate_or_refused_event_is_not_copied(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    let message = one(&f).await;
+    settle(&f, &message).await.unwrap();
+    settle(&f, &message).await.unwrap();
+    let mut conflicting = message.clone();
+    edit(&mut conflicting, |body| body["correlationId"] = json!("another"));
+    conflicting.stream_seq += 1;
+    settle(&f, &conflicting).await.unwrap_err();
+    let mut foreign = one(&f).await;
+    set_header(&mut foreign, TENANT_ID, Some(&f.b.uuid().to_string()));
+    settle(&f, &foreign).await.unwrap_err();
+    assert_eq!(copies(&f).await.len(), 1);
+}
+
+/// Spec p3/09 C2, C5: the tenant's `event_type` row decides; an entry that is not triggerable is
+/// stored and not copied.
+#[sqlx::test(migrations = false)]
+async fn an_entry_that_is_not_triggerable_is_not_copied(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    f.admin("UPDATE event_type SET triggerable = false WHERE name = 'pat.created'")
+        .await;
+    let message = one(&f).await;
+    settle(&f, &message).await.unwrap();
+    assert_eq!(f.count("SELECT count(*) FROM audit_event").await, 1);
+    assert!(copies(&f).await.is_empty());
+}

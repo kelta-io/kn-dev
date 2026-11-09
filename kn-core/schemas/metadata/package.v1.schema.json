@@ -10991,6 +10991,26 @@
           "type": "JSON"
         },
         {
+          "default": false,
+          "description": "A flow may start on its events (kn-dev spec p3/09 C2).",
+          "name": "triggerable",
+          "type": "BOOLEAN"
+        },
+        {
+          "description": "On a triggerable entry: the system permission a flow's writer needs to start a flow on it.",
+          "name": "readPermission",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100,
+            "pattern": "^[A-Z][A-Z0-9_]{0,99}$"
+          }
+        },
+        {
+          "description": "On a triggerable entry: the JSON Schema of $.input of the runs it starts.",
+          "name": "inputSchema",
+          "type": "JSON"
+        },
+        {
           "description": "The slice that added it.",
           "name": "since",
           "type": "STRING",
@@ -11242,17 +11262,173 @@
             "type": "object"
           },
           "displayName": "Account locked",
+          "inputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "actor": {
+                "additionalProperties": false,
+                "properties": {
+                  "login": {
+                    "description": "Only on `sign-in.failed`: the login as submitted, control characters replaced by U+FFFD; null on an aggregate window.",
+                    "maxLength": 320,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "tenantId": {
+                    "description": "Set only for a platform admin on a platform event.",
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "type": {
+                    "description": "`user`: a user of the event's tenant (`userId` set). `platform-admin`: on a tenant event no ids; on a platform event `userId` and `tenantId` set. `operator`: `kn bootstrap`. `system`: the platform's own work. `anonymous`: nobody signed in.",
+                    "enum": [
+                      "user",
+                      "platform-admin",
+                      "operator",
+                      "system",
+                      "anonymous"
+                    ]
+                  },
+                  "userId": {
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "type",
+                  "userId",
+                  "tenantId",
+                  "login"
+                ],
+                "type": "object"
+              },
+              "client": {
+                "additionalProperties": false,
+                "description": "Null for work with no request (`kn bootstrap`, a sweep). A later `edge.geo` adds `geo` here.",
+                "properties": {
+                  "ip": {
+                    "description": "The edge's resolved client address (one value).",
+                    "maxLength": 45,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "userAgent": {
+                    "description": "At most 512 bytes, cut at a character boundary; null on a closed window event.",
+                    "maxLength": 512,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "ip",
+                  "userAgent"
+                ],
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "details": {
+                "additionalProperties": false,
+                "properties": {
+                  "failedAttempts": {
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "lockedUntil": {
+                    "format": "date-time",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "failedAttempts",
+                  "lockedUntil"
+                ],
+                "type": "object"
+              },
+              "target": {
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "name": {
+                    "maxLength": 320,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "type": {
+                    "enum": [
+                      "pat",
+                      "claim-link",
+                      "oauth-client",
+                      "grant",
+                      "route",
+                      "tenant",
+                      "user",
+                      "credential",
+                      "platform-credential",
+                      "config-git-push"
+                    ]
+                  }
+                },
+                "required": [
+                  "type",
+                  "id",
+                  "name"
+                ],
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "user": {
+                "description": "The account the event is about (spec p2/11 → Terms), or null when unknown.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "actor",
+              "user",
+              "target",
+              "client",
+              "details"
+            ],
+            "type": "object"
+          },
           "lane": "ordinary",
           "name": "account.locked",
           "payloadSchema": "audit-event.v1.schema.json",
           "producers": [
             "kn-identity"
           ],
+          "readPermission": "MANAGE_USERS",
           "scope": "tenant",
           "severity": "warning",
           "since": "p2/11",
           "stream": "KN_AUDIT",
-          "subject": "kn.audit.<tenantId>.account.locked"
+          "subject": "kn.audit.<tenantId>.account.locked",
+          "triggerable": true
         },
         {
           "audit": true,
@@ -11313,17 +11489,174 @@
             "type": "object"
           },
           "displayName": "Refresh token reused",
+          "inputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "actor": {
+                "additionalProperties": false,
+                "properties": {
+                  "login": {
+                    "description": "Only on `sign-in.failed`: the login as submitted, control characters replaced by U+FFFD; null on an aggregate window.",
+                    "maxLength": 320,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "tenantId": {
+                    "description": "Set only for a platform admin on a platform event.",
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "type": {
+                    "description": "`user`: a user of the event's tenant (`userId` set). `platform-admin`: on a tenant event no ids; on a platform event `userId` and `tenantId` set. `operator`: `kn bootstrap`. `system`: the platform's own work. `anonymous`: nobody signed in.",
+                    "enum": [
+                      "user",
+                      "platform-admin",
+                      "operator",
+                      "system",
+                      "anonymous"
+                    ]
+                  },
+                  "userId": {
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "type",
+                  "userId",
+                  "tenantId",
+                  "login"
+                ],
+                "type": "object"
+              },
+              "client": {
+                "additionalProperties": false,
+                "description": "Null for work with no request (`kn bootstrap`, a sweep). A later `edge.geo` adds `geo` here.",
+                "properties": {
+                  "ip": {
+                    "description": "The edge's resolved client address (one value).",
+                    "maxLength": 45,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "userAgent": {
+                    "description": "At most 512 bytes, cut at a character boundary; null on a closed window event.",
+                    "maxLength": 512,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "ip",
+                  "userAgent"
+                ],
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "details": {
+                "additionalProperties": false,
+                "properties": {
+                  "clientId": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "grantsRevoked": {
+                    "minimum": 0,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "clientId",
+                  "grantsRevoked"
+                ],
+                "type": "object"
+              },
+              "target": {
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "name": {
+                    "maxLength": 320,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "type": {
+                    "enum": [
+                      "pat",
+                      "claim-link",
+                      "oauth-client",
+                      "grant",
+                      "route",
+                      "tenant",
+                      "user",
+                      "credential",
+                      "platform-credential",
+                      "config-git-push"
+                    ]
+                  }
+                },
+                "required": [
+                  "type",
+                  "id",
+                  "name"
+                ],
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "user": {
+                "description": "The account the event is about (spec p2/11 → Terms), or null when unknown.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "actor",
+              "user",
+              "target",
+              "client",
+              "details"
+            ],
+            "type": "object"
+          },
           "lane": "containment",
           "name": "token.reuse-detected",
           "payloadSchema": "audit-event.v1.schema.json",
           "producers": [
             "kn-identity"
           ],
+          "readPermission": "MANAGE_USERS",
           "scope": "tenant",
           "severity": "warning",
           "since": "p2/11",
           "stream": "KN_AUDIT",
-          "subject": "kn.audit.<tenantId>.token.reuse-detected"
+          "subject": "kn.audit.<tenantId>.token.reuse-detected",
+          "triggerable": true
         },
         {
           "audit": true,
@@ -11601,17 +11934,168 @@
             "type": "object"
           },
           "displayName": "API token created",
+          "inputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "actor": {
+                "additionalProperties": false,
+                "properties": {
+                  "login": {
+                    "description": "Only on `sign-in.failed`: the login as submitted, control characters replaced by U+FFFD; null on an aggregate window.",
+                    "maxLength": 320,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "tenantId": {
+                    "description": "Set only for a platform admin on a platform event.",
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "type": {
+                    "description": "`user`: a user of the event's tenant (`userId` set). `platform-admin`: on a tenant event no ids; on a platform event `userId` and `tenantId` set. `operator`: `kn bootstrap`. `system`: the platform's own work. `anonymous`: nobody signed in.",
+                    "enum": [
+                      "user",
+                      "platform-admin",
+                      "operator",
+                      "system",
+                      "anonymous"
+                    ]
+                  },
+                  "userId": {
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "type",
+                  "userId",
+                  "tenantId",
+                  "login"
+                ],
+                "type": "object"
+              },
+              "client": {
+                "additionalProperties": false,
+                "description": "Null for work with no request (`kn bootstrap`, a sweep). A later `edge.geo` adds `geo` here.",
+                "properties": {
+                  "ip": {
+                    "description": "The edge's resolved client address (one value).",
+                    "maxLength": 45,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "userAgent": {
+                    "description": "At most 512 bytes, cut at a character boundary; null on a closed window event.",
+                    "maxLength": 512,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "ip",
+                  "userAgent"
+                ],
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "details": {
+                "additionalProperties": false,
+                "properties": {
+                  "expiresAt": {
+                    "format": "date-time",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "expiresAt"
+                ],
+                "type": "object"
+              },
+              "target": {
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "name": {
+                    "maxLength": 320,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "type": {
+                    "enum": [
+                      "pat",
+                      "claim-link",
+                      "oauth-client",
+                      "grant",
+                      "route",
+                      "tenant",
+                      "user",
+                      "credential",
+                      "platform-credential",
+                      "config-git-push"
+                    ]
+                  }
+                },
+                "required": [
+                  "type",
+                  "id",
+                  "name"
+                ],
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "user": {
+                "description": "The account the event is about (spec p2/11 → Terms), or null when unknown.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "actor",
+              "user",
+              "target",
+              "client",
+              "details"
+            ],
+            "type": "object"
+          },
           "lane": "ordinary",
           "name": "pat.created",
           "payloadSchema": "audit-event.v1.schema.json",
           "producers": [
             "kn-core"
           ],
+          "readPermission": "MANAGE_USERS",
           "scope": "tenant",
           "severity": "info",
           "since": "p2/11",
           "stream": "KN_AUDIT",
-          "subject": "kn.audit.<tenantId>.pat.created"
+          "subject": "kn.audit.<tenantId>.pat.created",
+          "triggerable": true
         },
         {
           "audit": true,
@@ -11635,17 +12119,172 @@
             "type": "object"
           },
           "displayName": "API token revoked",
+          "inputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "actor": {
+                "additionalProperties": false,
+                "properties": {
+                  "login": {
+                    "description": "Only on `sign-in.failed`: the login as submitted, control characters replaced by U+FFFD; null on an aggregate window.",
+                    "maxLength": 320,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "tenantId": {
+                    "description": "Set only for a platform admin on a platform event.",
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "type": {
+                    "description": "`user`: a user of the event's tenant (`userId` set). `platform-admin`: on a tenant event no ids; on a platform event `userId` and `tenantId` set. `operator`: `kn bootstrap`. `system`: the platform's own work. `anonymous`: nobody signed in.",
+                    "enum": [
+                      "user",
+                      "platform-admin",
+                      "operator",
+                      "system",
+                      "anonymous"
+                    ]
+                  },
+                  "userId": {
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "type",
+                  "userId",
+                  "tenantId",
+                  "login"
+                ],
+                "type": "object"
+              },
+              "client": {
+                "additionalProperties": false,
+                "description": "Null for work with no request (`kn bootstrap`, a sweep). A later `edge.geo` adds `geo` here.",
+                "properties": {
+                  "ip": {
+                    "description": "The edge's resolved client address (one value).",
+                    "maxLength": 45,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "userAgent": {
+                    "description": "At most 512 bytes, cut at a character boundary; null on a closed window event.",
+                    "maxLength": 512,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "ip",
+                  "userAgent"
+                ],
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "details": {
+                "additionalProperties": false,
+                "properties": {
+                  "reason": {
+                    "enum": [
+                      "self",
+                      "admin",
+                      "user-inactive"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "reason"
+                ],
+                "type": "object"
+              },
+              "target": {
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "name": {
+                    "maxLength": 320,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "type": {
+                    "enum": [
+                      "pat",
+                      "claim-link",
+                      "oauth-client",
+                      "grant",
+                      "route",
+                      "tenant",
+                      "user",
+                      "credential",
+                      "platform-credential",
+                      "config-git-push"
+                    ]
+                  }
+                },
+                "required": [
+                  "type",
+                  "id",
+                  "name"
+                ],
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "user": {
+                "description": "The account the event is about (spec p2/11 → Terms), or null when unknown.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "actor",
+              "user",
+              "target",
+              "client",
+              "details"
+            ],
+            "type": "object"
+          },
           "lane": "containment",
           "name": "pat.revoked",
           "payloadSchema": "audit-event.v1.schema.json",
           "producers": [
             "kn-core"
           ],
+          "readPermission": "MANAGE_USERS",
           "scope": "tenant",
           "severity": "info",
           "since": "p2/11",
           "stream": "KN_AUDIT",
-          "subject": "kn.audit.<tenantId>.pat.revoked"
+          "subject": "kn.audit.<tenantId>.pat.revoked",
+          "triggerable": true
         },
         {
           "audit": true,
@@ -11676,17 +12315,179 @@
             "type": "object"
           },
           "displayName": "Profile changed",
+          "inputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "actor": {
+                "additionalProperties": false,
+                "properties": {
+                  "login": {
+                    "description": "Only on `sign-in.failed`: the login as submitted, control characters replaced by U+FFFD; null on an aggregate window.",
+                    "maxLength": 320,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "tenantId": {
+                    "description": "Set only for a platform admin on a platform event.",
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "type": {
+                    "description": "`user`: a user of the event's tenant (`userId` set). `platform-admin`: on a tenant event no ids; on a platform event `userId` and `tenantId` set. `operator`: `kn bootstrap`. `system`: the platform's own work. `anonymous`: nobody signed in.",
+                    "enum": [
+                      "user",
+                      "platform-admin",
+                      "operator",
+                      "system",
+                      "anonymous"
+                    ]
+                  },
+                  "userId": {
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "type",
+                  "userId",
+                  "tenantId",
+                  "login"
+                ],
+                "type": "object"
+              },
+              "client": {
+                "additionalProperties": false,
+                "description": "Null for work with no request (`kn bootstrap`, a sweep). A later `edge.geo` adds `geo` here.",
+                "properties": {
+                  "ip": {
+                    "description": "The edge's resolved client address (one value).",
+                    "maxLength": 45,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "userAgent": {
+                    "description": "At most 512 bytes, cut at a character boundary; null on a closed window event.",
+                    "maxLength": 512,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "ip",
+                  "userAgent"
+                ],
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "details": {
+                "additionalProperties": false,
+                "properties": {
+                  "from": {
+                    "maxLength": 255,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "to": {
+                    "maxLength": 255,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "from",
+                  "to"
+                ],
+                "type": "object"
+              },
+              "target": {
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "name": {
+                    "maxLength": 320,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "type": {
+                    "enum": [
+                      "pat",
+                      "claim-link",
+                      "oauth-client",
+                      "grant",
+                      "route",
+                      "tenant",
+                      "user",
+                      "credential",
+                      "platform-credential",
+                      "config-git-push"
+                    ]
+                  }
+                },
+                "required": [
+                  "type",
+                  "id",
+                  "name"
+                ],
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "user": {
+                "description": "The account the event is about (spec p2/11 → Terms), or null when unknown.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "actor",
+              "user",
+              "target",
+              "client",
+              "details"
+            ],
+            "type": "object"
+          },
           "lane": "ordinary",
           "name": "user.profile-changed",
           "payloadSchema": "audit-event.v1.schema.json",
           "producers": [
             "kn-core"
           ],
+          "readPermission": "MANAGE_USERS",
           "scope": "tenant",
           "severity": "info",
           "since": "p2/11",
           "stream": "KN_AUDIT",
-          "subject": "kn.audit.<tenantId>.user.profile-changed"
+          "subject": "kn.audit.<tenantId>.user.profile-changed",
+          "triggerable": true
         },
         {
           "audit": true,
@@ -11711,17 +12512,173 @@
             "type": "object"
           },
           "displayName": "Status changed",
+          "inputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "actor": {
+                "additionalProperties": false,
+                "properties": {
+                  "login": {
+                    "description": "Only on `sign-in.failed`: the login as submitted, control characters replaced by U+FFFD; null on an aggregate window.",
+                    "maxLength": 320,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "tenantId": {
+                    "description": "Set only for a platform admin on a platform event.",
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "type": {
+                    "description": "`user`: a user of the event's tenant (`userId` set). `platform-admin`: on a tenant event no ids; on a platform event `userId` and `tenantId` set. `operator`: `kn bootstrap`. `system`: the platform's own work. `anonymous`: nobody signed in.",
+                    "enum": [
+                      "user",
+                      "platform-admin",
+                      "operator",
+                      "system",
+                      "anonymous"
+                    ]
+                  },
+                  "userId": {
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "type",
+                  "userId",
+                  "tenantId",
+                  "login"
+                ],
+                "type": "object"
+              },
+              "client": {
+                "additionalProperties": false,
+                "description": "Null for work with no request (`kn bootstrap`, a sweep). A later `edge.geo` adds `geo` here.",
+                "properties": {
+                  "ip": {
+                    "description": "The edge's resolved client address (one value).",
+                    "maxLength": 45,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "userAgent": {
+                    "description": "At most 512 bytes, cut at a character boundary; null on a closed window event.",
+                    "maxLength": 512,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "ip",
+                  "userAgent"
+                ],
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "details": {
+                "additionalProperties": false,
+                "properties": {
+                  "from": {
+                    "maxLength": 20,
+                    "type": "string"
+                  },
+                  "to": {
+                    "maxLength": 20,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "from",
+                  "to"
+                ],
+                "type": "object"
+              },
+              "target": {
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "name": {
+                    "maxLength": 320,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "type": {
+                    "enum": [
+                      "pat",
+                      "claim-link",
+                      "oauth-client",
+                      "grant",
+                      "route",
+                      "tenant",
+                      "user",
+                      "credential",
+                      "platform-credential",
+                      "config-git-push"
+                    ]
+                  }
+                },
+                "required": [
+                  "type",
+                  "id",
+                  "name"
+                ],
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "user": {
+                "description": "The account the event is about (spec p2/11 → Terms), or null when unknown.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "actor",
+              "user",
+              "target",
+              "client",
+              "details"
+            ],
+            "type": "object"
+          },
           "lane": "containment",
           "name": "user.status-changed",
           "payloadSchema": "audit-event.v1.schema.json",
           "producers": [
             "kn-core"
           ],
+          "readPermission": "MANAGE_USERS",
           "scope": "tenant",
           "severity": "info",
           "since": "p2/11",
           "stream": "KN_AUDIT",
-          "subject": "kn.audit.<tenantId>.user.status-changed"
+          "subject": "kn.audit.<tenantId>.user.status-changed",
+          "triggerable": true
         },
         {
           "audit": true,
@@ -11864,17 +12821,178 @@
             "type": "object"
           },
           "displayName": "Credential created",
+          "inputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "actor": {
+                "additionalProperties": false,
+                "properties": {
+                  "login": {
+                    "description": "Only on `sign-in.failed`: the login as submitted, control characters replaced by U+FFFD; null on an aggregate window.",
+                    "maxLength": 320,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "tenantId": {
+                    "description": "Set only for a platform admin on a platform event.",
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "type": {
+                    "description": "`user`: a user of the event's tenant (`userId` set). `platform-admin`: on a tenant event no ids; on a platform event `userId` and `tenantId` set. `operator`: `kn bootstrap`. `system`: the platform's own work. `anonymous`: nobody signed in.",
+                    "enum": [
+                      "user",
+                      "platform-admin",
+                      "operator",
+                      "system",
+                      "anonymous"
+                    ]
+                  },
+                  "userId": {
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "type",
+                  "userId",
+                  "tenantId",
+                  "login"
+                ],
+                "type": "object"
+              },
+              "client": {
+                "additionalProperties": false,
+                "description": "Null for work with no request (`kn bootstrap`, a sweep). A later `edge.geo` adds `geo` here.",
+                "properties": {
+                  "ip": {
+                    "description": "The edge's resolved client address (one value).",
+                    "maxLength": 45,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "userAgent": {
+                    "description": "At most 512 bytes, cut at a character boundary; null on a closed window event.",
+                    "maxLength": 512,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "ip",
+                  "userAgent"
+                ],
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "details": {
+                "additionalProperties": false,
+                "properties": {
+                  "credentialType": {
+                    "maxLength": 100,
+                    "pattern": "^[a-z][a-z0-9-]{0,99}$",
+                    "type": "string"
+                  },
+                  "properties": {
+                    "description": "The non-secret properties as stored.",
+                    "type": "object"
+                  },
+                  "secretSet": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "credentialType",
+                  "secretSet",
+                  "properties"
+                ],
+                "type": "object"
+              },
+              "target": {
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "name": {
+                    "maxLength": 320,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "type": {
+                    "enum": [
+                      "pat",
+                      "claim-link",
+                      "oauth-client",
+                      "grant",
+                      "route",
+                      "tenant",
+                      "user",
+                      "credential",
+                      "platform-credential",
+                      "config-git-push"
+                    ]
+                  }
+                },
+                "required": [
+                  "type",
+                  "id",
+                  "name"
+                ],
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "user": {
+                "description": "The account the event is about (spec p2/11 → Terms), or null when unknown.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "actor",
+              "user",
+              "target",
+              "client",
+              "details"
+            ],
+            "type": "object"
+          },
           "lane": "ordinary",
           "name": "vault-credential.created",
           "payloadSchema": "audit-event.v1.schema.json",
           "producers": [
             "kn-core"
           ],
+          "readPermission": "MANAGE_USERS",
           "scope": "tenant",
           "severity": "info",
           "since": "p3/05",
           "stream": "KN_AUDIT",
-          "subject": "kn.audit.<tenantId>.vault-credential.created"
+          "subject": "kn.audit.<tenantId>.vault-credential.created",
+          "triggerable": true
         },
         {
           "audit": true,
@@ -11991,17 +13109,169 @@
             "type": "object"
           },
           "displayName": "Credential deleted",
+          "inputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "actor": {
+                "additionalProperties": false,
+                "properties": {
+                  "login": {
+                    "description": "Only on `sign-in.failed`: the login as submitted, control characters replaced by U+FFFD; null on an aggregate window.",
+                    "maxLength": 320,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "tenantId": {
+                    "description": "Set only for a platform admin on a platform event.",
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "type": {
+                    "description": "`user`: a user of the event's tenant (`userId` set). `platform-admin`: on a tenant event no ids; on a platform event `userId` and `tenantId` set. `operator`: `kn bootstrap`. `system`: the platform's own work. `anonymous`: nobody signed in.",
+                    "enum": [
+                      "user",
+                      "platform-admin",
+                      "operator",
+                      "system",
+                      "anonymous"
+                    ]
+                  },
+                  "userId": {
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "type",
+                  "userId",
+                  "tenantId",
+                  "login"
+                ],
+                "type": "object"
+              },
+              "client": {
+                "additionalProperties": false,
+                "description": "Null for work with no request (`kn bootstrap`, a sweep). A later `edge.geo` adds `geo` here.",
+                "properties": {
+                  "ip": {
+                    "description": "The edge's resolved client address (one value).",
+                    "maxLength": 45,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "userAgent": {
+                    "description": "At most 512 bytes, cut at a character boundary; null on a closed window event.",
+                    "maxLength": 512,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "ip",
+                  "userAgent"
+                ],
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "details": {
+                "additionalProperties": false,
+                "properties": {
+                  "credentialType": {
+                    "maxLength": 100,
+                    "pattern": "^[a-z][a-z0-9-]{0,99}$",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "credentialType"
+                ],
+                "type": "object"
+              },
+              "target": {
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "name": {
+                    "maxLength": 320,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "type": {
+                    "enum": [
+                      "pat",
+                      "claim-link",
+                      "oauth-client",
+                      "grant",
+                      "route",
+                      "tenant",
+                      "user",
+                      "credential",
+                      "platform-credential",
+                      "config-git-push"
+                    ]
+                  }
+                },
+                "required": [
+                  "type",
+                  "id",
+                  "name"
+                ],
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "user": {
+                "description": "The account the event is about (spec p2/11 → Terms), or null when unknown.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "actor",
+              "user",
+              "target",
+              "client",
+              "details"
+            ],
+            "type": "object"
+          },
           "lane": "ordinary",
           "name": "vault-credential.deleted",
           "payloadSchema": "audit-event.v1.schema.json",
           "producers": [
             "kn-core"
           ],
+          "readPermission": "MANAGE_USERS",
           "scope": "tenant",
           "severity": "warning",
           "since": "p3/05",
           "stream": "KN_AUDIT",
-          "subject": "kn.audit.<tenantId>.vault-credential.deleted"
+          "subject": "kn.audit.<tenantId>.vault-credential.deleted",
+          "triggerable": true
         },
         {
           "audit": true,
@@ -26462,6 +27732,71 @@
             "type": "object"
           },
           "since": "p3/02"
+        },
+        {
+          "configSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "event": {
+                "description": "The triggerable event-types entry.",
+                "maxLength": 100,
+                "type": "string",
+                "x-kn-ref": {
+                  "by": "name",
+                  "onDelete": "restrict",
+                  "scope": "tenant",
+                  "type": "event-types"
+                }
+              }
+            },
+            "required": [
+              "event"
+            ],
+            "type": "object"
+          },
+          "description": "Started by an event of a triggerable event-types entry in the flow's tenant: one run per active flow and event, with the event's payload as input. The run acts as the flow's runAs.",
+          "displayName": "Event",
+          "inputSchemaAllowed": false,
+          "key": "event",
+          "requiresRunAs": true,
+          "runState": {
+            "properties": {
+              "input": {
+                "type": "object"
+              },
+              "trigger": {
+                "properties": {
+                  "event": {
+                    "type": "string"
+                  },
+                  "eventId": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "occurredAt": {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  "type": {
+                    "const": "event"
+                  }
+                },
+                "required": [
+                  "type",
+                  "event",
+                  "eventId",
+                  "occurredAt"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "trigger",
+              "input"
+            ],
+            "type": "object"
+          },
+          "since": "p3/09"
         }
       ]
     },
@@ -26952,6 +28287,21 @@
           },
           "systemMaintained": true,
           "type": "LOOKUP"
+        },
+        {
+          "description": "How many runs led to it through the events they caused (kn-dev spec p3/09 C10): 0 for a launch, a schedule or an event no run caused, the original's for a retry, the parent's for a child run.",
+          "name": "chainDepth",
+          "systemMaintained": true,
+          "type": "INTEGER"
+        },
+        {
+          "description": "The eventId of the event that started an event run (p3/09 C6); one run per flow and event.",
+          "name": "triggerEvent",
+          "systemMaintained": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 36
+          }
         }
       ],
       "immutableFields": [
@@ -28695,6 +30045,43 @@
           "exposure": "platform",
           "key": "events.stream.kelta-records.duplicate-window-ms",
           "label": "Stream kelta-records: duplicate window",
+          "schema": {
+            "maximum": 31536000000,
+            "minimum": 1000,
+            "type": "integer",
+            "x-kn-check": {
+              "atLeast": 120000,
+              "name": "window-of",
+              "sibling": "max-age-ms"
+            }
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "events",
+          "default": 86400000,
+          "description": "How long the kelta-events stream keeps a message; applied by migrate and streams sync.",
+          "exposure": "platform",
+          "key": "events.stream.kelta-events.max-age-ms",
+          "label": "Stream kelta-events: max age",
+          "schema": {
+            "maximum": 31536000000,
+            "minimum": 60000,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "events",
+          "default": 120000,
+          "description": "The kelta-events stream's duplicate window: at least 2 minutes, or the max age when that is shorter.",
+          "exposure": "platform",
+          "key": "events.stream.kelta-events.duplicate-window-ms",
+          "label": "Stream kelta-events: duplicate window",
           "schema": {
             "maximum": 31536000000,
             "minimum": 1000,
@@ -31013,6 +32400,24 @@
           "schema": {
             "maximum": 50,
             "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "flows",
+          "default": 5,
+          "description": "How many runs may lead to a run through the events they cause; a run past it is created FAILED with Flow.ChainDepthExceeded and no input (kn-dev spec p3/09 C10). A platform or tier value is the ceiling; a tenant value can only lower it.",
+          "exposure": "admin",
+          "key": "flows.trigger.max-chain-depth",
+          "label": "Event chain depth",
+          "schema": {
+            "maximum": 50,
+            "minimum": 0,
             "type": "integer"
           }
         },

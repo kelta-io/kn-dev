@@ -124,6 +124,26 @@
       "description": "On an audit entry: the JSON Schema of details."
     },
     {
+      "name": "triggerable",
+      "type": "BOOLEAN",
+      "default": false,
+      "description": "A flow may start on its events (kn-dev spec p3/09 C2)."
+    },
+    {
+      "name": "readPermission",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 100,
+        "pattern": "^[A-Z][A-Z0-9_]{0,99}$"
+      },
+      "description": "On a triggerable entry: the system permission a flow's writer needs to start a flow on it."
+    },
+    {
+      "name": "inputSchema",
+      "type": "JSON",
+      "description": "On a triggerable entry: the JSON Schema of $.input of the runs it starts."
+    },
+    {
       "name": "since",
       "type": "STRING",
       "validation": {

@@ -13,7 +13,9 @@ use std::time::Duration;
 use kn_config::{DatabaseBootstrap, EXIT_CONFIG, NatsBootstrap, ServiceVars};
 use kn_db::migrate::{Failures, Migrations, Step};
 use kn_nats::buckets::CORE_BUCKETS;
-use kn_nats::streams::{CORE_STREAMS, Provisioned, StreamValues};
+use kn_nats::streams::{Provisioned, StreamValues};
+
+use crate::streams::STREAMS;
 use kn_nats::{Nats, NatsError, NatsOptions, StreamDecl};
 use kn_service::BuildInfo;
 
@@ -108,7 +110,7 @@ pub fn provision_streams(nats: kn_config::Nats, binary: &'static str) -> Step {
     })
 }
 
-/// Connects as `binary`, provisions `CORE_STREAMS` with `values`, then `CORE_BUCKETS` (their
+/// Connects as `binary`, provisions `STREAMS` (spec p3/09 C4 adds `KELTA_EVENTS`) with `values`, then `CORE_BUCKETS` (their
 /// values are fixed in code), and closes the connection. The outcomes name each stream, then each
 /// bucket. `migrate` and `kn-core streams sync` run it with the platform values of
 /// `events.stream.<slug>.*` (spec p1/04, Q33: [`crate::settings::stream_values`]). A failed
@@ -121,7 +123,7 @@ pub async fn provision(
 ) -> Result<Vec<Provisioned>, NatsError> {
     let connection = Nats::connect(nats, binary, NatsOptions::default())?;
     connection.wait_connected(NATS_CONNECT_TIMEOUT).await?;
-    let streams = kn_nats::streams::provision(&connection, &CORE_STREAMS, values).await;
+    let streams = kn_nats::streams::provision(&connection, &STREAMS, values).await;
     // Spec p2/11: `KN_AUDIT` is a no-expiry WorkQueue stream with its own declaration.
     let audited = kn_nats::streams::audit::provision(&connection, audit.max_bytes, audit.duplicate_window).await;
     let streams = match (streams, audited) {
@@ -134,7 +136,11 @@ pub async fn provision(
     // Spec p2/32 §9.5: the search consumer's durable starts at "new", so it exists before
     // `enqueue-search-reindex` runs and no record write falls between them.
     let streams = match streams {
-        Ok(done) => search_durable(&connection).await.map(|()| done),
+        Ok(done) => match search_durable(&connection).await {
+            // Spec p3/09 C4: the flow events consumer's durable starts at "new" too.
+            Ok(()) => flow_events_durable(&connection).await.map(|()| done),
+            Err(error) => Err(error),
+        },
         Err(error) => Err(error),
     };
     let buckets = kn_nats::buckets::provision(&connection, &CORE_BUCKETS).await;
@@ -185,6 +191,17 @@ async fn search_durable(connection: &Nats) -> Result<(), NatsError> {
     let work = kn_nats::work::Work::new(
         connection,
         core_search::consumer::SUBSCRIPTION,
+        Arc::new(Unused),
+        kn_nats::work::WorkSettings::default(),
+    );
+    work.durable().await.map(drop)
+}
+
+/// Creates the flow events consumer's durable on `KELTA_EVENTS`, or updates it in place.
+async fn flow_events_durable(connection: &Nats) -> Result<(), NatsError> {
+    let work = kn_nats::work::Work::new(
+        connection,
+        crate::flow_events::SUBSCRIPTION,
         Arc::new(Unused),
         kn_nats::work::WorkSettings::default(),
     );
@@ -509,9 +526,7 @@ mod tests {
                 crate::collections::ENQUEUE_SEARCH_REINDEX
             ]
         );
-        kn_nats::streams::check(&nats, &CORE_STREAMS, MIGRATE_COMMAND)
-            .await
-            .unwrap();
+        kn_nats::streams::check(&nats, &STREAMS, MIGRATE_COMMAND).await.unwrap();
         kn_nats::buckets::check(&nats, &CORE_BUCKETS, MIGRATE_COMMAND)
             .await
             .unwrap();
@@ -548,6 +563,34 @@ mod tests {
             "the bucket comes after the streams"
         );
         assert_eq!(stream_max_age(&nats, "KN_INVAL").await, Duration::from_secs(300));
+    }
+
+    /// Spec p3/09 C4: `provision-streams` creates `KELTA_EVENTS` (24 h, a 2 min duplicate window)
+    /// and the flow events consumer's durable at "new", and never `KELTA_TRIGGERS`.
+    #[sqlx::test(migrations = false)]
+    async fn provision_streams_creates_kelta_events_and_the_flow_events_durable(
+        pool: PgPoolOptions,
+        connect: PgConnectOptions,
+    ) {
+        let tdb = TestDatabase::provision(pool, connect).await;
+        let (server, nats) = bare_nats().await;
+        migrate(
+            &tdb.database(),
+            &steps(server.config(), BUILD.name, CoreSegments::new(None)),
+        )
+        .await
+        .unwrap();
+        let mut stream = nats.jetstream().get_stream("KELTA_EVENTS").await.unwrap();
+        let config = stream.info().await.unwrap().config.clone();
+        assert_eq!(config.subjects, ["kelta.event.>"]);
+        assert_eq!(config.max_age, Duration::from_secs(24 * 3600));
+        assert_eq!(config.duplicate_window, Duration::from_secs(120));
+        let consumer = stream.consumer_info(crate::flow_events::CONSUMER).await.unwrap();
+        assert_eq!(
+            consumer.config.deliver_policy,
+            async_nats::jetstream::consumer::DeliverPolicy::New
+        );
+        assert!(nats.jetstream().get_stream("KELTA_TRIGGERS").await.is_err());
     }
 
     /// Spec p1/05 C15: an immutable mismatch fails the job, naming the stream and both values;

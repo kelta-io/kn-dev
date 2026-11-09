@@ -164,7 +164,13 @@ impl Fixture {
         };
         let metrics = AuditMetrics::new();
         let details = DetailsSchemas::load().unwrap();
-        let writer = AuditWriter::new(db.clone(), tenants.clone(), metrics.clone(), details.clone());
+        let writer = AuditWriter::new(
+            db.clone(),
+            tenants.clone(),
+            metrics.clone(),
+            details.clone(),
+            emitter.outbox().clone(),
+        );
         let state = AuditState {
             db: db.clone(),
             token: Secret::new(TOKEN.to_owned()),

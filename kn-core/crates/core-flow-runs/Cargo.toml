@@ -18,6 +18,7 @@ core-metadata.workspace = true
 core-model.workspace = true
 futures.workspace = true
 jiff.workspace = true
+thiserror.workspace = true
 kn-db.workspace = true
 kn-jobs.workspace = true
 kn-outbox.workspace = true

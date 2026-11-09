@@ -915,6 +915,8 @@ impl Inner {
                 step_logging,
                 parent_wait: Some(wait),
                 child_index: Some(0),
+                chain_depth: None,
+                trigger_event: None,
             },
         )
         .await?;
@@ -1002,6 +1004,8 @@ impl Inner {
                 step_logging: &ctx.run.step_logging,
                 parent_wait: Some(wait),
                 child_index: Some(i32::try_from(index).unwrap_or(i32::MAX)),
+                chain_depth: None,
+                trigger_event: None,
             },
         )
         .await?;

@@ -1,9 +1,9 @@
 //! The core's startup tasks.
 
+use crate::streams::STREAMS;
 use kn_db::Db;
 use kn_db::migrate::check_schema;
 use kn_nats::Nats;
-use kn_nats::streams::CORE_STREAMS;
 use kn_outbox::Outbox;
 use kn_service::{BoxError, StartupTask};
 
@@ -111,7 +111,7 @@ pub(crate) fn stream_check(nats: Nats, migrate_command: &'static str) -> Startup
     StartupTask::new(STREAM_CHECK, move || {
         let nats = nats.clone();
         async move {
-            kn_nats::streams::check(&nats, &CORE_STREAMS, migrate_command).await?;
+            kn_nats::streams::check(&nats, &STREAMS, migrate_command).await?;
             Ok(())
         }
     })
@@ -268,7 +268,7 @@ mod tests {
     async fn serve_not_ready_until_streams_exist(pool: PgPoolOptions, connect: PgConnectOptions) {
         let tdb = migrated(pool, connect).await;
         let (_server, nats) = bare_nats().await;
-        let error = kn_nats::streams::check(&nats, &CORE_STREAMS, "kn migrate")
+        let error = kn_nats::streams::check(&nats, &STREAMS, "kn migrate")
             .await
             .unwrap_err();
         assert!(error.to_string().contains("run `kn migrate`"), "{error}");
@@ -276,7 +276,7 @@ mod tests {
         let running = Running::start(tdb.db(), nats.clone()).await;
         tokio::time::sleep(Duration::from_secs(1)).await;
         assert!(!running.readiness.is_ready(), "ready without streams");
-        for decl in &CORE_STREAMS {
+        for decl in &STREAMS {
             assert!(
                 nats.jetstream().get_stream(decl.name).await.is_err(),
                 "serve created {}",
@@ -290,7 +290,7 @@ mod tests {
         );
 
         // As `migrate` does: the streams, then the revocation bucket (the realtime sweep's view).
-        kn_nats::streams::provision(&nats, &CORE_STREAMS, StreamDecl::defaults)
+        kn_nats::streams::provision(&nats, &STREAMS, StreamDecl::defaults)
             .await
             .unwrap();
         kn_nats::buckets::provision(&nats, &kn_nats::buckets::CORE_BUCKETS)

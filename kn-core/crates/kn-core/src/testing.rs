@@ -11,10 +11,10 @@ use kn_service::assertion::Verifier;
 use kn_service::assertion::testing::TestSigner;
 use uuid::Uuid;
 
+use crate::streams::STREAMS;
 use kn_config::Nats as NatsConfig;
 use kn_db::testing::TestDatabase;
 use kn_db::{Db, DbOptions};
-use kn_nats::streams::CORE_STREAMS;
 use kn_nats::testing::{NatsServer, SharedNats};
 use kn_nats::{Nats, NatsOptions, StreamDecl};
 use kn_service::{Exit, Process, Readiness, SignalSender, Signals, Timings};
@@ -89,7 +89,7 @@ pub(crate) async fn private_nats() -> (NatsHost, Nats) {
 }
 
 async fn provision_core(nats: &Nats) {
-    if let Err(e) = kn_nats::streams::provision(nats, &CORE_STREAMS, StreamDecl::defaults).await {
+    if let Err(e) = kn_nats::streams::provision(nats, &STREAMS, StreamDecl::defaults).await {
         panic!("provision the core streams: {e}");
     }
     if let Err(e) = kn_nats::buckets::provision(nats, &kn_nats::buckets::CORE_BUCKETS).await {

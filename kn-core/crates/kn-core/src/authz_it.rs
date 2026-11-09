@@ -2914,6 +2914,7 @@ mod tenant_documents;
 mod apply_prereqs;
 mod request_evidence;
 
+mod event_triggers;
 mod field_security;
 mod flow_runs;
 mod flows;

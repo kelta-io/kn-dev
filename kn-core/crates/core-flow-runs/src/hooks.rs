@@ -43,6 +43,8 @@ use crate::{
     RunLimits,
 };
 
+/// The event-types catalog (an event flow's input schema, spec p3/09 C9).
+const EVENT_TYPES: &str = "event-types";
 const FLOWS: &str = "flows";
 const SCHEDULED_JOBS: &str = "scheduled-jobs";
 /// The most run ids `FLOW_HAS_ACTIVE_RUNS` lists.
@@ -196,7 +198,11 @@ impl LaunchOrRetry {
             .filter(|i| !i.is_null())
             .cloned()
             .unwrap_or_else(|| json!({}));
-        if let Some(schema) = flow.input_schema.as_ref().filter(|s| !s.is_null()) {
+        // Spec p3/09 C9: an event flow's input is checked against its event-types entry's schema.
+        let schema = store::input_schema_of(tx, flow.input_schema.as_ref(), &flow.trigger)
+            .await
+            .map_err(internal("flow input schema"))?;
+        if let Some(schema) = schema.as_ref() {
             let errors = violations("input", schema, &input);
             if !errors.is_empty() {
                 return Err(WriteError::Validation(errors));
@@ -269,6 +275,8 @@ impl LaunchOrRetry {
         record.insert("test".into(), json!(source.test));
         record.insert("trigger".into(), Start::Retry.to_json());
         record.insert("actorSource".into(), json!("ORIGINAL"));
+        // Spec p3/09 C10: a retry keeps its original's chain depth.
+        record.insert("chainDepth".into(), json!(source.chain_depth));
         record.insert(
             "actor".into(),
             source.actor_id.map_or(Value::Null, |a| json!(a.to_string())),
@@ -299,8 +307,17 @@ impl DefaultsHook for LaunchOrRetry {
     }
 
     fn reads(&self, _collection: &Collection) -> Vec<StoredRead> {
-        // A launch reads its flow; a retry its original run.
-        let mut reads = StoredRead::each(&Trigger::AnyCreate, FLOWS, &["name", "active", "inputSchema"]);
+        // A launch reads its flow (and an event flow's event-types entry); a retry its original run.
+        let mut reads = StoredRead::each(
+            &Trigger::AnyCreate,
+            FLOWS,
+            &["name", "active", "inputSchema", "trigger"],
+        );
+        reads.extend(StoredRead::each(
+            &Trigger::AnyCreate,
+            EVENT_TYPES,
+            &["name", "inputSchema"],
+        ));
         reads.extend(StoredRead::each(
             &Trigger::AnyCreate,
             FLOW_RUNS,
@@ -525,7 +542,10 @@ impl ValidatorHook for ScheduledFlow {
                 )]);
             };
             let input = parameters.get("input").cloned().unwrap_or_else(|| json!({}));
-            Ok(match flow.input_schema.as_ref().filter(|s| !s.is_null()) {
+            let schema = store::input_schema_of(tx, flow.input_schema.as_ref(), &flow.trigger)
+                .await
+                .map_err(internal("flow input schema"))?;
+            Ok(match schema.as_ref() {
                 Some(schema) => violations("parameters/input", schema, &input),
                 None => Vec::new(),
             })
@@ -535,8 +555,10 @@ impl ValidatorHook for ScheduledFlow {
 
     fn reads(&self, _collection: &Collection) -> Vec<StoredRead> {
         let mut reads = StoredRead::each(&Trigger::AnyUpdate, SCHEDULED_JOBS, &["jobType", "parameters"]);
-        reads.extend(StoredRead::each(&Trigger::AnyCreate, FLOWS, &["name", "inputSchema"]));
-        reads.extend(StoredRead::each(&Trigger::AnyUpdate, FLOWS, &["name", "inputSchema"]));
+        for trigger in [Trigger::AnyCreate, Trigger::AnyUpdate] {
+            reads.extend(StoredRead::each(&trigger, FLOWS, &["name", "inputSchema", "trigger"]));
+            reads.extend(StoredRead::each(&trigger, EVENT_TYPES, &["name", "inputSchema"]));
+        }
         reads
     }
 }

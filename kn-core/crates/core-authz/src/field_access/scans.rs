@@ -169,6 +169,9 @@ fn direct_store_reads_are_the_checked_list() {
             "core-authz/src/run_as.rs",
             "core-authz/src/safe_mode.rs",
             "core-authz/src/slots.rs",
+            // Spec p3/09 C3: the trigger type, the row it names and the writer's profile, read to
+            // check a flow's trigger; nothing is served.
+            "core-authz/src/trigger_permission.rs",
             "core-config/src/run.rs",
             // Spec p3/01: run now reads its scheduled job (C17).
             "core-jobs/src/hooks.rs",
@@ -231,6 +234,8 @@ fn raw_sql_reads_are_the_checked_list() {
             "core-events/src/invitations.rs",
             // Spec p3/03: the flow engine's run state and step log; `/api` serves the rows only
             // through the `flow-runs` and `flow-run-steps` collections (`MANAGE_WORKFLOWS`, C15).
+            // Spec p3/09 C6: an event's entry and flows, read to start its runs; nothing is served.
+            "core-flow-runs/src/events.rs",
             "core-flow-runs/src/store.rs",
             "core-identity-data/src/pats.rs",
             "core-identity-data/src/security.rs",

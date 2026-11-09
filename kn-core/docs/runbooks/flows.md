@@ -14,11 +14,13 @@ transaction that binds it.
 | `RUNNING` | a step ran; `current_state` is where it is, `awaiting` set while it waits on child runs |
 | `WAITING` | at a `wait` state (spec p3/08); `waiting` says on what: `until` (a due time or a signal timeout), `signal` (`{name, key}`) |
 | `SUCCEEDED` | ended; `output` is the run's output |
-| `FAILED` | `error` is `{name, cause}`; run-level names: `States.RunTimeout`, `Flow.StepLimitExceeded`, `States.Abandoned` |
+| `FAILED` | `error` is `{name, cause}`; run-level names: `States.RunTimeout`, `Flow.StepLimitExceeded`, `States.Abandoned`; an event run created failed (spec p3/09): `Flow.RunAsInactive` (its `runAs` was not active), `Flow.ChainDepthExceeded` (past `flows.trigger.max-chain-depth`), both with `input` `{}` |
 | `CANCELLED` | a user cancelled it or its parent, or a sibling's failure cancelled it |
 
 A run's tree shares `root_run_id`; children carry `parent_run_id` and `depth`. A run started by a
-scheduled job has `job_run_id`, and that `job_run` stays `RUNNING` until the flow run ends.
+scheduled job has `job_run_id`, and that `job_run` stays `RUNNING` until the flow run ends. A run
+an event started has `trigger_event` (the event id, unique per flow) and `chain_depth`; the
+consumer that starts them is in [`outbox.md`](outbox.md#flow-event-triggers).
 
 ## Stuck runs
 

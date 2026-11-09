@@ -1188,6 +1188,43 @@
       "exposure": "platform"
     },
     {
+      "key": "events.stream.kelta-events.max-age-ms",
+      "label": "Stream kelta-events: max age",
+      "description": "How long the kelta-events stream keeps a message; applied by migrate and streams sync.",
+      "category": "events",
+      "schema": {
+        "type": "integer",
+        "minimum": 60000,
+        "maximum": 31536000000
+      },
+      "default": 86400000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "events.stream.kelta-events.duplicate-window-ms",
+      "label": "Stream kelta-events: duplicate window",
+      "description": "The kelta-events stream's duplicate window: at least 2 minutes, or the max age when that is shorter.",
+      "category": "events",
+      "schema": {
+        "type": "integer",
+        "minimum": 1000,
+        "maximum": 31536000000,
+        "x-kn-check": {
+          "name": "window-of",
+          "sibling": "max-age-ms",
+          "atLeast": 120000
+        }
+      },
+      "default": 120000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
       "key": "events.stream.kn-config.max-age-ms",
       "label": "Stream kn-config: max age",
       "description": "How long the kn-config stream keeps a message; applied by migrate and streams sync.",
@@ -3494,6 +3531,24 @@
       "allowedScopes": [
         "platform",
         "tier"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "flows.trigger.max-chain-depth",
+      "label": "Event chain depth",
+      "description": "How many runs may lead to a run through the events they cause; a run past it is created FAILED with Flow.ChainDepthExceeded and no input (kn-dev spec p3/09 C10). A platform or tier value is the ceiling; a tenant value can only lower it.",
+      "category": "flows",
+      "schema": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 50
+      },
+      "default": 5,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
       ],
       "exposure": "admin"
     },

@@ -49,6 +49,7 @@ kn-jsonapi.workspace = true
 kn-routes.workspace = true
 kn-nats.workspace = true
 kn-outbox.workspace = true
+bytes.workspace = true
 kn-rate.workspace = true
 kn-service.workspace = true
 kn-settings.workspace = true

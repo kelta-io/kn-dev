@@ -324,6 +324,9 @@ Immutable: `name`.
 | `severity` | `STRING` | `severity` | ≤ 10 chars, pattern `^(info\|warning)$` | On an audit entry: info or warning. |
 | `lane` | `STRING` | `lane` | ≤ 20 chars, pattern `^(ordinary\|containment\|intake)$` | On a tenant audit entry: the capacity lane. |
 | `detailsSchema` | `JSON` | `details_schema` |  | On an audit entry: the JSON Schema of details. |
+| `triggerable` | `BOOLEAN` | `triggerable` | default `false` | A flow may start on its events (kn-dev spec p3/09 C2). |
+| `readPermission` | `STRING` | `read_permission` | ≤ 100 chars, pattern `^[A-Z][A-Z0-9_]{0,99}$` | On a triggerable entry: the system permission a flow's writer needs to start a flow on it. |
+| `inputSchema` | `JSON` | `input_schema` |  | On a triggerable entry: the JSON Schema of $.input of the runs it starts. |
 | `since` | `STRING` | `since` | ≤ 20 chars | The slice that added it. |
 
 ## `global-picklists`
@@ -878,6 +881,8 @@ Immutable: `flow`, `input`, `test`, `mode`, `retryOf`.
 | `parentRun` | `LOOKUP` → `flow-runs` | `parent_run_id` | system-maintained | The run whose subflow task, parallel branch or map item started it. |
 | `retryOf` | `LOOKUP` → `flow-runs` | `retry_of_id` |  | The FAILED or CANCELLED run it retries. A retry names it. |
 | `jobRun` | `LOOKUP` → `job-runs` | `job_run_id` | system-maintained | The flow.run job run that started it (C16). |
+| `chainDepth` | `INTEGER` | `chain_depth` | system-maintained | How many runs led to it through the events they caused (kn-dev spec p3/09 C10): 0 for a launch, a schedule or an event no run caused, the original's for a retry, the parent's for a child run. |
+| `triggerEvent` | `STRING` | `trigger_event` | system-maintained, ≤ 36 chars | The eventId of the event that started an event run (p3/09 C6); one run per flow and event. |
 
 ## `flow-run-steps`
 

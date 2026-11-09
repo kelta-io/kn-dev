@@ -124,6 +124,21 @@ mod tests {
             "platform",
             false,
         ),
+        // Spec p3/09 C4.
+        (
+            "events.stream.kelta-events.max-age-ms",
+            r#"86400000"#,
+            "P",
+            "platform",
+            false,
+        ),
+        (
+            "events.stream.kelta-events.duplicate-window-ms",
+            r#"120000"#,
+            "P",
+            "platform",
+            false,
+        ),
         ("events.stream.kn-inval.max-age-ms", r#"300000"#, "P", "platform", false),
         (
             "events.stream.kn-inval.duplicate-window-ms",
@@ -348,6 +363,8 @@ mod tests {
         ("flows.wait.max-seconds", r#"31536000"#, "P T", "admin", false),
         ("flows.signal.max-payload-bytes", r#"65536"#, "P T", "admin", false),
         ("flows.signal.max-pending-per-run", r#"100"#, "P T", "admin", false),
+        // Spec p3/09 C10.
+        ("flows.trigger.max-chain-depth", r#"5"#, "P T N", "admin", false),
         // Spec p3/05 C22 (`vault.max-credentials` is the count quota `quota.credentials`).
         ("vault.secret.max-bytes", r#"16384"#, "P", "platform", false),
         ("quota.credentials", r#"200"#, "P T", "admin", true),

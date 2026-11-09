@@ -188,7 +188,9 @@ fn bind_authorization(
         Some(authorization) => {
             let collections = [core_metadata::flows::FLOWS, core_jobs::catalog::SCHEDULED_JOBS];
             let builder = core_authz::run_as::RunAsCovered::bind(builder, authorization, &collections);
-            core_authz::run_as::RetryCovered::bind(builder, authorization)
+            let builder = core_authz::run_as::RetryCovered::bind(builder, authorization);
+            // Spec p3/09 C3, D3: an event flow's writer holds its entry's readPermission.
+            core_authz::trigger_permission::TriggerPermission::bind(builder, authorization)
         }
         None => builder,
     };

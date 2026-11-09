@@ -11,8 +11,8 @@ The operator's side is
 |---|---|---|---|
 | `flows` | `flow` | `MANAGE_WORKFLOWS` | A flow: `name` (natural key), `displayName`, `description`, `active` (default `false`), `trigger`, `inputSchema`, `outputSchema`, `definition`, `runAs` (a user's email; an access attribute, spec p2/31 R21: a PAT sets or changes it only with the tenant's consent), `stepLogging` (`full`, `errors`, `none`), `timeoutSeconds`, `retentionDays` (1 to 3650), `signals` (`flow-signals.v1`: the signals its waits take, spec p3/08 C7), `layout` (the designer's canvas positions, kn-protocol `flows/flow-layout.v1`: a layout outside it is `400` at `/data/attributes/layout` with the schema's code; never read by the engine, spec p3/13 C5). |
 | `flow-tools` | `flow_tool` | packages; a tenant only kind `flow` | What a `task` state calls: `key`, `kind` (`core`, `port`, `flow`; `module`, `api-operation`, `script` reserved), `inputSchema`, `outputSchema`, `errors`, `triggerTypes`, `timeoutSeconds`, `maxTimeoutSeconds`, `retry`, `idempotent`, `configEditor` (a `components` key), `flow` (kind `flow`). |
-| `trigger-types` | `trigger_type` | packages only (read-only) | What starts a flow: `key`, `configSchema`, `requiresRunAs`, `inputSchemaAllowed` (whether a flow of the type may declare `inputSchema`, spec p3/13 C10), `runState`. The core package ships `manual` (`inputSchemaAllowed: true`). |
-| `flow-runs` | `flow_run` | `MANAGE_WORKFLOWS` (launch, retry, cancel); the engine | A run (log collection): `flow`, `flowName`, `flowVersion`, `status`, `test`, `trigger` (`flow-run-trigger.v1`), `input`, `output`, `error` (`flow-run-error.v1`), `actor`, `actorSource`, `queuedAt`, `startedAt`, `finishedAt`, `stepCount`, `waiting` (`{state, step, until, signal}` while `WAITING`, else `null`), `mode` and `retryOf` (a retry), `parentRun`, `jobRun`. |
+| `trigger-types` | `trigger_type` | packages only (read-only) | What starts a flow: `key`, `configSchema`, `requiresRunAs`, `inputSchemaAllowed` (whether a flow of the type may declare `inputSchema`, spec p3/13 C10), `runState`. The core package ships `manual` (`inputSchemaAllowed: true`) and `event` (`false`, spec p3/09). |
+| `flow-runs` | `flow_run` | `MANAGE_WORKFLOWS` (launch, retry, cancel); the engine | A run (log collection): `flow`, `flowName`, `flowVersion`, `status`, `test`, `trigger` (`flow-run-trigger.v1`), `input`, `output`, `error` (`flow-run-error.v1`), `actor`, `actorSource`, `queuedAt`, `startedAt`, `finishedAt`, `stepCount`, `waiting` (`{state, step, until, signal}` while `WAITING`, else `null`), `mode` and `retryOf` (a retry), `parentRun`, `jobRun`, `chainDepth` and `triggerEvent` (an event run, spec p3/09). |
 | `flow-run-steps` | `flow_run_step` | the engine only (read-only) | One attempt of one state: `run`, `sequence`, `stateName`, `stateType`, `tool`, `status` (`RUNNING`, `WAITING`, `SUCCEEDED`, `FAILED`, `CANCELLED`), `attempt`, `caught`, `retrying`, `input`, `output`, `truncated`, `error`, `startedAt`, `finishedAt`, `durationMs`. |
 | `flow-signals` | `flow_signal` | `MANAGE_WORKFLOWS` creates; the engine (log collection) | A signal sent to a root run (spec p3/08 C8–C14): `run`, `name`, `key`, `payload`, `status` (`PENDING`, `DELIVERED`, `DISCARDED`), `deliveredTo` (the wait's step), `deliveredAt`, `sentBy`. Never updated or deleted by a client; deleted with its run. |
 
@@ -41,6 +41,15 @@ draft or publish step. kn-protocol owns the shapes: `flows/flow-definition.v1`,
    - `runAs` is a user's email: no user of the tenant with it is `reference`; with `active: true`
      and a trigger type that `requiresRunAs`, no `runAs` is `required` and a user that is not
      `ACTIVE` is `runAsInactive`.
+   - a trigger type whose `inputSchemaAllowed` is false (`event`) takes no `inputSchema`:
+     `inputSchemaNotAllowed` at `/data/attributes/inputSchema` (spec p3/09 C3);
+   - each top-level `trigger.config` member whose `configSchema` member carries `x-kn-ref`
+     (`{type, by}`) names a row of that catalog: none is `reference` at
+     `/data/attributes/trigger/config/<member>`, and a row with `triggerable` not true or scope
+     `platform` is `eventNotTriggerable` there (spec p3/09 C3);
+   - `core_authz::trigger_permission::TriggerPermission`: a row so named that carries a
+     `readPermission` needs the writer's profile to give it (a PAT under an apply: its pinned
+     permissions), else `eventNotPermitted` at the member (spec p3/09 C3, D3).
    - `core_authz::run_as::RunAsCovered` (spec p3/06 C17 (c)): any write that leaves `runAs` naming
      another user needs the writer's profile to give every system permission, collection action
      and field visibility the target's profile gives in the compiled bundle, else
@@ -200,6 +209,24 @@ flight, with the same step id (a tool's idempotency key).
   job's `runAs`; the `job-runs` row stays `RUNNING` until the flow run ends and then ends the same
   way, so `overlap: skip` sees a run in progress. A scheduled job's `parameters.flow` must name a
   flow (`reference`) and its `input` pass the flow's `inputSchema`.
+- **Event flows** (spec p3/09): a flow whose trigger is `{"type": "event", "config": {"event":
+  <name>}}` starts on each event of that triggerable `event-types` entry. The audit writer copies
+  every stored event of a triggerable entry to `KELTA_EVENTS` through the outbox, in the
+  transaction that stores its row (a replay or a refused event is not copied). The critical task
+  `flow event triggers` (`kn_core::flow_events`, consumer `kn-core-flow-events`) opens the event
+  tenant's `TenantTx`, reads its active flows on that type through the index
+  `flow_event_trigger` (no cache) and inserts one `QUEUED` run each, as the flow's `runAs`
+  (`RUN_AS`), with the payload as `input` and `trigger` `{type: "event", event, eventId,
+  occurredAt}` (`core_flow_runs::events`). `triggerEvent` (the event id) is unique per flow, so a
+  redelivery starts nothing. An inactive `runAs` creates the run `FAILED` with
+  `Flow.RunAsInactive` and `input` `{}`. `chainDepth` is `0` unless the event's `correlationId`
+  names a run, then that run's depth plus one; a retry keeps the original's and a child its
+  parent's. Past `flows.trigger.max-chain-depth` (default 5; a tenant may only lower the
+  platform's or its tier's) the run is created `FAILED` with `Flow.ChainDepthExceeded`. A launch
+  of an event flow checks `input` against the entry's `inputSchema`. Events that start nothing
+  are acked and counted in `kn.flow_events.ignored` by `reason` (`malformed`, `no-tenant`,
+  `unknown-tenant`, `unknown-type`, `not-triggerable`, `no-flow`); a failed start is retried,
+  then dead-lettered (`kn events dead`).
 - **Deleting a flow** with a run that has not ended is `409 FLOW_HAS_ACTIVE_RUNS` with
   `meta.activeRuns` (at most 50 ids); ended runs stay, their `flow` cleared.
 - **Limits** (settings, platform and tenant scope, category `flows`):
@@ -208,7 +235,8 @@ flight, with the same step id (a tool's idempotency key).
   `flows.map.max-items` (1000), `flows.map.max-concurrency` (10),
   `flows.step-log.max-snapshot-bytes` (65536); platform and tier scope:
   `flows.wait.max-seconds` (31536000), `flows.signal.max-payload-bytes` (65536),
-  `flows.signal.max-pending-per-run` (100).
+  `flows.signal.max-pending-per-run` (100); platform, tier and tenant scope:
+  `flows.trigger.max-chain-depth` (5).
 
 ## Record tools (spec p3/06)
 

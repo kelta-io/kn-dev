@@ -55,6 +55,12 @@ pub const FLOW_INPUT_SCHEMA_MISSING: &str = "flowInputSchemaMissing";
 
 /// A flow that sets `inputSchema` while its trigger type supplies the input (spec p3/13 C10, D6).
 pub const INPUT_SCHEMA_NOT_ALLOWED: &str = "inputSchemaNotAllowed";
+/// A trigger config names a catalog row that is not `triggerable`, or a platform entry (spec
+/// p3/09 C3).
+pub const EVENT_NOT_TRIGGERABLE: &str = "eventNotTriggerable";
+
+/// The annotation of a trigger config member that names a catalog row (spec p2/08).
+const REF: &str = "x-kn-ref";
 
 /// The prefix of every tenant-created tool key.
 pub const TENANT_TOOL_PREFIX: &str = "tenant.";
@@ -245,6 +251,53 @@ fn refusal(problems: Vec<Problem>) -> WriteError {
     }
 }
 
+/// The rows a trigger config's top-level members name through `x-kn-ref` (spec p3/09 C3): a
+/// value that names no row is `reference`; a row that carries `triggerable` must be triggerable
+/// and not a platform entry, else `eventNotTriggerable`. Each error is at the member.
+async fn referenced(
+    context: &HookContext<'_>,
+    tx: &mut Tx<'_, '_>,
+    schema: &Value,
+    config: &Value,
+) -> Result<Vec<FieldError>, WriteError> {
+    let mut errors = Vec::new();
+    let Some(members) = schema.get("properties").and_then(Value::as_object) else {
+        return Ok(errors);
+    };
+    for (member, member_schema) in members {
+        let (Some(target), Some(value)) = (member_schema.get(REF), config.get(member).and_then(Value::as_str)) else {
+            continue;
+        };
+        let (Some(name), Some(by)) = (
+            target.get("type").and_then(Value::as_str),
+            target.get("by").and_then(Value::as_str),
+        ) else {
+            continue;
+        };
+        let field = format!("trigger/config/{member}");
+        match by_key(tx, collection(context, name)?, by, value).await? {
+            None => errors.push(FieldError::new(
+                &field,
+                crate::guards::references::REFERENCE,
+                format!("{name} '{value}' does not exist"),
+            )),
+            Some(row)
+                if row.get("triggerable").is_some()
+                    && (row.get("triggerable").and_then(Value::as_bool) != Some(true)
+                        || text(&row, "scope") == Some("platform")) =>
+            {
+                errors.push(FieldError::new(
+                    &field,
+                    EVENT_NOT_TRIGGERABLE,
+                    format!("{name} '{value}' does not start flows"),
+                ));
+            }
+            Some(_) => {}
+        }
+    }
+    Ok(errors)
+}
+
 /// The rules of `flows`, bound before the reference guards.
 pub struct Rules(Settings);
 
@@ -307,7 +360,11 @@ impl Rules {
                 Some(row) => {
                     let config = trigger.get("config").cloned().unwrap_or_else(|| json!({}));
                     let schema = row.get("configSchema").cloned().unwrap_or(Value::Bool(true));
-                    errors.extend(violations("trigger/config", &schema, &config, limit));
+                    let config_errors = violations("trigger/config", &schema, &config, limit);
+                    if config_errors.is_empty() {
+                        errors.extend(referenced(context, tx, &schema, &config).await?);
+                    }
+                    errors.extend(config_errors);
                 }
             }
         }
@@ -478,6 +535,12 @@ impl ValidatorHook for Rules {
                     trigger,
                     TRIGGER_TYPES,
                     &["key", "configSchema", "requiresRunAs", "inputSchemaAllowed"],
+                ));
+                // A trigger config's `x-kn-ref` rows (spec p3/09 C3): Phase 3's is `event-types`.
+                reads.extend(StoredRead::each(
+                    trigger,
+                    "event-types",
+                    &["name", "triggerable", "scope"],
                 ));
                 reads.extend(StoredRead::each(
                     trigger,

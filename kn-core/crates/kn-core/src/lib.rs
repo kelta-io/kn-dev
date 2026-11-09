@@ -17,6 +17,7 @@ pub mod collections;
 mod concurrency;
 pub mod config;
 pub mod edge;
+pub mod flow_events;
 pub mod flow_runs;
 mod lifecycle;
 pub mod migrate;
@@ -27,6 +28,7 @@ pub mod routes;
 pub mod schema;
 pub mod settings;
 mod startup;
+pub mod streams;
 pub mod system_modules;
 pub mod tenancy;
 pub mod ui_reset;
@@ -251,6 +253,7 @@ pub(crate) fn service_observed(
             tenants.clone(),
             audit_metrics.clone(),
             audit_details.clone(),
+            outbox.clone(),
         )),
         settings::work(&settings),
     ));
@@ -284,6 +287,18 @@ pub(crate) fn service_observed(
         core_flow_runs::Tools::new(),
     );
     let flow_run_job = core_flow_runs::FlowRunJob::new(db.clone(), settings.clone(), job_queue.clone());
+    // Spec p3/09 C6: events of triggerable entries start event flows on the same queue.
+    let flow_events = Arc::new(kn_nats::work::Work::new(
+        &nats,
+        flow_events::SUBSCRIPTION,
+        flow_events::handler(flow_events::FlowEvents::new(
+            db.clone(),
+            tenants.clone(),
+            settings.clone(),
+            core_flow_runs::events::EventRuns::new(job_queue.clone()),
+        )),
+        settings::work(&settings),
+    ));
     let job_workers = core_jobs::engine::workers_with(
         db.clone(),
         tenants.clone(),
@@ -486,6 +501,10 @@ pub(crate) fn service_observed(
         .background_task(BackgroundTask::critical(audit::AUDIT_WRITER, move |cancel| {
             let writer = audit_writer.clone();
             async move { writer.run(cancel).await.map_err(BoxError::from) }
+        }))
+        .background_task(BackgroundTask::critical(flow_events::LABEL, move |cancel| {
+            let consumer = flow_events.clone();
+            async move { consumer.run(cancel).await.map_err(BoxError::from) }
         }))
         .background_task(BackgroundTask::critical(core_search::consumer::LABEL, move |cancel| {
             let consumer = search_consumer.clone();

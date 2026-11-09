@@ -16,6 +16,7 @@
 //!   its tree for its name and key, or waits for one (C8–C14). Waits themselves are the engine's.
 
 pub mod engine;
+pub mod events;
 pub mod hooks;
 pub mod job;
 mod signals;
@@ -94,6 +95,9 @@ pub struct RunLimits {
     pub snapshot_bytes: usize,
     /// What one state checks.
     pub state: core_flows::interpret::Limits,
+    /// `flows.trigger.max-chain-depth`: a tenant value only lowers its tier's or the platform's
+    /// (spec p3/09 C10).
+    pub max_chain_depth: u64,
 }
 
 impl Default for RunLimits {
@@ -106,8 +110,28 @@ impl Default for RunLimits {
             max_depth: 10,
             snapshot_bytes: core_flows::log::DEFAULT_MAX_SNAPSHOT_BYTES,
             state: core_flows::interpret::Limits::default(),
+            max_chain_depth: 5,
         }
     }
+}
+
+/// `flows.trigger.max-chain-depth` (spec p3/09 C10).
+pub const MAX_CHAIN_DEPTH_KEY: &str = "flows.trigger.max-chain-depth";
+
+/// The smaller of a tenant's own value of `key` and the first value set above it (its tier's,
+/// the platform's or the default): a tenant value lowers the ceiling, never raises it.
+fn lowered(view: &kn_settings::View, key: &str, fallback: u64) -> u64 {
+    let Ok(chain) = view.chain(key) else {
+        return fallback;
+    };
+    let value = |entry: &kn_settings::ChainEntry| entry.value.as_ref().and_then(serde_json::Value::as_u64);
+    let own = chain.iter().find(|entry| entry.scope == "tenant").and_then(value);
+    let ceiling = chain
+        .iter()
+        .filter(|entry| entry.scope != "tenant")
+        .find_map(value)
+        .unwrap_or(fallback);
+    own.map_or(ceiling, |own| own.min(ceiling))
 }
 
 impl RunLimits {
@@ -135,6 +159,7 @@ impl RunLimits {
                     .u64_or(core_flows::MAX_WAIT_SECONDS, d.state.max_wait_seconds)
                     .max(1),
             },
+            max_chain_depth: lowered(&view, MAX_CHAIN_DEPTH_KEY, d.max_chain_depth),
         }
     }
 

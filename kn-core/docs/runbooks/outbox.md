@@ -82,6 +82,18 @@ Replay only once the cause is fixed. A row whose tenant did not agree is evidenc
 or a forged message: read it before you discard it. The pending record stays at its source until a
 receipt exists, so a discarded event that was genuine is published again by the pending pass.
 
+### Flow event triggers
+
+The audit writer also copies every stored event of a triggerable `event-types` entry to
+`KELTA_EVENTS` through core's own outbox (`kind` `kelta.event.<tenantId>.<eventType>`), in the
+transaction that stores the audit row (kn-dev spec p3/09 C5): a stuck core partition holds those
+copies back with everything else. The consumer `kn-core-flow-events` (critical task `flow event
+triggers`) files a start it could not make, after its retries, in `event_dead_letter` under the
+event's tenant; `kn-core events dead list` shows it with that consumer. Replay it once the cause is
+fixed: a flow run already started for that event is not started twice. Events that start no run
+are acked and counted in `kn_flow_events_ignored_total{reason}`; a rise in `malformed` or
+`no-tenant` is a producer bug.
+
 ## Stuck partition
 
 Symptoms: `kn.outbox.oldest_age_seconds` grows, `kn.outbox.depth` grows for one partition,

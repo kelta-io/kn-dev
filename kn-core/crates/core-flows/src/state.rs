@@ -60,9 +60,15 @@ pub struct RunInfo {
 
 /// The first run state of a run of a whole flow: `{"input", "trigger", "run"}`.
 pub fn initial(input: Value, start: Start, run: &RunInfo) -> Value {
+    started(input, start.to_json(), run)
+}
+
+/// The first run state of a run whose `trigger` carries more than its type: an event run's
+/// `{"type": "event", "event", "eventId", "occurredAt"}` (kn-dev spec p3/09 C7).
+pub fn started(input: Value, trigger: Value, run: &RunInfo) -> Value {
     json!({
         "input": input,
-        "trigger": start.to_json(),
+        "trigger": trigger,
         "run": {"id": run.id, "flow": run.flow, "version": run.version, "startedAt": run.started_at},
     })
 }

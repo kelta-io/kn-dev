@@ -31,6 +31,37 @@ mod tests {
             }
             let stored = record.get("lane").and_then(Value::as_str);
             assert_eq!(stored, entry.lane.map(|lane| lane.as_str()), "{name}");
+            // Spec p3/09 C2: a flow may start on a triggerable entry's events.
+            let triggerable = record.get("triggerable").and_then(Value::as_bool).unwrap_or(false);
+            assert_eq!(triggerable, entry.triggerable, "{name}");
+            let permission = record.get("readPermission").and_then(Value::as_str);
+            assert_eq!(permission, entry.read_permission.as_deref(), "{name}");
+            assert_eq!(record.get("inputSchema"), entry.input_schema.as_ref(), "{name}");
+        }
+    }
+
+    /// Spec p3/09 C2: a triggerable entry's `inputSchema` is its payload's schema with `details`
+    /// the entry's `detailsSchema`, in the JSON Schema subset kn-core validates (no `oneOf`).
+    #[test]
+    fn input_schema_is_the_payload_with_its_details() {
+        let file: Value = serde_json::from_str(RECORDS).unwrap();
+        let records = file["records"].as_array().unwrap();
+        let triggerable: Vec<&Value> = records.iter().filter(|r| r["triggerable"] == json!(true)).collect();
+        assert_eq!(triggerable.len(), 8);
+        for record in triggerable {
+            let name = record["name"].as_str().unwrap();
+            let schema = &record["inputSchema"];
+            assert_eq!(schema["type"], json!("object"), "{name}");
+            assert_eq!(schema["properties"]["details"], record["detailsSchema"], "{name}");
+            assert!(!schema.to_string().contains("\"oneOf\""), "{name}: outside the subset");
+            assert!(record["readPermission"].is_string(), "{name}");
+        }
+        for record in records.iter().filter(|r| r["triggerable"] != json!(true)) {
+            assert!(
+                record.get("inputSchema").is_none_or(Value::is_null),
+                "{}",
+                record["name"]
+            );
         }
     }
 }

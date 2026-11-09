@@ -64,7 +64,11 @@ impl FlowRunJob {
         else {
             return Err(refused("TARGET_MISSING", format!("the flow {name} has no version")));
         };
-        if let Some(schema) = snapshot.get("inputSchema").filter(|s| !s.is_null()) {
+        let trigger = snapshot.get("trigger").cloned().unwrap_or(Value::Null);
+        let schema = store::input_schema_of(&mut tx, snapshot.get("inputSchema"), &trigger)
+            .await
+            .map_err(|e| transient(&e))?;
+        if let Some(schema) = schema.as_ref() {
             let problem = core_jobs::catalog::parameter_violations(schema, &input)
                 .first()
                 .map(|v| format!("input {} at {}", v.code, if v.path.is_empty() { "/" } else { &v.path }));
@@ -95,6 +99,8 @@ impl FlowRunJob {
                 step_logging,
                 parent_wait: None,
                 child_index: None,
+                chain_depth: None,
+                trigger_event: None,
             },
         )
         .await
