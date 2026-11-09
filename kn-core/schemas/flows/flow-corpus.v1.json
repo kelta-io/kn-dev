@@ -293,8 +293,8 @@
           "Each": {
             "type": "map",
             "itemsPath": "$.input.items",
-            "itemSelector": {
-              "item.$": "$"
+            "itemContext": {
+              "tag.$": "$.input.tag"
             },
             "maxConcurrency": 2,
             "iterator": {

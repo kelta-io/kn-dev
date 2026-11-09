@@ -7,13 +7,13 @@ use std::time::Duration;
 use core_tenancy::TenantRegistry;
 use kn_config::Live;
 use kn_db::{Db, TenantId};
-use kn_jobs::{JobQueue, WorkerSettings, Workers};
+use kn_jobs::{Handler, JobQueue, WorkerSettings, Workers};
 use kn_settings::Settings;
 
 use crate::catalog::RUN_KIND;
 use crate::module_port::ModulePort;
 use crate::retention;
-use crate::run::RunHandler;
+use crate::run::{RunHandler, TypeHandler};
 use crate::scheduler::Scheduler;
 
 /// The scheduler's background task.
@@ -38,6 +38,12 @@ pub struct Engines {
     pub monthly_quotas: Vec<String>,
     /// The modules a `module:<id>` type runs in (spec p3/04 C15).
     pub modules: ModulePort,
+    /// Job types of crates above this one: `job-types` keys and their engines (spec p3/03:
+    /// `flow.run`).
+    pub types: Vec<(&'static str, Arc<dyn TypeHandler>)>,
+    /// Queue job kinds of crates above this one and their handlers (spec p3/03: the flow
+    /// engine's `core.flow-step`).
+    pub handlers: Vec<(&'static str, Arc<dyn Handler>)>,
 }
 
 /// The core's queue: `public.job_queue`.
@@ -52,6 +58,12 @@ pub fn scheduler(db: Db, tenants: TenantRegistry, settings: Settings) -> Schedul
 
 /// The workers, with every job type this core runs and the modules' through the port.
 pub fn workers(db: Db, tenants: TenantRegistry, settings: Settings, engines: Engines) -> Workers {
+    workers_with(db, tenants, settings, queue(), engines)
+}
+
+/// [`workers`] on `queue`, whose [`JobQueue::wake`] the handlers that enqueue may call (spec
+/// p3/03: the flow engine shares its queue with the workers).
+pub fn workers_with(db: Db, tenants: TenantRegistry, settings: Settings, queue: JobQueue, engines: Engines) -> Workers {
     let live = settings.live_platform();
     let knobs = Live::from_fn(move || {
         let view = live.get();
@@ -73,7 +85,14 @@ pub fn workers(db: Db, tenants: TenantRegistry, settings: Settings, engines: Eng
     for (key, handler) in retention::handlers(&db, &settings, engines.audit_queue, engines.monthly_quotas) {
         runs = runs.with_type(key, handler);
     }
-    Workers::builder(db, queue(), knobs, Arc::new(scopes), Arc::new(limits))
-        .handle(RUN_KIND, Arc::new(runs))
+    for (key, handler) in engines.types {
+        runs = runs.with_type(key, handler);
+    }
+    let builder =
+        Workers::builder(db, queue, knobs, Arc::new(scopes), Arc::new(limits)).handle(RUN_KIND, Arc::new(runs));
+    engines
+        .handlers
+        .into_iter()
+        .fold(builder, |builder, (kind, handler)| builder.handle(kind, handler))
         .build()
 }

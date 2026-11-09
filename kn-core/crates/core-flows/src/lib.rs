@@ -8,8 +8,12 @@
 //! at once (R6), sorted by pointer, then code.
 
 mod definition;
+pub mod errors;
+pub mod interpret;
+pub mod log;
 mod parameters;
 pub mod paths;
+pub mod state;
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -60,8 +64,8 @@ pub const STATE_TYPES: [&str; 8] = ["task", "choice", "pass", "wait", "parallel"
 pub const UNAVAILABLE_STATE_TYPES: [&str; 1] = ["wait"];
 
 /// The tool kinds an engine runs today: a `core` or `port` entry exists only with the code that
-/// runs it; tenant `flow` (subflow) tools run from slice p3/03 (C7).
-pub const AVAILABLE_TOOL_KINDS: [&str; 2] = ["core", "port"];
+/// runs it; tenant `flow` (subflow) tools run since slice p3/03 (C7).
+pub const AVAILABLE_TOOL_KINDS: [&str; 3] = ["core", "port", "flow"];
 
 /// The `flows.definition.*` limits a definition is checked against (C12).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

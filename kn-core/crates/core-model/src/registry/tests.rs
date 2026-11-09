@@ -52,6 +52,8 @@ fn built_from_embedded_package_without_db() {
             "trigger-types",
             "flow-tools",
             "flows",
+            "flow-runs",
+            "flow-run-steps",
             "credential-types",
             "credentials",
             "credential-tests"

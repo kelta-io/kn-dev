@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/*"]
 
 [workspace.package]
-version = "0.38.0"
+version = "0.39.0"
 edition = "2024"
 rust-version = "1.99"
 repository = "https://github.com/kelta-io/kn-core"
@@ -43,6 +43,7 @@ core-config = { path = "crates/core-config" }
 core-formula = { path = "crates/core-formula" }
 core-views = { path = "crates/core-views" }
 core-flows = { path = "crates/core-flows" }
+core-flow-runs = { path = "crates/core-flow-runs" }
 core-catalogs = { path = "crates/core-catalogs" }
 core-events = { path = "crates/core-events" }
 core-metadata = { path = "crates/core-metadata" }

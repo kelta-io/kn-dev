@@ -66,6 +66,11 @@ fields delete-effect rollups
 fields delete-effect auto-number
 fields ownership system-definition-guard
 fields ownership user-definitions
+flow-run-steps access steps-read-only
+flow-runs access flow-run-writes
+flow-runs defaults launch-or-retry
+flow-runs validator cancel-only
+flow-runs effect start-or-stop
 flow-tools validator flow-tool-rules
 flow-tools validator reference-guard
 flow-tools delete-guard reference-guard
@@ -73,6 +78,7 @@ flow-tools delete-guard flow-tool-rules
 flows validator flow-rules
 flows validator reference-guard
 flows delete-guard reference-guard
+flows delete-guard active-runs
 global-picklists access ddl-lock-first
 global-picklists defaults picklists
 global-picklists validator picklists
@@ -112,6 +118,7 @@ profiles delete-guard built-in-profiles
 profiles delete-guard grants-follow-their-target
 scheduled-jobs normalize next-slot
 scheduled-jobs validator schedule-and-type
+scheduled-jobs validator flow-run-parameters
 scheduled-jobs validator reference-guard
 scheduled-jobs delete-guard reference-guard
 setting-values validator setting-value-checks

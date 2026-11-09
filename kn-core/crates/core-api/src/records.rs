@@ -671,6 +671,8 @@ struct Call<'a, G: Gate> {
     formula: &'a crate::formulas::FormulaContext,
     name: &'a str,
     op: &'a Op,
+    /// The query parameters: the request's own, or a route's in their place ([`list_with`]).
+    params: &'a [(String, String)],
 }
 
 /// What step 10 produced, before the commit.
@@ -973,6 +975,7 @@ async fn attempt<G: Gate>(call: &Call<'_, G>, fresh: Fresh) -> Result<Response, 
         formula: call.formula,
         name: call.name,
         op,
+        params: call.params,
     };
     // 8 to 10.
     let done = match perform(
@@ -1221,9 +1224,9 @@ async fn perform<G: Gate>(
         identity,
         view,
         op,
+        params,
         ..
     } = *call;
-    let params = params(head);
     let agent = head
         .headers
         .get(axum::http::header::USER_AGENT)
@@ -1273,8 +1276,8 @@ async fn perform<G: Gate>(
             // 9.
             let in_max = usize::try_from(view.u64_or(IN_MAX_VALUES, 200)).unwrap_or(usize::MAX);
             // Spec p2/03: the include paths, resolved before any query runs.
-            let included = scanned(call, tx, collection, caller, scope, &params, &["sort"]).await?;
-            let mut query = grammar::parse(&params, collection, in_max).map_err(ApiError::from)?;
+            let included = scanned(call, tx, collection, caller, scope, params, &["sort"]).await?;
+            let mut query = grammar::parse(params, collection, in_max).map_err(ApiError::from)?;
             // The read decision's scope narrows the list (spec p2/02).
             query.filters.extend(scope.conditions().iter().cloned());
             let limits = PageLimits {
@@ -1297,7 +1300,7 @@ async fn perform<G: Gate>(
             if query.fields.is_none() {
                 computed_into(state, tx, collection, &mut resources).await?;
             }
-            let mut document = jsonapi::list_resources(collection, resources, listed.total, &page, &ctx.links, &params);
+            let mut document = jsonapi::list_resources(collection, resources, listed.total, &page, &ctx.links, params);
             if let Some(included) = included {
                 included
                     .compound(call, tx, collection, &listed.records, &mut document)
@@ -1306,8 +1309,8 @@ async fn perform<G: Gate>(
             return Ok(Done::Read(ctx.document(StatusCode::OK, &document)));
         }
         Op::Get(id) => {
-            let included = scanned(call, tx, collection, caller, scope, &params, &[]).await?;
-            let fields = grammar::get_params(&params, collection).map_err(ApiError::from)?;
+            let included = scanned(call, tx, collection, caller, scope, params, &[]).await?;
+            let fields = grammar::get_params(params, collection).map_err(ApiError::from)?;
             let (record, sealed) = state.engine.get_sealed(tx, collection, id, scope).await?;
             let data = crate::formulas::Projection::new(collection, call.formula)?
                 .opening(state.engine.field_keys().map(AsRef::as_ref), tx.tenant().as_uuid())
@@ -1336,16 +1339,16 @@ async fn perform<G: Gate>(
             };
             let naming = aggregate::naming_parameters();
             if state.gate.is_guest(identity) {
-                let names = grammar::guest_names(&params, collection, scope, &naming);
+                let names = grammar::guest_names(params, collection, scope, &naming);
                 if let Some(refused) = ApiError::all(names.into_iter().map(ApiError::from).collect()) {
                     return Err(refused.into());
                 }
             }
-            let hidden = grammar::hidden_names(&params, collection, scope, &naming).map_err(ApiError::from)?;
+            let hidden = grammar::hidden_names(params, collection, scope, &naming).map_err(ApiError::from)?;
             if let Some(refused) = ApiError::all(hidden.into_iter().map(ApiError::from).collect()) {
                 return Err(refused.into());
             }
-            let query = aggregate::parse(&params, collection, scope, limits)?;
+            let query = aggregate::parse(params, collection, scope, limits)?;
             let max_groups = view.u64_or(aggregate::MAX_GROUPS, 1000);
             let avg_scale = u32::try_from(view.u64_or(aggregate::AVG_SCALE, 6)).unwrap_or(6);
             let groups = state
@@ -1358,7 +1361,7 @@ async fn perform<G: Gate>(
             return Ok(Done::Read(ctx.document(StatusCode::OK, &document)));
         }
         Op::History(id) => {
-            let page = history_page(&params, view);
+            let page = history_page(params, view);
             let found = state.engine.history(tx, collection, id, &page, scope).await?;
             let data = found
                 .versions
@@ -1367,7 +1370,7 @@ async fn perform<G: Gate>(
                 .collect::<Result<Vec<_>, _>>()
                 .map_err(document_error)?;
             let path = ctx.links.path(&[collection.name(), id, "_history"]);
-            let document = jsonapi::paged(&path, data, found.total, &page, &params);
+            let document = jsonapi::paged(&path, data, found.total, &page, params);
             return Ok(Done::Read(ctx.document(StatusCode::OK, &document)));
         }
         Op::CollectionHistory => {
@@ -1375,8 +1378,8 @@ async fn perform<G: Gate>(
             if !scope.is_all() {
                 return Err(ApiError::forbidden(op.operation().action(), collection.name()).into());
             }
-            let filter = history_filter(&params)?;
-            let page = history_page(&params, view);
+            let filter = history_filter(params)?;
+            let page = history_page(params, view);
             let found = state
                 .engine
                 .collection_history(tx, collection, &filter, &page, scope)
@@ -1388,7 +1391,7 @@ async fn perform<G: Gate>(
                 .collect::<Result<Vec<_>, _>>()
                 .map_err(document_error)?;
             let path = ctx.links.path(&[collection.name(), "_history"]);
-            let document = jsonapi::paged(&path, data, found.total, &page, &params);
+            let document = jsonapi::paged(&path, data, found.total, &page, params);
             return Ok(Done::Read(ctx.document(StatusCode::OK, &document)));
         }
         Op::Version(id, raw) => {
@@ -1414,11 +1417,11 @@ async fn perform<G: Gate>(
             return Ok(Done::Read(ctx.document(StatusCode::OK, &json!({ "data": data }))));
         }
         Op::Diff(id) => {
-            let from = match diff_version(&params, "fromVersion", false)? {
+            let from = match diff_version(params, "fromVersion", false)? {
                 DiffTarget::Version(n) => n,
                 DiffTarget::Current => unreachable!("fromVersion never takes current"),
             };
-            let to = diff_version(&params, "toVersion", true)?;
+            let to = diff_version(params, "toVersion", true)?;
             let changes = state.engine.diff(tx, collection, id, from, to, scope).await?;
             let data = jsonapi::diff(collection, id, from, to, &changes, &ctx.links).map_err(document_error)?;
             return Ok(Done::Read(ctx.document(StatusCode::OK, &json!({ "data": data }))));
@@ -1801,6 +1804,7 @@ async fn serve<G: Gate>(
     head: &RequestHead,
     name: &str,
     op: &Op,
+    params: &[(String, String)],
 ) -> Result<Response, ApiError> {
     // 2.
     let identity = state.gate.identify(head).await?;
@@ -1826,6 +1830,7 @@ async fn serve<G: Gate>(
         formula: &formula,
         name,
         op,
+        params,
     };
     let mut fresh = Fresh::Registry;
     // A 503 DATABASE_BUSY is a replica still converging (the bundle was rebuilt between the
@@ -1870,14 +1875,27 @@ async fn handle<G: Gate>(
     name: &str,
     op: Op,
 ) -> Response {
+    let params = params(&head);
+    handle_with(state, request_id, head, name, op, &params).await
+}
+
+/// [`handle`] with `params` as the query parameters.
+async fn handle_with<G: Gate>(
+    state: &RecordsState<G>,
+    request_id: RequestId,
+    head: RequestHead,
+    name: &str,
+    op: Op,
+    params: &[(String, String)],
+) -> Response {
     let ctx = context(request_id, &head, &state.settings);
     let seconds = state.settings.platform().u64_or(REQUEST_TIMEOUT_SECONDS, 25);
-    let mut response =
-        match tokio::time::timeout(Duration::from_secs(seconds), serve(state, &ctx, &head, name, &op)).await {
-            Ok(Ok(response)) => response,
-            Ok(Err(error)) => ctx.error(error),
-            Err(_) => ctx.error(ApiError::timeout()),
-        };
+    let served = serve(state, &ctx, &head, name, &op, params);
+    let mut response = match tokio::time::timeout(Duration::from_secs(seconds), served).await {
+        Ok(Ok(response)) => response,
+        Ok(Err(error)) => ctx.error(error),
+        Err(_) => ctx.error(ApiError::timeout()),
+    };
     if let Ok(id) = HeaderValue::from_str(ctx.request_id.as_str()) {
         response.headers_mut().insert(kn_service::REQUEST_ID_HEADER, id);
     }
@@ -1892,6 +1910,37 @@ pub async fn list<G: Gate>(
     Path((_, collection)): Path<(String, String)>,
 ) -> Response {
     handle(&state, request_id, head, &collection, Op::List).await
+}
+
+/// The query parameters of `head`, decoded, in order, repeats kept.
+pub fn query_params(head: &RequestHead) -> Vec<(String, String)> {
+    params(head)
+}
+
+/// [`list`] of `collection` with `params` in place of the request's query parameters: a route
+/// that defaults or narrows a list passes them here and leaves the request's URI alone, since
+/// the edge's assertion signs it.
+pub async fn list_with<G: Gate>(
+    State(state): State<RecordsState<G>>,
+    request_id: RequestId,
+    head: RequestHead,
+    collection: &str,
+    params: &[(String, String)],
+) -> Response {
+    handle_with(&state, request_id, head, collection, Op::List, params).await
+}
+
+/// [`get`] of `collection`'s record `id` with `params` in place of the request's query
+/// parameters (see [`list_with`]).
+pub async fn get_with<G: Gate>(
+    State(state): State<RecordsState<G>>,
+    request_id: RequestId,
+    head: RequestHead,
+    collection: &str,
+    id: String,
+    params: &[(String, String)],
+) -> Response {
+    handle_with(&state, request_id, head, collection, Op::Get(id), params).await
 }
 
 /// `GET /{slug}/api/{collection}/_aggregate` (spec p2/03 → Aggregate contract).

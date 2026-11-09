@@ -214,6 +214,9 @@ fn raw_sql_reads_are_the_checked_list() {
             "core-authz/src/views.rs",
             "core-events/src/authz.rs",
             "core-events/src/invitations.rs",
+            // Spec p3/03: the flow engine's run state and step log; `/api` serves the rows only
+            // through the `flow-runs` and `flow-run-steps` collections (`MANAGE_WORKFLOWS`, C15).
+            "core-flow-runs/src/store.rs",
             "core-identity-data/src/pats.rs",
             "core-identity-data/src/security.rs",
             "core-identity-data/src/signin.rs",

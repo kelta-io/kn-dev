@@ -191,30 +191,38 @@ fn depth_and_size_limits() {
     assert_eq!(problems[0].meta["setting"], json!("flows.definition.max-depth"));
 }
 
-/// Spec p3/02 C7, C9, C11: a subflow tool's kind runs from slice p3/03, so an active flow that
-/// names one is not runnable; tool keys are found at any depth.
+/// Spec p3/02 C7, C9, C11; p3/03 R11: a subflow tool's kind runs since slice p3/03, a reserved
+/// kind (`script`) still does not, so an active flow that names one is not runnable; tool keys
+/// are found at any depth.
 #[test]
-fn subflow_tools_are_not_runnable_yet() {
+fn reserved_tool_kinds_are_not_runnable() {
     let mut context = Context::new(Some("manual"));
-    context.tools.insert(
-        "tenant.notify-owner".into(),
-        Tool {
-            kind: "flow".into(),
-            ..Tool::default()
-        },
-    );
+    for (key, kind) in [("tenant.notify-owner", "flow"), ("test.script", "script")] {
+        context.tools.insert(
+            key.into(),
+            Tool {
+                kind: kind.into(),
+                ..Tool::default()
+            },
+        );
+    }
     context.tools.insert("test.mail".into(), echo());
     let definition = json!({"startAt": "P", "states": {"P": {"type": "parallel", "branches": [
-        {"startAt": "S", "states": {"S": {"type": "task", "tool": "tenant.notify-owner", "end": true}}},
+        {"startAt": "S", "states": {"S": {"type": "task", "tool": "tenant.notify-owner", "next": "X"},
+            "X": {"type": "task", "tool": "test.script", "end": true}}},
         {"startAt": "M", "states": {"M": {"type": "task", "tool": "test.mail", "parameters": {"to": "a@example.com"}, "end": true}}}
     ], "end": true}}});
     assert_eq!(
         tool_keys(&definition),
-        BTreeSet::from(["tenant.notify-owner".to_owned(), "test.mail".to_owned()])
+        BTreeSet::from([
+            "tenant.notify-owner".to_owned(),
+            "test.mail".to_owned(),
+            "test.script".to_owned()
+        ])
     );
     assert!(validate(&definition, &context).is_empty());
     let problems = not_runnable(&definition, &context);
     assert_eq!(problems.len(), 1);
     assert_eq!(problems[0].code, FLOW_NOT_RUNNABLE);
-    assert_eq!(problems[0].pointer, "/states/P/branches/0/states/S/tool");
+    assert_eq!(problems[0].pointer, "/states/P/branches/0/states/X/tool");
 }

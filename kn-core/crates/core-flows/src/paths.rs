@@ -84,6 +84,78 @@ impl Query {
         }
         nodes
     }
+
+    /// What a run reads through the query (spec p3/03 C7): a singular query's one node, `None`
+    /// when it selects nothing (`States.PathNotFound`); any other query's nodelist as an array,
+    /// which may be empty.
+    pub fn read(&self, root: &Value) -> Option<Value> {
+        let nodes = self.select(root);
+        if self.is_singular() {
+            nodes.into_iter().next().cloned()
+        } else {
+            Some(Value::Array(nodes.into_iter().cloned().collect()))
+        }
+    }
+
+    /// Writes `value` where the singular query points in `root` (a `resultPath`, spec p3/03 C7):
+    /// `$` replaces `root`; a missing member is created, with any object above it; an index must
+    /// name an existing item of an array. A query that is not singular, or a step through a value
+    /// of another type, is an error.
+    pub fn set(&self, root: &mut Value, value: Value) -> Result<(), PathError> {
+        if !self.is_singular() {
+            return Err(PathError {
+                at: 0,
+                message: "a result path is a singular query".into(),
+            });
+        }
+        let mut node = root;
+        for (at, segment) in self.segments.iter().enumerate() {
+            node = match &segment.selectors[0] {
+                Selector::Name(name) => {
+                    if node.is_null() {
+                        *node = Value::Object(serde_json::Map::new());
+                    }
+                    match node {
+                        Value::Object(members) => members.entry(name.clone()).or_insert(Value::Null),
+                        _ => {
+                            return Err(PathError {
+                                at,
+                                message: format!("'{name}' is a member of a value that is not an object"),
+                            });
+                        }
+                    }
+                }
+                Selector::Index(index) => match node {
+                    Value::Array(items) => {
+                        let len = items.len();
+                        match normalize(*index, len) {
+                            Some(i) => &mut items[i],
+                            None => {
+                                return Err(PathError {
+                                    at,
+                                    message: format!("index {index} is outside an array of {len}"),
+                                });
+                            }
+                        }
+                    }
+                    _ => {
+                        return Err(PathError {
+                            at,
+                            message: format!("index {index} of a value that is not an array"),
+                        });
+                    }
+                },
+                Selector::Wildcard | Selector::Slice { .. } => {
+                    return Err(PathError {
+                        at,
+                        message: "a result path is a singular query".into(),
+                    });
+                }
+            };
+        }
+        *node = value;
+        Ok(())
+    }
 }
 
 /// `node` and every value below it, depth first, a parent before its children.

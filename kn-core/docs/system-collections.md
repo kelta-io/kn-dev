@@ -41,6 +41,8 @@ audit fields first, R2). How they are defined, checked and installed:
 | [`trigger-types`](#trigger-types) | `trigger_type` | core package | `config` |
 | [`flow-tools`](#flow-tools) | `flow_tool` | core package | `config` |
 | [`flows`](#flows) | `flow` | core package | `config` |
+| [`flow-runs`](#flow-runs) | `flow_run` | core package | `log` |
+| [`flow-run-steps`](#flow-run-steps) | `flow_run_step` | core package | `log` |
 | [`credential-types`](#credential-types) | `credential_type` | core package | `config` |
 | [`credentials`](#credentials) | `credential` | core package | `config` |
 | [`credential-tests`](#credential-tests) | `credential_test` | core package | `log` |
@@ -837,6 +839,69 @@ Immutable: `name`.
 | `timeoutSeconds` | `INTEGER` | `timeout_seconds` |  | A run's deadline; empty uses the platform's. |
 | `retentionDays` | `INTEGER` | `retention_days` |  | How long finished runs are kept, 1 to 3650 days; empty uses the platform's. |
 | `layout` | `JSON` | `layout` |  | The designer's canvas positions. The engine never reads it. |
+
+## `flow-runs`
+
+One execution of one flow version (spec p3/03): launched by POST naming flow, retried by POST naming retryOf, cancelled by PATCH status CANCELLED; the engine writes the rest. Readable with MANAGE_WORKFLOWS only: its input, output and error may hold values a reader's field security hides (C15).
+
+Flow runs · table `flow_run` · core package · kind `log` · tenancy `tenant`
+
+Immutable: `flow`, `input`, `test`, `mode`, `retryOf`.
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `flow` | `LOOKUP` → `flows` | `flow_id` |  | The flow it runs; null once the flow is deleted (its name and version stay). A launch names it. |
+| `flowName` | `STRING` | `flow_name` | system-maintained, ≤ 63 chars | The flow's name when the run started. |
+| `flowVersion` | `INTEGER` | `flow_version` | system-maintained | The flow's metadata history version the run pinned (C3). |
+| `status` | `STRING` | `status` | ≤ 10 chars, pattern `^(QUEUED\|RUNNING\|WAITING\|SUCCEEDED\|FAILED\|CANCELLED)$` | QUEUED, RUNNING, WAITING, SUCCEEDED, FAILED or CANCELLED. A PATCH sets only CANCELLED (C12). |
+| `test` | `BOOLEAN` | `test` | default `false` | A test run (C18): runs an inactive flow's current version as its caller; listed only with filter[test]=true. |
+| `trigger` | `JSON` | `trigger` | system-maintained | How the run started (kn-protocol flow-run-trigger.v1): launch, schedule, retry, subflow, branch or item. |
+| `input` | `JSON` | `input` |  | The launch's input, at $.input of the run state, checked against the flow's inputSchema (C2). |
+| `output` | `JSON` | `output` | system-maintained | The final run state of a SUCCEEDED run. |
+| `error` | `JSON` | `error` | system-maintained | Why a FAILED run failed (kn-protocol flow-run-error.v1): {name, cause}. |
+| `actor` | `LOOKUP` → `users` | `actor_id` | system-maintained | The user the run acts as (C14). |
+| `actorSource` | `STRING` | `actor_source` | system-maintained, ≤ 10 chars, pattern `^(CALLER\|RUN_AS\|ORIGINAL\|PARENT)$` | Why it acts as that user: CALLER, RUN_AS, ORIGINAL or PARENT. |
+| `queuedAt` | `DATETIME` | `queued_at` | system-maintained | When the run was queued. |
+| `startedAt` | `DATETIME` | `started_at` | system-maintained | When its first state ran. |
+| `finishedAt` | `DATETIME` | `finished_at` | system-maintained | When it ended. |
+| `stepCount` | `INTEGER` | `step_count` | system-maintained | States it executed, attempts included. |
+| `mode` | `STRING` | `mode` | ≤ 12 chars, pattern `^(full\|from-failure)$` | A retry's mode: full (from startAt) or from-failure (at the failed state, with the run state before it). |
+| `parentRun` | `LOOKUP` → `flow-runs` | `parent_run_id` | system-maintained | The run whose subflow task, parallel branch or map item started it. |
+| `retryOf` | `LOOKUP` → `flow-runs` | `retry_of_id` |  | The FAILED or CANCELLED run it retries. A retry names it. |
+| `jobRun` | `LOOKUP` → `job-runs` | `job_run_id` | system-maintained | The flow.run job run that started it (C16). |
+
+## `flow-run-steps`
+
+One attempt of one state of a flow run (spec p3/03 R5, C5), by the flow's step-logging level. The engine writes them; the API only reads them, with MANAGE_WORKFLOWS.
+
+Flow run steps · table `flow_run_step` · core package · kind `log` · tenancy `tenant`
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `run` | `LOOKUP` → `flow-runs` | `run_id` | required, system-maintained | The run. |
+| `sequence` | `INTEGER` | `sequence` | system-maintained | Its place in the run, from 1. |
+| `stateName` | `STRING` | `state_name` | system-maintained, ≤ 200 chars | The state. |
+| `stateType` | `STRING` | `state_type` | system-maintained, ≤ 20 chars | The state's type. |
+| `tool` | `STRING` | `tool` | system-maintained, ≤ 100 chars | A task's tool. |
+| `status` | `STRING` | `status` | system-maintained, ≤ 10 chars, pattern `^(RUNNING\|SUCCEEDED\|FAILED)$` | RUNNING, SUCCEEDED or FAILED. |
+| `attempt` | `INTEGER` | `attempt` | system-maintained | The attempt of the state, from 1. |
+| `caught` | `BOOLEAN` | `caught` | system-maintained | A catch took its error. |
+| `retrying` | `BOOLEAN` | `retrying` | system-maintained | A retry of the state follows. |
+| `input` | `JSON` | `input` | system-maintained | The run state the state read, capped at flows.step-log.max-snapshot-bytes. |
+| `output` | `JSON` | `output` | system-maintained | The run state it passed on, capped the same way. |
+| `truncated` | `BOOLEAN` | `truncated` | system-maintained | A snapshot was over the cap and replaced by its size. |
+| `error` | `JSON` | `error` | system-maintained | The error it raised (kn-protocol flow-run-error.v1). |
+| `startedAt` | `DATETIME` | `started_at` | system-maintained | When the attempt started. |
+| `finishedAt` | `DATETIME` | `finished_at` | system-maintained | When it ended. |
+| `durationMs` | `INTEGER` | `duration_ms` | system-maintained | How long it took. |
 
 ## `credential-types`
 

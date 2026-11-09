@@ -88,9 +88,10 @@ fn members(state_type: &str) -> &'static [&'static str] {
             "inputPath",
             "outputPath",
             "itemsPath",
-            "itemSelector",
+            "itemContext",
             "iterator",
             "maxConcurrency",
+            "toleratedFailures",
             "resultSelector",
             "resultPath",
             "timeoutSeconds",
@@ -455,13 +456,13 @@ impl Walk<'_> {
                 "inputPath" | "outputPath" | "itemsPath" => self.path(member, &here, false),
                 "secondsPath" | "timestampPath" => self.path(member, &here, true),
                 "resultPath" => self.result_path(member, &here),
-                "parameters" | "resultSelector" | "itemSelector" => self.template(member, &here),
+                "parameters" | "resultSelector" | "itemContext" => self.template(member, &here),
                 "next" => self.target(member, &here, names, &mut edges),
                 "end" if member != &Value::Bool(true) => self.invalid(&here, "'end' is true, or absent"),
                 "timeoutSeconds" if !is_positive_integer(member, 1) => {
                     self.invalid(&here, "'timeoutSeconds' is an integer of at least 1");
                 }
-                "maxConcurrency" | "seconds" if !is_positive_integer(member, 0) => {
+                "maxConcurrency" | "toleratedFailures" | "seconds" if !is_positive_integer(member, 0) => {
                     self.invalid(&here, format!("'{name}' is an integer of at least 0"));
                 }
                 "timestamp" if !member.as_str().is_some_and(|t| t.parse::<jiff::Timestamp>().is_ok()) => {

@@ -1,7 +1,8 @@
 # Flows
 
 A flow is a tenant's automation: a trigger, a state machine and how it runs (kn-dev spec p3/02).
-This page covers what a save checks. Running flows is spec p3/03.
+This page covers what a save checks and how a run runs (spec p3/03). The operator's side is
+[`runbooks/flows.md`](runbooks/flows.md).
 
 ## Config types
 
@@ -10,6 +11,8 @@ This page covers what a save checks. Running flows is spec p3/03.
 | `flows` | `flow` | `MANAGE_WORKFLOWS` | A flow: `name` (natural key), `displayName`, `description`, `active` (default `false`), `trigger`, `inputSchema`, `outputSchema`, `definition`, `runAs` (a user's email; an access attribute, spec p2/31 R21: a PAT sets or changes it only with the tenant's consent), `stepLogging` (`full`, `errors`, `none`), `timeoutSeconds`, `retentionDays` (1 to 3650), `layout` (the designer's, never read by the engine). |
 | `flow-tools` | `flow_tool` | packages; a tenant only kind `flow` | What a `task` state calls: `key`, `kind` (`core`, `port`, `flow`; `module`, `api-operation`, `script` reserved), `inputSchema`, `outputSchema`, `errors`, `triggerTypes`, `timeoutSeconds`, `maxTimeoutSeconds`, `retry`, `idempotent`, `configEditor` (a `components` key), `flow` (kind `flow`). |
 | `trigger-types` | `trigger_type` | packages only (read-only) | What starts a flow: `key`, `configSchema`, `requiresRunAs`, `runState`. The core package ships `manual`. |
+| `flow-runs` | `flow_run` | `MANAGE_WORKFLOWS` (launch, retry, cancel); the engine | A run (log collection): `flow`, `flowName`, `flowVersion`, `status`, `test`, `trigger` (`flow-run-trigger.v1`), `input`, `output`, `error` (`flow-run-error.v1`), `actor`, `actorSource`, `queuedAt`, `startedAt`, `finishedAt`, `stepCount`, `mode` and `retryOf` (a retry), `parentRun`, `jobRun`. |
+| `flow-run-steps` | `flow_run_step` | the engine only (read-only) | One attempt of one state: `run`, `sequence`, `stateName`, `stateType`, `tool`, `status`, `attempt`, `caught`, `retrying`, `input`, `output`, `truncated`, `error`, `startedAt`, `finishedAt`, `durationMs`. |
 
 Every save of a valid flow is a version in the metadata history (diff, revert); there is no
 draft or publish step. kn-protocol owns the shapes: `flows/flow-definition.v1`,
@@ -41,7 +44,7 @@ draft or publish step. kn-protocol owns the shapes: `flows/flow-definition.v1`,
    the tenant's tools and the `flows.definition.*` limits. Each problem is one error object with
    its `FLOW_*` code, its pointer under `/data/attributes/definition`, all at once, sorted by
    pointer. On an active flow, `core_flows::not_runnable` then refuses a task whose tool's kind has
-   no engine yet (`FLOW_NOT_RUNNABLE`; subflow tools until p3/03).
+   no engine yet (`FLOW_NOT_RUNNABLE`; `core`, `port` and `flow` run since p3/03).
 
 `core_metadata::flows::ToolRules` runs on `flow-tools`: an API caller writes or deletes only kind
 `flow` (any other is `403 FORBIDDEN`); a tenant-created key starts `tenant.`
@@ -89,3 +92,62 @@ expected codes and pointers, and `definition_schema_vectors` runs them.
   `flows.definition.max-retry` (10). Each is `FLOW_LIMIT_EXCEEDED` with `meta.limit` and
   `meta.setting`.
 - Anything else `flow-definition.v1` refuses is `FLOW_DEFINITION_INVALID` at the member.
+
+## Runs
+
+`crates/core-flow-runs` is the engine (spec p3/03). It runs on slice p3/01's queue, in the
+`job workers` task: one queue job of kind `core.flow-step` per state, the run state saved in the
+run's row between states. Nothing waits in memory, so a crash repeats at most the state in
+flight, with the same step id (a tool's idempotency key).
+
+- **Launch**: `POST /{slug}/api/flow-runs` with `input` and the relationship `flow` (optionally
+  `test: true`) answers `201`, `status: QUEUED`. The run pins the flow's newest version
+  (`flowVersion`) and runs it to the end, even after a later save. `input` must pass the flow's
+  `inputSchema` (`400` at `/data/attributes/input/…`). An inactive flow is `409 FLOW_INACTIVE`
+  unless `test: true`; a test run runs the inactive flow as the caller and is listed only with
+  `filter[test]=true` (the static `GET /{slug}/api/flow-runs` adds `filter[test]=false`
+  otherwise, `kn_core::flow_runs`).
+- **One input shape**: a run's state starts as `{"input": …, "trigger": {"type": …}, "run": {id,
+  flow, version, startedAt}}` (`core_flows::state`), so a flow reads `$.input.<key>` whatever
+  started it. A map item's run state is `{"item", "index", "context"}`.
+- **Steps**: each state's attempt is a `flow-run-steps` row; `GET
+  /{slug}/api/flow-runs/{id}/steps` is the run's related link (the run must read, else `404`).
+  The flow's `stepLogging` keeps every step (`full`), only failed ones (`errors`) or none;
+  snapshots over `flows.step-log.max-snapshot-bytes` are cut and marked `truncated`.
+- **Tasks**: a `core` or `port` tool runs in its step job, outside the step's transaction, under
+  the task's `timeoutSeconds` (else the tool's, at most its `maxTimeoutSeconds`; 300 s by
+  default); the result commits in a second transaction unless the run moved on (a cancel).
+  `flow.invoke` and a tool of kind `flow` start a child run of the named flow's newest version as
+  the same actor (`parentRun`), at most `flows.run.max-depth` deep (`Flow.DepthExceeded`). A
+  `parallel` runs each branch as a child run; a `map` runs each item as one, at most
+  `maxConcurrency` (capped by `flows.map.max-concurrency`) at once, with `toleratedFailures`.
+  A child's uncaught failure cancels its siblings (`States.BranchFailed`, `States.ItemFailed`).
+- **Errors** (`flow-run-error.v1`: `{name, cause}`): `retry` re-runs the state after its backoff,
+  which is the next step job's due time (no worker sleeps); `catch` routes the error to its
+  `next` with the error at `resultPath`. Run-level errors are never caught: `States.RunTimeout`
+  (the flow's `timeoutSeconds`, else `flows.run.default-timeout-seconds`, at most
+  `flows.run.max-timeout-seconds`), `Flow.StepLimitExceeded` (`flows.run.max-steps` across the
+  whole run tree), `States.Abandoned` (a step job the queue gave up on).
+  `States.ResultTooLarge` is a state that makes the run state larger than
+  `flows.run.max-state-bytes`.
+- **Cancel**: `PATCH` with `status: CANCELLED` (nothing else) cancels the run and its children; a
+  tool's late result is discarded. A final run is `409 FLOW_RUN_FINAL`.
+- **Retry**: `POST /{slug}/api/flow-runs` with the relationship `retryOf` and `mode` (`full` or
+  `from-failure`) on a `FAILED` or `CANCELLED` root run; anything else is `409
+  FLOW_RUN_NOT_RETRYABLE`. The retry runs the same version with the same input as the original's
+  actor (`actorSource: ORIGINAL`); `from-failure` resumes at the state that failed, with the run
+  state from before it (kept on the run row). A caller who is not that actor needs a profile that
+  covers the actor's (`core_authz::run_as::RetryCovered`, `403 RUN_AS_NOT_PERMITTED`).
+- **Who a run acts as**: the caller (`CALLER`), the original's actor (`ORIGINAL`), or a scheduled
+  job's `runAs` (`RUN_AS`). A subflow keeps its parent's actor.
+- **Scheduled flows**: the job type `flow.run` (parameters `flow`, `input`) starts a run as the
+  job's `runAs`; the `job-runs` row stays `RUNNING` until the flow run ends and then ends the same
+  way, so `overlap: skip` sees a run in progress. A scheduled job's `parameters.flow` must name a
+  flow (`reference`) and its `input` pass the flow's `inputSchema`.
+- **Deleting a flow** with a run that has not ended is `409 FLOW_HAS_ACTIVE_RUNS` with
+  `meta.activeRuns` (at most 50 ids); ended runs stay, their `flow` cleared.
+- **Limits** (settings, platform and tenant scope, category `flows`):
+  `flows.run.default-timeout-seconds` (3600), `flows.run.max-timeout-seconds` (86400),
+  `flows.run.max-steps` (500), `flows.run.max-depth` (10), `flows.run.max-state-bytes` (262144),
+  `flows.map.max-items` (1000), `flows.map.max-concurrency` (10),
+  `flows.step-log.max-snapshot-bytes` (65536).

@@ -17,6 +17,7 @@ pub mod collections;
 mod concurrency;
 pub mod config;
 pub mod edge;
+pub mod flow_runs;
 mod lifecycle;
 pub mod migrate;
 pub mod protection;
@@ -262,12 +263,23 @@ pub(crate) fn service_on(wiring: Wiring, migrate_command: &'static str) -> Resul
     let search_jobs =
         core_search::jobs::Jobs::new(db.clone(), search_tenants, settings.clone(), search_indexer.clone());
     // Spec p3/01: the scheduler and the job workers; spec p3/04: the retention types, and the job
-    // port to kn-notify's internal listener when this install runs one.
+    // port to kn-notify's internal listener when this install runs one. Spec p3/03: the workers
+    // also run the flow engine's step jobs and the `flow.run` job type, on the workers' own queue
+    // so a step that enqueues the next wakes them.
     let job_scheduler = core_jobs::engine::scheduler(db.clone(), tenants.clone(), settings.clone());
-    let job_workers = core_jobs::engine::workers(
+    let job_queue = core_jobs::engine::queue();
+    let flow_engine = core_flow_runs::Engine::new(
+        db.clone(),
+        settings.clone(),
+        job_queue.clone(),
+        core_flow_runs::Tools::new(),
+    );
+    let flow_run_job = core_flow_runs::FlowRunJob::new(db.clone(), settings.clone(), job_queue.clone());
+    let job_workers = core_jobs::engine::workers_with(
         db.clone(),
         tenants.clone(),
         settings.clone(),
+        job_queue,
         core_jobs::engine::Engines {
             audit_queue: audit_queue.clone(),
             monthly_quotas: core_settings::quota::monthly_keys(),
@@ -278,6 +290,8 @@ pub(crate) fn service_on(wiring: Wiring, migrate_command: &'static str) -> Resul
                     .clone()
                     .map(|url| (NOTIFY_MODULE.to_owned(), url)),
             ),
+            types: vec![(core_flow_runs::JOB_TYPE, Arc::new(flow_run_job))],
+            handlers: vec![(core_flow_runs::STEP_KIND, Arc::new(flow_engine))],
         },
     );
     let collections = core_storage::UserCollections::new(db.clone(), Arc::new(collections::Scopes(tenants.clone())));

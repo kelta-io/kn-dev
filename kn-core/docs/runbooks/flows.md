@@ -1,0 +1,74 @@
+# Runbook: flow runs
+
+Flow runs (kn-dev spec p3/03, [`../flows.md`](../flows.md) → Runs) run in the `job workers` task
+on `public.job_queue`, one queue job of kind `core.flow-step` per state. A run's row
+(`flow_run`) holds its state between steps; `flow_run_step` is its step log. Run the queries
+below as `kn_platform` (or a superuser) on the primary; the app role sees nothing outside a
+transaction that binds it.
+
+## A run's statuses
+
+| Status | Means |
+|---|---|
+| `QUEUED` | written with its first step job; no step has run |
+| `RUNNING` | a step ran; `current_state` is where it is, `awaiting` set while it waits on child runs |
+| `SUCCEEDED` | ended; `output` is the run's output |
+| `FAILED` | `error` is `{name, cause}`; run-level names: `States.RunTimeout`, `Flow.StepLimitExceeded`, `States.Abandoned` |
+| `CANCELLED` | a user cancelled it or its parent, or a sibling's failure cancelled it |
+
+A run's tree shares `root_run_id`; children carry `parent_run_id` and `depth`. A run started by a
+scheduled job has `job_run_id`, and that `job_run` stays `RUNNING` until the flow run ends.
+
+## Stuck runs
+
+A run that has not ended within its timeout is failed by its deadline job (`{"runId", "deadline":
+true}`), so a run past its deadline with no deadline job left is the thing to look at:
+
+```sql
+SELECT r.tenant_id, r.id, r.flow_name, r.status, r.current_state, r.attempt, r.deadline_at,
+       r.awaiting IS NOT NULL AS waiting
+FROM flow_run r
+WHERE r.status IN ('QUEUED', 'RUNNING') AND r.deadline_at < now() - interval '5 minutes'
+ORDER BY r.deadline_at LIMIT 50;
+```
+
+Its queue jobs (`payload->>'runId'` is the run; `token` a step, `wait` a child's wake,
+`deadline` the run timeout):
+
+```sql
+SELECT id, kind, payload, attempts, run_at, lease IS NOT NULL AS leased, leased_until
+FROM job_queue WHERE tenant_id = $1 AND payload->>'runId' = $2;
+```
+
+- **No job and not waiting**: the step job was lost (a dead job, below). Cancel the run through
+  the API (`PATCH /{slug}/api/flow-runs/{id}` with `status: CANCELLED`), then retry it.
+- **Waiting** (`awaiting` set): look at its children
+  (`SELECT id, status FROM flow_run WHERE parent_run_id = $1`). A child's end enqueues the
+  parent's wake; a parent whose children all ended but which is still waiting lost that job.
+  Cancel and retry as above.
+- **A leased job past `leased_until`**: its process died; any process reclaims it. The state in
+  flight runs again with the same step id, at most `maxAttempts` (3) times, then the run fails
+  with `States.Abandoned`.
+
+## Dead step jobs
+
+A step job the queue could not record goes to `job_queue_dead` and the engine fails the run with
+`States.Abandoned`:
+
+```sql
+SELECT id, tenant_id, payload, attempts, reason, last_error, dead_at FROM job_queue_dead
+WHERE kind = 'core.flow-step' ORDER BY dead_at DESC LIMIT 50;
+```
+
+Do not replay a dead step job by hand: its run already ended. Retry the run through the API.
+
+## Limits that end runs
+
+`flows.run.max-steps` counts every step of a run tree; `flows.run.max-state-bytes` caps the run
+state after each state; `flows.run.max-depth` caps subflow nesting. Raise them per tenant as
+settings (`/{slug}/api/admin/settings`); they apply to the next step, not to a step in flight.
+
+## Deleting a flow
+
+A flow with a run that has not ended is `409 FLOW_HAS_ACTIVE_RUNS`, `meta.activeRuns` listing up
+to 50 run ids. Cancel them first. Ended runs stay, with `flow_id` cleared and `flow_name` kept.

@@ -41,6 +41,8 @@ pub fn reserved_segments() -> Vec<String> {
     // `/api/credential-tests` (`POST`, spec p3/05 C15) is that package collection's own route:
     // its list and rows stay the generic record routes.
     kernel.insert(crate::vault::credential_test::CREDENTIAL_TESTS.to_owned());
+    // `/api/flow-runs` and its `/{id}/steps` (spec p3/03 C1, C18) are that package collection's.
+    kernel.insert(core_flow_runs::FLOW_RUNS.to_owned());
     let table = crate::routes::route_table();
     core_api::routes::reserved_names(
         table.iter().map(|route| route.path),
@@ -177,11 +179,15 @@ fn bind_authorization(
     let builder = core_metadata::flows::Rules::bind(builder, settings);
     let builder = core_metadata::ui_messages::Rules::bind(builder);
     let builder = core_jobs::hooks::bind(builder, settings, core_jobs::engine::queue());
-    // Spec p3/06 C17 (c): a row that runs as another user needs the writer to hold their rights.
+    // Spec p3/03: launch, retry and cancel of flow runs; a flow's delete guard; `flow.run` jobs.
+    let builder = core_flow_runs::hooks::bind(builder, settings, core_jobs::engine::queue());
+    // Spec p3/06 C17 (c): a row that runs as another user needs the writer to hold their rights;
+    // spec p3/03 C13: so does a retry of another user's run.
     let builder = match authorization {
         Some(authorization) => {
             let collections = [core_metadata::flows::FLOWS, core_jobs::catalog::SCHEDULED_JOBS];
-            core_authz::run_as::RunAsCovered::bind(builder, authorization, &collections)
+            let builder = core_authz::run_as::RunAsCovered::bind(builder, authorization, &collections);
+            core_authz::run_as::RetryCovered::bind(builder, authorization)
         }
         None => builder,
     };

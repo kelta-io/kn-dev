@@ -32,6 +32,8 @@ pub struct TypeRun<'a> {
     pub run_id: Uuid,
     /// The scheduled job's parameters, checked against the type's schema.
     pub parameters: &'a Value,
+    /// The scheduled job's `runAs` email: the user a `runsAs: user` type acts as (spec p3/03 C16).
+    pub run_as: Option<&'a str>,
     /// The slot the run is for.
     pub due_at: jiff::Timestamp,
     /// When the queue gives up on this attempt: its start plus the run's timeout (rule 8).
@@ -54,12 +56,27 @@ pub enum TypeFailure {
     Transient(String),
     /// Final: `FAILED` `HANDLER_FAILED`.
     Failed(String),
+    /// Final: `FAILED` with one of the run's other codes (`TARGET_MISSING`, `TARGET_INACTIVE`,
+    /// `PARAMETERS_INVALID`).
+    Refused {
+        /// The run's `errorCode`.
+        code: &'static str,
+        /// The run's `errorDetail`.
+        detail: String,
+    },
 }
 
 /// The engine of one job type.
 pub trait TypeHandler: Send + Sync {
     /// One attempt.
     fn run<'a>(&'a self, run: TypeRun<'a>) -> BoxFuture<'a, Result<TypeOutput, TypeFailure>>;
+
+    /// Whether a run that worked only started its work: the run stays `RUNNING`, holds no
+    /// worker, and its type ends it with [`finish`] (spec p3/03 C16: `flow.run` ends with its
+    /// flow run). Its output is then ignored.
+    fn detached(&self) -> bool {
+        false
+    }
 }
 
 /// The `core.job-run` handler.
@@ -75,6 +92,7 @@ struct Loaded {
     status: String,
     job_type: String,
     parameters: Value,
+    run_as: Option<String>,
     due_at: jiff::Timestamp,
 }
 
@@ -165,14 +183,22 @@ impl RunHandler {
             tenant: &job.tenant,
             run_id,
             parameters: &run.parameters,
+            run_as: run.run_as.as_deref(),
             due_at: run.due_at,
             deadline,
         };
+        let detached = matches!(&engine, Engine::Core(handler) if handler.detached());
         let result = match engine {
             Engine::Core(handler) => handler.run(type_run).await,
             Engine::Module(module) => self.modules.run(&module, &ty.key, type_run).await,
         };
         match result {
+            Ok(_) if detached => {
+                let mut tx = self.db.begin_tenant(&job.tenant).await?;
+                job.complete(&mut tx).await?;
+                tx.commit().await?;
+                Ok(Outcome::Done)
+            }
             Ok(done) => {
                 let limit = self.output_limit(&job.tenant).await;
                 let output = capped(done.output, limit);
@@ -197,6 +223,13 @@ impl RunHandler {
             Err(TypeFailure::Failed(error)) => {
                 let mut tx = self.db.begin_tenant(&job.tenant).await?;
                 finish(&mut tx, run_id, Finish::failed("HANDLER_FAILED", &error)).await?;
+                job.complete(&mut tx).await?;
+                tx.commit().await?;
+                Ok(Outcome::Done)
+            }
+            Err(TypeFailure::Refused { code, detail }) => {
+                let mut tx = self.db.begin_tenant(&job.tenant).await?;
+                finish(&mut tx, run_id, Finish::failed(code, &detail)).await?;
                 job.complete(&mut tx).await?;
                 tx.commit().await?;
                 Ok(Outcome::Done)
@@ -271,10 +304,13 @@ fn is_final(status: &str) -> bool {
     matches!(status, "SUCCEEDED" | "FAILED" | "SKIPPED" | "CANCELLED")
 }
 
+/// A run's row: status, type, parameters, `runAs`, and its slot in microseconds.
+type LoadedRow = (String, String, Option<Value>, Option<String>, i64);
+
 async fn load(tx: &mut TenantTx<'_>, run_id: Uuid) -> Result<Option<Loaded>, sqlx::Error> {
     let tenant = tx.tenant().as_uuid();
-    let row: Option<(String, String, Option<Value>, i64)> = sqlx::query_as(
-        "SELECT r.status, r.job_type, s.parameters, (extract(epoch FROM r.due_at) * 1000000)::bigint FROM job_run r \
+    let row: Option<LoadedRow> = sqlx::query_as(
+        "SELECT r.status, r.job_type, s.parameters, s.run_as, (extract(epoch FROM r.due_at) * 1000000)::bigint FROM job_run r \
          LEFT JOIN scheduled_job s ON s.tenant_id = r.tenant_id AND s.id = r.scheduled_job_id \
          WHERE r.tenant_id = $1 AND r.id = $2 FOR UPDATE OF r",
     )
@@ -282,21 +318,27 @@ async fn load(tx: &mut TenantTx<'_>, run_id: Uuid) -> Result<Option<Loaded>, sql
     .bind(run_id)
     .fetch_optional(tx.conn())
     .await?;
-    Ok(row.map(|(status, job_type, parameters, due_us)| Loaded {
+    Ok(row.map(|(status, job_type, parameters, run_as, due_us)| Loaded {
         status,
         job_type,
         parameters: parameters.unwrap_or_else(|| json!({})),
+        run_as,
         due_at: jiff::Timestamp::from_microsecond(due_us).unwrap_or(jiff::Timestamp::UNIX_EPOCH),
     }))
 }
 
 /// A run's final state.
-pub(crate) struct Finish<'a> {
-    pub(crate) status: &'static str,
-    pub(crate) error_code: Option<&'static str>,
-    pub(crate) error_detail: Option<&'a str>,
-    pub(crate) output: Option<Value>,
-    pub(crate) dry_run: Option<bool>,
+pub struct Finish<'a> {
+    /// `SUCCEEDED`, `FAILED`, `SKIPPED` or `CANCELLED`.
+    pub status: &'static str,
+    /// Why it failed.
+    pub error_code: Option<&'static str>,
+    /// The failure, in a sentence (cut to 1000 characters).
+    pub error_detail: Option<&'a str>,
+    /// The type's summary.
+    pub output: Option<Value>,
+    /// Whether the run changed nothing.
+    pub dry_run: Option<bool>,
 }
 
 impl<'a> Finish<'a> {
@@ -311,7 +353,8 @@ impl<'a> Finish<'a> {
         }
     }
 
-    pub(crate) fn failed(code: &'static str, detail: &'a str) -> Self {
+    /// `FAILED` with `code`.
+    pub fn failed(code: &'static str, detail: &'a str) -> Self {
         Self {
             status: "FAILED",
             error_code: Some(code),
@@ -322,8 +365,9 @@ impl<'a> Finish<'a> {
     }
 }
 
-/// Ends run `run_id` and records it on its scheduled job, in `tx`.
-pub(crate) async fn finish(tx: &mut TenantTx<'_>, run_id: Uuid, end: Finish<'_>) -> Result<(), sqlx::Error> {
+/// Ends run `run_id` and records it on its scheduled job, in `tx`. A run already final is left
+/// as it is.
+pub async fn finish(tx: &mut TenantTx<'_>, run_id: Uuid, end: Finish<'_>) -> Result<(), sqlx::Error> {
     let detail = end.error_detail.map(|d| d.chars().take(1000).collect::<String>());
     sqlx::query(
         "WITH r AS ( \
@@ -331,7 +375,8 @@ pub(crate) async fn finish(tx: &mut TenantTx<'_>, run_id: Uuid, end: Finish<'_>)
                    started_at = COALESCE(started_at, now()), finished_at = now(), \
                    duration_ms = (extract(epoch FROM now() - COALESCE(started_at, now())) * 1000)::integer, \
                    updated_at = now() \
-            WHERE tenant_id = $1 AND id = $2 RETURNING scheduled_job_id, finished_at, status) \
+            WHERE tenant_id = $1 AND id = $2 AND status IN ('QUEUED', 'RUNNING') \
+            RETURNING scheduled_job_id, finished_at, status) \
          UPDATE scheduled_job s SET last_run_at = r.finished_at, last_status = r.status \
          FROM r WHERE s.tenant_id = $1 AND s.id = r.scheduled_job_id",
     )

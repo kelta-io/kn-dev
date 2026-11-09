@@ -1,0 +1,37 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/flows/flow-run-trigger.v1.schema.json",
+  "title": "Flow run trigger v1",
+  "description": "How a flow run started: a `flow-runs` resource's `trigger` attribute and the run state's `$.trigger` (kn-dev spec p3/03 C2). `launch` is `POST /api/flow-runs`, `schedule` a `flow.run` scheduled job, `retry` a retry of a final run, `subflow` a task of `flow.invoke` or of a tenant subflow tool; `branch` and `item` are the child runs of a parallel branch and a map item, with their `index` (C10). Later slices add `record`, `event` and `webhook`.",
+  "type": "object",
+  "required": [
+    "type"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "type": {
+      "enum": [
+        "launch",
+        "schedule",
+        "retry",
+        "subflow",
+        "branch",
+        "item"
+      ]
+    },
+    "index": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "The branch's or the item's position, from 0: only on `branch` and `item`."
+    }
+  },
+  "examples": [
+    {
+      "type": "launch"
+    },
+    {
+      "type": "item",
+      "index": 2
+    }
+  ]
+}

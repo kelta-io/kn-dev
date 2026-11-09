@@ -1,0 +1,130 @@
+{
+  "name": "flow-run-steps",
+  "displayName": "Flow run steps",
+  "description": "One attempt of one state of a flow run (spec p3/03 R5, C5), by the flow's step-logging level. The engine writes them; the API only reads them, with MANAGE_WORKFLOWS.",
+  "table": "flow_run_step",
+  "kind": "log",
+  "readPermission": [
+    "MANAGE_WORKFLOWS"
+  ],
+  "writePermission": [
+    "MANAGE_WORKFLOWS"
+  ],
+  "fields": [
+    {
+      "name": "run",
+      "type": "LOOKUP",
+      "column": "run_id",
+      "required": true,
+      "reference": {
+        "collection": "flow-runs"
+      },
+      "systemMaintained": true,
+      "description": "The run."
+    },
+    {
+      "name": "sequence",
+      "type": "INTEGER",
+      "systemMaintained": true,
+      "description": "Its place in the run, from 1."
+    },
+    {
+      "name": "stateName",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 200
+      },
+      "systemMaintained": true,
+      "description": "The state."
+    },
+    {
+      "name": "stateType",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 20
+      },
+      "systemMaintained": true,
+      "description": "The state's type."
+    },
+    {
+      "name": "tool",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 100
+      },
+      "systemMaintained": true,
+      "description": "A task's tool."
+    },
+    {
+      "name": "status",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 10,
+        "pattern": "^(RUNNING|SUCCEEDED|FAILED)$"
+      },
+      "systemMaintained": true,
+      "description": "RUNNING, SUCCEEDED or FAILED."
+    },
+    {
+      "name": "attempt",
+      "type": "INTEGER",
+      "systemMaintained": true,
+      "description": "The attempt of the state, from 1."
+    },
+    {
+      "name": "caught",
+      "type": "BOOLEAN",
+      "systemMaintained": true,
+      "description": "A catch took its error."
+    },
+    {
+      "name": "retrying",
+      "type": "BOOLEAN",
+      "systemMaintained": true,
+      "description": "A retry of the state follows."
+    },
+    {
+      "name": "input",
+      "type": "JSON",
+      "systemMaintained": true,
+      "description": "The run state the state read, capped at flows.step-log.max-snapshot-bytes."
+    },
+    {
+      "name": "output",
+      "type": "JSON",
+      "systemMaintained": true,
+      "description": "The run state it passed on, capped the same way."
+    },
+    {
+      "name": "truncated",
+      "type": "BOOLEAN",
+      "systemMaintained": true,
+      "description": "A snapshot was over the cap and replaced by its size."
+    },
+    {
+      "name": "error",
+      "type": "JSON",
+      "schema": "https://schemas.kelta.io/kn-protocol/schemas/flows/flow-run-error.v1.schema.json",
+      "systemMaintained": true,
+      "description": "The error it raised (kn-protocol flow-run-error.v1)."
+    },
+    {
+      "name": "startedAt",
+      "type": "DATETIME",
+      "systemMaintained": true,
+      "description": "When the attempt started."
+    },
+    {
+      "name": "finishedAt",
+      "type": "DATETIME",
+      "systemMaintained": true,
+      "description": "When it ended."
+    },
+    {
+      "name": "durationMs",
+      "type": "INTEGER",
+      "systemMaintained": true,
+      "description": "How long it took."
+    }
+  ]
+}

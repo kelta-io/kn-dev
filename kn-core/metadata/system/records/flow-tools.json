@@ -1,0 +1,39 @@
+{
+  "collection": "flow-tools",
+  "records": [
+    {
+      "key": "flow.invoke",
+      "displayName": "Run a flow",
+      "category": "flows",
+      "description": "Runs the current version of the flow named by flow with input as a child run of the same actor, waits for it without holding a worker, and returns its final run state. Its uncaught failure is Flow.Failed (its error's name in the cause); a child past flows.run.max-depth is Flow.DepthExceeded (spec p3/03 C11).",
+      "kind": "core",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "flow"
+        ],
+        "properties": {
+          "flow": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,62}$",
+            "description": "The name of the flow to run."
+          },
+          "input": {
+            "type": "object",
+            "description": "The child run's input, checked against the flow's inputSchema."
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object"
+      },
+      "errors": [
+        "Flow.Failed",
+        "Flow.DepthExceeded"
+      ],
+      "idempotent": true,
+      "since": "p3/03"
+    }
+  ]
+}

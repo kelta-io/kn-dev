@@ -165,6 +165,7 @@ fn table(routes: Routes<CoreState>) -> Routes<CoreState> {
     let routes = CoreRealtime::add(routes);
     let routes = core_search::api::add::<CoreState, RecordGate>(routes);
     let routes = crate::vault::add(routes);
+    let routes = crate::flow_runs::add(routes);
     core_api::routes::add::<CoreState, RecordGate>(routes)
 }
 

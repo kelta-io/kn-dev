@@ -1,0 +1,265 @@
+//! Error names and what a state does with one (spec p3/03 C5, C6, C8; p3/02 C15, C16): the
+//! engine's names, `States.ALL`, a retrier's backoff and a catcher's target. kn-protocol's
+//! `flow-run-error.v1` is the shape `{name, cause}`.
+
+use std::time::Duration;
+
+use serde_json::{Map, Value, json};
+
+/// Matches every name except the run-level ones.
+pub const ALL: &str = "States.ALL";
+/// A task past its timeout.
+pub const TIMEOUT: &str = "States.Timeout";
+/// A tool failure without a name of its own.
+pub const TASK_FAILED: &str = "States.TaskFailed";
+/// Resolved parameters outside the tool's `inputSchema`.
+pub const PARAMETERS_INVALID: &str = "States.ParametersInvalid";
+/// A singular query that selects nothing.
+pub const PATH_NOT_FOUND: &str = "States.PathNotFound";
+/// A choice with no rule that holds and no default.
+pub const NO_CHOICE_MATCHED: &str = "States.NoChoiceMatched";
+/// A run state over `flows.run.max-state-bytes`.
+pub const RESULT_TOO_LARGE: &str = "States.ResultTooLarge";
+/// A parallel branch's uncaught error.
+pub const BRANCH_FAILED: &str = "States.BranchFailed";
+/// More map items failed than the map tolerates.
+pub const ITEM_FAILED: &str = "States.ItemFailed";
+/// A subflow's uncaught error.
+pub const FLOW_FAILED: &str = "Flow.Failed";
+/// A subflow past `flows.run.max-depth`.
+pub const DEPTH_EXCEEDED: &str = "Flow.DepthExceeded";
+/// A `fail` state without an `error`.
+pub const FAILED: &str = "States.Failed";
+
+/// The run's `timeoutSeconds` passed (run-level).
+pub const RUN_TIMEOUT: &str = "States.RunTimeout";
+/// The run tree passed `flows.run.max-steps` (run-level).
+pub const STEP_LIMIT_EXCEEDED: &str = "Flow.StepLimitExceeded";
+/// The step's worker stopped on its last attempt (run-level).
+pub const ABANDONED: &str = "States.Abandoned";
+
+/// The names no catcher and no retrier takes, `States.ALL` included: they end the run.
+pub const RUN_LEVEL: [&str; 3] = [RUN_TIMEOUT, STEP_LIMIT_EXCEEDED, ABANDONED];
+
+/// The longest `cause`.
+pub const MAX_CAUSE: usize = 1000;
+
+/// An error a state raised: its name and a cause without record values.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FlowError {
+    /// What Retry and Catch match.
+    pub name: String,
+    /// What happened, at most [`MAX_CAUSE`] characters.
+    pub cause: Option<String>,
+}
+
+impl FlowError {
+    /// `name` with `cause`, cut to [`MAX_CAUSE`] characters.
+    pub fn new(name: &str, cause: impl Into<String>) -> Self {
+        let cause: String = cause.into();
+        Self {
+            name: name.to_owned(),
+            cause: Some(cause.chars().take(MAX_CAUSE).collect()),
+        }
+    }
+
+    /// `name` without a cause.
+    pub fn named(name: &str) -> Self {
+        Self {
+            name: name.to_owned(),
+            cause: None,
+        }
+    }
+
+    /// Whether no catcher may take it (C8).
+    pub fn is_run_level(&self) -> bool {
+        RUN_LEVEL.contains(&self.name.as_str())
+    }
+
+    /// `{name, cause}`, as a run, a step and a catcher's `resultPath` hold it.
+    pub fn to_json(&self) -> Value {
+        let mut error = Map::new();
+        error.insert("name".into(), json!(self.name));
+        if let Some(cause) = &self.cause {
+            error.insert("cause".into(), json!(cause));
+        }
+        Value::Object(error)
+    }
+
+    /// An error of a child run as its parent's task sees it: `wrapper` (`Flow.Failed`,
+    /// `States.BranchFailed`, `States.ItemFailed`) with the child's name and cause in `cause`.
+    pub fn wrapped(&self, wrapper: &str) -> Self {
+        let cause = match &self.cause {
+            Some(cause) => format!("{}: {cause}", self.name),
+            None => self.name.clone(),
+        };
+        Self::new(wrapper, cause)
+    }
+
+    /// The error a stored `{name, cause}` holds, `None` when it is not one.
+    pub fn from_json(value: &Value) -> Option<Self> {
+        let name = value.get("name")?.as_str()?;
+        Some(Self {
+            name: name.to_owned(),
+            cause: value.get("cause").and_then(Value::as_str).map(str::to_owned),
+        })
+    }
+}
+
+/// Whether `error_equals` (a retrier's or a catcher's) takes `name`: `States.ALL` takes every
+/// name but the run-level ones, which nothing takes (C6, C8).
+pub fn matches(error_equals: &Value, name: &str) -> bool {
+    if RUN_LEVEL.contains(&name) {
+        return false;
+    }
+    error_equals
+        .as_array()
+        .is_some_and(|names| names.iter().filter_map(Value::as_str).any(|n| n == ALL || n == name))
+}
+
+/// What a state does with an error it raised on attempt `attempt` (from 1).
+#[derive(Clone, Debug, PartialEq)]
+pub enum Route {
+    /// Run the state again after `delay`.
+    Retry {
+        /// The backoff: `intervalSeconds × backoffRate^(n−1)`, at most `maxIntervalSeconds`.
+        delay: Duration,
+    },
+    /// Go to `next`, the error at `result_path` (`None` discards it).
+    Catch {
+        /// The catcher's target.
+        next: String,
+        /// The catcher's `resultPath`, default `$.error`.
+        result_path: Option<String>,
+    },
+    /// Nothing takes it: the machine fails.
+    Raise,
+}
+
+/// The route of `error` through `retry` (the state's, else its tool's default) and `catch`
+/// (spec p3/02 C15, C16): the first retrier whose `errorEquals` matches applies, and retries
+/// while it has retries left; then the first matching catcher.
+pub fn route(retry: Option<&Value>, catch: Option<&Value>, error: &FlowError, attempt: u32) -> Route {
+    let retriers = retry.and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
+    if let Some(retrier) = retriers.iter().find(|retrier| {
+        retrier
+            .get("errorEquals")
+            .is_some_and(|names| matches(names, &error.name))
+    }) {
+        let max = retrier.get("maxRetries").and_then(Value::as_u64).unwrap_or(3);
+        if u64::from(attempt) <= max {
+            return Route::Retry {
+                delay: backoff(retrier, attempt),
+            };
+        }
+    }
+    let catchers = catch.and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
+    if let Some(catcher) = catchers.iter().find(|catcher| {
+        catcher
+            .get("errorEquals")
+            .is_some_and(|names| matches(names, &error.name))
+    }) {
+        let next = catcher
+            .get("next")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned();
+        let result_path = match catcher.get("resultPath") {
+            None => Some("$.error".to_owned()),
+            Some(Value::Null) => None,
+            Some(path) => path.as_str().map(str::to_owned),
+        };
+        return Route::Catch { next, result_path };
+    }
+    Route::Raise
+}
+
+/// The wait before retry `n` (after attempt `n` failed): `intervalSeconds` (default 1) ×
+/// `backoffRate` (default 2) ^ (n − 1), at most `maxIntervalSeconds`, at most a day.
+pub fn backoff(retrier: &Value, attempt: u32) -> Duration {
+    let interval = retrier.get("intervalSeconds").and_then(Value::as_f64).unwrap_or(1.0);
+    let rate = retrier.get("backoffRate").and_then(Value::as_f64).unwrap_or(2.0);
+    let exponent = i32::try_from(attempt.saturating_sub(1)).unwrap_or(i32::MAX);
+    let mut seconds = interval * rate.powi(exponent);
+    if let Some(cap) = retrier.get("maxIntervalSeconds").and_then(Value::as_f64) {
+        seconds = seconds.min(cap);
+    }
+    Duration::from_secs_f64(seconds.clamp(0.0, 86_400.0))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn states_all_skips_run_level_errors() {
+        let all = json!([ALL]);
+        for name in [TIMEOUT, TASK_FAILED, FLOW_FAILED, BRANCH_FAILED, "Acc.Boom"] {
+            assert!(matches(&all, name), "{name}");
+        }
+        for name in RUN_LEVEL {
+            assert!(!matches(&all, name), "{name}");
+            assert!(
+                !matches(&json!([name]), name),
+                "{name} is not taken even by its own name"
+            );
+        }
+        assert!(matches(&json!(["Acc.Boom"]), "Acc.Boom"));
+        assert!(!matches(&json!(["Acc.Boom"]), "Acc.Other"));
+    }
+
+    #[test]
+    fn the_first_matching_retrier_applies_then_the_first_catcher() {
+        let retry = json!([
+            {"errorEquals": ["Flow.Failed"], "maxRetries": 2, "intervalSeconds": 1, "backoffRate": 3},
+            {"errorEquals": ["States.ALL"], "maxRetries": 9}
+        ]);
+        let catch = json!([{"errorEquals": ["States.ALL"], "next": "Done"}]);
+        let error = FlowError::named(FLOW_FAILED);
+        assert_eq!(
+            route(Some(&retry), Some(&catch), &error, 1),
+            Route::Retry {
+                delay: Duration::from_secs(1)
+            }
+        );
+        assert_eq!(
+            route(Some(&retry), Some(&catch), &error, 2),
+            Route::Retry {
+                delay: Duration::from_secs(3)
+            }
+        );
+        assert_eq!(
+            route(Some(&retry), Some(&catch), &error, 3),
+            Route::Catch {
+                next: "Done".into(),
+                result_path: Some("$.error".into())
+            },
+            "the first matching retrier is spent; the second is not consulted"
+        );
+        assert_eq!(route(None, None, &error, 1), Route::Raise);
+        assert_eq!(
+            route(None, Some(&catch), &FlowError::named(RUN_TIMEOUT), 1),
+            Route::Raise
+        );
+    }
+
+    #[test]
+    fn backoff_is_capped() {
+        let retrier = json!({"errorEquals": ["X"], "intervalSeconds": 2, "backoffRate": 2, "maxIntervalSeconds": 5});
+        assert_eq!(backoff(&retrier, 1), Duration::from_secs(2));
+        assert_eq!(backoff(&retrier, 2), Duration::from_secs(4));
+        assert_eq!(backoff(&retrier, 3), Duration::from_secs(5));
+    }
+
+    #[test]
+    fn a_wrapped_error_keeps_the_childs_name_in_its_cause() {
+        let child = FlowError::new("Acc.Boom", "it failed on purpose");
+        let wrapped = child.wrapped(FLOW_FAILED);
+        assert_eq!(wrapped.name, FLOW_FAILED);
+        assert_eq!(wrapped.cause.as_deref(), Some("Acc.Boom: it failed on purpose"));
+        assert_eq!(
+            FlowError::new("X", "y".repeat(2000)).cause.map(|c| c.len()),
+            Some(MAX_CAUSE)
+        );
+    }
+}

@@ -403,6 +403,18 @@ pub const CORE_FILES: &[(&str, &str)] = &[
         include_str!("../../../metadata/system/collections/flows.json"),
     ),
     (
+        "records/flow-tools.json",
+        include_str!("../../../metadata/system/records/flow-tools.json"),
+    ),
+    (
+        "collections/flow-runs.json",
+        include_str!("../../../metadata/system/collections/flow-runs.json"),
+    ),
+    (
+        "collections/flow-run-steps.json",
+        include_str!("../../../metadata/system/collections/flow-run-steps.json"),
+    ),
+    (
         "collections/credential-types.json",
         include_str!("../../../metadata/system/collections/credential-types.json"),
     ),

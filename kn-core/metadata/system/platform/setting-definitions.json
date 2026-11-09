@@ -3397,6 +3397,142 @@
       "exposure": "admin"
     },
     {
+      "key": "flows.run.default-timeout-seconds",
+      "label": "Flow run timeout",
+      "description": "A run's deadline when its flow sets no timeoutSeconds; time spent WAITING counts (spec p3/03 C8).",
+      "category": "flows",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 604800
+      },
+      "default": 3600,
+      "allowedScopes": [
+        "platform",
+        "tier"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "flows.run.max-timeout-seconds",
+      "label": "Flow run timeout ceiling",
+      "description": "The longest deadline a run gets, whatever its flow says (spec p3/03 C8).",
+      "category": "flows",
+      "schema": {
+        "type": "integer",
+        "minimum": 60,
+        "maximum": 604800
+      },
+      "default": 86400,
+      "allowedScopes": [
+        "platform",
+        "tier"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "flows.run.max-steps",
+      "label": "Flow run steps",
+      "description": "The most states one run tree executes, attempts and child runs included; past it the run fails Flow.StepLimitExceeded (spec p3/03 C9).",
+      "category": "flows",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 100000
+      },
+      "default": 500,
+      "allowedScopes": [
+        "platform",
+        "tier"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "flows.run.max-depth",
+      "label": "Subflow depth",
+      "description": "How deep subflows may call subflows; past it the task fails Flow.DepthExceeded (spec p3/03 C9).",
+      "category": "flows",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 50
+      },
+      "default": 10,
+      "allowedScopes": [
+        "platform",
+        "tier"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "flows.run.max-state-bytes",
+      "label": "Flow run state size",
+      "description": "The largest run state, in bytes of compact JSON; a larger one fails the state States.ResultTooLarge (spec p3/03 C9).",
+      "category": "flows",
+      "schema": {
+        "type": "integer",
+        "minimum": 1024,
+        "maximum": 4194304
+      },
+      "default": 262144,
+      "allowedScopes": [
+        "platform",
+        "tier"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "flows.map.max-items",
+      "label": "Map items",
+      "description": "The most items one map state runs; more fail it States.ParametersInvalid (spec p3/03 C9).",
+      "category": "flows",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 100000
+      },
+      "default": 1000,
+      "allowedScopes": [
+        "platform",
+        "tier"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "flows.map.max-concurrency",
+      "label": "Map concurrency",
+      "description": "The most items of one map state that run at once, whatever its maxConcurrency (spec p3/03 C9).",
+      "category": "flows",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 100
+      },
+      "default": 10,
+      "allowedScopes": [
+        "platform",
+        "tier"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "flows.step-log.max-snapshot-bytes",
+      "label": "Step snapshot size",
+      "description": "The largest input or output snapshot a step keeps; a larger one is replaced by its size and marked truncated (spec p3/03 R6).",
+      "category": "flows",
+      "schema": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4194304
+      },
+      "default": 65536,
+      "allowedScopes": [
+        "platform",
+        "tier"
+      ],
+      "exposure": "admin"
+    },
+    {
       "key": "vault.secret.max-bytes",
       "label": "Credential secret size",
       "description": "The largest secret a credential holds, in bytes of its RFC 8785 form; a larger one is refused at /data/attributes/secret (spec p3/05 C22).",

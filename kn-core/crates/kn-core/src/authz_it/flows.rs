@@ -260,7 +260,7 @@ async fn refused_without_run_as_when_the_trigger_needs_one(pool: PgPoolOptions, 
 }
 
 /// C9, C11: a subflow tool names an existing flow with an input schema; the flow is kept while
-/// the tool names it; activation waits for slice p3/03; packages own every other kind.
+/// the tool names it; an active flow may call it (slice p3/03); packages own every other kind.
 #[sqlx::test(migrations = false)]
 async fn subflow_tool_names_an_existing_flow(pool: PgPoolOptions, connect: PgConnectOptions) {
     let h = Harness::new(pool, connect).await;
@@ -332,22 +332,7 @@ async fn subflow_tool_names_an_existing_flow(pool: PgPoolOptions, connect: PgCon
             Some(calls(true, json!({"name.$": "$.input.name"}))),
         )
         .await;
-    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
-    assert_eq!(
-        problems(&body),
-        [(
-            "/data/attributes/definition/states/Call/tool".to_owned(),
-            "FLOW_NOT_RUNNABLE".to_owned()
-        )]
-    );
-    let (status, body) = h
-        .flows(
-            Method::POST,
-            "flows",
-            Some(calls(false, json!({"name.$": "$.input.name"}))),
-        )
-        .await;
-    assert_eq!(status, StatusCode::CREATED, "{body}");
+    assert_eq!(status, StatusCode::CREATED, "subflow tools run since p3/03: {body}");
 
     let unset = json!({"data": {"type": "flows", "id": child, "attributes": {"inputSchema": null}}});
     let (status, body) = h.flows(Method::PATCH, &format!("flows/{child}"), Some(unset)).await;

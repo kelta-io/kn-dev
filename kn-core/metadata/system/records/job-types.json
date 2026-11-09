@@ -256,6 +256,53 @@
         "backoffSeconds": 60
       },
       "since": "p3/04"
+    },
+    {
+      "key": "flow.run",
+      "displayName": "Run a flow",
+      "description": "Starts a run of the flow named by flow with input, acting as the scheduled job's runAs user. The job run ends when its flow run ends, with the same status, and holds no worker meanwhile (spec p3/03 C16).",
+      "owner": "core",
+      "scopes": [
+        "tenant"
+      ],
+      "runsAs": "user",
+      "parametersSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "flow"
+        ],
+        "properties": {
+          "flow": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,62}$",
+            "description": "The name of the flow."
+          },
+          "input": {
+            "type": "object",
+            "description": "The run's input, checked against the flow's inputSchema."
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "flowRun"
+        ],
+        "properties": {
+          "flowRun": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "timeoutSeconds": 60,
+      "retry": {
+        "maxAttempts": 3,
+        "backoffSeconds": 10
+      },
+      "since": "p3/03"
     }
   ]
 }

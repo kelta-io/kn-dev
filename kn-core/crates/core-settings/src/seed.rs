@@ -333,6 +333,15 @@ mod tests {
         ("flows.definition.max-bytes", r#"262144"#, "P T N", "admin", false),
         ("flows.definition.max-depth", r#"5"#, "P T N", "admin", false),
         ("flows.definition.max-retry", r#"10"#, "P T N", "admin", false),
+        // Spec p3/03 C8, C9, R6.
+        ("flows.run.default-timeout-seconds", r#"3600"#, "P T", "admin", false),
+        ("flows.run.max-timeout-seconds", r#"86400"#, "P T", "admin", false),
+        ("flows.run.max-steps", r#"500"#, "P T", "admin", false),
+        ("flows.run.max-depth", r#"10"#, "P T", "admin", false),
+        ("flows.run.max-state-bytes", r#"262144"#, "P T", "admin", false),
+        ("flows.map.max-items", r#"1000"#, "P T", "admin", false),
+        ("flows.map.max-concurrency", r#"10"#, "P T", "admin", false),
+        ("flows.step-log.max-snapshot-bytes", r#"65536"#, "P T", "admin", false),
         // Spec p3/05 C22 (`vault.max-credentials` is the count quota `quota.credentials`).
         ("vault.secret.max-bytes", r#"16384"#, "P", "platform", false),
         ("quota.credentials", r#"200"#, "P T", "admin", true),

@@ -229,6 +229,7 @@ mod tests {
             tenant,
             run_id: Uuid::now_v7(),
             parameters,
+            run_as: None,
             due_at: jiff::Timestamp::UNIX_EPOCH,
             deadline,
         }

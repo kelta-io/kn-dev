@@ -616,10 +616,15 @@ job-types on Delete: scheduled-jobs.jobType
 job-types on Delete: scheduled-jobs.name
 scheduled-jobs on write jobType: job-types.key
 scheduled-jobs on write name: scheduled-jobs.name
+scheduled-jobs on AnyCreate: flows.inputSchema
+scheduled-jobs on AnyCreate: flows.name
+scheduled-jobs on AnyUpdate: flows.inputSchema
+scheduled-jobs on AnyUpdate: flows.name
 scheduled-jobs on AnyUpdate: job-types.key
 scheduled-jobs on AnyUpdate: scheduled-jobs.active
 scheduled-jobs on AnyUpdate: scheduled-jobs.cron
 scheduled-jobs on AnyUpdate: scheduled-jobs.jobType
+scheduled-jobs on AnyUpdate: scheduled-jobs.parameters
 scheduled-jobs on AnyUpdate: scheduled-jobs.runAs
 scheduled-jobs on AnyUpdate: scheduled-jobs.timeZone
 scheduled-jobs on AnyUpdate: scheduled-jobs.timeoutSeconds
@@ -705,9 +710,23 @@ flows on AnyUpdate: trigger-types.key
 flows on AnyUpdate: trigger-types.requiresRunAs
 flows on AnyUpdate: users.email
 flows on AnyUpdate: users.status
+flows on Delete: flow-runs.flow
+flows on Delete: flow-runs.status
 flows on Delete: flow-tools.flow
 flows on Delete: flow-tools.key
 flows on Delete: flows.name
+flow-runs on AnyCreate: flow-runs.actor
+flow-runs on AnyCreate: flow-runs.flow
+flow-runs on AnyCreate: flow-runs.flowName
+flow-runs on AnyCreate: flow-runs.flowVersion
+flow-runs on AnyCreate: flow-runs.input
+flow-runs on AnyCreate: flow-runs.parentRun
+flow-runs on AnyCreate: flow-runs.status
+flow-runs on AnyCreate: flow-runs.test
+flow-runs on AnyCreate: flows.active
+flow-runs on AnyCreate: flows.inputSchema
+flow-runs on AnyCreate: flows.name
+flow-runs on AnyUpdate: flow-runs.status
 credential-types on write key: credential-types.key
 credential-types on write key: credentials.credentialType
 credential-types on write key: credentials.name
