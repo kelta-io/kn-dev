@@ -7,7 +7,8 @@
 > **Repos:** kn-core (the interpreter on slice 01's queue, `flow-runs` and `flow-run-steps`, the
 > launch, cancel and retry actions, `flow.invoke` and tenant subflow tools, the `flow.run` job
 > type), kn-protocol (as spec text until Craig approves), kn-dev (`acceptance/automation/`) ·
-> **Extractor session:** the Phase 3 planner session, 2026-11-08 · **Implementer session:** —
+> **Extractor session:** the Phase 3 planner session, 2026-11-08 · **Implementer session:** the
+> p3/03 implementer session, 2026-11-08/09
 > **Reference:** `kelta-io/kelta` at `f0d4278` — trust the code at that SHA over any doc. It shows
 > the jobs, not the shapes: Java compatibility is dropped (Craig, 2026-11-02).
 
@@ -107,11 +108,44 @@ slices. Its cases are `acceptance/automation/tests/flow-runs.spec.ts` (`forSlice
 None for Craig. Design calls open to review:
 
 - **D1.** A run's state is stored as one JSON document per run (overwritten each step), and each
-  step row keeps only its snapshots. Retry `from-failure` needs the state before the failed step:
-  the step row of the failed state keeps its input state (not truncated, as `state_data` today)
-  until the run is retried or retention removes it.
+  step row keeps only its snapshots. Retry `from-failure` needs the state before the failed step.
+  *As built:* the run row keeps it (`resume_state`, and the state's name in `resume_at`) when the
+  run fails, not the step row: the step log's level and snapshot cap then never decide whether a
+  run can resume, and the step row stays a capped, display-only record.
 - **D2.** Step-logging `none` still writes a step row for a failed step whose error ends the run, so
   a failed run always shows where it failed.
+
+Design calls made while building (2026-11-09):
+
+- **D3.** The engine is its own crate, `core-flow-runs`, above `core-metadata` and `core-jobs`
+  (the flows' save rules live in `core-metadata`, which `core-flows` cannot depend on). The
+  interpreter stays pure in `core-flows` (`interpret`, `state`, `errors`, `log`); the test names in
+  §6 are where the tests are.
+- **D4.** Every C8 and C9 limit is a setting of scope platform and tenant (and tier through the
+  settings layers); none is "lowered only": the settings service has no such rule, and a tenant
+  value above the platform's ceiling is the operator's choice.
+- **D5.** `FLOW_NOT_LAUNCHABLE` is not used: a caller without `MANAGE_WORKFLOWS` gets the
+  collection's `403 FORBIDDEN` (R3) before any flow is read, as every collection write does.
+- **D6.** A `parallel` branch's run state is the parallel's effective input (after `inputPath` and
+  `parameters`), like a state's `$`. A branch's run has `trigger` `{type: branch, index}` and a map
+  item's `{type: item, index}` (`flow-run-trigger.v1`), beside `subflow` for a subflow task.
+- **D7.** A run's deadline is a queue job due at its timeout; it does nothing once the run ended.
+  A step job enqueued by an API write (launch, retry) waits for the workers' poll
+  (`jobs.queue.poll-ms`, 1 s by default): the API process's queue handle does not wake another
+  process's workers.
+- **D8.** The `flow.run` job type's own timeout and retry (60 s, 3 attempts) cover only starting
+  the run; the job run then waits, holding no worker, until the flow run ends (C16).
+- **D9.** A cancelled child counts as a failed one: it fails its parent's subflow task, its
+  parallel and its map item (under `toleratedFailures`).
+- **D10.** Retry rules: only a root run is retried (a child run is part of its parent's); a run
+  whose flow was deleted, or a `from-failure` retry of a run that failed before any state, is `409
+  FLOW_RUN_NOT_RETRYABLE`. A retry sends only `retryOf` and `mode`: `flow`, `input` or `test` is
+  `400 immutable` at that attribute; `mode` without `retryOf` is `400 required` at `retryOf`.
+- **D11.** C18's list default is the route's: `GET /api/flow-runs` adds `filter[test]=false` when
+  the request names no `filter[test]`, so its links carry it too. The route hands the list its
+  parameters (kn-core `core_api::records::list_with`) and never rewrites the request's URI: the
+  edge's `Kn-Assertion` signs the path and query, so a rewritten URI fails authentication.
+  `/steps` does the same with `filter[run]`.
 
 ## 6. Test map
 
@@ -149,23 +183,28 @@ None for Craig. Design calls open to review:
 
 | Rule | Test | Where |
 |---|---|---|
-| C4 | `core_flows::engine::crash_between_steps_repeats_at_most_one_state` | kn-core |
-| C4 | `core_flows::engine::backoff_is_the_next_jobs_run_at` | kn-core |
-| C8 | `core_flows::engine::task_timeout_raises_states_timeout`, `…::run_timeout_is_not_catchable` | kn-core |
-| C9 | `core_flows::engine::child_steps_count_toward_the_root_limit` | kn-core |
-| C9 | `core_flows::engine::oversized_state_fails_the_step` | kn-core |
-| C10 | `core_flows::engine::branch_failure_cancels_siblings` | kn-core |
-| C12 | `core_flows::engine::cancel_discards_the_in_flight_result_and_cancels_children` | kn-core |
-| C13 | `core_flows::retry::another_actors_run_needs_a_superset_of_their_grants` (a member's run retried by a member of another profile is `403`; the same profile and a superset pass) | kn-core |
-| C17, R13 | `core_flows::hooks::delete_with_active_runs_is_refused` (a waiting run in the black-box case lands with slice 08) | kn-core |
-| C19 | `core_flows::engine::abandoned_step_fails_the_run` | kn-core |
-| C6 | `core_flows::errors::states_all_skips_run_level_errors` | kn-core |
-| R6 | `core_flows::log::snapshot_over_the_cap_is_marked_truncated` | kn-core |
-| C2 | `core_flows::state::one_shape_per_trigger` | kn-core |
+| C4 | `kn_core::records_it::flow_runs::crash_between_steps_repeats_at_most_one_state` | kn-core |
+| C4 | `kn_core::records_it::flow_runs::backoff_is_the_next_jobs_run_at` | kn-core |
+| C8 | `kn_core::records_it::flow_runs::task_timeout_raises_states_timeout`, `…::run_timeout_is_not_catchable` | kn-core |
+| C9 | `kn_core::records_it::flow_runs::child_steps_count_toward_the_root_limit` | kn-core |
+| C9 | `kn_core::records_it::flow_runs::oversized_state_fails_the_step` | kn-core |
+| C10 | `kn_core::records_it::flow_runs::branch_failure_cancels_siblings` | kn-core |
+| C12 | `kn_core::records_it::flow_runs::cancel_discards_the_in_flight_result_and_cancels_children` | kn-core |
+| C13 | `kn_core::authz_it::flow_runs::another_actors_run_needs_a_superset_of_their_grants` (a member's run retried by a member of another profile is `403`; the same profile and a superset pass) | kn-core |
+| C17, R13 | `kn_core::records_it::flow_runs::delete_with_active_runs_is_refused` (a waiting run in the black-box case lands with slice 08) | kn-core |
+| C19 | `kn_core::records_it::flow_runs::abandoned_step_fails_the_run` | kn-core |
+| C6 | `core_flows::errors::tests::states_all_skips_run_level_errors` | kn-core |
+| R6 | `core_flows::log::tests::snapshot_over_the_cap_is_marked_truncated` | kn-core |
+| C2 | `core_flows::state::tests::one_shape_per_trigger` | kn-core |
 
 ## 7. Contracts touched
 
-kn-protocol (spec text until Craig approves):
+kn-protocol (as built, kelta-io/kn-protocol#158): the run and step resources are the
+`flow-runs` and `flow-run-steps` collection definitions (kn-core's package) with
+`openapi/core/flow-runs.yaml`, not separate `schemas/resources/*.v1` files; the new shapes are
+`flows/flow-run-trigger.v1` and `flows/flow-run-error.v1`; `flow-definition.v1`'s map gains
+`itemContext` and `toleratedFailures`. `FLOW_NOT_LAUNCHABLE` is not added (D5). The settings are
+platform and tenant scope (D4). As drafted:
 
 - `schemas/resources/flow-runs.v1.schema.json`: attributes `status`, `test`, `flowName`,
   `flowVersion`, `trigger` (`{type, …}` per `trigger-types.runState`), `input`, `output`, `error`
