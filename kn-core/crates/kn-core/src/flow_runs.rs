@@ -35,13 +35,16 @@ where
 }
 
 /// `params` with `key=value`: in place of their own `key` when `replace`, else only when they
-/// have none. The request's URI stays as it was: the edge's assertion signs it.
+/// have none. A filter key names its field with or without an operator (`filter[test]` and
+/// `filter[test][eq]` both name `test`). The request's URI stays as it was: the edge's assertion
+/// signs it.
 fn with_param(mut params: Vec<(String, String)>, key: &str, value: &str, replace: bool) -> Vec<(String, String)> {
-    let named = params.iter().any(|(k, _)| k == key);
+    let names = |k: &str| k == key || k.strip_prefix(key).is_some_and(|op| op.starts_with('['));
+    let named = params.iter().any(|(k, _)| names(k));
     if named && !replace {
         return params;
     }
-    params.retain(|(k, _)| k != key);
+    params.retain(|(k, _)| !names(k));
     params.push((key.to_owned(), value.to_owned()));
     params
 }
@@ -116,12 +119,20 @@ mod tests {
         assert_eq!(listed, pairs(&[("sort", "-queuedAt"), ("filter[test]", "false")]));
         let asked = with_param(pairs(&[("filter[test]", "true")]), "filter[test]", "false", false);
         assert_eq!(asked, pairs(&[("filter[test]", "true")]));
+        let with_op = with_param(pairs(&[("filter[test][eq]", "true")]), "filter[test]", "false", false);
+        assert_eq!(with_op, pairs(&[("filter[test][eq]", "true")]));
+        let other = with_param(pairs(&[("filter[tests]", "x")]), "filter[test]", "false", false);
+        assert_eq!(other, pairs(&[("filter[tests]", "x"), ("filter[test]", "false")]));
     }
 
     #[test]
     fn the_steps_link_filters_on_its_run_alone() {
         let steps = with_param(
-            pairs(&[("filter[run]", "other"), ("sort", "sequence")]),
+            pairs(&[
+                ("filter[run]", "other"),
+                ("filter[run][ne]", "r1"),
+                ("sort", "sequence"),
+            ]),
             "filter[run]",
             "r1",
             true,
