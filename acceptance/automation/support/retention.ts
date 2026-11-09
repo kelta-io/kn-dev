@@ -67,14 +67,18 @@ async function storedTenantValue(request: APIRequestContext, client: Client, key
   return row === undefined ? null : row.id;
 }
 
-/** Stores `value` for `key` at tenant scope: PATCH by id (200), else POST (201). */
+/**
+ * Stores `value` for `key` at tenant scope as `client`: PATCH by id (200), else POST (201). The
+ * stored value is looked up as `reader` (default `client`): a member may not list setting values.
+ */
 export async function writeTenantSetting(
   request: APIRequestContext,
   client: Client,
   key: string,
   value: unknown,
+  reader: Client = client,
 ): Promise<ApiResult> {
-  const id = await storedTenantValue(request, client, key);
+  const id = await storedTenantValue(request, reader, key);
   if (id !== null) {
     return call(request, client, 'PATCH', `/api/admin/setting-values/${encodeURIComponent(id)}`, {
       data: { type: 'setting-values', id, attributes: { value } },

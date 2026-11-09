@@ -5,21 +5,22 @@ jobs, flows, approvals, the vault and the git connector. Kelta Next only. Every 
 with `forSlice('p3/NN')` (`support/slices.ts`, the same file as every suite's), so it is tagged
 `@p3-NN` and skips until the stack under test has built that slice.
 
-**Status (2026-11-09):** written with specs p3/01–15. Slices p3/01, p3/02, p3/03, p3/05 and p3/13
-are built. p3/01's 16 cases (`tests/scheduled-jobs.spec.ts`) passed with `KN_PHASE=3` on a local
-all-in-one stack. p3/05's 23 cases (`tests/credentials.spec.ts`) passed twice on a local all-in-one
-test stack (`compose.yaml`, `compose.test.yaml`, `compose.p2.yaml`; fixtures from
-`../gate/fixtures.sh` with `KN_PHASE=2`, variables from `../gate/env.sh kn-api`, run with
-`KN_PHASE=3 KN_SLICES=p3/05`). p3/02's 16 cases (`tests/flow-definitions.spec.ts`) ran the same way
-with `KN_PHASE=3`: 15 passed, and the wait case skips until p3/08. p3/03's 25 cases
-(`tests/flow-runs.spec.ts`) passed twice on the same kind of stack, run with `KN_PHASE=3
-KN_SLICES=p3/01,p3/02,p3/03`; in that run all 57 selected cases of the suite passed. p3/13's 18
-browser cases (`tests/flow-designer.spec.ts`) passed twice with `KN_PHASE=3` on a local all-in-one test
-stack built from the slice's kn-core and kn-shell branches, with the `UI_*` variables of tenant A's
-admin. The other
-slices' cases have not run. The suite is in no gate list yet: the Phase 1 and Phase 2 gates
-leave later-phase cases out by rule, and this suite is new, so their `cases:` counts are unchanged.
-Slice p3/16 adds it to `acceptance/gate/p3.yaml`.
+**Status (2026-11-09):** written with specs p3/01–15. Slices p3/01 to p3/05 and p3/13 are built.
+p3/01's 16 cases (`tests/scheduled-jobs.spec.ts`) passed with `KN_PHASE=3` on a local all-in-one
+stack. p3/05's 23 cases (`tests/credentials.spec.ts`) passed twice on a local all-in-one test stack
+(`compose.yaml`, `compose.test.yaml`, `compose.p2.yaml`; fixtures from `../gate/fixtures.sh` with
+`KN_PHASE=2`, variables from `../gate/env.sh kn-api`, run with `KN_PHASE=3 KN_SLICES=p3/05`).
+p3/02's 16 cases (`tests/flow-definitions.spec.ts`) ran the same way with `KN_PHASE=3`: 15 passed,
+and the wait case skips until p3/08. p3/03's 25 cases (`tests/flow-runs.spec.ts`) passed twice on
+the same kind of stack, run with `KN_PHASE=3 KN_SLICES=p3/01,p3/02,p3/03`; in that run all 57
+selected cases of the suite passed. p3/04's 10 cases (`tests/retention.spec.ts`) passed twice the
+same way, run with `KN_PHASE=3 KN_SLICES=p3/01,p3/02,p3/03,p3/04`, and a run of the whole suite with
+`KN_SLICES` naming p3/01 to p3/05 passed all 90 selected cases. p3/13's 18 browser cases
+(`tests/flow-designer.spec.ts`) passed twice with `KN_PHASE=3` on a local all-in-one test stack
+built from the slice's kn-core and kn-shell branches, with the `UI_*` variables of tenant A's admin.
+The other slices' cases have not run. The suite is in no gate list yet: the Phase 1 and Phase 2
+gates leave later-phase cases out by rule, and this suite is new, so their `cases:` counts are
+unchanged. Slice p3/16 adds it to `acceptance/gate/p3.yaml`.
 
 ## Environment
 
