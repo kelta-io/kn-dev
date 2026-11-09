@@ -147,9 +147,10 @@ None for Craig. Design calls open to review:
   between the decision and the wait, and the task's `timeoutSeconds` and `catch` apply. Slice 11
   adds it; its §4 row points here.
 - **D4. Third parties resume runs through slice 14, not with a PAT.** `MANAGE_WORKFLOWS` is
-  admin-grade (spec p3/06 C17); an e-signature or payment callback should not hold it. Slice 14's
-  spec decides whether a signed webhook may write a signal. A narrower "may send this flow's
-  signals" grant is `later`, when a tenant asks.
+  admin-grade (spec p3/06 C17); an e-signature or payment callback should not hold it. A signed
+  webhook starts a flow in Phase 3 and writes no signal (spec p3/14 D4); the seam is a
+  `flow.signal` tool a webhook flow calls, `later`. A narrower "may send this flow's signals"
+  grant is `later` too, when a tenant asks.
 - **D5. A signal wait passes its input through unless `resultPath` says where the payload goes**
   (C10), so time and signal waits behave alike and taking the payload is explicit. A task's result
   replaces its input by default; a wait is not a task.

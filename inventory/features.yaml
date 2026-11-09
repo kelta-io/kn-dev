@@ -2055,8 +2055,13 @@
     - "kn-acc:api/tests/endpoints/config-webhooks.spec.ts › Endpoint index: inbound webhooks › GET /api/webhooks/{flowId}"
     - "kn-acc:api/tests/endpoints/config-webhooks.spec.ts › Endpoint index: inbound webhooks › POST /api/webhooks/{flowId}"
     - "kn-acc:ui/tests/admin/automation/webhook-flows.spec.ts"
+    - "kn-dev:acceptance/automation/tests/webhooks.spec.ts"
   notes: |
     Opt-in GET/form/secret/response via `triggerConfig.webhook`. The `webhooks` gateway route also fronts `/api/webhooks/mail/*` (support) and `/api/webhooks/ses` (notify).
+    Kelta Next (spec p3/14): the `webhook` trigger type and `POST /{slug}/hooks/{flow}`, Standard
+    Webhooks signatures with the secret a `webhook-secret` credential in the vault. GET, form bodies,
+    custom responses and the per-flow `AUTOLAUNCHED` switch are not ported; the mail and SES
+    callbacks are their own modules' routes.
     planned: slice p3/14
 
 - id: core.flows.nats-triggers
