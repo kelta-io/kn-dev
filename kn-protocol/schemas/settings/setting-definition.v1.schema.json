@@ -82,6 +82,11 @@
       "default": false,
       "description": "When true, the setting guards configuration itself (kn-dev spec p2/31 R49): a change is destructive in a plan, and a personal access token cannot write it, on any route."
     },
+    "local": {
+      "type": "boolean",
+      "default": false,
+      "description": "When true, the values are this environment's own (kn-dev spec p3/15 C2): no tree, export, bundle or plan holds them, a tree item for one is `422 ITEM_NOT_WRITABLE`, a plan never deletes one, and `config.managed-by-git` `block` does not refuse their writes. Unlike `protected`, a tenant user with the `writePermission` writes them. Only with `allowedScopes` `[\"tenant\"]`."
+    },
     "quota": {
       "$ref": "#/$defs/quota"
     },
@@ -99,6 +104,25 @@
       "type": "string",
       "pattern": "^(core|module:[a-z][a-z0-9-]*)$",
       "description": "System-maintained: the package the definition comes from. Served by the API; never in a package file."
+    }
+  },
+  "if": {
+    "properties": {
+      "local": {
+        "const": true
+      }
+    },
+    "required": [
+      "local"
+    ]
+  },
+  "then": {
+    "properties": {
+      "allowedScopes": {
+        "const": [
+          "tenant"
+        ]
+      }
     }
   },
   "$defs": {

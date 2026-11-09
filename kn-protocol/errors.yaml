@@ -161,7 +161,7 @@ codes:
     title: Unprocessable Content
     detail: "A tree cannot write this item"
     since: p2/31
-    description: "R7, R14, R49: a read-only type, a personal or platform-owned item, a platform-managed setting value, or a step this caller may not write. `meta.type` and `meta.key` name it."
+    description: "R7, R14, R49: a read-only type, a personal or platform-owned item, a platform-managed or local setting value (kn-dev spec p3/15 C2), or a step this caller may not write. `meta.type` and `meta.key` name it."
   - code: REFERENCE_UNRESOLVED
     status: 422
     title: Unprocessable Content
@@ -233,7 +233,7 @@ codes:
     title: Forbidden
     detail: "Git manages this tenant's configuration"
     since: p2/37
-    description: "R13, R15: under `config.managed-by-git` `block`, a direct config write by a user and any bundle are refused. Apply and platform administrators are exempt."
+    description: "R13, R15: under `config.managed-by-git` `block`, a direct config write by a user and any bundle are refused. Apply and platform administrators are exempt, and so are writes of a `local` setting's value (kn-dev spec p3/15 C2), which no apply can write."
   - code: SCOPE_NOT_ALLOWED
     status: 400
     title: Bad Request
@@ -755,6 +755,18 @@ codes:
     detail: "A run of this job is still in progress"
     since: p3/01
     description: "Run now (`POST /api/job-runs`) of a scheduled job with `overlap: skip` while it has a `QUEUED` or `RUNNING` run (kn-dev spec p3/01 C8). `meta.runId` is that run; nothing is written."
+  - code: CONFIG_GIT_NOT_CONFIGURED
+    status: 409
+    title: Conflict
+    detail: "No git connection is configured"
+    since: p3/15
+    description: "`POST /api/config-git-pushes` while `config.git.credential` is null (kn-dev spec p3/15 C4). Nothing is written."
+  - code: CONFIG_GIT_PUSH_IN_PROGRESS
+    status: 409
+    title: Conflict
+    detail: "A save to git is still in progress"
+    since: p3/15
+    description: "`POST /api/config-git-pushes` while the tenant has a `QUEUED` or `RUNNING` push (kn-dev spec p3/15 C4; a partial unique index holds it). `meta.pushId` is that push; nothing is written."
   - code: FLOW_INACTIVE
     status: 409
     title: Conflict
@@ -1015,6 +1027,9 @@ meta:
   - key: runId
     since: p3/01
     description: The run in progress that refused a run now (`JOB_RUN_IN_PROGRESS`, kn-dev spec p3/01 C8).
+  - key: pushId
+    since: p3/15
+    description: The push in progress that refused a save to git (`CONFIG_GIT_PUSH_IN_PROGRESS`, kn-dev spec p3/15 C4).
   - key: activeRuns
     since: p3/03
     description: The ids of a flow's runs that have not ended, at most 50 (`FLOW_HAS_ACTIVE_RUNS`, kn-dev spec p3/03 C17).

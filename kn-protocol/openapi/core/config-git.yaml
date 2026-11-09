@@ -1,0 +1,153 @@
+# The git connector's tenant routes (kn-dev spec p3/15 §7). Documents are
+# `schemas/jsonapi/document.schema.json`; codes are in `errors.yaml`. The GitHub calls the connector
+# makes are `openapi/external/github.yaml`.
+openapi: 3.1.0
+info:
+  title: Kelta Next git connector
+  version: 1.0.0
+  description: |-
+    Saving a tenant's configuration to git (kn-dev spec p3/15). The connection is six local tenant settings (`config.git.*`, category `config.git`): the `github-token` credential whose binding properties `apiBaseUrl` and `repository` are the destination, the base branch, the tree's path, the environment label, the save branch's prefix and whether a public repository is allowed. They are in no tree, export or plan, and a personal access token cannot change them.
+
+    `config-git-pushes` is a log collection read through the generic record routes (`openapi/core/records.yaml`: filters, sort, sparse fieldsets) with `VIEW_SETUP`; a write to a row is `403 READ_ONLY_COLLECTION`. Its one action route is `POST /api/config-git-pushes`, which copies the connection onto a `QUEUED` row and queues the push: the push exports the tree as the requester, compares it with the base branch's head under `kn config pull`'s managed paths, commits the difference on the save branch `<branch-prefix><environment>` as a fast-forward, and opens a pull request into the base branch or keeps the open one. A failed push's `errorCode` is one of `schemas/config/config-git-push.v1.schema.json#/$defs/errorCode`.
+servers:
+- url: /{tenantSlug}
+  variables:
+    tenantSlug:
+      default: acme
+security:
+- bearer: []
+paths:
+  /api/config-git-pushes:
+    get:
+      operationId: listConfigGitPushes
+      x-kn-caller: admin
+      summary: The tenant's saves to git (`VIEW_SETUP`), through the generic record list.
+      parameters:
+      - name: filter[status]
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: filter[environment]
+        in: query
+        required: false
+        schema:
+          type: string
+      - $ref: ../common/jsonapi.yaml#/components/parameters/fieldsByType
+      - $ref: ../common/jsonapi.yaml#/components/parameters/sort
+      - $ref: ../common/jsonapi.yaml#/components/parameters/pageNumber
+      - $ref: ../common/jsonapi.yaml#/components/parameters/pageSize
+      responses:
+        '200':
+          description: A page of pushes.
+          headers:
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/collectionDocument
+                - type: object
+                  properties:
+                    data:
+                      type: array
+                      items:
+                        $ref: ../../schemas/config/config-git-push.v1.schema.json
+        '400':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '401':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '403':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '406':
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        '503':
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+    post:
+      operationId: createConfigGitPush
+      x-kn-caller: admin
+      summary: Saves the tenant's configuration to git (export admission; a session or a PAT).
+      description: 'Checks, in order: export admission (`403` for a caller who may not export: not active, a portal user, or without `API_ACCESS`, `VIEW_SETUP` and `CUSTOMIZE_APPLICATION`); the connection (`409 CONFIG_GIT_NOT_CONFIGURED` when `config.git.credential` is null); one live push per tenant (`409 CONFIG_GIT_PUSH_IN_PROGRESS` with `meta.pushId` while one is `QUEUED` or `RUNNING`). In one transaction it inserts the `QUEUED` row with a copy of the connection read from the database, queues the push and audits `config-git.push-requested`. The push runs later as the requester and uses only the copy: each attempt checks the requester''s admission and the connection again (`FAILED` `NOT_PERMITTED` or `CONFIG_GIT_CONNECTION_CHANGED`).'
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema:
+              $ref: ../../schemas/config/config-git-push.v1.schema.json#/$defs/create
+      responses:
+        '201':
+          description: The queued push.
+          headers:
+            Location:
+              $ref: ../common/jsonapi.yaml#/components/headers/Location
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                - type: object
+                  properties:
+                    data:
+                      $ref: ../../schemas/config/config-git-push.v1.schema.json
+        '400':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '401':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '403':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '409':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '415':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '406':
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        '503':
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+  /api/config-git-pushes/{id}:
+    get:
+      operationId: getConfigGitPush
+      x-kn-caller: admin
+      summary: One push (`VIEW_SETUP`); another tenant's is `404`.
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: ../common/jsonapi.yaml#/components/parameters/fieldsByType
+      responses:
+        '200':
+          description: The push.
+          headers:
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                - type: object
+                  properties:
+                    data:
+                      $ref: ../../schemas/config/config-git-push.v1.schema.json
+        '400':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '401':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '403':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '404':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '406':
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        '503':
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer

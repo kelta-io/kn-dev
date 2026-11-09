@@ -36,10 +36,10 @@ test('the digest separates every field', () => {
 
 test('the catalog names the spec\'s lanes', () => {
   const audit = catalog.eventTypes.filter((entry) => entry.audit)
-  assert.equal(audit.length, 37)
+  assert.equal(audit.length, 40)
   const lane = (name) => audit.filter((entry) => entry.lane === name).map((entry) => entry.eventType).sort()
   assert.deepEqual(lane('containment'), ['claim-link.revoked', 'password.changed', 'pat.revoked', 'token.reuse-detected', 'user.status-changed'])
   assert.deepEqual(lane('intake'), ['access.denied'])
-  assert.equal(lane('ordinary').length, 20)
+  assert.equal(lane('ordinary').length, 23)
   assert.ok(audit.filter((entry) => entry.scope === 'platform').every((entry) => !entry.lane))
 })

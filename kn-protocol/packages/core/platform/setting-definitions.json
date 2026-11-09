@@ -294,6 +294,260 @@
       "writePermission": "CUSTOMIZE_APPLICATION"
     },
     {
+      "key": "config.git.credential",
+      "label": "Git credential",
+      "description": "P3/15 C1: the name of the tenant's `github-token` credential (`/api/credentials`) that saves to git and drift use; its binding properties `apiBaseUrl` and `repository` are the destination. Null: not connected. Choosing it is a vault decision (`MANAGE_CREDENTIALS`), and the credential cannot be deleted while this names it (`409 IN_USE`). Local and a guard setting: never in a tree, and a personal access token cannot change it.",
+      "category": "config.git",
+      "schema": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$",
+        "x-kn-ref": {
+          "type": "credentials",
+          "by": "key",
+          "scope": "tenant",
+          "onDelete": "restrict",
+          "credentialTypes": [
+            "github-token"
+          ]
+        }
+      },
+      "default": null,
+      "allowedScopes": [
+        "tenant"
+      ],
+      "exposure": "admin",
+      "writePermission": "MANAGE_CREDENTIALS",
+      "guard": true,
+      "local": true
+    },
+    {
+      "key": "config.git.branch",
+      "label": "Git base branch",
+      "description": "P3/15 C1: the branch pull requests target and drift compares with; empty for the repository's default branch. 1 to 10 parts joined by `/`; a part is letters, digits, `_`, `-` and inner single dots, and never ends in `.lock`. Local and a guard setting.",
+      "category": "config.git",
+      "schema": {
+        "type": "string",
+        "maxLength": 200,
+        "pattern": "^([A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+)*(/[A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+)*){0,9})?$",
+        "x-kn-check": "git-ref-name"
+      },
+      "default": "",
+      "allowedScopes": [
+        "tenant"
+      ],
+      "exposure": "admin",
+      "writePermission": "CUSTOMIZE_APPLICATION",
+      "guard": true,
+      "local": true
+    },
+    {
+      "key": "config.git.path",
+      "label": "Git tree path",
+      "description": "P3/15 C1: the directory in the repository that holds the tree, the value `kn config pull --path` takes: `.` for the repository's root, else a relative path by the tree's path rules (spec p2/20). Local and a guard setting.",
+      "category": "config.git",
+      "schema": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 1024,
+        "pattern": "^(\\.|([A-Za-z0-9_%~-][A-Za-z0-9_%~.-]*|\\.[A-Za-z0-9_%~-][A-Za-z0-9_%~.-]*|\\.\\.[A-Za-z0-9_%~.-]+)(/([A-Za-z0-9_%~-][A-Za-z0-9_%~.-]*|\\.[A-Za-z0-9_%~-][A-Za-z0-9_%~.-]*|\\.\\.[A-Za-z0-9_%~.-]+))*)$"
+      },
+      "default": ".",
+      "allowedScopes": [
+        "tenant"
+      ],
+      "exposure": "admin",
+      "writePermission": "CUSTOMIZE_APPLICATION",
+      "guard": true,
+      "local": true
+    },
+    {
+      "key": "config.git.environment",
+      "label": "Git environment",
+      "description": "P3/15 C1: this environment's overlay label: a save writes `environments/e~<label>.json` and keeps every other overlay; the save branch ends in it. Local and a guard setting.",
+      "category": "config.git",
+      "schema": {
+        "type": "string",
+        "maxLength": 63,
+        "pattern": "^[a-z][a-z0-9-]{0,62}$"
+      },
+      "default": "default",
+      "allowedScopes": [
+        "tenant"
+      ],
+      "exposure": "admin",
+      "writePermission": "CUSTOMIZE_APPLICATION",
+      "guard": true,
+      "local": true
+    },
+    {
+      "key": "config.git.branch-prefix",
+      "label": "Git save branch prefix",
+      "description": "P3/15 C1, C7: the save branch is this prefix and the environment label. 1 to 5 parts, each followed by `/`; a part never ends in `.lock`. Local and a guard setting.",
+      "category": "config.git",
+      "schema": {
+        "type": "string",
+        "maxLength": 100,
+        "pattern": "^([A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+)*/){1,5}$",
+        "x-kn-check": "git-ref-name"
+      },
+      "default": "kelta/save/",
+      "allowedScopes": [
+        "tenant"
+      ],
+      "exposure": "admin",
+      "writePermission": "CUSTOMIZE_APPLICATION",
+      "guard": true,
+      "local": true
+    },
+    {
+      "key": "config.git.allow-public-repository",
+      "label": "Allow a public git repository",
+      "description": "P3/15 C5: a save to a repository GitHub reports as public fails `GIT_REPOSITORY_PUBLIC` unless this is true, since it would publish the tenant's whole configuration. A vault decision (`MANAGE_CREDENTIALS`). Local and a guard setting.",
+      "category": "config.git",
+      "schema": {
+        "type": "boolean"
+      },
+      "default": false,
+      "allowedScopes": [
+        "tenant"
+      ],
+      "exposure": "admin",
+      "writePermission": "MANAGE_CREDENTIALS",
+      "guard": true,
+      "local": true
+    },
+    {
+      "key": "config.git.call-timeout-ms",
+      "label": "Git call timeout",
+      "description": "P3/15 C13: the bound on one GitHub call (connect and answer); past it the call is `TIMEOUT`.",
+      "category": "config.git",
+      "schema": {
+        "type": "integer",
+        "minimum": 1000,
+        "maximum": 60000
+      },
+      "default": 15000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "config.git.deadline-seconds",
+      "label": "Git attempt deadline",
+      "description": "P3/15 C8, C9: the bound on one push attempt (`DEADLINE_EXCEEDED`) and on a drift run, with the run's own timeout.",
+      "category": "config.git",
+      "schema": {
+        "type": "integer",
+        "minimum": 30,
+        "maximum": 900
+      },
+      "default": 180,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "config.git.max-response-bytes",
+      "label": "Git answer size limit",
+      "description": "P3/15 C5, C13: the most bytes one GitHub answer may have; a larger tree listing is `GIT_TREE_TOO_LARGE`, any other answer `UNEXPECTED_ANSWER`.",
+      "category": "config.git",
+      "schema": {
+        "type": "integer",
+        "minimum": 1048576,
+        "maximum": 268435456
+      },
+      "default": 33554432,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "config.git.max-request-bytes",
+      "label": "Git request size limit",
+      "description": "P3/15 C6: the most bytes one tree call carries; a larger change set is sent as several tree calls, each based on the previous tree.",
+      "category": "config.git",
+      "schema": {
+        "type": "integer",
+        "minimum": 1048576,
+        "maximum": 67108864
+      },
+      "default": 16777216,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "config.git.max-tree-entries",
+      "label": "Git tree entry limit",
+      "description": "P3/15 C5: the most entries the listing under the tree path may have; more is `GIT_TREE_TOO_LARGE`.",
+      "category": "config.git",
+      "schema": {
+        "type": "integer",
+        "minimum": 100,
+        "maximum": 100000
+      },
+      "default": 20000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "config.git.push.max-attempts",
+      "label": "Git push attempts",
+      "description": "P3/15 C8: the attempts of one push's queue job; only `UNREACHABLE`, `TIMEOUT` and `GIT_SERVER_ERROR` are retried.",
+      "category": "config.git",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 10
+      },
+      "default": 3,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "config.git.push.backoff-seconds",
+      "label": "Git push backoff",
+      "description": "P3/15 C8: the wait before a push's second attempt, doubled for each later one.",
+      "category": "config.git",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 3600
+      },
+      "default": 30,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "config.git.pushes.keep",
+      "label": "Git pushes kept",
+      "description": "P3/15 C3: the newest `config-git-pushes` rows a tenant keeps; older ones are deleted when a push is requested.",
+      "category": "config.git",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1000
+      },
+      "default": 100,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
       "key": "bundle.max-unpacked-bytes",
       "label": "Bundle unpacked size limit",
       "description": "P2/36 R4: the most bytes a client unpacks from one bundle before it stops. The server bounds the request again with config.apply.max-request-bytes.",
