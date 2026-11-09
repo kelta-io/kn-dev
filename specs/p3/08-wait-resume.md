@@ -1,12 +1,17 @@
 # P3.08 — Wait and resume: time waits, signals, waits in parallel and map, cancel while waiting
 
-> **Status:** 🟡 Spec reviewed (Craig, 2026-11-09: "auto approve everything"); drafted 2026-11-09. Field errors follow the platform: `400` at the field's
+> **Status:** ✅ Built 2026-11-09: kelta-io/kn-protocol#167 and #169; kelta-io/kn-core#178
+> (v0.42.0, after slice p3/06's v0.41.0). `acceptance/automation/tests/wait-resume.spec.ts` passed
+> 21/21 twice on a local all-in-one test stack built from the slice's kn-core branch, with
+> `flow-definitions.spec.ts` (16, its wait case now saving), `flow-runs.spec.ts` and
+> `scheduled-jobs.spec.ts` green beside it; no gate run is implied. `kn` takes v0.42.0 with the
+> next platform pin. Spec reviewed (Craig, 2026-11-09: "auto approve everything"); drafted 2026-11-09. Field errors follow the platform: `400` at the field's
 > pointer with a camelCase constraint code from `errors.yaml` → `constraints` (spec p2/08); `422`
 > stays for checks inside `definition` and for action refusals (spec p3/02 D3, D4).
 > **Repos:** kn-core (the wait state in the engine, resume jobs on slice 01's queue, `flow-signals`,
 > the `signals` member of `flows`), kn-protocol (as spec text until Craig approves), kn-dev
 > (`acceptance/automation/`) · **Extractor session:** the Phase 3 planner session, 2026-11-09 ·
-> **Implementer session:** —
+> **Implementer session:** the p3/03 implementer session, 2026-11-09
 > **Reference:** `kelta-io/kelta` at `f0d4278` — trust the code at that SHA over any doc. It shows
 > the jobs, not the shapes: Java compatibility is dropped (Craig, 2026-11-02).
 
@@ -157,6 +162,26 @@ None for Craig. Design calls open to review:
 - **D6. One error name for bad wait values**, `States.WaitInvalid`, with the rule in `cause`: a
   catch rarely needs to tell a wrong type from a time too far ahead.
 
+Design calls made while building (implementer, 2026-11-09):
+
+- **D7. A resume job is due 100 ms after the due time, and one that runs early waits again.** The
+  queue's `runAt` and the database clock can differ by a few milliseconds; the slack keeps C2's
+  "never before" without a sleep, and a resume that still finds the due time ahead re-enqueues
+  itself for it instead of continuing.
+- **D8. The buffer limit is checked only when no wait takes the signal.** A signal a wait takes
+  never sits in the buffer, so a full buffer refuses only what it would hold (C8's order: every
+  field and state check first, then delivery, then the limit).
+- **D9. A key is 1–200 characters wherever it comes from.** A literal `key`, a `keyPath` value and
+  a signal's `key` follow the same rule; a `keyPath` that resolves to an empty or longer string
+  raises `States.WaitInvalid`, so a wait can never wait on a key no signal can carry.
+- **D10. `deliveredTo` names the step without a foreign key.** `flow-run-steps` rows follow the
+  run's `stepLogging` (`none` writes none), so the signal keeps the step id the engine would have
+  written; the step row exists only at `full`.
+- **D11. Migration `0056_wait_resume.sql`.** Slices p3/06 (`0054_flow_access.sql`) and p3/15
+  each claimed a `0054` while this slice was built, and p3/13 took `0057`, so this slice takes
+  `0056` to collide with none. kn-db's migrator applies a lower
+  pending version after a higher one, so the order they merge in does not matter.
+
 ## 6. Test map
 
 ### Black-box (`acceptance/automation/tests/wait-resume.spec.ts`, `forSlice('p3/08')`)
@@ -187,21 +212,26 @@ None for Craig. Design calls open to review:
 
 ### Internal
 
+As built: the pure rules are unit tests in `core_flows::wait` and `core_flows::definition::tests`;
+the rules that need the queue, the run's lock and PostgreSQL are DB tests in kn-core's
+`kn_core::records_it::flow_runs::waits` (`#[sqlx::test]`, step jobs run one at a time).
+
 | Rule | Test | Where |
 |---|---|---|
-| C2 | `core_flows::wait::a_due_wait_continues_in_the_same_job`, `…::a_resume_never_runs_before_its_due_time` | kn-core |
-| C3 | `core_flows::wait::values_are_never_coerced` (a string, a fraction, a negative, an epoch number, a time without an offset, a time past the limit), `…::a_missing_path_raises_path_not_found` | kn-core |
-| C4 | `core_flows::wait::a_resume_does_nothing_unless_the_run_waits_on_that_step` (cancel, timeout and a second resume racing one resume) | kn-core |
-| C4 | `core_flows::wait::a_resume_keeps_the_pinned_version_and_the_tree_counts` | kn-core |
-| C4, C15 | `core_flows::wait::a_restart_resumes_waiting_runs` (the queue row survives; no other store) | kn-core |
-| C5 | `core_flows::wait::an_end_wait_writes_its_step` | kn-core |
-| C7 | `core_flows::definition::tests::signal_names_are_declared` (in branches and iterators; removing a declaration a wait names); kn-protocol `flow-corpus.v1.json` entries | kn-core, kn-protocol |
-| C9 | `core_flows::signals::a_send_racing_a_wait_start_is_taken_once`, `…::the_oldest_wait_takes_the_signal`, `…::the_pending_limit_is_a_setting` | kn-core |
-| C10 | `core_flows::signals::the_resumed_run_keeps_its_actor` | kn-core |
-| C12 | `core_flows::wait::a_branch_failure_cancels_waiting_siblings`, `…::a_waiting_item_keeps_its_concurrency_slot`, `…::key_path_values_are_strings_or_integers` | kn-core |
-| C13 | `core_flows::signals::pending_signals_are_discarded_when_the_run_ends` | kn-core |
-| C13 | `core_retention::flow_runs::signals_go_with_their_run` (spec p3/04 C9) | kn-core |
-| C17 | `core_flows::retry::from_failure_at_a_wait_starts_it_anew` | kn-core |
+| C2 | `core_flows::wait::a_due_wait_continues_in_the_same_job`; `kn_core::records_it::flow_runs::waits::a_resume_never_runs_before_its_due_time` (an early resume job waits again) | kn-core |
+| C3 | `core_flows::wait::values_are_never_coerced` (a string, a fraction, a negative, an epoch number, a time without an offset, a time past the limit), `…::a_missing_path_raises_path_not_found`; `…::waits::a_bad_wait_value_is_caught` (the cause never holds the value) | kn-core |
+| C4 | `…::waits::a_resume_does_nothing_unless_the_run_waits_on_that_step` (cancel, the run's deadline, a timeout after a delivered signal, a second resume) | kn-core |
+| C4 | `…::waits::a_resume_keeps_the_pinned_version_and_the_tree_counts` | kn-core |
+| C4, C15 | `…::waits::a_restart_resumes_waiting_runs` (the queue row survives; no other store) | kn-core |
+| C5 | `…::waits::an_end_wait_writes_its_step` | kn-core |
+| C7 | `core_flows::definition::tests::signal_names_are_declared` (in branches and iterators; removing a declaration a wait names); kn-protocol `flow-corpus.v1.json` entries, `flow-contract.test.mjs` (the `flow-signals.v1` schema) | kn-core, kn-protocol |
+| C8 | `…::waits::a_refused_signal_writes_nothing` (an unknown run, an oversized and an invalid payload, an undeclared name, a child run, a final run) | kn-core |
+| C9 | `…::waits::a_send_racing_a_wait_start_is_taken_once`, `…::the_oldest_wait_takes_the_signal`, `…::the_pending_limit_is_a_setting` | kn-core |
+| C10 | `core_flows::wait::a_signal_payload_lands_at_the_result_path`; `…::waits::a_signal_resumes_its_wait_with_the_payload` (`sentBy`, `deliveredTo`), `…::the_resumed_run_keeps_its_actor` | kn-core |
+| C12 | `…::waits::a_branch_failure_cancels_waiting_siblings`, `…::a_waiting_item_keeps_its_concurrency_slot`; `core_flows::wait::key_path_values_are_strings_or_integers` | kn-core |
+| C13 | `…::waits::pending_signals_are_discarded_when_the_run_ends` (and no client update or delete) | kn-core |
+| C13 | `kn_core::records_it::retention::signals_go_with_their_run` (spec p3/04 C9: the `flow_signal` foreign key cascades) | kn-core |
+| C17 | `…::waits::from_failure_at_a_wait_starts_it_anew` | kn-core |
 
 ## 7. Contracts touched
 

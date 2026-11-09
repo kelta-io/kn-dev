@@ -99,7 +99,7 @@ Its cases are `acceptance/automation/tests/flow-definitions.spec.ts` (`forSlice(
 | C14 | **`trigger-types` is a catalog**: `key`, `displayName`, `description`, `configSchema`, `requiresRunAs`, `runState` (the JSON Schema of what the trigger puts in the run state: slice 03's `trigger`, `record`, `input`), `since`; spec p3/13 C10 adds `inputSchemaAllowed`. This slice ships `manual` (started by the launch API or a scheduled job; `requiresRunAs: false`, since the caller or the job's `runAs` acts); spec p3/12 C8 gives it an optional config `collection`, so a launch may name a record of it. | yes | data, not an enum |
 | C15 | **Retry is `maxRetries`** (retries after the first attempt, 0 to the C12 limit, default 3), `intervalSeconds` (default 1), `backoffRate` (default 2.0), `maxIntervalSeconds` (optional cap). The first retrier whose `errorEquals` matches applies (today the largest `MaxAttempts` of all policies applies to every error). | yes | an unambiguous name; reference bug |
 | C16 | **Catch's `resultPath` defaults to `$.error`**, and `resultPath: null` discards a state's result (today neither exists: `$` replaced the whole state, and there was no discard). | yes | the common case is the default |
-| C17 | **Wait states are in the language** (`seconds`, `secondsPath`, `timestamp`, `timestampPath`, `signal`) but a flow that uses one is refused on save with `FLOW_STATE_TYPE_UNAVAILABLE` until slice 08 lands (spec p3/08 C1 lifts it; the case below skips once 08 is built). | yes | entries join with their engines |
+| C17 | **Wait states are in the language** (`seconds`, `secondsPath`, `timestamp`, `timestampPath`, `signal`) but a flow that uses one is refused on save with `FLOW_STATE_TYPE_UNAVAILABLE` until slice 08 lands (spec p3/08 C1 lifts it: built 2026-11-09, so a wait saves; the case below expects either answer by the stack's slices). | yes | entries join with their engines |
 | C18 | **Deleting a flow** whose runs are not final is slice 03's rule; a delete never removes run history (it goes with retention, slice 04). Today a delete cascades over every run. | yes | history outlives its flow |
 
 ## 4. Not ported
@@ -207,7 +207,7 @@ Design calls made while building (2026-11-08):
 | R11, C1 | `flow-definitions.spec.ts › retired and unknown state types are refused` |
 | C12 | `flow-definitions.spec.ts › a definition over max-states is refused` |
 | C15 | `flow-definitions.spec.ts › maxRetries above the limit is refused` |
-| C17 | `flow-definitions.spec.ts › a wait state is refused until wait lands` |
+| C17 | `flow-definitions.spec.ts › a wait state saves once wait lands` (refused before p3/08, `201` after) |
 | C4, R13 | `flow-definitions.spec.ts › each save is a version with a diff` |
 | C10, C14 | `flow-definitions.spec.ts › the catalogs are readable and refuse tenant writes` |
 | R12 | `flow-definitions.spec.ts › a member can neither read nor write flows` |
