@@ -327,11 +327,12 @@ keeps them out of a tenant's config tree. It carries no secret, so it has no per
 | `path` | under `/api/`, with only the placeholders `{collection}` and `{id}` |
 | `params` | query parameters; values may use the same two placeholders |
 | `timeField`, `actorField`, `titleField` | attributes of a result, for `entries` |
+| `titleMessage`, `titleVariant`, `detailField` | an `app` copy key for the title, the attribute choosing its variant, and an attribute shown as a second line (spec p3/12 C9) |
 
 Seeds: core `record-versions` (`versions`, `/api/{collection}/{id}/_history`), and kn-notify
 `email-messages` (`entries`, `/api/notify/email-messages`, `filter[record]={id}`,
 `filter[recordType]={collection}`), in kn-protocol's `packages/system-modules/kn-notify`, vendored as
-its other records are. Phase 3 adds approvals and flow runs as package rows, with no shell change.
+its other records are. Phase 3 adds approvals and flow runs as package rows, with message titles and a detail line (spec p3/12 C9).
 `core-model` validates a row at package load: `path` starts `/api/` and contains no `..`, `%`, `?`, `#`
 or other placeholder. The shell URL-encodes both values and sends the request with the normal SDK
 client, so it reaches only the tenant's own API. Titles render as text.

@@ -2393,7 +2393,7 @@
   area: core.approvals
   decision: port
   decisionSource: reviewed
-  why: ""
+  why: "1 approval process in 1 tenant; 45 requests in 90 days (spec p3/12)"
   target: { repo: kn-core, phase: 3 }
   status: partial
   owns:
@@ -2404,7 +2404,9 @@
   tests:
     - "e2e:end-user/approvals-inbox.spec.ts › *"
     - "kn-acc:ui/tests/end-user/approvals-inbox.spec.ts"
+    - "kn-dev:acceptance/automation/tests/approvals-ui.spec.ts"
   notes: |
+    1 process in 1 tenant; 45 requests, all in the last 90 days (spec p3/12). Kelta Next: a seeded app view of two lists (waiting on me, my submissions), decisions on the record page from the record's `meta.approval`, a menu link count, timeline entries as activity-sources rows, and the view runtime's flow.launch action.
     planned: slice p3/12
 
 - id: core.scripts.scripts
