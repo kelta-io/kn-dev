@@ -1877,6 +1877,8 @@
     - "kn-dev:acceptance/automation/tests/flow-definitions.spec.ts"
   notes: |
     planned: slice p3/02
+    built: slice p3/02 (kn-core `flows` config type, `core-flows` checker, `core_metadata::flows` save rules; kn-protocol `flow-definition.v1`). Every save is a metadata-history version.
+    cut: `POST /api/flows/{flowId}/publish`, `GET …/versions`, `GET …/versions/{versionNumber}` and `flow_version` (spec p3/02 C4: no separate publish).
 
 - id: core.flows.engine
   name: "Flow engine: state machine, JSONPath, retry/catch"
@@ -1946,6 +1948,7 @@
   notes: |
     planned: api/ — flow step resource list status and shape
     planned: slice p3/02
+    built: slice p3/02 (kn-core `flow-tools` and `trigger-types` catalogs, `manual` trigger type; kn-protocol `catalogs/flow-tools.v1`, `catalogs/trigger-types.v1`). `GET /api/flows/resources` is cut (C10): the catalog is `GET /api/flow-tools`.
 
 - id: core.flows.executions
   name: "Flow runs: start, monitor, cancel, retry, step logs"

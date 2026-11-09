@@ -214,7 +214,7 @@ test.describe('P3.02 flow definitions', forSlice('p3/02'), () => {
     const first = await createFlow(request, admin, { name });
     created.push(first.id);
     const second = await postFlow(request, admin, { name });
-    expect(second.status, show(second)).toBe(409);
+    expectError(second, 400, 'unique', '/data/attributes/name');
   });
 
   test("another tenant's flows are invisible", async ({ request }) => {

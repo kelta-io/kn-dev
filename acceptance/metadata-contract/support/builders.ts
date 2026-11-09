@@ -326,6 +326,42 @@ export const builders: Readonly<Record<string, Builder>> = {
       };
     },
   },
+  // Spec p3/02: an inactive manual flow of two states; nothing starts it.
+  flows: {
+    async prepare(request) {
+      // `name` is `^[a-z][a-z0-9-]{0,62}$` (kn-core metadata/system/collections/flows.json).
+      const prefix = uniqueName('acc-p302-flow').toLowerCase().replaceAll('_', '-');
+      let n = 0;
+      return {
+        body: () => ({ name: `${prefix}-${n++}`, displayName: 'Acceptance flow', trigger: { type: 'manual', config: {} },
+          definition: { startAt: 'Prepare', states: {
+            Prepare: { type: 'pass', result: { ok: true }, next: 'Done' }, Done: { type: 'succeed' } } } }),
+        cleanup: () => dropNamed(request, 'flows', 'name', prefix),
+      };
+    },
+  },
+  // Spec p3/02 C11: a tenant writes only subflow tools, keyed `tenant.`, naming a flow with an
+  // input schema; the tools go before the flow they name.
+  'flow-tools': {
+    async prepare(request) {
+      const flow = uniqueName('acc-p302-sub').toLowerCase().replaceAll('_', '-');
+      const made = await call(request, 'POST', '/api/flows', { data: { type: 'flows', attributes: {
+        name: flow, displayName: 'Acceptance subflow', trigger: { type: 'manual', config: {} },
+        inputSchema: { type: 'object', properties: {} },
+        definition: { startAt: 'Done', states: { Done: { type: 'succeed' } } } } } });
+      expect(made.status, `create flow ${flow}: ${show(made)}`).toBe(201);
+      const prefix = `tenant.${flow}`;
+      let n = 0;
+      return {
+        body: () => ({ key: `${prefix}.t${n++}`, displayName: 'Acceptance tool', kind: 'flow', flow }),
+        async cleanup() {
+          await dropNamed(request, 'flow-tools', 'key', prefix);
+          const dropped = await call(request, 'DELETE', `/api/flows/${resourceOf(made).id}`);
+          expect(dropped.status, show(dropped)).toBe(204);
+        },
+      };
+    },
+  },
   // An unpublished draft: only validation runs, and nothing renders it (spec p2/29).
   'ui-views': {
     async prepare(request) {
