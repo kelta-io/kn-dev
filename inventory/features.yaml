@@ -1930,7 +1930,7 @@
     finding: INVOKE_SCRIPT and OUTBOUND_MESSAGE are offered in the step picker with no parameter form.
     finding: property edits never reach the canvas, save drops compound choice rules and InvokeFlow fields, and a flow cannot be activated from the UI (spec p3/13 findings 2, 6).
     Spec p3/13: the Automation hub's flows, run monitor, run screen and scheduled-jobs page as seeded setup views; the `layout` contract `flow-layout.v1`.
-    planned: slice p3/13
+    built: slice p3/13 (kn-shell setup blocks `kn.flow-designer`, `kn.flow-run`, `kn.job-runs` on `@xyflow/react` and `@dagrejs/dagre`; kn-sdk-web `JsonSchemaForm` widgets `field-names` and `field-map`; kn-core's Automation hub category, eight setup routes and views, the `layout` check against `flow-layout.v1` and `trigger-types.inputSchemaAllowed`; kn-protocol `flows/flow-layout.v1`)
 
 - id: core.flows.step-catalog
   name: "Flow step resource list"
@@ -2322,7 +2322,7 @@
     - "kn-dev:acceptance/automation/tests/scheduled-jobs.spec.ts"
   notes: |
     REPORT_EXPORT emails a CSV to `config.recipients`.
-    The setup page (the Automation hub's Scheduled jobs, run now and each job's run log) is spec p3/13's (C1, C18); slice p3/01 left the rows to the generic config editor.
+    The setup page (the Automation hub's Scheduled jobs, run now and each job's run log) is spec p3/13's (C1, C18), built with slice p3/13: `core.scheduled-jobs` lists every job, and a job's detail is the config editor with `kn.job-runs`.
     built: slice p3/01 (kn-sdk-rust `kn-jobs`; kn-core `core-jobs`: `job-types`, `scheduled-jobs`, `job-runs`, the scheduler and `core.job-runs.retention`). Spec p3/01 C2: `flow.run` joins `job-types` with slice p3/03, the other retention types with p3/04, report and data export with their Phase 6 modules, scripts after Phase 4.
 
 - id: core.approvals.processes

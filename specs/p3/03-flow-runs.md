@@ -146,7 +146,8 @@ Design calls made while building (2026-11-09):
   FLOW_RUN_NOT_RETRYABLE`. A retry sends only `retryOf` and `mode`: `flow`, `input` or `test` is
   `400 immutable` at that attribute; `mode` without `retryOf` is `400 required` at `retryOf`.
 - **D11.** C18's list default is the route's: `GET /api/flow-runs` adds `filter[test]=false` when
-  the request names no `filter[test]`, so its links carry it too. The route hands the list its
+  the request names no `filter[test]`, with or without an operator (`filter[test][eq]`, spec p3/13
+  D29), so its links carry it too. The route hands the list its
   parameters (kn-core `core_api::records::list_with`) and never rewrites the request's URI: the
   edge's `Kn-Assertion` signs the path and query, so a rewritten URI fails authentication.
   `/steps` does the same with `filter[run]`.
