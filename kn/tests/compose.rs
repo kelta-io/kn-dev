@@ -685,6 +685,28 @@ fn phase_two_notify_and_mailpit_overlays_are_explicit_and_gate_ports_are_closed(
     }
 }
 
+/// Spec p3/05 C17: split core reaches kn-notify's internal listener for `smtp-login` tests. The
+/// value is a Phase 3 overlay, since a released Phase 2 kn-core refuses the unknown name.
+#[test]
+fn phase_three_split_core_reaches_notify_internal_listener() {
+    let three = load("compose.split.p3.yaml");
+    assert_eq!(three["x-kn-phase"], serde_json::json!(3));
+    assert_eq!(services(&three), ["kn-core"]);
+    assert_eq!(
+        three["services"]["kn-core"]["environment"]["KN_NOTIFY_INTERNAL_URL"],
+        load("compose.split.p2.yaml")["services"]["kn-identity"]["environment"]["KN_NOTIFY_INTERNAL_URL"],
+        "core and identity call the same Notify intake"
+    );
+    for name in ["compose.split.yaml", "compose.split.p2.yaml"] {
+        assert!(
+            load(name)["services"]["kn-core"]["environment"]
+                .get("KN_NOTIFY_INTERNAL_URL")
+                .is_none(),
+            "{name}: released Phase 1/2 kn-core images refuse KN_NOTIFY_INTERNAL_URL"
+        );
+    }
+}
+
 /// Fault observers extend the Phase1 file, so Phase2 bootstrap additions must be explicit.
 /// Compare every environment key rather than only the URL whose absence caused exit78.
 #[test]

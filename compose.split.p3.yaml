@@ -1,0 +1,11 @@
+# Phase 3 split additions, layered after compose.split.p2.yaml (kn-notify runs there). A released
+# Phase 2 kn-core refuses this variable (unknown KN_* name, exit 78), so it lives in its own
+# Phase 3 overlay: `docker compose -f compose.split.yaml [-f compose.split.test.yaml]
+# -f compose.p2.yaml -f compose.split.p2.yaml -f compose.split.p3.yaml up --wait`.
+x-kn-phase: 3
+services:
+  kn-core:
+    environment:
+      # Core's smtp-login credential test runs in kn-notify, on its internal listener (spec p3/05
+      # C17, build note B17). kn-notify starts after core, so core may answer 503 until it is up.
+      KN_NOTIFY_INTERNAL_URL: http://kn-notify:8081
