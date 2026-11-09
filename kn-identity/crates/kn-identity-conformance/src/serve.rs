@@ -115,6 +115,8 @@ pub fn main(args: &ServeArgs) -> ExitCode {
                 bootstrap,
                 kn_core::tenancy::CoreSegments::new(Some(identity.issuer.path())),
                 Arc::clone(&field_keys),
+                // No kn-notify and no tenant-chosen destination in the conformance run.
+                kn_core::config::Outbound::webpki(),
                 BUILD.name,
                 MIGRATE_COMMAND,
             )?,
