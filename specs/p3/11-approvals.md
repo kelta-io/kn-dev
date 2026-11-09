@@ -359,3 +359,32 @@ later slice. Each changes the text above only where it says so.
 - **B12. The internal tests are integration tests** on the core process (§6 → As built): most
   rules need the pipeline, the bundle and the database together, so they run through the record
   routes rather than as crate unit tests.
+- **B13. A cascade carries the caller's owner exemption.** A cascade writes each child under an
+  admission built from the bundle for the child's collection (spec p2/24 → Writer ownership). An
+  owner exemption belongs to the profile and holds on every collection (spec p2/25 R2), so that
+  admission keeps the caller's `edit` and `delete` exemptions and nothing else of its owner
+  decisions. An exempt caller's delete of a master therefore deletes an `ADMIN_ONLY` locked detail
+  and cancels its request (C11); a `LOCKED` detail refuses the whole delete.
+- **B14. The pin guards do not declare their reads of requests.** C4's guard on `fields` and
+  `collections` deletes, and the check on a changed `ownerField`, read pending requests as the
+  platform. Declaring those reads (spec p2/24 §1) would close every field delete, and make
+  `ownerField` read-only, for each profile that cannot read approval requests: every definer that
+  is no approvals admin. They are a reviewed omission, as B6's: the `409 IN_USE` names only the
+  caller's own field or collection and a count of pending requests, never a record, a user, a
+  value or a step. The `ownerField` check still declares its read of processes (B15).
+- **B15. Definers read processes.** `approval-processes` is written with `MANAGE_APPROVALS` and
+  read by approvals admins and by every definer of collections (`CUSTOMIZE_APPLICATION`,
+  `MODIFY_ALL_DATA`, the `collections` and `fields` write permissions). A process names fields
+  and collections by key, so spec p2/08's graph guards read it when a definer deletes or renames
+  one (G2, G4), and the bundle closes a guard that reads a type the caller cannot read (spec
+  p2/24 §1). Read by approvals admins only, processes made `fields.name` read-only, so no definer
+  without `MANAGE_APPROVALS` could create a field, Solution Manager included. A definer now sees
+  the processes that name its definitions, as it sees the list views that do. kn-protocol's
+  `openapi/core/approvals.yaml` says so.
+- **B16. The save check validates the shapes.** A write through the API checks no `JSON`
+  field's `schema` (spec p2/08 checks the config tree's items; the API path leaves each type's
+  shape to its own check, as a theme's and a list view's). The save check (C12) first checks
+  `steps` against kn-protocol `approval-process.v1#/properties/steps` and `fieldUpdates` against
+  its `$defs/fieldUpdates`, with one error per failing keyword at its pointer (`minItems` at
+  `/data/attributes/steps` for an empty list), then the rest of C12. kn-core's
+  `core_metadata::theme::shape` now takes a fragment id.
