@@ -367,6 +367,22 @@ pub const CORE_FILES: &[(&str, &str)] = &[
         include_str!("../../../metadata/system/collections/validation-rules.json"),
     ),
     (
+        "collections/trigger-types.json",
+        include_str!("../../../metadata/system/collections/trigger-types.json"),
+    ),
+    (
+        "records/trigger-types.json",
+        include_str!("../../../metadata/system/records/trigger-types.json"),
+    ),
+    (
+        "collections/flow-tools.json",
+        include_str!("../../../metadata/system/collections/flow-tools.json"),
+    ),
+    (
+        "collections/flows.json",
+        include_str!("../../../metadata/system/collections/flows.json"),
+    ),
+    (
         "platform/tiers.json",
         include_str!("../../../metadata/system/platform/tiers.json"),
     ),

@@ -361,3 +361,99 @@ fn a_view_depends_on_the_components_it_places() {
         && e.by_key));
     assert!(view_edges(&node("ui-routes", "core.collections.new"), item.as_object().unwrap()).is_empty());
 }
+
+/// Spec p3/02 C11: a flow that a subflow tool names cannot be deleted, and a flow depends on its
+/// trigger type and on each tool its tasks name, at any depth of the definition.
+#[test]
+fn flow_named_by_a_tool_cannot_be_deleted() {
+    let registry = Arc::new(registry_with(&[], Vec::new()));
+    let types = ConfigTypes::new(registry);
+    let mut rows: BTreeMap<String, Vec<Record>> = BTreeMap::new();
+    let mut add = |kind: &str, value: Value| rows.entry(kind.to_owned()).or_default().push(record(value));
+    add("trigger-types", json!({"id": id(1), "key": "manual"}));
+    add(
+        "flows",
+        json!({"id": id(2), "name": "child", "trigger": {"type": "manual", "config": {}},
+               "inputSchema": {"type": "object"},
+               "definition": {"startAt": "Done", "states": {"Done": {"type": "succeed"}}}}),
+    );
+    add(
+        "flows",
+        json!({"id": id(3), "name": "parent", "trigger": {"type": "manual", "config": {}},
+        "definition": {"startAt": "Fan", "states": {
+            "Fan": {"type": "parallel", "end": true, "branches": [{"startAt": "Call", "states": {
+                "Call": {"type": "task", "tool": "tenant.child", "end": true}
+            }}]}
+        }}}),
+    );
+    add(
+        "flow-tools",
+        json!({"id": id(4), "key": "tenant.child", "kind": "flow", "flow": "child"}),
+    );
+    let snapshot = config::build(&types, &Hooks::default(), &Definitions, rows, &HashMap::new());
+    let graph = &snapshot.graph;
+    let dependencies: Vec<String> = graph
+        .impact(&node("flows", "parent"), Direction::Dependencies, Some(1))
+        .into_iter()
+        .map(|(n, _)| n.to_string())
+        .collect();
+    assert_eq!(dependencies, ["flow-tools 'tenant.child'", "trigger-types 'manual'"]);
+    let child = node("flows", "child");
+    let restricting: Vec<String> = graph
+        .restricting(&graph.cascade_set(&child))
+        .iter()
+        .map(|e| format!("{} {}", e.from, e.path))
+        .collect();
+    assert_eq!(restricting, ["flow-tools 'tenant.child' /flow"]);
+    let tool_paths: Vec<String> = graph
+        .edges()
+        .iter()
+        .filter(|e| e.from == node("flows", "parent"))
+        .map(|e| e.path.clone())
+        .collect();
+    assert!(tool_paths.contains(&"/definition/states/Fan/branches/0/states/Call/tool".to_owned()));
+}
+
+/// Spec p3/02 C3: a literal parameter that the tool's `inputSchema` marks `x-kn-ref` is a
+/// reference of the flow, found through `x-kn-schema-from` at any depth of `parameters`; a query
+/// in its place is not.
+#[test]
+fn literal_parameters_reference_what_the_tool_schema_names() {
+    let registry = Arc::new(registry_with(&[], Vec::new()));
+    let types = ConfigTypes::new(registry);
+    let mut rows: BTreeMap<String, Vec<Record>> = BTreeMap::new();
+    let mut add = |kind: &str, value: Value| rows.entry(kind.to_owned()).or_default().push(record(value));
+    add("trigger-types", json!({"id": id(1), "key": "manual"}));
+    add("permissions", json!({"id": id(2), "name": "APPROVE"}));
+    add(
+        "flow-tools",
+        json!({"id": id(3), "key": "test.check", "kind": "core",
+               "inputSchema": {"type": "object", "properties": {"rule": {"type": "object", "properties": {
+                   "permission": {"type": "string",
+                                  "x-kn-ref": {"type": "permissions", "by": "key", "onDelete": "restrict"}}
+               }}}},
+               "outputSchema": {"type": "object"}}),
+    );
+    let flow = |name: &str, parameters: Value, at: u32| {
+        json!({"id": id(at), "name": name, "trigger": {"type": "manual", "config": {}},
+        "definition": {"startAt": "T", "states": {
+            "T": {"type": "task", "tool": "test.check", "parameters": parameters, "end": true}
+        }}})
+    };
+    add("flows", flow("literal", json!({"rule": {"permission": "APPROVE"}}), 4));
+    add(
+        "flows",
+        flow("query", json!({"rule": {"permission.$": "$.input.permission"}}), 5),
+    );
+    let snapshot = config::build(&types, &Hooks::default(), &Definitions, rows, &HashMap::new());
+    let graph = &snapshot.graph;
+    let restricting: Vec<String> = graph
+        .restricting(&graph.cascade_set(&node("permissions", "APPROVE")))
+        .iter()
+        .map(|e| format!("{} {}", e.from, e.path))
+        .collect();
+    assert_eq!(
+        restricting,
+        ["flows 'literal' /definition/states/T/parameters/rule/permission"]
+    );
+}

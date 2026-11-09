@@ -1,0 +1,6 @@
+{
+  "collection": "trigger-types",
+  "records": [
+    {"key":"manual","displayName":"Manual","description":"Started by the launch API or by a scheduled job of the flow.run job type. The run acts as its caller or the job's runAs.","configSchema":{"type":"object","properties":{},"additionalProperties":false},"requiresRunAs":false,"runState":{"type":"object","properties":{"trigger":{"type":"object"},"input":{"type":"object"}},"required":["trigger","input"]},"since":"p3/02"}
+  ]
+}

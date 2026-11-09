@@ -39,6 +39,8 @@ fn every_collection_is_served_at_api_name() {
             "list-views",
             "validation-rules",
             "permissions",
+            "trigger-types",
+            "flow-tools",
         ]
         .contains(&collection.name())
         {

@@ -3009,6 +3009,78 @@
         "platform"
       ],
       "exposure": "client"
+    },
+    {
+      "key": "flows.definition.max-states",
+      "label": "Flow states",
+      "description": "The most states one flow definition may hold, counting every parallel branch and map iterator (spec p3/02 C12).",
+      "category": "flows",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 10000
+      },
+      "default": 200,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "flows.definition.max-bytes",
+      "label": "Flow definition size",
+      "description": "The largest flow definition, in bytes of compact JSON (spec p3/02 C12).",
+      "category": "flows",
+      "schema": {
+        "type": "integer",
+        "minimum": 1024,
+        "maximum": 4194304
+      },
+      "default": 262144,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "flows.definition.max-depth",
+      "label": "Flow nesting depth",
+      "description": "How deep parallel branches and map iterators may nest in one flow definition (spec p3/02 C12).",
+      "category": "flows",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 20
+      },
+      "default": 5,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "flows.definition.max-retry",
+      "label": "Flow retries",
+      "description": "The largest maxRetries a flow's retrier may set (spec p3/02 C12, C15).",
+      "category": "flows",
+      "schema": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 100
+      },
+      "default": 10,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
     }
   ]
 }

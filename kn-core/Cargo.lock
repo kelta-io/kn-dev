@@ -724,6 +724,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "core-flows"
+version = "0.35.1"
+dependencies = [
+ "core-catalogs",
+ "jiff",
+ "serde_json",
+]
+
+[[package]]
 name = "core-formula"
 version = "0.35.1"
 dependencies = [
@@ -798,6 +807,7 @@ dependencies = [
  "core-catalogs",
  "core-config-tree",
  "core-events",
+ "core-flows",
  "core-formula",
  "core-model",
  "core-outbox",

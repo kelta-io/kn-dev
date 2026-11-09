@@ -18,6 +18,7 @@ pub mod error;
 pub mod export;
 pub mod field_types;
 pub mod fields;
+pub mod flows;
 pub mod formulas;
 pub mod graph;
 pub mod guards;

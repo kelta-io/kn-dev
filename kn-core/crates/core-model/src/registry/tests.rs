@@ -45,7 +45,10 @@ fn built_from_embedded_package_without_db() {
             "ui-themes",
             "ui-messages",
             "ui-slot-assignments",
-            "validation-rules"
+            "validation-rules",
+            "trigger-types",
+            "flow-tools",
+            "flows"
         ]
     );
     assert_eq!(registry.package().key(), "core");

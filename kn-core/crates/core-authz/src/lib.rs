@@ -53,6 +53,7 @@ pub mod profiles;
 pub mod read_scope;
 pub mod records;
 pub mod routes;
+pub mod run_as;
 pub mod runtime;
 pub mod safe_mode;
 pub mod slots;

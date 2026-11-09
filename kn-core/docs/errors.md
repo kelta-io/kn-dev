@@ -176,6 +176,34 @@ The record block rules (spec p2/34) add the diagnostics `VIEW_FIELD_UNKNOWN`,
 A stored definition over the current limit, or a broken admission proof, answers `503`. A caller
 without `API_ACCESS` gets `403`, and an unauthenticated one `401`, before any view is looked at.
 
+## Flow codes (spec p3/02)
+
+A `flows` write's field checks answer `400` with constraint codes ([`flows.md`](flows.md) → What a
+save checks): `reference` at `/data/attributes/trigger/type`, the configSchema's codes under
+`/data/attributes/trigger/config/`, `reference`, `required`, `runAsInactive` or `runAsNotPermitted` (spec p3/06 C17) at `/data/attributes/runAs`, `unique` at `/data/attributes/name`,
+`flowInputSchemaMissing` at `/data/attributes/inputSchema`, `format` for a schema outside spec
+p1/04's subset. A `flow-tools` write adds `toolKeyReserved`, `toolSchemaFromFlow` and
+`flowInputSchemaMissing`; a tool of a package kind written by an API caller is `403 FORBIDDEN`.
+
+When every field passes, the definition's problems are `422`, one error object each, all at once,
+`source.pointer` the member under `/data/attributes/definition`:
+
+| Code | Meaning |
+|---|---|
+| `FLOW_DEFINITION_INVALID` | A member the language refuses that no other code covers |
+| `FLOW_START_UNKNOWN` | `startAt` names no state of its machine |
+| `FLOW_TARGET_UNKNOWN` | A `next`, choice target, `default` or catcher `next` names no state of its machine |
+| `FLOW_STATE_EXIT` | A non-terminal state with neither or both of `next` and `end` |
+| `FLOW_STATE_UNREACHABLE` | No path from `startAt` |
+| `FLOW_STATE_TYPE_UNKNOWN` | A `type` outside the language |
+| `FLOW_STATE_TYPE_UNAVAILABLE` | `wait`, until slice p3/08 |
+| `FLOW_TOOL_UNKNOWN` | A task's `tool` names no `flow-tools` row |
+| `FLOW_TOOL_NOT_USABLE` | The tool's `triggerTypes` leaves out the flow's trigger type |
+| `FLOW_PARAMETERS_INVALID` | A literal parameter fails the tool's `inputSchema`, a required one is absent, or an unknown one is sent (`meta.constraint`) |
+| `FLOW_PATH_INVALID` | A `.$` value or path that is not a query of the subset, or not singular where one must be |
+| `FLOW_LIMIT_EXCEEDED` | A `flows.definition.*` limit (`meta.limit`, `meta.setting`) or a tool's `maxTimeoutSeconds` (`meta.limit`) |
+| `FLOW_NOT_RUNNABLE` | `active: true` with a task whose tool kind has no engine yet (subflow tools until p3/03) |
+
 ## Field security (spec p2/24)
 
 - A write naming a restricted field: `403 FORBIDDEN`, one error per sorted `source.pointer`, detail

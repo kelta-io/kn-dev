@@ -261,6 +261,16 @@ and owner (`409 DEFAULT_VIEW_EXISTS`, `meta.existing`), and `ui.list-views.max-p
 (`400` at `/data/attributes/_record`). `readThrough: "collectionId"` narrows every read to views of
 collections the caller may read (C13).
 
+## Flows (p3/02)
+
+`flows`, `flow-tools` and `trigger-types` are config types keyed by `name`, `key` and `key`
+([`flows.md`](flows.md)). A flow's references are in its JSON: `trigger.type` is an `x-kn-ref` to
+`trigger-types` and every task's `tool`, at any depth of `definition` (parallel branches, map
+iterators), an `x-kn-ref` to `flow-tools`, both by key with `onDelete: restrict`. A subflow tool's
+`flow` is a `STRING` reference to `flows`, so G2 refuses deleting a flow a tool names (`409
+IN_USE`). The definition's own checks are `422` from the hook `flow-rules`, which short-circuits
+the reference guards: an unknown tool is `FLOW_TOOL_UNKNOWN`, not `400 reference`.
+
 ## Messages (p2/41)
 
 `ui-messages` is a config type keyed by `key` and `locale` (both immutable), with history,

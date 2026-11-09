@@ -1,0 +1,3298 @@
+{
+ "$comment": "The RFC 9535 cases of jsonpath-standard/jsonpath-compliance-test-suite (commit 20ebdcce5008c8a777ee9c80ad853ecf606950b5, BSD-2-Clause: see LICENSE beside this file) that the flow engine's subset covers: every case whose name mentions neither a filter nor a function and whose selector holds no `?`. Regenerate from that suite's cts.json with the same rule; never edit a case by hand (spec p3/02 C2).",
+ "tests": [
+  {
+   "name": "basic, root",
+   "selector": "$",
+   "document": [
+    "first",
+    "second"
+   ],
+   "result": [
+    [
+     "first",
+     "second"
+    ]
+   ]
+  },
+  {
+   "name": "basic, no leading whitespace",
+   "selector": " $",
+   "invalid_selector": true
+  },
+  {
+   "name": "basic, no trailing whitespace",
+   "selector": "$ ",
+   "invalid_selector": true
+  },
+  {
+   "name": "basic, name shorthand",
+   "selector": "$.a",
+   "document": {
+    "a": "A",
+    "b": "B"
+   },
+   "result": [
+    "A"
+   ]
+  },
+  {
+   "name": "basic, name shorthand, extended unicode ☺",
+   "selector": "$.☺",
+   "document": {
+    "☺": "A",
+    "b": "B"
+   },
+   "result": [
+    "A"
+   ]
+  },
+  {
+   "name": "basic, name shorthand, supplementary plane character",
+   "selector": "$.😀",
+   "document": {
+    "😀": "A",
+    "b": "B"
+   },
+   "result": [
+    "A"
+   ]
+  },
+  {
+   "name": "basic, name shorthand, underscore",
+   "selector": "$._",
+   "document": {
+    "_": "A",
+    "_foo": "B"
+   },
+   "result": [
+    "A"
+   ]
+  },
+  {
+   "name": "basic, name shorthand, symbol",
+   "selector": "$.&",
+   "invalid_selector": true
+  },
+  {
+   "name": "basic, name shorthand, number",
+   "selector": "$.1",
+   "invalid_selector": true
+  },
+  {
+   "name": "basic, name shorthand, hyphen",
+   "selector": "$.a-b",
+   "invalid_selector": true
+  },
+  {
+   "name": "basic, name shorthand, absent data",
+   "selector": "$.c",
+   "document": {
+    "a": "A",
+    "b": "B"
+   },
+   "result": []
+  },
+  {
+   "name": "basic, name shorthand, array data",
+   "selector": "$.a",
+   "document": [
+    "first",
+    "second"
+   ],
+   "result": []
+  },
+  {
+   "name": "basic, name shorthand, object data, nested",
+   "selector": "$.a.b.c",
+   "document": {
+    "a": {
+     "b": {
+      "c": "C"
+     }
+    }
+   },
+   "result": [
+    "C"
+   ]
+  },
+  {
+   "name": "basic, wildcard shorthand, object data",
+   "selector": "$.*",
+   "document": {
+    "a": "A",
+    "b": "B"
+   },
+   "results": [
+    [
+     "A",
+     "B"
+    ],
+    [
+     "B",
+     "A"
+    ]
+   ]
+  },
+  {
+   "name": "basic, wildcard shorthand, array data",
+   "selector": "$.*",
+   "document": [
+    "first",
+    "second"
+   ],
+   "result": [
+    "first",
+    "second"
+   ]
+  },
+  {
+   "name": "basic, wildcard selector, array data",
+   "selector": "$[*]",
+   "document": [
+    "first",
+    "second"
+   ],
+   "result": [
+    "first",
+    "second"
+   ]
+  },
+  {
+   "name": "basic, wildcard shorthand, then name shorthand",
+   "selector": "$.*.a",
+   "document": {
+    "x": {
+     "a": "Ax",
+     "b": "Bx"
+    },
+    "y": {
+     "a": "Ay",
+     "b": "By"
+    }
+   },
+   "results": [
+    [
+     "Ax",
+     "Ay"
+    ],
+    [
+     "Ay",
+     "Ax"
+    ]
+   ]
+  },
+  {
+   "name": "basic, multiple selectors",
+   "selector": "$[0,2]",
+   "document": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9
+   ],
+   "result": [
+    0,
+    2
+   ]
+  },
+  {
+   "name": "basic, multiple selectors, space instead of comma",
+   "selector": "$[0 2]",
+   "invalid_selector": true
+  },
+  {
+   "name": "basic, selector, leading comma",
+   "selector": "$[,0]",
+   "invalid_selector": true
+  },
+  {
+   "name": "basic, selector, trailing comma",
+   "selector": "$[0,]",
+   "invalid_selector": true
+  },
+  {
+   "name": "basic, selector, trailing comma, space",
+   "selector": "$[0, ]",
+   "invalid_selector": true
+  },
+  {
+   "name": "basic, multiple selectors, name and index, array data",
+   "selector": "$['a',1]",
+   "document": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9
+   ],
+   "result": [
+    1
+   ]
+  },
+  {
+   "name": "basic, multiple selectors, name and index, object data",
+   "selector": "$['a',1]",
+   "document": {
+    "a": 1,
+    "b": 2
+   },
+   "result": [
+    1
+   ]
+  },
+  {
+   "name": "basic, multiple selectors, index and slice",
+   "selector": "$[1,5:7]",
+   "document": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9
+   ],
+   "result": [
+    1,
+    5,
+    6
+   ]
+  },
+  {
+   "name": "basic, multiple selectors, index and slice, overlapping",
+   "selector": "$[1,0:3]",
+   "document": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9
+   ],
+   "result": [
+    1,
+    0,
+    1,
+    2
+   ]
+  },
+  {
+   "name": "basic, multiple selectors, duplicate index",
+   "selector": "$[1,1]",
+   "document": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9
+   ],
+   "result": [
+    1,
+    1
+   ]
+  },
+  {
+   "name": "basic, multiple selectors, wildcard and index",
+   "selector": "$[*,1]",
+   "document": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9
+   ],
+   "result": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    1
+   ]
+  },
+  {
+   "name": "basic, multiple selectors, wildcard and name",
+   "selector": "$[*,'a']",
+   "document": {
+    "a": "A",
+    "b": "B"
+   },
+   "results": [
+    [
+     "A",
+     "B",
+     "A"
+    ],
+    [
+     "B",
+     "A",
+     "A"
+    ]
+   ]
+  },
+  {
+   "name": "basic, multiple selectors, wildcard and slice",
+   "selector": "$[*,0:2]",
+   "document": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9
+   ],
+   "result": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    0,
+    1
+   ]
+  },
+  {
+   "name": "basic, multiple selectors, multiple wildcards",
+   "selector": "$[*,*]",
+   "document": [
+    0,
+    1,
+    2
+   ],
+   "result": [
+    0,
+    1,
+    2,
+    0,
+    1,
+    2
+   ]
+  },
+  {
+   "name": "basic, empty segment",
+   "selector": "$[]",
+   "invalid_selector": true
+  },
+  {
+   "name": "basic, descendant segment, index",
+   "selector": "$..[1]",
+   "document": {
+    "o": [
+     0,
+     1,
+     [
+      2,
+      3
+     ]
+    ]
+   },
+   "result": [
+    1,
+    3
+   ]
+  },
+  {
+   "name": "basic, descendant segment, name shorthand",
+   "selector": "$..a",
+   "document": {
+    "o": [
+     {
+      "a": "b"
+     },
+     {
+      "a": "c"
+     }
+    ]
+   },
+   "result": [
+    "b",
+    "c"
+   ]
+  },
+  {
+   "name": "basic, name shorthand, true",
+   "selector": "$.true",
+   "document": {
+    "true": "A",
+    "_foo": "B"
+   },
+   "result": [
+    "A"
+   ]
+  },
+  {
+   "name": "basic, name shorthand, false",
+   "selector": "$.false",
+   "document": {
+    "false": "A",
+    "_foo": "B"
+   },
+   "result": [
+    "A"
+   ]
+  },
+  {
+   "name": "basic, name shorthand, null",
+   "selector": "$.null",
+   "document": {
+    "null": "A",
+    "_foo": "B"
+   },
+   "result": [
+    "A"
+   ]
+  },
+  {
+   "name": "basic, descendant segment, wildcard shorthand, array data",
+   "selector": "$..*",
+   "document": [
+    0,
+    1
+   ],
+   "result": [
+    0,
+    1
+   ]
+  },
+  {
+   "name": "basic, descendant segment, wildcard selector, array data",
+   "selector": "$..[*]",
+   "document": [
+    0,
+    1
+   ],
+   "result": [
+    0,
+    1
+   ]
+  },
+  {
+   "name": "basic, descendant segment, wildcard selector, nested arrays",
+   "selector": "$..[*]",
+   "document": [
+    [
+     [
+      1
+     ]
+    ],
+    [
+     2
+    ]
+   ],
+   "results": [
+    [
+     [
+      [
+       1
+      ]
+     ],
+     [
+      2
+     ],
+     [
+      1
+     ],
+     1,
+     2
+    ],
+    [
+     [
+      [
+       1
+      ]
+     ],
+     [
+      2
+     ],
+     [
+      1
+     ],
+     2,
+     1
+    ]
+   ]
+  },
+  {
+   "name": "basic, descendant segment, wildcard selector, nested objects",
+   "selector": "$..[*]",
+   "document": {
+    "a": {
+     "c": {
+      "e": 1
+     }
+    },
+    "b": {
+     "d": 2
+    }
+   },
+   "results": [
+    [
+     {
+      "c": {
+       "e": 1
+      }
+     },
+     {
+      "d": 2
+     },
+     {
+      "e": 1
+     },
+     1,
+     2
+    ],
+    [
+     {
+      "c": {
+       "e": 1
+      }
+     },
+     {
+      "d": 2
+     },
+     {
+      "e": 1
+     },
+     2,
+     1
+    ],
+    [
+     {
+      "c": {
+       "e": 1
+      }
+     },
+     {
+      "d": 2
+     },
+     2,
+     {
+      "e": 1
+     },
+     1
+    ],
+    [
+     {
+      "d": 2
+     },
+     {
+      "c": {
+       "e": 1
+      }
+     },
+     {
+      "e": 1
+     },
+     1,
+     2
+    ],
+    [
+     {
+      "d": 2
+     },
+     {
+      "c": {
+       "e": 1
+      }
+     },
+     {
+      "e": 1
+     },
+     2,
+     1
+    ],
+    [
+     {
+      "d": 2
+     },
+     {
+      "c": {
+       "e": 1
+      }
+     },
+     2,
+     {
+      "e": 1
+     },
+     1
+    ]
+   ]
+  },
+  {
+   "name": "basic, descendant segment, wildcard shorthand, object data",
+   "selector": "$..*",
+   "document": {
+    "a": "b"
+   },
+   "result": [
+    "b"
+   ]
+  },
+  {
+   "name": "basic, descendant segment, wildcard shorthand, nested data",
+   "selector": "$..*",
+   "document": {
+    "o": [
+     {
+      "a": "b"
+     }
+    ]
+   },
+   "result": [
+    [
+     {
+      "a": "b"
+     }
+    ],
+    {
+     "a": "b"
+    },
+    "b"
+   ]
+  },
+  {
+   "name": "basic, descendant segment, multiple selectors",
+   "selector": "$..['a','d']",
+   "document": [
+    {
+     "a": "b",
+     "d": "e"
+    },
+    {
+     "a": "c",
+     "d": "f"
+    }
+   ],
+   "result": [
+    "b",
+    "e",
+    "c",
+    "f"
+   ]
+  },
+  {
+   "name": "basic, descendant segment, object traversal, multiple selectors",
+   "selector": "$..['a','d']",
+   "document": {
+    "x": {
+     "a": "b",
+     "d": "e"
+    },
+    "y": {
+     "a": "c",
+     "d": "f"
+    }
+   },
+   "results": [
+    [
+     "b",
+     "e",
+     "c",
+     "f"
+    ],
+    [
+     "c",
+     "f",
+     "b",
+     "e"
+    ]
+   ]
+  },
+  {
+   "name": "basic, bald descendant segment",
+   "selector": "$..",
+   "invalid_selector": true
+  },
+  {
+   "name": "index selector, first element",
+   "selector": "$[0]",
+   "document": [
+    "first",
+    "second"
+   ],
+   "result": [
+    "first"
+   ]
+  },
+  {
+   "name": "index selector, second element",
+   "selector": "$[1]",
+   "document": [
+    "first",
+    "second"
+   ],
+   "result": [
+    "second"
+   ]
+  },
+  {
+   "name": "index selector, out of bound",
+   "selector": "$[2]",
+   "document": [
+    "first",
+    "second"
+   ],
+   "result": []
+  },
+  {
+   "name": "index selector, min exact index",
+   "selector": "$[-9007199254740991]",
+   "document": [
+    "first",
+    "second"
+   ],
+   "result": []
+  },
+  {
+   "name": "index selector, max exact index",
+   "selector": "$[9007199254740991]",
+   "document": [
+    "first",
+    "second"
+   ],
+   "result": []
+  },
+  {
+   "name": "index selector, min exact index - 1",
+   "selector": "$[-9007199254740992]",
+   "invalid_selector": true
+  },
+  {
+   "name": "index selector, max exact index + 1",
+   "selector": "$[9007199254740992]",
+   "invalid_selector": true
+  },
+  {
+   "name": "index selector, overflowing index",
+   "selector": "$[231584178474632390847141970017375815706539969331281128078915168015826259279872]",
+   "invalid_selector": true
+  },
+  {
+   "name": "index selector, not actually an index, overflowing index leads into general text",
+   "selector": "$[231584178474632390847141970017375815706539969331281128078915168SomeRandomText]",
+   "invalid_selector": true
+  },
+  {
+   "name": "index selector, negative",
+   "selector": "$[-1]",
+   "document": [
+    "first",
+    "second"
+   ],
+   "result": [
+    "second"
+   ]
+  },
+  {
+   "name": "index selector, more negative",
+   "selector": "$[-2]",
+   "document": [
+    "first",
+    "second"
+   ],
+   "result": [
+    "first"
+   ]
+  },
+  {
+   "name": "index selector, negative out of bound",
+   "selector": "$[-3]",
+   "document": [
+    "first",
+    "second"
+   ],
+   "result": []
+  },
+  {
+   "name": "index selector, on object",
+   "selector": "$[0]",
+   "document": {
+    "foo": 1
+   },
+   "result": []
+  },
+  {
+   "name": "index selector, leading 0",
+   "selector": "$[01]",
+   "invalid_selector": true
+  },
+  {
+   "name": "index selector, decimal",
+   "selector": "$[1.0]",
+   "invalid_selector": true
+  },
+  {
+   "name": "index selector, plus",
+   "selector": "$[+1]",
+   "invalid_selector": true
+  },
+  {
+   "name": "index selector, minus space",
+   "selector": "$[- 1]",
+   "invalid_selector": true
+  },
+  {
+   "name": "index selector, -0",
+   "selector": "$[-0]",
+   "invalid_selector": true
+  },
+  {
+   "name": "index selector, leading -0",
+   "selector": "$[-01]",
+   "invalid_selector": true
+  },
+  {
+   "name": "index selector, null element",
+   "selector": "$[1]",
+   "document": [
+    "first",
+    null,
+    "third"
+   ],
+   "result": [
+    null
+   ]
+  },
+  {
+   "name": "name selector, double quotes",
+   "selector": "$[\"a\"]",
+   "document": {
+    "a": "A",
+    "b": "B"
+   },
+   "result": [
+    "A"
+   ]
+  },
+  {
+   "name": "name selector, double quotes, absent data",
+   "selector": "$[\"c\"]",
+   "document": {
+    "a": "A",
+    "b": "B"
+   },
+   "result": []
+  },
+  {
+   "name": "name selector, double quotes, array data",
+   "selector": "$[\"a\"]",
+   "document": [
+    "first",
+    "second"
+   ],
+   "result": []
+  },
+  {
+   "name": "name selector, name, double quotes, contains single quote",
+   "selector": "$[\"a'\"]",
+   "document": {
+    "a'": "A",
+    "b": "B"
+   },
+   "result": [
+    "A"
+   ]
+  },
+  {
+   "name": "name selector, name, double quotes, nested",
+   "selector": "$[\"a\"][\"b\"][\"c\"]",
+   "document": {
+    "a": {
+     "b": {
+      "c": "C"
+     }
+    }
+   },
+   "result": [
+    "C"
+   ]
+  },
+  {
+   "name": "name selector, double quotes, embedded U+0000",
+   "selector": "$[\"\u0000\"]",
+   "invalid_selector": true
+  },
+  {
+   "name": "name selector, double quotes, embedded U+0001",
+   "selector": "$[\"\u0001\"]",
+   "invalid_selector": true
+  },
+  {
+   "name": "name selector, double quotes, embedded U+0002",
+   "selector": "$[\"\u0002\"]",
+   "invalid_selector": true
+  },
+  {
+   "name": "name selector, double quotes, embedded U+0003",
+   "selector": "$[\"\u0003\"]",
+   "invalid_selector": true
+  },
+  {
+   "name": "name selector, double quotes, embedded U+0004",
+   "selector": "$[\"\u0004\"]",
+   "invalid_selector": true
+  },
+  {
+   "name": "name selector, double quotes, embedded U+0005",
+   "selector": "$[\"\u0005\"]",
+   "invalid_selector": true
+  },
+  {
+   "name": "name selector, double quotes, embedded U+0006",
+   "selector": "$[\"\u0006\"]",
+   "invalid_selector": true
+  },
+  {
+   "name": "name selector, double quotes, embedded U+0007",
+   "selector": "$[\"\u0007\"]",
+   "invalid_selector": true
+  },
+  {
+   "name": "name selector, double quotes, embedded U+0008",
+   "selector": "$[\"\b\"]",
+   "invalid_selector": true
+  },
+  {
+   "name": "name selector, double quotes, embedded U+0009",
+   "selector": "$[\"\t\"]",
+   "invalid_selector": true
+  },
+  {
+   "name": "name selector, double quotes, embedded U+000A",
+   "selector": "$[\"\n\"]",
+   "invalid_selector": true
+  },
+  {
+   "name": "name selector, double quotes, embedded U+000B",
+   "selector": "$[\"\u000b\"]",
+   "invalid_selector": true
+  },
+  {
+   "name": "name selector, double quotes, embedded U+000C",
+   "selector": "$[\"\f\"]",
+   "invalid_selector": true
+  },
+  {
+   "name": "name selector, double quotes, embedded U+000D",
+   "selector": "$[\"\r\"]",
+   "invalid_selector": true
+  },
+  {
+   "name": "name selector, double quotes, embedded U+000E",
+   "selector": "$[\"\u000e\"]",
+   "invalid_selector": true
+  },
+  {
+   "name": "name selector, double quotes, embedded U+000F",
+   "selector": "$[\"\u000f\"]",
+   "invalid_selector": true
+  },
+  {
+   "name": "name selector, double quotes, embedded U+0010",
+   "selector": "$[\"\u0010\"]",
+   "invalid_selector": true
+  },
+  {
+   "name": "name selector, double quotes, embedded U+0011",
+   "selector": "$[\"\u0011\"]",
+   "invalid_selector": true
+  },
+  {
+   "name": "name selector, double quotes, embedded U+0012",
+   "selector": "$[\"\u0012\"]",
+   "invalid_selector": true
+  },
+  {
+   "name": "name selector, double quotes, embedded U+0013",
+   "selector": "$[\"\u0013\"]",
+   "invalid_selector": true
+  },
+  {
+   "name": "name selector, double quotes, embedded U+0014",
+   "selector": "$[\"\u0014\"]",
+   "invalid_selector": true
+  },
+  {
+   "name": "name selector, double quotes, embedded U+0015",
+   "selector": "$[\"\u0015\"]",
+   "invalid_selector": true
+  },
+  {
+   "name": "name selector, double quotes, embedded U+0016",
+   "selector": "$[\"\u0016\"]",
+   "invalid_selector": true
+  },
+  {
+   "name": "name selector, double quotes, embedded U+0017",
+   "selector": "$[\"\u0017\"]",
+   "invalid_selector": true
+  },
+  {
+   "name": "name selector, double quotes, embedded U+0018",
+   "selector": "$[\"\u0018\"]",
+   "invalid_selector": true
+  },
+  {
+   "name": "name selector, double quotes, embedded U+0019",
+   "selector": "$[\"\u0019\"]",
+   "invalid_selector": true
+  },
+  {
+   "name": "name selector, double quotes, embedded U+001A",
+   "selector": "$[\"\u001a\"]",
+   "invalid_selector": true
+  },
+  {
+   "name": "name selector, double quotes, embedded U+001B",
+   "selector": "$[\"\u001b\"]",
+   "invalid_selector": true
+  },
+  {
+   "name": "name selector, double quotes, embedded U+001C",
+   "selector": "$[\"\u001c\"]",
+   "invalid_selector": true
+  },
+  {
+   "name": "name selector, double quotes, embedded U+001D",
+   "selector": "$[\"\u001d\"]",
+   "invalid_selector": true
+  },
+  {
+   "name": "name selector, double quotes, embedded U+001E",
+   "selector": "$[\"\u001e\"]",
+   "invalid_selector": true
+  },
+  {
+   "name": "name selector, double quotes, embedded U+001F",
+   "selector": "$[\"\u001f\"]",
+   "invalid_selector": true
+  },
+  {
+   "name": "name selector, double quotes, embedded U+0020",
+   "selector": "$[\" \"]",
+   "document": {
+    " ": "A"
+   },
+   "result": [
+    "A"
+   ]
+  },
+  {
+   "name": "name selector, double quotes, embedded U+007F",
+   "selector": "$[\"\"]",
+   "document": {
+    "": "A"
+   },
+   "result": [
+    "A"
+   ]
+  },
+  {
+   "name": "name selector, double quotes, supplementary plane character",
+   "selector": "$[\"𝄞\"]",
+   "document": {
+    "𝄞": "A"
+   },
+   "result": [
+    "A"
+   ]
+  },
+  {
+   "name": "name selector, double quotes, escaped double quote",
+   "selector": "$[\"\\\"\"]",
+   "document": {
+    "\"": "A"
+   },
+   "result": [
+    "A"
+   ]
+  },
+  {
+   "name": "name selector, double quotes, escaped reverse solidus",
+   "selector": "$[\"\\\\\"]",
+   "document": {
+    "\\": "A"
+   },
+   "result": [
+    "A"
+   ]
+  },
+  {
+   "name": "name selector, double quotes, escaped solidus",
+   "selector": "$[\"\\/\"]",
+   "document": {
+    "/": "A"
+   },
+   "result": [
+    "A"
+   ]
+  },
+  {
+   "name": "name selector, double quotes, escaped backspace",
+   "selector": "$[\"\\b\"]",
+   "document": {
+    "\b": "A"
+   },
+   "result": [
+    "A"
+   ]
+  },
+  {
+   "name": "name selector, double quotes, escaped form feed",
+   "selector": "$[\"\\f\"]",
+   "document": {
+    "\f": "A"
+   },
+   "result": [
+    "A"
+   ]
+  },
+  {
+   "name": "name selector, double quotes, escaped line feed",
+   "selector": "$[\"\\n\"]",
+   "document": {
+    "\n": "A"
+   },
+   "result": [
+    "A"
+   ]
+  },
+  {
+   "name": "name selector, double quotes, escaped carriage return",
+   "selector": "$[\"\\r\"]",
+   "document": {
+    "\r": "A"
+   },
+   "result": [
+    "A"
+   ]
+  },
+  {
+   "name": "name selector, double quotes, escaped tab",
+   "selector": "$[\"\\t\"]",
+   "document": {
+    "\t": "A"
+   },
+   "result": [
+    "A"
+   ]
+  },
+  {
+   "name": "name selector, double quotes, escaped ☺, upper case hex",
+   "selector": "$[\"\\u263A\"]",
+   "document": {
+    "☺": "A"
+   },
+   "result": [
+    "A"
+   ]
+  },
+  {
+   "name": "name selector, double quotes, escaped ☺, lower case hex",
+   "selector": "$[\"\\u263a\"]",
+   "document": {
+    "☺": "A"
+   },
+   "result": [
+    "A"
+   ]
+  },
+  {
+   "name": "name selector, double quotes, escaped é, lower case hex e",
+   "selector": "$[\"\\u00e9\"]",
+   "document": {
+    "é": "A"
+   },
+   "result": [
+    "A"
+   ]
+  },
+  {
+   "name": "name selector, double quotes, escaped control character",
+   "selector": "$[\"\\u001f\"]",
+   "document": {
+    "\u001f": "A"
+   },
+   "result": [
+    "A"
+   ]
+  },
+  {
+   "name": "name selector, double quotes, surrogate pair 𝄞",
+   "selector": "$[\"\\uD834\\uDD1E\"]",
+   "document": {
+    "𝄞": "A"
+   },
+   "result": [
+    "A"
+   ]
+  },
+  {
+   "name": "name selector, double quotes, surrogate pair 😀",
+   "selector": "$[\"\\uD83D\\uDE00\"]",
+   "document": {
+    "😀": "A"
+   },
+   "result": [
+    "A"
+   ]
+  },
+  {
+   "name": "name selector, double quotes, before high surrogates",
+   "selector": "$[\"\\uD7FF\\uD7FF\"]",
+   "document": {
+    "퟿퟿": "A"
+   },
+   "result": [
+    "A"
+   ]
+  },
+  {
+   "name": "name selector, double quotes, after low surrogates",
+   "selector": "$[\"\\uE000\\uE000\"]",
+   "document": {
+    "": "A"
+   },
+   "result": [
+    "A"
+   ]
+  },
+  {
+   "name": "name selector, double quotes, invalid escaped single quote",
+   "selector": "$[\"\\'\"]",
+   "invalid_selector": true
+  },
+  {
+   "name": "name selector, double quotes, embedded double quote",
+   "selector": "$[\"\"\"]",
+   "invalid_selector": true
+  },
+  {
+   "name": "name selector, double quotes, incomplete escape",
+   "selector": "$[\"\\\"]",
+   "invalid_selector": true
+  },
+  {
+   "name": "name selector, double quotes, escape at end of line",
+   "selector": "$[\"\\\n\"]",
+   "invalid_selector": true
+  },
+  {
+   "name": "name selector, double quotes, bell escape",
+   "selector": "$[\"\\a\"]",
+   "invalid_selector": true
+  },
+  {
+   "name": "name selector, double quotes, vertical tab escape",
+   "selector": "$[\"\\v\"]",
+   "invalid_selector": true
+  },
+  {
+   "name": "name selector, double quotes, 0 escape",
+   "selector": "$[\"\\0\"]",
+   "invalid_selector": true
+  },
+  {
+   "name": "name selector, double quotes, x escape",
+   "selector": "$[\"\\x12\"]",
+   "invalid_selector": true
+  },
+  {
+   "name": "name selector, double quotes, n escape",
+   "selector": "$[\"\\N{LATIN CAPITAL LETTER A}\"]",
+   "invalid_selector": true
+  },
+  {
+   "name": "name selector, double quotes, unicode escape no hex",
+   "selector": "$[\"\\u\"]",
+   "invalid_selector": true
+  },
+  {
+   "name": "name selector, double quotes, unicode escape too few hex",
+   "selector": "$[\"\\u123\"]",
+   "invalid_selector": true
+  },
+  {
+   "name": "name selector, double quotes, unicode escape upper u",
+   "selector": "$[\"\\U1234\"]",
+   "invalid_selector": true
+  },
+  {
+   "name": "name selector, double quotes, unicode escape upper u long",
+   "selector": "$[\"\\U0010FFFF\"]",
+   "invalid_selector": true
+  },
+  {
+   "name": "name selector, double quotes, unicode escape plus",
+   "selector": "$[\"\\u+1234\"]",
+   "invalid_selector": true
+  },
+  {
+   "name": "name selector, double quotes, unicode escape brackets",
+   "selector": "$[\"\\u{1234}\"]",
+   "invalid_selector": true
+  },
+  {
+   "name": "name selector, double quotes, unicode escape brackets long",
+   "selector": "$[\"\\u{10ffff}\"]",
+   "invalid_selector": true
+  },
+  {
+   "name": "name selector, double quotes, single high surrogate",
+   "selector": "$[\"\\uD800\"]",
+   "invalid_selector": true
+  },
+  {
+   "name": "name selector, double quotes, single low surrogate",
+   "selector": "$[\"\\uDC00\"]",
+   "invalid_selector": true
+  },
+  {
+   "name": "name selector, double quotes, high high surrogate",
+   "selector": "$[\"\\uD800\\uD800\"]",
+   "invalid_selector": true
+  },
+  {
+   "name": "name selector, double quotes, low low surrogate",
+   "selector": "$[\"\\uDC00\\uDC00\"]",
+   "invalid_selector": true
+  },
+  {
+   "name": "name selector, double quotes, surrogate non-surrogate",
+   "selector": "$[\"\\uD800\\u1234\"]",
+   "invalid_selector": true
+  },
+  {
+   "name": "name selector, double quotes, non-surrogate surrogate",
+   "selector": "$[\"\\u1234\\uDC00\"]",
+   "invalid_selector": true
+  },
+  {
+   "name": "name selector, double quotes, surrogate supplementary",
+   "selector": "$[\"\\uD800𝄞\"]",
+   "invalid_selector": true
+  },
+  {
+   "name": "name selector, double quotes, supplementary surrogate",
+   "selector": "$[\"𝄞\\uDC00\"]",
+   "invalid_selector": true
+  },
+  {
+   "name": "name selector, double quotes, surrogate incomplete low",
+   "selector": "$[\"\\uD800\\uDC0\"]",
+   "invalid_selector": true
+  },
+  {
+   "name": "name selector, single quotes",
+   "selector": "$['a']",
+   "document": {
+    "a": "A",
+    "b": "B"
+   },
+   "result": [
+    "A"
+   ]
+  },
+  {
+   "name": "name selector, single quotes, absent data",
+   "selector": "$['c']",
+   "document": {
+    "a": "A",
+    "b": "B"
+   },
+   "result": []
+  },
+  {
+   "name": "name selector, single quotes, array data",
+   "selector": "$['a']",
+   "document": [
+    "first",
+    "second"
+   ],
+   "result": []
+  },
+  {
+   "name": "name selector, single quotes, embedded U+0000",
+   "selector": "$['\u0000']",
+   "invalid_selector": true
+  },
+  {
+   "name": "name selector, single quotes, embedded U+0001",
+   "selector": "$['\u0001']",
+   "invalid_selector": true
+  },
+  {
+   "name": "name selector, single quotes, embedded U+0002",
+   "selector": "$['\u0002']",
+   "invalid_selector": true
+  },
+  {
+   "name": "name selector, single quotes, embedded U+0003",
+   "selector": "$['\u0003']",
+   "invalid_selector": true
+  },
+  {
+   "name": "name selector, single quotes, embedded U+0004",
+   "selector": "$['\u0004']",
+   "invalid_selector": true
+  },
+  {
+   "name": "name selector, single quotes, embedded U+0005",
+   "selector": "$['\u0005']",
+   "invalid_selector": true
+  },
+  {
+   "name": "name selector, single quotes, embedded U+0006",
+   "selector": "$['\u0006']",
+   "invalid_selector": true
+  },
+  {
+   "name": "name selector, single quotes, embedded U+0007",
+   "selector": "$['\u0007']",
+   "invalid_selector": true
+  },
+  {
+   "name": "name selector, single quotes, embedded U+0008",
+   "selector": "$['\b']",
+   "invalid_selector": true
+  },
+  {
+   "name": "name selector, single quotes, embedded U+0009",
+   "selector": "$['\t']",
+   "invalid_selector": true
+  },
+  {
+   "name": "name selector, single quotes, embedded U+000A",
+   "selector": "$['\n']",
+   "invalid_selector": true
+  },
+  {
+   "name": "name selector, single quotes, embedded U+000B",
+   "selector": "$['\u000b']",
+   "invalid_selector": true
+  },
+  {
+   "name": "name selector, single quotes, embedded U+000C",
+   "selector": "$['\f']",
+   "invalid_selector": true
+  },
+  {
+   "name": "name selector, single quotes, embedded U+000D",
+   "selector": "$['\r']",
+   "invalid_selector": true
+  },
+  {
+   "name": "name selector, single quotes, embedded U+000E",
+   "selector": "$['\u000e']",
+   "invalid_selector": true
+  },
+  {
+   "name": "name selector, single quotes, embedded U+000F",
+   "selector": "$['\u000f']",
+   "invalid_selector": true
+  },
+  {
+   "name": "name selector, single quotes, embedded U+0010",
+   "selector": "$['\u0010']",
+   "invalid_selector": true
+  },
+  {
+   "name": "name selector, single quotes, embedded U+0011",
+   "selector": "$['\u0011']",
+   "invalid_selector": true
+  },
+  {
+   "name": "name selector, single quotes, embedded U+0012",
+   "selector": "$['\u0012']",
+   "invalid_selector": true
+  },
+  {
+   "name": "name selector, single quotes, embedded U+0013",
+   "selector": "$['\u0013']",
+   "invalid_selector": true
+  },
+  {
+   "name": "name selector, single quotes, embedded U+0014",
+   "selector": "$['\u0014']",
+   "invalid_selector": true
+  },
+  {
+   "name": "name selector, single quotes, embedded U+0015",
+   "selector": "$['\u0015']",
+   "invalid_selector": true
+  },
+  {
+   "name": "name selector, single quotes, embedded U+0016",
+   "selector": "$['\u0016']",
+   "invalid_selector": true
+  },
+  {
+   "name": "name selector, single quotes, embedded U+0017",
+   "selector": "$['\u0017']",
+   "invalid_selector": true
+  },
+  {
+   "name": "name selector, single quotes, embedded U+0018",
+   "selector": "$['\u0018']",
+   "invalid_selector": true
+  },
+  {
+   "name": "name selector, single quotes, embedded U+0019",
+   "selector": "$['\u0019']",
+   "invalid_selector": true
+  },
+  {
+   "name": "name selector, single quotes, embedded U+001A",
+   "selector": "$['\u001a']",
+   "invalid_selector": true
+  },
+  {
+   "name": "name selector, single quotes, embedded U+001B",
+   "selector": "$['\u001b']",
+   "invalid_selector": true
+  },
+  {
+   "name": "name selector, single quotes, embedded U+001C",
+   "selector": "$['\u001c']",
+   "invalid_selector": true
+  },
+  {
+   "name": "name selector, single quotes, embedded U+001D",
+   "selector": "$['\u001d']",
+   "invalid_selector": true
+  },
+  {
+   "name": "name selector, single quotes, embedded U+001E",
+   "selector": "$['\u001e']",
+   "invalid_selector": true
+  },
+  {
+   "name": "name selector, single quotes, embedded U+001F",
+   "selector": "$['\u001f']",
+   "invalid_selector": true
+  },
+  {
+   "name": "name selector, single quotes, embedded U+0020",
+   "selector": "$[' ']",
+   "document": {
+    " ": "A"
+   },
+   "result": [
+    "A"
+   ]
+  },
+  {
+   "name": "name selector, single quotes, escaped single quote",
+   "selector": "$['\\'']",
+   "document": {
+    "'": "A"
+   },
+   "result": [
+    "A"
+   ]
+  },
+  {
+   "name": "name selector, single quotes, escaped reverse solidus",
+   "selector": "$['\\\\']",
+   "document": {
+    "\\": "A"
+   },
+   "result": [
+    "A"
+   ]
+  },
+  {
+   "name": "name selector, single quotes, escaped solidus",
+   "selector": "$['\\/']",
+   "document": {
+    "/": "A"
+   },
+   "result": [
+    "A"
+   ]
+  },
+  {
+   "name": "name selector, single quotes, escaped backspace",
+   "selector": "$['\\b']",
+   "document": {
+    "\b": "A"
+   },
+   "result": [
+    "A"
+   ]
+  },
+  {
+   "name": "name selector, single quotes, escaped form feed",
+   "selector": "$['\\f']",
+   "document": {
+    "\f": "A"
+   },
+   "result": [
+    "A"
+   ]
+  },
+  {
+   "name": "name selector, single quotes, escaped line feed",
+   "selector": "$['\\n']",
+   "document": {
+    "\n": "A"
+   },
+   "result": [
+    "A"
+   ]
+  },
+  {
+   "name": "name selector, single quotes, escaped carriage return",
+   "selector": "$['\\r']",
+   "document": {
+    "\r": "A"
+   },
+   "result": [
+    "A"
+   ]
+  },
+  {
+   "name": "name selector, single quotes, escaped tab",
+   "selector": "$['\\t']",
+   "document": {
+    "\t": "A"
+   },
+   "result": [
+    "A"
+   ]
+  },
+  {
+   "name": "name selector, single quotes, escaped ☺, upper case hex",
+   "selector": "$['\\u263A']",
+   "document": {
+    "☺": "A"
+   },
+   "result": [
+    "A"
+   ]
+  },
+  {
+   "name": "name selector, single quotes, escaped ☺, lower case hex",
+   "selector": "$['\\u263a']",
+   "document": {
+    "☺": "A"
+   },
+   "result": [
+    "A"
+   ]
+  },
+  {
+   "name": "name selector, single quotes, escaped é, lower case hex e",
+   "selector": "$['\\u00e9']",
+   "document": {
+    "é": "A"
+   },
+   "result": [
+    "A"
+   ]
+  },
+  {
+   "name": "name selector, single quotes, escaped control character",
+   "selector": "$['\\u001f']",
+   "document": {
+    "\u001f": "A"
+   },
+   "result": [
+    "A"
+   ]
+  },
+  {
+   "name": "name selector, single quotes, surrogate pair 𝄞",
+   "selector": "$['\\uD834\\uDD1E']",
+   "document": {
+    "𝄞": "A"
+   },
+   "result": [
+    "A"
+   ]
+  },
+  {
+   "name": "name selector, single quotes, surrogate pair 😀",
+   "selector": "$['\\uD83D\\uDE00']",
+   "document": {
+    "😀": "A"
+   },
+   "result": [
+    "A"
+   ]
+  },
+  {
+   "name": "name selector, single quotes, invalid escaped double quote",
+   "selector": "$['\\\"']",
+   "invalid_selector": true
+  },
+  {
+   "name": "name selector, single quotes, embedded single quote",
+   "selector": "$[''']",
+   "invalid_selector": true
+  },
+  {
+   "name": "name selector, single quotes, incomplete escape",
+   "selector": "$['\\']",
+   "invalid_selector": true
+  },
+  {
+   "name": "name selector, double quotes, empty",
+   "selector": "$[\"\"]",
+   "document": {
+    "a": "A",
+    "b": "B",
+    "": "C"
+   },
+   "result": [
+    "C"
+   ]
+  },
+  {
+   "name": "name selector, single quotes, empty",
+   "selector": "$['']",
+   "document": {
+    "a": "A",
+    "b": "B",
+    "": "C"
+   },
+   "result": [
+    "C"
+   ]
+  },
+  {
+   "name": "slice selector, slice selector",
+   "selector": "$[1:3]",
+   "document": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9
+   ],
+   "result": [
+    1,
+    2
+   ]
+  },
+  {
+   "name": "slice selector, slice selector with step",
+   "selector": "$[1:6:2]",
+   "document": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9
+   ],
+   "result": [
+    1,
+    3,
+    5
+   ]
+  },
+  {
+   "name": "slice selector, slice selector with everything omitted, short form",
+   "selector": "$[:]",
+   "document": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "result": [
+    0,
+    1,
+    2,
+    3
+   ]
+  },
+  {
+   "name": "slice selector, slice selector with everything omitted, long form",
+   "selector": "$[::]",
+   "document": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "result": [
+    0,
+    1,
+    2,
+    3
+   ]
+  },
+  {
+   "name": "slice selector, slice selector with start omitted",
+   "selector": "$[:2]",
+   "document": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9
+   ],
+   "result": [
+    0,
+    1
+   ]
+  },
+  {
+   "name": "slice selector, slice selector with start and end omitted",
+   "selector": "$[::2]",
+   "document": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9
+   ],
+   "result": [
+    0,
+    2,
+    4,
+    6,
+    8
+   ]
+  },
+  {
+   "name": "slice selector, negative step with default start and end",
+   "selector": "$[::-1]",
+   "document": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "result": [
+    3,
+    2,
+    1,
+    0
+   ]
+  },
+  {
+   "name": "slice selector, negative step with default start",
+   "selector": "$[:0:-1]",
+   "document": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "result": [
+    3,
+    2,
+    1
+   ]
+  },
+  {
+   "name": "slice selector, negative step with default end",
+   "selector": "$[2::-1]",
+   "document": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "result": [
+    2,
+    1,
+    0
+   ]
+  },
+  {
+   "name": "slice selector, larger negative step",
+   "selector": "$[::-2]",
+   "document": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "result": [
+    3,
+    1
+   ]
+  },
+  {
+   "name": "slice selector, negative range with default step",
+   "selector": "$[-1:-3]",
+   "document": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9
+   ],
+   "result": []
+  },
+  {
+   "name": "slice selector, negative range with negative step",
+   "selector": "$[-1:-3:-1]",
+   "document": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9
+   ],
+   "result": [
+    9,
+    8
+   ]
+  },
+  {
+   "name": "slice selector, negative range with larger negative step",
+   "selector": "$[-1:-6:-2]",
+   "document": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9
+   ],
+   "result": [
+    9,
+    7,
+    5
+   ]
+  },
+  {
+   "name": "slice selector, larger negative range with larger negative step",
+   "selector": "$[-1:-7:-2]",
+   "document": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9
+   ],
+   "result": [
+    9,
+    7,
+    5
+   ]
+  },
+  {
+   "name": "slice selector, negative from, positive to",
+   "selector": "$[-5:7]",
+   "document": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9
+   ],
+   "result": [
+    5,
+    6
+   ]
+  },
+  {
+   "name": "slice selector, negative from",
+   "selector": "$[-2:]",
+   "document": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9
+   ],
+   "result": [
+    8,
+    9
+   ]
+  },
+  {
+   "name": "slice selector, positive from, negative to",
+   "selector": "$[1:-1]",
+   "document": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9
+   ],
+   "result": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
+   ]
+  },
+  {
+   "name": "slice selector, negative from, positive to, negative step",
+   "selector": "$[-1:1:-1]",
+   "document": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9
+   ],
+   "result": [
+    9,
+    8,
+    7,
+    6,
+    5,
+    4,
+    3,
+    2
+   ]
+  },
+  {
+   "name": "slice selector, positive from, negative to, negative step",
+   "selector": "$[7:-5:-1]",
+   "document": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9
+   ],
+   "result": [
+    7,
+    6
+   ]
+  },
+  {
+   "name": "slice selector, in serial, on nested array",
+   "selector": "$[1:3][1:2]",
+   "document": [
+    [
+     "a",
+     "b",
+     "c"
+    ],
+    [
+     "d",
+     "e",
+     "f"
+    ],
+    [
+     "g",
+     "h",
+     "i"
+    ]
+   ],
+   "result": [
+    "e",
+    "h"
+   ]
+  },
+  {
+   "name": "slice selector, in serial, on flat array",
+   "selector": "$[1:3][::]",
+   "document": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "result": []
+  },
+  {
+   "name": "slice selector, negative from, negative to, positive step",
+   "selector": "$[-5:-2]",
+   "document": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9
+   ],
+   "result": [
+    5,
+    6,
+    7
+   ]
+  },
+  {
+   "name": "slice selector, too many colons",
+   "selector": "$[1:2:3:4]",
+   "invalid_selector": true
+  },
+  {
+   "name": "slice selector, non-integer array index",
+   "selector": "$[1:2:a]",
+   "invalid_selector": true
+  },
+  {
+   "name": "slice selector, zero step",
+   "selector": "$[1:2:0]",
+   "document": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9
+   ],
+   "result": []
+  },
+  {
+   "name": "slice selector, empty range",
+   "selector": "$[2:2]",
+   "document": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9
+   ],
+   "result": []
+  },
+  {
+   "name": "slice selector, slice selector with everything omitted with empty array",
+   "selector": "$[:]",
+   "document": [],
+   "result": []
+  },
+  {
+   "name": "slice selector, negative step with empty array",
+   "selector": "$[::-1]",
+   "document": [],
+   "result": []
+  },
+  {
+   "name": "slice selector, maximal range with positive step",
+   "selector": "$[0:10]",
+   "document": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9
+   ],
+   "result": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9
+   ]
+  },
+  {
+   "name": "slice selector, maximal range with negative step",
+   "selector": "$[9:0:-1]",
+   "document": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9
+   ],
+   "result": [
+    9,
+    8,
+    7,
+    6,
+    5,
+    4,
+    3,
+    2,
+    1
+   ]
+  },
+  {
+   "name": "slice selector, excessively large to value",
+   "selector": "$[2:113667776004]",
+   "document": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9
+   ],
+   "result": [
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9
+   ]
+  },
+  {
+   "name": "slice selector, excessively small from value",
+   "selector": "$[-113667776004:1]",
+   "document": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9
+   ],
+   "result": [
+    0
+   ]
+  },
+  {
+   "name": "slice selector, excessively large from value with negative step",
+   "selector": "$[113667776004:0:-1]",
+   "document": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9
+   ],
+   "result": [
+    9,
+    8,
+    7,
+    6,
+    5,
+    4,
+    3,
+    2,
+    1
+   ]
+  },
+  {
+   "name": "slice selector, excessively small to value with negative step",
+   "selector": "$[3:-113667776004:-1]",
+   "document": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9
+   ],
+   "result": [
+    3,
+    2,
+    1,
+    0
+   ]
+  },
+  {
+   "name": "slice selector, excessively large step",
+   "selector": "$[1:10:113667776004]",
+   "document": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9
+   ],
+   "result": [
+    1
+   ]
+  },
+  {
+   "name": "slice selector, excessively small step",
+   "selector": "$[-1:-10:-113667776004]",
+   "document": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9
+   ],
+   "result": [
+    9
+   ]
+  },
+  {
+   "name": "slice selector, start, min exact",
+   "selector": "$[-9007199254740991::]",
+   "document": [],
+   "result": []
+  },
+  {
+   "name": "slice selector, start, max exact",
+   "selector": "$[9007199254740991::]",
+   "document": [],
+   "result": []
+  },
+  {
+   "name": "slice selector, start, min exact - 1",
+   "selector": "$[-9007199254740992::]",
+   "invalid_selector": true
+  },
+  {
+   "name": "slice selector, start, max exact + 1",
+   "selector": "$[9007199254740992::]",
+   "invalid_selector": true
+  },
+  {
+   "name": "slice selector, end, min exact",
+   "selector": "$[:-9007199254740991:]",
+   "document": [],
+   "result": []
+  },
+  {
+   "name": "slice selector, end, max exact",
+   "selector": "$[:9007199254740991:]",
+   "document": [],
+   "result": []
+  },
+  {
+   "name": "slice selector, end, min exact - 1",
+   "selector": "$[:-9007199254740992:]",
+   "invalid_selector": true
+  },
+  {
+   "name": "slice selector, end, max exact + 1",
+   "selector": "$[:9007199254740992:]",
+   "invalid_selector": true
+  },
+  {
+   "name": "slice selector, step, min exact",
+   "selector": "$[::-9007199254740991]",
+   "document": [],
+   "result": []
+  },
+  {
+   "name": "slice selector, step, max exact",
+   "selector": "$[::9007199254740991]",
+   "document": [],
+   "result": []
+  },
+  {
+   "name": "slice selector, step, min exact - 1",
+   "selector": "$[::-9007199254740992]",
+   "invalid_selector": true
+  },
+  {
+   "name": "slice selector, step, max exact + 1",
+   "selector": "$[::9007199254740992]",
+   "invalid_selector": true
+  },
+  {
+   "name": "slice selector, overflowing to value",
+   "selector": "$[2:231584178474632390847141970017375815706539969331281128078915168015826259279872]",
+   "invalid_selector": true
+  },
+  {
+   "name": "slice selector, underflowing from value",
+   "selector": "$[-231584178474632390847141970017375815706539969331281128078915168015826259279872:1]",
+   "invalid_selector": true
+  },
+  {
+   "name": "slice selector, overflowing from value with negative step",
+   "selector": "$[231584178474632390847141970017375815706539969331281128078915168015826259279872:0:-1]",
+   "invalid_selector": true
+  },
+  {
+   "name": "slice selector, underflowing to value with negative step",
+   "selector": "$[3:-231584178474632390847141970017375815706539969331281128078915168015826259279872:-1]",
+   "invalid_selector": true
+  },
+  {
+   "name": "slice selector, overflowing step",
+   "selector": "$[1:10:231584178474632390847141970017375815706539969331281128078915168015826259279872]",
+   "invalid_selector": true
+  },
+  {
+   "name": "slice selector, underflowing step",
+   "selector": "$[-1:-10:-231584178474632390847141970017375815706539969331281128078915168015826259279872]",
+   "invalid_selector": true
+  },
+  {
+   "name": "slice selector, start, leading 0",
+   "selector": "$[01::]",
+   "invalid_selector": true
+  },
+  {
+   "name": "slice selector, start, decimal",
+   "selector": "$[1.0::]",
+   "invalid_selector": true
+  },
+  {
+   "name": "slice selector, start, plus",
+   "selector": "$[+1::]",
+   "invalid_selector": true
+  },
+  {
+   "name": "slice selector, start, minus space",
+   "selector": "$[- 1::]",
+   "invalid_selector": true
+  },
+  {
+   "name": "slice selector, start, -0",
+   "selector": "$[-0::]",
+   "invalid_selector": true
+  },
+  {
+   "name": "slice selector, start, leading -0",
+   "selector": "$[-01::]",
+   "invalid_selector": true
+  },
+  {
+   "name": "slice selector, end, leading 0",
+   "selector": "$[:01:]",
+   "invalid_selector": true
+  },
+  {
+   "name": "slice selector, end, decimal",
+   "selector": "$[:1.0:]",
+   "invalid_selector": true
+  },
+  {
+   "name": "slice selector, end, plus",
+   "selector": "$[:+1:]",
+   "invalid_selector": true
+  },
+  {
+   "name": "slice selector, end, minus space",
+   "selector": "$[:- 1:]",
+   "invalid_selector": true
+  },
+  {
+   "name": "slice selector, end, -0",
+   "selector": "$[:-0:]",
+   "invalid_selector": true
+  },
+  {
+   "name": "slice selector, end, leading -0",
+   "selector": "$[:-01:]",
+   "invalid_selector": true
+  },
+  {
+   "name": "slice selector, step, leading 0",
+   "selector": "$[::01]",
+   "invalid_selector": true
+  },
+  {
+   "name": "slice selector, step, decimal",
+   "selector": "$[::1.0]",
+   "invalid_selector": true
+  },
+  {
+   "name": "slice selector, step, plus",
+   "selector": "$[::+1]",
+   "invalid_selector": true
+  },
+  {
+   "name": "slice selector, step, minus space",
+   "selector": "$[::- 1]",
+   "invalid_selector": true
+  },
+  {
+   "name": "slice selector, step, -0",
+   "selector": "$[::-0]",
+   "invalid_selector": true
+  },
+  {
+   "name": "slice selector, step, leading -0",
+   "selector": "$[::-01]",
+   "invalid_selector": true
+  },
+  {
+   "name": "slice selector, explicit start, omitted end and step",
+   "selector": "$[9::]",
+   "document": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9
+   ],
+   "result": [
+    9
+   ]
+  },
+  {
+   "name": "slice selector, explicit start equal to length, omitted end and step",
+   "selector": "$[10::]",
+   "document": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9
+   ],
+   "result": []
+  },
+  {
+   "name": "whitespace, selectors, space between root and bracket",
+   "selector": "$ ['a']",
+   "document": {
+    "a": "ab"
+   },
+   "result": [
+    "ab"
+   ]
+  },
+  {
+   "name": "whitespace, selectors, newline between root and bracket",
+   "selector": "$\n['a']",
+   "document": {
+    "a": "ab"
+   },
+   "result": [
+    "ab"
+   ]
+  },
+  {
+   "name": "whitespace, selectors, tab between root and bracket",
+   "selector": "$\t['a']",
+   "document": {
+    "a": "ab"
+   },
+   "result": [
+    "ab"
+   ]
+  },
+  {
+   "name": "whitespace, selectors, return between root and bracket",
+   "selector": "$\r['a']",
+   "document": {
+    "a": "ab"
+   },
+   "result": [
+    "ab"
+   ]
+  },
+  {
+   "name": "whitespace, selectors, space between bracket and bracket",
+   "selector": "$['a'] ['b']",
+   "document": {
+    "a": {
+     "b": "ab"
+    }
+   },
+   "result": [
+    "ab"
+   ]
+  },
+  {
+   "name": "whitespace, selectors, newline between bracket and bracket",
+   "selector": "$['a'] \n['b']",
+   "document": {
+    "a": {
+     "b": "ab"
+    }
+   },
+   "result": [
+    "ab"
+   ]
+  },
+  {
+   "name": "whitespace, selectors, tab between bracket and bracket",
+   "selector": "$['a'] \t['b']",
+   "document": {
+    "a": {
+     "b": "ab"
+    }
+   },
+   "result": [
+    "ab"
+   ]
+  },
+  {
+   "name": "whitespace, selectors, return between bracket and bracket",
+   "selector": "$['a'] \r['b']",
+   "document": {
+    "a": {
+     "b": "ab"
+    }
+   },
+   "result": [
+    "ab"
+   ]
+  },
+  {
+   "name": "whitespace, selectors, space between root and dot",
+   "selector": "$ .a",
+   "document": {
+    "a": "ab"
+   },
+   "result": [
+    "ab"
+   ]
+  },
+  {
+   "name": "whitespace, selectors, newline between root and dot",
+   "selector": "$\n.a",
+   "document": {
+    "a": "ab"
+   },
+   "result": [
+    "ab"
+   ]
+  },
+  {
+   "name": "whitespace, selectors, tab between root and dot",
+   "selector": "$\t.a",
+   "document": {
+    "a": "ab"
+   },
+   "result": [
+    "ab"
+   ]
+  },
+  {
+   "name": "whitespace, selectors, return between root and dot",
+   "selector": "$\r.a",
+   "document": {
+    "a": "ab"
+   },
+   "result": [
+    "ab"
+   ]
+  },
+  {
+   "name": "whitespace, selectors, space between dot and name",
+   "selector": "$. a",
+   "invalid_selector": true
+  },
+  {
+   "name": "whitespace, selectors, newline between dot and name",
+   "selector": "$.\na",
+   "invalid_selector": true
+  },
+  {
+   "name": "whitespace, selectors, tab between dot and name",
+   "selector": "$.\ta",
+   "invalid_selector": true
+  },
+  {
+   "name": "whitespace, selectors, return between dot and name",
+   "selector": "$.\ra",
+   "invalid_selector": true
+  },
+  {
+   "name": "whitespace, selectors, space between recursive descent and name",
+   "selector": "$.. a",
+   "invalid_selector": true
+  },
+  {
+   "name": "whitespace, selectors, newline between recursive descent and name",
+   "selector": "$..\na",
+   "invalid_selector": true
+  },
+  {
+   "name": "whitespace, selectors, tab between recursive descent and name",
+   "selector": "$..\ta",
+   "invalid_selector": true
+  },
+  {
+   "name": "whitespace, selectors, return between recursive descent and name",
+   "selector": "$..\ra",
+   "invalid_selector": true
+  },
+  {
+   "name": "whitespace, selectors, space between bracket and selector",
+   "selector": "$[ 'a']",
+   "document": {
+    "a": "ab"
+   },
+   "result": [
+    "ab"
+   ]
+  },
+  {
+   "name": "whitespace, selectors, newline between bracket and selector",
+   "selector": "$[\n'a']",
+   "document": {
+    "a": "ab"
+   },
+   "result": [
+    "ab"
+   ]
+  },
+  {
+   "name": "whitespace, selectors, tab between bracket and selector",
+   "selector": "$[\t'a']",
+   "document": {
+    "a": "ab"
+   },
+   "result": [
+    "ab"
+   ]
+  },
+  {
+   "name": "whitespace, selectors, return between bracket and selector",
+   "selector": "$[\r'a']",
+   "document": {
+    "a": "ab"
+   },
+   "result": [
+    "ab"
+   ]
+  },
+  {
+   "name": "whitespace, selectors, space between selector and bracket",
+   "selector": "$['a' ]",
+   "document": {
+    "a": "ab"
+   },
+   "result": [
+    "ab"
+   ]
+  },
+  {
+   "name": "whitespace, selectors, newline between selector and bracket",
+   "selector": "$['a'\n]",
+   "document": {
+    "a": "ab"
+   },
+   "result": [
+    "ab"
+   ]
+  },
+  {
+   "name": "whitespace, selectors, tab between selector and bracket",
+   "selector": "$['a'\t]",
+   "document": {
+    "a": "ab"
+   },
+   "result": [
+    "ab"
+   ]
+  },
+  {
+   "name": "whitespace, selectors, return between selector and bracket",
+   "selector": "$['a'\r]",
+   "document": {
+    "a": "ab"
+   },
+   "result": [
+    "ab"
+   ]
+  },
+  {
+   "name": "whitespace, selectors, space between selector and comma",
+   "selector": "$['a' ,'b']",
+   "document": {
+    "a": "ab",
+    "b": "bc"
+   },
+   "result": [
+    "ab",
+    "bc"
+   ]
+  },
+  {
+   "name": "whitespace, selectors, newline between selector and comma",
+   "selector": "$['a'\n,'b']",
+   "document": {
+    "a": "ab",
+    "b": "bc"
+   },
+   "result": [
+    "ab",
+    "bc"
+   ]
+  },
+  {
+   "name": "whitespace, selectors, tab between selector and comma",
+   "selector": "$['a'\t,'b']",
+   "document": {
+    "a": "ab",
+    "b": "bc"
+   },
+   "result": [
+    "ab",
+    "bc"
+   ]
+  },
+  {
+   "name": "whitespace, selectors, return between selector and comma",
+   "selector": "$['a'\r,'b']",
+   "document": {
+    "a": "ab",
+    "b": "bc"
+   },
+   "result": [
+    "ab",
+    "bc"
+   ]
+  },
+  {
+   "name": "whitespace, selectors, space between comma and selector",
+   "selector": "$['a', 'b']",
+   "document": {
+    "a": "ab",
+    "b": "bc"
+   },
+   "result": [
+    "ab",
+    "bc"
+   ]
+  },
+  {
+   "name": "whitespace, selectors, newline between comma and selector",
+   "selector": "$['a',\n'b']",
+   "document": {
+    "a": "ab",
+    "b": "bc"
+   },
+   "result": [
+    "ab",
+    "bc"
+   ]
+  },
+  {
+   "name": "whitespace, selectors, tab between comma and selector",
+   "selector": "$['a',\t'b']",
+   "document": {
+    "a": "ab",
+    "b": "bc"
+   },
+   "result": [
+    "ab",
+    "bc"
+   ]
+  },
+  {
+   "name": "whitespace, selectors, return between comma and selector",
+   "selector": "$['a',\r'b']",
+   "document": {
+    "a": "ab",
+    "b": "bc"
+   },
+   "result": [
+    "ab",
+    "bc"
+   ]
+  },
+  {
+   "name": "whitespace, slice, space between start and colon",
+   "selector": "$[1 :5:2]",
+   "document": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6
+   ],
+   "result": [
+    2,
+    4
+   ]
+  },
+  {
+   "name": "whitespace, slice, newline between start and colon",
+   "selector": "$[1\n:5:2]",
+   "document": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6
+   ],
+   "result": [
+    2,
+    4
+   ]
+  },
+  {
+   "name": "whitespace, slice, tab between start and colon",
+   "selector": "$[1\t:5:2]",
+   "document": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6
+   ],
+   "result": [
+    2,
+    4
+   ]
+  },
+  {
+   "name": "whitespace, slice, return between start and colon",
+   "selector": "$[1\r:5:2]",
+   "document": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6
+   ],
+   "result": [
+    2,
+    4
+   ]
+  },
+  {
+   "name": "whitespace, slice, space between colon and end",
+   "selector": "$[1: 5:2]",
+   "document": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6
+   ],
+   "result": [
+    2,
+    4
+   ]
+  },
+  {
+   "name": "whitespace, slice, newline between colon and end",
+   "selector": "$[1:\n5:2]",
+   "document": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6
+   ],
+   "result": [
+    2,
+    4
+   ]
+  },
+  {
+   "name": "whitespace, slice, tab between colon and end",
+   "selector": "$[1:\t5:2]",
+   "document": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6
+   ],
+   "result": [
+    2,
+    4
+   ]
+  },
+  {
+   "name": "whitespace, slice, return between colon and end",
+   "selector": "$[1:\r5:2]",
+   "document": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6
+   ],
+   "result": [
+    2,
+    4
+   ]
+  },
+  {
+   "name": "whitespace, slice, space between end and colon",
+   "selector": "$[1:5 :2]",
+   "document": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6
+   ],
+   "result": [
+    2,
+    4
+   ]
+  },
+  {
+   "name": "whitespace, slice, newline between end and colon",
+   "selector": "$[1:5\n:2]",
+   "document": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6
+   ],
+   "result": [
+    2,
+    4
+   ]
+  },
+  {
+   "name": "whitespace, slice, tab between end and colon",
+   "selector": "$[1:5\t:2]",
+   "document": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6
+   ],
+   "result": [
+    2,
+    4
+   ]
+  },
+  {
+   "name": "whitespace, slice, return between end and colon",
+   "selector": "$[1:5\r:2]",
+   "document": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6
+   ],
+   "result": [
+    2,
+    4
+   ]
+  },
+  {
+   "name": "whitespace, slice, space between colon and step",
+   "selector": "$[1:5: 2]",
+   "document": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6
+   ],
+   "result": [
+    2,
+    4
+   ]
+  },
+  {
+   "name": "whitespace, slice, newline between colon and step",
+   "selector": "$[1:5:\n2]",
+   "document": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6
+   ],
+   "result": [
+    2,
+    4
+   ]
+  },
+  {
+   "name": "whitespace, slice, tab between colon and step",
+   "selector": "$[1:5:\t2]",
+   "document": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6
+   ],
+   "result": [
+    2,
+    4
+   ]
+  },
+  {
+   "name": "whitespace, slice, return between colon and step",
+   "selector": "$[1:5:\r2]",
+   "document": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6
+   ],
+   "result": [
+    2,
+    4
+   ]
+  }
+ ]
+}

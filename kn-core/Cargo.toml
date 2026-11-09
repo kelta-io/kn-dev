@@ -40,6 +40,7 @@ core-api = { path = "crates/core-api" }
 core-config = { path = "crates/core-config" }
 core-formula = { path = "crates/core-formula" }
 core-views = { path = "crates/core-views" }
+core-flows = { path = "crates/core-flows" }
 core-catalogs = { path = "crates/core-catalogs" }
 core-events = { path = "crates/core-events" }
 core-metadata = { path = "crates/core-metadata" }

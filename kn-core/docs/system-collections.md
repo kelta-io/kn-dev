@@ -35,6 +35,9 @@ audit fields first, R2). How they are defined, checked and installed:
 | [`ui-messages`](#ui-messages) | `ui_message` | core package | `config` |
 | [`ui-slot-assignments`](#ui-slot-assignments) | `ui_slot_assignment` | core package | `config` |
 | [`validation-rules`](#validation-rules) | `validation_rule` | core package | `config` |
+| [`trigger-types`](#trigger-types) | `trigger_type` | core package | `config` |
+| [`flow-tools`](#flow-tools) | `flow_tool` | core package | `config` |
+| [`flows`](#flows) | `flow` | core package | `config` |
 | [`message-templates`](#message-templates) | `message_template` | kn-notify package | `config` |
 
 ## `tenants`
@@ -665,6 +668,87 @@ Immutable: `collectionId`.
 | `evaluateOn` | `STRING` | `evaluate_on` | required, default `"CREATE_AND_UPDATE"`, one of CREATE, UPDATE, CREATE_AND_UPDATE | Which writes run the rule. |
 | `severity` | `STRING` | `severity` | required, default `"ERROR"`, one of ERROR, WARNING | ERROR refuses the write. WARNING reports the rule and stores the record. |
 | `enforceOnClient` | `BOOLEAN` | `enforce_on_client` | required, default `false` | The rule reaches forms through the collection definition. |
+
+## `trigger-types`
+
+What can start a flow (spec p3/02 C14), each with the schema of a flow's trigger config. Only packages write it; every API caller may read it.
+
+Trigger types · table `trigger_type` · core package · kind `config` · tenancy `tenant` · read-only · natural key `key`
+
+Immutable: `key`.
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `key` | `STRING` | `key` | required, unique, ≤ 50 chars, pattern `^[a-z][a-z0-9-]{0,49}$` | The natural key a flow's trigger.type names. |
+| `displayName` | `STRING` | `display_name` | required, ≤ 100 chars | The label the designer shows. |
+| `description` | `STRING` | `description` | required, ≤ 1000 chars | What starts a flow of this type. |
+| `configSchema` | `JSON` | `config_schema` | required | The JSON Schema (spec p1/04's subset) of a flow's trigger.config. |
+| `requiresRunAs` | `BOOLEAN` | `requires_run_as` | required, default `false` | True: an active flow of this type needs runAs, an active user of the tenant. |
+| `runState` | `JSON` | `run_state` | required | The JSON Schema of what the trigger puts in the run state (spec p3/03). |
+| `since` | `STRING` | `since` | required, ≤ 20 chars, pattern `^p[0-9]+/[0-9a-z]+$` | The slice that added it. |
+
+## `flow-tools`
+
+What a flow's task state can call (spec p3/02 C10, C11): core tools and module ports from packages, and a tenant's subflow tools (kind flow), the only rows a tenant writes.
+
+Flow tools · table `flow_tool` · core package · kind `config` · tenancy `tenant` · natural key `key`
+
+Immutable: `key`, `kind`.
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `key` | `STRING` | `key` | required, unique, ≤ 100 chars, pattern `^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$` | The natural key a task's tool names. A tenant's key starts tenant. (toolKeyReserved). Immutable. |
+| `displayName` | `STRING` | `display_name` | required, ≤ 100 chars | The label the designer shows. |
+| `description` | `STRING` | `description` | ≤ 1000 chars | What the tool does. |
+| `category` | `STRING` | `category` | ≤ 50 chars, pattern `^[a-z][a-z0-9-]*$` | The group the designer shows it under. |
+| `kind` | `STRING` | `kind` | required, one of core, port, flow, module, api-operation, script | How it runs: core, a kn-core handler; port, a system module's port; flow, a tenant subflow. module, api-operation and script are reserved. A tenant writes only flow rows. Immutable. |
+| `inputSchema` | `JSON` | `input_schema` |  | The JSON Schema (spec p1/04's subset) of a task's parameters. Not on a flow row: the flow's is the tool's. |
+| `outputSchema` | `JSON` | `output_schema` |  | The JSON Schema of the tool's result. Not on a flow row. |
+| `errors` | `JSON` | `errors` |  | The error names the tool raises, which a task's catch and retry may name. |
+| `triggerTypes` | `JSON` | `trigger_types` |  | The trigger types of the flows that may use it; empty: every flow. |
+| `timeoutSeconds` | `INTEGER` | `timeout_seconds` |  | A task's timeout when it sets none. |
+| `maxTimeoutSeconds` | `INTEGER` | `max_timeout_seconds` |  | The largest timeoutSeconds a task may set. |
+| `retry` | `JSON` | `retry` |  | The retry policy a task gets when it has none. |
+| `idempotent` | `BOOLEAN` | `idempotent` | required, default `false` | Whether a repeated call with the step's idempotency key has no further effect. |
+| `configEditor` | `STRING` | `config_editor` | ≤ 100 chars, pattern `^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$` | The components key of the designer's parameter form; empty: the generic JSON Schema form. |
+| `flow` | `STRING` | `flow` | ≤ 63 chars, pattern `^[a-z][a-z0-9-]{0,62}$` | Kind flow only: the flow it runs, which must have an inputSchema. The flow cannot be deleted while a tool names it. |
+| `since` | `STRING` | `since` | ≤ 20 chars, pattern `^p[0-9]+/[0-9a-z]+$` | The slice that added it (package entries). |
+
+## `flows`
+
+A tenant's automations (spec p3/02): a trigger, a state machine in the flow language and how it runs. Every save is checked completely and kept in the metadata history; a run pins the version it started with.
+
+Flows · table `flow` · core package · kind `config` · tenancy `tenant` · natural key `name`
+
+Immutable: `name`.
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `name` | `STRING` | `name` | required, unique, ≤ 63 chars, pattern `^[a-z][a-z0-9-]{0,62}$` | The natural key: unique per tenant, what a subflow tool and a scheduled job name. Immutable. |
+| `displayName` | `STRING` | `display_name` | required, ≤ 100 chars | The label the designer and the run history show. |
+| `description` | `STRING` | `description` | ≤ 1000 chars | What the flow is for. |
+| `active` | `BOOLEAN` | `active` | required, default `false` | True lets its trigger start it. Activation needs a runnable flow: a run-as user when the trigger type needs one, and no state type or tool that has not landed (FLOW_NOT_RUNNABLE). |
+| `trigger` | `JSON` | `trigger` | required | What starts it (kn-protocol flow-trigger.v1): a trigger-types key and its config, checked against that type's configSchema. |
+| `inputSchema` | `JSON` | `input_schema` |  | The JSON Schema (spec p1/04's subset) of a launch's input; a subflow tool's parameters. |
+| `outputSchema` | `JSON` | `output_schema` |  | The JSON Schema of the flow's result; a subflow tool's output. |
+| `definition` | `JSON` | `definition` | required | The state machine (kn-protocol flow-definition.v1): startAt and states. Each problem is a 422 FLOW_* error at its member. |
+| `runAs` | `STRING` | `run_as` | ≤ 320 chars | The email of the user a run acts as: it must name a user of the tenant, and an active flow whose trigger type requiresRunAs needs an ACTIVE one. An access attribute: a run acts with this user's permissions. |
+| `stepLogging` | `STRING` | `step_logging` | required, default `"full"`, one of full, errors, none | What a run records per step: every step, failed steps only, or none. |
+| `timeoutSeconds` | `INTEGER` | `timeout_seconds` |  | A run's deadline; empty uses the platform's. |
+| `retentionDays` | `INTEGER` | `retention_days` |  | How long finished runs are kept, 1 to 3650 days; empty uses the platform's. |
+| `layout` | `JSON` | `layout` |  | The designer's canvas positions. The engine never reads it. |
 
 ## `message-templates`
 

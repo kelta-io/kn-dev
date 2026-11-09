@@ -1,0 +1,16 @@
+[package]
+name = "core-flows"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license = "MIT"
+description = "Flow definitions (spec p3/02): the language's structure, JSONPath queries, the graph, tools and limits"
+
+[dependencies]
+core-catalogs.workspace = true
+jiff.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

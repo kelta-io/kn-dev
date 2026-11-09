@@ -41,6 +41,11 @@ files=(
   config/31-plan-digest-vectors.json
   config/36-bundle-vectors.json
   events/event-types.v1.yaml
+  flows/flow-definition.v1.schema.json
+  flows/flow-trigger.v1.schema.json
+  flows/flow-corpus.v1.json
+  catalogs/trigger-types.v1.schema.json
+  catalogs/flow-tools.v1.schema.json
 )
 
 if [[ "$ref" == origin/* ]]; then

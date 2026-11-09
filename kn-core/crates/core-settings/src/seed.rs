@@ -302,6 +302,11 @@ mod tests {
             false,
         ),
         ("ui.list.mode-choices", r#"{}"#, "U", "client", false),
+        // Spec p3/02 C12.
+        ("flows.definition.max-states", r#"200"#, "P T N", "admin", false),
+        ("flows.definition.max-bytes", r#"262144"#, "P T N", "admin", false),
+        ("flows.definition.max-depth", r#"5"#, "P T N", "admin", false),
+        ("flows.definition.max-retry", r#"10"#, "P T N", "admin", false),
     ];
 
     /// (key, lands, scopes as Appendix A writes them, default as Appendix A writes it): every

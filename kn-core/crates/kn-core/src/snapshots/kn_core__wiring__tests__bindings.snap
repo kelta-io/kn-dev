@@ -58,6 +58,13 @@ fields delete-effect rollups
 fields delete-effect auto-number
 fields ownership system-definition-guard
 fields ownership user-definitions
+flow-tools validator flow-tool-rules
+flow-tools validator reference-guard
+flow-tools delete-guard reference-guard
+flow-tools delete-guard flow-tool-rules
+flows validator flow-rules
+flows validator reference-guard
+flows delete-guard reference-guard
 global-picklists access ddl-lock-first
 global-picklists defaults picklists
 global-picklists validator picklists
@@ -97,6 +104,8 @@ setting-values delete-guard reference-guard
 tenants normalize edition-code
 tenants defaults default-tier
 tenants validator edition-names-a-tier
+trigger-types validator reference-guard
+trigger-types delete-guard reference-guard
 ui-menus defaults ui-menu-rules
 ui-menus validator ui-menu-rules
 ui-menus validator reference-guard

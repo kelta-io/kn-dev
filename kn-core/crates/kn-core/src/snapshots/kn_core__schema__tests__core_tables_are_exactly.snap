@@ -23,6 +23,8 @@ event_dead_letter
 event_type
 field
 field_type
+flow
+flow_tool
 global_picklist
 identity_creation_receipt
 identity_profile_security
@@ -73,6 +75,7 @@ setting_value
 tenant
 tenant_db_role
 tier
+trigger_type
 ui_input_head
 ui_input_tenant_head
 ui_menu

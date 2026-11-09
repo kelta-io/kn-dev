@@ -264,11 +264,15 @@ field-types on Delete: fields.collectionId
 field-types on Delete: fields.fieldType
 field-types on Delete: fields.name
 components on write key: components.key
+components on write key: flow-tools.configEditor
+components on write key: flow-tools.key
 components on write key: ui-routes.name
 components on write key: ui-routes.target
 components on write key: ui-slot-assignments.name
 components on write key: ui-slot-assignments.target
 components on Delete: components.key
+components on Delete: flow-tools.configEditor
+components on Delete: flow-tools.key
 components on Delete: ui-routes.name
 components on Delete: ui-routes.target
 components on Delete: ui-slot-assignments.name
@@ -604,6 +608,88 @@ validation-rules on AnyUpdate: validation-rules.collectionId
 validation-rules on Delete: collections.name
 validation-rules on Delete: validation-rules.collectionId
 validation-rules on Delete: validation-rules.name
+trigger-types on write key: flow-tools.key
+trigger-types on write key: flow-tools.triggerTypes
+trigger-types on write key: flows.name
+trigger-types on write key: flows.trigger
+trigger-types on write key: trigger-types.key
+trigger-types on Delete: flow-tools.key
+trigger-types on Delete: flow-tools.triggerTypes
+trigger-types on Delete: flows.name
+trigger-types on Delete: flows.trigger
+trigger-types on Delete: trigger-types.key
+flow-tools on write configEditor: components.key
+flow-tools on write flow: flows.name
+flow-tools on write key: flow-tools.key
+flow-tools on write key: flows.definition
+flow-tools on write key: flows.name
+flow-tools on write triggerTypes: trigger-types.key
+flow-tools on AnyCreate: flow-tools.flow
+flow-tools on AnyCreate: flow-tools.inputSchema
+flow-tools on AnyCreate: flow-tools.key
+flow-tools on AnyCreate: flow-tools.kind
+flow-tools on AnyCreate: flow-tools.outputSchema
+flow-tools on AnyCreate: flows.inputSchema
+flow-tools on AnyCreate: flows.name
+flow-tools on AnyUpdate: components.key
+flow-tools on AnyUpdate: flow-tools.configEditor
+flow-tools on AnyUpdate: flow-tools.flow
+flow-tools on AnyUpdate: flow-tools.inputSchema
+flow-tools on AnyUpdate: flow-tools.key
+flow-tools on AnyUpdate: flow-tools.kind
+flow-tools on AnyUpdate: flow-tools.outputSchema
+flow-tools on AnyUpdate: flow-tools.triggerTypes
+flow-tools on AnyUpdate: flows.inputSchema
+flow-tools on AnyUpdate: flows.name
+flow-tools on AnyUpdate: trigger-types.key
+flow-tools on Delete: flow-tools.key
+flow-tools on Delete: flow-tools.kind
+flow-tools on Delete: flows.definition
+flow-tools on Delete: flows.name
+flows on write definition: flow-tools.key
+flows on write name: flow-tools.flow
+flows on write name: flow-tools.key
+flows on write name: flows.name
+flows on write trigger: trigger-types.key
+flows on AnyCreate: flow-tools.flow
+flows on AnyCreate: flow-tools.inputSchema
+flows on AnyCreate: flow-tools.key
+flows on AnyCreate: flow-tools.kind
+flows on AnyCreate: flow-tools.maxTimeoutSeconds
+flows on AnyCreate: flow-tools.triggerTypes
+flows on AnyCreate: flows.active
+flows on AnyCreate: flows.definition
+flows on AnyCreate: flows.inputSchema
+flows on AnyCreate: flows.name
+flows on AnyCreate: flows.outputSchema
+flows on AnyCreate: flows.runAs
+flows on AnyCreate: flows.trigger
+flows on AnyCreate: trigger-types.configSchema
+flows on AnyCreate: trigger-types.key
+flows on AnyCreate: trigger-types.requiresRunAs
+flows on AnyCreate: users.email
+flows on AnyCreate: users.status
+flows on AnyUpdate: flow-tools.flow
+flows on AnyUpdate: flow-tools.inputSchema
+flows on AnyUpdate: flow-tools.key
+flows on AnyUpdate: flow-tools.kind
+flows on AnyUpdate: flow-tools.maxTimeoutSeconds
+flows on AnyUpdate: flow-tools.triggerTypes
+flows on AnyUpdate: flows.active
+flows on AnyUpdate: flows.definition
+flows on AnyUpdate: flows.inputSchema
+flows on AnyUpdate: flows.name
+flows on AnyUpdate: flows.outputSchema
+flows on AnyUpdate: flows.runAs
+flows on AnyUpdate: flows.trigger
+flows on AnyUpdate: trigger-types.configSchema
+flows on AnyUpdate: trigger-types.key
+flows on AnyUpdate: trigger-types.requiresRunAs
+flows on AnyUpdate: users.email
+flows on AnyUpdate: users.status
+flows on Delete: flow-tools.flow
+flows on Delete: flow-tools.key
+flows on Delete: flows.name
 message-templates on write key: message-templates.key
 message-templates on write key: message-templates.locale
 message-templates on write locale: message-templates.key

@@ -68,8 +68,9 @@ pub enum WriteError {
     /// `400`, one error object per problem (R10).
     #[error("{} validation error(s)", .0.len())]
     Validation(Vec<FieldError>),
-    /// A view save refused (spec p2/29): `413` `VIEW_TOO_LARGE` or `422` `VIEW_INVALID`, one
-    /// error object per diagnostic.
+    /// A definition save refused, one error object per diagnostic with its own code: a view
+    /// (spec p2/29: `413` `VIEW_TOO_LARGE` or `422` `VIEW_INVALID`) or a flow (spec p3/02: `422`
+    /// with each problem's `FLOW_*` code).
     #[error("the view was refused")]
     View {
         /// The HTTP status.
