@@ -788,14 +788,17 @@ async fn core_runs_notify_jobs_through_the_loopback_listener(pool: PgPoolOptions
     .unwrap();
 
     // One sent message older than the 90-day window, one inside it.
+    let mut inserted = Vec::new();
     for days in [100, 10] {
+        let id = uuid::Uuid::now_v7();
+        inserted.push(id);
         sqlx::query(
             "INSERT INTO notify.email_message (id, tenant_id, recipient, template_key, locale, template_version, \
              subject, status, source, created_at, sent_at) \
              VALUES ($1, $2, 'ada@example.com', 'user.invite', 'en', 1, 'Welcome', 'SENT', 'api', \
              now() - make_interval(days => $3), now() - make_interval(days => $3))",
         )
-        .bind(uuid::Uuid::now_v7())
+        .bind(id)
         .bind(tenant)
         .bind(days)
         .execute(&mut tdb.admin().await)
@@ -857,8 +860,9 @@ async fn core_runs_notify_jobs_through_the_loopback_listener(pool: PgPoolOptions
     assert_eq!(output["remaining"], false, "{output}");
     assert!(output["cutoff"].is_string(), "{output}");
 
-    let (kept,): (i64,) = sqlx::query_as("SELECT count(*) FROM notify.email_message WHERE tenant_id = $1")
-        .bind(tenant)
+    // Both inserted rows stay (the stack may log mail of its own meanwhile).
+    let (kept,): (i64,) = sqlx::query_as("SELECT count(*) FROM notify.email_message WHERE id = ANY($1)")
+        .bind(&inserted)
         .fetch_one(&mut tdb.admin().await)
         .await
         .unwrap();
