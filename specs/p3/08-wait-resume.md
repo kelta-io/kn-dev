@@ -177,8 +177,9 @@ Design calls made while building (implementer, 2026-11-09):
 - **D10. `deliveredTo` names the step without a foreign key.** `flow-run-steps` rows follow the
   run's `stepLogging` (`none` writes none), so the signal keeps the step id the engine would have
   written; the step row exists only at `full`.
-- **D11. Migration `0056_wait_resume.sql`.** The open PRs of slices p3/06 and p3/15 each hold a
-  `0054`, so this slice takes `0056` to collide with neither. kn-db's migrator applies a lower
+- **D11. Migration `0056_wait_resume.sql`.** Slices p3/06 (`0054_flow_access.sql`) and p3/15
+  each claimed a `0054` while this slice was built, and p3/13 took `0057`, so this slice takes
+  `0056` to collide with none. kn-db's migrator applies a lower
   pending version after a higher one, so the order they merge in does not matter.
 
 ## 6. Test map
