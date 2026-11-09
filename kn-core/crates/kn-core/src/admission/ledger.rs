@@ -9,7 +9,7 @@ use std::net::IpAddr;
 use std::time::Duration;
 
 use core_settings::layers::TenantScopes;
-use kn_db::{Db, PlatformTx, TenantId, TenantTx};
+use kn_db::{Db, PlatformTx, TenantId, TenantScope, TenantTx};
 use kn_rate::policy::{GUEST_KEYS, IP_KEYS, TENANT_KEYS};
 use kn_rate::wire::{
     Admission, CONTEXT_LIFETIME_MS, CloseThrough, Context, Decision, DecisionKind, LimitingKey, Realm, Verdict, WINDOW,
@@ -391,22 +391,7 @@ async fn admit_within(db: &Db, tenants: &dyn TenantScopes, body: &Admission) -> 
 
     let mut keys = current_keys(tx, body).await?;
     keys.sort_by(|a, b| a.hash.cmp(&b.hash));
-    let mut heads = Vec::with_capacity(keys.len());
-    for key in &keys {
-        on!(
-            tx,
-            sqlx::query(sql.head_insert)
-                .bind(Uuid::now_v7())
-                .bind(tenant)
-                .bind(&key.hash)
-                .bind(key.kind.as_str())
-                .bind(gate.clock_epoch)
-                .bind(gate.last_tick),
-            execute
-        )?;
-        let head: (Uuid, Option<i64>) = on!(tx, sqlx::query_as(sql.head_lock).bind(&key.hash), fetch_one)?;
-        heads.push(head);
-    }
+    let heads = lock_heads(tx, &gate, &keys).await?;
 
     let sample: Sample = on!(tx, sqlx::query_as(SAMPLE), fetch_one).map_err(|_| Unavailable::Clock)?;
     let tick = gate.tick(&sample)?;
@@ -414,26 +399,9 @@ async fn admit_within(db: &Db, tenants: &dyn TenantScopes, body: &Admission) -> 
         return Err(Unavailable::Context.into());
     }
 
-    // A head of an older epoch was discharged by a finished recovery: its debt is proved cleared
-    // and it adopts full burst here, once. Guest heads reach this only once guests reopened.
-    let tats = heads
-        .iter()
-        .map(|(epoch, tat)| if *epoch == gate.clock_epoch { *tat } else { None });
-    let evaluated = evaluate(&keys, tats, tick)?;
+    let evaluated = evaluate(&keys, current_tats(&gate, &heads), tick)?;
     let decision = decision(body, &evaluated);
-    if let Outcome::Allow { debits, .. } = &evaluated {
-        for (key, tat) in debits {
-            on!(
-                tx,
-                sqlx::query(sql.head_update)
-                    .bind(key)
-                    .bind(gate.clock_epoch)
-                    .bind(*tat)
-                    .bind(tick),
-                execute
-            )?;
-        }
-    }
+    debit(tx, &gate, &evaluated, tick).await?;
     let stored = serde_json::to_value(&decision).map_err(|_| Unavailable::Storage)?;
     on!(
         tx,
@@ -448,6 +416,127 @@ async fn admit_within(db: &Db, tenants: &dyn TenantScopes, body: &Admission) -> 
     )?;
     ledger.commit().await?;
     Ok(decision)
+}
+
+/// Creates and locks the head of every key, in hash order (the lock order above).
+async fn lock_heads(tx: &mut Ledger<'_>, gate: &Gate, keys: &[Key]) -> Result<Vec<(Uuid, Option<i64>)>, Refusal> {
+    let sql = tx.statements();
+    let tenant = tx.tenant();
+    let mut heads = Vec::with_capacity(keys.len());
+    for key in keys {
+        on!(
+            tx,
+            sqlx::query(sql.head_insert)
+                .bind(Uuid::now_v7())
+                .bind(tenant)
+                .bind(&key.hash)
+                .bind(key.kind.as_str())
+                .bind(gate.clock_epoch)
+                .bind(gate.last_tick),
+            execute
+        )?;
+        let head: (Uuid, Option<i64>) = on!(tx, sqlx::query_as(sql.head_lock).bind(&key.hash), fetch_one)?;
+        heads.push(head);
+    }
+    Ok(heads)
+}
+
+/// A head of an older epoch was discharged by a finished recovery: its debt is proved cleared
+/// and it adopts full burst here, once. Guest heads reach this only once guests reopened.
+fn current_tats<'h>(gate: &'h Gate, heads: &'h [(Uuid, Option<i64>)]) -> impl Iterator<Item = Option<i64>> + 'h {
+    heads
+        .iter()
+        .map(|(epoch, tat)| if *epoch == gate.clock_epoch { *tat } else { None })
+}
+
+/// Writes an allowed bundle's debits; a denied one changes nothing.
+async fn debit(tx: &mut Ledger<'_>, gate: &Gate, evaluated: &Outcome, tick: i64) -> Result<(), Refusal> {
+    let sql = tx.statements();
+    if let Outcome::Allow { debits, .. } = evaluated {
+        for (key, tat) in debits {
+            on!(
+                tx,
+                sqlx::query(sql.head_update)
+                    .bind(key)
+                    .bind(gate.clock_epoch)
+                    .bind(*tat)
+                    .bind(tick),
+                execute
+            )?;
+        }
+    }
+    Ok(())
+}
+
+/// What one flow tool call took from its tenant's admission (kn-dev spec p3/06 D5).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Spend {
+    /// The tenant's budget is unlimited: no head was read or written.
+    Unlimited,
+    /// One unit was taken from every key of the actor's bundle.
+    Spent,
+    /// A key is empty for `retry_ms` more; nothing was taken.
+    Exhausted {
+        /// When every key would pass again, in milliseconds from the sample.
+        retry_ms: u64,
+    },
+    /// A key's budget is zero; nothing was taken.
+    Zero,
+}
+
+/// One unit of `tenant`'s admission, spent as `user` with no HTTP request in between: a flow's
+/// record tool call (kn-dev spec p3/06 D5). One admitted request can start a run of many calls,
+/// so each call takes its own unit, from the bundle a request of `user` would spend.
+///
+/// It is [`admit`]'s tenant path without the edge's context, sequence and receipt, which only
+/// make an edge's replay answer once: the gate's guards, the policy read under them, the heads in
+/// hash order, one clock sample after the last lock, and the debit, in the tenant's own short
+/// `TenantTx`, committed before the step's transaction opens. A repeated attempt spends again, as
+/// a client's retried request does. Bounded by the authority's own deadline.
+pub async fn spend(db: &Db, tenant: &TenantScope, user: Uuid) -> Result<Spend, Refusal> {
+    let deadline = Duration::from_millis(MAX_TIMEOUT_MS);
+    tokio::time::timeout(deadline, spend_within(db, tenant, user))
+        .await
+        .map_err(|_| Unavailable::Storage)?
+}
+
+async fn spend_within(db: &Db, scope: &TenantScope, user: Uuid) -> Result<Spend, Refusal> {
+    let mut ledger = Ledger::Tenant(db.begin_tenant(scope).await?);
+    let tx = &mut ledger;
+    let tenant = scope.id().as_uuid();
+    // No edge context: the nil id matches no row, as for `create_context`.
+    let gate: Option<Gate> = on!(
+        tx,
+        sqlx::query_as(GATE).bind(Uuid::nil()).bind(Some(tenant)),
+        fetch_optional
+    )?;
+    let values = settings(tx, &TENANT_KEYS).await?;
+    let [per_day, share, burst] = TENANT_KEYS.map(|key| values.get(key));
+    let (Some(per_day), Some(share), Some(burst)) = (per_day, share, burst) else {
+        return Err(Unavailable::Stale.into());
+    };
+    let policy = TenantPolicy::read(tenant, per_day, share, burst).map_err(|_| Unavailable::Stale)?;
+    if !policy.is_finite() {
+        ledger.commit().await?;
+        return Ok(Spend::Unlimited);
+    }
+    let gate = gate.ok_or(Unavailable::NoAuthority)?;
+    if gate.authority_state != "ACTIVE" {
+        return Err(Unavailable::Recovering.into());
+    }
+    let mut keys = tenant_keys(&policy, user);
+    keys.sort_by(|a, b| a.hash.cmp(&b.hash));
+    let heads = lock_heads(tx, &gate, &keys).await?;
+    let sample: Sample = on!(tx, sqlx::query_as(SAMPLE), fetch_one).map_err(|_| Unavailable::Clock)?;
+    let tick = gate.tick(&sample)?;
+    let evaluated = evaluate(&keys, current_tats(&gate, &heads), tick)?;
+    debit(tx, &gate, &evaluated, tick).await?;
+    ledger.commit().await?;
+    Ok(match evaluated {
+        Outcome::Allow { .. } => Spend::Spent,
+        Outcome::Deny { retry_ms, .. } => Spend::Exhausted { retry_ms },
+        Outcome::Zero { .. } => Spend::Zero,
+    })
 }
 
 /// The result of evaluating every key before changing any.

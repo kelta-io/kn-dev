@@ -21,7 +21,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{Map, Value, json};
 
-pub use definition::{is_signal_name, not_runnable, tool_keys, validate};
+pub use definition::{each_task, is_signal_name, not_runnable, tool_keys, validate};
 
 /// A member the language refuses that no other code covers.
 pub const FLOW_DEFINITION_INVALID: &str = "FLOW_DEFINITION_INVALID";

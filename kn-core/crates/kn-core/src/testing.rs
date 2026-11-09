@@ -537,3 +537,22 @@ pub(crate) async fn security_fixture_tx<'a>(db: &'a Db, tenants: &[kn_db::Tenant
         .unwrap();
     tx
 }
+
+/// The rate admission's test clock provider (kn-dev spec p2/18 §6): a plpgsql
+/// `kn_infra.rate_clock_sample_v1()` over a table a test moves by hand, so time is exact.
+pub(crate) async fn clock_provider(tdb: &TestDatabase) {
+    let mut admin = tdb.admin().await;
+    for statement in [
+        "CREATE SCHEMA kn_infra",
+        "CREATE TABLE kn_infra.test_clock (boot_id text NOT NULL, term bigint NOT NULL, tick bigint NOT NULL, healthy boolean NOT NULL)",
+        "INSERT INTO kn_infra.test_clock VALUES ('boot-1', 1, 1000000000000, true)",
+        "CREATE FUNCTION kn_infra.rate_clock_sample_v1() RETURNS TABLE (abi_version integer, source_fingerprint text, \
+         domain_id text, boot_id text, authority_term bigint, tick_ns bigint, resolution_ns bigint, drift_ppm bigint, \
+         supported boolean, healthy boolean) LANGUAGE sql VOLATILE AS \
+         $$ SELECT 1, 'test', 'domain-1', c.boot_id, c.term, c.tick, 1::bigint, 1000::bigint, true, c.healthy FROM kn_infra.test_clock c $$",
+        "GRANT USAGE ON SCHEMA kn_infra TO PUBLIC",
+        "GRANT SELECT ON kn_infra.test_clock TO PUBLIC",
+    ] {
+        sqlx::query(statement).execute(&mut admin).await.unwrap();
+    }
+}

@@ -193,6 +193,8 @@ fn direct_store_reads_are_the_checked_list() {
             "core-query/src/engine.rs",
             "core-settings/src/service.rs",
             "core-tenancy/src/provision.rs",
+            // Kn-dev spec p3/06 C12: a flow's save reads the literal collection's definition rows.
+            "kn-core/src/record_tools/literals.rs",
         ])
     );
 }

@@ -1,6 +1,5 @@
 ---
 source: crates/kn-core/src/wiring.rs
-assertion_line: 365
 expression: "lines.join(\"\\n\")"
 ---
 tenants on AnyUpdate: tenants.edition
@@ -681,9 +680,15 @@ flows on write name: flow-tools.flow
 flows on write name: flow-tools.key
 flows on write name: flows.name
 flows on write trigger: trigger-types.key
+flows on AnyCreate: collections.active
+flows on AnyCreate: collections.flowAccess
+flows on AnyCreate: collections.name
 flows on AnyCreate: event-types.name
 flows on AnyCreate: event-types.scope
 flows on AnyCreate: event-types.triggerable
+flows on AnyCreate: fields.active
+flows on AnyCreate: fields.collectionId
+flows on AnyCreate: fields.name
 flows on AnyCreate: flow-tools.flow
 flows on AnyCreate: flow-tools.inputSchema
 flows on AnyCreate: flow-tools.key
@@ -705,9 +710,15 @@ flows on AnyCreate: trigger-types.key
 flows on AnyCreate: trigger-types.requiresRunAs
 flows on AnyCreate: users.email
 flows on AnyCreate: users.status
+flows on AnyUpdate: collections.active
+flows on AnyUpdate: collections.flowAccess
+flows on AnyUpdate: collections.name
 flows on AnyUpdate: event-types.name
 flows on AnyUpdate: event-types.scope
 flows on AnyUpdate: event-types.triggerable
+flows on AnyUpdate: fields.active
+flows on AnyUpdate: fields.collectionId
+flows on AnyUpdate: fields.name
 flows on AnyUpdate: flow-tools.flow
 flows on AnyUpdate: flow-tools.inputSchema
 flows on AnyUpdate: flow-tools.key

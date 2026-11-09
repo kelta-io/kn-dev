@@ -17,7 +17,7 @@ use uuid::Uuid;
 
 use super::operator::{self, ClearScope, Exit};
 use super::{Refusal, Unavailable, ledger, recovery};
-use crate::testing::migrated;
+use crate::testing::{clock_provider, migrated};
 
 const SEC: i64 = 1_000_000_000;
 
@@ -27,23 +27,6 @@ struct Fixture {
     tenants: TenantTable,
     tenant: Uuid,
     other: Uuid,
-}
-
-async fn provider(tdb: &TestDatabase) {
-    let mut admin = tdb.admin().await;
-    for statement in [
-        "CREATE SCHEMA kn_infra",
-        "CREATE TABLE kn_infra.test_clock (boot_id text NOT NULL, term bigint NOT NULL, tick bigint NOT NULL, healthy boolean NOT NULL)",
-        "INSERT INTO kn_infra.test_clock VALUES ('boot-1', 1, 1000000000000, true)",
-        "CREATE FUNCTION kn_infra.rate_clock_sample_v1() RETURNS TABLE (abi_version integer, source_fingerprint text, \
-         domain_id text, boot_id text, authority_term bigint, tick_ns bigint, resolution_ns bigint, drift_ppm bigint, \
-         supported boolean, healthy boolean) LANGUAGE sql VOLATILE AS \
-         $$ SELECT 1, 'test', 'domain-1', c.boot_id, c.term, c.tick, 1::bigint, 1000::bigint, true, c.healthy FROM kn_infra.test_clock c $$",
-        "GRANT USAGE ON SCHEMA kn_infra TO PUBLIC",
-        "GRANT SELECT ON kn_infra.test_clock TO PUBLIC",
-    ] {
-        sqlx::query(statement).execute(&mut admin).await.unwrap();
-    }
 }
 
 async fn guest_definitions(tdb: &TestDatabase) {
@@ -101,7 +84,7 @@ impl Fixture {
     /// With a provider and an installed authority.
     async fn new(pool: PgPoolOptions, connect: PgConnectOptions) -> Self {
         let fixture = Self::without_provider(pool, connect).await;
-        provider(&fixture.tdb).await;
+        clock_provider(&fixture.tdb).await;
         assert_eq!(fixture.install().await.0, Exit::Ok);
         fixture
     }
@@ -250,7 +233,7 @@ async fn install_is_idempotent_and_needs_the_provider(pool: PgPoolOptions, conne
     let f = Fixture::without_provider(pool, connect).await;
     assert_eq!(f.install().await.0, Exit::Failed);
     assert_eq!(f.scalar_i64("SELECT count(*) FROM rate_install_marker").await, 0);
-    provider(&f.tdb).await;
+    clock_provider(&f.tdb).await;
     assert_eq!(f.install().await.0, Exit::Ok);
     let epoch = f.scalar_i64("SELECT last_tick FROM rate_authority").await;
     f.advance(SEC).await;
@@ -273,7 +256,7 @@ async fn install_refuses_lost_history(pool: PgPoolOptions, connect: PgConnectOpt
 #[sqlx::test(migrations = false)]
 async fn install_ignores_the_setting_as_history(pool: PgPoolOptions, connect: PgConnectOptions) {
     let f = Fixture::without_provider(pool, connect).await;
-    provider(&f.tdb).await;
+    clock_provider(&f.tdb).await;
     f.platform_value("edge.rate-limit.authority-installed", &json!(true))
         .await;
     assert_eq!(f.install().await.0, Exit::Ok);
@@ -1563,4 +1546,88 @@ async fn ledger_capacity_never_evicts_debt(pool: PgPoolOptions, connect: PgConne
         .await
         .unwrap();
     assert_eq!(decision.decision, Verdict::Deny);
+}
+
+async fn spend(f: &Fixture, user: Uuid) -> Result<ledger::Spend, Refusal> {
+    use core_settings::layers::TenantScopes as _;
+    let tenant = TenantId::from_uuid(f.tenant).unwrap();
+    let scope = f.tenants.scope(tenant).await.unwrap().unwrap();
+    ledger::spend(&f.db, &scope, user).await
+}
+
+/// Kn-dev spec p3/06 D5: a flow's tool call spends its actor's bundle with no edge context: one
+/// unit a call, an empty key's wait, a zero budget, the share key, and the authority's states.
+#[sqlx::test(migrations = false)]
+async fn a_tool_call_spends_one_unit_without_a_context(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    let user = Uuid::now_v7();
+    assert_eq!(spend(&f, user).await.unwrap(), ledger::Spend::Unlimited);
+    assert_eq!(
+        f.scalar_i64("SELECT count(*) FROM rate_tenant_head").await,
+        0,
+        "no head"
+    );
+
+    // One a second, ten at once.
+    f.tenant_value(f.tenant, "quota.api-calls-per-day", &json!(86_400))
+        .await;
+    for _ in 0..10 {
+        assert_eq!(spend(&f, user).await.unwrap(), ledger::Spend::Spent);
+    }
+    assert_eq!(
+        spend(&f, user).await.unwrap(),
+        ledger::Spend::Exhausted { retry_ms: 1000 }
+    );
+    assert_eq!(
+        f.scalar_i64("SELECT count(*) FROM rate_tenant_head WHERE key_kind = 'tenant'")
+            .await,
+        1
+    );
+    f.advance(SEC).await;
+    assert_eq!(spend(&f, user).await.unwrap(), ledger::Spend::Spent);
+    assert_eq!(
+        spend(&f, user).await.unwrap(),
+        ledger::Spend::Exhausted { retry_ms: 1000 },
+        "a denied call took nothing"
+    );
+
+    // The same bundle as the actor's request: the share is a key of its own.
+    f.tenant_value(f.tenant, "edge.rate-limit.user-share", &json!(0.5))
+        .await;
+    f.advance(10 * SEC).await;
+    assert_eq!(spend(&f, user).await.unwrap(), ledger::Spend::Spent);
+    assert_eq!(
+        f.scalar_i64("SELECT count(*) FROM rate_tenant_head WHERE key_kind = 'user'")
+            .await,
+        1
+    );
+    assert_eq!(
+        f.scalar_i64("SELECT count(*) FROM rate_tenant_receipt").await,
+        0,
+        "no receipt"
+    );
+
+    f.tenant_value(f.tenant, "quota.api-calls-per-day", &json!(0)).await;
+    assert_eq!(spend(&f, user).await.unwrap(), ledger::Spend::Zero);
+
+    f.tenant_value(f.tenant, "quota.api-calls-per-day", &json!(86_400))
+        .await;
+    f.sql("UPDATE rate_authority SET state = 'RECOVERING'").await;
+    assert!(matches!(
+        spend(&f, user).await,
+        Err(Refusal::Unavailable(Unavailable::Recovering))
+    ));
+}
+
+/// D5: an unlimited budget needs no authority and no clock provider; a finite one does.
+#[sqlx::test(migrations = false)]
+async fn a_tool_call_needs_the_authority_only_on_a_finite_budget(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::without_provider(pool, connect).await;
+    let user = Uuid::now_v7();
+    assert_eq!(spend(&f, user).await.unwrap(), ledger::Spend::Unlimited);
+    f.tenant_value(f.tenant, "quota.api-calls-per-day", &json!(100)).await;
+    assert!(matches!(
+        spend(&f, user).await,
+        Err(Refusal::Unavailable(Unavailable::NoAuthority))
+    ));
 }

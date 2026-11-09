@@ -39,6 +39,14 @@ A second fault restarts the wait and keeps the largest debt. Nothing here needs 
 token spends nothing. Set it above the rate at which legitimate clients behind one address start new
 tokens. A denied address gets `429` with no lookup.
 
+## Flow record tools
+
+A flow's record tool call spends the tenant's budget too, one unit a call as the run's actor (kn-dev
+spec p3/06 D5), since one admitted request can start a run of many calls. Where the authority
+cannot answer, or the budget is spent, the call is `Record.Busy` and its retry waits for the
+budget's retry time; a run whose retries run out fails with `Record.Busy`. Size `quota.api-calls-per-day`
+for the tenant's flows as well as its clients.
+
 ## Tombstones
 
 A context leaves a tombstone, which keeps a replayed sequence from debiting again. The table is

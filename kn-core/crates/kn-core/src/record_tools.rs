@@ -12,6 +12,7 @@
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
+use std::time::Duration;
 
 use axum::body::Bytes;
 use core_api::ApiError;
@@ -21,11 +22,16 @@ use core_flow_runs::errors::{self, Detail, FlowError};
 use core_flow_runs::{Prepared, StepAnswer, StepTool, ToolCall, Tools};
 use futures::FutureExt as _;
 use futures::future::BoxFuture;
-use kn_db::TenantTx;
+use kn_db::{TenantScope, TenantTx};
+use kn_rate::policy::API_CALLS_PER_DAY;
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
 use core_api::RecordsState;
+
+use crate::admission::ledger::{self, Spend};
+
+pub mod literals;
 
 /// The five keys, each a `flow-tools` core entry of kn-core's package (C1).
 pub const KEYS: [&str; 5] = [CREATE, UPDATE, DELETE, QUERY, AGGREGATE];
@@ -55,7 +61,8 @@ pub const CONFLICT: &str = "Record.Conflict";
 pub const QUOTA_EXCEEDED: &str = "Record.QuotaExceeded";
 /// `INVALID_QUERY`, `AGGREGATE_TOO_LARGE`.
 pub const QUERY_INVALID: &str = "Record.QueryInvalid";
-/// `DATABASE_BUSY`, `AUDIT_LIMIT_EXCEEDED`, authorization not converged.
+/// `DATABASE_BUSY`, `AUDIT_LIMIT_EXCEEDED`, authorization not converged, an exhausted admission
+/// budget (D5).
 pub const BUSY: &str = "Record.Busy";
 /// The run's actor is no `ACTIVE` user of a routable tenant with `API_ACCESS` (C2).
 pub const ACTOR_UNAVAILABLE: &str = "Record.ActorUnavailable";
@@ -125,10 +132,11 @@ impl StepTool for RecordTool {
     fn prepare<'a>(&'a self, call: ToolCall<'a>) -> BoxFuture<'a, Result<Box<dyn Prepared + 'a>, FlowError>> {
         async move {
             // C2: a run acts only as a user of its own tenant, never as a guest or the platform.
-            let identity = call
+            let (actor, identity) = call
                 .actor
-                .and_then(|actor| self.records.gate().run_identity(call.tenant.id(), actor))
+                .and_then(|actor| Some((actor, self.records.gate().run_identity(call.tenant.id(), actor)?)))
                 .ok_or_else(|| FlowError::new(ACTOR_UNAVAILABLE, "the run has no user to act as"))?;
+            spend(&self.records, call.tenant, actor).await?;
             let (collection, operation) = operation(self.kind, call.parameters)?;
             let ready = entry::tool_ready(&self.records, &identity)
                 .await
@@ -175,6 +183,29 @@ impl Prepared for Ready<'_> {
             })
         }
         .boxed()
+    }
+}
+
+/// D5: a call takes one unit of the tenant's admission, as the actor, when the budget is finite.
+/// The tenant's settings view skips the authority on an unlimited budget, as the edge's view
+/// does; the authority reads the policy again under its guards. Exhausted, the next attempt
+/// waits for the budget's retry time; an authority that cannot answer is busy too, as its `503`.
+async fn spend(records: &RecordsState<RecordGate>, tenant: &TenantScope, actor: Uuid) -> Result<(), FlowError> {
+    let finite = match records.settings().tenant(tenant.id()).await {
+        Ok(view) => !matches!(view.get::<Option<u64>>(API_CALLS_PER_DAY), Ok(None)),
+        Err(_) => true,
+    };
+    if !finite {
+        return Ok(());
+    }
+    match ledger::spend(records.db(), tenant, actor).await {
+        Ok(Spend::Unlimited | Spend::Spent) => Ok(()),
+        Ok(Spend::Exhausted { retry_ms }) => {
+            Err(FlowError::new(BUSY, "the tenant's admission budget is spent")
+                .retry_after(Duration::from_millis(retry_ms)))
+        }
+        Ok(Spend::Zero) => Err(FlowError::new(BUSY, "the tenant's admission budget is zero")),
+        Err(refusal) => Err(FlowError::new(BUSY, format!("admission is unavailable: {refusal}"))),
     }
 }
 

@@ -300,3 +300,18 @@ of spec p3/03.
   `.Busy` or `.ActorUnavailable`, a statement timeout to `States.Timeout`. The cause lists codes
   and pointers, never a value; `details` (`code`, `pointer` or `parameter`, `rule`) let a choice
   branch on a code. A flow error's `retry_after` is Retry's least delay.
+- **Admission** (D5): with a finite budget, each call takes one unit of the tenant's admission as
+  the actor, before the step's transaction opens: `admission::ledger::spend` is `admit`'s tenant
+  path without the edge's context, sequence and receipt (the gate's guards, the policy under
+  them, the actor's bundle, the heads, one clock sample, the debit, in its own short
+  `TenantTx`). The tool asks only when the tenant's settings view says the budget is finite; an
+  unlimited one needs no authority or clock provider. An exhausted key is `Record.Busy` with
+  `retry_after`, so the next attempt waits for the budget; a zero budget and an authority that
+  cannot answer are `Record.Busy` too.
+- **Literal names on save** (C12): the validator `record-tool-literals` on `flows`, after the
+  definition rules, reads each record tool task's literal `collection` (its `collections` row and
+  active `fields` rows) and answers `422 FLOW_PARAMETERS_INVALID` at a collection without the
+  tool's flow access and at each literal name under `attributes`, `references`, `filter` (field
+  and operator), `sort`, `fields`, `groupBy` and the measures that the collection lacks. A key
+  with a dynamic value (`"amount.$"`) still names its field; a dynamic member is checked when the
+  step runs. A literal that names no collection is the reference walker's `400 reference`.

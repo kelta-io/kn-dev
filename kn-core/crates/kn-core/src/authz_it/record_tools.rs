@@ -1,6 +1,8 @@
 //! Kn-dev spec p3/06 on the core process: flows whose tasks call the record tools, run by the
 //! process's own job workers as the run's actor, and the tools called beside the record routes.
 
+use std::collections::BTreeSet;
+
 use core_flow_runs::ToolCall;
 
 use super::run_identity::state;
@@ -739,4 +741,162 @@ async fn write_rules_apply_to_tool_writes(pool: PgPoolOptions, connect: PgConnec
     assert_eq!(run["error"]["details"], json!(expected), "{run}");
     assert_eq!(expected[0]["pointer"], "/data/attributes/must", "{route}");
     assert!(!run["error"].to_string().contains("secret-title"), "{run}");
+}
+
+/// D5: with a finite budget each call takes one unit of the tenant's admission as the actor; an
+/// exhausted budget is `Record.Busy`, and the next attempt is due at the budget's retry time.
+#[sqlx::test(migrations = false)]
+async fn finite_admission_budget_is_spent_per_call(pool: PgPoolOptions, connect: PgConnectOptions) {
+    // One call a day, one at once; the test clock stands still.
+    let h = Harness::with_settings(pool, connect, &[("quota.api-calls-per-day", "1")]).await;
+    crate::testing::clock_provider(&h.tdb).await;
+    let mut out = Vec::new();
+    let installed = crate::admission::operator::install(&h.tdb.db(), &mut out)
+        .await
+        .unwrap();
+    assert_eq!(
+        installed,
+        crate::admission::operator::Exit::Ok,
+        "{}",
+        String::from_utf8_lossy(&out)
+    );
+    widgets(&h).await;
+    let (_, _, _, user) = author(&h, crud()).await;
+    let create = flow(
+        &h,
+        "create",
+        task(
+            "record.create",
+            json!({"collection": "widgets", "attributes": {"title": "one"}}),
+        ),
+    )
+    .await;
+    let run = ended(&h, &launch(&h, &create, user, json!({})).await).await;
+    assert_eq!(run["status"], "SUCCEEDED", "{run}");
+    let mut admin = h.tdb.admin().await;
+    let heads: i64 = sqlx::query_scalar("SELECT count(*) FROM rate_tenant_head WHERE tat_ns IS NOT NULL")
+        .fetch_one(&mut admin)
+        .await
+        .unwrap();
+    assert_eq!(heads, 1, "the call spent the tenant's key");
+
+    let second = launch(&h, &create, user, json!({})).await;
+    let mut logged = None;
+    for _ in 0..300 {
+        logged = sqlx::query_scalar::<_, Value>(
+            "SELECT error FROM flow_run_step WHERE run_id = $1::uuid AND retrying ORDER BY sequence LIMIT 1",
+        )
+        .bind(&second)
+        .fetch_optional(&mut admin)
+        .await
+        .unwrap();
+        if logged.is_some() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let error = logged.expect("the second call is retried");
+    assert_eq!(error["name"], record_tools::BUSY, "{error}");
+    let due: Vec<f64> = sqlx::query_scalar(
+        "SELECT extract(epoch FROM run_at - now())::float8 FROM job_queue WHERE kind = $1 AND lease IS NULL \
+         AND payload ->> 'runId' = $2",
+    )
+    .bind(core_flow_runs::STEP_KIND)
+    .bind(&second)
+    .fetch_all(&mut admin)
+    .await
+    .unwrap();
+    assert!(
+        due.iter().any(|seconds| (86_000.0..=86_400.0).contains(seconds)),
+        "the next attempt waits a day: {due:?}"
+    );
+    assert_eq!(widget_count(&h).await, 1, "the refused call wrote nothing");
+}
+
+/// C12: the flows route refuses a literal collection without the tool's flow access and a
+/// literal name the collection lacks, each `422 FLOW_PARAMETERS_INVALID` at its pointer.
+#[sqlx::test(migrations = false)]
+async fn literals_are_checked_on_save(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    widgets(&h).await;
+    let save = |name: &str, definition: Value| {
+        json!({"name": name, "displayName": name, "trigger": {"type": "manual", "config": {}},
+            "definition": definition, "active": true})
+    };
+    let bad = json!({"startAt": "Write", "states": {
+        "Write": {"type": "task", "tool": "record.create",
+            "parameters": {"collection": "widgets", "attributes": {"title": "x", "colour": "red"}}, "next": "Read"},
+        "Read": {"type": "task", "tool": "record.query",
+            "parameters": {"collection": "widgets", "filter": {"amount": {"around": 1}}, "sort": ["-rank"]}, "next": "Users"},
+        "Users": {"type": "task", "tool": "record.update",
+            "parameters": {"collection": "users", "id.$": "$.input.user", "attributes": {"status": "ACTIVE"}}, "end": true}}});
+    let (status, body) = h.post(&h.b, h.b.admin, "flows", save("bad", bad)).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    let found: BTreeSet<(String, String)> = body["errors"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|error| {
+            (
+                error["code"].as_str().unwrap_or_default().to_owned(),
+                error["source"]["pointer"].as_str().unwrap_or_default().to_owned(),
+            )
+        })
+        .collect();
+    let at = |rest: &str| {
+        (
+            "FLOW_PARAMETERS_INVALID".to_owned(),
+            format!("/data/attributes/definition/states/{rest}"),
+        )
+    };
+    assert_eq!(
+        found,
+        BTreeSet::from([
+            at("Write/parameters/attributes/colour"),
+            at("Read/parameters/filter/amount/around"),
+            at("Read/parameters/sort/0"),
+            at("Users/parameters/collection"),
+        ]),
+        "{body}"
+    );
+
+    let good = json!({"startAt": "Write", "states": {
+        "Write": {"type": "task", "tool": "record.create",
+            "parameters": {"collection": "widgets", "attributes": {"title": "x", "amount.$": "$.input.n"}}, "next": "Read"},
+        "Read": {"type": "task", "tool": "record.query",
+            "parameters": {"collection": "users", "filter": {"email": {"ieq": "a@example.com"}}}, "next": "Any"},
+        "Any": {"type": "task", "tool": "record.update",
+            "parameters": {"collection.$": "$.input.collection", "id.$": "$.input.id", "attributes.$": "$.input.changes"},
+            "end": true}}});
+    let (status, body) = h.post(&h.b, h.b.admin, "flows", save("good", good)).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+}
+
+/// C12: a definition with more tasks than `flows.definition.max-states` is left to the
+/// definition rules, so a save no other check bounds reads no collection per task; each
+/// collection is read once.
+#[sqlx::test(migrations = false)]
+async fn literals_past_the_state_cap_are_not_read(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::with_settings(pool, connect, &[("flows.definition.max-states", "2")]).await;
+    widgets(&h).await;
+    let bad = |name: &str| {
+        json!({"name": name, "displayName": name, "trigger": {"type": "no-such-trigger", "config": {}},
+            "active": true, "definition": {"startAt": "A", "states": {
+            "A": {"type": "task", "tool": "record.create",
+                "parameters": {"collection": "widgets", "attributes": {"colour": "red"}}, "next": "B"},
+            "B": {"type": "task", "tool": "record.create",
+                "parameters": {"collection": "widgets", "attributes": {"size": 1}}, "next": "C"},
+            "C": {"type": "task", "tool": "record.query",
+                "parameters": {"collection": "widgets", "sort": ["rank"]}, "end": true}}}})
+    };
+    // A refused trigger type stops the definition rules before their size check.
+    let (status, body) = h.post(&h.b, h.b.admin, "flows", bad("over")).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    let codes: Vec<&str> = body["errors"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|error| error["code"].as_str())
+        .collect();
+    assert!(!codes.contains(&"FLOW_PARAMETERS_INVALID"), "{body}");
 }

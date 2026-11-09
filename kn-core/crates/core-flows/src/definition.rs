@@ -202,7 +202,7 @@ pub fn validate(definition: &Value, context: &Context) -> Vec<Problem> {
 /// The tool keys the definition's tasks name, at any depth, whatever else is wrong with it.
 pub fn tool_keys(definition: &Value) -> BTreeSet<String> {
     let mut keys = BTreeSet::new();
-    tasks(definition, "", &mut |_, key| {
+    each_task(definition, &mut |_, key, _| {
         keys.insert(key.to_owned());
     });
     keys
@@ -212,7 +212,7 @@ pub fn tool_keys(definition: &Value) -> BTreeSet<String> {
 /// ([`AVAILABLE_TOOL_KINDS`]). An active flow must have none.
 pub fn not_runnable(definition: &Value, context: &Context) -> Vec<Problem> {
     let mut problems = Vec::new();
-    tasks(definition, "", &mut |at, key| {
+    each_task(definition, &mut |at, key, _| {
         if let Some(tool) = context.tools.get(key)
             && !AVAILABLE_TOOL_KINDS.contains(&tool.kind.as_str())
         {
@@ -227,8 +227,14 @@ pub fn not_runnable(definition: &Value, context: &Context) -> Vec<Problem> {
     problems
 }
 
-/// Calls `found` with the pointer and tool key of every task state below `machine`.
-fn tasks(machine: &Value, at: &str, found: &mut dyn FnMut(&str, &str)) {
+/// Calls `found` with the pointer, tool key and state of every task of `definition`, at any depth
+/// (a parallel's branches, a map's iterator), whatever else is wrong with it. A tool's own
+/// save-time checks walk with it (kn-dev spec p3/06 C12).
+pub fn each_task(definition: &Value, found: &mut dyn FnMut(&str, &str, &Value)) {
+    tasks(definition, "", found);
+}
+
+fn tasks(machine: &Value, at: &str, found: &mut dyn FnMut(&str, &str, &Value)) {
     let Some(states) = machine.get("states").and_then(Value::as_object) else {
         return;
     };
@@ -237,7 +243,7 @@ fn tasks(machine: &Value, at: &str, found: &mut dyn FnMut(&str, &str)) {
         match state.get("type").and_then(Value::as_str) {
             Some("task") => {
                 if let Some(key) = state.get("tool").and_then(Value::as_str) {
-                    found(&here, key);
+                    found(&here, key, state);
                 }
             }
             Some("parallel") => {
