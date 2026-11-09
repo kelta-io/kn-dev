@@ -174,7 +174,8 @@ jobs:
   fails it, change detection included.
 - **Inputs:** `working-directory` (cargo workspace root, default `.`), `paths` (regex of changed
   paths that run the Rust jobs, default every path), `semver-checks` (libraries: compare with the
-  latest `v*` tag), `run-ignored` (nextest's `--run-ignored` for the Tests step: `default`, or
+  latest `v*` tag), `test-timeout-minutes` (the Tests step's budget, compilation included: 1–45,
+  default 20; the Rust job's ceiling is 60), `run-ignored` (nextest's `--run-ignored` for the Tests step: `default`, or
   `only` for a nightly caller, below), `postgres` (database tests, below), `nats` (tests that
   need NATS with JetStream, below), `sql-guard-allow` (the one crate directory that may hold raw
   SQL and the tenant binding: `crates/kn-db` in kn-sdk-rust, empty everywhere else), `image`,
