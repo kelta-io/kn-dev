@@ -10,7 +10,7 @@ final gate runs (candidate p2-b12). Specs [01](01-jobs-schedules.md),
 [02](02-flow-definitions.md), [03](03-flow-runs.md), [04](04-retention.md) and [05](05-credentials-vault.md) are reviewed: Craig approved all
 five on 2026-11-08 ("i approve them all"), so their kn-protocol PRs and implementer sessions may
 start, wave by wave (→ Order and waves). Spec [06](06-record-tools.md) is drafted; Craig
-decided its Q1 (→ Decisions). The rest are written just in time. Nothing is built. Craig decided
+decided its Q1 (→ Decisions). Spec [11](11-approvals.md) is drafted; Craig decided its Q1 (→ Decisions). The rest are written just in time. Nothing is built. Craig decided
 Q1–Q6 as recommended on 2026-11-08 (→ Decisions).
 
 **Scope.** Today's automation jobs, each with the simplest design that does the job: a tenant
@@ -45,7 +45,7 @@ its migration (ROADMAP → Phase 7).
 | 08 | Wait and resume: Wait for a duration, until a time or until a signal (an API call or an event), inside Parallel and Map too; a waiting run holds no worker and resumes on 01's queue; cancel while waiting | kn-core, kn-protocol, kn-dev | `core.flows.wait-resume` | 03 | — |
 | 09 | Event triggers: a flow starts on an `event-types` entry (platform and module events; tenant topics with publish-event, `later`), on the `KELTA_EVENTS` stream; the event's `payloadSchema` (already in `event-types`) types `$.input` and is served to the designer | kn-core, kn-protocol, kn-dev | `core.flows.nats-triggers` | 03 | — |
 | 10 | The email step: kn-notify's `notify.email` tool (template, recipients from the run, the record), sent through `notify.send` and logged as a workflow mail on the record's timeline | kn-notify, kn-core, kn-dev | `notify.email-alert-action` | 06 | — |
-| 11 | Approvals (security): `approval-processes` as a config type (an entry condition that is evaluated, which today's is not; ordered steps; approvers by user or by a user field of the record; what submit, approve, reject and recall change on the record, through the write pipeline instead of today's raw SQL), submit / approve / reject / recall as actions on approval resources, the record lock as a write-pipeline check on update and delete (today's hook never fires), the `approval.submit` tool, reads limited to the submitter, the approvers and the record's readers (today every tenant user reads every approval) | kn-core, kn-protocol, kn-dev | `core.approvals.processes`, `core.approvals.runtime` | 06 | — |
+| 11 | Approvals (security): `approval-processes` as a config type (an entry condition that is evaluated, which today's is not; ordered steps; approvers by user or by a user field of the record; what submit, approve, reject and recall change on the record, through the write pipeline instead of today's raw SQL), submit / approve / reject / recall as actions on approval resources, the record lock as a write-pipeline check on update and delete (today's hook never fires), the `approval.submit` tool, reads limited to the submitter, the approvers and the record's readers (today every tenant user reads every approval) | kn-core, kn-protocol, kn-dev | `core.approvals.processes`, `core.approvals.runtime` | 06 | [⚪ Draft](11-approvals.md) |
 | 12 | Approvals in the app: the inbox as a seeded view over the caller's pending steps, submit / approve / reject as record-page actions (slot assignments), approvals and flow runs as `activity-sources` rows on the record timeline (Phase 2 design call 6), "run a flow" as a record action | kn-core, kn-shell, kn-sdk-web, kn-dev | `core.approvals.inbox` | 11 | — |
 | 13 | Flow designer: flows, runs and the canvas as seeded views and blocks of the setup bundle (spec p2/41); each step's form rendered from its `flow-tools` config schema, triggers from `trigger-types`, the payload fields from `event-types`; the run monitor | kn-shell, kn-sdk-web, kn-core, kn-dev | `core.flows.designer` | 02, 03 | — |
 | 14 | Inbound webhooks (security; Q1): the `webhook` trigger type, a per-flow endpoint on the edge, Standard Webhooks signature checking with the secret in the vault, replay window, size limit, the run's answer | kn-core, kn-edge, kn-protocol, kn-dev | `core.flows.webhook-triggers` (Q1: `port`) | 03, 05 | — |
@@ -131,8 +131,9 @@ reason.
    change source (spec p3/06 C5): spec p2/24 reserved no flow writer, a platform writer skips
    authorization, and writers are compile-time constants, so none can be named per flow.
 7. **Approvals are records of system collections with actions**, JSON:API resources like any
-   other, not RPC endpoints: `approval-requests` with `submit`, `approve`, `reject` and `recall`
-   as actions. The lock is a write-pipeline check, so every write path honours it.
+   other, not RPC endpoints: submit creates an `approval-requests` row, recall and cancel change
+   it, and approve and reject change the approver's own `approval-assignments` row (spec p3/11
+   C6). The lock is a write-pipeline check, so every write path honours it.
 8. **Admin and inbox screens are views** (spec p2/41): the flow list, the flow editor, the run
    monitor, the scheduled-jobs page, the vault page, the approval process editor and the inbox are
    seeded `ui-views` rows of catalog blocks, editable in the view builder. No hard-coded page.
@@ -284,3 +285,7 @@ them.
   with its actor's permissions, so authoring flows is acting as other users: the permission says so,
   the seeded Solution Manager profile loses it, and naming or editing another user's `runAs`, or
   retrying their run, needs a superset of that user's grants (spec p3/06 C17).
+- **Spec p3/11 Q1. `MANAGE_APPROVALS` is admin-grade** (Craig, 2026-11-08: "Accept Q1"). A process
+  writes fields past grants and its approvers read records owner scope would hide, so the
+  permission becomes setup-grade, says so, and leaves the seeded Contract Manager profile (spec
+  p3/11 C17).

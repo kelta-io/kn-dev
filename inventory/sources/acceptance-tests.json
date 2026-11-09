@@ -471,9 +471,20 @@
     "tags": []
   },
   {
+    "id": "kn-dev:acceptance/automation/tests/approvals.spec.ts",
+    "file": "acceptance/automation/README.md",
+    "line": 56,
+    "suite": "acceptance/automation",
+    "rows": [
+      "core.approvals.processes",
+      "core.approvals.runtime"
+    ],
+    "tags": []
+  },
+  {
     "id": "kn-dev:acceptance/automation/tests/credentials.spec.ts",
     "file": "acceptance/automation/README.md",
-    "line": 53,
+    "line": 54,
     "suite": "acceptance/automation",
     "rows": [
       "core.tenancy.credentials-vault"
@@ -483,7 +494,7 @@
   {
     "id": "kn-dev:acceptance/automation/tests/flow-definitions.spec.ts",
     "file": "acceptance/automation/README.md",
-    "line": 50,
+    "line": 51,
     "suite": "acceptance/automation",
     "rows": [
       "core.flows.definitions",
@@ -494,7 +505,7 @@
   {
     "id": "kn-dev:acceptance/automation/tests/flow-runs.spec.ts",
     "file": "acceptance/automation/README.md",
-    "line": 51,
+    "line": 52,
     "suite": "acceptance/automation",
     "rows": [
       "core.flows.engine",
@@ -506,7 +517,7 @@
   {
     "id": "kn-dev:acceptance/automation/tests/record-tools.spec.ts",
     "file": "acceptance/automation/README.md",
-    "line": 54,
+    "line": 55,
     "suite": "acceptance/automation",
     "rows": [
       "core.flows.record-actions",
@@ -517,7 +528,7 @@
   {
     "id": "kn-dev:acceptance/automation/tests/retention.spec.ts",
     "file": "acceptance/automation/README.md",
-    "line": 52,
+    "line": 53,
     "suite": "acceptance/automation",
     "rows": [
       "core.flows.log-retention"
@@ -527,7 +538,7 @@
   {
     "id": "kn-dev:acceptance/automation/tests/scheduled-jobs.spec.ts",
     "file": "acceptance/automation/README.md",
-    "line": 49,
+    "line": 50,
     "suite": "acceptance/automation",
     "rows": [
       "core.flows.scheduled-jobs"

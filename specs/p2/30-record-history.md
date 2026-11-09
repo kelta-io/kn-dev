@@ -109,8 +109,8 @@ public override). 24 and 21 are still being closed. This spec depends on them on
 | C2 | **The record's own authorization gates history.** The reference checks fields only: a caller denied the collection or record reads its versions, less hidden fields. | yes | The security point of this slice. |
 | C3 | **Snapshots and `changedFields` are keyed by field UUID on disk.** A companion has no field row (p2/05, for example a `CURRENCY` field's code), so its key is `<parent id>#<suffix>` and it follows its parent's visibility. The wire keeps names: the current name, mapped at read. | no | Closes 24's review item 2 for data collections. A rename keeps its history; a deleted field stays unreachable; a new field reusing the name matches nothing. |
 | C4 | **Written in the record's transaction; a failure fails the write.** The reference commits the record first and logs a lost version. | yes (rare `5xx`) | History with silent gaps cannot answer "who changed this". Same as metadata history (C12 there). |
-| C5 | `changedBy` is the actor. On delete it is the deleter; the reference records the last updater. A guest or platform write is null. | yes | The reference's author is wrong on delete. |
-| C6 | `changeSource` is truthful. `Actor::User`, `PlatformAdmin` and `Guest` write `API`, whichever arrives over HTTP (`actor.rs:85-91` gives `PlatformAdmin` `SYSTEM` today, for config; the data branch does not). `Actor::Platform` writes `SYSTEM`. `WORKFLOW` waits for Phase 3, `IMPORT` for the Phase 7 converter. The reference writes only `UI` or `SYSTEM`. | yes | The promised values, already in `record_version`'s CHECK. |
+| C5 | `changedBy` is the actor. On delete it is the deleter; the reference records the last updater. A guest or platform write is null, except an approval outcome, whose `changedBy` is the acting user (spec p3/11 C10). | yes | The reference's author is wrong on delete. |
+| C6 | `changeSource` is truthful. `Actor::User`, `PlatformAdmin` and `Guest` write `API`, whichever arrives over HTTP (`actor.rs:85-91` gives `PlatformAdmin` `SYSTEM` today, for config; the data branch does not). `Actor::Platform` writes `SYSTEM`, except `PlatformWriter::APPROVALS`, which writes `APPROVAL` (spec p3/11 C10). `WORKFLOW` waits for Phase 3, `IMPORT` for the Phase 7 converter. The reference writes only `UI` or `SYSTEM`. | yes | The promised values, already in `record_version`'s CHECK. |
 | C7 | The server sorts newest first and pages; the client never truncates. The reference sends no `sort`, so its windows keep the **oldest** rows. | yes | Long-lived records lost their newest activity. |
 | C8 | **Protected fields keep no value in a snapshot.** See Design → Protected fields. | yes | The reference stored ciphertext on update and **plaintext** on delete, and reported every update as changed. |
 | C9 | A deleted record's versions are readable only with an all-row scope (Q3). | yes | No live row to test a row predicate on; fail closed. |
@@ -155,7 +155,7 @@ CREATE TABLE data_record_version (
     record_id uuid NOT NULL,
     version_number integer NOT NULL CHECK (version_number > 0),
     change_type text NOT NULL CHECK (change_type IN ('CREATED','UPDATED','DELETED')),
-    change_source text NOT NULL CHECK (change_source IN ('API','WORKFLOW','SYSTEM','IMPORT')),
+    change_source text NOT NULL CHECK (change_source IN ('API','WORKFLOW','SYSTEM','IMPORT','APPROVAL')),
     changed_by uuid,
     changed_fields jsonb NOT NULL,    -- array of field keys (C3)
     snapshot jsonb NOT NULL,          -- { field key: value }

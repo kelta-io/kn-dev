@@ -5,7 +5,7 @@ jobs, flows, approvals, the vault and the git connector. Kelta Next only. Every 
 with `forSlice('p3/NN')` (`support/slices.ts`, the same file as every suite's), so it is tagged
 `@p3-NN` and skips until the stack under test has built that slice.
 
-**Status (2026-11-08):** written with specs p3/01–06, before any Phase 3 slice is built; none has
+**Status (2026-11-08):** written with specs p3/01–06 and p3/11, before any Phase 3 slice is built; none has
 run. The suite is in no gate list yet: the Phase 1 and Phase 2 gates leave later-phase cases out by
 rule, and this suite is new, so their `cases:` counts are unchanged. Slice p3/16 adds it to
 `acceptance/gate/p3.yaml`.
@@ -37,6 +37,7 @@ Two cases wait for a once-a-minute schedule to fire (up to three minutes each).
 | `tests/retention.spec.ts` | Playwright `request` spec | spec p3/04 §6 |
 | `tests/credentials.spec.ts` | Playwright `request` spec | spec p3/05 §6 |
 | `tests/record-tools.spec.ts` | Playwright `request` spec | spec p3/06 §6 |
+| `tests/approvals.spec.ts` | Playwright `request` spec | spec p3/11 §6 |
 
 ## Inventory rows
 
@@ -52,3 +53,4 @@ reads this table as `kn-dev:acceptance/automation/<test>`.
 | `tests/retention.spec.ts` | `core.flows.log-retention` |
 | `tests/credentials.spec.ts` | `core.tenancy.credentials-vault` |
 | `tests/record-tools.spec.ts` | `core.flows.record-actions`, `core.flows.sql-query` |
+| `tests/approvals.spec.ts` | `core.approvals.processes`, `core.approvals.runtime` |
