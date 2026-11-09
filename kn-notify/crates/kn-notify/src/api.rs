@@ -3,7 +3,7 @@
 use crate::{
     admission, core_client, credential_test, email_log, locale, metrics, retention,
     settings::{NotifySettings, Values},
-    store, template, tls,
+    store, template, tls, tools,
 };
 use axum::{
     body::{Bytes, to_bytes},
@@ -162,11 +162,15 @@ impl Api {
             values,
         })
     }
+    /// Renders `send` with the variant its locale chooses. With `refuse_secrets` (a flow's send,
+    /// kn-dev spec p3/10 C7) a key whose variants have a secret variable is refused at
+    /// `templateKey` before anything renders: a run's state keeps every value it was given.
     async fn render(
         &self,
         send: &admission::Send,
         tenant: &core_client::Tenant,
         values: &Values,
+        refuse_secrets: bool,
     ) -> Result<(String, i64, template::Rendered), ApiError> {
         let candidates = locale::candidates(
             send.locale.as_deref(),
@@ -180,6 +184,20 @@ impl Api {
             .await
             .map_err(|_| unavailable())?
             .ok_or_else(unknown_template)?;
+        if refuse_secrets
+            && variants
+                .iter()
+                .any(|variant| tools::secret(&variant.variables))
+        {
+            return Err(core_metadata::WriteError::Validation(vec![
+                core_metadata::FieldError::new(
+                    "templateKey",
+                    "secretVariable",
+                    "The template has a secret variable and cannot be sent by a flow",
+                ),
+            ])
+            .into());
+        }
         let selected = locale::choose(
             variants.iter().map(|variant| variant.locale.as_str()),
             send.locale.as_deref(),
@@ -374,6 +392,7 @@ pub fn internal(state: Arc<Api>) -> Routes {
         .post(INTERNAL_PATH, internal_send)
         .post(CREDENTIAL_TESTS_PATH, credential_tests)
         .post(JOB_RUNS_PATH, job_runs)
+        .post(tools::PATH, flow_tool_calls)
         .with_state(state)
 }
 /// Constant route shared by the inventory and the split listener.
@@ -388,6 +407,7 @@ pub fn internal_router(state: Arc<Api>) -> axum::Router {
         .route(INTERNAL_PATH, axum::routing::post(internal_send))
         .route(CREDENTIAL_TESTS_PATH, axum::routing::post(credential_tests))
         .route(JOB_RUNS_PATH, axum::routing::post(job_runs))
+        .route(tools::PATH, axum::routing::post(flow_tool_calls))
         .with_state(state)
 }
 async fn list(
@@ -476,9 +496,10 @@ async fn send(State(api): State<Arc<Api>>, Path(slug): Path<String>, request: Re
             .await
             .map_err(|_| unavailable())?;
         store::lock(&mut tx).await.map_err(|_| unavailable())?;
-        if let Some(delay) = store::rate_delay(&mut tx, caller.values.hourly_limit())
-            .await
-            .map_err(|_| unavailable())?
+        if let Some(delay) =
+            store::rate_delay(&mut tx, store::Cap::Api, caller.values.hourly_limit())
+                .await
+                .map_err(|_| unavailable())?
         {
             tx.rollback().await.map_err(|_| unavailable())?;
             let mut response = error(
@@ -495,8 +516,9 @@ async fn send(State(api): State<Arc<Api>>, Path(slug): Path<String>, request: Re
             );
             return Ok(response);
         }
-        let (locale, version, rendered) =
-            api.render(&input, &caller.tenant, &caller.values).await?;
+        let (locale, version, rendered) = api
+            .render(&input, &caller.tenant, &caller.values, false)
+            .await?;
         let id = Uuid::now_v7();
         let (_, pending) = store::enqueue(
             &mut tx,
@@ -515,6 +537,7 @@ async fn send(State(api): State<Arc<Api>>, Path(slug): Path<String>, request: Re
                     .as_ref()
                     .map(|record| (record.kind.as_str(), record.id)),
                 sent_by: Some(caller.user),
+                flow_run: None,
             },
             &EventContext {
                 correlation_id: Some(context.request_id.as_str().to_owned()),
@@ -637,7 +660,7 @@ async fn internal_send(State(api): State<Arc<Api>>, request: Request) -> Respons
             tx.commit().await.map_err(|_| unavailable())?;
             return Ok((StatusCode::OK, axum::Json(summary)).into_response());
         }
-        let (locale, version, rendered) = api.render(&input.send, &tenant, &values).await?;
+        let (locale, version, rendered) = api.render(&input.send, &tenant, &values, false).await?;
         let (summary, pending) = store::enqueue(
             &mut tx,
             &api.outbox,
@@ -656,6 +679,7 @@ async fn internal_send(State(api): State<Arc<Api>>, request: Request) -> Respons
                     .as_ref()
                     .map(|record| (record.kind.as_str(), record.id)),
                 sent_by: None,
+                flow_run: None,
             },
             &EventContext {
                 correlation_id: Some(context.request_id.as_str().to_owned()),
@@ -808,6 +832,135 @@ async fn job_runs(State(api): State<Arc<Api>>, request: Request) -> Response {
         Err(failure) => internal_error(&context, failure),
     }
 }
+/// Runs one of the module's flow tools for core's engine (kn-dev spec p3/10 C2): the module tool
+/// port. Token first; `503` until admitted, past the call's deadline or while a dependency fails;
+/// `400` for a body that is not a `flow-tool-call.v1` request or an unknown tool; `404` for an
+/// unknown or inactive tenant; else `200` with the tool's `output` or its named `error`.
+async fn flow_tool_calls(State(api): State<Arc<Api>>, request: Request) -> Response {
+    let (parts, body) = request.into_parts();
+    if !kn_service::is_internal_caller(&parts.headers, &api.token) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let context = context(&parts, "");
+    let result = async {
+        if !api.admission.get() {
+            return Err(unavailable());
+        }
+        let bytes = bytes(body, api.settings.platform().body_bytes()).await?;
+        let call = tools::Call::parse(&bytes)?;
+        drop(bytes);
+        if !tools::known(&call.tool) || call.tool != tools::EMAIL {
+            return Err(ApiError::new(
+                StatusCode::BAD_REQUEST,
+                "UNKNOWN_TOOL",
+                "The module has no such flow tool",
+            )
+            .with_source(Source::Pointer("/tool".to_owned())));
+        }
+        let answer = tokio::time::timeout(call.deadline, api.email(&call))
+            .await
+            .map_err(|_| unavailable())??;
+        Ok::<_, ApiError>((StatusCode::OK, axum::Json(answer)).into_response())
+    }
+    .await;
+    match result {
+        Ok(response) => response,
+        Err(failure) => internal_error(&context, failure),
+    }
+}
+impl Api {
+    /// `notify.email` (kn-dev spec p3/10 C4–C14): one mail of a stored template, queued through
+    /// the send of `notify.send` with `source` `flow`. The idempotency key `flow:<callId>` makes a
+    /// retried visit answer its first message, uncounted; the flow cap counts flow mail only. No
+    /// `SEND_EMAIL` is read: the flow's author chose the template and the recipients.
+    async fn email(&self, call: &tools::Call) -> Result<Value, ApiError> {
+        let platform = self.settings.platform();
+        let input = match admission::tool(&call.parameters, platform.variable_bytes()) {
+            Ok(input) => input,
+            Err(refused) => return tools::refusal(refused).map(|error| error.answer()),
+        };
+        let tenant = self
+            .core
+            .tenant(call.tenant, platform.core_timeout())
+            .await
+            .map_err(|_| unavailable())?
+            .ok_or_else(tenant_missing)?;
+        if tenant.status != "ACTIVE" {
+            return Err(tenant_missing());
+        }
+        let typed = TenantId::from_uuid(tenant.id).map_err(|_| tenant_missing())?;
+        let values = self
+            .settings
+            .tenant(typed)
+            .await
+            .map_err(|_| unavailable())?;
+        let key = call.idempotency_key();
+        let scope = store::scope(typed);
+        let mut tx = self
+            .db
+            .begin_tenant(&scope)
+            .await
+            .map_err(|_| unavailable())?;
+        store::lock(&mut tx).await.map_err(|_| unavailable())?;
+        if let Some(summary) = store::replay(&mut tx, tools::SOURCE, &key)
+            .await
+            .map_err(|_| unavailable())?
+        {
+            tx.commit().await.map_err(|_| unavailable())?;
+            return Ok(tools::output(&summary));
+        }
+        if let Some(delay) =
+            store::rate_delay(&mut tx, store::Cap::Flow, values.flow_hourly_limit())
+                .await
+                .map_err(|_| unavailable())?
+        {
+            tx.rollback().await.map_err(|_| unavailable())?;
+            return Ok(tools::ToolError::LimitExceeded(delay.as_secs().max(1)).answer());
+        }
+        let (locale, version, rendered) =
+            match self.render(&input.send, &tenant, &values, true).await {
+                Ok(rendered) => rendered,
+                Err(refused) => {
+                    tx.rollback().await.map_err(|_| unavailable())?;
+                    return tools::refusal(refused).map(|error| error.answer());
+                }
+            };
+        let record = match &input.link {
+            admission::Link::Run => call.record.as_ref(),
+            admission::Link::None => None,
+            admission::Link::Given(record) => Some(record),
+        };
+        let (summary, pending) = store::enqueue(
+            &mut tx,
+            &self.outbox,
+            store::New {
+                id: Uuid::now_v7(),
+                recipient: &input.send.recipient,
+                template_key: &input.send.key,
+                locale: &locale,
+                version,
+                rendered: &rendered,
+                source: tools::SOURCE,
+                idempotency_key: Some(&key),
+                record: record.map(|record| (record.kind.as_str(), record.id)),
+                sent_by: call.actor,
+                flow_run: Some(call.run_id),
+            },
+            &EventContext {
+                correlation_id: Some(call.run_id.to_string()),
+                user_id: call.actor,
+            },
+        )
+        .await
+        .map_err(|_| unavailable())?;
+        self.outbox
+            .commit(tx, vec![pending])
+            .await
+            .map_err(|_| unavailable())?;
+        metrics::transition(tools::SOURCE, "QUEUED");
+        Ok(tools::output(&summary))
+    }
+}
 async fn missing(State(api): State<Arc<Api>>, request: Request) -> Response {
     let (parts, _) = request.into_parts();
     let slug = parts.uri.path().split('/').nth(1).unwrap_or_default();
@@ -862,7 +1015,7 @@ async fn method_not_allowed(State(api): State<Arc<Api>>, request: Request) -> Re
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 /// Split internal HTTP intake participates in the shared listener lifecycle and deadline.
 pub fn internal_listener(api: Arc<Api>, port: u16) -> kn_service::Intake {

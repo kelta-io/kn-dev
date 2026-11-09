@@ -359,6 +359,40 @@ pub fn internal(bytes: &[u8], max: usize) -> Result<Internal, ApiError> {
         send,
     })
 }
+/// What a flow's email step links its mail to (kn-dev spec p3/10 C9).
+pub enum Link {
+    /// `record` absent: the run's record, or none.
+    Run,
+    /// `record: null`: none.
+    None,
+    /// The record the step names, stored as given and not read.
+    Given(Record),
+}
+/// A flow's `notify.email` parameters.
+pub struct Tool {
+    /// The send context, without its linkage.
+    pub send: Send,
+    /// The linkage the step asks for.
+    pub link: Link,
+}
+/// The email step's resolved parameters (kn-protocol `notify.email.v1` input), which core
+/// already checked against the tool's `inputSchema`: the send's own members plus `record`. Each
+/// refusal is a field error at its member (`/to`, `/variables/tenant`, `/record/id`).
+pub fn tool(parameters: &Value, max: usize) -> Result<Tool, ApiError> {
+    let Some(object) = parameters.as_object() else {
+        return Err(field("_record", "type", "Parameters must be an object"));
+    };
+    let mut object = object.clone();
+    let link = match object.remove("record") {
+        None => Link::Run,
+        Some(value) => match record(value, "/record")? {
+            None => Link::None,
+            Some(record) => Link::Given(record),
+        },
+    };
+    let send = attributes(object, None, max)?;
+    Ok(Tool { send, link })
+}
 /// Converts every variable-schema violation into the shared JSON:API field envelope. Static
 /// details deliberately omit schema literals and caller values, including secret const/patterns.
 pub fn variables(schema: &Value, value: &Value, backtrack_limit: usize) -> Result<(), ApiError> {

@@ -12,6 +12,7 @@ pub mod smtp;
 pub mod store;
 pub mod template;
 pub mod tls;
+pub mod tools;
 
 pub mod admission;
 pub mod api;

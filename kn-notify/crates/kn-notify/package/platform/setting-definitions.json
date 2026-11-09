@@ -143,7 +143,7 @@
     {
       "key": "notify.api.max-sends-per-hour",
       "label": "API sends per hour",
-      "description": "How many mails a tenant's users may send through the API in a rolling hour; 0 turns API sends off. A tenant may only lower it. System mail sent through notify.send is never counted.",
+      "description": "How many mails a tenant's users may send through the API in a rolling hour; 0 turns API sends off. A tenant may only lower it. System mail sent through notify.send and flow mail (notify.flows.max-sends-per-hour) are never counted.",
       "category": "notify",
       "schema": {
         "type": "integer",
@@ -152,6 +152,25 @@
         "x-kn-check": "at-most-inherited"
       },
       "default": 200,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "notify.flows.max-sends-per-hour",
+      "label": "Flow mails per hour",
+      "description": "How many mails a tenant's flows may queue with the email step in a rolling hour; 0 turns flow mail off. A step past it fails Notify.LimitExceeded and queues nothing; a replayed step is not counted. A tenant may only lower it. API sends and system mail are counted apart (kn-dev spec p3/10 C13).",
+      "category": "notify",
+      "schema": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 100000,
+        "x-kn-check": "at-most-inherited"
+      },
+      "default": 1000,
       "allowedScopes": [
         "platform",
         "tier",

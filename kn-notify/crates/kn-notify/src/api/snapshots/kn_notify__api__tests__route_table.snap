@@ -20,3 +20,4 @@ DELETE /{slug}/api/notify/{*path}
 POST /internal/notify/send
 POST /internal/notify/credential-tests
 POST /internal/jobs/runs
+POST /internal/flow-tools/calls

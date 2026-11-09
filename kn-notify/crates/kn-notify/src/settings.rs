@@ -182,7 +182,14 @@ impl Values {
     }
     /// Hourly public API cap; zero closes public enqueue without blocking service producers.
     pub fn hourly_limit(&self) -> u64 {
-        let key = "notify.api.max-sends-per-hour";
+        self.capped("notify.api.max-sends-per-hour")
+    }
+    /// Hourly cap on flow mail (kn-dev spec p3/10 C13); zero turns the email step off.
+    pub fn flow_hourly_limit(&self) -> u64 {
+        self.capped("notify.flows.max-sends-per-hour")
+    }
+    /// An `at-most-inherited` cap: the tenant's value, never above the inherited one.
+    fn capped(&self, key: &str) -> u64 {
         let effective = self.number(key);
         let inherited = self.view.chain(key).ok().and_then(|chain| {
             chain
@@ -315,9 +322,9 @@ impl NotifySettings {
 mod tests {
     use super::*;
     #[test]
-    fn compiled_package_has_all_twenty_reviewed_defaults() {
+    fn compiled_package_has_all_twenty_one_reviewed_defaults() {
         let definitions = definitions();
-        assert_eq!(definitions.len(), 20);
+        assert_eq!(definitions.len(), 21);
         assert!(
             definitions.iter().all(
                 |definition| definition.owner == OWNER && definition.key.starts_with("notify.")
@@ -333,6 +340,7 @@ mod tests {
         assert_eq!(values.message_bytes(), 1048576);
         assert_eq!(values.fuel(), 100000);
         assert_eq!(values.hourly_limit(), 200);
+        assert_eq!(values.flow_hourly_limit(), 1000);
         assert_eq!(values.stream_bytes(), 268435456);
         assert_eq!(values.default_locale(), "en");
         assert_eq!(values.log_retention(), (90, true));

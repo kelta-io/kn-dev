@@ -78,7 +78,8 @@ and the credential-test handler in `src/api.rs` are security paths: CODEOWNERS r
   `.credential`; the credential's `x-kn-ref` to `platform-credentials`),
   `records/credential-types.json` (`smtp-login`: `host` binding and `username` properties,
   `password` secret; `credential_types.rs`), `records/job-types.json` and
-  `records/scheduled-jobs.json` (spec p3/04) and `routes.json`, byte-identical to kn-protocol.
+  `records/scheduled-jobs.json` (spec p3/04), `records/flow-tools.json` (spec p3/10) and
+  `routes.json`, byte-identical to kn-protocol.
 - **Tests**: `delivery::it` (vault auth, `tls none`, STARTTLS not offered, bad certificate,
   core timeout, refusal codes, rotated secret) and `credential_test::it` run against the
   in-process relay and vault stand-in of `src/test_smtp.rs` with the test-only CA and
@@ -111,6 +112,42 @@ and the credential-test handler in `src/api.rs` are security paths: CODEOWNERS r
   split internal listener and the shared loopback in `kn serve`, like the other internal routes.
 - **Tests**: `retention::it` (statuses, bounds, tenant isolation, the index) and
   `api::tests::the_port_runs_a_tenant_job_and_answers_its_output`, `a_repeated_run_id_is_safe`.
+
+## The email step and the module tool port (spec p3/10)
+
+[Spec p3/10](https://github.com/kelta-io/kn-dev/blob/main/specs/p3/10-email-step.md) C1–C14.
+Not a security path: SMTP authentication and the vault are unchanged.
+
+- **The tool.** `notify.email` is the package's one `flow-tools` entry (vendored
+  `records/flow-tools.json`: `kind: port`, `owner: module:kn-notify`, errors
+  `Notify.UnknownTemplate`, `Notify.Invalid`, `Notify.LimitExceeded`, `Port.Unavailable`). Its
+  parameters are `to`, `templateKey`, `locale`, `variables` and `record` (`admission::tool`).
+- **`POST /internal/flow-tools/calls`** (`tools`, `api::flow_tool_calls`, kn-protocol
+  `flow-tool-call.v1`): core's engine posts one task visit (`callId`, `tenantId`, `tool`,
+  `runId`, `flowId`, `actor`, `record`, `parameters`, `timeoutMs`) with the internal token
+  (`401` without a body, before anything else). `503` until admitted, past `timeoutMs` (the
+  whole call runs under it) or while core or the database fails; `400` `INVALID_PAYLOAD` or
+  `UNKNOWN_TOOL`; `404 TENANT_NOT_FOUND` for an unknown or inactive tenant; else `200` with
+  `{output: {id, status, locale}}` or `{error: {name, cause}}`. On the split internal listener and
+  the shared loopback in `kn serve`, like the other internal routes.
+- **The send** is `notify.send`'s render and enqueue with `source` `flow`, `idempotencyKey`
+  `flow:<callId>` (a repeated visit answers its first message: no render, no count, no mail),
+  `flow_run_id` the run (migration `0004`), `sent_by` the actor and `record` the parameter's
+  (absent: the call's `record`; `null`: none). No principal is read: `SEND_EMAIL` gates the public
+  send only (C14). A key whose returned variants have a secret variable (`tools::secret`, any
+  depth) is refused before rendering, cause `secretVariable at /templateKey` (C7).
+- **Errors** (`tools::refusal`): `UNKNOWN_TEMPLATE` is `Notify.UnknownTemplate`; a field refusal
+  (recipient, locale, a variable, a reserved name, a secret variable) or `TEMPLATE_RENDER_FAILED`
+  is `Notify.Invalid`, `cause` the codes at their pointers relative to the send (`required at
+  /variables/number`), never a value; core's template read failing or timing out stays `503`.
+- **The cap** `notify.flows.max-sends-per-hour` (`Values::flow_hourly_limit`, at most inherited;
+  default 1000) counts `source` `flow` in the rolling hour (`store::Cap::Flow`, index
+  `email_message_flow_rate`); past it the call is `Notify.LimitExceeded`, `cause` the seconds until
+  the oldest counted send leaves the hour. The API cap counts `api` only; system mail is uncapped.
+- **The log** serves the `flowRun` relationship (`flow-runs`) and `filter[flowRun]`.
+- **Tests**: `tools::it` (replay, secret variable, the record default, the error map, core
+  timeout and deadline, the cap and replays, no `SEND_EMAIL`, `filter[flowRun]`) on the
+  `api::tests` stand-in, whose core serves the non-secret `case.opened` and whose flow cap is 2.
 
 ## Initial settings lifecycle
 

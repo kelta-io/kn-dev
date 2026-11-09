@@ -10,20 +10,22 @@ use kn_settings::{Layers, PlatformValue, Scope, Settings, testing::StaticLayers}
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use std::sync::{
     Mutex,
-    atomic::{AtomicBool, AtomicUsize, Ordering},
+    atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
 };
 use tokio::net::TcpListener;
 
-struct Core {
-    a: Uuid,
-    b: Uuid,
-    user_a: Uuid,
-    user_b: Uuid,
-    active: AtomicBool,
-    permissions: Mutex<Vec<String>>,
-    templates: AtomicBool,
-    template_reads: AtomicUsize,
-    principal_reads: AtomicUsize,
+pub(crate) struct Core {
+    pub(crate) a: Uuid,
+    pub(crate) b: Uuid,
+    pub(crate) user_a: Uuid,
+    pub(crate) user_b: Uuid,
+    pub(crate) active: AtomicBool,
+    pub(crate) permissions: Mutex<Vec<String>>,
+    pub(crate) templates: AtomicBool,
+    pub(crate) template_reads: AtomicUsize,
+    pub(crate) principal_reads: AtomicUsize,
+    /// How long a template read waits before it answers.
+    pub(crate) template_delay_ms: AtomicU64,
 }
 fn authorized(headers: &HeaderMap) -> bool {
     headers
@@ -78,13 +80,24 @@ async fn templates(
             .is_some_and(|query| query.contains("locales="))
     );
     assert!(tenant == core.a || tenant == core.b);
-    if !core.templates.load(Ordering::SeqCst) || key != "user.invite" {
+    let delay = core.template_delay_ms.load(Ordering::SeqCst);
+    if delay > 0 {
+        tokio::time::sleep(std::time::Duration::from_millis(delay)).await;
+    }
+    if !core.templates.load(Ordering::SeqCst) {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    // A tenant template without a secret variable, for the email step (kn-dev spec p3/10).
+    if key == "case.opened" {
+        return Json(json!({"key":key,"variants":[{"locale":"en","subject":"Case {{ number }}","html":"<p>Case {{ number }} for {{ recipient.email }}</p>","text":null,"variables":{"type":"object","properties":{"number":{"type":"string"}},"required":["number"],"additionalProperties":false},"version":3}]})).into_response();
+    }
+    if key != "user.invite" {
         return StatusCode::NOT_FOUND.into_response();
     }
     Json(json!({"key":key,"variants":[{"locale":"en","subject":"Hello {{ firstName|default('there') }}","html":"<p>{{ tenant.name }}</p><a href=\"{{ actionUrl }}\">Accept</a>","text":"{{ actionUrl }}","variables":{"type":"object","properties":{"firstName":{"type":"string"},"actionUrl":{"type":"string","x-kn-secret":true}},"required":["actionUrl"],"additionalProperties":false},"version":1}]})).into_response()
 }
-struct Served {
-    url: String,
+pub(crate) struct Served {
+    pub(crate) url: String,
     stop: kn_service::SignalSender,
     task: tokio::task::JoinHandle<kn_service::Exit>,
 }
@@ -149,18 +162,18 @@ impl Served {
         assert_eq!(self.task.await.unwrap(), kn_service::Exit::Clean);
     }
 }
-struct Stack {
-    store: store::tests::Stack,
+pub(crate) struct Stack {
+    pub(crate) store: store::tests::Stack,
     api: Arc<Api>,
-    core: Arc<Core>,
+    pub(crate) core: Arc<Core>,
     core_task: tokio::task::JoinHandle<()>,
-    served: Served,
-    http: reqwest::Client,
+    pub(crate) served: Served,
+    pub(crate) http: reqwest::Client,
     signer: TestSigner,
     admission: Arc<AtomicBool>,
 }
 impl Stack {
-    async fn new(pool: PgPoolOptions, connect: PgConnectOptions) -> Self {
+    pub(crate) async fn new(pool: PgPoolOptions, connect: PgConnectOptions) -> Self {
         let store = store::tests::setup(pool, connect).await;
         let user_a = Uuid::now_v7();
         let user_b = Uuid::now_v7();
@@ -181,6 +194,7 @@ impl Stack {
             templates: AtomicBool::new(true),
             template_reads: AtomicUsize::new(0),
             principal_reads: AtomicUsize::new(0),
+            template_delay_ms: AtomicU64::new(0),
         });
         let router = Router::new()
             .route("/internal/tenants/{id}", get(tenant))
@@ -198,6 +212,12 @@ impl Stack {
                     tier_id: None,
                     key: "notify.api.max-sends-per-hour".to_owned(),
                     value: 1.into(),
+                },
+                PlatformValue {
+                    scope: Scope::Platform,
+                    tier_id: None,
+                    key: "notify.flows.max-sends-per-hour".to_owned(),
+                    value: 2.into(),
                 },
                 PlatformValue {
                     scope: Scope::Platform,
@@ -244,7 +264,7 @@ impl Stack {
             admission,
         }
     }
-    fn request(
+    pub(crate) fn request(
         &self,
         method: Method,
         path: &str,
@@ -262,16 +282,16 @@ impl Stack {
                     .for_request(aud, tenant, Some(user), method.as_str(), path),
             )
     }
-    async fn stop(self) {
+    pub(crate) async fn stop(self) {
         self.served.stop().await;
         self.core_task.abort();
         self.store.db.close().await;
     }
 }
-fn public_body() -> Value {
+pub(crate) fn public_body() -> Value {
     json!({"data":{"type":"email-messages","attributes":{"to":"ada@example.com","templateKey":"user.invite","variables":{"firstName":"Ada","actionUrl":"https://example.com/#SECRET-LINK"}}}})
 }
-async fn json_response(response: reqwest::Response) -> Value {
+pub(crate) async fn json_response(response: reqwest::Response) -> Value {
     serde_json::from_str(&response.text().await.unwrap()).unwrap()
 }
 #[sqlx::test(migrations = false)]

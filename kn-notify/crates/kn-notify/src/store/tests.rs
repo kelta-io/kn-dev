@@ -83,6 +83,7 @@ pub(crate) async fn add(
             idempotency_key: key,
             record: None,
             sent_by: None,
+            flow_run: None,
         },
         &EventContext::default(),
     )
@@ -114,7 +115,7 @@ async fn atomic_outbox_replay_and_tenant_isolation(pool: PgPoolOptions, connect:
     let event: PlatformEvent<Queued> = serde_json::from_slice(&raw).unwrap();
     assert_eq!(event.tenant_id, Some(stack.a.id().as_uuid()));
     assert_eq!(event.payload.message_id, id);
-    assert!(rate_delay(&mut tx, 1).await.unwrap().is_none());
+    assert!(rate_delay(&mut tx, Cap::Api, 1).await.unwrap().is_none());
     tx.commit().await.unwrap();
     let mut other = stack.db.begin_tenant(&stack.b).await.unwrap();
     assert!(
@@ -163,6 +164,7 @@ async fn atomic_outbox_replay_and_tenant_isolation(pool: PgPoolOptions, connect:
             idempotency_key: None,
             record: None,
             sent_by: None,
+            flow_run: None,
         },
         &EventContext::default(),
     )
@@ -190,9 +192,9 @@ async fn atomic_outbox_replay_and_tenant_isolation(pool: PgPoolOptions, connect:
     add(&stack, &stack.a, "api", None).await;
     let mut tx = stack.db.begin_tenant(&stack.a).await.unwrap();
     lock(&mut tx).await.unwrap();
-    assert!(rate_delay(&mut tx, 1).await.unwrap().is_some());
+    assert!(rate_delay(&mut tx, Cap::Api, 1).await.unwrap().is_some());
     assert_eq!(
-        rate_delay(&mut tx, 0).await.unwrap(),
+        rate_delay(&mut tx, Cap::Api, 0).await.unwrap(),
         Some(Duration::from_secs(3600))
     );
     tx.commit().await.unwrap();
@@ -375,7 +377,7 @@ async fn concurrent_public_enqueues_cannot_exceed_rolling_cap(
     let sends = (0..8).map(|_| async {
         let mut tx = stack.db.begin_tenant(&stack.a).await.unwrap();
         lock(&mut tx).await.unwrap();
-        if rate_delay(&mut tx, 1).await.unwrap().is_some() {
+        if rate_delay(&mut tx, Cap::Api, 1).await.unwrap().is_some() {
             tx.rollback().await.unwrap();
             return false;
         }
@@ -395,6 +397,7 @@ async fn concurrent_public_enqueues_cannot_exceed_rolling_cap(
                 idempotency_key: None,
                 record: None,
                 sent_by: None,
+                flow_run: None,
             },
             &EventContext::default(),
         )

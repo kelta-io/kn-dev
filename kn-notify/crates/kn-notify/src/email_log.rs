@@ -8,7 +8,7 @@ use serde_json::{Map, Value, json};
 use sqlx::{Postgres, QueryBuilder};
 use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
-const FIELDS: [&str; 12] = [
+const FIELDS: [&str; 13] = [
     "to",
     "templateKey",
     "locale",
@@ -21,8 +21,9 @@ const FIELDS: [&str; 12] = [
     "sentAt",
     "record",
     "sentBy",
+    "flowRun",
 ];
-const SELECT: &str = "id,recipient,template_key,locale,subject,status,attempts,last_error,source,record_type,record_id,sent_by,(extract(epoch FROM created_at)*1000000)::bigint AS created_us,(extract(epoch FROM sent_at)*1000000)::bigint AS sent_us";
+const SELECT: &str = "id,recipient,template_key,locale,subject,status,attempts,last_error,source,record_type,record_id,sent_by,flow_run_id,(extract(epoch FROM created_at)*1000000)::bigint AS created_us,(extract(epoch FROM sent_at)*1000000)::bigint AS sent_us";
 fn invalid(name: &str, text: &str) -> ApiError {
     ApiError::new(StatusCode::BAD_REQUEST, "INVALID_QUERY", text)
         .with_source(Source::Parameter(name.to_owned()))
@@ -94,7 +95,13 @@ impl Query {
             {
                 if !matches!(
                     field,
-                    "status" | "templateKey" | "to" | "source" | "record" | "recordType"
+                    "status"
+                        | "templateKey"
+                        | "to"
+                        | "source"
+                        | "record"
+                        | "recordType"
+                        | "flowRun"
                 ) {
                     return Err(invalid(name, "Unknown email-message filter"));
                 }
@@ -117,7 +124,9 @@ impl Query {
                                     || (index > 0 && (byte.is_ascii_digit() || byte == b'-'))
                             })
                     }
-                    "record" => Uuid::parse_str(value).ok().is_none_or(|id| id.is_nil()),
+                    "record" | "flowRun" => {
+                        Uuid::parse_str(value).ok().is_none_or(|id| id.is_nil())
+                    }
                     "recordType" => !crate::admission::collection(value),
                     _ => true,
                 }) {
@@ -150,6 +159,7 @@ impl Query {
                 "source" => "source",
                 "record" => "record_id::text",
                 "recordType" => "record_type",
+                "flowRun" => "flow_run_id::text",
                 _ => unreachable!("parsed filter"),
             };
             builder.push(" AND ").push(column).push(" = ANY(");
@@ -160,7 +170,7 @@ impl Query {
                         .map(|value| {
                             if field == "to" {
                                 value.to_ascii_lowercase()
-                            } else if field == "record" {
+                            } else if field == "record" || field == "flowRun" {
                                 Uuid::parse_str(value)
                                     .map(|id| id.to_string())
                                     .unwrap_or_default()
@@ -188,6 +198,7 @@ struct Row {
     record_type: Option<String>,
     record_id: Option<Uuid>,
     sent_by: Option<Uuid>,
+    flow_run_id: Option<Uuid>,
     created_us: i64,
     sent_us: Option<i64>,
 }
@@ -225,6 +236,10 @@ impl Row {
             (
                 "sentBy".to_owned(),
                 json!({"data":self.sent_by.map(|id|json!({"type":"users","id":id}))}),
+            ),
+            (
+                "flowRun".to_owned(),
+                json!({"data":self.flow_run_id.map(|id|json!({"type":"flow-runs","id":id}))}),
             ),
         ]);
         if let Some(fields) = fields {
