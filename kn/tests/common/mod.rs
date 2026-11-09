@@ -113,11 +113,24 @@ impl Serve {
 
     /// A replica on a distinct public port sharing another replica's advertised issuer.
     pub fn start_with_issuer(url: &str, nats: &NatsServer, port: u16, issuer_port: u16, log: &str) -> Self {
+        Self::start_with_env(url, nats, port, issuer_port, log, &[])
+    }
+
+    /// [`Serve::start_with_issuer`] with `extra` values on top of [`serve_vars`].
+    pub fn start_with_env(
+        url: &str,
+        nats: &NatsServer,
+        port: u16,
+        issuer_port: u16,
+        log: &str,
+        extra: &[(&str, String)],
+    ) -> Self {
         let mut child = kn()
             .arg("serve")
             .envs(serve_vars(url, nats, port))
             .env("KELTA_AUTH_ISSUER_URI", issuer_base(issuer_port))
             .env("KN_LOG", log)
+            .envs(extra.iter().map(|(name, value)| (*name, value.as_str())))
             .stdout(Stdio::piped())
             .spawn()
             .unwrap();
