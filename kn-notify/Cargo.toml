@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/*"]
 
 [workspace.package]
-version = "0.3.0"
+version = "0.3.1"
 edition = "2024"
 rust-version = "1.99"
 license = "MIT"
@@ -23,9 +23,9 @@ dbg_macro = "warn"
 print_stdout = "warn"
 
 [workspace.dependencies]
-kn-config = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.24.1" }
-kn-egress = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.24.1" }
-kn-template = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.24.1" }
+kn-config = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.26.0" }
+kn-egress = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.26.0" }
+kn-template = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.26.0" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
@@ -36,27 +36,27 @@ futures = "0.3"
 tokio = { version = "1", features = ["time", "rt-multi-thread", "macros", "net", "io-util"] }
 url = "2"
 lettre = { version = "0.11.23", default-features = false, features = ["builder", "smtp-transport", "tokio1-rustls-tls"] }
-kn-db = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.24.1" }
-kn-nats = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.24.1" }
-kn-outbox = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.24.1" }
+kn-db = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.26.0" }
+kn-nats = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.26.0" }
+kn-outbox = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.26.0" }
 sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "postgres", "uuid", "migrate", "macros"] }
-kn-core = { git = "https://github.com/kelta-io/kn-core", tag = "v0.38.0" }
-kn-settings = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.24.1" }
+kn-core = { git = "https://github.com/kelta-io/kn-core", tag = "v0.40.0" }
+kn-settings = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.26.0" }
 async-nats = { version = "0.51", default-features = false, features = ["crypto", "jetstream", "kv", "nkeys", "nuid", "ring", "server_2_10", "server_2_11"] }
-kn-service = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.24.1" }
+kn-service = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.26.0" }
 tokio-util = { version = "0.7", features = ["rt"] }
 opentelemetry = "0.33"
-core-api = { git = "https://github.com/kelta-io/kn-core", tag = "v0.38.0" }
-core-catalogs = { git = "https://github.com/kelta-io/kn-core", tag = "v0.38.0" }
-core-metadata = { git = "https://github.com/kelta-io/kn-core", tag = "v0.38.0" }
-kn-jsonapi = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.24.1" }
+core-api = { git = "https://github.com/kelta-io/kn-core", tag = "v0.40.0" }
+core-catalogs = { git = "https://github.com/kelta-io/kn-core", tag = "v0.40.0" }
+core-metadata = { git = "https://github.com/kelta-io/kn-core", tag = "v0.40.0" }
+kn-jsonapi = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.26.0" }
 axum = "0.8"
 jiff = { version = "0.2", features = ["serde"] }
-kn-routes = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.24.1" }
+kn-routes = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.26.0" }
 insta = "1"
-core-settings = { git = "https://github.com/kelta-io/kn-core", tag = "v0.38.0" }
+core-settings = { git = "https://github.com/kelta-io/kn-core", tag = "v0.40.0" }
 
-kn-telemetry = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.24.1" }
+kn-telemetry = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.26.0" }
 clap = { version = "4", features = ["derive"] }
 rustls = { version = "0.23", default-features = false, features = ["std"] }
 rustls-pki-types = { version = "1.12", features = ["std"] }
