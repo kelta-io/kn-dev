@@ -1,5 +1,5 @@
 {
-  "$comment": "Flow definition corpus v1 (kn-dev spec p3/02 C1-C3, C8, C12, C15, C17). Each case is a definition and the exact set of errors a server answers for it, each `422` with its code; `pointer` is relative to the definition (the server prefixes `/data/attributes/definition`). `schemaValid` is the verdict of `flow-definition.v1.schema.json` alone: the server's checks go further (transitions, reachability, tools, queries, limits). Every case is checked in the context below: a flow of trigger type `context.triggerType`, the tools of `context.tools`, the limits of `context.limits` (smaller than the defaults, so the corpus stays small), and wait states unavailable.",
+  "$comment": "Flow definition corpus v1 (kn-dev spec p3/02 C1-C3, C8, C12, C15, C17; p3/08 C1, C7). Each case is a definition and the exact set of errors a server answers for it, each `422` with its code; `pointer` is relative to the definition (the server prefixes `/data/attributes/definition`). `schemaValid` is the verdict of `flow-definition.v1.schema.json` alone: the server's checks go further (transitions, reachability, tools, queries, limits). Every case is checked in the context below: a flow of trigger type `context.triggerType`, the tools of `context.tools`, the limits of `context.limits` (smaller than the defaults, so the corpus stays small; `maxWaitSeconds` is `flows.wait.max-seconds`), the signals the flow declares in `context.signals`, and no state type unavailable.",
   "version": 1,
   "context": {
     "triggerType": "manual",
@@ -54,10 +54,13 @@
       "maxStates": 6,
       "maxBytes": 262144,
       "maxDepth": 2,
-      "maxRetry": 10
+      "maxRetry": 10,
+      "maxWaitSeconds": 3600
     },
-    "unavailableStateTypes": [
-      "wait"
+    "unavailableStateTypes": [],
+    "signals": [
+      "go",
+      "approved"
     ]
   },
   "cases": [
@@ -797,7 +800,7 @@
       ]
     },
     {
-      "name": "a wait state is unavailable",
+      "name": "a seconds wait",
       "definition": {
         "startAt": "W",
         "states": {
@@ -812,12 +815,7 @@
         }
       },
       "schemaValid": true,
-      "errors": [
-        {
-          "code": "FLOW_STATE_TYPE_UNAVAILABLE",
-          "pointer": "/states/W/type"
-        }
-      ]
+      "errors": []
     },
     {
       "name": "a wait state names exactly one wait",
@@ -834,10 +832,6 @@
       },
       "schemaValid": false,
       "errors": [
-        {
-          "code": "FLOW_STATE_TYPE_UNAVAILABLE",
-          "pointer": "/states/W/type"
-        },
         {
           "code": "FLOW_DEFINITION_INVALID",
           "pointer": "/states/W"
@@ -1233,6 +1227,411 @@
         {
           "code": "FLOW_LIMIT_EXCEEDED",
           "pointer": "/states/P/branches/0/states/Q/iterator/states/R/branches/0"
+        }
+      ]
+    },
+    {
+      "name": "a seconds path wait",
+      "definition": {
+        "startAt": "W",
+        "states": {
+          "W": {
+            "type": "wait",
+            "secondsPath": "$.input.seconds",
+            "next": "D"
+          },
+          "D": {
+            "type": "succeed"
+          }
+        }
+      },
+      "schemaValid": true,
+      "errors": []
+    },
+    {
+      "name": "a timestamp wait",
+      "definition": {
+        "startAt": "W",
+        "states": {
+          "W": {
+            "type": "wait",
+            "timestamp": "2026-11-09T12:00:00+01:00",
+            "next": "D"
+          },
+          "D": {
+            "type": "succeed"
+          }
+        }
+      },
+      "schemaValid": true,
+      "errors": []
+    },
+    {
+      "name": "a timestamp path wait",
+      "definition": {
+        "startAt": "W",
+        "states": {
+          "W": {
+            "type": "wait",
+            "timestampPath": "$.input.at",
+            "next": "D"
+          },
+          "D": {
+            "type": "succeed"
+          }
+        }
+      },
+      "schemaValid": true,
+      "errors": []
+    },
+    {
+      "name": "a signal wait with a result path, a timeout and a catch",
+      "definition": {
+        "startAt": "W",
+        "states": {
+          "W": {
+            "type": "wait",
+            "signal": {
+              "name": "approved"
+            },
+            "resultPath": "$.answer",
+            "timeoutSeconds": 60,
+            "catch": [
+              {
+                "errorEquals": [
+                  "States.Timeout"
+                ],
+                "next": "D"
+              }
+            ],
+            "next": "D"
+          },
+          "D": {
+            "type": "succeed"
+          }
+        }
+      },
+      "schemaValid": true,
+      "errors": []
+    },
+    {
+      "name": "a signal wait with a literal key",
+      "definition": {
+        "startAt": "W",
+        "states": {
+          "W": {
+            "type": "wait",
+            "signal": {
+              "name": "go",
+              "key": "order-1"
+            },
+            "next": "D"
+          },
+          "D": {
+            "type": "succeed"
+          }
+        }
+      },
+      "schemaValid": true,
+      "errors": []
+    },
+    {
+      "name": "a signal wait with a key path",
+      "definition": {
+        "startAt": "W",
+        "states": {
+          "W": {
+            "type": "wait",
+            "signal": {
+              "name": "go",
+              "keyPath": "$.item"
+            },
+            "next": "D"
+          },
+          "D": {
+            "type": "succeed"
+          }
+        }
+      },
+      "schemaValid": true,
+      "errors": []
+    },
+    {
+      "name": "a wait that ends the run",
+      "definition": {
+        "startAt": "W",
+        "states": {
+          "W": {
+            "type": "wait",
+            "seconds": 0,
+            "end": true
+          }
+        }
+      },
+      "schemaValid": true,
+      "errors": []
+    },
+    {
+      "name": "a literal seconds over flows.wait.max-seconds",
+      "definition": {
+        "startAt": "W",
+        "states": {
+          "W": {
+            "type": "wait",
+            "seconds": 3601,
+            "next": "D"
+          },
+          "D": {
+            "type": "succeed"
+          }
+        }
+      },
+      "schemaValid": true,
+      "errors": [
+        {
+          "code": "FLOW_LIMIT_EXCEEDED",
+          "pointer": "/states/W/seconds"
+        }
+      ]
+    },
+    {
+      "name": "a signal timeout over flows.wait.max-seconds",
+      "definition": {
+        "startAt": "W",
+        "states": {
+          "W": {
+            "type": "wait",
+            "signal": {
+              "name": "go"
+            },
+            "timeoutSeconds": 3601,
+            "next": "D"
+          },
+          "D": {
+            "type": "succeed"
+          }
+        }
+      },
+      "schemaValid": true,
+      "errors": [
+        {
+          "code": "FLOW_LIMIT_EXCEEDED",
+          "pointer": "/states/W/timeoutSeconds"
+        }
+      ]
+    },
+    {
+      "name": "timeoutSeconds on a time wait",
+      "definition": {
+        "startAt": "W",
+        "states": {
+          "W": {
+            "type": "wait",
+            "seconds": 5,
+            "timeoutSeconds": 10,
+            "next": "D"
+          },
+          "D": {
+            "type": "succeed"
+          }
+        }
+      },
+      "schemaValid": false,
+      "errors": [
+        {
+          "code": "FLOW_DEFINITION_INVALID",
+          "pointer": "/states/W/timeoutSeconds"
+        }
+      ]
+    },
+    {
+      "name": "resultPath on a time wait",
+      "definition": {
+        "startAt": "W",
+        "states": {
+          "W": {
+            "type": "wait",
+            "seconds": 5,
+            "resultPath": "$.x",
+            "next": "D"
+          },
+          "D": {
+            "type": "succeed"
+          }
+        }
+      },
+      "schemaValid": false,
+      "errors": [
+        {
+          "code": "FLOW_DEFINITION_INVALID",
+          "pointer": "/states/W/resultPath"
+        }
+      ]
+    },
+    {
+      "name": "a wait has no retry",
+      "definition": {
+        "startAt": "W",
+        "states": {
+          "W": {
+            "type": "wait",
+            "seconds": 5,
+            "retry": [
+              {
+                "errorEquals": [
+                  "States.ALL"
+                ]
+              }
+            ],
+            "next": "D"
+          },
+          "D": {
+            "type": "succeed"
+          }
+        }
+      },
+      "schemaValid": false,
+      "errors": [
+        {
+          "code": "FLOW_DEFINITION_INVALID",
+          "pointer": "/states/W/retry"
+        }
+      ]
+    },
+    {
+      "name": "a wait naming an undeclared signal",
+      "definition": {
+        "startAt": "W",
+        "states": {
+          "W": {
+            "type": "wait",
+            "signal": {
+              "name": "stop"
+            },
+            "next": "D"
+          },
+          "D": {
+            "type": "succeed"
+          }
+        }
+      },
+      "schemaValid": true,
+      "errors": [
+        {
+          "code": "FLOW_SIGNAL_UNDECLARED",
+          "pointer": "/states/W/signal/name"
+        }
+      ]
+    },
+    {
+      "name": "a branch wait naming an undeclared signal",
+      "definition": {
+        "startAt": "P",
+        "states": {
+          "P": {
+            "type": "parallel",
+            "branches": [
+              {
+                "startAt": "W",
+                "states": {
+                  "W": {
+                    "type": "wait",
+                    "signal": {
+                      "name": "stop"
+                    },
+                    "end": true
+                  }
+                }
+              }
+            ],
+            "end": true
+          }
+        }
+      },
+      "schemaValid": true,
+      "errors": [
+        {
+          "code": "FLOW_SIGNAL_UNDECLARED",
+          "pointer": "/states/P/branches/0/states/W/signal/name"
+        }
+      ]
+    },
+    {
+      "name": "a signal with both key and keyPath",
+      "definition": {
+        "startAt": "W",
+        "states": {
+          "W": {
+            "type": "wait",
+            "signal": {
+              "name": "go",
+              "key": "a",
+              "keyPath": "$.item"
+            },
+            "next": "D"
+          },
+          "D": {
+            "type": "succeed"
+          }
+        }
+      },
+      "schemaValid": false,
+      "errors": [
+        {
+          "code": "FLOW_DEFINITION_INVALID",
+          "pointer": "/states/W/signal"
+        }
+      ]
+    },
+    {
+      "name": "an empty signal key",
+      "definition": {
+        "startAt": "W",
+        "states": {
+          "W": {
+            "type": "wait",
+            "signal": {
+              "name": "go",
+              "key": ""
+            },
+            "next": "D"
+          },
+          "D": {
+            "type": "succeed"
+          }
+        }
+      },
+      "schemaValid": false,
+      "errors": [
+        {
+          "code": "FLOW_DEFINITION_INVALID",
+          "pointer": "/states/W/signal/key"
+        }
+      ]
+    },
+    {
+      "name": "a signal key path that is not singular",
+      "definition": {
+        "startAt": "W",
+        "states": {
+          "W": {
+            "type": "wait",
+            "signal": {
+              "name": "go",
+              "keyPath": "$.items[*]"
+            },
+            "next": "D"
+          },
+          "D": {
+            "type": "succeed"
+          }
+        }
+      },
+      "schemaValid": true,
+      "errors": [
+        {
+          "code": "FLOW_PATH_INVALID",
+          "pointer": "/states/W/signal/keyPath"
         }
       ]
     }

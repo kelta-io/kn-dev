@@ -20,7 +20,8 @@ const triggerTypes = read('schemas/catalogs/trigger-types.v1.schema.json')
 const runTrigger = read('schemas/flows/flow-run-trigger.v1.schema.json')
 const runError = read('schemas/flows/flow-run-error.v1.schema.json')
 const layout = read('schemas/flows/flow-layout.v1.schema.json')
-for (const schema of [subset, language, trigger, tools, triggerTypes, runTrigger, runError, layout]) ajv.addSchema(schema)
+const signals = read('schemas/flows/flow-signals.v1.schema.json')
+for (const schema of [subset, language, trigger, tools, triggerTypes, runTrigger, runError, layout, signals]) ajv.addSchema(schema)
 const checkDefinition = ajv.getSchema(language.$id)
 const checkTrigger = ajv.getSchema(trigger.$id)
 const checkTool = ajv.getSchema(tools.$id)
@@ -28,6 +29,7 @@ const checkTriggerType = ajv.getSchema(triggerTypes.$id)
 const checkRunTrigger = ajv.getSchema(runTrigger.$id)
 const checkRunError = ajv.getSchema(runError.$id)
 const checkLayout = ajv.getSchema(layout.$id)
+const checkSignals = ajv.getSchema(signals.$id)
 const corpus = read('schemas/flows/flow-corpus.v1.json')
 const errors = YAML.parse(readFileSync(new URL('../errors.yaml', import.meta.url), 'utf8'))
 
@@ -54,7 +56,9 @@ test('every corpus code is a published 422 flow code with a pointer', () => {
 test('the corpus names every flow code a definition alone can cause', () => {
   const used = new Set(corpus.cases.flatMap((item) => item.errors.map((error) => error.code)))
   const definitionOnly = errors.codes
-    .filter((code) => code.code.startsWith('FLOW_') && code.since === 'p3/02' && code.code !== 'FLOW_NOT_RUNNABLE')
+    // FLOW_NOT_RUNNABLE needs an active flow; FLOW_STATE_TYPE_UNAVAILABLE no state type since slice p3/08.
+    .filter((code) => code.code.startsWith('FLOW_') && code.since === 'p3/02')
+    .filter((code) => !['FLOW_NOT_RUNNABLE', 'FLOW_STATE_TYPE_UNAVAILABLE'].includes(code.code))
     .map((code) => code.code)
   for (const code of definitionOnly) assert.ok(used.has(code), `no corpus case answers ${code}`)
 })
@@ -135,11 +139,45 @@ test('the slice p3/03 codes are published with their statuses', () => {
   assert.ok(errors.meta.some((entry) => entry.key === 'activeRuns'), 'meta.activeRuns')
 })
 
+// Wait and resume (kn-dev spec p3/08).
+
+test('a wait takes one wait member; timeoutSeconds and resultPath only with a signal', () => {
+  const wait = (members) => ({ startAt: 'W', states: { W: { type: 'wait', end: true, ...members } } })
+  for (const members of [{ seconds: 0 }, { secondsPath: '$.input.s' }, { timestamp: '2026-11-09T00:00:00Z' }, { timestampPath: '$.at' }]) {
+    assert.ok(checkDefinition(wait(members)), JSON.stringify(members))
+  }
+  assert.ok(checkDefinition(wait({ signal: { name: 'go', keyPath: '$.item' }, timeoutSeconds: 5, resultPath: '$.answer', catch: [{ errorEquals: ['States.Timeout'], next: 'W' }] })))
+  assert.ok(!checkDefinition(wait({ seconds: 5, timeoutSeconds: 5 })), 'timeoutSeconds needs a signal')
+  assert.ok(!checkDefinition(wait({ seconds: 5, resultPath: '$.x' })), 'resultPath needs a signal')
+  assert.ok(!checkDefinition(wait({ seconds: 5, retry: [] })), 'a wait has no retry')
+  assert.ok(!checkDefinition(wait({ signal: { name: 'go', key: 'a', keyPath: '$.k' } })), 'at most one of key and keyPath')
+  assert.ok(!checkDefinition(wait({ signal: { name: 'Go' } })), 'a signal name is lower case')
+  assert.ok(checkRunError({ name: 'States.WaitInvalid', cause: 'secondsPath does not select an integer of at least 0' }))
+})
+
+test('the slice p3/08 codes are published with their statuses', () => {
+  const codes = new Map(errors.codes.map((code) => [code.code, code]))
+  const expected = { FLOW_SIGNAL_UNDECLARED: 422, FLOW_RUN_NOT_ROOT: 422, FLOW_SIGNAL_BUFFER_FULL: 409, FLOW_RUN_FINAL: 409 }
+  for (const [code, status] of Object.entries(expected)) assert.equal(codes.get(code)?.status, status, code)
+  assert.equal(codes.get('FLOW_SIGNAL_UNDECLARED').source, 'pointer')
+  assert.ok(corpus.context.unavailableStateTypes.length === 0, 'no state type is unavailable')
+  assert.ok(corpus.cases.some((item) => item.errors.some((error) => error.code === 'FLOW_SIGNAL_UNDECLARED')))
+})
+
 // Record tools (kn-dev spec p3/06).
 
 const RECORD_TOOLS = ['record.create', 'record.update', 'record.delete', 'record.query', 'record.aggregate']
 const recordTool = (key) => read(`schemas/flows/tools/${key}.v1.schema.json`)
 const checkSubset = ajv.getSchema(subset.$id)
+
+test('a flow declares its signals by name, each with an optional payload schema', () => {
+  for (const example of signals.examples) assert.ok(checkSignals(example), JSON.stringify(checkSignals.errors))
+  assert.ok(checkSignals({}))
+  assert.ok(checkSignals({ go: { description: 'Go on' } }))
+  assert.ok(!checkSignals({ Go: {} }), 'a signal name is lower-case kebab')
+  assert.ok(!checkSignals({ go: { payloadSchema: { type: 'object' }, extra: 1 } }), 'no other member')
+  assert.ok(!checkSignals({ go: { payloadSchema: { $ref: '#/x' } } }), 'a payload schema is in the p1/04 subset')
+})
 
 test('each record tool has an input and an output schema in the p1/04 subset', () => {
   for (const key of RECORD_TOOLS) {

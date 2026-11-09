@@ -1318,6 +1318,30 @@
     {
       "server": "/{tenantSlug}",
       "method": "GET",
+      "path": "/api/flow-runs/{id}/signals",
+      "operationId": "listFlowRunSignals",
+      "caller": "admin",
+      "body": false,
+      "families": [
+        "fields",
+        "filter",
+        "page",
+        "sort"
+      ],
+      "familyParameters": [
+        "fields[{type}]",
+        "filter[status]",
+        "page[number]",
+        "page[size]",
+        "sort"
+      ],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/flow-runs.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
       "path": "/api/flow-runs/{id}/steps",
       "operationId": "listFlowRunSteps",
       "caller": "admin",
@@ -1335,6 +1359,61 @@
         "page[number]",
         "page[size]",
         "sort"
+      ],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/flow-runs.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/flow-signals",
+      "operationId": "listFlowSignals",
+      "caller": "admin",
+      "body": false,
+      "families": [
+        "fields",
+        "filter",
+        "page",
+        "sort"
+      ],
+      "familyParameters": [
+        "fields[{type}]",
+        "filter[run]",
+        "filter[status]",
+        "page[number]",
+        "page[size]",
+        "sort"
+      ],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/flow-runs.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/flow-signals",
+      "operationId": "createFlowSignal",
+      "caller": "admin",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 201,
+      "file": "openapi/core/flow-runs.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/flow-signals/{id}",
+      "operationId": "getFlowSignal",
+      "caller": "admin",
+      "body": false,
+      "families": [
+        "fields"
+      ],
+      "familyParameters": [
+        "fields[{type}]"
       ],
       "parameters": [],
       "success": 200,

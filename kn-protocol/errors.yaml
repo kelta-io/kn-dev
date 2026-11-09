@@ -706,7 +706,7 @@ codes:
     detail: "The state type is not available yet"
     source: pointer
     since: p3/02
-    description: "A state type that is in the language but whose engine has not landed: `wait` until kn-dev slice p3/08. Refused on every save, active or not. Pointer at the `type` member."
+    description: "A state type that is in the language but whose engine has not landed. Refused on every save, active or not. Pointer at the `type` member. No state type is unavailable since kn-dev slice p3/08 (`wait` was the last); the code stays for the next one."
   - code: FLOW_TOOL_UNKNOWN
     status: 422
     title: Unprocessable Content
@@ -741,7 +741,7 @@ codes:
     detail: "The flow definition exceeds a limit"
     source: pointer
     since: p3/02
-    description: "`meta.limit` is the limit and `meta.setting` the setting that holds it: `flows.definition.max-states` (all states of every machine; pointer `/data/attributes/definition`), `flows.definition.max-bytes` (the canonical JSON of the definition; pointer `/data/attributes/definition`, the only error of that write), `flows.definition.max-depth` (parallel and map nesting; pointer at the machine past the limit, not checked below it), `flows.definition.max-retry` (a retrier's `maxRetries`; pointer at it). A task `timeoutSeconds` above its tool's `maxTimeoutSeconds` has `meta.limit` and no `meta.setting`."
+    description: "`meta.limit` is the limit and `meta.setting` the setting that holds it: `flows.definition.max-states` (all states of every machine; pointer `/data/attributes/definition`), `flows.definition.max-bytes` (the canonical JSON of the definition; pointer `/data/attributes/definition`, the only error of that write), `flows.definition.max-depth` (parallel and map nesting; pointer at the machine past the limit, not checked below it), `flows.definition.max-retry` (a retrier's `maxRetries`; pointer at it). A task `timeoutSeconds` above its tool's `maxTimeoutSeconds` has `meta.limit` and no `meta.setting`. `flows.wait.max-seconds` (kn-dev spec p3/08 C1): a wait's literal `seconds` or a signal wait's `timeoutSeconds`; pointer at it."
   - code: FLOW_NOT_RUNNABLE
     status: 422
     title: Unprocessable Content
@@ -749,6 +749,20 @@ codes:
     source: pointer
     since: p3/02
     description: "`active: true` on a flow that names a tool whose engine has not landed (kn-dev spec p3/02 C7; tenant subflow tools until slice p3/03). Pointer at the task's `tool` member. A missing or inactive `runAs` is a field error (`required`, `runAsInactive`)."
+  - code: FLOW_SIGNAL_UNDECLARED
+    status: 422
+    title: Unprocessable Content
+    detail: "The flow declares no signal of that name"
+    source: pointer
+    since: p3/08
+    description: "A flow save whose signal wait names a signal the flow's `signals` does not declare, in the definition or in any branch or iterator, also when the save removes a declaration a wait still names (pointer at the wait's `signal/name`); or a signal (`POST /api/flow-signals`) whose `name` the run's pinned flow version does not declare (pointer `/data/attributes/name`) (kn-dev spec p3/08 C7, C8). Nothing is written."
+  - code: FLOW_RUN_NOT_ROOT
+    status: 422
+    title: Unprocessable Content
+    detail: "Signals are sent to a root run"
+    source: pointer
+    since: p3/08
+    description: "A signal (`POST /api/flow-signals`) whose `run` is a run another run started: a subflow, a parallel branch or a map item (kn-dev spec p3/08 C8, C12). Send it to the root run; its `key` tells waits apart. Pointer `/data/relationships/run`. Nothing is written."
   - code: JOB_RUN_IN_PROGRESS
     status: 409
     title: Conflict
@@ -778,7 +792,13 @@ codes:
     title: Conflict
     detail: "The run has already ended"
     since: p3/03
-    description: "A cancel (`PATCH /api/flow-runs/{id}` with `status: CANCELLED`) of a run that is `SUCCEEDED`, `FAILED` or `CANCELLED` (kn-dev spec p3/03 C12). Nothing is written."
+    description: "A cancel (`PATCH /api/flow-runs/{id}` with `status: CANCELLED`) of a run that is `SUCCEEDED`, `FAILED` or `CANCELLED` (kn-dev spec p3/03 C12), or a signal (`POST /api/flow-signals`) to such a run (kn-dev spec p3/08 C8). Nothing is written."
+  - code: FLOW_SIGNAL_BUFFER_FULL
+    status: 409
+    title: Conflict
+    detail: "The run holds as many pending signals as it may"
+    since: p3/08
+    description: "A signal (`POST /api/flow-signals`) to a run that already holds `flows.signal.max-pending-per-run` `PENDING` signals (kn-dev spec p3/08 C8): no wait has taken them. `meta.limit` is the limit and `meta.setting` the setting. Nothing is written."
   - code: FLOW_RUN_NOT_RETRYABLE
     status: 409
     title: Conflict
@@ -800,7 +820,7 @@ codes:
 constraints:
   - code: maxBytes
     since: p1/04
-    description: The value is larger than `settings.value-max-bytes` bytes as compact JSON.
+    description: "The value is larger than its byte limit as compact JSON: `settings.value-max-bytes` for a setting value, `flows.signal.max-payload-bytes` for a signal's `payload` (kn-dev spec p3/08 C8)."
   - code: format
     since: p1/04
     description: A string fails the schema's `format` (`uri`, `email`, `hostname`, `ipv4`, `ipv6`, `cidr`).
@@ -996,7 +1016,7 @@ meta:
     description: The number of those items (`IN_USE`).
   - key: setting
     since: p1/04
-    description: The setting key a settings error is about, or the setting that holds the limit of a `FLOW_LIMIT_EXCEEDED` error (kn-dev spec p3/02 C12).
+    description: The setting key a settings error is about, or the setting that holds the limit of a `FLOW_LIMIT_EXCEEDED` (kn-dev spec p3/02 C12) or `FLOW_SIGNAL_BUFFER_FULL` (spec p3/08 C8) error.
   - key: field
     since: p1/03
     description: The field a `reference` error is about (spec p1/03 R16), or the field a query error names (`INVALID_QUERY`, spec p2/40 C15).
@@ -1026,7 +1046,7 @@ meta:
     description: The name of the rule on VALIDATION_RULE_FAILED and VALIDATION_RULE_ERROR.
   - key: limit
     since: p3/02
-    description: "The limit a `FLOW_LIMIT_EXCEEDED` error is about (kn-dev spec p3/02 C12)."
+    description: "The limit a `FLOW_LIMIT_EXCEEDED` (kn-dev spec p3/02 C12) or `FLOW_SIGNAL_BUFFER_FULL` (spec p3/08 C8) error is about."
   - key: constraint
     since: p3/02
     description: "The constraint code of the tool input schema's failing keyword (`FLOW_PARAMETERS_INVALID`, kn-dev spec p3/02 C3)."
