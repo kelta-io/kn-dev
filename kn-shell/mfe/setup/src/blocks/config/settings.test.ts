@@ -28,3 +28,17 @@ describe('readSettings', () => {
     expect(read.overrides.get('records.page-size')?.id).toBe('v1');
   });
 });
+
+describe('readSettings with keys', () => {
+  it('asks only for the keys given', async () => {
+    const calls: { path: string; query: unknown }[] = [];
+    const api = {
+      get: (path: string, options: { query?: unknown }) => {
+        calls.push({ path, query: options.query });
+        return Promise.resolve({ data: { data: [] } });
+      },
+    } as unknown as ApiClient;
+    await readSettings(api, new AbortController().signal, ['a.b', 'a.c']);
+    expect(calls[0]).toEqual({ path: '/api/admin/settings', query: { 'filter[key][in]': 'a.b,a.c' } });
+  });
+});

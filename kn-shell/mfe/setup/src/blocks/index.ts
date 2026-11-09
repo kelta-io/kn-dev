@@ -11,6 +11,7 @@ import { RecordPageStart } from './builder/RecordPageStart.tsx';
 import { ViewBuilder } from './builder/ViewBuilder.tsx';
 import { ConfigDictionary } from './config/ConfigDictionary.tsx';
 import { ConfigEditor } from './config/ConfigEditor.tsx';
+import { ConfigGit } from './config/ConfigGit.tsx';
 import { CredentialEditor } from './config/CredentialEditor.tsx';
 import { PlatformCredentials } from './config/PlatformCredentials.tsx';
 import { Quotas } from './config/Quotas.tsx';
@@ -76,3 +77,6 @@ export const themeEditorBlock = defineBlock('kn.theme-editor', ThemeEditor);
 // Spec p3/05: the platform's vault.
 export const platformCredentialsBlock = defineBlock('kn.platform-credentials', PlatformCredentials);
 export const credentialEditorBlock = defineBlock('kn.credential-editor', CredentialEditor);
+
+// Spec p3/15: the git page.
+export const configGitBlock = defineBlock('kn.config-git', ConfigGit);

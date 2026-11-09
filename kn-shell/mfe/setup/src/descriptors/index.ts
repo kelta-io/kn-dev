@@ -21,6 +21,7 @@ import {
   settingsDescriptor,
   tenantsDescriptor,
 } from './config.ts';
+import { configGitDescriptor } from './config-git.ts';
 import { credentialEditorDescriptor, credentialsTestDescriptor, platformCredentialsDescriptor } from './credentials.ts';
 import {
   adminChangesDescriptor,
@@ -100,4 +101,6 @@ export const DESCRIPTORS: readonly ComponentDescriptor[] = [
   credentialsTestDescriptor,
   platformCredentialsDescriptor,
   credentialEditorDescriptor,
+  // Spec p3/15: the git page.
+  configGitDescriptor,
 ];

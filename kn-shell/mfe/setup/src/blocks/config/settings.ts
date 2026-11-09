@@ -32,9 +32,17 @@ export interface SettingsRead {
   readonly overrides: ReadonlyMap<string, StoredValue>;
 }
 
-export async function readSettings(api: ApiClient, signal: AbortSignal): Promise<SettingsRead> {
+/** Every setting the admin sees, or only `keys` (`filter[key][in]`), with this tenant's own values. */
+export async function readSettings(
+  api: ApiClient,
+  signal: AbortSignal,
+  keys: readonly string[] = [],
+): Promise<SettingsRead> {
   const [settings, values] = await Promise.all([
-    api.get<{ readonly data: readonly Setting[] }>('/api/admin/settings', { signal }),
+    api.get<{ readonly data: readonly Setting[] }>('/api/admin/settings', {
+      signal,
+      ...(keys.length === 0 ? {} : { query: { 'filter[key][in]': keys.join(',') } }),
+    }),
     api.get<{ readonly data: readonly StoredValue[] }>('/api/admin/setting-values', {
       signal,
       query: { 'filter[scope]': 'tenant' },

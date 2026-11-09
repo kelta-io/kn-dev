@@ -286,6 +286,21 @@
   },
   {
     "events": [],
+    "key": "kn.config-git",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "scheduledJobRoute": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "slots": [],
+    "version": "1.0.0"
+  },
+  {
+    "events": [],
     "key": "kn.credential-editor",
     "props": {
       "additionalProperties": false,

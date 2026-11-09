@@ -99,7 +99,9 @@ shell (`knShellHost` → `dist/ui/shell/`, the include, `.kn-build/shell.json`),
 - Route names, collection names and choices are props: no seeded route or routed collection
   name is a literal in `mfe/setup/src` (B12; `api.ts` holds the system resource types the
   blocks' own API calls name). A URL attribute is a literal or `navigation.href(…)`, never a
-  bound value (R18). `scripts/check-bundles.mjs`'s `checkSetupSource` runs B10–B12 and R18 on
+  bound value (R18; the one named exception is `pullRequestHref(…)` in
+  `blocks/config/ConfigGit.tsx`: a push's server-derived `pullRequestUrl`, linked only when it is
+  `https` and ends in that row's own repository and number, kn-dev spec p3/15 C13). `scripts/check-bundles.mjs`'s `checkSetupSource` runs B10–B12 and R18 on
   the source in `pnpm run build`; `scripts/check-bundles.test.mjs` gives each a failing fixture.
 - A new shared import: if the specifier is on the shared list, the facade grows by itself. A new
   specifier is a change to `packages/mfe-vite/src/shared.ts` (a security path).

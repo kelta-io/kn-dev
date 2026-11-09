@@ -258,5 +258,10 @@
     "kind": "block",
     "entry": "src/blocks/index.ts",
     "export": "credentialEditorBlock"
+  },
+  "kn.config-git": {
+    "kind": "block",
+    "entry": "src/blocks/index.ts",
+    "export": "configGitBlock"
   }
 }

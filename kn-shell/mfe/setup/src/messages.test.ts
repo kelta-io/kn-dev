@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { createTranslate } from '@kn/ui';
 import { describe, expect, it } from 'vitest';
 import { MESSAGES } from '../../../src/i18n/messages.ts';
+import { PUSH_CODES, pushCodeSegment } from './blocks/config/configGit.ts';
 import { codeSegment, TEST_CODES } from './core/credentials.ts';
 import { SETUP_MESSAGES } from './i18n.ts';
 
@@ -25,6 +26,7 @@ const TEMPLATE_KEYS: Readonly<Record<string, readonly string[]>> = {
   'core.wizard.template.': ['custom'],
   'core.quotas.state.': ['unlimited', 'unknown', 'within', 'at', 'over'],
   'core.credentialTest.code.': TEST_CODES.map(codeSegment),
+  'core.configGit.code.': PUSH_CODES.map(pushCodeSegment),
 };
 
 describe('setup messages', () => {

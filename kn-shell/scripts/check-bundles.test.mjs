@@ -12,6 +12,7 @@ import {
   checkSetupSource,
   descriptorSentinels,
   packageOfModule,
+  R18_PULL_REQUEST_FILE,
   scripts,
   seededNames,
   withoutComments,
@@ -291,6 +292,18 @@ describe('setup source checks (kn-dev spec p2/41)', () => {
     assert.deepEqual(checks({ files: [block("<a href={props.url}>{t('core.demo.title')}</a>")] }), ['R18']);
     assert.deepEqual(checks({ files: [block('<img alt="" src={String(props.logo)} />')] }), ['R18']);
     assert.deepEqual(checks({ files: [block("<a href={navigation.href(route)}>{t('core.demo.title')}</a>")] }), []);
+  });
+
+  it("R18: pullRequestHref(…) is a link only in the git page's file", () => {
+    const link = "<a href={pullRequestHref(push) ?? undefined}>{t('core.demo.title')}</a>";
+    assert.deepEqual(checks({ files: [{ ...block(link), path: R18_PULL_REQUEST_FILE }] }), []);
+    assert.deepEqual(checks({ files: [block(link)] }), ['R18']);
+    assert.deepEqual(
+      checks({
+        files: [{ ...block('<a href={push.attributes.pullRequestUrl}>x</a>'), path: R18_PULL_REQUEST_FILE }],
+      }).filter((check) => check === 'R18'),
+      ['R18'],
+    );
   });
 
   it('reads catalogs, seeded names and comments as the checks need', () => {
