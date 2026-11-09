@@ -1,8 +1,9 @@
-//! Public JSON:API send/log and the constant-time-authenticated internal send port.
+//! Public JSON:API send/log and the constant-time-authenticated internal send and credential
+//! test port.
 use crate::{
-    admission, core_client, email_log, locale, metrics,
+    admission, core_client, credential_test, email_log, locale, metrics,
     settings::{NotifySettings, Values},
-    store, template,
+    store, template, tls,
 };
 use axum::{
     body::{Bytes, to_bytes},
@@ -37,6 +38,7 @@ pub struct Api {
     verifier: Verifier,
     token: Secret<String>,
     admission: Live<bool>,
+    roots: tls::Roots,
 }
 impl Api {
     /// Wires one coherent source graph; startup loads/checks dependencies separately.
@@ -47,6 +49,7 @@ impl Api {
         settings: NotifySettings,
         verifier: Verifier,
         token: Secret<String>,
+        roots: tls::Roots,
     ) -> Arc<Self> {
         Self::new_gated(
             db,
@@ -56,9 +59,11 @@ impl Api {
             verifier,
             token,
             Live::from_fn(|| true),
+            roots,
         )
     }
     /// The process keeps admission closed until every startup check has succeeded.
+    #[allow(clippy::too_many_arguments)]
     pub fn new_gated(
         db: Db,
         outbox: Outbox,
@@ -67,6 +72,7 @@ impl Api {
         verifier: Verifier,
         token: Secret<String>,
         admission: Live<bool>,
+        roots: tls::Roots,
     ) -> Arc<Self> {
         Arc::new(Self {
             db,
@@ -76,6 +82,7 @@ impl Api {
             verifier,
             token,
             admission,
+            roots,
         })
     }
     /// Live shared request-body reader for the service wrapper, including tenant overrides.
@@ -365,14 +372,18 @@ pub fn public(state: Arc<Api>) -> Routes {
 pub fn internal(state: Arc<Api>) -> Routes {
     Routes::new()
         .post(INTERNAL_PATH, internal_send)
+        .post(CREDENTIAL_TESTS_PATH, credential_tests)
         .with_state(state)
 }
 /// Constant route shared by the inventory and the split listener.
 pub const INTERNAL_PATH: &str = "/internal/notify/send";
+/// Core's `smtp-login` credential test (kn-dev spec p3/05 C17).
+pub const CREDENTIAL_TESTS_PATH: &str = "/internal/notify/credential-tests";
 /// Internal-only router. The process supplies readiness, health and shutdown handling.
 pub fn internal_router(state: Arc<Api>) -> axum::Router {
     axum::Router::new()
         .route(INTERNAL_PATH, axum::routing::post(internal_send))
+        .route(CREDENTIAL_TESTS_PATH, axum::routing::post(credential_tests))
         .with_state(state)
 }
 async fn list(
@@ -660,6 +671,49 @@ async fn internal_send(State(api): State<Arc<Api>>, request: Request) -> Respons
     match result {
         Ok(response) => response,
         Err(failure) => internal_error(&context, failure),
+    }
+}
+/// Tests an opened `smtp-login` credential against the relay (spec p3/05 C17). Token first; the
+/// body and the relay's replies are never logged; the answer is `no-store`.
+async fn credential_tests(State(api): State<Arc<Api>>, request: Request) -> Response {
+    let (parts, body) = request.into_parts();
+    if !kn_service::is_internal_caller(&parts.headers, &api.token) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let context = context(&parts, "");
+    let result = async {
+        if !api.admission.get() {
+            return Err(unavailable());
+        }
+        let values = api.settings.platform();
+        let bytes = bytes(body, values.body_bytes()).await?;
+        let request = credential_test::parse(&bytes)
+            .map_err(|detail| ApiError::new(StatusCode::BAD_REQUEST, "INVALID_PAYLOAD", detail))?;
+        drop(bytes);
+        let relay = values.relay();
+        let settings = relay.settings();
+        let (code, duration) =
+            credential_test::run(&request, settings.port, settings.tls, &api.roots).await;
+        let mut response = (
+            StatusCode::OK,
+            axum::Json(credential_test::answer(code, duration)),
+        )
+            .into_response();
+        response
+            .headers_mut()
+            .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+        Ok::<_, ApiError>(response)
+    }
+    .await;
+    match result {
+        Ok(response) => response,
+        Err(failure) => {
+            let mut response = internal_error(&context, failure);
+            response
+                .headers_mut()
+                .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+            response
+        }
     }
 }
 async fn missing(State(api): State<Arc<Api>>, request: Request) -> Response {

@@ -63,6 +63,14 @@ async fn relay_server() -> (u16, tokio::task::JoinHandle<String>) {
     });
     (port, task)
 }
+/// No credential is configured in these tests, so the worker never calls core.
+fn no_core() -> crate::core_client::Client {
+    crate::core_client::Client::new(
+        url::Url::parse("http://127.0.0.1:9/").unwrap(),
+        kn_config::Secret::new("internal-test-token".to_owned()),
+    )
+    .unwrap()
+}
 async fn settings(port: u16) -> NotifySettings {
     let layers = Layers {
         definitions: crate::settings::definitions(),
@@ -117,7 +125,13 @@ async fn committed_outbox_reaches_smtp_and_parts_clear_before_ack(
     let relay_stop = CancellationToken::new();
     let cancel = relay_stop.clone();
     let relay_task = tokio::spawn(async move { relay.run(cancel).await });
-    let worker = Worker::new(stack.db.clone(), js.clone(), settings);
+    let worker = Worker::new(
+        stack.db.clone(),
+        js.clone(),
+        settings,
+        no_core(),
+        crate::tls::Roots::webpki(),
+    );
     let worker_stop = CancellationToken::new();
     let cancel = worker_stop.clone();
     let worker_task = tokio::spawn(async move { worker.run(cancel).await });
@@ -218,7 +232,13 @@ async fn abandoned_live_lease_defers_work_then_recovers_after_expiry(
         .await
         .unwrap();
     let message = batch.next().await.unwrap().unwrap();
-    let worker = Worker::new(stack.db.clone(), js.clone(), settings);
+    let worker = Worker::new(
+        stack.db.clone(),
+        js.clone(),
+        settings,
+        no_core(),
+        crate::tls::Roots::webpki(),
+    );
     worker.deliver(message).await.unwrap();
     let mut stream = js.get_stream(queue::NAME).await.unwrap();
     assert_eq!(stream.info().await.unwrap().state.messages, 1);
@@ -275,7 +295,13 @@ async fn broker_outage_does_not_stop_the_worker(pool: PgPoolOptions, connect: Pg
     queue::provision(&js, 1_048_576).await.unwrap();
     let (port, _smtp) = relay_server().await;
     let settings = settings(port).await;
-    let worker = Worker::new(stack.db.clone(), js, settings);
+    let worker = Worker::new(
+        stack.db.clone(),
+        js,
+        settings,
+        no_core(),
+        crate::tls::Roots::webpki(),
+    );
     let stop = CancellationToken::new();
     let token = stop.clone();
     let task = tokio::spawn(async move { worker.run(token).await });

@@ -11,6 +11,81 @@ use uuid::Uuid;
 /// Contract ceiling for three JSON-escaped source variants, before decoding.
 pub const TEMPLATE_RESPONSE_MAX: usize = 24 * 1024 * 1024;
 const IDENTITY_RESPONSE_MAX: usize = 1024 * 1024;
+/// Ceiling of a vault capability answer or refusal (an `smtp-login` answer is under 2 KiB).
+const VAULT_RESPONSE_MAX: usize = 64 * 1024;
+/// Core's `notify.smtp` read capability (kn-protocol `openapi/internal/vault.yaml`).
+pub const SMTP_CAPABILITY: &str = "notify.smtp";
+
+/// Why the vault did not hand over the relay credential. Holds no body, name or value.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VaultError {
+    /// Timeout, transport, `5xx`, another status or a malformed answer: retried with backoff.
+    Unavailable,
+    /// Core's `422` refusal: permanent.
+    Refused(Refusal),
+}
+
+/// A refusal code of `schemas/internal/vault-capability-read.v1.schema.json#/$defs/refusal`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Refusal {
+    /// `CREDENTIAL_UNAVAILABLE`, also for an unknown code or an answer of another type.
+    Unavailable,
+    /// `CREDENTIAL_NEEDS_TLS`.
+    NeedsTls,
+    /// `CREDENTIAL_BINDING_MISMATCH`.
+    BindingMismatch,
+}
+impl Refusal {
+    fn of(code: &str) -> Self {
+        match code {
+            "CREDENTIAL_NEEDS_TLS" => Self::NeedsTls,
+            "CREDENTIAL_BINDING_MISMATCH" => Self::BindingMismatch,
+            _ => Self::Unavailable,
+        }
+    }
+    /// The permanent delivery failure with this refusal's code.
+    pub fn failure(self) -> crate::delivery::Failure {
+        match self {
+            Self::Unavailable => crate::delivery::Failure::CredentialUnavailable,
+            Self::NeedsTls => crate::delivery::Failure::CredentialNeedsTls,
+            Self::BindingMismatch => crate::delivery::Failure::CredentialBindingMismatch,
+        }
+    }
+}
+
+/// The capability answer. The password deserializes straight into a [`Secret`]; no Debug.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct CapabilityAnswer {
+    #[serde(rename = "credential")]
+    _credential: String,
+    credential_type: String,
+    properties: LoginProperties,
+    secret: LoginSecret,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LoginProperties {
+    host: String,
+    username: String,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LoginSecret {
+    #[serde(deserialize_with = "secret")]
+    password: Secret<String>,
+}
+fn secret<'de, D: serde::Deserializer<'de>>(value: D) -> Result<Secret<String>, D::Error> {
+    String::deserialize(value).map(Secret::new)
+}
+#[derive(Deserialize)]
+struct Refused {
+    errors: Vec<RefusedError>,
+}
+#[derive(Deserialize)]
+struct RefusedError {
+    code: String,
+}
 
 /// Categorized upstream refusal without token, URL, response content, or transport details.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
@@ -181,6 +256,86 @@ impl Client {
         })
         .await
         .map_err(|_| Error::Timeout)?
+    }
+    /// Reads the bounded body of an answer whose status the caller already checked.
+    async fn body(response: reqwest::Response, max: usize) -> Result<Vec<u8>, Error> {
+        if response
+            .content_length()
+            .is_some_and(|size| size > max as u64)
+        {
+            return Err(Error::TooLarge);
+        }
+        let mut bytes = Vec::new();
+        let mut stream = response.bytes_stream();
+        while let Some(chunk) = stream.next().await {
+            let chunk = chunk.map_err(|_| Error::Transport)?;
+            if chunk.len() > max.saturating_sub(bytes.len()) {
+                return Err(Error::TooLarge);
+            }
+            bytes.extend_from_slice(&chunk);
+        }
+        Ok(bytes)
+    }
+    /// Opens the relay credential through core's `notify.smtp` capability (spec p3/05 C14): one
+    /// call per delivery attempt, no cache. The request names nothing; core chooses the
+    /// credential and checks its binding. The answer's body is never logged or kept.
+    pub async fn smtp_login(&self, timeout: Duration) -> Result<crate::smtp::Login, VaultError> {
+        if timeout.is_zero() {
+            return Err(VaultError::Unavailable);
+        }
+        let url = self
+            .url(&[
+                "internal",
+                "vault",
+                "capabilities",
+                SMTP_CAPABILITY,
+                "reads",
+            ])
+            .map_err(|_| VaultError::Unavailable)?;
+        tokio::time::timeout(timeout, async {
+            let response = self
+                .http
+                .post(url)
+                .bearer_auth(self.token.expose())
+                .header(reqwest::header::CONTENT_TYPE, "application/json")
+                .body("{}")
+                .send()
+                .await
+                .map_err(|_| VaultError::Unavailable)?;
+            let status = response.status();
+            if status == reqwest::StatusCode::UNPROCESSABLE_ENTITY {
+                let bytes = Self::body(response, VAULT_RESPONSE_MAX)
+                    .await
+                    .map_err(|_| VaultError::Unavailable)?;
+                let code = serde_json::from_slice::<Refused>(&bytes)
+                    .ok()
+                    .and_then(|refused| refused.errors.into_iter().next())
+                    .map(|error| Refusal::of(&error.code))
+                    .unwrap_or(Refusal::Unavailable);
+                return Err(VaultError::Refused(code));
+            }
+            if status != reqwest::StatusCode::OK {
+                return Err(VaultError::Unavailable);
+            }
+            let bytes = Self::body(response, VAULT_RESPONSE_MAX)
+                .await
+                .map_err(|_| VaultError::Unavailable)?;
+            let answer: CapabilityAnswer =
+                serde_json::from_slice(&bytes).map_err(|_| VaultError::Unavailable)?;
+            let login = crate::smtp::Login {
+                host: answer.properties.host,
+                username: answer.properties.username,
+                password: answer.secret.password,
+            };
+            if answer.credential_type != crate::credential_types::SMTP_LOGIN
+                || !crate::credential_types::valid(&login)
+            {
+                return Err(VaultError::Refused(Refusal::Unavailable));
+            }
+            Ok(login)
+        })
+        .await
+        .map_err(|_| VaultError::Unavailable)?
     }
     /// Reads current routability and display context.
     pub async fn tenant(&self, tenant: Uuid, timeout: Duration) -> Result<Option<Tenant>, Error> {

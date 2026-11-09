@@ -58,8 +58,15 @@ pub enum Failure {
     ReservedRecipient,
     /// Required relay host or sender is absent/invalid.
     RelayNotConfigured,
-    /// A named vault credential cannot be resolved until Phase 3.
+    /// The vault refused the relay credential: missing, inactive, no secret, wrong type or
+    /// unopenable (kn-dev spec p3/05 C13). Permanent.
     CredentialUnavailable,
+    /// A credential is configured but `notify.smtp.tls` is `none`; nothing was sent. Permanent.
+    CredentialNeedsTls,
+    /// The credential is not bound to `notify.smtp.host`. Permanent.
+    CredentialBindingMismatch,
+    /// Core's vault capability did not answer (timeout, transport, `5xx`); retried with backoff.
+    VaultUnavailable,
     /// The relay returned a permanent 5xx status.
     RelayRejected(u16),
     /// The relay returned a transient 4xx status.
@@ -91,7 +98,12 @@ impl Failure {
     pub fn retryable(self) -> bool {
         matches!(
             self,
-            Self::RelayTemporary(_) | Self::Connection | Self::Timeout | Self::Tls | Self::Protocol
+            Self::RelayTemporary(_)
+                | Self::Connection
+                | Self::Timeout
+                | Self::Tls
+                | Self::Protocol
+                | Self::VaultUnavailable
         )
     }
     /// Stable log/API diagnostic category, without addresses, variables or reply text.
@@ -99,7 +111,9 @@ impl Failure {
         match self {
             Self::ReservedRecipient => "RESERVED_RECIPIENT",
             Self::RelayNotConfigured => "RELAY_NOT_CONFIGURED",
-            Self::CredentialUnavailable => "CREDENTIAL_UNAVAILABLE",
+            Self::CredentialUnavailable | Self::VaultUnavailable => "CREDENTIAL_UNAVAILABLE",
+            Self::CredentialNeedsTls => "CREDENTIAL_NEEDS_TLS",
+            Self::CredentialBindingMismatch => "CREDENTIAL_BINDING_MISMATCH",
             Self::RelayRejected(_) => "RELAY_REJECTED",
             Self::RelayTemporary(_) => "RELAY_TEMPORARY",
             Self::Connection => "CONNECTION_FAILED",
@@ -115,7 +129,12 @@ impl Failure {
         let explanation = match self {
             Self::ReservedRecipient => "Reserved recipient domain; SMTP was not contacted",
             Self::RelayNotConfigured => "A relay host and sender address must be configured",
-            Self::CredentialUnavailable => "Named SMTP credentials are unavailable",
+            Self::CredentialUnavailable => "The vault refused the relay credential",
+            Self::CredentialNeedsTls => "The relay credential needs STARTTLS or TLS",
+            Self::CredentialBindingMismatch => {
+                "The relay credential is bound to another relay host"
+            }
+            Self::VaultUnavailable => "The vault did not answer; the attempt is retried",
             Self::RelayRejected(_) => "SMTP relay rejected the message",
             Self::RelayTemporary(_) => "SMTP relay temporarily rejected the message",
             Self::Connection => "SMTP connection failed",
@@ -179,6 +198,9 @@ pub fn reserved_recipient(address: &str) -> bool {
     let domain = domain.trim_end_matches('.').to_ascii_lowercase();
     domain == "invalid" || domain.ends_with(".invalid")
 }
+
+#[cfg(test)]
+mod it;
 
 #[cfg(test)]
 mod tests {
@@ -263,6 +285,9 @@ mod tests {
             Failure::ReservedRecipient,
             Failure::RelayNotConfigured,
             Failure::CredentialUnavailable,
+            Failure::CredentialNeedsTls,
+            Failure::CredentialBindingMismatch,
+            Failure::VaultUnavailable,
             Failure::smtp_status(451),
             Failure::smtp_status(550),
             Failure::Connection,

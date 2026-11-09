@@ -1,7 +1,9 @@
 //! Bounded SMTP transport. Relay text, credentials and rendered content never enter errors.
 use crate::{
+    core_client,
     delivery::{Failure, reserved_recipient},
     template::Rendered,
+    tls::Roots,
 };
 use kn_config::Secret;
 use lettre::{
@@ -10,15 +12,19 @@ use lettre::{
         Mailbox, MultiPart, SinglePart,
         header::{ContentType, HeaderName, HeaderValue},
     },
+    transport::smtp::{
+        authentication::{Credentials, Mechanism},
+        client::Tls as Transport,
+    },
 };
 use std::time::Duration;
 
 /// Relay TLS mode from the validated module setting.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tls {
-    /// Explicit development/plain SMTP.
+    /// Explicit development/plain SMTP. A credential is never sent over it.
     None,
-    /// Require a successful STARTTLS upgrade.
+    /// Require a successful STARTTLS upgrade; a relay that does not offer it fails.
     StartTls,
     /// TLS from the beginning of the connection.
     Tls,
@@ -31,7 +37,8 @@ pub struct Settings<'a> {
     pub port: u16,
     /// TLS policy; never silently downgraded.
     pub tls: Tls,
-    /// Named credentials are not available until the credential-store slice.
+    /// The platform credential's name (`notify.smtp.credential`). When set, each attempt reads
+    /// the credential through core's `notify.smtp` vault capability and authenticates.
     pub credential: Option<&'a str>,
     /// Sender addr-spec.
     pub from_address: Option<&'a str>,
@@ -41,6 +48,17 @@ pub struct Settings<'a> {
     pub timeout: Duration,
     /// Complete encoded MIME byte ceiling.
     pub max_bytes: usize,
+}
+
+/// An opened `smtp-login` credential, kept for one attempt or one test only. No Debug, no
+/// Serialize: the password is a [`Secret`].
+pub struct Login {
+    /// The relay the credential is bound to; the session connects to and verifies this host.
+    pub host: String,
+    /// The account on the relay.
+    pub username: String,
+    /// The password, never logged or stored.
+    pub password: Secret<String>,
 }
 
 /// Validates a single addr-spec without accepting display names or line breaks.
@@ -70,9 +88,6 @@ pub fn prepare(
     }
     if settings.host.is_none_or(str::is_empty) || settings.from_address.is_none_or(str::is_empty) {
         return Err(Failure::RelayNotConfigured);
-    }
-    if settings.credential.is_some() {
-        return Err(Failure::CredentialUnavailable);
     }
     if settings.timeout.is_zero() || settings.max_bytes == 0 {
         return Err(Failure::RelayNotConfigured);
@@ -128,50 +143,164 @@ pub fn prepare(
     })
 }
 
+/// The lettre text of a Required STARTTLS refused because the relay does not offer it. lettre's
+/// own static message, never relay text.
+const STARTTLS_MISSING: &str = "STARTTLS is not supported on this server";
+
+/// A TLS failure anywhere in the chain: lettre reports a failed rustls handshake as a connection
+/// error wrapping an `io::Error` that holds the `rustls::Error`.
+fn tls_failure(error: &lettre::transport::smtp::Error) -> bool {
+    use std::error::Error as _;
+    if error.is_tls() {
+        return true;
+    }
+    let mut source = error.source();
+    while let Some(current) = source {
+        if current.is::<rustls::Error>()
+            || current
+                .downcast_ref::<std::io::Error>()
+                .and_then(std::io::Error::get_ref)
+                .is_some_and(|inner| inner.is::<rustls::Error>())
+        {
+            return true;
+        }
+        if error.is_client() && current.to_string() == STARTTLS_MISSING {
+            return true;
+        }
+        source = current.source();
+    }
+    false
+}
+
 fn classify(error: lettre::transport::smtp::Error) -> Failure {
     if let Some(status) = error.status() {
         return Failure::smtp_status(u16::from(status));
     }
     if error.is_timeout() {
         Failure::Timeout
-    } else if error.is_tls() {
+    } else if tls_failure(&error) {
         Failure::Tls
-    } else if error.is_client() {
-        Failure::Connection
-    } else {
+    } else if error.is_client() || error.is_response() {
         Failure::Protocol
+    } else {
+        Failure::Connection
     }
+}
+
+/// One verified session's transport. A credential requires STARTTLS or TLS: with `Tls::None` the
+/// call refuses before any connection, so a password never crosses a plaintext session.
+fn transport(
+    host: &str,
+    port: u16,
+    tls: Tls,
+    timeout: Duration,
+    roots: &Roots,
+    login: Option<&Login>,
+) -> Result<AsyncSmtpTransport<Tokio1Executor>, Failure> {
+    if host.is_empty() {
+        return Err(Failure::RelayNotConfigured);
+    }
+    let builder = AsyncSmtpTransport::<Tokio1Executor>::builder_dangerous(host);
+    let builder = match tls {
+        Tls::None if login.is_some() => return Err(Failure::CredentialNeedsTls),
+        Tls::None => builder,
+        Tls::StartTls => builder.tls(Transport::Required(
+            crate::tls::parameters(roots, host).map_err(|_| Failure::Tls)?,
+        )),
+        Tls::Tls => builder.tls(Transport::Wrapper(
+            crate::tls::parameters(roots, host).map_err(|_| Failure::Tls)?,
+        )),
+    };
+    let builder = match login {
+        Some(login) => builder
+            .credentials(Credentials::new(
+                login.username.clone(),
+                login.password.expose().clone(),
+            ))
+            .authentication(vec![Mechanism::Plain, Mechanism::Login]),
+        None => builder,
+    };
+    Ok(builder.port(port).timeout(Some(timeout)).build())
 }
 
 /// Delivers one prepared message. The outer deadline also bounds DNS and async I/O which
 /// individual SMTP command timeouts may not cover. Untrusted relay response text is discarded.
-pub async fn send(settings: &Settings<'_>, prepared: Prepared) -> Result<String, Failure> {
-    if settings.credential.is_some() {
-        return Err(Failure::CredentialUnavailable);
-    }
+/// With a `login`, the session connects to the credential's host and authenticates there.
+pub async fn send(
+    settings: &Settings<'_>,
+    roots: &Roots,
+    login: Option<&Login>,
+    prepared: Prepared,
+) -> Result<String, Failure> {
     if settings.timeout.is_zero() {
         return Err(Failure::RelayNotConfigured);
     }
-    let host = settings
-        .host
-        .filter(|host| !host.is_empty())
-        .ok_or(Failure::RelayNotConfigured)?;
-    let builder = match settings.tls {
-        Tls::None => AsyncSmtpTransport::<Tokio1Executor>::builder_dangerous(host),
-        Tls::StartTls => {
-            AsyncSmtpTransport::<Tokio1Executor>::starttls_relay(host).map_err(|_| Failure::Tls)?
-        }
-        Tls::Tls => AsyncSmtpTransport::<Tokio1Executor>::relay(host).map_err(|_| Failure::Tls)?,
+    let host = match login {
+        Some(login) => login.host.as_str(),
+        None => settings
+            .host
+            .filter(|host| !host.is_empty())
+            .ok_or(Failure::RelayNotConfigured)?,
     };
-    let transport = builder
-        .port(settings.port)
-        .timeout(Some(settings.timeout))
-        .build();
+    let transport = transport(
+        host,
+        settings.port,
+        settings.tls,
+        settings.timeout,
+        roots,
+        login,
+    )?;
     tokio::time::timeout(settings.timeout, transport.send(prepared.message))
         .await
         .map_err(|_| Failure::Timeout)?
         .map_err(classify)?;
     Ok(prepared.message_id)
+}
+
+/// One delivery attempt: with `notify.smtp.credential` set, read the credential through core's
+/// `notify.smtp` capability (bounded by `core_timeout`), then send. The opened secret lives only
+/// for this attempt. A credential over `Tls::None` fails before core is asked.
+pub async fn attempt(
+    settings: &Settings<'_>,
+    roots: &Roots,
+    core: &core_client::Client,
+    core_timeout: Duration,
+    prepared: Prepared,
+) -> Result<String, Failure> {
+    let login = match settings.credential {
+        None => None,
+        Some(_) if settings.tls == Tls::None => return Err(Failure::CredentialNeedsTls),
+        Some(_) => Some(
+            core.smtp_login(core_timeout)
+                .await
+                .map_err(|error| match error {
+                    core_client::VaultError::Unavailable => Failure::VaultUnavailable,
+                    core_client::VaultError::Refused(refusal) => refusal.failure(),
+                })?,
+        ),
+    };
+    send(settings, roots, login.as_ref(), prepared).await
+}
+
+/// Connects, upgrades, authenticates and quits, within `timeout` (the credential test, spec
+/// p3/05 C17). Only categorized failures come back.
+pub async fn verify(
+    port: u16,
+    tls: Tls,
+    timeout: Duration,
+    roots: &Roots,
+    login: &Login,
+) -> Result<(), Failure> {
+    if timeout.is_zero() {
+        return Err(Failure::Timeout);
+    }
+    let transport = transport(&login.host, port, tls, timeout, roots, Some(login))?;
+    match tokio::time::timeout(timeout, transport.test_connection()).await {
+        Err(_) => Err(Failure::Timeout),
+        Ok(Err(error)) => Err(classify(error)),
+        Ok(Ok(true)) => Ok(()),
+        Ok(Ok(false)) => Err(Failure::Protocol),
+    }
 }
 
 #[cfg(test)]
@@ -223,11 +352,6 @@ mod tests {
             prepare(&settings, &recipient, &rendered(), uuid::Uuid::nil()),
             Err(Failure::TooLarge)
         ));
-        settings.credential = Some("vault.named");
-        assert!(matches!(
-            prepare(&settings, &recipient, &rendered(), uuid::Uuid::nil()),
-            Err(Failure::CredentialUnavailable)
-        ));
         settings.host = None;
         assert!(matches!(
             prepare(&settings, &recipient, &rendered(), uuid::Uuid::nil()),
@@ -263,7 +387,10 @@ mod tests {
             uuid::Uuid::nil(),
         )
         .unwrap();
-        assert_eq!(send(&settings, prepared).await, Err(Failure::Timeout));
+        assert_eq!(
+            send(&settings, &Roots::webpki(), None, prepared).await,
+            Err(Failure::Timeout)
+        );
         task.await.unwrap();
     }
 }

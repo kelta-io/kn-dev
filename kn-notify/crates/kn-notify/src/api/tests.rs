@@ -192,12 +192,20 @@ impl Stack {
         let core_task = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
         let layers = Layers {
             definitions: crate::settings::definitions(),
-            values: vec![PlatformValue {
-                scope: Scope::Platform,
-                tier_id: None,
-                key: "notify.api.max-sends-per-hour".to_owned(),
-                value: 1.into(),
-            }],
+            values: vec![
+                PlatformValue {
+                    scope: Scope::Platform,
+                    tier_id: None,
+                    key: "notify.api.max-sends-per-hour".to_owned(),
+                    value: 1.into(),
+                },
+                PlatformValue {
+                    scope: Scope::Platform,
+                    tier_id: None,
+                    key: "notify.smtp.tls".to_owned(),
+                    value: "none".into(),
+                },
+            ],
             ..Layers::default()
         };
         let settings = NotifySettings::new(Settings::new(
@@ -216,6 +224,7 @@ impl Stack {
             Verifier::new(signer.keys(), AUDIENCE),
             Secret::new("internal-test-token".to_owned()),
             Live::from_fn(move || flag.load(Ordering::Acquire)),
+            crate::tls::Roots::webpki(),
         );
         let served = Served::start(api.clone()).await;
         Self {
@@ -391,6 +400,84 @@ async fn public_send_log_fresh_permissions_and_rate_limit(
     assert!(stack.core.principal_reads.load(Ordering::SeqCst) >= 4);
     stack.stop().await;
 }
+#[sqlx::test(migrations = false)]
+async fn credential_test_route_is_token_first_no_store_and_never_connects_over_plaintext(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let stack = Stack::new(pool, connect).await;
+    let url = format!("{}{CREDENTIAL_TESTS_PATH}", stack.served.url);
+    // A relay that records any connection: with `notify.smtp.tls` `none` nothing may reach it.
+    let relay = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let body = json!({
+        "credentialType": "smtp-login",
+        "properties": {"host": "localhost", "username": "kelta"},
+        "secret": {"password": "SECRET-PASSWORD"},
+        "timeoutMs": 1000
+    });
+    let response = stack
+        .http
+        .post(&url)
+        .header("authorization", "Bearer wrong")
+        .body(body.to_string())
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    assert!(response.text().await.unwrap().is_empty());
+    let response = stack
+        .http
+        .post(&url)
+        .header("authorization", "Bearer internal-test-token")
+        .body(body.to_string())
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+    let answer = json_response(response).await;
+    assert_eq!(
+        answer,
+        json!({"status": "FAILED", "code": "TLS_REQUIRED", "durationMs": 0})
+    );
+    assert!(
+        tokio::time::timeout(std::time::Duration::from_millis(50), relay.accept())
+            .await
+            .is_err(),
+        "TLS_REQUIRED must not connect"
+    );
+    for bad in [
+        json!({"credentialType": "github-token", "properties": {"host": "localhost", "username": "kelta"}, "secret": {"password": "SECRET-PASSWORD"}, "timeoutMs": 1000}),
+        json!({"credentialType": "smtp-login", "properties": {"host": "localhost", "username": "kelta"}, "secret": {"password": "SECRET-PASSWORD"}, "timeoutMs": 999}),
+        json!({"credentialType": "smtp-login", "properties": {"host": "local host", "username": "kelta"}, "secret": {"password": "SECRET-PASSWORD"}, "timeoutMs": 1000}),
+        json!({"credentialType": "smtp-login", "properties": {"host": "localhost", "username": "kelta"}, "secret": {"password": "SECRET-PASSWORD", "extra": 1}, "timeoutMs": 1000}),
+    ] {
+        let response = stack
+            .http
+            .post(&url)
+            .header("authorization", "Bearer internal-test-token")
+            .body(bad.to_string())
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+        let text = response.text().await.unwrap();
+        assert!(!text.contains("SECRET-PASSWORD") && !text.contains("kelta"));
+    }
+    stack.admission.store(false, Ordering::Release);
+    let response = stack
+        .http
+        .post(&url)
+        .header("authorization", "Bearer internal-test-token")
+        .body(body.to_string())
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    stack.stop().await;
+}
+
 #[sqlx::test(migrations = false)]
 async fn internal_send_is_token_first_idempotent_and_bypasses_public_cap(
     pool: PgPoolOptions,

@@ -34,6 +34,57 @@ target exports only `cargo-metadata.json`; the final distroless runtime excludes
 and all temporary Git/SSH configuration. The publisher verifies the exported source graph
 against this exact commit's lock before retaining immutable image evidence.
 
+## SMTP authentication through the vault (spec p3/05, security path)
+
+[Spec p3/05](https://github.com/kelta-io/kn-dev/blob/main/specs/p3/05-credentials-vault.md) C14,
+C17. `src/smtp.rs`, `src/core_client.rs` (`smtp_login`), `src/credential_test.rs`, `src/tls.rs`
+and the credential-test handler in `src/api.rs` are security paths: CODEOWNERS review.
+
+- **Delivery.** With `notify.smtp.credential` set, every attempt (`smtp::attempt`) calls core's
+  `POST /internal/vault/capabilities/notify.smtp/reads` (body `{}`, internal token, deadline
+  `notify.core-call.timeout-ms`). The request names nothing: core chooses the credential and checks
+  its type (`smtp-login`), the TLS mode and the binding to `notify.smtp.host`. `secret.password`
+  deserializes straight into `Secret<String>`; the login lives for that attempt only (no cache,
+  so a rotated secret is used on the next attempt). The session connects to the credential's
+  `host` on `notify.smtp.port` and authenticates with AUTH PLAIN or LOGIN, as offered. The
+  credential read runs under the attempt's lease renewal.
+- **TLS.** `starttls` is required STARTTLS (a relay that does not offer it fails `TLS_FAILED`,
+  never a plaintext fallback); `tls` is TLS from the first byte. The certificate is verified
+  against the host with the webpki roots plus `KN_TLS_EXTRA_CA_FILE` (optional bootstrap PEM of CA
+  certificates; kn-sdk-rust `kn_egress::{EXTRA_CA_VAR, Roots}`, kn-core's declaration, read once
+  in `Config::from_vars`; `tls::parameters` adds its extra certificates to lettre's webpki
+  roots; a bad file refuses startup). No setting skips
+  verification. With `none` a credential is never sent: the attempt fails
+  `CREDENTIAL_NEEDS_TLS` before core is called or a connection is made. Without a credential,
+  `none` still delivers (the Mailpit sink).
+- **Delivery codes** (`lastError`, `delivery::Failure`): core's `422` refusal is permanent with
+  its code, `CREDENTIAL_UNAVAILABLE`, `CREDENTIAL_NEEDS_TLS` or `CREDENTIAL_BINDING_MISMATCH` (an
+  unknown code is `CREDENTIAL_UNAVAILABLE`). A core timeout, transport failure, `5xx`, other status
+  or malformed answer is transient: `CREDENTIAL_UNAVAILABLE: The vault did not answer; the attempt
+  is retried`, with the normal backoff, then `ATTEMPTS_EXHAUSTED`. A relay `535` is the permanent
+  `RELAY_REJECTED (535)`. A failed handshake or certificate is `TLS_FAILED` (retried).
+- **`POST /internal/notify/credential-tests`** (core's `smtp-login` test, C17; internal token
+  first, `401` without a body; `503` until admitted): on the split internal listener and on the
+  shared loopback in `kn serve`. The request (`credentialType: smtp-login`, `properties.host`,
+  `properties.username`, `secret.password`, `timeoutMs` 1000–30000) is checked against the
+  vendored `smtp-login` bounds; a bad one is `400 INVALID_PAYLOAD` with a static detail. With
+  `notify.smtp.tls` `none` it answers `TLS_REQUIRED` without connecting; else it connects to
+  `properties.host` on `notify.smtp.port` with the TLS rules above, EHLO, AUTH, NOOP, QUIT within
+  `timeoutMs`. Answer `200 {status, code, durationMs}` with `Cache-Control: no-store`: `OK`,
+  `TLS_REQUIRED`, `UNREACHABLE`, `TIMEOUT`, `TLS_FAILED`, `REJECTED` (`535`),
+  `UNEXPECTED_ANSWER`. Neither body nor relay reply text is logged or answered.
+- **Vendored contracts** (`scripts/vendor-package.sh <kn-protocol> <ref>`): `package.json`,
+  `platform/setting-definitions.json` (`guard: true` on `notify.smtp.host`, `.port`, `.tls`,
+  `.credential`; the credential's `x-kn-ref` to `platform-credentials`),
+  `records/credential-types.json` (`smtp-login`: `host` binding and `username` properties,
+  `password` secret; `credential_types.rs`) and `routes.json`, byte-identical to kn-protocol.
+- **Tests**: `delivery::it` (vault auth, `tls none`, STARTTLS not offered, bad certificate,
+  core timeout, refusal codes, rotated secret) and `credential_test::it` run against the
+  in-process relay and vault stand-in of `src/test_smtp.rs` with the test-only CA and
+  `localhost` certificate in `tests/fixtures/*.test-only.pem`.
+- **Pins**: kn-sdk-rust v0.24.0 and kn-core at the exact rev of kelta-io/kn-core#172 for
+  integration; the kn-core pin moves to a tag after kn-core's release.
+
 ## Initial settings lifecycle
 
 The Notify config task subscribes before loading `Settings`, then runs its authoritative initial

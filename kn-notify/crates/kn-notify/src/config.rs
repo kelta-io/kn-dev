@@ -6,6 +6,9 @@ use url::Url;
 pub const CORE_URL: &str = "KN_CORE_URL";
 /// The split service's internal listener, separate from SERVER_PORT.
 pub const INTERNAL_PORT: &str = "KN_NOTIFY_INTERNAL_PORT";
+/// CA certificates the relay's TLS session trusts besides the webpki roots (kn-dev spec p3/05
+/// C14): kn-egress's declaration, the same one kn-core uses.
+pub const EXTRA_CA_FILE: &str = kn_egress::EXTRA_CA_VAR.name;
 /// Every extra environment variable this service consumes.
 pub const VARS: ServiceVars = ServiceVars {
     service: "kn-notify",
@@ -24,6 +27,7 @@ pub const VARS: ServiceVars = ServiceVars {
             secret: false,
             format: "integer 1-65535, different from SERVER_PORT; unset in all-in-one topology",
         },
+        kn_egress::EXTRA_CA_VAR,
     ],
 };
 /// Listener topology selected by the executable, never by an untrusted request.
@@ -41,12 +45,15 @@ pub struct Config {
     pub core_url: Url,
     /// A distinct split listener, or none when kn merges internal routes.
     pub internal_port: Option<u16>,
+    /// The relay's TLS trust, with `KN_TLS_EXTRA_CA_FILE` read once here.
+    pub tls_roots: crate::tls::Roots,
 }
 impl std::fmt::Debug for Config {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Config")
             .field("core_url", &"[configured]")
             .field("internal_port", &self.internal_port)
+            .field("tls_roots", &self.tls_roots)
             .finish()
     }
 }
@@ -131,11 +138,22 @@ impl Config {
                 }
             },
         };
-        match (core_url, internal_port) {
-            (Some(core_url), Some(internal_port)) if errors.is_empty() => Ok(Self {
-                core_url,
-                internal_port,
-            }),
+        let tls_roots =
+            match crate::tls::from_file(raw(vars, EXTRA_CA_FILE).map(std::path::Path::new)) {
+                Ok(roots) => Some(roots),
+                Err(text) => {
+                    problem(&mut errors, EXTRA_CA_FILE, text);
+                    None
+                }
+            };
+        match (core_url, internal_port, tls_roots) {
+            (Some(core_url), Some(internal_port), Some(tls_roots)) if errors.is_empty() => {
+                Ok(Self {
+                    core_url,
+                    internal_port,
+                    tls_roots,
+                })
+            }
             _ => Err(ConfigErrors(errors)),
         }
     }
@@ -204,5 +222,39 @@ mod tests {
         assert!(config.internal_port.is_none());
         let vars = BTreeMap::from([(INTERNAL_PORT.to_owned(), "8081".to_owned())]);
         assert!(Config::from_vars(&vars, Topology::AllInOne, 8080, Some(core)).is_err());
+    }
+    #[test]
+    fn the_extra_ca_file_is_read_once_and_a_bad_one_refuses_startup() {
+        let core = Url::parse("http://127.0.0.1:9090/").unwrap();
+        let fixture = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/ca.test-only.pem"
+        );
+        let vars = BTreeMap::from([(EXTRA_CA_FILE.to_owned(), fixture.to_owned())]);
+        let config =
+            Config::from_vars(&vars, Topology::AllInOne, 8080, Some(core.clone())).unwrap();
+        assert_eq!(config.tls_roots.extra().len(), 1);
+        let none = Config::from_vars(
+            &BTreeMap::new(),
+            Topology::AllInOne,
+            8080,
+            Some(core.clone()),
+        )
+        .unwrap();
+        assert_eq!(none.tls_roots.extra().len(), 0);
+        let key = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/localhost-key.test-only.pem"
+        );
+        for path in [key, "/nonexistent/kn-notify-ca.pem"] {
+            let vars = BTreeMap::from([(EXTRA_CA_FILE.to_owned(), path.to_owned())]);
+            let text = Config::from_vars(&vars, Topology::AllInOne, 8080, Some(core.clone()))
+                .err()
+                .unwrap()
+                .to_string();
+            assert!(text.contains(EXTRA_CA_FILE));
+            assert!(!text.contains("PRIVATE KEY"));
+        }
+        assert!(kn_config::check_declared(&[VARS]).is_empty());
     }
 }

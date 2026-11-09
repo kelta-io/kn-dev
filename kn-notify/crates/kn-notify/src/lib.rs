@@ -3,12 +3,15 @@
 //! Templates are read fresh from Core; queued mail content remains in tenant-scoped storage.
 pub mod cli;
 pub mod core_client;
+pub mod credential_test;
+pub mod credential_types;
 pub mod delivery;
 pub mod locale;
 pub mod settings;
 pub mod smtp;
 pub mod store;
 pub mod template;
+pub mod tls;
 
 pub mod admission;
 pub mod api;
@@ -20,6 +23,9 @@ pub mod queue;
 pub mod worker;
 
 pub mod wiring;
+
+#[cfg(test)]
+mod test_smtp;
 
 use kn_config::Bootstrap;
 use kn_db::{Db, DbOptions};
@@ -67,7 +73,7 @@ pub fn service(
     let api = api::Api::new_gated(
         db.clone(),
         outbox.clone(),
-        core,
+        core.clone(),
         settings.clone(),
         Verifier::new(
             AssertionKeys::from_pems(&bootstrap.assertion_public_keys)?,
@@ -75,6 +81,7 @@ pub fn service(
         ),
         bootstrap.internal_token.clone(),
         admission.live(),
+        config.tls_roots.clone(),
     );
     let mut routes = api::public(api.clone());
     if topology == config::Topology::AllInOne {
@@ -100,7 +107,14 @@ pub fn service(
         ))
         .background_task(wiring::relay(&db, outbox, nats.clone(), &settings))
         .background_task(
-            worker::Worker::new(db.clone(), nats.jetstream().clone(), settings.clone()).task(),
+            worker::Worker::new(
+                db.clone(),
+                nats.jetstream().clone(),
+                settings.clone(),
+                core.clone(),
+                config.tls_roots.clone(),
+            )
+            .task(),
         )
         .health_check(wiring::health(nats.clone()))
         .health_check(wiring::database_health(db.clone()))

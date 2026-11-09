@@ -6,7 +6,8 @@ use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::Value;
 use std::{sync::Arc, time::Duration};
 
-/// Reviewed protocol source ea1b39dab22f24a948574c84fb6ccaa04fac83df.
+/// Reviewed protocol source 3cd563ec70afdd4f267d2dcfcff872160793e65f (kn-protocol, spec p3/05:
+/// guard settings and the `notify.smtp.credential` reference).
 pub const DEFINITIONS_JSON: &str = include_str!("../package/platform/setting-definitions.json");
 /// The module's owned metadata manifest.
 pub const PACKAGE_JSON: &str = include_str!("../package/package.json");

@@ -13,6 +13,7 @@ workspace = true
 
 [dependencies]
 kn-config.workspace = true
+kn-egress.workspace = true
 kn-template.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -44,6 +45,8 @@ sqlx.workspace = true
 kn-telemetry.workspace = true
 
 clap.workspace = true
+rustls.workspace = true
+rustls-pki-types.workspace = true
 
 [dev-dependencies]
 kn-core.workspace = true
@@ -53,3 +56,5 @@ kn-nats = { workspace = true, features = ["testing"] }
 kn-settings = { workspace = true, features = ["testing"] }
 kn-service = { workspace = true, features = ["testing"] }
 insta.workspace = true
+tokio-rustls.workspace = true
+base64.workspace = true

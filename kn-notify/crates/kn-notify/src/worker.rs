@@ -1,6 +1,9 @@
 //! Supervised delivery: stop fetching on cancellation, drain in-flight work until the process
 //! deadline, and leave uncommitted leases recoverable when the supervisor aborts at that deadline.
-use crate::{delivery::AfterFailure, metrics, queue, settings::NotifySettings, smtp, store};
+use crate::{
+    core_client, delivery::AfterFailure, metrics, queue, settings::NotifySettings, smtp, store,
+    tls::Roots,
+};
 use async_nats::jetstream::{self, AckKind, Message};
 use futures::StreamExt as _;
 use kn_db::Db;
@@ -29,11 +32,26 @@ pub struct Worker {
     db: Db,
     js: jetstream::Context,
     settings: NotifySettings,
+    core: core_client::Client,
+    roots: Roots,
 }
 impl Worker {
     /// Constructs the worker; stream provisioning and schema checks are separate startup tasks.
-    pub fn new(db: Db, js: jetstream::Context, settings: NotifySettings) -> Self {
-        Self { db, js, settings }
+    /// `core` reads the relay credential per attempt; `roots` is the relay's TLS trust.
+    pub fn new(
+        db: Db,
+        js: jetstream::Context,
+        settings: NotifySettings,
+        core: core_client::Client,
+        roots: Roots,
+    ) -> Self {
+        Self {
+            db,
+            js,
+            settings,
+            core,
+            roots,
+        }
     }
     /// The background task name is part of the service wiring inventory.
     pub fn task(&self) -> kn_service::BackgroundTask {
@@ -167,7 +185,14 @@ impl Worker {
             attempt.id,
         ) {
             Ok(prepared) => {
-                let future = smtp::send(&settings, prepared);
+                // The credential read and the SMTP session share the lease renewal below.
+                let future = smtp::attempt(
+                    &settings,
+                    &self.roots,
+                    &self.core,
+                    values.core_timeout(),
+                    prepared,
+                );
                 tokio::pin!(future);
                 let heartbeat = (values.lease() / 3).max(Duration::from_millis(1));
                 let mut renew = tokio::time::interval(heartbeat);
