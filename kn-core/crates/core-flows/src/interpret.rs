@@ -9,9 +9,13 @@
 //! `resultPath` writes it into the state's raw input (`null` discards it, default `$`); and
 //! `outputPath` selects what the next state reads. A singular query that selects nothing is
 //! `States.PathNotFound`; a value is never read as `""` (C7).
+//!
+//! A wait (spec p3/08) is [`wait`]: its due time, or the signal it waits for. A due time at or
+//! before now ends it at once; otherwise the engine parks the run and [`resumed`] ends it.
 
 use std::cmp::Ordering;
 
+use jiff::{SignedDuration, Timestamp};
 use serde_json::{Map, Value};
 
 use crate::errors::{self, FlowError};
@@ -26,6 +30,8 @@ pub struct Limits {
     pub max_map_items: usize,
     /// `flows.map.max-concurrency`: the most items at once, whatever the map asks.
     pub max_map_concurrency: u64,
+    /// `flows.wait.max-seconds`: the furthest due time from now (spec p3/08 C3).
+    pub max_wait_seconds: u64,
 }
 
 impl Default for Limits {
@@ -35,6 +41,7 @@ impl Default for Limits {
             max_state_bytes: 262_144,
             max_map_items: 1000,
             max_map_concurrency: 10,
+            max_wait_seconds: 31_536_000,
         }
     }
 }
@@ -83,6 +90,24 @@ pub enum Action {
         /// Items that may fail.
         tolerated: u64,
     },
+    /// A wait that has not ended: the run waits (spec p3/08 C4).
+    Wait(Wait),
+}
+
+/// What a waiting wait waits for (spec p3/08 C2, C9, C11, C12).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Wait {
+    /// A time wait, until its due time.
+    Until(Timestamp),
+    /// A signal wait.
+    Signal {
+        /// The signal's name.
+        name: String,
+        /// Its key: `None` takes only a signal sent without one.
+        key: Option<String>,
+        /// `timeoutSeconds`: then `States.Timeout`.
+        timeout_seconds: Option<u64>,
+    },
 }
 
 /// The machine at `pointer` of `definition` (`""`: the definition; a parallel branch
@@ -120,16 +145,17 @@ pub fn state_type(state: &Value) -> &str {
     text(state, "type").unwrap_or_default()
 }
 
-/// Runs `state` on the run state `raw`.
+/// Runs `state` on the run state `raw`, now.
 pub fn execute(state: &Value, raw: &Value, limits: &Limits) -> Action {
-    match run(state, raw, limits) {
+    match run(state, raw, limits, Timestamp::now()) {
         Ok(action) => action,
         Err(error) => Action::Error(error),
     }
 }
 
-fn run(state: &Value, raw: &Value, limits: &Limits) -> Result<Action, FlowError> {
+fn run(state: &Value, raw: &Value, limits: &Limits, now: Timestamp) -> Result<Action, FlowError> {
     match state_type(state) {
+        "wait" => Ok(wait(state, raw, now, limits)),
         "pass" => {
             let effective = effective_input(state, raw)?;
             let result = match (state.get("result"), state.get("parameters")) {
@@ -238,6 +264,115 @@ fn run(state: &Value, raw: &Value, limits: &Limits) -> Result<Action, FlowError>
             errors::TASK_FAILED,
             format!("state type '{other}' has no engine"),
         )),
+    }
+}
+
+/// Starts the wait `state` at `now` on the run state `raw` (spec p3/08 C2, C3, C12): a time
+/// wait due at or before `now` ends at once; otherwise [`Action::Wait`]. A value read from the
+/// run state that the wait cannot take raises `States.WaitInvalid`, never coerced; a query that
+/// selects nothing raises `States.PathNotFound`.
+pub fn wait(state: &Value, raw: &Value, now: Timestamp, limits: &Limits) -> Action {
+    let waited = effective_input(state, raw).and_then(|effective| waits_for(state, &effective, now, limits));
+    match waited {
+        Ok(Wait::Until(due)) if due <= now => resumed(state, raw, None, limits),
+        Ok(waits) => Action::Wait(waits),
+        Err(error) => Action::Error(error),
+    }
+}
+
+fn wait_invalid(rule: &str) -> FlowError {
+    FlowError::new(errors::WAIT_INVALID, rule)
+}
+
+fn waits_for(state: &Value, effective: &Value, now: Timestamp, limits: &Limits) -> Result<Wait, FlowError> {
+    if let Some(signal) = state.get("signal") {
+        let name = text(signal, "name").unwrap_or_default().to_owned();
+        let key = match (signal.get("key"), text(signal, "keyPath")) {
+            (Some(Value::String(key)), _) => Some(key.clone()),
+            (_, Some(path)) => Some(key_of(&read(path, effective)?, path)?),
+            _ => None,
+        };
+        return Ok(Wait::Signal {
+            name,
+            key,
+            timeout_seconds: state.get("timeoutSeconds").and_then(Value::as_u64),
+        });
+    }
+    let due = if let Some(seconds) = state.get("seconds") {
+        after(now, seconds, "seconds")?
+    } else if let Some(path) = text(state, "secondsPath") {
+        after(now, &read(path, effective)?, path)?
+    } else if let Some(timestamp) = state.get("timestamp") {
+        timestamp_of(timestamp, "timestamp")?
+    } else if let Some(path) = text(state, "timestampPath") {
+        timestamp_of(&read(path, effective)?, path)?
+    } else {
+        return Err(wait_invalid("the wait names no wait member"));
+    };
+    let limit = i64::try_from(limits.max_wait_seconds).unwrap_or(i64::MAX);
+    if due.duration_since(now) > SignedDuration::from_secs(limit) {
+        return Err(wait_invalid(&format!(
+            "the due time is more than flows.wait.max-seconds ({limit}) from now"
+        )));
+    }
+    Ok(Wait::Until(due))
+}
+
+/// `now` plus `seconds`, an integer of at least 0 (a JSON number without a fraction).
+fn after(now: Timestamp, seconds: &Value, member: &str) -> Result<Timestamp, FlowError> {
+    let seconds = seconds
+        .as_u64()
+        .ok_or_else(|| wait_invalid(&format!("{member} is not an integer of at least 0")))?;
+    i64::try_from(seconds)
+        .ok()
+        .and_then(|s| now.checked_add(SignedDuration::from_secs(s)).ok())
+        .ok_or_else(|| wait_invalid(&format!("{member} is past the latest date-time")))
+}
+
+/// An RFC 3339 date-time with an offset.
+fn timestamp_of(value: &Value, member: &str) -> Result<Timestamp, FlowError> {
+    value
+        .as_str()
+        .and_then(|text| text.parse::<Timestamp>().ok())
+        .ok_or_else(|| wait_invalid(&format!("{member} is not a date-time with an offset")))
+}
+
+/// A signal key read from the run state: a string of 1 to 200 characters, or an integer as its
+/// decimal digits (spec p3/08 C12).
+fn key_of(value: &Value, path: &str) -> Result<String, FlowError> {
+    let key = match value {
+        Value::String(key) => Some(key.clone()),
+        Value::Number(n) if n.is_i64() || n.is_u64() => Some(n.to_string()),
+        _ => None,
+    };
+    key.filter(|k| (1..=200).contains(&k.chars().count()))
+        .ok_or_else(|| wait_invalid(&format!("{path} is not a string of 1 to 200 characters or an integer")))
+}
+
+/// Ends the wait `state` that waited on the run state `raw` (spec p3/08 C10): a signal wait with
+/// a `resultPath` writes the signal's `payload` there; any other wait passes its effective input
+/// through. Then `outputPath`, the state size and the transition.
+pub fn resumed(state: &Value, raw: &Value, payload: Option<Value>, limits: &Limits) -> Action {
+    let combined = match (state.get("resultPath").and_then(Value::as_str), payload) {
+        (Some(path), Some(payload)) => {
+            let mut combined = raw.clone();
+            write(&mut combined, path, payload).map(|()| combined)
+        }
+        _ => effective_input(state, raw),
+    };
+    let output = match combined.and_then(|combined| output(state, combined)) {
+        Ok(output) => output,
+        Err(error) => return Action::Error(error),
+    };
+    if let Err(error) = check_size(&output, limits) {
+        return Action::Error(error);
+    }
+    match text(state, "next") {
+        Some(next) => Action::Next {
+            next: next.to_owned(),
+            state: output,
+        },
+        None => Action::End { output },
     }
 }
 

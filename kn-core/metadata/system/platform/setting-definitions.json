@@ -3566,6 +3566,57 @@
       "exposure": "admin"
     },
     {
+      "key": "flows.wait.max-seconds",
+      "label": "Longest wait",
+      "description": "The longest a wait waits: a wait's seconds, a due time from now, and a signal wait's timeoutSeconds (spec p3/08 C1, C3). A literal over it is refused on save; a value read from the run state over it raises States.WaitInvalid.",
+      "category": "flows",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 315360000
+      },
+      "default": 31536000,
+      "allowedScopes": [
+        "platform",
+        "tier"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "flows.signal.max-payload-bytes",
+      "label": "Signal payload size",
+      "description": "The largest signal payload, as compact JSON (spec p3/08 C8): a larger one is 400 maxBytes.",
+      "category": "flows",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1048576
+      },
+      "default": 65536,
+      "allowedScopes": [
+        "platform",
+        "tier"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "flows.signal.max-pending-per-run",
+      "label": "Pending signals per run",
+      "description": "The most PENDING signals one run tree holds (spec p3/08 C8): another that no wait takes is 409 FLOW_SIGNAL_BUFFER_FULL.",
+      "category": "flows",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 10000
+      },
+      "default": 100,
+      "allowedScopes": [
+        "platform",
+        "tier"
+      ],
+      "exposure": "admin"
+    },
+    {
       "key": "vault.secret.max-bytes",
       "label": "Credential secret size",
       "description": "The largest secret a credential holds, in bytes of its RFC 8785 form; a larger one is refused at /data/attributes/secret (spec p3/05 C22).",

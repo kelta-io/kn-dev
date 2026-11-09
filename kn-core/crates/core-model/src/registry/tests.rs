@@ -54,6 +54,7 @@ fn built_from_embedded_package_without_db() {
             "flows",
             "flow-runs",
             "flow-run-steps",
+            "flow-signals",
             "credential-types",
             "credentials",
             "credential-tests"

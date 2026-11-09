@@ -1,5 +1,6 @@
 ---
 source: crates/kn-core/src/wiring.rs
+assertion_line: 365
 expression: "lines.join(\"\\n\")"
 ---
 tenants on AnyUpdate: tenants.edition
@@ -687,6 +688,7 @@ flows on AnyCreate: flows.layout
 flows on AnyCreate: flows.name
 flows on AnyCreate: flows.outputSchema
 flows on AnyCreate: flows.runAs
+flows on AnyCreate: flows.signals
 flows on AnyCreate: flows.trigger
 flows on AnyCreate: trigger-types.configSchema
 flows on AnyCreate: trigger-types.inputSchemaAllowed
@@ -707,6 +709,7 @@ flows on AnyUpdate: flows.layout
 flows on AnyUpdate: flows.name
 flows on AnyUpdate: flows.outputSchema
 flows on AnyUpdate: flows.runAs
+flows on AnyUpdate: flows.signals
 flows on AnyUpdate: flows.trigger
 flows on AnyUpdate: trigger-types.configSchema
 flows on AnyUpdate: trigger-types.inputSchemaAllowed
@@ -731,6 +734,15 @@ flow-runs on AnyCreate: flows.active
 flow-runs on AnyCreate: flows.inputSchema
 flow-runs on AnyCreate: flows.name
 flow-runs on AnyUpdate: flow-runs.status
+flow-signals on AnyCreate: flow-runs.flow
+flow-signals on AnyCreate: flow-runs.flowVersion
+flow-signals on AnyCreate: flow-runs.parentRun
+flow-signals on AnyCreate: flow-runs.status
+flow-signals on AnyCreate: flow-runs.waiting
+flow-signals on AnyCreate: flow-signals.key
+flow-signals on AnyCreate: flow-signals.name
+flow-signals on AnyCreate: flow-signals.run
+flow-signals on AnyCreate: flow-signals.status
 credential-types on write key: credential-types.key
 credential-types on write key: credentials.credentialType
 credential-types on write key: credentials.name

@@ -47,6 +47,7 @@ files=(
   flows/flow-run-trigger.v1.schema.json
   flows/flow-run-error.v1.schema.json
   flows/flow-layout.v1.schema.json
+  flows/flow-signals.v1.schema.json
   catalogs/trigger-types.v1.schema.json
   catalogs/flow-tools.v1.schema.json
   vault/credential-type-schema.v1.schema.json

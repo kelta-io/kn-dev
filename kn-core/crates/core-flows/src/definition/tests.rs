@@ -16,12 +16,19 @@ fn corpus_context(corpus: &Value) -> Context {
         max_bytes: limits["maxBytes"].as_u64().unwrap(),
         max_depth: limits["maxDepth"].as_u64().unwrap(),
         max_retry: limits["maxRetry"].as_u64().unwrap(),
+        max_wait_seconds: limits["maxWaitSeconds"].as_u64().unwrap(),
     };
     out.unavailable_state_types = context["unavailableStateTypes"]
         .as_array()
         .unwrap()
         .iter()
         .map(|t| t.as_str().unwrap().to_owned())
+        .collect();
+    out.signals = context["signals"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s.as_str().unwrap().to_owned())
         .collect();
     for tool in context["tools"].as_array().unwrap() {
         out.tools.insert(
@@ -225,4 +232,39 @@ fn reserved_tool_kinds_are_not_runnable() {
     assert_eq!(problems.len(), 1);
     assert_eq!(problems[0].code, FLOW_NOT_RUNNABLE);
     assert_eq!(problems[0].pointer, "/states/P/branches/0/states/X/tool");
+}
+
+/// Spec p3/08 C7: a signal wait names a signal the flow declares, in the definition, a parallel
+/// branch or a map iterator; removing a declaration a wait still names refuses the save.
+#[test]
+fn signal_names_are_declared() {
+    let wait = json!({"type": "wait", "signal": {"name": "go"}, "end": true});
+    let definition = json!({"startAt": "P", "states": {
+        "P": {"type": "parallel", "branches": [{"startAt": "W", "states": {"W": wait}}], "next": "M"},
+        "M": {"type": "map", "iterator": {"startAt": "W", "states": {"W": wait}}, "next": "W"},
+        "W": wait,
+    }});
+    let mut context = Context::new(Some("manual"));
+    context.signals.insert("go".into());
+    assert_eq!(validate(&definition, &context), Vec::new());
+    context.signals.clear();
+    context.signals.insert("other".into());
+    let pointers: Vec<(String, &str)> = validate(&definition, &context)
+        .into_iter()
+        .map(|p| (p.pointer, p.code))
+        .collect();
+    assert_eq!(
+        pointers,
+        vec![
+            (
+                "/states/M/iterator/states/W/signal/name".to_owned(),
+                crate::FLOW_SIGNAL_UNDECLARED
+            ),
+            (
+                "/states/P/branches/0/states/W/signal/name".to_owned(),
+                crate::FLOW_SIGNAL_UNDECLARED
+            ),
+            ("/states/W/signal/name".to_owned(), crate::FLOW_SIGNAL_UNDECLARED),
+        ]
+    );
 }

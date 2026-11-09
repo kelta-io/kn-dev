@@ -6,16 +6,18 @@
 //! `inputSchemaAllowed` (`inputSchemaNotAllowed`), `layout` against `flow-layout.v1` (spec p3/13
 //! C5, C10), the schemas, and, on activation,
 //! the run-as user's email naming a user of the tenant (`reference`) and, on activation, an active
-//! one when the trigger type needs it (`required`, `runAsInactive`, C7). Only when
-//! every field passes is `definition` checked by core-flows against the tenant's tools and the
-//! `flows.definition.*` limits: each problem one `422` error with its `FLOW_*` code at its member
-//! (C3), and an active flow that names a tool no engine runs yet is `422 FLOW_NOT_RUNNABLE`.
+//! one when the trigger type needs it (`required`, `runAsInactive`, C7), and the declared
+//! `signals` (spec p3/08 C7: names, members and payload schemas). Only when every field passes is
+//! `definition` checked by core-flows against the tenant's tools, the declared signals, the
+//! `flows.definition.*` limits and `flows.wait.max-seconds`: each problem one `422` error with
+//! its `FLOW_*` code at its member (C3), and an active flow that names a tool no engine runs yet is
+//! `422 FLOW_NOT_RUNNABLE`.
 //!
 //! `flow-tools` rows of kind `core` and `port` come from packages; a tenant writes only subflow
 //! tools (kind `flow`, C11), keyed `tenant.…`, naming a flow with an `inputSchema`. The reference
 //! guards check that the named flow exists and refuse its delete while a tool names it.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, LazyLock};
 
 use core_catalogs::json_schema;
@@ -154,6 +156,79 @@ fn schema_problems(row: &Record, field: &str, backtrack_limit: usize) -> Vec<Fie
     }
 }
 
+/// The most signals a flow declares (kn-protocol `flow-signals.v1`).
+const MAX_SIGNALS: usize = 50;
+
+/// `signals` (spec p3/08 C7): an object of signal names, each `{description?, payloadSchema?}`
+/// with a payload schema of spec p1/04's subset. Answers the problems and the declared names.
+fn signal_problems(row: &Record, backtrack_limit: usize) -> (Vec<FieldError>, BTreeSet<String>) {
+    let mut errors = Vec::new();
+    let mut names = BTreeSet::new();
+    let signals = match row.get("signals") {
+        None | Some(Value::Null) => return (errors, names),
+        Some(Value::Object(signals)) => signals,
+        Some(_) => {
+            errors.push(FieldError::new(
+                "signals",
+                "type",
+                "signals is an object of signal names",
+            ));
+            return (errors, names);
+        }
+    };
+    if signals.len() > MAX_SIGNALS {
+        errors.push(FieldError::new(
+            "signals",
+            "maxItems",
+            format!("A flow declares at most {MAX_SIGNALS} signals"),
+        ));
+    }
+    for (name, declaration) in signals {
+        let at = format!("signals/{}", name.replace('~', "~0").replace('/', "~1"));
+        if !core_flows::is_signal_name(name) {
+            errors.push(FieldError::new(
+                &at,
+                "pattern",
+                "A signal name is a lower-case letter, then letters, digits or -",
+            ));
+            continue;
+        }
+        names.insert(name.clone());
+        let Some(declaration) = declaration.as_object() else {
+            errors.push(FieldError::new(&at, "type", "A signal declaration is an object"));
+            continue;
+        };
+        for (member, value) in declaration {
+            match member.as_str() {
+                "description" => match value.as_str() {
+                    Some(text) if text.chars().count() <= 1000 => {}
+                    Some(_) => errors.push(FieldError::new(
+                        &format!("{at}/description"),
+                        "maxLength",
+                        "A description is at most 1000 characters",
+                    )),
+                    None => errors.push(FieldError::new(
+                        &format!("{at}/description"),
+                        "type",
+                        "A description is a string",
+                    )),
+                },
+                "payloadSchema" => errors.extend(
+                    json_schema::check_schema(value, backtrack_limit)
+                        .into_iter()
+                        .map(|problem| FieldError::new(&format!("{at}/payloadSchema"), "format", problem)),
+                ),
+                other => errors.push(FieldError::new(
+                    &format!("{at}/{}", other.replace('~', "~0").replace('/', "~1")),
+                    "additionalProperties",
+                    format!("'{other}' is not a member of a signal declaration"),
+                )),
+            }
+        }
+    }
+    (errors, names)
+}
+
 /// `definition`'s problems as the write's refusal, each at its member.
 fn refusal(problems: Vec<Problem>) -> WriteError {
     WriteError::View {
@@ -202,16 +277,18 @@ impl Rules {
             max_bytes: view.u64_or(core_flows::MAX_BYTES, seeded.max_bytes),
             max_depth: view.u64_or(core_flows::MAX_DEPTH, seeded.max_depth),
             max_retry: view.u64_or(core_flows::MAX_RETRY, seeded.max_retry),
+            max_wait_seconds: view.u64_or(core_flows::MAX_WAIT_SECONDS, seeded.max_wait_seconds),
         })
     }
 
-    /// The field checks; the trigger type row when `trigger.type` names one.
+    /// The field checks; the trigger type row when `trigger.type` names one, and the declared
+    /// signal names.
     async fn fields(
         context: &HookContext<'_>,
         tx: &mut Tx<'_, '_>,
         before: Option<&Record>,
         after: &Record,
-    ) -> Result<(Vec<FieldError>, Option<Record>), WriteError> {
+    ) -> Result<(Vec<FieldError>, Option<Record>, BTreeSet<String>), WriteError> {
         let limit = backtrack_limit(context.collection, "name");
         let mut errors = Vec::new();
         let trigger = after.get("trigger").cloned().unwrap_or(Value::Null);
@@ -242,6 +319,8 @@ impl Rules {
         }
         errors.extend(schema_problems(after, "inputSchema", limit));
         errors.extend(schema_problems(after, "outputSchema", limit));
+        let (signal_errors, signals) = signal_problems(after, limit);
+        errors.extend(signal_errors);
         // C11, C13: a subflow tool's parameters are its flow's input schema.
         if let (Some(before), false) = (before, present(after, "inputSchema"))
             && present(before, "inputSchema")
@@ -294,7 +373,7 @@ impl Rules {
                 }
             }
         }
-        Ok((errors, trigger_type))
+        Ok((errors, trigger_type, signals))
     }
 
     /// The tools `definition` names that exist, a subflow tool with its flow's input schema.
@@ -350,7 +429,7 @@ impl ValidatorHook for Rules {
         after: &'a Record,
     ) -> BoxFuture<'a, Result<Vec<FieldError>, WriteError>> {
         async move {
-            let (errors, trigger_type) = Self::fields(&context, tx, before, after).await?;
+            let (errors, trigger_type, signals) = Self::fields(&context, tx, before, after).await?;
             if !errors.is_empty() {
                 return Ok(errors);
             }
@@ -358,6 +437,7 @@ impl ValidatorHook for Rules {
             let definition = after.get("definition").unwrap_or(&null);
             let mut flow = Context::new(trigger_type.as_ref().and_then(|row| text(row, "key")));
             flow.limits = self.limits(tx).await?;
+            flow.signals = signals;
             flow.tools = Self::tools(&context, tx, definition).await?;
             let mut problems = core_flows::validate(definition, &flow);
             if problems.is_empty() && after.get("active").and_then(Value::as_bool) == Some(true) {
@@ -388,6 +468,7 @@ impl ValidatorHook for Rules {
                         "trigger",
                         "inputSchema",
                         "outputSchema",
+                        "signals",
                         "definition",
                         "runAs",
                         "layout",

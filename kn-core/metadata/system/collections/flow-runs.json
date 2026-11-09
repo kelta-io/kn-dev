@@ -127,6 +127,12 @@
       "description": "States it executed, attempts included."
     },
     {
+      "name": "waiting",
+      "type": "JSON",
+      "systemMaintained": true,
+      "description": "What a WAITING run waits for (spec p3/08 C5): {state, step, until, signal: {name, key}}; until is a time wait's due time or a signal wait's timeout, signal a signal wait's. Null when the run is not waiting."
+    },
+    {
       "name": "mode",
       "type": "STRING",
       "validation": {

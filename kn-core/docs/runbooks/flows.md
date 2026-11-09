@@ -12,6 +12,7 @@ transaction that binds it.
 |---|---|
 | `QUEUED` | written with its first step job; no step has run |
 | `RUNNING` | a step ran; `current_state` is where it is, `awaiting` set while it waits on child runs |
+| `WAITING` | at a `wait` state (spec p3/08); `waiting` says on what: `until` (a due time or a signal timeout), `signal` (`{name, key}`) |
 | `SUCCEEDED` | ended; `output` is the run's output |
 | `FAILED` | `error` is `{name, cause}`; run-level names: `States.RunTimeout`, `Flow.StepLimitExceeded`, `States.Abandoned` |
 | `CANCELLED` | a user cancelled it or its parent, or a sibling's failure cancelled it |
@@ -32,8 +33,9 @@ WHERE r.status IN ('QUEUED', 'RUNNING') AND r.deadline_at < now() - interval '5 
 ORDER BY r.deadline_at LIMIT 50;
 ```
 
-Its queue jobs (`payload->>'runId'` is the run; `token` a step, `wait` a child's wake,
-`deadline` the run timeout):
+Its queue jobs (`payload->>'runId'` is the run; `token` a step, `wait` a child's wake, `wait` with
+`resume` a time wait's end, `wait` with `signal` a delivered signal, `wait` with `timeout` a signal
+wait's timeout, `deadline` the run timeout):
 
 ```sql
 SELECT id, kind, payload, attempts, run_at, lease IS NOT NULL AS leased, leased_until
@@ -49,6 +51,36 @@ FROM job_queue WHERE tenant_id = $1 AND payload->>'runId' = $2;
 - **A leased job past `leased_until`**: its process died; any process reclaims it. The state in
   flight runs again with the same step id, at most `maxAttempts` (3) times, then the run fails
   with `States.Abandoned`.
+
+## A waiting run
+
+A `WAITING` run holds no thread and no lease: its resume is a queue job, and its deadline job
+still ends it at the run's timeout. List them with `filter[status]=WAITING` on
+`GET /{slug}/api/flow-runs`, or:
+
+```sql
+SELECT tenant_id, id, flow_name, waiting, deadline_at FROM flow_run
+WHERE status = 'WAITING' ORDER BY step_started_at LIMIT 50;
+```
+
+- **A time wait** (`waiting.until`, no `signal`): it resumes at `until`. A resume job runs at most
+  100 ms late plus the queue's poll; an earlier one enqueues itself again.
+- **A signal wait** (`waiting.signal`): send the signal it waits for, as an admin with
+  `MANAGE_WORKFLOWS`, to the **root** run (`root_run_id`), with the same `key`:
+
+  ```http
+  POST /{slug}/api/flow-signals
+  {"data": {"type": "flow-signals", "attributes": {"name": "<name>", "key": "<key or null>",
+    "payload": {}}, "relationships": {"run": {"data": {"type": "flow-runs", "id": "<root>"}}}}}
+  ```
+
+  `DELIVERED` resumed a wait; `PENDING` means no wait of that name and key waits yet (check the
+  key). `GET /{slug}/api/flow-runs/{id}/signals` lists what the run was sent.
+- **Or cancel it** (`PATCH` with `status: CANCELLED`): its wait step is `CANCELLED`, its pending
+  signals `DISCARDED`, and its resume job does nothing.
+
+`409 FLOW_SIGNAL_BUFFER_FULL` means the run holds `flows.signal.max-pending-per-run` signals no
+wait took: look for a wrong `name` or `key` at the sender before raising the limit.
 
 ## Dead step jobs
 

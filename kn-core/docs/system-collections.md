@@ -43,6 +43,7 @@ audit fields first, R2). How they are defined, checked and installed:
 | [`flows`](#flows) | `flow` | core package | `config` |
 | [`flow-runs`](#flow-runs) | `flow_run` | core package | `log` |
 | [`flow-run-steps`](#flow-run-steps) | `flow_run_step` | core package | `log` |
+| [`flow-signals`](#flow-signals) | `flow_signal` | core package | `log` |
 | [`credential-types`](#credential-types) | `credential_type` | core package | `config` |
 | [`credentials`](#credentials) | `credential` | core package | `config` |
 | [`credential-tests`](#credential-tests) | `credential_test` | core package | `log` |
@@ -835,6 +836,7 @@ Immutable: `name`.
 | `trigger` | `JSON` | `trigger` | required | What starts it (kn-protocol flow-trigger.v1): a trigger-types key and its config, checked against that type's configSchema. |
 | `inputSchema` | `JSON` | `input_schema` |  | The JSON Schema (spec p1/04's subset) of a launch's input; a subflow tool's parameters. |
 | `outputSchema` | `JSON` | `output_schema` |  | The JSON Schema of the flow's result; a subflow tool's output. |
+| `signals` | `JSON` | `signals` |  | The signals its waits may wait for (kn-protocol flow-signals.v1, spec p3/08 C7): each member a signal name, with an optional description and payloadSchema (spec p1/04's subset). A signal wait naming no member is 422 FLOW_SIGNAL_UNDECLARED. |
 | `definition` | `JSON` | `definition` | required | The state machine (kn-protocol flow-definition.v1): startAt and states. Each problem is a 422 FLOW_* error at its member. |
 | `runAs` | `STRING` | `run_as` | ≤ 320 chars | The email of the user a run acts as: it must name a user of the tenant, and an active flow whose trigger type requiresRunAs needs an ACTIVE one. An access attribute: a run acts with this user's permissions. |
 | `stepLogging` | `STRING` | `step_logging` | required, default `"full"`, one of full, errors, none | What a run records per step: every step, failed steps only, or none. |
@@ -871,6 +873,7 @@ Immutable: `flow`, `input`, `test`, `mode`, `retryOf`.
 | `startedAt` | `DATETIME` | `started_at` | system-maintained | When its first state ran. |
 | `finishedAt` | `DATETIME` | `finished_at` | system-maintained | When it ended. |
 | `stepCount` | `INTEGER` | `step_count` | system-maintained | States it executed, attempts included. |
+| `waiting` | `JSON` | `waiting` | system-maintained | What a WAITING run waits for (spec p3/08 C5): {state, step, until, signal: {name, key}}; until is a time wait's due time or a signal wait's timeout, signal a signal wait's. Null when the run is not waiting. |
 | `mode` | `STRING` | `mode` | ≤ 12 chars, pattern `^(full\|from-failure)$` | A retry's mode: full (from startAt) or from-failure (at the failed state, with the run state before it). |
 | `parentRun` | `LOOKUP` → `flow-runs` | `parent_run_id` | system-maintained | The run whose subflow task, parallel branch or map item started it. |
 | `retryOf` | `LOOKUP` → `flow-runs` | `retry_of_id` |  | The FAILED or CANCELLED run it retries. A retry names it. |
@@ -893,7 +896,7 @@ Flow run steps · table `flow_run_step` · core package · kind `log` · tenancy
 | `stateName` | `STRING` | `state_name` | system-maintained, ≤ 200 chars | The state. |
 | `stateType` | `STRING` | `state_type` | system-maintained, ≤ 20 chars | The state's type. |
 | `tool` | `STRING` | `tool` | system-maintained, ≤ 100 chars | A task's tool. |
-| `status` | `STRING` | `status` | system-maintained, ≤ 10 chars, pattern `^(RUNNING\|SUCCEEDED\|FAILED)$` | RUNNING, SUCCEEDED or FAILED. |
+| `status` | `STRING` | `status` | system-maintained, ≤ 10 chars, pattern `^(RUNNING\|WAITING\|SUCCEEDED\|FAILED\|CANCELLED)$` | RUNNING, WAITING (a wait that has not ended, spec p3/08 C5), SUCCEEDED, FAILED or CANCELLED (its run was cancelled while it ran or waited). |
 | `attempt` | `INTEGER` | `attempt` | system-maintained | The attempt of the state, from 1. |
 | `caught` | `BOOLEAN` | `caught` | system-maintained | A catch took its error. |
 | `retrying` | `BOOLEAN` | `retrying` | system-maintained | A retry of the state follows. |
@@ -904,6 +907,29 @@ Flow run steps · table `flow_run_step` · core package · kind `log` · tenancy
 | `startedAt` | `DATETIME` | `started_at` | system-maintained | When the attempt started. |
 | `finishedAt` | `DATETIME` | `finished_at` | system-maintained | When it ended. |
 | `durationMs` | `INTEGER` | `duration_ms` | system-maintained | How long it took. |
+
+## `flow-signals`
+
+A signal sent to a root flow run (spec p3/08 C8, C13): POST names the run, the signal's name, an optional key and payload. It ends the wait in the run tree that started waiting first for that name and key (DELIVERED), else waits for one (PENDING); when the run ends first it is DISCARDED. Never updated or deleted by a client; readable and sent with MANAGE_WORKFLOWS only.
+
+Flow signals · table `flow_signal` · core package · kind `log` · tenancy `tenant` · natural key `name`
+
+Immutable: `run`, `name`, `key`, `payload`.
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `run` | `LOOKUP` → `flow-runs` | `run_id` | required | The root run it is sent to; a run another run started is refused (FLOW_RUN_NOT_ROOT). |
+| `name` | `STRING` | `name` | required, ≤ 63 chars, pattern `^[a-z][a-z0-9-]{0,62}$` | A signal the run's flow version declares in its signals (FLOW_SIGNAL_UNDECLARED otherwise). |
+| `key` | `STRING` | `key` | ≤ 200 chars | Tells apart waits for the same signal in one run tree; empty matches only a wait without a key. |
+| `payload` | `JSON` | `payload` |  | The wait's result at its resultPath; checked against the declaration's payloadSchema and flows.signal.max-payload-bytes. |
+| `status` | `STRING` | `status` | system-maintained, ≤ 10 chars, pattern `^(PENDING\|DELIVERED\|DISCARDED)$` | PENDING, DELIVERED or DISCARDED. |
+| `deliveredTo` | `LOOKUP` → `flow-run-steps` | `delivered_to_id` | system-maintained | The wait's step that took it. |
+| `deliveredAt` | `DATETIME` | `delivered_at` | system-maintained | When a wait took it. |
+| `sentBy` | `LOOKUP` → `users` | `sent_by_id` | system-maintained | The user who sent it. The resumed run still acts as its own actor. |
 
 ## `credential-types`
 

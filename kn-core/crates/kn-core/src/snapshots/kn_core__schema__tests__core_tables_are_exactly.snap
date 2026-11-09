@@ -1,5 +1,6 @@
 ---
 source: crates/kn-core/src/schema.rs
+assertion_line: 55
 expression: "tables.join(\"\\n\")"
 ---
 _kn_migrations_core
@@ -32,6 +33,7 @@ field_type
 flow
 flow_run
 flow_run_step
+flow_signal
 flow_tool
 global_picklist
 identity_creation_receipt

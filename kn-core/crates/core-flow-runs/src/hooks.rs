@@ -14,6 +14,7 @@
 //! - `flows` delete guard: `409 FLOW_HAS_ACTIVE_RUNS` with `meta.activeRuns` (C17).
 //! - `scheduled-jobs` validator: a `flow.run` job names a flow (`reference` at
 //!   `/data/attributes/parameters/flow`) and an input its `inputSchema` accepts (C16).
+//! - `flow-signals`: see `crate::signals` (spec p3/08).
 
 use std::sync::Arc;
 
@@ -49,6 +50,7 @@ const ACTIVE_RUNS_LISTED: i64 = 50;
 
 /// Binds every flow-run hook on `builder`.
 pub fn bind(builder: HooksBuilder, settings: &Settings, queue: JobQueue) -> HooksBuilder {
+    let builder = crate::signals::bind(builder, settings, queue.clone());
     builder
         .access(FLOW_RUNS, "flow-run-writes", Arc::new(RunWrites))
         .defaults(FLOW_RUNS, "launch-or-retry", Arc::new(LaunchOrRetry))
@@ -408,10 +410,15 @@ impl StartOrStop {
         }
     }
 
-    /// Stops a run a user cancelled (C12): its children are cancelled, its parent is woken and
-    /// its job run ends `CANCELLED`.
+    /// Stops a run a user cancelled (C12): its open step is `CANCELLED` and its pending signals
+    /// `DISCARDED` (spec p3/08 C6, C13), its children are cancelled, its parent is woken and its
+    /// job run ends `CANCELLED`.
     async fn stop(&self, tx: &mut TenantTx<'_>, run: Uuid) -> Result<(), WriteError> {
         store::stop_cancelled(tx, run).await.map_err(internal("cancel"))?;
+        store::close_steps(tx, &[run], "CANCELLED", None)
+            .await
+            .map_err(internal("cancel"))?;
+        store::discard_signals(tx, run).await.map_err(internal("cancel"))?;
         store::cancel_below(tx, run).await.map_err(internal("cancel"))?;
         let Some(stopped) = store::lock(tx, run).await.map_err(internal("cancel"))? else {
             return Ok(());

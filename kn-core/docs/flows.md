@@ -1,22 +1,25 @@
 # Flows
 
 A flow is a tenant's automation: a trigger, a state machine and how it runs (kn-dev spec p3/02).
-This page covers what a save checks and how a run runs (spec p3/03). The operator's side is
+This page covers what a save checks, how a run runs (spec p3/03) and how it waits (spec p3/08).
+The operator's side is
 [`runbooks/flows.md`](runbooks/flows.md).
 
 ## Config types
 
 | Type | Table | Who writes | What it is |
 |---|---|---|---|
-| `flows` | `flow` | `MANAGE_WORKFLOWS` | A flow: `name` (natural key), `displayName`, `description`, `active` (default `false`), `trigger`, `inputSchema`, `outputSchema`, `definition`, `runAs` (a user's email; an access attribute, spec p2/31 R21: a PAT sets or changes it only with the tenant's consent), `stepLogging` (`full`, `errors`, `none`), `timeoutSeconds`, `retentionDays` (1 to 3650), `layout` (the designer's canvas positions, kn-protocol `flows/flow-layout.v1`: a layout outside it is `400` at `/data/attributes/layout` with the schema's code; never read by the engine, spec p3/13 C5). |
+| `flows` | `flow` | `MANAGE_WORKFLOWS` | A flow: `name` (natural key), `displayName`, `description`, `active` (default `false`), `trigger`, `inputSchema`, `outputSchema`, `definition`, `runAs` (a user's email; an access attribute, spec p2/31 R21: a PAT sets or changes it only with the tenant's consent), `stepLogging` (`full`, `errors`, `none`), `timeoutSeconds`, `retentionDays` (1 to 3650), `signals` (`flow-signals.v1`: the signals its waits take, spec p3/08 C7), `layout` (the designer's canvas positions, kn-protocol `flows/flow-layout.v1`: a layout outside it is `400` at `/data/attributes/layout` with the schema's code; never read by the engine, spec p3/13 C5). |
 | `flow-tools` | `flow_tool` | packages; a tenant only kind `flow` | What a `task` state calls: `key`, `kind` (`core`, `port`, `flow`; `module`, `api-operation`, `script` reserved), `inputSchema`, `outputSchema`, `errors`, `triggerTypes`, `timeoutSeconds`, `maxTimeoutSeconds`, `retry`, `idempotent`, `configEditor` (a `components` key), `flow` (kind `flow`). |
 | `trigger-types` | `trigger_type` | packages only (read-only) | What starts a flow: `key`, `configSchema`, `requiresRunAs`, `inputSchemaAllowed` (whether a flow of the type may declare `inputSchema`, spec p3/13 C10), `runState`. The core package ships `manual` (`inputSchemaAllowed: true`). |
-| `flow-runs` | `flow_run` | `MANAGE_WORKFLOWS` (launch, retry, cancel); the engine | A run (log collection): `flow`, `flowName`, `flowVersion`, `status`, `test`, `trigger` (`flow-run-trigger.v1`), `input`, `output`, `error` (`flow-run-error.v1`), `actor`, `actorSource`, `queuedAt`, `startedAt`, `finishedAt`, `stepCount`, `mode` and `retryOf` (a retry), `parentRun`, `jobRun`. |
-| `flow-run-steps` | `flow_run_step` | the engine only (read-only) | One attempt of one state: `run`, `sequence`, `stateName`, `stateType`, `tool`, `status`, `attempt`, `caught`, `retrying`, `input`, `output`, `truncated`, `error`, `startedAt`, `finishedAt`, `durationMs`. |
+| `flow-runs` | `flow_run` | `MANAGE_WORKFLOWS` (launch, retry, cancel); the engine | A run (log collection): `flow`, `flowName`, `flowVersion`, `status`, `test`, `trigger` (`flow-run-trigger.v1`), `input`, `output`, `error` (`flow-run-error.v1`), `actor`, `actorSource`, `queuedAt`, `startedAt`, `finishedAt`, `stepCount`, `waiting` (`{state, step, until, signal}` while `WAITING`, else `null`), `mode` and `retryOf` (a retry), `parentRun`, `jobRun`. |
+| `flow-run-steps` | `flow_run_step` | the engine only (read-only) | One attempt of one state: `run`, `sequence`, `stateName`, `stateType`, `tool`, `status` (`RUNNING`, `WAITING`, `SUCCEEDED`, `FAILED`, `CANCELLED`), `attempt`, `caught`, `retrying`, `input`, `output`, `truncated`, `error`, `startedAt`, `finishedAt`, `durationMs`. |
+| `flow-signals` | `flow_signal` | `MANAGE_WORKFLOWS` creates; the engine (log collection) | A signal sent to a root run (spec p3/08 C8–C14): `run`, `name`, `key`, `payload`, `status` (`PENDING`, `DELIVERED`, `DISCARDED`), `deliveredTo` (the wait's step), `deliveredAt`, `sentBy`. Never updated or deleted by a client; deleted with its run. |
 
 Every save of a valid flow is a version in the metadata history (diff, revert); there is no
 draft or publish step. kn-protocol owns the shapes: `flows/flow-definition.v1`,
-`flows/flow-trigger.v1`, `catalogs/flow-tools.v1` and `catalogs/trigger-types.v1`, vendored under
+`flows/flow-trigger.v1`, `flows/flow-signals.v1`, `catalogs/flow-tools.v1` and
+`catalogs/trigger-types.v1`, vendored under
 `schemas/` by `scripts/vendor-protocol-schemas.sh`.
 
 ## What a save checks
@@ -32,6 +35,8 @@ draft or publish step. kn-protocol owns the shapes: `flows/flow-definition.v1`,
    - `inputSchema` on a flow whose trigger type has `inputSchemaAllowed: false` is
      `inputSchemaNotAllowed` (spec p3/13 C10, D6: the trigger supplies `$.input`);
    - `inputSchema` and `outputSchema` are spec p1/04's subset, else `format`;
+   - `signals` against `flow-signals.v1` (at most 50, names `^[a-z][a-z0-9-]{0,62}$`), each
+     `payloadSchema` spec p1/04's subset, else `format` at `/data/attributes/signals/<name>/payloadSchema`;
    - removing the `inputSchema` of a flow a subflow tool names is `flowInputSchemaMissing`;
    - `runAs` is a user's email: no user of the tenant with it is `reference`; with `active: true`
      and a trigger type that `requiresRunAs`, no `runAs` is `required` and a user that is not
@@ -77,7 +82,7 @@ expected codes and pointers, and `definition_schema_vectors` runs them.
   `startAt` must name a state (`FLOW_START_UNKNOWN`); every state must be reachable from it
   (`FLOW_STATE_UNREACHABLE`, checked only when the start exists).
 - **States**: `task`, `choice`, `pass`, `wait`, `parallel`, `map`, `succeed`, `fail`. Another
-  `type` is `FLOW_STATE_TYPE_UNKNOWN`; `wait` is `FLOW_STATE_TYPE_UNAVAILABLE` until p3/08. A
+  `type` is `FLOW_STATE_TYPE_UNKNOWN`; no state type is unavailable since p3/08 ran waits. A
   non-terminal state has exactly one of `next` and `end` (`FLOW_STATE_EXIT`); every transition
   (`next`, a choice's rules and `default`, a catcher's `next`) names a state of its own machine
   (`FLOW_TARGET_UNKNOWN`). `parallel` branches and a `map` iterator are machines of their own.
@@ -98,6 +103,13 @@ expected codes and pointers, and `definition_schema_vectors` runs them.
   1, `backoffRate` default 2.0, `maxIntervalSeconds`) and catchers (`errorEquals`, `next`,
   `resultPath` default `$.error`). `maxRetries` above `flows.definition.max-retry` is
   `FLOW_LIMIT_EXCEEDED`.
+- **Waits** (spec p3/08 C1, C7, C12): exactly one of `seconds`, `secondsPath`, `timestamp`,
+  `timestampPath` and `signal`. A literal `seconds` or a signal wait's `timeoutSeconds` above
+  `flows.wait.max-seconds` is `FLOW_LIMIT_EXCEEDED`; `timeoutSeconds` and `resultPath` go only
+  with `signal`, and a wait has no `retry` (`FLOW_DEFINITION_INVALID`); every wait may `catch`.
+  `signal` is `{name, key | keyPath}`: `name` must be a member of the flow's `signals`
+  (`FLOW_SIGNAL_UNDECLARED` at `…/signal/name`, also when a save removes a declaration a wait
+  names), `keyPath` a singular query.
 - **Choice rules**: `and`, `or`, `not`, or `{variable, operator, value | valuePath}` with
   `eq`, `ne`, `lt`, `le`, `gt`, `ge`, `matches`, `in`, `isPresent`, `isNull`.
 - **Limits** (settings, platform, tier and tenant scope): `flows.definition.max-states` (200,
@@ -144,13 +156,43 @@ flight, with the same step id (a tool's idempotency key).
   whole run tree), `States.Abandoned` (a step job the queue gave up on).
   `States.ResultTooLarge` is a state that makes the run state larger than
   `flows.run.max-state-bytes`.
+- **Time waits** (spec p3/08 C2–C5): the due time is the wait step's start plus `seconds`, or its
+  `timestamp`. A due time already past continues in the same job. Otherwise the job writes the
+  wait step `WAITING`, sets the run `WAITING` with `waiting` and enqueues a resume job
+  (`{runId, wait, resume: true}`) due 100 ms after the due time; one that comes early enqueues
+  itself again, so a run never resumes before its due time. `secondsPath` must select an integer
+  ≥ 0 and `timestampPath` an RFC 3339 time with an offset, at most `flows.wait.max-seconds` away:
+  anything else raises `States.WaitInvalid` (the cause names the rule, never the value); a path
+  that selects nothing raises `States.PathNotFound`.
+- **Signals** (spec p3/08 C8–C14): `POST /{slug}/api/flow-signals` with `name`, `key`, `payload`
+  and the relationship `run` (a root run). The defaults hook `send` locks the root run, then
+  checks, in order: the run (`400 reference` at `/data/relationships/run`), the payload's size
+  (`400 maxBytes`) and its declaration's `payloadSchema` (`400` at `/data/attributes/payload/…`),
+  the name in the run's pinned version (`422 FLOW_SIGNAL_UNDECLARED`), a root run (`422
+  FLOW_RUN_NOT_ROOT`), a run not final (`409 FLOW_RUN_FINAL`). The wait of the run tree that
+  started waiting first for that name and key (`null` matches only `null`) takes it: `DELIVERED`,
+  and the effect hook `deliver` enqueues `{runId, wait, signal}` in the same transaction. Without
+  one it is `PENDING`, unless the run holds `flows.signal.max-pending-per-run` already (`409
+  FLOW_SIGNAL_BUFFER_FULL`, `meta.limit` and `meta.setting`). A signal wait that starts takes the
+  oldest `PENDING` signal of its name and key and continues in the same job. The payload lands at
+  the wait's `resultPath`; the resumed run acts as its own actor, and `sentBy` records the sender.
+  `timeoutSeconds` enqueues `{runId, wait, timeout: true}`, which raises `States.Timeout` unless a
+  signal was delivered first. `GET /{slug}/api/flow-runs/{id}/signals` is the run's related link.
+  When a run becomes final its `PENDING` signals become `DISCARDED`.
+- **Waits in children**: a wait in a parallel branch or map item makes that child run `WAITING`;
+  the parent stays `RUNNING`. A map item that waits keeps its `maxConcurrency` slot. Signals go
+  to the root run; `key` or `keyPath` (a string, or an integer as its digits, else
+  `States.WaitInvalid`) tells the waits apart.
 - **Cancel**: `PATCH` with `status: CANCELLED` (nothing else) cancels the run and its children; a
-  tool's late result is discarded. A final run is `409 FLOW_RUN_FINAL`.
+  tool's late result is discarded, a waiting step is `CANCELLED` and pending signals are
+  `DISCARDED`. A final run is `409 FLOW_RUN_FINAL`. The run's timeout counts time spent waiting;
+  at the deadline the wait's step is `FAILED`.
 - **Retry**: `POST /{slug}/api/flow-runs` with the relationship `retryOf` and `mode` (`full` or
   `from-failure`) on a `FAILED` or `CANCELLED` root run; anything else is `409
   FLOW_RUN_NOT_RETRYABLE`. The retry runs the same version with the same input as the original's
   actor (`actorSource: ORIGINAL`); `from-failure` resumes at the state that failed, with the run
-  state from before it (kept on the run row). A caller who is not that actor needs a profile that
+  state from before it (kept on the run row); at a wait it starts the wait anew, without the old
+  run's signals. A caller who is not that actor needs a profile that
   covers the actor's (`core_authz::run_as::RetryCovered`, `403 RUN_AS_NOT_PERMITTED`).
 - **Who a run acts as**: the caller (`CALLER`), the original's actor (`ORIGINAL`), or a scheduled
   job's `runAs` (`RUN_AS`). A subflow keeps its parent's actor.
@@ -164,7 +206,9 @@ flight, with the same step id (a tool's idempotency key).
   `flows.run.default-timeout-seconds` (3600), `flows.run.max-timeout-seconds` (86400),
   `flows.run.max-steps` (500), `flows.run.max-depth` (10), `flows.run.max-state-bytes` (262144),
   `flows.map.max-items` (1000), `flows.map.max-concurrency` (10),
-  `flows.step-log.max-snapshot-bytes` (65536).
+  `flows.step-log.max-snapshot-bytes` (65536); platform and tier scope:
+  `flows.wait.max-seconds` (31536000), `flows.signal.max-payload-bytes` (65536),
+  `flows.signal.max-pending-per-run` (100).
 
 ## Record tools (spec p3/06)
 

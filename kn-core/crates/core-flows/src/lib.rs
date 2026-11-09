@@ -14,12 +14,14 @@ pub mod log;
 mod parameters;
 pub mod paths;
 pub mod state;
+#[cfg(test)]
+mod wait;
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{Map, Value, json};
 
-pub use definition::{not_runnable, tool_keys, validate};
+pub use definition::{is_signal_name, not_runnable, tool_keys, validate};
 
 /// A member the language refuses that no other code covers.
 pub const FLOW_DEFINITION_INVALID: &str = "FLOW_DEFINITION_INVALID";
@@ -47,6 +49,8 @@ pub const FLOW_PATH_INVALID: &str = "FLOW_PATH_INVALID";
 pub const FLOW_LIMIT_EXCEEDED: &str = "FLOW_LIMIT_EXCEEDED";
 /// An active flow names a tool whose engine has not landed (C7).
 pub const FLOW_NOT_RUNNABLE: &str = "FLOW_NOT_RUNNABLE";
+/// A signal wait names a signal the flow does not declare (spec p3/08 C7).
+pub const FLOW_SIGNAL_UNDECLARED: &str = "FLOW_SIGNAL_UNDECLARED";
 
 /// `flows.definition.max-states`.
 pub const MAX_STATES: &str = "flows.definition.max-states";
@@ -56,18 +60,22 @@ pub const MAX_BYTES: &str = "flows.definition.max-bytes";
 pub const MAX_DEPTH: &str = "flows.definition.max-depth";
 /// `flows.definition.max-retry`.
 pub const MAX_RETRY: &str = "flows.definition.max-retry";
+/// `flows.wait.max-seconds`: the longest wait and signal timeout (spec p3/08 C3).
+pub const MAX_WAIT_SECONDS: &str = "flows.wait.max-seconds";
 
 /// The state types of the language (C1, R3).
 pub const STATE_TYPES: [&str; 8] = ["task", "choice", "pass", "wait", "parallel", "map", "succeed", "fail"];
 
-/// The state types whose engine has not landed: `wait` until slice p3/08 (C17).
-pub const UNAVAILABLE_STATE_TYPES: [&str; 1] = ["wait"];
+/// The state types whose engine has not landed (C17): none since slice p3/08 ran waits. The
+/// mechanism stays for a later state type.
+pub const UNAVAILABLE_STATE_TYPES: [&str; 0] = [];
 
 /// The tool kinds an engine runs today: a `core` or `port` entry exists only with the code that
 /// runs it; tenant `flow` (subflow) tools run since slice p3/03 (C7).
 pub const AVAILABLE_TOOL_KINDS: [&str; 3] = ["core", "port", "flow"];
 
-/// The `flows.definition.*` limits a definition is checked against (C12).
+/// The `flows.definition.*` limits and `flows.wait.max-seconds` a definition is checked against
+/// (C12; spec p3/08 C3).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Limits {
     /// Every state of every machine.
@@ -78,6 +86,8 @@ pub struct Limits {
     pub max_depth: u64,
     /// The largest `maxRetries`.
     pub max_retry: u64,
+    /// The largest literal wait `seconds` and signal `timeoutSeconds`.
+    pub max_wait_seconds: u64,
 }
 
 impl Default for Limits {
@@ -88,6 +98,7 @@ impl Default for Limits {
             max_bytes: 262_144,
             max_depth: 5,
             max_retry: 10,
+            max_wait_seconds: 31_536_000,
         }
     }
 }
@@ -117,16 +128,19 @@ pub struct Context {
     pub limits: Limits,
     /// State types refused on save.
     pub unavailable_state_types: BTreeSet<String>,
+    /// The signal names the flow declares in its `signals` (spec p3/08 C7).
+    pub signals: BTreeSet<String>,
 }
 
 impl Context {
-    /// A context for `trigger_type` with the default limits, no tools and wait unavailable.
+    /// A context for `trigger_type` with the default limits, no tools and no declared signals.
     pub fn new(trigger_type: Option<&str>) -> Self {
         Self {
             trigger_type: trigger_type.map(str::to_owned),
             tools: BTreeMap::new(),
             limits: Limits::default(),
             unavailable_state_types: UNAVAILABLE_STATE_TYPES.iter().map(|t| (*t).to_owned()).collect(),
+            signals: BTreeSet::new(),
         }
     }
 }

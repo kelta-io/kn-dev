@@ -789,6 +789,34 @@ async fn root_runs_go_with_descendants_and_steps(pool: PgPoolOptions, connect: P
     h.stop().await;
 }
 
+/// C9 (spec p3/08 C13): a run's signals go with it, a delivered one and a discarded one alike;
+/// a kept run keeps its signals.
+#[sqlx::test(migrations = false)]
+async fn signals_go_with_their_run(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let flow = a_flow(&h, "signalled", None).await;
+    let old = a_run(&h, Some(flow), None, "SUCCEEDED", 100, 1).await;
+    let recent = a_run(&h, Some(flow), None, "CANCELLED", 10, 0).await;
+    for (run, status) in [(old, "DELIVERED"), (old, "DISCARDED"), (recent, "DISCARDED")] {
+        h.tdb
+            .run_as_platform(&format!(
+                "INSERT INTO flow_signal (id, tenant_id, run_id, name, payload, status) \
+                 VALUES (gen_random_uuid(), '{tenant}', '{run}', 'go', '{{}}', '{status}')",
+                tenant = h.scope.id().as_uuid()
+            ))
+            .await;
+    }
+    let out = sweep_of(&h, FlowRuns)
+        .await
+        .sweep(&h.scope, armed(), &Extra::None)
+        .await
+        .unwrap();
+    assert_eq!((out.matched, out.deleted), (1, 1));
+    assert!(!run_exists(&h, old).await && run_exists(&h, recent).await);
+    assert_eq!(number(&h, "SELECT count(*) FROM flow_signal").await, 1);
+    h.stop().await;
+}
+
 /// C9: a flow's `retentionDays` replaces the setting, shorter or longer.
 #[sqlx::test(migrations = false)]
 async fn a_flows_retention_days_replaces_the_setting_both_ways(pool: PgPoolOptions, connect: PgConnectOptions) {

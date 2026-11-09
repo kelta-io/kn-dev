@@ -8,8 +8,11 @@ use serde_json::{Map, Value, json};
 
 /// Matches every name except the run-level ones.
 pub const ALL: &str = "States.ALL";
-/// A task past its timeout.
+/// A task past its timeout, or a signal wait past its `timeoutSeconds` (spec p3/08 C11).
 pub const TIMEOUT: &str = "States.Timeout";
+/// A wait value read from the run state the wait cannot take, or a due time past
+/// `flows.wait.max-seconds` (spec p3/08 C3). Its cause names the rule, never the value.
+pub const WAIT_INVALID: &str = "States.WaitInvalid";
 /// A tool failure without a name of its own.
 pub const TASK_FAILED: &str = "States.TaskFailed";
 /// Resolved parameters outside the tool's `inputSchema`.
@@ -35,7 +38,8 @@ pub const FAILED: &str = "States.Failed";
 pub const RUN_TIMEOUT: &str = "States.RunTimeout";
 /// The run tree passed `flows.run.max-steps` (run-level).
 pub const STEP_LIMIT_EXCEEDED: &str = "Flow.StepLimitExceeded";
-/// The step's worker stopped on its last attempt (run-level).
+/// The step's worker stopped on its last attempt, or a wait's resume job could not run
+/// (run-level).
 pub const ABANDONED: &str = "States.Abandoned";
 
 /// The names no catcher and no retrier takes, `States.ALL` included: they end the run.

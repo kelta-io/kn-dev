@@ -5,6 +5,8 @@
 //!   create (launch and retry), which the static path would otherwise shadow.
 //! - `GET /{slug}/api/flow-runs/{id}/steps` is the run's related link: `flow-run-steps` with
 //!   `filter[run]` set to the run, once the run reads (else that read's `404`).
+//! - `GET /{slug}/api/flow-runs/{id}/signals` is its other one (spec p3/08 C13): `flow-signals`
+//!   with `filter[run]`, the same way.
 //!
 //! A run's own row, `PATCH` (cancel), `_aggregate` and `_history` stay the generic routes.
 
@@ -21,6 +23,8 @@ use kn_service::{RequestId, Routes};
 pub const RUNS_PATH: &str = "/{slug}/api/flow-runs";
 /// A run's steps.
 pub const STEPS_PATH: &str = "/{slug}/api/flow-runs/{id}/steps";
+/// A run's signals (spec p3/08 C13).
+pub const SIGNALS_PATH: &str = "/{slug}/api/flow-runs/{id}/signals";
 
 /// Adds the routes above.
 pub fn add<S>(routes: Routes<S>) -> Routes<S>
@@ -32,6 +36,7 @@ where
         .get_api(RUNS_PATH, &core_api::routes::LIST, list)
         .post_api(RUNS_PATH, &core_api::routes::NONE, create)
         .get_api(STEPS_PATH, &core_api::routes::LIST, steps)
+        .get_api(SIGNALS_PATH, &core_api::routes::LIST, signals)
 }
 
 /// `params` with `key=value`: in place of their own `key` when `replace`, else only when they
@@ -85,6 +90,28 @@ async fn steps(
     head: RequestHead,
     Path((_, id)): Path<(String, String)>,
 ) -> Response {
+    related(state, request_id, head, id, core_flow_runs::FLOW_RUN_STEPS).await
+}
+
+/// `GET /{slug}/api/flow-runs/{id}/signals`: the run's signals, once the run reads (spec p3/08
+/// C13).
+async fn signals(
+    State(state): State<RecordsState<RecordGate>>,
+    request_id: RequestId,
+    head: RequestHead,
+    Path((_, id)): Path<(String, String)>,
+) -> Response {
+    related(state, request_id, head, id, core_flow_runs::FLOW_SIGNALS).await
+}
+
+/// The rows of `collection` whose `run` is the run `id`, once the run reads.
+async fn related(
+    state: RecordsState<RecordGate>,
+    request_id: RequestId,
+    head: RequestHead,
+    id: String,
+    collection: &str,
+) -> Response {
     // The run, read as the caller with none of the list's parameters or preconditions.
     let mut run = head.clone();
     run.headers.remove(header::IF_NONE_MATCH);
@@ -102,7 +129,7 @@ async fn steps(
         return read;
     }
     let params = with_param(core_api::records::query_params(&head), "filter[run]", &id, true);
-    core_api::records::list_with(State(state), request_id, head, core_flow_runs::FLOW_RUN_STEPS, &params).await
+    core_api::records::list_with(State(state), request_id, head, collection, &params).await
 }
 
 #[cfg(test)]

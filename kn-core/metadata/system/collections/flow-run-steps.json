@@ -60,10 +60,10 @@
       "type": "STRING",
       "validation": {
         "maxLength": 10,
-        "pattern": "^(RUNNING|SUCCEEDED|FAILED)$"
+        "pattern": "^(RUNNING|WAITING|SUCCEEDED|FAILED|CANCELLED)$"
       },
       "systemMaintained": true,
-      "description": "RUNNING, SUCCEEDED or FAILED."
+      "description": "RUNNING, WAITING (a wait that has not ended, spec p3/08 C5), SUCCEEDED, FAILED or CANCELLED (its run was cancelled while it ran or waited)."
     },
     {
       "name": "attempt",

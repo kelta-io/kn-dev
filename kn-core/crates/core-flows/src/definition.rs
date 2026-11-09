@@ -9,9 +9,10 @@ use serde_json::{Map, Value};
 
 use crate::paths::Query;
 use crate::{
-    AVAILABLE_TOOL_KINDS, Context, FLOW_DEFINITION_INVALID, FLOW_NOT_RUNNABLE, FLOW_PATH_INVALID, FLOW_START_UNKNOWN,
-    FLOW_STATE_EXIT, FLOW_STATE_TYPE_UNAVAILABLE, FLOW_STATE_TYPE_UNKNOWN, FLOW_STATE_UNREACHABLE, FLOW_TARGET_UNKNOWN,
-    FLOW_TOOL_NOT_USABLE, FLOW_TOOL_UNKNOWN, MAX_BYTES, MAX_DEPTH, MAX_RETRY, MAX_STATES, Problem, STATE_TYPES, escape,
+    AVAILABLE_TOOL_KINDS, Context, FLOW_DEFINITION_INVALID, FLOW_NOT_RUNNABLE, FLOW_PATH_INVALID,
+    FLOW_SIGNAL_UNDECLARED, FLOW_START_UNKNOWN, FLOW_STATE_EXIT, FLOW_STATE_TYPE_UNAVAILABLE, FLOW_STATE_TYPE_UNKNOWN,
+    FLOW_STATE_UNREACHABLE, FLOW_TARGET_UNKNOWN, FLOW_TOOL_NOT_USABLE, FLOW_TOOL_UNKNOWN, MAX_BYTES, MAX_DEPTH,
+    MAX_RETRY, MAX_STATES, MAX_WAIT_SECONDS, Problem, STATE_TYPES, escape,
 };
 
 /// The longest query, comment and cause.
@@ -31,7 +32,7 @@ const OPERATORS: [&str; 10] = [
     "isNull",
 ];
 
-/// The wait members, exactly one of which a wait state names (C17).
+/// The wait members, exactly one of which a wait state names (C17; spec p3/08 C1).
 const WAITS: [&str; 5] = ["seconds", "secondsPath", "timestamp", "timestampPath", "signal"];
 
 /// The members each state type may have, besides `type` and `comment`.
@@ -68,6 +69,9 @@ fn members(state_type: &str) -> &'static [&'static str] {
             "timestamp",
             "timestampPath",
             "signal",
+            "timeoutSeconds",
+            "resultPath",
+            "catch",
             "next",
             "end",
         ],
@@ -148,8 +152,8 @@ fn is_error_name(name: &str) -> bool {
         && bytes.all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'-'))
 }
 
-/// `^[a-z][a-z0-9-]{0,62}$`.
-fn is_signal_name(name: &str) -> bool {
+/// `^[a-z][a-z0-9-]{0,62}$`: a signal name (spec p3/08 C7).
+pub fn is_signal_name(name: &str) -> bool {
     let mut bytes = name.bytes();
     name.len() <= 63
         && bytes.next().is_some_and(|b| b.is_ascii_lowercase())
@@ -444,8 +448,8 @@ impl Walk<'_> {
                 "A state has exactly one of 'next' and 'end'",
             ));
         }
-        if state_type == "wait" && WAITS.iter().filter(|w| object.contains_key(**w)).count() != 1 {
-            self.invalid(at, format!("A wait state has exactly one of {}", WAITS.join(", ")));
+        if state_type == "wait" {
+            self.wait(object, at);
         }
         for (name, member) in object {
             let here = format!("{at}/{}", escape(name));
@@ -465,6 +469,7 @@ impl Walk<'_> {
                 "maxConcurrency" | "toleratedFailures" | "seconds" if !is_positive_integer(member, 0) => {
                     self.invalid(&here, format!("'{name}' is an integer of at least 0"));
                 }
+                "seconds" | "timeoutSeconds" if state_type == "wait" => self.wait_limit(member, &here),
                 "timestamp" if !member.as_str().is_some_and(|t| t.parse::<jiff::Timestamp>().is_ok()) => {
                     self.invalid(&here, "'timestamp' is an RFC 3339 date-time");
                 }
@@ -659,12 +664,68 @@ impl Walk<'_> {
         }
     }
 
+    /// A wait's own rules (spec p3/08 C1): one wait member; `timeoutSeconds` and `resultPath` only
+    /// with a signal.
+    fn wait(&mut self, object: &Map<String, Value>, at: &str) {
+        if WAITS.iter().filter(|w| object.contains_key(**w)).count() != 1 {
+            self.invalid(at, format!("A wait state has exactly one of {}", WAITS.join(", ")));
+        }
+        if !object.contains_key("signal") {
+            for name in ["timeoutSeconds", "resultPath"] {
+                if object.contains_key(name) {
+                    self.invalid(&format!("{at}/{name}"), format!("'{name}' is for a signal wait only"));
+                }
+            }
+        }
+    }
+
+    /// A literal wait `seconds` or a signal's `timeoutSeconds`, at most `flows.wait.max-seconds`.
+    fn wait_limit(&mut self, value: &Value, at: &str) {
+        let limit = self.context.limits.max_wait_seconds;
+        if value.as_u64().is_some_and(|n| n > limit) {
+            self.problems.push(Problem::limit(
+                at,
+                limit,
+                Some(MAX_WAIT_SECONDS),
+                format!("A wait is at most {limit} seconds"),
+            ));
+        }
+    }
+
+    /// A wait's `signal`: a declared `name`, and at most one of a literal `key` and a singular
+    /// `keyPath` (spec p3/08 C1, C7).
     fn signal(&mut self, value: &Value, at: &str) {
-        let ok = value.as_object().is_some_and(|object| {
-            object.len() == 1 && object.get("name").and_then(Value::as_str).is_some_and(is_signal_name)
-        });
-        if !ok {
-            self.invalid(at, "A signal is {\"name\": <lower-case name>}");
+        let Some(object) = value.as_object() else {
+            self.invalid(at, "A signal is an object with a 'name'");
+            return;
+        };
+        self.unknown_members(object, at, &["name", "key", "keyPath"]);
+        let name_at = format!("{at}/name");
+        match object.get("name").and_then(Value::as_str) {
+            Some(name) if is_signal_name(name) => {
+                if !self.context.signals.contains(name) {
+                    self.problems.push(Problem::new(
+                        FLOW_SIGNAL_UNDECLARED,
+                        &name_at,
+                        format!("The flow declares no signal '{name}' in its 'signals'"),
+                    ));
+                }
+            }
+            _ => self.invalid(
+                &name_at,
+                "A signal name is a lower-case letter, then letters, digits or -",
+            ),
+        }
+        if object.contains_key("key") && object.contains_key("keyPath") {
+            self.invalid(at, "A signal has at most one of 'key' and 'keyPath'");
+        }
+        if let Some(key) = object.get("key")
+            && !key.as_str().is_some_and(|k| (1..=200).contains(&k.chars().count()))
+        {
+            self.invalid(&format!("{at}/key"), "A signal key is 1 to 200 characters");
+        }
+        if let Some(path) = object.get("keyPath") {
+            self.path(path, &format!("{at}/keyPath"), true);
         }
     }
 

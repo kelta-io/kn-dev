@@ -344,6 +344,10 @@ mod tests {
         ("flows.map.max-items", r#"1000"#, "P T", "admin", false),
         ("flows.map.max-concurrency", r#"10"#, "P T", "admin", false),
         ("flows.step-log.max-snapshot-bytes", r#"65536"#, "P T", "admin", false),
+        // Spec p3/08 C1, C3, C8.
+        ("flows.wait.max-seconds", r#"31536000"#, "P T", "admin", false),
+        ("flows.signal.max-payload-bytes", r#"65536"#, "P T", "admin", false),
+        ("flows.signal.max-pending-per-run", r#"100"#, "P T", "admin", false),
         // Spec p3/05 C22 (`vault.max-credentials` is the count quota `quota.credentials`).
         ("vault.secret.max-bytes", r#"16384"#, "P", "platform", false),
         ("quota.credentials", r#"200"#, "P T", "admin", true),

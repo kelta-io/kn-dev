@@ -12,10 +12,13 @@
 //! - [`job`]: the `flow.run` job type: its job run ends when its flow run ends (C16).
 //! - [`tools`]: the tools that run in a step job (none ship in this slice: `flow.invoke` and
 //!   subflow tools are child runs).
+//! - `signals`: `flow-signals` (spec p3/08): a signal sent to a root run ends the first wait of
+//!   its tree for its name and key, or waits for one (C8–C14). Waits themselves are the engine's.
 
 pub mod engine;
 pub mod hooks;
 pub mod job;
+mod signals;
 pub(crate) mod store;
 pub mod tools;
 
@@ -32,9 +35,12 @@ pub use tools::{Tool, ToolCall, Tools};
 pub const FLOW_RUNS: &str = "flow-runs";
 /// The step log.
 pub const FLOW_RUN_STEPS: &str = "flow-run-steps";
+/// The signals sent to runs (spec p3/08).
+pub const FLOW_SIGNALS: &str = "flow-signals";
 /// The queue job of one state of one run: payload `{"runId", "token"}`; a parent's wake
-/// `{"runId", "wait"}`, a wait's timeout `{"runId", "wait", "timeout": true}` and a run's
-/// deadline `{"runId", "deadline": true}`.
+/// `{"runId", "wait"}`, a wait's timeout `{"runId", "wait", "timeout": true}`, a time wait's
+/// resume `{"runId", "wait", "resume": true}`, a signal's delivery `{"runId", "wait", "signal"}`
+/// (spec p3/08 C4) and a run's deadline `{"runId", "deadline": true}`.
 pub const STEP_KIND: &str = "core.flow-step";
 /// The core tool that runs a subflow.
 pub const INVOKE: &str = "flow.invoke";
@@ -43,8 +49,12 @@ pub const JOB_TYPE: &str = "flow.run";
 
 /// `409`: launching an inactive flow without `test` (R2).
 pub const FLOW_INACTIVE: &str = "FLOW_INACTIVE";
-/// `409`: cancelling a final run (C12).
+/// `409`: cancelling a final run (C12), or signalling one (spec p3/08 C8).
 pub const FLOW_RUN_FINAL: &str = "FLOW_RUN_FINAL";
+/// `422`: a signal sent to a run another run started (spec p3/08 C8, C12).
+pub const FLOW_RUN_NOT_ROOT: &str = "FLOW_RUN_NOT_ROOT";
+/// `409`: a signal no wait takes to a run holding `flows.signal.max-pending-per-run` (spec p3/08 C8).
+pub const FLOW_SIGNAL_BUFFER_FULL: &str = "FLOW_SIGNAL_BUFFER_FULL";
 /// `409`: retrying a run that is not a `FAILED` or `CANCELLED` root run (C13).
 pub const FLOW_RUN_NOT_RETRYABLE: &str = "FLOW_RUN_NOT_RETRYABLE";
 /// `409`: deleting a flow with runs not final (C17).
@@ -64,6 +74,10 @@ pub const MAX_STATE_BYTES_KEY: &str = "flows.run.max-state-bytes";
 pub const MAP_MAX_ITEMS_KEY: &str = "flows.map.max-items";
 /// The most map items at once (C9).
 pub const MAP_MAX_CONCURRENCY_KEY: &str = "flows.map.max-concurrency";
+/// The largest signal payload (spec p3/08 C8).
+pub const MAX_SIGNAL_PAYLOAD_KEY: &str = "flows.signal.max-payload-bytes";
+/// The most pending signals of one run (spec p3/08 C8).
+pub const MAX_PENDING_SIGNALS_KEY: &str = "flows.signal.max-pending-per-run";
 
 /// The run limits of a tenant, read from the settings (C8, C9, R6).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -117,6 +131,9 @@ impl RunLimits {
                 max_state_bytes: size(MAX_STATE_BYTES_KEY, d.state.max_state_bytes),
                 max_map_items: size(MAP_MAX_ITEMS_KEY, d.state.max_map_items),
                 max_map_concurrency: view.u64_or(MAP_MAX_CONCURRENCY_KEY, d.state.max_map_concurrency).max(1),
+                max_wait_seconds: view
+                    .u64_or(core_flows::MAX_WAIT_SECONDS, d.state.max_wait_seconds)
+                    .max(1),
             },
         }
     }

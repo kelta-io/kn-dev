@@ -73,6 +73,12 @@
       "schema": "https://schemas.kelta.io/kn-protocol/schemas/settings/definition-schema.v1.schema.json"
     },
     {
+      "name": "signals",
+      "type": "JSON",
+      "description": "The signals its waits may wait for (kn-protocol flow-signals.v1, spec p3/08 C7): each member a signal name, with an optional description and payloadSchema (spec p1/04's subset). A signal wait naming no member is 422 FLOW_SIGNAL_UNDECLARED.",
+      "schema": "https://schemas.kelta.io/kn-protocol/schemas/flows/flow-signals.v1.schema.json"
+    },
+    {
       "name": "definition",
       "type": "JSON",
       "required": true,

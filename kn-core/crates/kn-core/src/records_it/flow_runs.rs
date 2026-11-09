@@ -487,3 +487,5 @@ async fn abandoned_step_fails_the_run(pool: PgPoolOptions, connect: PgConnectOpt
     assert_eq!(error_name(&ended), errors::ABANDONED, "{ended}");
     h.stop().await;
 }
+
+mod waits;

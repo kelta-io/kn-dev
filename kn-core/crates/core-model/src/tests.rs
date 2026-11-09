@@ -22,7 +22,7 @@ fn every_collection_is_served_at_api_name() {
         // `event-types` (spec p2/11), `activity-sources` (spec p2/30), `ui-themes` (spec p2/23),
         // `list-views` (spec p2/28), `ui-messages` (spec p2/41), `job-types`, `scheduled-jobs` and
         // `job-runs` (spec p3/01), `flow-runs` and `flow-run-steps` (spec p3/03), `credential-types`,
-        // `credentials` and `credential-tests` (spec p3/05).
+        // `credentials` and `credential-tests` (spec p3/05), `flow-signals` (spec p3/08).
         if ![
             "activity-sources",
             "audit-events",
@@ -51,6 +51,7 @@ fn every_collection_is_served_at_api_name() {
             "flow-tools",
             "flow-runs",
             "flow-run-steps",
+            "flow-signals",
         ]
         .contains(&collection.name())
         {

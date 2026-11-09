@@ -41,7 +41,8 @@ pub fn reserved_segments() -> Vec<String> {
     // `/api/credential-tests` (`POST`, spec p3/05 C15) is that package collection's own route:
     // its list and rows stay the generic record routes.
     kernel.insert(crate::vault::credential_test::CREDENTIAL_TESTS.to_owned());
-    // `/api/flow-runs` and its `/{id}/steps` (spec p3/03 C1, C18) are that package collection's.
+    // `/api/flow-runs` and its `/{id}/steps` and `/{id}/signals` (spec p3/03 C1, C18; p3/08 C13)
+    // are that package collection's.
     kernel.insert(core_flow_runs::FLOW_RUNS.to_owned());
     let table = crate::routes::route_table();
     core_api::routes::reserved_names(

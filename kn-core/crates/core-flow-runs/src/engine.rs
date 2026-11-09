@@ -7,25 +7,29 @@
 //! the next job in one transaction. A parent that waits holds no worker: each child that ends
 //! enqueues the parent's wake, and the wake reads the children. A tool of [`crate::Tools`] runs
 //! between two transactions under the task's timeout (C8).
+//!
+//! A wait (spec p3/08) that has not ended parks its run `WAITING` with no step job: a time
+//! wait's resume job runs at its due time, a signal wait's when a signal is delivered to it (or
+//! at its timeout). Each acts only while the run still waits on that wait (C4).
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use core_flows::errors::{self, FlowError, Route};
-use core_flows::interpret::{self, Action};
+use core_flows::interpret::{self, Action, Wait};
 use core_flows::log::{self, Level};
 use core_flows::state::{self, RunInfo, Start};
 use futures::FutureExt as _;
 use futures::future::BoxFuture;
-use jiff::Timestamp;
+use jiff::{SignedDuration, Timestamp};
 use kn_db::{Db, TenantId, TenantTx};
 use kn_jobs::{GiveUp, Handler, Job, JobError, JobPolicy, JobQueue, NewJob, Outcome};
 use kn_settings::Settings;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use crate::store::{self, Child, End, NewRun, Position, Run, Step};
+use crate::store::{self, Child, End, NewRun, Parked, Position, Run, Step};
 use crate::tools::{Tool, ToolCall, Tools};
 use crate::{INVOKE, RunLimits, STEP_KIND};
 
@@ -55,6 +59,10 @@ enum Wake {
     Child(Uuid),
     /// The wait passed the state's `timeoutSeconds`.
     WaitTimeout(Uuid),
+    /// A time wait's due time came (spec p3/08 C4).
+    Resume(Uuid),
+    /// A signal was delivered to the wait (spec p3/08 C9).
+    Signal(Uuid, Uuid),
     /// The run passed its deadline.
     Deadline,
 }
@@ -73,6 +81,10 @@ fn parse(payload: &Value) -> Option<(Uuid, Wake)> {
     } else if let Some(wait) = uuid_at(payload, "wait") {
         if payload.get("timeout").and_then(Value::as_bool) == Some(true) {
             Wake::WaitTimeout(wait)
+        } else if payload.get("resume").and_then(Value::as_bool) == Some(true) {
+            Wake::Resume(wait)
+        } else if let Some(signal) = uuid_at(payload, "signal") {
+            Wake::Signal(wait, signal)
         } else {
             Wake::Child(wait)
         }
@@ -89,6 +101,13 @@ fn step_job(payload: Value, delay: Duration, timeout: Duration) -> NewJob {
         backoff: Duration::from_secs(5),
         timeout,
     })
+}
+
+/// A job of `payload` that runs at `at`, never before (spec p3/08 C2): the queue's clock may
+/// trail this one, so the delay is rounded up, and a resume that comes early waits again.
+fn job_at(payload: Value, at: Timestamp) -> NewJob {
+    let delay = Duration::try_from(at.duration_since(Timestamp::now())).unwrap_or(Duration::ZERO);
+    step_job(payload, delay + Duration::from_millis(100), Duration::from_secs(60))
 }
 
 /// The queue timeout of the step job that runs `state`: a task's own timeout and a minute,
@@ -200,6 +219,18 @@ impl<'a> Logged<'a> {
         }
     }
 
+    /// A step that has not ended: `RUNNING` (its children run) or `WAITING` (spec p3/08 C5).
+    fn open(status: &'static str) -> Self {
+        Self {
+            status,
+            output: None,
+            error: None,
+            caught: false,
+            retrying: false,
+            ends_run: false,
+        }
+    }
+
     fn failed(error: &'a FlowError, ends_run: bool) -> Self {
         Self {
             status: "FAILED",
@@ -302,7 +333,19 @@ impl Inner {
                 }
             }
             Wake::Child(wait) if awaits(&run, wait) => self.wake(&mut tx, run, limits).await?,
-            Wake::WaitTimeout(wait) if awaits(&run, wait) => {
+            Wake::Resume(wait) if awaits(&run, wait) => match due(&run) {
+                Some(at) if at > Timestamp::now() => {
+                    let payload = json!({"runId": run.id, "wait": wait, "resume": true});
+                    self.queue.enqueue(&mut tx, job_at(payload, at)).await?;
+                }
+                _ => self.resume(&mut tx, run, limits, None).await?,
+            },
+            Wake::Signal(wait, signal) if awaits(&run, wait) => {
+                let payload = store::signal_payload(&mut tx, signal).await?.unwrap_or(Value::Null);
+                self.resume(&mut tx, run, limits, Some(payload)).await?;
+            }
+            // A signal delivered to the wait wins over its timeout (spec p3/08 C9, C11).
+            Wake::WaitTimeout(wait) if awaits(&run, wait) && !delivered(&run) => {
                 store::cancel_children(&mut tx, run.id, wait).await?;
                 let sequence = awaited_sequence(&run);
                 if let Some(ctx) = self.ctx(&mut tx, run, sequence, limits).await? {
@@ -311,7 +354,7 @@ impl Inner {
                 }
             }
             // Stale: the run moved on.
-            Wake::Step(_) | Wake::Child(_) | Wake::WaitTimeout(_) => {}
+            Wake::Step(_) | Wake::Child(_) | Wake::WaitTimeout(_) | Wake::Resume(_) | Wake::Signal(..) => {}
         }
         self.done(job, tx).await
     }
@@ -421,7 +464,7 @@ impl Inner {
                 self.end(tx, &ctx.run, Err(error), Some((&ctx.raw, &ctx.name))).await
             }
             Action::Error(error) => {
-                if matches!(ctx.state_type(), "task" | "parallel" | "map") {
+                if matches!(ctx.state_type(), "task" | "parallel" | "map" | "wait") {
                     self.route(tx, ctx, error).await
                 } else {
                     self.log(tx, ctx, Logged::failed(&error, true)).await?;
@@ -435,6 +478,7 @@ impl Inner {
                 concurrency,
                 tolerated,
             } => self.map(tx, ctx, items, context, concurrency, tolerated).await,
+            Action::Wait(wait) => Box::pin(self.park(tx, ctx, wait)).await,
             // A task's call never reaches here: `step` and `wake` take it.
             Action::Call { .. } => {
                 let error = FlowError::new(errors::TASK_FAILED, "a call outside a task");
@@ -443,7 +487,78 @@ impl Inner {
         }
     }
 
-    /// What a task, a parallel or a map does with `error`: retry, catch or fail (C6).
+    /// A wait that has not ended (spec p3/08 C4, C9): a signal wait first takes the oldest
+    /// pending signal of its name and key and ends at once; otherwise the run is `WAITING` with
+    /// its resume job at the due time, or its timeout job.
+    async fn park(&self, tx: &mut TenantTx<'_>, ctx: &Ctx, wait: Wait) -> Result<(), JobError> {
+        let (until, signal) = match &wait {
+            Wait::Until(due) => (Some(*due), Value::Null),
+            Wait::Signal {
+                name,
+                key,
+                timeout_seconds,
+            } => {
+                if let Some(payload) =
+                    store::take_pending(tx, ctx.run.root(), name, key.as_deref(), ctx.step_id).await?
+                {
+                    let action = interpret::resumed(&ctx.state, &ctx.raw, Some(payload), &ctx.limits.state);
+                    return self.act(tx, ctx, action).await;
+                }
+                let until = timeout_seconds
+                    .and_then(|s| i64::try_from(s).ok())
+                    .and_then(|s| Timestamp::now().checked_add(SignedDuration::from_secs(s)).ok());
+                (until, json!({"name": name, "key": key}))
+            }
+        };
+        let id = Uuid::now_v7();
+        let until_text = until.map(|t| t.to_string());
+        let mut awaiting = json!({"id": id, "sequence": ctx.sequence, "until": until_text});
+        match &wait {
+            Wait::Until(_) => awaiting["kind"] = json!("time"),
+            Wait::Signal { name, key, .. } => {
+                awaiting["kind"] = json!("signal");
+                awaiting["name"] = json!(name);
+                awaiting["key"] = json!(key);
+            }
+        }
+        let waiting = json!({"state": ctx.name, "step": ctx.step_id, "until": until_text, "signal": signal});
+        let parked = Parked {
+            current: &ctx.name,
+            state: &ctx.raw,
+            attempt: ctx.run.attempt,
+            awaiting: &awaiting,
+            waiting: &waiting,
+            step_id: ctx.step_id,
+        };
+        store::park(tx, ctx.run.id, parked).await?;
+        self.log(tx, ctx, Logged::open("WAITING")).await?;
+        if let Some(at) = until {
+            let payload = match wait {
+                Wait::Until(_) => json!({"runId": ctx.run.id, "wait": id, "resume": true}),
+                Wait::Signal { .. } => json!({"runId": ctx.run.id, "wait": id, "timeout": true}),
+            };
+            self.queue.enqueue(tx, job_at(payload, at)).await?;
+        }
+        Ok(())
+    }
+
+    /// Ends `run`'s wait: its due time came, or a signal's `payload` arrived (spec p3/08 C4, C10).
+    async fn resume(
+        &self,
+        tx: &mut TenantTx<'_>,
+        run: Run,
+        limits: RunLimits,
+        payload: Option<Value>,
+    ) -> Result<(), JobError> {
+        let sequence = awaited_sequence(&run);
+        let Some(ctx) = self.ctx(tx, run, sequence, limits).await? else {
+            return Ok(());
+        };
+        let action = interpret::resumed(&ctx.state, &ctx.raw, payload, &ctx.limits.state);
+        self.act(tx, &ctx, action).await
+    }
+
+    /// What a task, a parallel, a map or a wait does with `error`: retry, catch or fail (C6).
     async fn route(&self, tx: &mut TenantTx<'_>, ctx: &Ctx, error: FlowError) -> Result<(), JobError> {
         let mut retry = ctx.state.get("retry").cloned();
         if retry.is_none()
@@ -520,9 +635,10 @@ impl Inner {
         Ok(())
     }
 
-    /// Writes the step's row when the run's step-logging level keeps it (R5, D2).
+    /// Writes the step's row when the run's step-logging level keeps it (R5, D2). An open row
+    /// (`RUNNING`, `WAITING`) is kept at `full` only.
     async fn log(&self, tx: &mut TenantTx<'_>, ctx: &Ctx, logged: Logged<'_>) -> Result<(), JobError> {
-        let running = logged.status == "RUNNING";
+        let running = matches!(logged.status, "RUNNING" | "WAITING");
         let keeps = if running {
             ctx.level == Level::Full
         } else {
@@ -588,7 +704,9 @@ impl Inner {
     }
 
     /// Ends `run` with `status`: below it everything is cancelled unless it succeeded, its
-    /// parent is woken, and a scheduled run's job run ends the same way (C16).
+    /// parent is woken, and a scheduled run's job run ends the same way (C16). A step it leaves
+    /// open (a wait, a parent's state at its deadline) ends with it, and its pending signals are
+    /// discarded (spec p3/08 C5, C6, C13).
     async fn finish(
         &self,
         tx: &mut TenantTx<'_>,
@@ -608,6 +726,9 @@ impl Inner {
         if !store::finish(tx, run.id, end).await? {
             return Ok(());
         }
+        let closed = if status == "FAILED" { "FAILED" } else { "CANCELLED" };
+        store::close_steps(tx, &[run.id], closed, error_json.as_ref()).await?;
+        store::discard_signals(tx, run.id).await?;
         if status != "SUCCEEDED" {
             store::cancel_below(tx, run.id).await?;
         }
@@ -836,15 +957,7 @@ impl Inner {
             step_id: Some(ctx.step_id),
         };
         store::advance(tx, ctx.run.id, position).await?;
-        let running = Logged {
-            status: "RUNNING",
-            output: None,
-            error: None,
-            caught: false,
-            retrying: false,
-            ends_run: false,
-        };
-        self.log(tx, ctx, running).await?;
+        self.log(tx, ctx, Logged::open("RUNNING")).await?;
         if let (Some(seconds), Some(wait)) = (
             ctx.state.get("timeoutSeconds").and_then(Value::as_u64),
             awaiting.get("id").cloned(),
@@ -1050,6 +1163,20 @@ impl Inner {
 /// Whether `run` waits on `wait`.
 fn awaits(run: &Run, wait: Uuid) -> bool {
     run.awaiting.as_ref().and_then(|a| uuid_at(a, "id")) == Some(wait)
+}
+
+/// Whether a signal was delivered to `run`'s wait (its resume job is on the queue).
+fn delivered(run: &Run) -> bool {
+    run.awaiting.as_ref().is_some_and(|a| a.get("delivered").is_some())
+}
+
+/// A waiting run's due time: a time wait's, or a signal wait's timeout.
+fn due(run: &Run) -> Option<Timestamp> {
+    run.awaiting
+        .as_ref()
+        .and_then(|a| a.get("until"))
+        .and_then(Value::as_str)
+        .and_then(|t| t.parse().ok())
 }
 
 /// The sequence of the step a waiting run is in.

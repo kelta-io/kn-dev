@@ -1,6 +1,7 @@
-//! The engine's SQL over `flow_run` and `flow_run_step` (and the flow versions it pins). Every
-//! function runs in the caller's tenant transaction; none serves a field through `/api` (the
-//! collections `flow-runs` and `flow-run-steps` do, under `MANAGE_WORKFLOWS`).
+//! The engine's SQL over `flow_run`, `flow_run_step` and `flow_signal` (and the flow versions it
+//! pins). Every function runs in the caller's tenant transaction; none serves a field through
+//! `/api` (the collections `flow-runs`, `flow-run-steps` and `flow-signals` do, under
+//! `MANAGE_WORKFLOWS`).
 
 use kn_db::TenantTx;
 use serde_json::Value;
@@ -115,7 +116,7 @@ pub(crate) struct Position<'a> {
 /// Moves `run` to `position`.
 pub(crate) async fn advance(tx: &mut TenantTx<'_>, run: Uuid, position: Position<'_>) -> Result<(), sqlx::Error> {
     sqlx::query(
-        "UPDATE flow_run SET current_state = $3, state = $4, attempt = $5, wake = $6, awaiting = $7, step_id = $8, \
+        "UPDATE flow_run SET current_state = $3, state = $4, attempt = $5, wake = $6, awaiting = $7, step_id = $8, waiting = NULL, \
                 step_started_at = CASE WHEN $8::uuid IS NULL THEN NULL ELSE COALESCE(step_started_at, now()) END, \
                 status = 'RUNNING', started_at = COALESCE(started_at, now()), updated_at = now() \
          WHERE tenant_id = $1 AND id = $2",
@@ -145,7 +146,7 @@ pub(crate) async fn place(
 ) -> Result<(), sqlx::Error> {
     sqlx::query(
         "UPDATE flow_run SET current_state = $3, state = $4, attempt = 1, wake = $5, awaiting = NULL, \
-                step_id = NULL, step_started_at = NULL, \
+                waiting = NULL, step_id = NULL, step_started_at = NULL, \
                 deadline_at = CASE WHEN $6::bigint IS NULL THEN deadline_at \
                                    ELSE now() + $6::bigint * interval '1 second' END, updated_at = now() \
          WHERE tenant_id = $1 AND id = $2",
@@ -191,7 +192,8 @@ pub(crate) async fn finish(tx: &mut TenantTx<'_>, run: Uuid, end: End<'_>) -> Re
     let ended = sqlx::query(
         "UPDATE flow_run SET status = $3, output = $4, error = $5, resume_state = $6, resume_at = $7, \
                 finished_at = now(), started_at = COALESCE(started_at, now()), state = NULL, current_state = NULL, \
-                wake = NULL, awaiting = NULL, step_id = NULL, step_started_at = NULL, updated_at = now() \
+                wake = NULL, awaiting = NULL, waiting = NULL, step_id = NULL, step_started_at = NULL, \
+                updated_at = now() \
          WHERE tenant_id = $1 AND id = $2 AND status NOT IN ('SUCCEEDED', 'FAILED', 'CANCELLED')",
     )
     .bind(tx.tenant().as_uuid())
@@ -212,7 +214,7 @@ pub(crate) async fn finish(tx: &mut TenantTx<'_>, run: Uuid, end: End<'_>) -> Re
 pub(crate) async fn stop_cancelled(tx: &mut TenantTx<'_>, run: Uuid) -> Result<(), sqlx::Error> {
     sqlx::query(
         "UPDATE flow_run SET resume_state = state, resume_at = current_state, finished_at = now(), \
-                state = NULL, current_state = NULL, wake = NULL, awaiting = NULL, step_id = NULL, \
+                state = NULL, current_state = NULL, wake = NULL, awaiting = NULL, waiting = NULL, step_id = NULL, \
                 step_started_at = NULL \
          WHERE tenant_id = $1 AND id = $2",
     )
@@ -224,24 +226,25 @@ pub(crate) async fn stop_cancelled(tx: &mut TenantTx<'_>, run: Uuid) -> Result<(
 }
 
 /// Cancels every run below `run` that is not final: children, their children, … (C10, C12).
+/// Their open steps are `CANCELLED` (spec p3/08 C5).
 pub(crate) async fn cancel_below(tx: &mut TenantTx<'_>, run: Uuid) -> Result<u64, sqlx::Error> {
-    let cancelled = sqlx::query(
+    let cancelled: Vec<Uuid> = sqlx::query_scalar(
         "WITH RECURSIVE below AS ( \
              SELECT id FROM flow_run WHERE tenant_id = $1 AND parent_run_id = $2 \
              UNION ALL \
              SELECT r.id FROM flow_run r JOIN below b ON r.parent_run_id = b.id WHERE r.tenant_id = $1) \
          UPDATE flow_run SET status = 'CANCELLED', resume_state = state, resume_at = current_state, \
                 finished_at = now(), state = NULL, current_state = NULL, wake = NULL, awaiting = NULL, \
-                step_id = NULL, step_started_at = NULL, updated_at = now() \
+                waiting = NULL, step_id = NULL, step_started_at = NULL, updated_at = now() \
          WHERE tenant_id = $1 AND id IN (SELECT id FROM below) \
-           AND status NOT IN ('SUCCEEDED', 'FAILED', 'CANCELLED')",
+           AND status NOT IN ('SUCCEEDED', 'FAILED', 'CANCELLED') RETURNING id",
     )
     .bind(tx.tenant().as_uuid())
     .bind(run)
-    .execute(tx.conn())
-    .await?
-    .rows_affected();
-    Ok(cancelled)
+    .fetch_all(tx.conn())
+    .await?;
+    close_steps(tx, &cancelled, "CANCELLED", None).await?;
+    Ok(cancelled.len() as u64)
 }
 
 /// Cancels the children of `run`'s wait `wait` that are not final, and everything below them.
@@ -249,7 +252,7 @@ pub(crate) async fn cancel_children(tx: &mut TenantTx<'_>, run: Uuid, wait: Uuid
     let children: Vec<Uuid> = sqlx::query_scalar(
         "UPDATE flow_run SET status = 'CANCELLED', resume_state = state, resume_at = current_state, \
                 finished_at = now(), state = NULL, current_state = NULL, wake = NULL, awaiting = NULL, \
-                step_id = NULL, step_started_at = NULL, updated_at = now() \
+                waiting = NULL, step_id = NULL, step_started_at = NULL, updated_at = now() \
          WHERE tenant_id = $1 AND parent_run_id = $2 AND parent_wait = $3 \
            AND status NOT IN ('SUCCEEDED', 'FAILED', 'CANCELLED') RETURNING id",
     )
@@ -258,10 +261,167 @@ pub(crate) async fn cancel_children(tx: &mut TenantTx<'_>, run: Uuid, wait: Uuid
     .bind(wait)
     .fetch_all(tx.conn())
     .await?;
+    close_steps(tx, &children, "CANCELLED", None).await?;
     for child in children {
         cancel_below(tx, child).await?;
     }
     Ok(())
+}
+
+/// Ends the steps of `runs` still `RUNNING` or `WAITING` with `status` (`CANCELLED`, or `FAILED`
+/// with `error`): their run ended while a state ran or waited (spec p3/08 C5, C6).
+pub(crate) async fn close_steps(
+    tx: &mut TenantTx<'_>,
+    runs: &[Uuid],
+    status: &str,
+    error: Option<&Value>,
+) -> Result<(), sqlx::Error> {
+    if runs.is_empty() {
+        return Ok(());
+    }
+    sqlx::query(
+        "UPDATE flow_run_step SET status = $3, error = COALESCE($4, error), finished_at = now(), \
+                duration_ms = (extract(epoch FROM now() - started_at) * 1000)::integer, updated_at = now() \
+         WHERE tenant_id = $1 AND run_id = ANY($2) AND status IN ('RUNNING', 'WAITING')",
+    )
+    .bind(tx.tenant().as_uuid())
+    .bind(runs)
+    .bind(status)
+    .bind(error)
+    .execute(tx.conn())
+    .await?;
+    Ok(())
+}
+
+/// A run's wait that has not ended (spec p3/08 C4, C5): no step job; `awaiting` names the wait
+/// for its resume jobs, `waiting` is what the API shows.
+pub(crate) struct Parked<'a> {
+    pub(crate) current: &'a str,
+    pub(crate) state: &'a Value,
+    pub(crate) attempt: i32,
+    pub(crate) awaiting: &'a Value,
+    pub(crate) waiting: &'a Value,
+    pub(crate) step_id: Uuid,
+}
+
+/// Makes `run` `WAITING` at `parked`. The wait's start stays `step_started_at`.
+pub(crate) async fn park(tx: &mut TenantTx<'_>, run: Uuid, parked: Parked<'_>) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "UPDATE flow_run SET current_state = $3, state = $4, attempt = $5, wake = NULL, awaiting = $6, \
+                waiting = $7, step_id = $8, step_started_at = COALESCE(step_started_at, now()), \
+                status = 'WAITING', started_at = COALESCE(started_at, now()), updated_at = now() \
+         WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(tx.tenant().as_uuid())
+    .bind(run)
+    .bind(parked.current)
+    .bind(parked.state)
+    .bind(parked.attempt)
+    .bind(parked.awaiting)
+    .bind(parked.waiting)
+    .bind(parked.step_id)
+    .execute(tx.conn())
+    .await?;
+    Ok(())
+}
+
+/// The oldest `PENDING` signal `name` with `key` (`None` matches only a signal without one) of
+/// the root run `root`, now `DELIVERED` to the step `step`: its payload (spec p3/08 C9). The
+/// caller holds the root's lock.
+pub(crate) async fn take_pending(
+    tx: &mut TenantTx<'_>,
+    root: Uuid,
+    name: &str,
+    key: Option<&str>,
+    step: Uuid,
+) -> Result<Option<Value>, sqlx::Error> {
+    let taken: Option<(Uuid, Option<Value>)> = sqlx::query_as(
+        "UPDATE flow_signal SET status = 'DELIVERED', delivered_to_id = $5, delivered_at = now(), updated_at = now() \
+         WHERE tenant_id = $1 AND id = (SELECT id FROM flow_signal \
+             WHERE tenant_id = $1 AND run_id = $2 AND status = 'PENDING' AND name = $3 \
+               AND key IS NOT DISTINCT FROM $4 ORDER BY created_at, id LIMIT 1) \
+         RETURNING id, payload",
+    )
+    .bind(tx.tenant().as_uuid())
+    .bind(root)
+    .bind(name)
+    .bind(key)
+    .bind(step)
+    .fetch_optional(tx.conn())
+    .await?;
+    Ok(taken.map(|(_, payload)| payload.unwrap_or(Value::Null)))
+}
+
+/// The payload of signal `id`, `None` when it is gone.
+pub(crate) async fn signal_payload(tx: &mut TenantTx<'_>, id: Uuid) -> Result<Option<Value>, sqlx::Error> {
+    let row: Option<(Option<Value>,)> =
+        sqlx::query_as("SELECT payload FROM flow_signal WHERE tenant_id = $1 AND id = $2")
+            .bind(tx.tenant().as_uuid())
+            .bind(id)
+            .fetch_optional(tx.conn())
+            .await?;
+    Ok(row.map(|(payload,)| payload.unwrap_or(Value::Null)))
+}
+
+/// The `PENDING` signals of the root run `run`, now `DISCARDED`: the run ended (spec p3/08 C13).
+pub(crate) async fn discard_signals(tx: &mut TenantTx<'_>, run: Uuid) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "UPDATE flow_signal SET status = 'DISCARDED', updated_at = now() \
+         WHERE tenant_id = $1 AND run_id = $2 AND status = 'PENDING'",
+    )
+    .bind(tx.tenant().as_uuid())
+    .bind(run)
+    .execute(tx.conn())
+    .await?;
+    Ok(())
+}
+
+/// The run of `root`'s tree whose wait started first among those waiting for signal `name`
+/// with `key` and not yet given one, `FOR UPDATE` (spec p3/08 C9). The caller holds the root's
+/// lock.
+pub(crate) async fn waiting_for(
+    tx: &mut TenantTx<'_>,
+    root: Uuid,
+    name: &str,
+    key: Option<&str>,
+) -> Result<Option<Run>, sqlx::Error> {
+    sqlx::query_as(concat!(
+        "SELECT ",
+        run_columns!(),
+        " FROM flow_run WHERE tenant_id = $1 AND root_run_id = $2 AND status = 'WAITING' \
+           AND awaiting->>'kind' = 'signal' AND awaiting->>'name' = $3 \
+           AND (awaiting->>'key') IS NOT DISTINCT FROM $4 AND NOT (awaiting ? 'delivered') \
+         ORDER BY step_started_at, id LIMIT 1 FOR UPDATE"
+    ))
+    .bind(tx.tenant().as_uuid())
+    .bind(root)
+    .bind(name)
+    .bind(key)
+    .fetch_optional(tx.conn())
+    .await
+}
+
+/// Marks `run`'s wait as given the signal `signal`: no other signal and no timeout ends it.
+pub(crate) async fn mark_delivered(tx: &mut TenantTx<'_>, run: Uuid, signal: Uuid) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "UPDATE flow_run SET awaiting = awaiting || jsonb_build_object('delivered', $3::text), updated_at = now() \
+         WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(tx.tenant().as_uuid())
+    .bind(run)
+    .bind(signal.to_string())
+    .execute(tx.conn())
+    .await?;
+    Ok(())
+}
+
+/// How many `PENDING` signals the root run `run` holds.
+pub(crate) async fn pending_signals(tx: &mut TenantTx<'_>, run: Uuid) -> Result<i64, sqlx::Error> {
+    sqlx::query_scalar("SELECT count(*) FROM flow_signal WHERE tenant_id = $1 AND run_id = $2 AND status = 'PENDING'")
+        .bind(tx.tenant().as_uuid())
+        .bind(run)
+        .fetch_one(tx.conn())
+        .await
 }
 
 /// A child of a wait, as its parent reads it.
@@ -371,16 +531,16 @@ pub(crate) struct Step<'a> {
     pub(crate) error: Option<&'a Value>,
 }
 
-/// Writes step `step`, or ends the `RUNNING` row of its id. Its start is the attempt's start
-/// on the run (`step_started_at`), else now.
+/// Writes step `step`, or ends the `RUNNING` or `WAITING` row of its id. Its start is the
+/// attempt's start on the run (`step_started_at`), else now.
 pub(crate) async fn write_step(tx: &mut TenantTx<'_>, step: Step<'_>) -> Result<(), sqlx::Error> {
     sqlx::query(
         "INSERT INTO flow_run_step (id, tenant_id, run_id, sequence, state_name, state_type, tool, status, attempt, \
                                     caught, retrying, input, output, truncated, error, started_at, finished_at, \
                                     duration_ms, updated_at) \
          SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, s.started, \
-                CASE WHEN $8 = 'RUNNING' THEN NULL ELSE now() END, \
-                CASE WHEN $8 = 'RUNNING' THEN NULL \
+                CASE WHEN $8 IN ('RUNNING', 'WAITING') THEN NULL ELSE now() END, \
+                CASE WHEN $8 IN ('RUNNING', 'WAITING') THEN NULL \
                      ELSE (extract(epoch FROM now() - s.started) * 1000)::integer END, now() \
          FROM (SELECT COALESCE((SELECT step_started_at FROM flow_run WHERE tenant_id = $2 AND id = $3), now()) \
                AS started) s \

@@ -1,5 +1,6 @@
 ---
 source: crates/kn-core/src/wiring.rs
+assertion_line: 317
 expression: "hooks.bindings().join(\"\\n\")"
 ---
 * access collection-permission
@@ -71,6 +72,9 @@ flow-runs access flow-run-writes
 flow-runs defaults launch-or-retry
 flow-runs validator cancel-only
 flow-runs effect start-or-stop
+flow-signals access signal-writes
+flow-signals defaults send
+flow-signals effect deliver
 flow-tools validator flow-tool-rules
 flow-tools validator reference-guard
 flow-tools delete-guard reference-guard
