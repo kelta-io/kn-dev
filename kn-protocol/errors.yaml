@@ -817,6 +817,42 @@ codes:
     detail: "Your profile does not give every permission the run's actor's profile gives"
     since: p3/03
     description: "A retry of a run whose actor is another user, by a caller whose profile does not give every system permission, collection action and field visibility the actor's profile gives in the tenant's compiled bundle (kn-dev spec p3/03 C13, spec p3/06 C17 (c)). The same profile always passes. A run's retry acts as its original actor, so retrying it is acting as that user. Nothing is written."
+  - code: RECORD_LOCKED
+    status: 409
+    title: Conflict
+    detail: "The record is pending approval and is locked"
+    since: p3/11
+    description: "An update or delete of a record that has a `PENDING` `approval-requests` row (kn-dev spec p3/11 C11), by any actor but a platform writer: the record routes, the record tools (`Record.Conflict`, spec p3/06 C6) and cascades. It is answered after the gate and owner scope, so a caller who cannot see the record gets `404` or `403` first, and before the stale-write check. When the request's pinned process is `ADMIN_ONLY`, an update passes for a writer whose profile is owner-exempt for edit and a delete for one owner-exempt for delete (spec p2/25 R2). Nothing is written."
+  - code: APPROVAL_PENDING
+    status: 409
+    title: Conflict
+    detail: "The record already has a pending approval request"
+    since: p3/11
+    description: "A submit (`POST /api/approval-requests`, or the `approval.submit` tool) of a record that already has a `PENDING` request (kn-dev spec p3/11 C3, R5). Nothing is written."
+  - code: APPROVAL_NOT_APPLICABLE
+    status: 409
+    title: Conflict
+    detail: "No approval process applies to this record"
+    since: p3/11
+    description: "A submit for which no process applies (kn-dev spec p3/11 C3): the named process, or every active process of the collection, is inactive, its `condition` is false for the record, or its `submitterField` does not name the caller. Nothing is written. Which process applies tells a submitter at most log2(N + 1) bits about the record (D5)."
+  - code: APPROVER_UNAVAILABLE
+    status: 409
+    title: Conflict
+    detail: "Step '<step>' has no available approver"
+    since: p3/11
+    description: "A submit, or the approval that would start the next step, while that step's approvers do not resolve to available users (active, holding `API_ACCESS`, reading the collection), the submitter excluded unless the process allows self-approval (kn-dev spec p3/11 C5). Without `requireAll` the step needs at least one; with `requireAll` every entry must resolve to a distinct available approver. `meta.step` names the step. Nothing is written."
+  - code: APPROVAL_NOT_PENDING
+    status: 409
+    title: Conflict
+    detail: "The approval is no longer pending"
+    since: p3/11
+    description: "A decision (`PATCH /api/approval-assignments/{id}`) on an assignment that is not `PENDING` or whose request is final, or a recall or cancel (`PATCH /api/approval-requests/{id}`) of a request that is not `PENDING` (kn-dev spec p3/11 C6, C8). Nothing is written."
+  - code: APPROVAL_OUTCOME_REFUSED
+    status: 409
+    title: Conflict
+    detail: "The record refused the approval's '<outcome>' field updates"
+    since: p3/11
+    description: "The record write of an outcome's field updates (`submit`, `approve`, `reject` or `recall`) was refused by the write pipeline: a validation rule, a required or unique check, a field's type (kn-dev spec p3/11 C9). `meta.outcome` is the outcome and `meta.code` the pipeline's code; no pointer and no value, since the caller sent no record document. The whole action is refused and nothing is written; an approvals admin's cancel always frees the request."
 constraints:
   - code: maxBytes
     since: p1/04
@@ -1004,6 +1040,18 @@ constraints:
   - code: eventNotPermitted
     since: p3/09
     description: "A write that leaves a flow's trigger naming an `event-types` entry whose `readPermission` the writer's profile does not give (kn-dev spec p3/09 C3, D3). Pointer `/data/attributes/trigger/config/event`."
+  - code: fieldUpdateNotPermitted
+    since: p3/11
+    description: "An `approval-processes` field update the writer could not make themselves (kn-dev spec p3/11 C12): their profile does not allow the collection's `update` action, the field is not writable to it in the compiled bundle (`systemMaintained` ignored), or the collection is owner-scoped and the profile is not owner-exempt for edit. Checked on every write path (create, update, revert, plan apply, bundle apply) as the current writer, whoever wrote the entry; a PAT applying a plan is checked as its user. Pointer `/data/attributes/fieldUpdates/<outcome>/<n>/field`."
+  - code: fieldUpdateNotAllowed
+    since: p3/11
+    description: "An `approval-processes` field update that names a field no process may write: the owner field, an audit field, a server-only field, a credential or secret reference, an encrypted field or its companion (kn-dev spec p3/11 C12). Pointer `/data/attributes/fieldUpdates/<outcome>/<n>/field`."
+  - code: userFieldRequired
+    since: p3/11
+    description: "An `approval-processes` `submitterField` or a step's `{field}` approver that does not name a single-valued `LOOKUP` to `users` on the process's collection (kn-dev spec p3/11 C2, C12). Pointer `/data/attributes/submitterField` or `/data/attributes/steps/<n>/approvers/<m>/field`."
+  - code: userCollectionRequired
+    since: p3/11
+    description: "An `approval-processes` `collection` that is not a tenant's user collection (a system or package collection; kn-dev spec p3/11 C12). Pointer `/data/attributes/collection`."
 meta:
   - key: diagnostic
     since: p2/29
@@ -1065,6 +1113,15 @@ meta:
   - key: activeRuns
     since: p3/03
     description: The ids of a flow's runs that have not ended, at most 50 (`FLOW_HAS_ACTIVE_RUNS`, kn-dev spec p3/03 C17).
+  - key: step
+    since: p3/11
+    description: "The name of the step whose approvers are unavailable (`APPROVER_UNAVAILABLE`, kn-dev spec p3/11 C5)."
+  - key: outcome
+    since: p3/11
+    description: "The outcome whose field updates the record refused: `submit`, `approve`, `reject` or `recall` (`APPROVAL_OUTCOME_REFUSED`, kn-dev spec p3/11 C9)."
+  - key: code
+    since: p3/11
+    description: "The write pipeline's code that refused an outcome's field updates (`APPROVAL_OUTCOME_REFUSED`, kn-dev spec p3/11 C9), e.g. `VALIDATION_RULE_FAILED` or `required`."
 notServed:
   - code: COLLECTION_REFERENCED
     status: 409

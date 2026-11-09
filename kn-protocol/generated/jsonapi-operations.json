@@ -939,6 +939,135 @@
     {
       "server": "/{tenantSlug}",
       "method": "GET",
+      "path": "/api/approval-assignments",
+      "operationId": "listApprovalAssignments",
+      "caller": "member",
+      "body": false,
+      "families": [
+        "fields",
+        "filter",
+        "page",
+        "sort"
+      ],
+      "familyParameters": [
+        "fields[{type}]",
+        "filter[approver]",
+        "filter[collection]",
+        "filter[record]",
+        "filter[request]",
+        "filter[status]",
+        "page[number]",
+        "page[size]",
+        "sort"
+      ],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/approvals.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/approval-assignments/{id}",
+      "operationId": "getApprovalAssignment",
+      "caller": "member",
+      "body": false,
+      "families": [
+        "fields"
+      ],
+      "familyParameters": [
+        "fields[{type}]"
+      ],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/approvals.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "PATCH",
+      "path": "/api/approval-assignments/{id}",
+      "operationId": "decideApprovalAssignment",
+      "caller": "member",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/approvals.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/approval-requests",
+      "operationId": "listApprovalRequests",
+      "caller": "member",
+      "body": false,
+      "families": [
+        "fields",
+        "filter",
+        "page",
+        "sort"
+      ],
+      "familyParameters": [
+        "fields[{type}]",
+        "filter[collection]",
+        "filter[process]",
+        "filter[record]",
+        "filter[status]",
+        "filter[submittedBy]",
+        "page[number]",
+        "page[size]",
+        "sort"
+      ],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/approvals.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/approval-requests",
+      "operationId": "createApprovalRequest",
+      "caller": "member",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 201,
+      "file": "openapi/core/approvals.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/approval-requests/{id}",
+      "operationId": "getApprovalRequest",
+      "caller": "member",
+      "body": false,
+      "families": [
+        "fields"
+      ],
+      "familyParameters": [
+        "fields[{type}]"
+      ],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/approvals.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "PATCH",
+      "path": "/api/approval-requests/{id}",
+      "operationId": "updateApprovalRequest",
+      "caller": "member",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/approvals.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
       "path": "/api/collection-definitions",
       "operationId": "listCollectionDefinitions",
       "caller": "member",
