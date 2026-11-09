@@ -1,6 +1,9 @@
 # P3.03 — Flow runs: the engine, runs and step logs, subflows, the `flow.run` job type
 
-> **Status:** 🟡 Spec reviewed (Craig, 2026-11-08: "i approve them all"; drafted 2026-11-08). Field errors follow the platform (2026-11-08): `400` at the
+> **Status:** ✅ Built 2026-11-09: kelta-io/kn-protocol#158 and #159; kelta-io/kn-core#174
+> (v0.39.0); `kn` pinned in this PR. `acceptance/automation/tests/flow-runs.spec.ts` passed 25/25
+> twice on a local all-in-one test stack. Spec reviewed (Craig, 2026-11-08: "i approve them all";
+> drafted 2026-11-08). Field errors follow the platform (2026-11-08): `400` at the
 > field's pointer with a camelCase constraint code from `errors.yaml` → `constraints` (spec p2/08,
 > p2/33, p2/34); `422` stays for checks inside `definition` (like spec p2/29's `VIEW_INVALID`) and
 > for action refusals.
