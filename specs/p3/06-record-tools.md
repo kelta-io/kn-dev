@@ -1,6 +1,6 @@
 # P3.06 — Record tools: `record.create`, `record.update`, `record.delete`, `record.query`, `record.aggregate`
 
-> **Status:** 🔵 Building (the record entry, run identity, `WORKFLOW` source, `flowAccess` and C17 (a, b): kn-core, before p3/03's engine; the five tools after it). Spec reviewed (Craig, 2026-11-09: "auto approve everything"); drafted 2026-11-08. Security slice: its code adds a run's identity to core-authz
+> **Status:** ✅ Built (2026-11-09). Released in kn-core v0.45.0 (kn-core#195), the first release with the five tools and the admission debit; `kn` pins it at kn-dev PIN_PR. PRs: kn-core [#175](https://github.com/kelta-io/kn-core/pull/175) (the record entry, run identity, `WORKFLOW` source, `flowAccess`, C17 (a, b); v0.41.0), [#183](https://github.com/kelta-io/kn-core/pull/183) (the five tools on the engine), [#192](https://github.com/kelta-io/kn-core/pull/192) (D5's admission debit and C12's save-time checks); kn-sdk-rust [#68](https://github.com/kelta-io/kn-sdk-rust/pull/68) (kn-db savepoints and statement bounds); kn-protocol [#160](https://github.com/kelta-io/kn-protocol/pull/160) (the tool schemas, refusal `details`, `flowRun` on record events and versions), [#163](https://github.com/kelta-io/kn-protocol/pull/163) (`references`, never `relationships`, in tool schemas). STACK_RESULT Spec reviewed (Craig, 2026-11-09: "auto approve everything"); drafted 2026-11-08. Security slice: its code adds a run's identity to core-authz
 > beside the HTTP assertion (CLAUDE.md rule 10, kn-core authz paths) and a change source to the
 > record write pipeline. Reviewed by the reviewer bot on 2026-11-08 (kn-dev#426 comment
 > 6727622510: 2 blockers, 8 major, 11 minor); every finding is accepted and answered in this
@@ -242,7 +242,9 @@ kn-core `CLAUDE.md` and `docs/flows.md` (→ Record tools: the record entry's tw
 identity, the `WORKFLOW` lift, the error names, flow access), `docs/authorization.md` (the run
 identity beside the HTTP assertion), `docs/errors.md` (the encrypted-filter code is
 `INVALID_QUERY`, as the code answers); kn-dev `CLAUDE.md` (rule 10's kn-core authz paths include
-the run identity and the `WORKFLOW` constructor); spec p2/24's contract §3 writer table (done in
+the run identity and the `WORKFLOW` constructor; kn-core's `.github/CODEOWNERS` lists
+`core-metadata/src/pipeline.rs`, `kn-core/src/record_tools.rs` and `record_tools/`,
+kn-core#196); spec p2/24's contract §3 writer table (done in
 this spec's PR) and its §2 consumer table when the slice lands (the record tools as a read
 consumer through `ReadScope`); `specs/p3/README.md` design call 6 (C5);
 `inventory/features.yaml` `core.flows.record-actions` and `core.flows.sql-query` (`planned:
