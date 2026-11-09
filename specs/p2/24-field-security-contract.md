@@ -154,6 +154,7 @@ applied by the named code.
 | `GET /api/audit-events`, `GET /api/admin/audit-events` (p2/11, after the audited SHA) | tenant log is a generic collection; the platform log is `audit_log.rs` | tenant log: the record routes' `ReadScope`, so grants apply; platform log: enumerated closed route for platform operators, the scan lists it |
 | `GET /api/admin/platform-admins` (`grant.rs:52,214`) | `users.email` of grantees | enumerated closed route: platform-admin administration, not a record session (Q2); the scan lists it |
 | Outbox `RecordWrite::payload` (`core-outbox`) | full images except server-only, NATS only | stays internal; a subscriber-facing consumer must use the realtime check. Webhooks and flows are later slices |
+| Record tools `record.create`, `.update`, `.delete`, `.query`, `.aggregate` (Phase 3, spec p3/06 C3, C8; kn-core `record_tools.rs`) | none yet | the record routes' own stages through `core_api::records::tool_call` as the run's actor, so the same `ReadScope`, name scan and projection; reads open no field key, so encrypted values and formulas over them stay out of the run state |
 
 Not built at these SHAs, so they inherit the boundary when they land: config export (p2/20 says
 a denied item fails the whole export; a field restriction on an exported type is such a denial),
