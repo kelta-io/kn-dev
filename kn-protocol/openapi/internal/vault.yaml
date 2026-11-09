@@ -17,6 +17,14 @@ info:
     that authenticates). An unknown key answers 404. Every answer is `Cache-Control: no-store`,
     and no layer logs a request or an answer body. A read updates the credential's `lastUsedAt`
     (at most one minute late) and the coalesced audit `platform-credential.read`.
+
+    A capability may instead be verify-only (kn-dev spec p3/05 C13 as amended by p3/14 C5): it
+    takes the material to check and answers verified or refused, never the secret, so it has no
+    route here. The one such capability is `flows.webhook`, which kn-core's webhook receiver
+    (`openapi/core/webhooks.yaml`) calls in process: it opens only the `webhook-secret`
+    credential the addressed flow's own `trigger.config.secret` names, whose `properties.flow` is
+    that flow's name. Only a verified delivery sets `lastUsedAt` and audits; a refused one writes
+    nothing.
 paths:
   /internal/vault/capabilities/{key}/reads:
     post:

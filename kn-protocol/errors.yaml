@@ -288,7 +288,7 @@ codes:
     title: Conflict
     detail: "<type> '<key>' is used by <type> '<key>', …; change or delete them first"
     since: p2/05
-    description: "A delete of a config item that other config items still use (kn-dev spec p2/08 G2; spec p2/05 D8): an item outside the delete's cascade set has a `restrict` reference into it. Nothing is deleted, and `?confirmDestructive=true` does not override it. The detail names at most five dependants, then `and <n> more`; `meta.dependants` lists the first 50 as `{type, key, path}` sorted by (type, key, path), `path` the JSON pointer of the reference in the dependant's item form, and `meta.dependantCount` counts all of them. Examples: a collection a field of another collection looks up, a tenant field type that fields have (`fields.fieldType`), a field a collection's `uniqueConstraints` names. Also a rename of an item that by-key references name (G4): `<type> '<key>' is used by <type> '<key>', … by key; change them first`, with the same meta."
+    description: "A delete of a config item that other config items still use (kn-dev spec p2/08 G2; spec p2/05 D8): an item outside the delete's cascade set has a `restrict` reference into it. Nothing is deleted, and `?confirmDestructive=true` does not override it. The detail names at most five dependants, then `and <n> more`; `meta.dependants` lists the first 50 as `{type, key, path}` sorted by (type, key, path), `path` the JSON pointer of the reference in the dependant's item form, and `meta.dependantCount` counts all of them. Examples: a collection a field of another collection looks up, a tenant field type that fields have (`fields.fieldType`), a field a collection's `uniqueConstraints` names. Also a rename of an item that by-key references name (G4): `<type> '<key>' is used by <type> '<key>', … by key; change them first`, with the same meta. (kn-dev spec p3/14 C3) Also a `credentials` write, while an active webhook flow names the credential in `trigger.config.secret`, that deactivates it, clears its secret (`secret: null`) or changes its `properties.flow`, with the same meta naming the flows; replacing the secret is allowed."
   - code: COLUMN_NAME_CONFLICT
     status: 400
     title: Validation Error
@@ -884,7 +884,7 @@ constraints:
     description: A caller supplied a computed formula attribute, even if equal to its computed result. Source pointer names that record attribute; no record/history/event mutation occurs.
   - code: routePathReserved
     since: p2/33
-    description: "A `ui-routes` path whose first segment the edge or the shell owns: `api`, `auth`, `login`, `ui`, `ws`, `internal` or `actuator`. Pointer `/data/attributes/path`."
+    description: "A `ui-routes` path whose first segment the edge or the shell owns: `api`, `auth`, `hooks` (the webhook receiver, kn-dev spec p3/14 C6), `login`, `ui`, `ws`, `internal` or `actuator`. Pointer `/data/attributes/path`."
   - code: routePathCollision
     since: p2/33
     description: "A `ui-routes` row, enabled, that matches the same URLs as another enabled row of the tenant (`/a/:x` and `/a/:y`; `/a/new` beside `/a/:x` does not collide). Pointer `/data/attributes/path`."
@@ -971,10 +971,13 @@ constraints:
     description: "A `scheduled-jobs` `runAs` on a job type that runs as the system (`runsAs: system`, kn-dev spec p3/01 C16). Pointer `/data/attributes/runAs`."
   - code: runAsNotPermitted
     since: p3/02
-    description: "A write to a `flows` or `scheduled-jobs` row whose resulting `runAs` names another user while the writer's profile does not give every system permission, object grant and field grant the target's profile gives in the tenant's compiled Cedar bundle (kn-dev spec p3/06 C17; p3/02 C7, p3/01 C16). The same profile always passes; record-level access is not compared; a PAT applying a plan is checked as its user. Pointer `/data/attributes/runAs`."
+    description: "A write to a `flows` or `scheduled-jobs` row whose resulting `runAs` names another user while the writer's profile does not give every system permission, object grant and field grant the target's profile gives in the tenant's compiled Cedar bundle (kn-dev spec p3/06 C17; p3/02 C7, p3/01 C16). The same profile always passes; record-level access is not compared; a PAT applying a plan is checked as its user. Pointer `/data/attributes/runAs`. (kn-dev spec p3/14 C4) Holding a webhook secret is acting as its flow's `runAs`, so the same comparison applies in both directions: a `credentials` write that sets the secret of a `webhook-secret` credential, or changes its `properties.flow`, while the writer does not cover the `runAs` of the flow it binds (when that flow exists), pointer `/data/attributes/secret` or `/data/attributes/properties/flow`; a `flows` write of a webhook flow that activates it, changes its `runAs` or names another credential in `trigger.config.secret`, while that credential's `secretUpdatedBy` does not cover the resulting `runAs`, pointer `/data/attributes/trigger/config/secret`."
   - code: inputSchemaNotAllowed
     since: p3/13
     description: "A `flows` row that sets `inputSchema` while its trigger type's `inputSchemaAllowed` is false: the trigger supplies `$.input` itself (a record change, an event entry's payload; kn-dev spec p3/13 C10, D6; p3/07 C2, p3/09 C3). Pointer `/data/attributes/inputSchema`."
+  - code: webhookSecretUnavailable
+    since: p3/14
+    description: "A `flows` write that leaves a webhook flow active (activates it, or changes an active one) while the `webhook-secret` credential its `trigger.config.secret` names is inactive, has no secret set, or binds another flow (its `properties.flow` is not this flow's `name`): the receiver could verify no delivery (kn-dev spec p3/14 C3). A missing credential or one of another type is `reference` at the same pointer. Pointer `/data/attributes/trigger/config/secret`."
 meta:
   - key: diagnostic
     since: p2/29

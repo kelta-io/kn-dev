@@ -13,8 +13,14 @@ info:
     A run executes one state per queue job, its run state saved between steps (C4). Its `trigger` is `schemas/flows/flow-run-trigger.v1.schema.json`,
     its `error` and each step''s `error` `schemas/flows/flow-run-error.v1.schema.json`. The run state `$` is `{"input", "trigger",
     "run": {"id", "flow", "version", "startedAt"}}` (C2); a map item''s is `{"item", "index", "context"}`, a parallel branch''s
-    the parallel''s input (C10). A run acts as `actor` (`actorSource`: `CALLER` for a launch, `RUN_AS` for a schedule, `ORIGINAL`
-    for a retry, `PARENT` for a child run) (C14).'
+    the parallel''s input (C10). A run acts as `actor` (`actorSource`: `CALLER` for a launch, `RUN_AS` for a schedule or a webhook,
+    `ORIGINAL` for a retry, `PARENT` for a child run) (C14).
+
+
+    A run a signed delivery started (kn-dev spec p3/14, `openapi/core/webhooks.yaml`) has `trigger` `{"type": "webhook",
+    "webhookId", "sentAt", "receivedAt"}` and the read-only `triggerDelivery`: the delivery''s verified `webhook-id`, unique
+    per flow, so a redelivery with the same id starts no second run (C10). Every other run has `triggerDelivery` null, a
+    retry of a webhook run included.'
 servers:
 - url: /{tenantSlug}
   variables:

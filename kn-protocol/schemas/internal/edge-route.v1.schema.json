@@ -504,6 +504,23 @@
           "kind": "ws"
         },
         {
+          "id": "flows.webhook",
+          "owner": "core",
+          "base": "root",
+          "tenant": true,
+          "path": "/hooks/*",
+          "methods": [
+            "POST"
+          ],
+          "target": {
+            "service": "kn-core"
+          },
+          "auth": "public",
+          "maxBodyBytes": 1048576,
+          "cors": "edge",
+          "responseHeaders": "api"
+        },
+        {
           "id": "edge.robots",
           "owner": "kn-edge",
           "base": "root",

@@ -480,8 +480,40 @@
           "const": true
         },
         "x-kn-access": {
-          "description": "A change of this attribute changes access: it is an access step of a plan (kn-dev spec p2/31 R21).",
-          "const": true
+          "description": "A change of this attribute changes access: it is an access step of a plan (kn-dev spec p2/31 R21). `true`: every change. `{\"when\": {\"pointer\", \"in\"}}`: only a change where the old or the new value has, at the RFC 6901 `pointer` into the attribute's value, one of the `in` values (a flow's `trigger` whose `/type` is `webhook`, kn-dev spec p3/14 C1); a create compares with no old value, a delete with no new one.",
+          "oneOf": [
+            {
+              "const": true
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "when"
+              ],
+              "properties": {
+                "when": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "pointer",
+                    "in"
+                  ],
+                  "properties": {
+                    "pointer": {
+                      "type": "string",
+                      "pattern": "^(/([^~/]|~[01])*)+$"
+                    },
+                    "in": {
+                      "type": "array",
+                      "minItems": 1,
+                      "uniqueItems": true
+                    }
+                  }
+                }
+              }
+            }
+          ]
         },
         "x-kn-widget": {
           "type": "string",

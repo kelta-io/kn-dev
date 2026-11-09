@@ -2,7 +2,8 @@
 // with its corpus, every corpus code is a published `FLOW_*` code, and the catalog entry schemas
 // accept what packages and tenants write and refuse the rest.
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { randomBytes } from 'node:crypto'
+import { readFileSync, readdirSync } from 'node:fs'
 import test from 'node:test'
 import Ajv2020 from 'ajv/dist/2020.js'
 import addFormats from 'ajv-formats'
@@ -259,4 +260,132 @@ test('the slice p3/13 constraint and record tool form hints are published', () =
     assert.equal(attributes['x-kn-collection-from'], 'collection', name)
     assert.ok(tool.$defs.input.properties.collection, `${name}: the sibling it names exists`)
   }
+})
+
+// Inbound webhooks (kn-dev spec p3/14).
+
+const openapi = (path) => YAML.parse(readFileSync(new URL(`../${path}`, import.meta.url), 'utf8'))
+const webhooks = openapi('openapi/core/webhooks.yaml')
+const deliver = webhooks.paths['/hooks/{flow}'].post
+
+test('a webhook run names its verified delivery; no other run does (C10, C12)', () => {
+  const webhook = { type: 'webhook', webhookId: 'msg_1', sentAt: '2026-11-09T12:00:00Z', receivedAt: '2026-11-09T12:00:01Z' }
+  assert.ok(checkRunTrigger(webhook), JSON.stringify(checkRunTrigger.errors))
+  assert.ok(!checkRunTrigger({ ...webhook, receivedAt: undefined }), 'a webhook run has all three members')
+  assert.ok(!checkRunTrigger({ ...webhook, webhookId: 'a.b' }), 'the id grammar of Standard Webhooks')
+  assert.ok(!checkRunTrigger({ ...webhook, webhookId: 'x'.repeat(257) }), 'at most 256 characters')
+  assert.ok(!checkRunTrigger({ ...webhook, headers: {} }), 'no header reaches the run')
+  assert.ok(!checkRunTrigger({ type: 'launch', webhookId: 'msg_1' }), 'only a webhook run names a delivery')
+  for (const example of runTrigger.examples) assert.ok(checkRunTrigger(example), JSON.stringify(example))
+})
+
+test('the slice p3/14 constraint codes and pointers are published (C3, C4, C6)', () => {
+  const constraints = new Map(errors.constraints.map((entry) => [entry.code, entry]))
+  const unavailable = constraints.get('webhookSecretUnavailable')
+  assert.ok(unavailable, 'webhookSecretUnavailable')
+  assert.equal(unavailable.since, 'p3/14')
+  assert.match(unavailable.description, /\/data\/attributes\/trigger\/config\/secret/)
+  const runAs = constraints.get('runAsNotPermitted').description
+  for (const pointer of ['/data/attributes/secret', '/data/attributes/properties/flow', '/data/attributes/trigger/config/secret']) {
+    assert.ok(runAs.includes(`\`${pointer}\``), pointer)
+  }
+  assert.match(constraints.get('routePathReserved').description, /`hooks`/)
+  const uiRoutes = read('schemas/config/types/ui-routes.v1.schema.json')
+  assert.match(uiRoutes.properties.path.description, /\bhooks\b/)
+})
+
+test('a flow trigger is an access attribute only to or from a webhook (C1)', () => {
+  const flows = read('schemas/config/types/flows.v1.schema.json')
+  assert.deepEqual(flows.properties.trigger['x-kn-access'], { when: { pointer: '/type', in: ['webhook'] } })
+  assert.equal(flows.properties.runAs['x-kn-access'], true)
+  assert.equal(flows.properties.webhookUrl, undefined, 'webhookUrl is computed, never an item field (C14)')
+  const meta = read('schemas/config/config-type-schema.v1.schema.json')
+  const checkAccess = new Ajv2020({ strict: false }).compile(meta.$defs.property.properties['x-kn-access'])
+  assert.ok(checkAccess(true))
+  assert.ok(checkAccess({ when: { pointer: '/type', in: ['webhook'] } }))
+  assert.ok(!checkAccess(false), 'absent, never false')
+  assert.ok(!checkAccess({ when: { pointer: 'type', in: ['webhook'] } }), 'an RFC 6901 pointer')
+  assert.ok(!checkAccess({ when: { pointer: '/type', in: [] } }), 'at least one value')
+})
+
+test('the receiver is not JSON:API: Standard Webhooks in, problem documents out (C8, C11)', () => {
+  assert.deepEqual(webhooks.servers.map((server) => server.url), ['/{tenantSlug}'])
+  assert.deepEqual(Object.keys(webhooks.paths), ['/hooks/{flow}'])
+  assert.deepEqual(Object.keys(webhooks.paths['/hooks/{flow}']), ['post'])
+  const headers = deliver.parameters.filter((p) => p.in === 'header')
+  assert.deepEqual(headers.map((p) => p.name), ['webhook-id', 'webhook-timestamp', 'webhook-signature'])
+  assert.ok(headers.every((p) => p.required))
+  assert.deepEqual(Object.keys(deliver.requestBody.content), ['application/json'])
+  assert.deepEqual(Object.keys(deliver.responses).sort(), ['202', '400', '401', '403', '404', '413', '415', '429', '503'])
+  assert.equal(deliver.responses['202'].content, undefined, '202 has no body')
+  for (const status of ['400', '401', '413', '415', '503']) {
+    assert.ok(deliver.responses[status].content['application/problem+json'], `${status} is a problem document`)
+  }
+  for (const status of ['403', '404', '429']) {
+    assert.deepEqual(Object.keys(deliver.responses[status].content), ['application/vnd.api+json'], `${status} is the edge's`)
+  }
+  assert.equal(deliver.responses['401'].headers['WWW-Authenticate'].schema.const, 'StandardWebhooks')
+  assert.equal(deliver.responses['503'].headers['Retry-After'].required, true)
+  const timestamp = new RegExp(headers[1].schema.pattern)
+  assert.ok(timestamp.test('1794225600'))
+  for (const bad of ['-1', '+1', '1'.repeat(13), '']) assert.ok(!timestamp.test(bad), `timestamp ${bad}`)
+  const signature = new RegExp(headers[2].schema.pattern)
+  const entry = `v1,${Buffer.alloc(32).toString('base64')}`
+  assert.ok(signature.test(`${entry} v1a,${Buffer.alloc(64).toString('base64')}`))
+  assert.ok(!signature.test(Array(17).fill(entry).join(' ')), 'at most 16 entries')
+  assert.ok(!signature.test(`${entry},${entry}`), 'a comma-joined field')
+})
+
+test('a problem document carries type, status and title, and a 400 its errors', () => {
+  const ajvProblems = new Ajv2020({ strict: false })
+  addFormats(ajvProblems)
+  const problem = ajvProblems.compile(webhooks.components.schemas.Problem)
+  const validation = ajvProblems.compile(webhooks.components.schemas.ValidationProblem)
+  assert.ok(problem({ type: 'about:blank', status: 401, title: 'Unauthorized' }))
+  assert.ok(!problem({ type: 'about:blank', status: 401, title: 'Unauthorized', detail: 'unknown flow' }), 'no detail: nothing names the reason')
+  assert.ok(!problem({ type: 'https://example.com/probs/x', status: 401, title: 'Unauthorized' }), 'type is about:blank')
+  assert.ok(validation(deliver.responses['400'].content['application/problem+json'].example))
+  assert.ok(validation({ type: 'about:blank', status: 400, title: 'Bad Request', errors: [{ pointer: '', code: 'type' }] }))
+  assert.ok(!validation({ type: 'about:blank', status: 400, title: 'Bad Request', errors: [] }), 'at least one error')
+  assert.ok(!validation({ type: 'about:blank', status: 400, title: 'Bad Request', errors: [{ pointer: '/a', code: 'required', value: 1 }] }), 'never a value')
+  assert.ok(!validation({ type: 'about:blank', status: 400, title: 'Bad Request', errors: [{ pointer: 'a', code: 'required' }] }), 'an RFC 6901 pointer')
+  const url = ajvProblems.compile(webhooks.components.schemas.FlowWebhookUrl)
+  for (const example of webhooks.components.schemas.FlowWebhookUrl.examples) assert.ok(url(example), String(example))
+})
+
+test('no route serves a flow its webhook URL (C14)', () => {
+  for (const dir of readdirSync(new URL('../openapi/', import.meta.url))) {
+    for (const file of readdirSync(new URL(`../openapi/${dir}/`, import.meta.url))) {
+      for (const path of Object.keys(openapi(`openapi/${dir}/${file}`).paths ?? {})) {
+        assert.ok(!path.includes('webhook-url'), `${dir}/${file} ${path}`)
+      }
+    }
+  }
+})
+
+test('the webhook-secret schemas bind the secret to a flow and take a Standard Webhooks key (C2)', () => {
+  const schemas = read('schemas/vault/credential-type-schema.v1.schema.json').examples
+  const properties = schemas.find((schema) => schema.properties.flow)
+  const secret = schemas.find((schema) => schema.properties.key)
+  assert.equal(properties.properties.flow['x-kn-secret-binding'], true)
+  assert.equal(properties.properties.flow.pattern, read('schemas/config/types/flows.v1.schema.json').properties.name.pattern)
+  assert.equal(secret.properties.key.writeOnly, true)
+  const key = new RegExp(secret.properties.key.pattern)
+  const whsec = (bytes) => `whsec_${randomBytes(bytes).toString('base64')}`
+  for (const bytes of [24, 32, 64]) {
+    const value = whsec(bytes)
+    assert.ok(key.test(value), `${bytes} bytes`)
+    assert.ok(value.length >= secret.properties.key.minLength && value.length <= secret.properties.key.maxLength, `${bytes} bytes`)
+  }
+  for (const bytes of [23, 65]) assert.ok(!key.test(whsec(bytes)), `${bytes} bytes`)
+  assert.ok(!key.test(randomBytes(32).toString('base64')), 'the whsec_ prefix')
+})
+
+test('the route flows.webhook is public, POST only and capped at 1 MiB (C6)', () => {
+  const routes = read('schemas/internal/edge-route.v1.schema.json').examples.flatMap((example) => example.routes)
+  const route = routes.find((r) => r.id === 'flows.webhook')
+  assert.deepEqual(
+    { base: route.base, tenant: route.tenant, path: route.path, methods: route.methods, auth: route.auth, maxBodyBytes: route.maxBodyBytes, forwardCredentials: route.forwardCredentials },
+    { base: 'root', tenant: true, path: '/hooks/*', methods: ['POST'], auth: 'public', maxBodyBytes: 1048576, forwardCredentials: undefined },
+  )
 })
