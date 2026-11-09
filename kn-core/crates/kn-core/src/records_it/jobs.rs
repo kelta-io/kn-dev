@@ -2,23 +2,25 @@
 //! run handler and `core.job-runs.retention`.
 
 use core_jobs::engine;
+use core_jobs::retention::Extra;
+use core_jobs::retention::job_runs::JobRuns;
 use core_jobs::scheduler::{Pass, Scheduler};
 use kn_jobs::Workers;
 
 use super::*;
 
 /// The seeded job (spec p3/01 C15).
-const SEEDED: &str = "job-runs-retention";
-const RETENTION: &str = "core.job-runs.retention";
+pub(super) const SEEDED: &str = "job-runs-retention";
+pub(super) const RETENTION: &str = "core.job-runs.retention";
 
-async fn settings(h: &Harness) -> kn_settings::Settings {
+pub(super) async fn settings(h: &Harness) -> kn_settings::Settings {
     let settings = crate::settings::over(&h.db, &h.tenants);
     settings.load().await.unwrap();
     settings
 }
 
 /// The tenants as a process that started after the harness provisioned them sees them.
-async fn tenants(h: &Harness) -> TenantRegistry {
+pub(super) async fn tenants(h: &Harness) -> TenantRegistry {
     let tenants = TenantRegistry::new(h.db.clone());
     tenants.load().await.unwrap();
     tenants
@@ -28,17 +30,26 @@ async fn scheduler(h: &Harness) -> Scheduler {
     engine::scheduler(h.db.clone(), tenants(h).await, settings(h).await)
 }
 
-async fn workers(h: &Harness) -> Workers {
-    engine::workers(h.db.clone(), tenants(h).await, settings(h).await)
+pub(super) async fn workers(h: &Harness) -> Workers {
+    engine::workers(h.db.clone(), tenants(h).await, settings(h).await, engines(h).await)
+}
+
+/// What the job types need beyond the database: no module is reachable.
+pub(super) async fn engines(h: &Harness) -> engine::Engines {
+    engine::Engines {
+        audit_queue: crate::testing::audit_queue_on(&h.db).await,
+        monthly_quotas: core_settings::quota::monthly_keys(),
+        modules: core_jobs::module_port::ModulePort::none(),
+    }
 }
 
 /// Runs every due queue job.
-async fn drain(workers: &Workers) {
+pub(super) async fn drain(workers: &Workers) {
     while workers.run_once().await.unwrap() {}
 }
 
 /// The seeded job's id.
-async fn seeded(h: &Harness) -> String {
+pub(super) async fn seeded(h: &Harness) -> String {
     let (status, body) = h
         .call(Method::GET, &format!("scheduled-jobs?filter[name][eq]={SEEDED}"), None)
         .await;
@@ -46,12 +57,12 @@ async fn seeded(h: &Harness) -> String {
     body["data"][0]["id"].as_str().unwrap().to_owned()
 }
 
-fn run_now(job: &str) -> Value {
+pub(super) fn run_now(job: &str) -> Value {
     linked(json!({}), &[("scheduledJob", "scheduled-jobs", Some(job))])
 }
 
 /// `(status, reason, errorCode)` of every run of `job`, oldest first.
-async fn runs(h: &Harness, job: &str) -> Vec<(String, Option<String>, Option<String>)> {
+pub(super) async fn runs(h: &Harness, job: &str) -> Vec<(String, Option<String>, Option<String>)> {
     let mut admin = h.tdb.admin().await;
     sqlx::query_as("SELECT status, reason, error_code FROM job_run WHERE scheduled_job_id = $1 ORDER BY queued_at, id")
         .bind(Uuid::parse_str(job).unwrap())
@@ -61,7 +72,7 @@ async fn runs(h: &Harness, job: &str) -> Vec<(String, Option<String>, Option<Str
 }
 
 /// Moves `job`'s next slot `hours` back.
-async fn due(h: &Harness, job: &str, hours: i32) {
+pub(super) async fn due(h: &Harness, job: &str, hours: i32) {
     h.tdb
         .run_as_platform(&format!(
             "UPDATE scheduled_job SET next_run_at = now() - make_interval(hours => {hours}) WHERE id = '{job}'"
@@ -69,7 +80,7 @@ async fn due(h: &Harness, job: &str, hours: i32) {
         .await;
 }
 
-async fn job(h: &Harness, name: &str, attributes: Value) -> String {
+pub(super) async fn job(h: &Harness, name: &str, attributes: Value) -> String {
     let mut body = json!({"name": name, "jobType": RETENTION, "cron": "0 * * * *"});
     body.as_object_mut()
         .unwrap()
@@ -286,7 +297,7 @@ async fn invalid_parameters_at_run_time_fail_with_parameters_invalid(pool: PgPoo
 }
 
 /// Final runs of `job` that ended `days` ago, and one in progress.
-async fn old_runs(h: &Harness, job: &str, days: &[i32]) {
+pub(super) async fn old_runs(h: &Harness, job: &str, days: &[i32]) {
     for day in days {
         h.tdb
             .run_as_platform(&format!(
@@ -324,8 +335,12 @@ async fn dry_run_counts_and_deletes_nothing(pool: PgPoolOptions, connect: PgConn
     let h = Harness::new(pool, connect).await;
     let job = seeded(&h).await;
     old_runs(&h, &job, &[300, 200, 100, 90, 1]).await;
-    let sweep = core_jobs::retention::JobRunRetention::new(h.db.clone(), settings(&h).await);
-    let out = sweep.sweep(&h.scope, bounds(true)).await.unwrap();
+    let sweep = core_jobs::retention::Retention::new(h.db.clone(), settings(&h).await, JobRuns);
+    let out = sweep
+        .sweep(&h.scope, bounds(true), &Extra::None)
+        .await
+        .unwrap()
+        .output();
     assert_eq!(out.output["matched"], 4, "{}", out.output);
     assert_eq!(out.output["deleted"], 0);
     assert_eq!(runs(&h, &job).await.len(), 6);
@@ -341,17 +356,21 @@ async fn deletes_only_final_runs_older_than_max_age(pool: PgPoolOptions, connect
     let job = seeded(&h).await;
     let other = job_with_old_runs(&h).await;
     old_runs(&h, &job, &[300, 200, 100, 90, 1]).await;
-    let sweep = core_jobs::retention::JobRunRetention::new(h.db.clone(), settings(&h).await);
+    let sweep = core_jobs::retention::Retention::new(h.db.clone(), settings(&h).await, JobRuns);
     let capped = core_jobs::retention::Bounds {
         max_batches: 1,
         ..bounds(false)
     };
-    let out = sweep.sweep(&h.scope, capped).await.unwrap();
+    let out = sweep.sweep(&h.scope, capped, &Extra::None).await.unwrap().output();
     assert_eq!(
         (out.output["deleted"].as_u64(), out.output["remaining"].as_bool()),
         (Some(2), Some(true))
     );
-    let out = sweep.sweep(&h.scope, bounds(false)).await.unwrap();
+    let out = sweep
+        .sweep(&h.scope, bounds(false), &Extra::None)
+        .await
+        .unwrap()
+        .output();
     assert_eq!(out.output["deleted"], 3, "{}", out.output);
     assert_eq!(out.output["remaining"], false);
     // The 1-day-old run and the one in progress.

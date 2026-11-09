@@ -313,6 +313,21 @@ mod tests {
         ("jobs.log-retention.dry-run", r#"true"#, "P N", "admin", false),
         ("retention.batch-size", r#"1000"#, "P", "platform", false),
         ("retention.max-batches", r#"20"#, "P", "platform", false),
+        // Spec p3/04 C16.
+        ("history.retention.max-age-days", r#"365"#, "P T N", "admin", false),
+        (
+            "history.retention.max-versions-per-record",
+            r#"0"#,
+            "P T N",
+            "admin",
+            false,
+        ),
+        ("history.retention.dry-run", r#"true"#, "P N", "admin", false),
+        ("audit.retention.dry-run", r#"true"#, "P N", "admin", false),
+        ("pat.retention.max-age-days", r#"90"#, "P N", "admin", false),
+        ("pat.retention.dry-run", r#"true"#, "P N", "admin", false),
+        ("quota.retention.max-age-days", r#"400"#, "P T", "admin", false),
+        ("quota.retention.dry-run", r#"true"#, "P", "admin", false),
         // Spec p3/02 C12.
         ("flows.definition.max-states", r#"200"#, "P T N", "admin", false),
         ("flows.definition.max-bytes", r#"262144"#, "P T N", "admin", false),
@@ -369,10 +384,8 @@ mod tests {
         ),
         ("platform.public-base-url", "P2·13", "P", "blank = no public link"),
         ("flows.executor.max-concurrent", "P3", "P", "10"),
-        ("flows.log-retention.batch-size", "P3", "P", "1000"),
         ("flows.log-retention.dry-run", "P3", "P N", "true"),
         ("flows.log-retention.max-age-days", "P3", "P T N", "60"),
-        ("flows.log-retention.max-batches", "P3", "P", "20"),
         ("flows.stale-running-hours", "P3", "P", "24"),
         ("flows.step-log.max-snapshot-bytes", "P3", "P T", "65536"),
         ("scripts.timeout-ms", "P3", "P T", "30000"),
@@ -383,10 +396,10 @@ mod tests {
             "P",
             "`[5, 30, 120, 600, 3600]`",
         ),
-        ("history.retention.batch-size", "P2", "P", "1000"),
+        // Spec p3/04 C16 replaced the per-log `batch-size` and `max-batches` of `flows.log-retention`
+        // and `history.retention` with the shared `retention.batch-size` and `retention.max-batches`.
         ("history.retention.dry-run", "P2", "P N", "true"),
         ("history.retention.max-age-days", "P2", "P T N", "365"),
-        ("history.retention.max-batches", "P2", "P", "20"),
         ("history.retention.max-versions-per-record", "P2", "P T N", "0 (no cap)"),
         // Spec p3/01 §7 replaced `jobs.scheduler.enabled` and `jobs.scheduler.poll-interval-ms`.
         ("jobs.scheduler.tick-seconds", "P3", "P", "5"),
@@ -488,6 +501,25 @@ mod tests {
         );
         for d in egress {
             assert!(d.guard, "{} is a guard setting", d.key);
+        }
+    }
+
+    /// Spec p3/04 C10, C12, C16: a personal access token can neither shorten nor arm the audit
+    /// and token sweeps; every retention setting is in the `retention` category.
+    #[test]
+    fn audit_and_pat_retention_settings_are_guards() {
+        let defs = embedded();
+        for key in [
+            "audit.retention-days",
+            "audit.retention.dry-run",
+            "pat.retention.max-age-days",
+            "pat.retention.dry-run",
+        ] {
+            let d = find(&defs, key).unwrap_or_else(|| panic!("{key} is not defined"));
+            assert!(d.guard, "{key} is a guard setting");
+        }
+        for d in defs.iter().filter(|d| d.key.contains("retention")) {
+            assert_eq!(d.category, "retention", "{} category", d.key);
         }
     }
 

@@ -32,6 +32,9 @@ pub enum RunsAs {
 pub struct JobType {
     /// Its key.
     pub key: String,
+    /// `core`, or `module:<id>` for a type the module runs through the job port (spec p3/04
+    /// C15).
+    pub owner: String,
     /// Where a row may schedule it: `tenant`, `platform`.
     pub scopes: Vec<String>,
     /// Its principal.
@@ -47,6 +50,11 @@ pub struct JobType {
 }
 
 impl JobType {
+    /// The module that runs it, for a `module:<id>` type.
+    pub fn module(&self) -> Option<&str> {
+        self.owner.strip_prefix("module:")
+    }
+
     /// Whether a tenant row may schedule it.
     pub fn tenant_schedulable(&self) -> bool {
         self.scopes.iter().any(|s| s == "tenant")
@@ -67,10 +75,10 @@ impl JobType {
     }
 }
 
-const SELECT: &str = "SELECT key, scopes, runs_as, parameters_schema, timeout_seconds, retry \
+const SELECT: &str = "SELECT key, owner, scopes, runs_as, parameters_schema, timeout_seconds, retry \
                       FROM job_type WHERE tenant_id = $1 AND key = $2";
 
-type Row = (String, Value, String, Value, i32, Value);
+type Row = (String, String, Value, String, Value, i32, Value);
 
 /// The type `key` of `tenant`'s catalog.
 pub async fn find<'e, E>(conn: E, tenant: TenantId, key: &str) -> Result<Option<JobType>, sqlx::Error>
@@ -85,10 +93,11 @@ where
     Ok(row.map(from_row))
 }
 
-fn from_row((key, scopes, runs_as, parameters_schema, timeout_seconds, retry): Row) -> JobType {
+fn from_row((key, owner, scopes, runs_as, parameters_schema, timeout_seconds, retry): Row) -> JobType {
     let seconds = |value: Option<&Value>| value.and_then(Value::as_u64).unwrap_or(0);
     JobType {
         key,
+        owner,
         scopes: scopes
             .as_array()
             .map(|a| a.iter().filter_map(Value::as_str).map(str::to_owned).collect())
@@ -133,6 +142,7 @@ mod tests {
     fn retention() -> JobType {
         from_row((
             "core.job-runs.retention".into(),
+            "core".into(),
             json!(["tenant"]),
             "system".into(),
             json!({"type": "object", "additionalProperties": false}),
@@ -146,6 +156,7 @@ mod tests {
         let t = retention();
         assert_eq!(t.runs_as, RunsAs::System);
         assert!(t.tenant_schedulable());
+        assert_eq!(t.module(), None);
         let hour = Duration::from_secs(3600);
         assert_eq!(t.policy(None, hour).timeout, Duration::from_secs(600));
         assert_eq!(

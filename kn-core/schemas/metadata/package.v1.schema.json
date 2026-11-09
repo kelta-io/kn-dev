@@ -11402,6 +11402,41 @@
         },
         {
           "audit": true,
+          "category": "audit",
+          "description": "An armed core.audit.retention run deleted the tenant's audit entries older than its cutoff (kn-dev spec p3/04 C10). Written once per run that deleted rows; a dry run writes none.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "cutoff": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "deleted": {
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "cutoff",
+              "deleted"
+            ],
+            "type": "object"
+          },
+          "displayName": "Audit retention applied",
+          "lane": "ordinary",
+          "name": "audit.retention-applied",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "warning",
+          "since": "p3/04",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.audit.retention-applied"
+        },
+        {
+          "audit": true,
           "category": "platform",
           "description": "A tenant was provisioned.",
           "detailsSchema": {
@@ -22175,6 +22210,211 @@
           ],
           "since": "p3/01",
           "timeoutSeconds": 600
+        },
+        {
+          "description": "Deletes config and record versions older than history.retention.max-age-days, and beyond history.retention.max-versions-per-record when set; a record's newest version stays. Dry-run counts only (history.retention.dry-run).",
+          "displayName": "History retention",
+          "key": "core.history.retention",
+          "outputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "cutoff": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "deleted": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "dryRun": {
+                "type": "boolean"
+              },
+              "matched": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "remaining": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "dryRun",
+              "cutoff",
+              "matched",
+              "deleted",
+              "remaining"
+            ],
+            "type": "object"
+          },
+          "owner": "core",
+          "parametersSchema": {
+            "additionalProperties": false,
+            "type": "object"
+          },
+          "retry": {
+            "backoffSeconds": 60,
+            "maxAttempts": 3
+          },
+          "runsAs": "system",
+          "scopes": [
+            "tenant"
+          ],
+          "since": "p3/04",
+          "timeoutSeconds": 600
+        },
+        {
+          "description": "Deletes the tenant's audit entries older than audit.retention-days and lowers its audit storage usage; receipts stay. An armed run that deleted entries writes audit.retention-applied. Dry-run counts only (audit.retention.dry-run).",
+          "displayName": "Audit retention",
+          "key": "core.audit.retention",
+          "outputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "cutoff": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "deleted": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "dryRun": {
+                "type": "boolean"
+              },
+              "matched": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "remaining": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "dryRun",
+              "cutoff",
+              "matched",
+              "deleted",
+              "remaining"
+            ],
+            "type": "object"
+          },
+          "owner": "core",
+          "parametersSchema": {
+            "additionalProperties": false,
+            "type": "object"
+          },
+          "retry": {
+            "backoffSeconds": 60,
+            "maxAttempts": 3
+          },
+          "runsAs": "system",
+          "scopes": [
+            "tenant",
+            "platform"
+          ],
+          "since": "p3/04",
+          "timeoutSeconds": 600
+        },
+        {
+          "description": "Deletes personal access tokens revoked or expired longer ago than pat.retention.max-age-days; live tokens stay. Dry-run counts only (pat.retention.dry-run).",
+          "displayName": "Ended token retention",
+          "key": "core.pats.retention",
+          "outputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "cutoff": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "deleted": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "dryRun": {
+                "type": "boolean"
+              },
+              "matched": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "remaining": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "dryRun",
+              "cutoff",
+              "matched",
+              "deleted",
+              "remaining"
+            ],
+            "type": "object"
+          },
+          "owner": "core",
+          "parametersSchema": {
+            "additionalProperties": false,
+            "type": "object"
+          },
+          "retry": {
+            "backoffSeconds": 60,
+            "maxAttempts": 3
+          },
+          "runsAs": "system",
+          "scopes": [
+            "tenant"
+          ],
+          "since": "p3/04",
+          "timeoutSeconds": 600
+        },
+        {
+          "description": "Deletes quota usage periods that ended longer ago than quota.retention.max-age-days; a key's current period stays. Dry-run counts only (quota.retention.dry-run).",
+          "displayName": "Quota usage retention",
+          "key": "core.quota-usage.retention",
+          "outputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "cutoff": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "deleted": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "dryRun": {
+                "type": "boolean"
+              },
+              "matched": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "remaining": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "dryRun",
+              "cutoff",
+              "matched",
+              "deleted",
+              "remaining"
+            ],
+            "type": "object"
+          },
+          "owner": "core",
+          "parametersSchema": {
+            "additionalProperties": false,
+            "type": "object"
+          },
+          "retry": {
+            "backoffSeconds": 60,
+            "maxAttempts": 3
+          },
+          "runsAs": "system",
+          "scopes": [
+            "tenant"
+          ],
+          "since": "p3/04",
+          "timeoutSeconds": 600
         }
       ]
     },
@@ -22334,6 +22574,50 @@
           "jobType": "core.job-runs.retention",
           "missedRuns": "once",
           "name": "job-runs-retention",
+          "overlap": "skip",
+          "parameters": {},
+          "timeZone": "UTC"
+        },
+        {
+          "active": true,
+          "cron": "29 3 * * *",
+          "description": "Bounds config and record history (spec p3/04 C11).",
+          "jobType": "core.history.retention",
+          "missedRuns": "once",
+          "name": "history-retention",
+          "overlap": "skip",
+          "parameters": {},
+          "timeZone": "UTC"
+        },
+        {
+          "active": true,
+          "cron": "41 3 * * *",
+          "description": "Bounds the tenant's audit log (spec p3/04 C10).",
+          "jobType": "core.audit.retention",
+          "missedRuns": "once",
+          "name": "audit-retention",
+          "overlap": "skip",
+          "parameters": {},
+          "timeZone": "UTC"
+        },
+        {
+          "active": true,
+          "cron": "47 3 * * *",
+          "description": "Removes ended personal access tokens (spec p3/04 C12).",
+          "jobType": "core.pats.retention",
+          "missedRuns": "once",
+          "name": "pats-retention",
+          "overlap": "skip",
+          "parameters": {},
+          "timeZone": "UTC"
+        },
+        {
+          "active": true,
+          "cron": "53 3 * * *",
+          "description": "Removes ended quota usage periods (spec p3/04 C13).",
+          "jobType": "core.quota-usage.retention",
+          "missedRuns": "once",
+          "name": "quota-usage-retention",
           "overlap": "skip",
           "parameters": {},
           "timeZone": "UTC"
@@ -25073,10 +25357,11 @@
             "tier",
             "tenant"
           ],
-          "category": "audit",
+          "category": "retention",
           "default": 365,
-          "description": "How many days audit rows are kept; read by the retention job (Phase 3).",
+          "description": "Audit entries older than this are deleted by core.audit.retention, at least 30 days (spec p3/04 C10). A guard setting: a personal access token cannot shorten it.",
           "exposure": "admin",
+          "guard": true,
           "key": "audit.retention-days",
           "label": "Audit retention",
           "schema": {
@@ -26333,7 +26618,7 @@
             "tier",
             "tenant"
           ],
-          "category": "jobs",
+          "category": "retention",
           "default": 60,
           "description": "Final job runs older than this are deleted by core.job-runs.retention; each scheduled job keeps its newest (spec p3/04 C8).",
           "exposure": "admin",
@@ -26350,7 +26635,7 @@
             "platform",
             "tenant"
           ],
-          "category": "jobs",
+          "category": "retention",
           "default": true,
           "description": "core.job-runs.retention counts what it would delete and deletes nothing.",
           "exposure": "admin",
@@ -26390,6 +26675,140 @@
             "maximum": 1000,
             "minimum": 1,
             "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "retention",
+          "default": 365,
+          "description": "Config and record versions created longer ago than this are deleted by core.history.retention; a record's newest version is always kept (spec p3/04 C11).",
+          "exposure": "admin",
+          "key": "history.retention.max-age-days",
+          "label": "History retention",
+          "schema": {
+            "maximum": 3650,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "retention",
+          "default": 0,
+          "description": "When above 0, core.history.retention also deletes a record's versions beyond its newest this many; 0 is no cap (spec p3/04 C11).",
+          "exposure": "admin",
+          "key": "history.retention.max-versions-per-record",
+          "label": "Versions kept per record",
+          "schema": {
+            "maximum": 100000,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tenant"
+          ],
+          "category": "retention",
+          "default": true,
+          "description": "core.history.retention counts what it would delete and deletes nothing.",
+          "exposure": "admin",
+          "key": "history.retention.dry-run",
+          "label": "History retention dry run",
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tenant"
+          ],
+          "category": "retention",
+          "default": true,
+          "description": "core.audit.retention counts what it would delete and deletes nothing. A guard setting: a personal access token cannot arm it (spec p3/04 C10).",
+          "exposure": "admin",
+          "guard": true,
+          "key": "audit.retention.dry-run",
+          "label": "Audit retention dry run",
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tenant"
+          ],
+          "category": "retention",
+          "default": 90,
+          "description": "Personal access tokens that were revoked or expired longer ago than this are deleted by core.pats.retention; a live token never is (spec p3/04 C12).",
+          "exposure": "admin",
+          "guard": true,
+          "key": "pat.retention.max-age-days",
+          "label": "Ended token retention",
+          "schema": {
+            "maximum": 3650,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "writePermission": "MANAGE_USERS"
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tenant"
+          ],
+          "category": "retention",
+          "default": true,
+          "description": "core.pats.retention counts what it would delete and deletes nothing.",
+          "exposure": "admin",
+          "guard": true,
+          "key": "pat.retention.dry-run",
+          "label": "Ended token retention dry run",
+          "schema": {
+            "type": "boolean"
+          },
+          "writePermission": "MANAGE_USERS"
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier"
+          ],
+          "category": "retention",
+          "default": 400,
+          "description": "Quota usage periods that ended longer ago than this are deleted by core.quota-usage.retention; a key's current period never is (spec p3/04 C13).",
+          "exposure": "admin",
+          "key": "quota.retention.max-age-days",
+          "label": "Quota usage retention",
+          "schema": {
+            "maximum": 3650,
+            "minimum": 35,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "retention",
+          "default": true,
+          "description": "core.quota-usage.retention counts what it would delete and deletes nothing.",
+          "exposure": "admin",
+          "key": "quota.retention.dry-run",
+          "label": "Quota usage retention dry run",
+          "schema": {
+            "type": "boolean"
           }
         },
         {

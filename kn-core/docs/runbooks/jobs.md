@@ -76,11 +76,40 @@ already final, so replaying one is rarely right; to look:
 SELECT id, tenant_id, kind, attempts, reason, last_error, dead_at FROM job_queue_dead ORDER BY dead_at DESC LIMIT 50;
 ```
 
-## Run log retention
+## Retention
 
-`core.job-runs.retention` (the seeded job `job-runs-retention`, daily at 03:17 UTC) deletes final
-runs that ended before `jobs.log-retention.max-age-days`, keeping each job's newest final run. It
-starts with `jobs.log-retention.dry-run` on: its runs say how many rows it would delete
-(`output.matched`) and delete none. Turn it off per tenant (or for the platform) once the count
-looks right. A run that hit `retention.max-batches` says `output.remaining: true`; the next run
-continues.
+Every growing log has its own retention job type (kn-dev spec p3/04), run once per tenant on
+the queue like any job, each seeded as an active `scheduled-jobs` row at its own time:
+
+| Type | Seeded job (UTC) | Deletes | Window, dry-run |
+|---|---|---|---|
+| `core.job-runs.retention` | `job-runs-retention`, 03:17 | final runs that ended before the window, keeping each job's newest final run | `jobs.log-retention.max-age-days` (60), `.dry-run` |
+| `core.history.retention` | `history-retention`, 03:29 | config (`record_version`) and record (`data_record_version`) versions created before the window, and with `history.retention.max-versions-per-record` above `0` a record's versions beyond its newest that many; never a record's newest | `history.retention.max-age-days` (365), `.dry-run` |
+| `core.audit.retention` | `audit-retention`, 03:41 | `audit_event` rows older than the window; `audit_receipt` rows stay | `audit.retention-days` (365, at least 30), `audit.retention.dry-run` |
+| `core.pats.retention` | `pats-retention`, 03:47 | personal access tokens whose end (revoked, or expired) is before the window; never a live token | `pat.retention.max-age-days` (90), `.dry-run` |
+| `core.quota-usage.retention` | `quota-usage-retention`, 03:53 | `quota_usage` periods that ended before the window, by the key's period in the quota catalog; never a current period | `quota.retention.max-age-days` (400, at least 35; platform and tier), `.dry-run` |
+| `notify.email-log.retention` (kn-notify) | `email-log-retention`, 04:07 | `SENT` and `FAILED` email-log rows created before the window | `notify.log-retention.max-age-days` (90), `.dry-run` |
+
+- **Arming.** Every type starts dry-run: a run selects what it would delete and deletes nothing.
+  Read a dry run's `output.matched`, then turn the type's `.dry-run` off for a tenant (or for the
+  platform). A run reads its window and dry-run once, at its start; a change applies to the next
+  run. The audit and token settings are guard settings: a personal access token cannot write
+  them (spec p2/31 R49).
+- **Output.** Every type's run has the same `output`: `dryRun`, `cutoff` (the run's start less
+  the window), `matched`, `deleted`, `remaining`. The run's `dryRun` column repeats `dryRun`.
+- **The bound.** A run deletes oldest first in batches of `retention.batch-size` (1000), at most
+  `retention.max-batches` (20) per log table, each batch its own short transaction. A run that
+  hit the bound says `remaining: true`; the next run continues. Nothing counts a table, so a dry
+  run's `matched` is bounded the same way. A run stopped mid-way keeps the batches it committed.
+- **Records.** A delete publishes no event and writes no version. The metric
+  `kn_retention_rows_total{type,outcome}` (`matched`, `deleted`) counts the rows; an armed audit
+  run that deleted rows also writes one `audit.retention-applied` entry (`cutoff`, `deleted`).
+  Each audit batch lowers `audit_storage_usage` by the rows and their recorded `payload_bytes` in
+  the same transaction.
+- **Module types.** A type whose `owner` is `module:<id>` runs in its module: the run handler
+  posts the run to the module's `POST /internal/jobs/runs` (kn-protocol `job-run.v1`) with the
+  internal token and the run's remaining timeout as its deadline. A timeout, a refused
+  connection or a `5xx` is transient (the type's retry); a `4xx` fails the run `HANDLER_FAILED`
+  with the module's code. Core reaches kn-notify at `KN_NOTIFY_INTERNAL_URL`; a module core does
+  not reach fails its runs `TARGET_MISSING`.
+- **Not swept.** `platform_audit_event` rows wait for a platform-scope schedule (spec p3/04).

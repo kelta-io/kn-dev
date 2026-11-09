@@ -9,12 +9,14 @@
 //! - [`run`]: the `core.job-run` queue handler: a run from `QUEUED` to its final status, under the
 //!   type's timeout and retry (R8, C10–C13).
 //! - [`engine`]: the scheduler and the workers a core process runs, their knobs read live.
-//! - [`retention`]: `core.job-runs.retention`, the first job type (C15; spec p3/04 C3, C4, C8).
+//! - [`retention`]: the retention job types, one per growing log (C15; spec p3/04).
+//! - [`module_port`]: the caller of a module's job port, for a `module:<id>` type (spec p3/04 C15).
 
 pub mod catalog;
 pub mod cron;
 pub mod engine;
 pub mod hooks;
+pub mod module_port;
 pub mod retention;
 pub mod run;
 pub mod scheduler;

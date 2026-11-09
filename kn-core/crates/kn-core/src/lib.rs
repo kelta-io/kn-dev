@@ -82,6 +82,10 @@ pub const OUTBOX_RELAY: &str = "outbox relay";
 /// names the target service, whichever binary runs it.
 pub const AUDIENCE: &str = "kn-core";
 
+/// kn-notify's module id: its `module:kn-notify` job types run through the job port on
+/// `KN_NOTIFY_INTERNAL_URL` (spec p3/04 C15).
+pub const NOTIFY_MODULE: &str = "kn-notify";
+
 /// The core service. `segments` are the top-level path segments no tenant slug may take
 /// ([`tenancy::CoreSegments`], built from the issuer base `main()` read: spec p1/06 C6, spec
 /// p1/10 Q7); the segment the issuer base adds is logged once here. `field_keys` is the ring
@@ -257,9 +261,25 @@ pub(crate) fn service_on(wiring: Wiring, migrate_command: &'static str) -> Resul
     ));
     let search_jobs =
         core_search::jobs::Jobs::new(db.clone(), search_tenants, settings.clone(), search_indexer.clone());
-    // Spec p3/01: the scheduler and the job workers.
+    // Spec p3/01: the scheduler and the job workers; spec p3/04: the retention types, and the job
+    // port to kn-notify's internal listener when this install runs one.
     let job_scheduler = core_jobs::engine::scheduler(db.clone(), tenants.clone(), settings.clone());
-    let job_workers = core_jobs::engine::workers(db.clone(), tenants.clone(), settings.clone());
+    let job_workers = core_jobs::engine::workers(
+        db.clone(),
+        tenants.clone(),
+        settings.clone(),
+        core_jobs::engine::Engines {
+            audit_queue: audit_queue.clone(),
+            monthly_quotas: core_settings::quota::monthly_keys(),
+            modules: core_jobs::module_port::ModulePort::new(
+                internal_token.clone(),
+                outbound
+                    .notify_internal_url
+                    .clone()
+                    .map(|url| (NOTIFY_MODULE.to_owned(), url)),
+            ),
+        },
+    );
     let collections = core_storage::UserCollections::new(db.clone(), Arc::new(collections::Scopes(tenants.clone())));
     let auth = Authenticator::new(verifier, tenants.clone(), db.clone())
         .with_authorization(authorization.clone())

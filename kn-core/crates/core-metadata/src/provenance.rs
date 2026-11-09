@@ -98,20 +98,42 @@ impl Action {
 }
 
 /// The content hash of a record read back through `collection` (R28): SHA-256 of its canonical
-/// JSON without `id`, `tenantId`, the audit fields and the server-only fields.
+/// JSON without `id`, `tenantId`, the audit fields, the server-only fields and the
+/// system-maintained fields. A tenant never writes a system-maintained field, so the runtime's
+/// writes (a scheduled job's `nextRunAt`, spec p3/01) never make a package row read as modified
+/// (kn-dev spec p3/04 B13).
 pub fn content_hash(collection: &Collection, record: &Record) -> String {
+    hash_without(collection, record, true)
+}
+
+/// R28 before kn-dev spec p3/04 B13: system-maintained fields counted.
+fn legacy_content_hash(collection: &Collection, record: &Record) -> String {
+    hash_without(collection, record, false)
+}
+
+fn hash_without(collection: &Collection, record: &Record, system_maintained: bool) -> String {
     let server_only = collection.server_only();
     let content: Record = record
         .iter()
         .filter(|(k, _)| {
             k.as_str() != "id"
                 && k.as_str() != "tenantId"
-                && !collection.field(k).is_some_and(|f| f.audit)
+                && !collection
+                    .field(k)
+                    .is_some_and(|f| f.audit || (system_maintained && f.spec.system_maintained))
                 && !server_only.contains(k)
         })
         .map(|(k, v)| (k.clone(), v.clone()))
         .collect();
     hash_of(&Value::Object(content))
+}
+
+/// Whether `recorded` is `record`'s hash under the rule before kn-dev spec p3/04 B13, and differs
+/// from its hash now: such a row is unmodified, and its hash is re-recorded under the current rule.
+pub fn recorded_by_legacy_rule(collection: &Collection, record: &Record, recorded: Option<&str>) -> bool {
+    recorded.is_some_and(|recorded| {
+        recorded == legacy_content_hash(collection, record) && recorded != content_hash(collection, record)
+    })
 }
 
 /// The apply rule for one package record in one tenant (Provenance contract table). `present`:

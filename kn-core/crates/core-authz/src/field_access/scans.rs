@@ -221,7 +221,7 @@ fn raw_sql_reads_are_the_checked_list() {
             // Spec p3/01: the scheduler, the run log and its retention; no field reaches `/api`.
             "core-jobs/src/catalog.rs",
             "core-jobs/src/hooks.rs",
-            "core-jobs/src/retention.rs",
+            "core-jobs/src/retention/mod.rs",
             "core-jobs/src/run.rs",
             "core-jobs/src/scheduler.rs",
             "core-metadata/src/auto_number.rs",

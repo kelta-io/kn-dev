@@ -522,16 +522,19 @@ pub fn build(
                     .map(|c| crate::provenance::content_hash(c, record))
                     .unwrap_or_default();
                 let provenance = package_provenance(&row.package);
-                let modified = modified(row.hash.as_deref(), &current);
+                // A hash recorded under R28's previous rule still reads as unmodified (p3/04 B13).
+                let recorded = match collection {
+                    Some(c) if crate::provenance::recorded_by_legacy_rule(c, record, row.hash.as_deref()) => {
+                        Some(current.as_str())
+                    }
+                    _ => row.hash.as_deref(),
+                };
+                let modified = modified(recorded, &current);
                 if modified && let Some(collection) = collection {
                     let packaged = crate::packaged::embedded(types.registry(), &provenance, node)
                         .and_then(|p| p.stored_hash(collection, &|target, key| ids.get(&(target, key)).copied()));
-                    package_update = crate::provenance::package_update(
-                        row.ownership,
-                        row.hash.as_deref(),
-                        &current,
-                        packaged.as_deref(),
-                    );
+                    package_update =
+                        crate::provenance::package_update(row.ownership, recorded, &current, packaged.as_deref());
                 }
                 (provenance, row.ownership, modified)
             }

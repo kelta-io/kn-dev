@@ -11,7 +11,8 @@ use kn_jobs::{JobQueue, WorkerSettings, Workers};
 use kn_settings::Settings;
 
 use crate::catalog::RUN_KIND;
-use crate::retention::{self, JobRunRetention};
+use crate::module_port::ModulePort;
+use crate::retention;
 use crate::run::RunHandler;
 use crate::scheduler::Scheduler;
 
@@ -28,6 +29,17 @@ pub const POLL_KEY: &str = "jobs.queue.poll-ms";
 /// Jobs one tenant runs at once across the processes.
 pub const PER_TENANT_KEY: &str = "jobs.max-concurrent-per-tenant";
 
+/// What core's job types need beyond the database and the settings.
+#[derive(Clone)]
+pub struct Engines {
+    /// Where the audit sweep writes its entry (spec p3/04 C10).
+    pub audit_queue: kn_audit::AuditQueue,
+    /// The quota keys whose period is a month: the quota catalog (spec p3/04 C13).
+    pub monthly_quotas: Vec<String>,
+    /// The modules a `module:<id>` type runs in (spec p3/04 C15).
+    pub modules: ModulePort,
+}
+
 /// The core's queue: `public.job_queue`.
 pub fn queue() -> JobQueue {
     JobQueue::core()
@@ -38,8 +50,8 @@ pub fn scheduler(db: Db, tenants: TenantRegistry, settings: Settings) -> Schedul
     Scheduler::new(db, Arc::new(tenants), settings, queue())
 }
 
-/// The workers, with every job type this core runs.
-pub fn workers(db: Db, tenants: TenantRegistry, settings: Settings) -> Workers {
+/// The workers, with every job type this core runs and the modules' through the port.
+pub fn workers(db: Db, tenants: TenantRegistry, settings: Settings, engines: Engines) -> Workers {
     let live = settings.live_platform();
     let knobs = Live::from_fn(move || {
         let view = live.get();
@@ -57,8 +69,10 @@ pub fn workers(db: Db, tenants: TenantRegistry, settings: Settings) -> Workers {
         }
     };
     let scopes = move |tenant: TenantId| tenants.get(tenant).map(|t| t.scope());
-    let runs = RunHandler::new(db.clone(), settings.clone())
-        .with_type(retention::KEY, Arc::new(JobRunRetention::new(db.clone(), settings)));
+    let mut runs = RunHandler::new(db.clone(), settings.clone()).with_modules(engines.modules);
+    for (key, handler) in retention::handlers(&db, &settings, engines.audit_queue, engines.monthly_quotas) {
+        runs = runs.with_type(key, handler);
+    }
     Workers::builder(db, queue(), knobs, Arc::new(scopes), Arc::new(limits))
         .handle(RUN_KIND, Arc::new(runs))
         .build()

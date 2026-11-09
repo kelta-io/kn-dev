@@ -13,6 +13,8 @@ pub mod receipts;
 
 #[cfg(test)]
 pub(crate) mod it;
+#[cfg(test)]
+mod retention_it;
 
 use std::collections::HashMap;
 use std::sync::Arc;

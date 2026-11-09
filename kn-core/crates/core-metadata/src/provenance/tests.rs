@@ -36,10 +36,34 @@ fn content_hash_leaves_out_identity_audit_and_server_only() {
     stored.insert("tenantId".into(), json!("0190f0a0-0000-7000-8000-000000000002"));
     stored.insert("createdAt".into(), json!("2026-11-01T00:00:00Z"));
     stored.insert("updatedBy".into(), json!(null));
-    assert_eq!(
-        content_hash(profiles, &stored),
-        "46a5db701ddeeb56c28ef669d0c7ccb02ccdc6266530e560fcbdb22357ed3d87"
+    // `isSystem` is system-maintained: out of the hash since kn-dev spec p3/04 B13.
+    let mut content = plain.as_object().cloned().unwrap_or_default();
+    content.remove("isSystem");
+    assert_eq!(content_hash(profiles, &stored), hash_of(&Value::Object(content)));
+}
+
+/// Kn-dev spec p3/04 B13: a system-maintained field is not content, so the runtime writing one
+/// leaves the hash alone; a hash recorded under the previous rule (R28's vector) is recognised
+/// until the row changes.
+#[test]
+fn system_maintained_fields_are_not_content() {
+    let registry = registry_with(&[], Vec::new());
+    let profiles = registry.get("profiles").expect("kernel profiles");
+    let stored = json!({"name": "Standard User", "description": "Read, create, and edit records in all collections", "isSystem": true});
+    let stored = stored.as_object().cloned().unwrap_or_default();
+    let mut flipped = stored.clone();
+    flipped.insert("isSystem".into(), json!(false));
+    assert_eq!(content_hash(profiles, &stored), content_hash(profiles, &flipped));
+
+    let legacy = "46a5db701ddeeb56c28ef669d0c7ccb02ccdc6266530e560fcbdb22357ed3d87";
+    assert!(recorded_by_legacy_rule(profiles, &stored, Some(legacy)));
+    assert!(
+        !recorded_by_legacy_rule(profiles, &flipped, Some(legacy)),
+        "the row changed"
     );
+    let current = content_hash(profiles, &stored);
+    assert!(!recorded_by_legacy_rule(profiles, &stored, Some(&current)));
+    assert!(!recorded_by_legacy_rule(profiles, &stored, None));
 }
 
 /// The apply rule table of the Provenance contract.
@@ -175,10 +199,12 @@ mod db {
         );
         let (ownership, hash) = provenance(&tdb, a).await;
         assert_eq!(ownership, "CREATED");
+        // Today's Standard User row without the system-maintained `isSystem` (kn-dev spec p3/04
+        // B13); the reference hash with it is recognised as the previous rule's.
         assert_eq!(
             hash.as_deref(),
-            Some("46a5db701ddeeb56c28ef669d0c7ccb02ccdc6266530e560fcbdb22357ed3d87"),
-            "the reference hash of today's Standard User row"
+            Some("13f8326b03d75e598842543d5c459f8010ed2e8abab45ca82a332f14831b5664"),
+            "the hash of today's Standard User row"
         );
 
         let b = tenant(&tdb, "globex").await;
@@ -211,6 +237,46 @@ mod db {
         assert_ne!(before, after, "the new hash is recorded");
         let items = install(&tdb.db(), upgraded("New text"), a).await;
         assert_eq!(actions(&items, "profiles"), [], "then KEEP");
+    }
+
+    /// Kn-dev spec p3/04 B13: a hash recorded under the previous rule (system-maintained fields
+    /// counted: R28's reference vector) still reads as unedited. An upgrade updates the row and
+    /// re-records its hash under the current rule.
+    #[sqlx::test(migrations = false)]
+    async fn a_hash_of_the_previous_rule_reads_as_unedited(pool: PgPoolOptions, connect: PgConnectOptions) {
+        let tdb = database(pool, connect).await;
+        let a = tenant(&tdb, "acme").await;
+        install(&tdb.db(), base(), a).await;
+        let (_, current) = provenance(&tdb, a).await;
+        let mut admin = tdb.admin().await;
+        sqlx::query(
+            "UPDATE package_resource SET content_hash = '46a5db701ddeeb56c28ef669d0c7ccb02ccdc6266530e560fcbdb22357ed3d87' \
+             WHERE tenant_id = $1 AND resource_type = 'profiles' AND natural_key = $2",
+        )
+        .bind(a.as_uuid())
+        .bind(STANDARD)
+        .execute(&mut admin)
+        .await
+        .unwrap();
+        let items = install(&tdb.db(), base(), a).await;
+        assert_eq!(actions(&items, "profiles"), [], "KEEP: unedited");
+        assert_eq!(
+            provenance(&tdb, a).await.1,
+            current,
+            "re-recorded under the current rule"
+        );
+        sqlx::query(
+            "UPDATE package_resource SET content_hash = '46a5db701ddeeb56c28ef669d0c7ccb02ccdc6266530e560fcbdb22357ed3d87' \
+             WHERE tenant_id = $1 AND resource_type = 'profiles' AND natural_key = $2",
+        )
+        .bind(a.as_uuid())
+        .bind(STANDARD)
+        .execute(&mut admin)
+        .await
+        .unwrap();
+        let items = install(&tdb.db(), upgraded("New text"), a).await;
+        assert_eq!(actions(&items, "profiles"), [(STANDARD.into(), "UPDATE")]);
+        assert_eq!(description(&tdb, a).await.as_deref(), Some("New text"));
     }
 
     /// C20: an edited row is never overwritten, whoever created it.

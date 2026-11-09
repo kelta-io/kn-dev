@@ -90,6 +90,10 @@ pub const MODULES: [SystemModule; 4] = [
                 include_str!("../../../metadata/system-modules/kn-notify/records/credential-types.json"),
             ),
             (
+                "records/job-types.json",
+                include_str!("../../../metadata/system-modules/kn-notify/records/job-types.json"),
+            ),
+            (
                 "records/message-templates.json",
                 include_str!("../../../metadata/system-modules/kn-notify/records/message-templates.json"),
             ),
@@ -100,6 +104,10 @@ pub const MODULES: [SystemModule; 4] = [
             (
                 "records/profile-system-permissions.json",
                 include_str!("../../../metadata/system-modules/kn-notify/records/profile-system-permissions.json"),
+            ),
+            (
+                "records/scheduled-jobs.json",
+                include_str!("../../../metadata/system-modules/kn-notify/records/scheduled-jobs.json"),
             ),
         ],
         routes: Some(include_str!("../../../metadata/system-modules/kn-notify/routes.json")),

@@ -380,7 +380,10 @@ async fn secret_errors_carry_no_value_or_schema_detail(pool: PgPoolOptions, conn
         let error = &body["errors"][0];
         assert_eq!(error["source"]["pointer"], json!(pointer), "{secret}: {body}");
         assert_eq!(error["code"], json!(constraint), "{secret}: {body}");
-        let text = body.to_string();
+        // The error without its `meta`: the request id is random hex, which may hold "255".
+        let mut shown = error.clone();
+        shown.as_object_mut().unwrap().remove("meta");
+        let text = shown.to_string();
         assert!(!text.contains(absent) || absent == constraint, "{secret}: {body}");
         for limit in ["255", "writeOnly"] {
             assert!(!text.contains(limit), "{secret}: {body}");

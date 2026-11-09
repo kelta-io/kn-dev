@@ -288,6 +288,16 @@ impl Catalog {
     }
 }
 
+/// The keys of the embedded `period` quotas whose period is a month: the quota retention type
+/// reads a period's length from them (spec p3/04 C13).
+pub fn monthly_keys() -> Vec<String> {
+    embedded()
+        .into_iter()
+        .filter(|q| q.spec.counter == Counter::Period && q.spec.period == Some(Period::Month))
+        .map(|q| q.key)
+        .collect()
+}
+
 /// The quotas of the embedded core package's definitions: the catalog before the first load.
 pub fn embedded() -> Vec<Quota> {
     let Ok(package) = core_model::package::core() else {

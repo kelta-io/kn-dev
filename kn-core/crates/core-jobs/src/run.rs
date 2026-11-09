@@ -1,7 +1,8 @@
 //! The run handler (spec p3/01 R8, C10–C13): the queue job `core.job-run` takes one `job-runs` row
 //! from `QUEUED` to a final status. A run is read, checked and marked `RUNNING` in one
 //! `TenantTx`; its type's handler runs under the queue's timeout; the outcome, the scheduled job's
-//! `lastRunAt` / `lastStatus` and the queue job's end commit together.
+//! `lastRunAt` / `lastStatus` and the queue job's end commit together. A type owned by a module
+//! runs in the module, through the job port (spec p3/04 C15, [`crate::module_port`]).
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -16,6 +17,7 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::catalog;
+use crate::module_port::ModulePort;
 
 /// The ceiling on a run's output, as compact JSON (C13).
 pub const MAX_OUTPUT_KEY: &str = "jobs.run.max-output-bytes";
@@ -30,6 +32,10 @@ pub struct TypeRun<'a> {
     pub run_id: Uuid,
     /// The scheduled job's parameters, checked against the type's schema.
     pub parameters: &'a Value,
+    /// The slot the run is for.
+    pub due_at: jiff::Timestamp,
+    /// When the queue gives up on this attempt: its start plus the run's timeout (rule 8).
+    pub deadline: tokio::time::Instant,
 }
 
 /// A run that worked.
@@ -61,6 +67,7 @@ pub struct RunHandler {
     db: Db,
     settings: Settings,
     types: HashMap<String, Arc<dyn TypeHandler>>,
+    modules: ModulePort,
 }
 
 /// A run as its handler reads it.
@@ -68,6 +75,13 @@ struct Loaded {
     status: String,
     job_type: String,
     parameters: Value,
+    due_at: jiff::Timestamp,
+}
+
+/// Who runs a type: core's engine, or a module through the port.
+enum Engine {
+    Core(Arc<dyn TypeHandler>),
+    Module(String),
 }
 
 impl RunHandler {
@@ -77,6 +91,7 @@ impl RunHandler {
             db,
             settings,
             types: HashMap::new(),
+            modules: ModulePort::none(),
         }
     }
 
@@ -84,6 +99,13 @@ impl RunHandler {
     #[must_use]
     pub fn with_type(mut self, key: &str, handler: Arc<dyn TypeHandler>) -> Self {
         self.types.insert(key.to_owned(), handler);
+        self
+    }
+
+    /// Runs every `module:<id>` type of a module `modules` reaches through the job port.
+    #[must_use]
+    pub fn with_modules(mut self, modules: ModulePort) -> Self {
+        self.modules = modules;
         self
     }
 
@@ -95,6 +117,7 @@ impl RunHandler {
     }
 
     async fn attempt(&self, job: &Job) -> Result<Outcome, kn_jobs::JobError> {
+        let deadline = tokio::time::Instant::now() + job.policy.timeout;
         let Some(run_id) = Self::run_id(job) else {
             tracing::warn!(job = %job.id, "a job-run queue job without a runId");
             return Ok(Outcome::Done);
@@ -113,7 +136,7 @@ impl RunHandler {
             return Ok(Outcome::Done);
         }
         let ty = catalog::find(tx.conn(), tenant, &run.job_type).await?;
-        let Some((ty, handler)) = ty.and_then(|ty| self.types.get(&ty.key).cloned().map(|h| (ty, h))) else {
+        let Some((ty, engine)) = ty.and_then(|ty| self.engine(&ty).map(|e| (ty, e))) else {
             let detail = format!("job type {} is not in the catalog or has no engine", run.job_type);
             finish(&mut tx, run_id, Finish::failed("TARGET_MISSING", &detail)).await?;
             job.complete(&mut tx).await?;
@@ -138,13 +161,17 @@ impl RunHandler {
         .await?;
         tx.commit().await?;
 
-        let result = handler
-            .run(TypeRun {
-                tenant: &job.tenant,
-                run_id,
-                parameters: &run.parameters,
-            })
-            .await;
+        let type_run = TypeRun {
+            tenant: &job.tenant,
+            run_id,
+            parameters: &run.parameters,
+            due_at: run.due_at,
+            deadline,
+        };
+        let result = match engine {
+            Engine::Core(handler) => handler.run(type_run).await,
+            Engine::Module(module) => self.modules.run(&module, &ty.key, type_run).await,
+        };
         match result {
             Ok(done) => {
                 let limit = self.output_limit(&job.tenant).await;
@@ -175,6 +202,16 @@ impl RunHandler {
                 Ok(Outcome::Done)
             }
         }
+    }
+
+    /// The engine of `ty`: core's, or its module's when the port reaches it.
+    fn engine(&self, ty: &catalog::JobType) -> Option<Engine> {
+        if let Some(handler) = self.types.get(&ty.key) {
+            return Some(Engine::Core(handler.clone()));
+        }
+        ty.module()
+            .filter(|module| self.modules.reaches(module))
+            .map(|module| Engine::Module(module.to_owned()))
     }
 
     async fn output_limit(&self, tenant: &TenantScope) -> usize {
@@ -236,8 +273,8 @@ fn is_final(status: &str) -> bool {
 
 async fn load(tx: &mut TenantTx<'_>, run_id: Uuid) -> Result<Option<Loaded>, sqlx::Error> {
     let tenant = tx.tenant().as_uuid();
-    let row: Option<(String, String, Option<Value>)> = sqlx::query_as(
-        "SELECT r.status, r.job_type, s.parameters FROM job_run r \
+    let row: Option<(String, String, Option<Value>, i64)> = sqlx::query_as(
+        "SELECT r.status, r.job_type, s.parameters, (extract(epoch FROM r.due_at) * 1000000)::bigint FROM job_run r \
          LEFT JOIN scheduled_job s ON s.tenant_id = r.tenant_id AND s.id = r.scheduled_job_id \
          WHERE r.tenant_id = $1 AND r.id = $2 FOR UPDATE OF r",
     )
@@ -245,10 +282,11 @@ async fn load(tx: &mut TenantTx<'_>, run_id: Uuid) -> Result<Option<Loaded>, sql
     .bind(run_id)
     .fetch_optional(tx.conn())
     .await?;
-    Ok(row.map(|(status, job_type, parameters)| Loaded {
+    Ok(row.map(|(status, job_type, parameters, due_us)| Loaded {
         status,
         job_type,
         parameters: parameters.unwrap_or_else(|| json!({})),
+        due_at: jiff::Timestamp::from_microsecond(due_us).unwrap_or(jiff::Timestamp::UNIX_EPOCH),
     }))
 }
 

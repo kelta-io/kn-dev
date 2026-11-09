@@ -47,6 +47,7 @@ mod history_it;
 mod include;
 mod jobs;
 mod protection;
+mod retention;
 
 const PROVISIONING: Actor = Actor::Platform(core_metadata::PlatformWriter::TESTING);
 const SLUG: &str = "tenant-a";

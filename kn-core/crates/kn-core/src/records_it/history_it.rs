@@ -12,14 +12,14 @@ use core_query::Resolved;
 use super::*;
 
 /// A tracked `gadgets`: returns the collection row's id.
-async fn tracked(h: &Harness, fields: Value) -> Uuid {
+pub(super) async fn tracked(h: &Harness, fields: Value) -> Uuid {
     let id = h.define("gadgets", Some("name"), fields, true).await;
     h.system_update(COLLECTIONS, id, json!({"trackHistory": true}), true)
         .await;
     id
 }
 
-fn fields() -> Value {
+pub(super) fn fields() -> Value {
     json!([
         {"name": "name", "type": "STRING", "required": true},
         {"name": "size", "type": "INTEGER"},

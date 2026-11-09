@@ -11,6 +11,50 @@
       "active": true,
       "overlap": "skip",
       "missedRuns": "once"
+    },
+    {
+      "name": "history-retention",
+      "description": "Bounds config and record history (spec p3/04 C11).",
+      "jobType": "core.history.retention",
+      "parameters": {},
+      "cron": "29 3 * * *",
+      "timeZone": "UTC",
+      "active": true,
+      "overlap": "skip",
+      "missedRuns": "once"
+    },
+    {
+      "name": "audit-retention",
+      "description": "Bounds the tenant's audit log (spec p3/04 C10).",
+      "jobType": "core.audit.retention",
+      "parameters": {},
+      "cron": "41 3 * * *",
+      "timeZone": "UTC",
+      "active": true,
+      "overlap": "skip",
+      "missedRuns": "once"
+    },
+    {
+      "name": "pats-retention",
+      "description": "Removes ended personal access tokens (spec p3/04 C12).",
+      "jobType": "core.pats.retention",
+      "parameters": {},
+      "cron": "47 3 * * *",
+      "timeZone": "UTC",
+      "active": true,
+      "overlap": "skip",
+      "missedRuns": "once"
+    },
+    {
+      "name": "quota-usage-retention",
+      "description": "Removes ended quota usage periods (spec p3/04 C13).",
+      "jobType": "core.quota-usage.retention",
+      "parameters": {},
+      "cron": "53 3 * * *",
+      "timeZone": "UTC",
+      "active": true,
+      "overlap": "skip",
+      "missedRuns": "once"
     }
   ]
 }

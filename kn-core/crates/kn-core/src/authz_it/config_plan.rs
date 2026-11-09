@@ -168,6 +168,32 @@ async fn an_authored_copy_plans_nothing_then_one_edit_applies(pool: PgPoolOption
     assert_eq!(plan["data"]["attributes"]["steps"], json!([]), "{plan}");
 }
 
+/// Kn-dev spec p3/04 B13: the scheduler writing a seeded job's `nextRunAt`, and a run its
+/// `lastRunAt` and `lastStatus`, leaves the row unmodified: it stays out of the authored tree, and
+/// a full plan of a tree authored before the writes has no step (before B13 it reset each row).
+#[sqlx::test(migrations = false)]
+async fn scheduler_writes_leave_seeded_jobs_unmodified(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let mut tree = h.tree(&h.a).await.authored();
+    let seeded = |tree: &Tree| tree.paths().iter().any(|path| path.starts_with("scheduled-jobs/"));
+    assert!(!seeded(&tree), "{:?}", tree.paths());
+    tree.add_orders();
+    h.applied(&h.a, &tree, json!({})).await;
+    let mut admin = h.tdb.admin().await;
+    let written = sqlx::query(
+        "UPDATE scheduled_job SET next_run_at = now() + interval '1 day', last_run_at = now(), \
+         last_status = 'SUCCEEDED' WHERE tenant_id = $1",
+    )
+    .bind(h.a.uuid())
+    .execute(&mut admin)
+    .await
+    .unwrap();
+    assert!(written.rows_affected() > 0, "the tenant has seeded jobs");
+    h.plan_is_empty(&h.a, &tree).await;
+    let after = h.tree(&h.a).await.authored();
+    assert!(!seeded(&after), "{:?}", after.paths());
+}
+
 pub(super) fn item_path(kind: &str, key: &str) -> String {
     core_config_tree::path::item(kind, key).unwrap()
 }

@@ -799,9 +799,25 @@ impl Loader {
                         None => rows.get(&key).cloned(),
                     };
                     let current_hash = row.as_ref().map(|r| content_hash(collection, r));
+                    // A hash recorded under R28's previous rule is re-recorded while it still
+                    // matches the row (kn-dev spec p3/04 B13).
+                    let mut recorded = own.as_ref().and_then(|p| p.content_hash.as_deref());
+                    if let (Some(p), Some(r), Some(current)) = (&own, &row, &current_hash)
+                        && crate::provenance::recorded_by_legacy_rule(collection, r, recorded)
+                    {
+                        let query = sqlx::query(
+                            "UPDATE package_resource SET content_hash = $3, updated_at = now() \
+                             WHERE tenant_id = $1 AND id = $2",
+                        )
+                        .bind(tenant.as_uuid())
+                        .bind(p.id)
+                        .bind(current);
+                        on_conn!(tx, |conn| query.execute(conn).await)?;
+                        recorded = Some(current);
+                    }
                     let action = decide(
                         row.is_some(),
-                        own.as_ref().map(|p| (p.ownership, p.content_hash.as_deref())),
+                        own.as_ref().map(|p| (p.ownership, recorded)),
                         current_hash.as_deref(),
                         &wanted_hash,
                     );
