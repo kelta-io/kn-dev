@@ -125,7 +125,7 @@ It moves no gate suite. Its cases are `acceptance/automation/tests/credentials.s
 |---|---|---|---|
 | C15 | **Tests are `credential-tests` resources**: `POST /api/credential-tests` with the relationship `credential` answers `201` (with `Location`) and `status` (`PASSED` \| `FAILED`), `code`, `httpStatus` (when an HTTP answer arrived), `durationMs`, `testedAt`, `testedBy`, and copies `status`, `code` and `testedAt` to the credential. A credential the caller cannot see is `404`. Rows refuse edits and deletes, go with their credential when it is deleted, and only the last `vault.tests.keep-per-credential` per credential are kept. A type without a test answers `422 CREDENTIAL_TYPE_NOT_TESTABLE`. A second test of one credential within `vault.test.min-interval-seconds`, or a test past the tenant's `vault.test.max-per-minute`, answers `429 CREDENTIAL_TEST_TOO_SOON` with `Retry-After`. Platform tests are `GET\|POST /api/admin/platform-credential-tests` and `GET …/{id}`, `session-only`. | yes | p2/40: an action is a resource write; outbound calls are budgeted per tenant, not only per credential |
 | C16 | **Test codes**: `PASSED` has `code: OK`; `FAILED` has one of `SECRET_MISSING` (no network call), `SECRET_UNAVAILABLE` (the envelope does not open), `TLS_REQUIRED` (the configured transport is plaintext; nothing is sent), `DESTINATION_BLOCKED`, `UNREACHABLE`, `TIMEOUT`, `TLS_FAILED`, `REJECTED` (the destination refused the secret: HTTP `401`/`403`, SMTP `535`), `INSUFFICIENT_ACCESS` (accepted, without the access the type needs), `UNEXPECTED_ANSWER`. A test never stores or answers the destination's body or reply text: it is untrusted and may echo the secret. | yes | Today the SMTP test's message carries the username and an OAuth error quotes 1000 characters of the token endpoint's body into `last_test_error` (`CredentialTestService.java:144-145`; `RC/credential/types/OAuth2AuthorizationCodeCredentialType.java:147-150`) |
-| C17 | **Where a test runs**: a type's test is its owner's. Core runs `github-token`'s: `GET {apiBaseUrl}/repos/{repository}` with `Authorization: Bearer <token>` through `kn-egress`; `PASSED` when the answer is `200` and `permissions.push` is `true`, `INSUFFICIENT_ACCESS` when it is `false`. (Assumption to confirm in slice 15 against GitHub with a fine-grained token: `permissions` reflects the token's grant, not only the user's role; the stand-in then mirrors what was confirmed.) kn-notify runs `smtp-login`'s on its internal route `POST /internal/notify/credential-tests` (core sends properties and secret; loopback in `kn serve`): with `notify.smtp.tls` `none` it answers `TLS_REQUIRED` without connecting; else it connects to `host` on `notify.smtp.port` with C14's TLS rules, EHLO, AUTH, NOOP, QUIT, within `vault.test.timeout-ms`; only SMTP `535` is `REJECTED`, any other refusal `UNEXPECTED_ANSWER`. | yes (codes) | Catalog entries join with their engines |
+| C17 | **Where a test runs**: a type's test is its owner's. Core runs `github-token`'s: `GET {apiBaseUrl}/repos/{repository}` with `Authorization: Bearer <token>` through `kn-egress`; `PASSED` when the answer is `200` and `permissions.push` is `true`, `INSUFFICIENT_ACCESS` when it is `false`. (Assumption to confirm in slice 15 against GitHub with a fine-grained token: `permissions` reflects the token's grant, not only the user's role; the stand-in then mirrors what was confirmed.) kn-notify runs `smtp-login`'s on its internal route `POST /internal/notify/credential-tests` (core sends properties and secret; loopback in `kn serve`): with `notify.smtp.tls` `none` it answers `TLS_REQUIRED` without connecting; else it connects to `host` on `notify.smtp.port` with C14's TLS rules, EHLO, AUTH, NOOP, QUIT, within `vault.test.timeout-ms`; only SMTP `535` is `REJECTED`, any other refusal `UNEXPECTED_ANSWER`. While kn-notify is unreachable (core has no `KN_NOTIFY_INTERNAL_URL`, or kn-notify fails, times out or answers outside its contract) the test answers `503 SERVICE_UNAVAILABLE` with `Retry-After` and records nothing (build note B17). | yes (codes) | Catalog entries join with their engines |
 | C18 | **`kn-egress`** (kn-sdk-rust) is the client every call to a tenant-chosen destination uses. It accepts `https` URLs without userinfo, on a port in `net.egress.allowed-ports`. It resolves the host once and refuses unless every address is allowed: each address is checked as itself and, for IPv6, as the IPv4 it embeds (IPv4-mapped `::ffff:0:0/96`, IPv4-compatible `::/96`, NAT64 `64:ff9b::/96` and `64:ff9b:1::/48`, 6to4 `2002::/16`; Teredo `2001::/32` is refused outright) against `net.egress.denied-cidrs`, unless the exact `host:port` is in `net.egress.allowed-hosts`. It connects to a checked address only (no second lookup, so DNS rebinding cannot reach a blocked one), ignores proxy environment variables, verifies TLS against the hostname with the webpki roots plus `KN_TLS_EXTRA_CA_FILE`, follows no redirect (a `3xx` is the answer), enforces connect and total timeouts and the caller's response cap (rule 8), and sends no ambient credentials. A refusal is `DESTINATION_BLOCKED`. The platform relay (`notify.smtp.host`) is operator-chosen and does not use it. | yes (codes) | R9 for every call, not only OAuth's; today the SMTP test reaches any host and port (`CredentialTestService.java:115-150`) |
 
 ### Audit, events, UI, limits
@@ -217,32 +217,35 @@ makes, open to review:
 
 ### Internal (unit and integration tests)
 
+The kn-core integration tests live in `kn_core::authz_it::vault` (`core-vault` is pure: sealing and the type catalog), next to the record routes they drive.
+
 | Rule | Test | Where |
 |---|---|---|
-| C5 | `core_vault::seal::vectors` (kn-protocol's `vault-envelope-vectors.json`: key, nonce, AAD, envelope bytes) | kn-core |
-| C5 | `core_vault::seal::a_copied_envelope_fails_to_open` (another credential, another tenant, platform ↔ tenant, another type) | kn-core |
-| C5, C7 | `core_vault::seal::a_changed_binding_fails_to_open`, `::normalization_vectors` (host case and trailing dot, URL default port and slash) | kn-core |
-| C3, C4 | `core_vault::it::the_secret_reaches_no_stage_event_history_audit_or_log` (a canary through create, update, test, delete; grep the outbox, `KELTA_RECORDS`, config versions, the audit queue, captured logs and spans) | kn-core integration |
-| C3 | `core_vault::it::secret_errors_carry_no_value_or_schema_detail` (wrong type, too long, pattern miss) | kn-core integration |
-| C4 | `core_vault::it::no_generic_read_selects_credential_secret` (the query engine and the items API over every table) | kn-core integration |
-| C3, C4 | `core_vault::it::apply_that_changes_a_description_keeps_the_secret`, `::the_item_schema_has_no_secret` (package check P10 over the published schema) | kn-core integration |
-| C1 | `core_packages::checks::a_changed_binding_set_is_refused` | kn-core |
-| C6 | `core_protection::it::status_counts_vault_rows_per_kid`, `::rewrap_reseals_vault_rows_without_touching_secret_updated_at`, `::clear_removes_only_an_unopenable_vault_secret`, `::rewrap_reaches_platform_and_decommissioned_rows` | kn-core integration |
-| C7 | `core_vault::it::a_plan_that_changes_a_binding_property_is_destructive` (with and without a secret set) | kn-core integration |
-| C8 | `core_vault::it::a_plan_that_changes_the_type_is_a_replace` | kn-core integration |
-| C9 | `core_vault::it::apply_without_manage_credentials_refuses_a_credentials_step`, `::view_credentials_reads_and_cannot_test` | kn-core integration |
-| C10 | `core_vault::it::a_pat_needs_consent_to_set_clear_or_rebind`, `::a_pat_may_change_a_description_and_test` | kn-core integration |
-| C11 | `kn_edge_core::policies::pat_and_missing_amr_are_refused_on_session_only`; `core_vault::it::platform_credentials_refuse_a_pat_in_core_too`; `core_settings::it::notify_smtp_and_egress_settings_are_guards` | kn-edge, kn-core |
-| C12 | `core_vault::it::a_referenced_credential_cannot_be_deleted` (a fixture config type with an `x-kn-ref`), `::a_reference_to_another_type_is_400_reference`, `::a_platform_credential_named_by_notify_smtp_credential_is_in_use`; `core_packages::checks::a_tenant_position_cannot_reference_platform_credentials` | kn-core |
-| R8, R11, C13 | `core_vault::capability::reads_only_the_credential_its_setting_names`, `::refuses_another_type`, `::refuses_an_inactive_credential`, `::refuses_a_destination_mismatch`, `::sets_last_used_at_at_most_once_a_minute` | kn-core |
+| C5 | `core_vault::seal::tests::vectors` (kn-protocol's `vault-envelope-vectors.json`: key, nonce, AAD, envelope bytes) | kn-core |
+| C5 | `core_vault::seal::tests::a_copied_envelope_fails_to_open` (another credential, another tenant, platform ↔ tenant, another type) | kn-core |
+| C5, C7 | `core_vault::seal::tests::a_changed_binding_fails_to_open`, `::normalization_vectors` (host case and trailing dot, URL default port and slash) | kn-core |
+| C3, C4 | `kn_core::authz_it::vault::the_secret_reaches_no_stage_event_history_audit_or_log` (a canary through create, update, test, delete; grep the outbox, `KELTA_RECORDS`, config versions, the audit queue, captured logs and spans) | kn-core integration |
+| C3 | `kn_core::authz_it::vault::secret_errors_carry_no_value_or_schema_detail` (wrong type, too long, pattern miss) | kn-core integration |
+| C4 | `kn_core::authz_it::vault::no_generic_read_selects_credential_secret` (the query engine and the items API over every table) | kn-core integration |
+| C3, C4 | `kn_core::authz_it::vault::apply_that_changes_a_description_keeps_the_secret`, `::the_item_schema_has_no_secret` (package check P10 over the published schema) | kn-core integration |
+| C1 | `core_metadata::loader::tests::a_changed_binding_set_is_refused`, `core_vault::types::tests::a_changed_binding_set_is_refused` | kn-core |
+| C6 | `kn_core::protection::it::status_counts_vault_rows_per_kid`, `::rewrap_reseals_vault_rows_without_touching_secret_updated_at`, `::clear_removes_only_an_unopenable_vault_secret`, `::rewrap_reaches_platform_and_decommissioned_rows` | kn-core integration |
+| C7 | `kn_core::authz_it::vault::a_plan_that_changes_a_binding_property_is_destructive` (with and without a secret set) | kn-core integration |
+| C8 | `kn_core::authz_it::vault::a_plan_that_changes_the_type_is_a_replace` | kn-core integration |
+| C9 | `kn_core::authz_it::vault::apply_without_manage_credentials_refuses_a_credentials_step`, `::view_credentials_reads_and_cannot_test` | kn-core integration |
+| C10 | `kn_core::authz_it::vault::a_pat_needs_consent_to_set_clear_or_rebind`, `::a_pat_may_change_a_description_and_test` | kn-core integration |
+| C11 | `kn_edge_core::policies::pat_and_missing_amr_are_refused_on_session_only`; `kn_core::authz_it::vault::platform_credentials_refuse_a_pat_in_core_too`; `core_settings::seed::tests::notify_smtp_and_egress_settings_are_guards` | kn-edge, kn-core |
+| C12 | `core_metadata::guards::tests::a_referenced_credential_cannot_be_deleted` (a fixture config type with an `x-kn-ref`), `::a_reference_to_another_type_is_400_reference`; `kn_core::authz_it::vault::a_platform_credential_named_by_notify_smtp_credential_is_in_use`; `core_metadata::checks::tests::a_tenant_position_cannot_reference_platform_credentials`, `core_settings::definitions::tests::a_tenant_setting_cannot_reference_platform_credentials` | kn-core |
+| R8, R11, C13 | `kn_core::authz_it::vault::reads_only_the_credential_its_setting_names`, `::refuses_another_type`, `::refuses_an_inactive_credential`, `::refuses_a_destination_mismatch`, `::sets_last_used_at_at_most_once_a_minute` | kn-core |
 | R10, C14, C20 | `kn_notify::delivery::it::smtp_auth_uses_the_vault_credential` (an SMTP test server with STARTTLS and AUTH), `::tls_none_never_sends_auth`, `::starttls_not_offered_fails`, `::a_bad_certificate_fails`, `::a_core_timeout_is_transient`, `::a_refusal_is_permanent_with_its_code`, `::a_rotated_secret_is_used_on_the_next_attempt` | kn-notify integration |
-| C14 | `core_vault::capability::notify_smtp_answer_is_no_store_and_unlogged`; `kn/tests/notify.rs › notify_reads_its_smtp_credential_through_the_loopback_listener` | kn-core; kn integration |
-| C15, C17 | `core_vault::it::github_token_test_passes_against_a_local_https_server`, `::push_false_is_insufficient_access`, `::a_401_is_rejected`, `::the_answer_body_is_never_stored`, `::an_unopenable_secret_is_secret_unavailable`, `::the_tenant_test_budget_is_enforced` | kn-core integration |
+| C14 | `kn_core::authz_it::vault::notify_smtp_answer_is_no_store_and_unlogged`; `kn/tests/notify.rs › notify_reads_its_smtp_credential_through_the_loopback_listener` | kn-core; kn integration |
+| C15, C17 | `kn_core::authz_it::vault::github_token_test_passes_against_a_local_https_server`, `::push_false_is_insufficient_access`, `::a_401_is_rejected`, `::the_answer_body_is_never_stored`, `::an_unopenable_secret_is_secret_unavailable`, `::the_tenant_test_budget_is_enforced`, `::platform_smtp_tests_run_through_kn_notify`, `::an_smtp_test_without_kn_notify_is_unavailable` (`503`, no row) | kn-core integration |
+| C9, C15 | `kn_core::authz_it::vault::a_test_runs_only_where_an_update_is_admitted` (a test takes the record update admission a `PATCH` takes) | kn-core integration |
 | C17 | `kn_notify::credential_test::it::smtp_login_test_codes` (passed, `REJECTED` on 535, `TLS_REQUIRED`, `TLS_FAILED`, `TIMEOUT`) | kn-notify integration |
 | R9, C18 | `kn_egress::tests::refuses_denied_cidrs_after_resolution`, `::refuses_ipv4_embedded_in_ipv6` (mapped, compatible, NAT64, 6to4, Teredo), `::connects_to_the_checked_address_only` (a resolver that answers differently the second time), `::ignores_proxy_environment`, `::verifies_tls_with_extra_ca_only`, `::refuses_userinfo_and_other_ports`, `::follows_no_redirect`, `::http_is_refused`, `::caps_the_response`, `::times_out_connect_and_total`, `::allowed_hosts_bypass_only_the_listed_host_and_port` | kn-sdk-rust |
-| R8, C19 | `core_vault::it::secret_writes_clears_deletes_and_tests_are_audited`, `::capability_reads_are_audited_once_per_window_with_repeats` | kn-core integration |
-| C21 | `core_metadata::seed::the_vault_views_validate` | kn-core |
-| C22 | `core_vault::it::quota_credentials_is_quota_exceeded`, `::an_oversized_secret_is_refused` | kn-core integration |
+| R8, C19 | `kn_core::authz_it::vault::secret_writes_clears_deletes_and_tests_are_audited`, `::capability_reads_are_audited_once_per_window_with_repeats` | kn-core integration |
+| C21 | `kn_core::authz_it::views::the_vault_views_validate` | kn-core |
+| C22 | `kn_core::authz_it::vault::quota_credentials_is_quota_exceeded`, `::an_oversized_secret_is_refused` | kn-core integration |
 | C23 | `kn_notify::credential_types::smtp_login_username_is_a_property` | kn-notify |
 
 The `metadata-contract/` suite iterates every registered config type and catalog, so
@@ -388,3 +391,30 @@ above.
   of them answers none.
 - **B15.** A credential-type entry a package drops is kept as `Orphaned` by the metadata loader,
   never deleted, so a credential that references it never dangles.
+- **B16.** A credential test takes the record-level update admission a `PATCH` of that credential
+  takes (spec p2/24), shared with the record pipeline (`core_api::records::admit_update`), so a
+  caller who may not update a credential cannot test it, spend the tenant's budget or move its
+  `lastTest*`. `422 CREDENTIAL_TYPE_NOT_TESTABLE` is checked before the cooldown and the budget, and
+  a `429` rolls back, so neither spends anything. Test rows are written by the vault's store, like
+  the other log collections, not through the record pipeline.
+- **B17.** Core reaches kn-notify's test route at the optional bootstrap value
+  `KN_NOTIFY_INTERNAL_URL` (`kn serve`: the loopback listener; split: kn-notify's internal
+  listener), with its own deadline (`timeoutMs` + 5 s), no redirect and a 4 KiB answer cap. A
+  code outside `credential-test.v1`'s list is recorded `UNEXPECTED_ANSWER`.
+- **B18.** The platform routes refuse any caller whose `amr` is not `oidc` with `403 FORBIDDEN` in
+  core as well as at the edge; platform tests record `testedBy: null`. The capability's read audit
+  actor is the system, the consumer kn-notify; a read window outlives its credential's delete.
+- **B19.** `kn protection clear` gains `--credential <id>` with `--tenant <slug>` or `--platform`
+  (same refusals as a field, audit `*.secret-cleared` with `reason: unopenable`); `status --json`
+  adds the vault line form of kn-protocol `metadata/protection-status-line.v1`. Protection reads
+  each binding from the embedded credential types; an unknown type is reported unreadable and
+  never rewrapped.
+- **B20.** The setup routes `core.credentials*` require `MANAGE_CREDENTIALS` (a setup row lists
+  setup-grade permissions only); a `VIEW_CREDENTIALS` holder reads through the API.
+  `core.platform-credentials` requires `MANAGE_TENANTS`.
+- **B21.** The editor is one block, `kn.credential-editor`, built from the type's
+  `propertiesSchema` and `secretSchema` (each secret member p2/21's write-only control: blank keeps,
+  Clear sends `null`), for both `credentials` (the tenant's new and detail views) and
+  `platform-credentials`; it offers only types whose `scopes` hold the resource's scope. A new
+  type needs no UI code. The test action is `core.credentials.test`; the platform list is
+  `kn.platform-credentials`.
