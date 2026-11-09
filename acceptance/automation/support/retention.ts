@@ -8,17 +8,37 @@
 import { expect, type APIRequestContext } from '@playwright/test';
 
 import { call, resourceOf, resourcesOf, show, type ApiResult, type Client, type Resource } from './api';
+import { sliceBuilt } from './slices';
 
-/** Each retention type, its seeded row and its dry-run setting (spec p3/04 §1, C16). */
-export const RETENTION = [
-  { type: 'core.job-runs.retention', row: 'job-runs-retention', dryRun: 'jobs.log-retention.dry-run' },
-  { type: 'core.flow-runs.retention', row: 'flow-runs-retention', dryRun: 'flows.log-retention.dry-run' },
-  { type: 'core.history.retention', row: 'history-retention', dryRun: 'history.retention.dry-run' },
-  { type: 'core.audit.retention', row: 'audit-retention', dryRun: 'audit.retention.dry-run' },
-  { type: 'core.pats.retention', row: 'pats-retention', dryRun: 'pat.retention.dry-run' },
-  { type: 'core.quota-usage.retention', row: 'quota-usage-retention', dryRun: 'quota.retention.dry-run' },
-  { type: 'notify.email-log.retention', row: 'email-log-retention', dryRun: 'notify.log-retention.dry-run' },
-] as const;
+interface RetentionType {
+  readonly type: string;
+  readonly row: string;
+  readonly dryRun: string;
+  /** The slice that builds the type's log, when it is not p3/04 itself. */
+  readonly needs?: string;
+}
+
+/**
+ * Each retention type, its seeded row and its dry-run setting (spec p3/04 §1, C16). A type whose
+ * log a later slice builds joins once the stack has built that slice: `core.flow-runs.retention`
+ * sweeps slice p3/03's run tables (spec p3/04 → Build notes, B9).
+ */
+export const RETENTION: readonly RetentionType[] = (
+  [
+    { type: 'core.job-runs.retention', row: 'job-runs-retention', dryRun: 'jobs.log-retention.dry-run' },
+    {
+      type: 'core.flow-runs.retention',
+      row: 'flow-runs-retention',
+      dryRun: 'flows.log-retention.dry-run',
+      needs: 'p3/03',
+    },
+    { type: 'core.history.retention', row: 'history-retention', dryRun: 'history.retention.dry-run' },
+    { type: 'core.audit.retention', row: 'audit-retention', dryRun: 'audit.retention.dry-run' },
+    { type: 'core.pats.retention', row: 'pats-retention', dryRun: 'pat.retention.dry-run' },
+    { type: 'core.quota-usage.retention', row: 'quota-usage-retention', dryRun: 'quota.retention.dry-run' },
+    { type: 'notify.email-log.retention', row: 'email-log-retention', dryRun: 'notify.log-retention.dry-run' },
+  ] satisfies RetentionType[]
+).filter((entry: RetentionType) => entry.needs === undefined || sliceBuilt(entry.needs));
 
 /** The members of the shared retention output (spec p3/04 C3). */
 export const RETENTION_OUTPUT = ['dryRun', 'cutoff', 'matched', 'deleted', 'remaining'] as const;

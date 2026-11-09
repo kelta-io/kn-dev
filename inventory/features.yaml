@@ -2156,7 +2156,7 @@
     - "kn-dev:acceptance/automation/tests/retention.spec.ts"
   notes: |
     Dry-run by default (`kelta.flow.retention.dry-run`).
-    planned: slice p3/04
+    built: slice p3/04 (kn-core `core-jobs` `retention`: `core.job-runs.retention`, `core.history.retention`, `core.audit.retention`, `core.pats.retention`, `core.quota-usage.retention` and the module job port; kn-notify `notify.email-log.retention` on `POST /internal/jobs/runs`). Every type is dry-run until its setting arms it. `core.flow-runs.retention` joins with slice p3/03's run tables (spec p3/04 B9).
 
 - id: core.flows.record-actions
   name: "Record actions: create, update, delete, query, field update"

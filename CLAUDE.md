@@ -979,7 +979,11 @@ or Core sources.
 
 Notify's public and internal routes join the shared loopback listener in `kn`; the edge receives
 that loopback as `Upstreams.notify`. Explicit `KN_NOTIFY_URL`, `KN_NOTIFY_INTERNAL_URL` and
-`KN_NOTIFY_INTERNAL_PORT` are refused by the combined serve command. Split Notify has a distinct
+`KN_NOTIFY_INTERNAL_PORT` are refused by the combined serve command. Core's module job port (spec
+p3/04 C15) calls Notify's `POST /internal/jobs/runs` on that same loopback, so
+`notify.email-log.retention` runs in `kn` with nothing to set
+(`kn/tests/notify.rs › core_runs_notify_jobs_through_the_loopback_listener`); a split kn-core
+reaches it at `KN_NOTIFY_INTERNAL_URL`. Split Notify has a distinct
 internal listener on 8081 and trusts the edge's assertion key plus the shared internal token.
 
 Released Phase 1 compose files retain their original images and service set. Phase 2 adds

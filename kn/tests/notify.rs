@@ -760,3 +760,108 @@ async fn notify_reads_its_smtp_credential_through_the_loopback_listener(
     );
     serve.stop();
 }
+
+/// Spec p3/04 C15: core runs kn-notify's `notify.email-log.retention` through the module job port
+/// on the loopback listener, with nothing to configure in `kn serve`. Run now on the seeded row
+/// ends `SUCCEEDED` with the sweep's output: dry-run (the default) matches the ended message older
+/// than the window and deletes nothing.
+#[sqlx::test(migrations = false)]
+async fn core_runs_notify_jobs_through_the_loopback_listener(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let tdb = TestDatabase::provision(pool, connect).await;
+    let url = database_url(&tdb);
+    let nats = NatsServer::start();
+    assert!(migrate(&url, &nats).status.success());
+    let port = free_port();
+    let token = common::bootstrap_with_claim_link(&url, port);
+    let serve = Serve::ready(&url, &nats, port);
+    let client = Client::new(port);
+    client.claim(&token).await;
+    let (access, _) = client.sign_in().await;
+    let me = client.get_as(&access, &format!("/{}/api/me", common::SLUG)).await;
+    assert_eq!(me.status, 200, "{}", me.body);
+    let principal: Value = serde_json::from_str(&me.body).unwrap();
+    let tenant = uuid::Uuid::parse_str(
+        principal["data"]["relationships"]["tenant"]["data"]["id"]
+            .as_str()
+            .unwrap(),
+    )
+    .unwrap();
+
+    // One sent message older than the 90-day window, one inside it.
+    for days in [100, 10] {
+        sqlx::query(
+            "INSERT INTO notify.email_message (id, tenant_id, recipient, template_key, locale, template_version, \
+             subject, status, source, created_at, sent_at) \
+             VALUES ($1, $2, 'ada@example.com', 'user.invite', 'en', 1, 'Welcome', 'SENT', 'api', \
+             now() - make_interval(days => $3), now() - make_interval(days => $3))",
+        )
+        .bind(uuid::Uuid::now_v7())
+        .bind(tenant)
+        .bind(days)
+        .execute(&mut tdb.admin().await)
+        .await
+        .unwrap();
+    }
+
+    let http = reqwest::Client::builder()
+        .timeout(Duration::from_secs(10))
+        .build()
+        .unwrap();
+    let base = format!("{}/{}", common::origin(port), common::SLUG);
+    let jobs = client
+        .get_as(
+            &access,
+            &format!(
+                "/{}/api/scheduled-jobs?filter%5Bname%5D=email-log-retention",
+                common::SLUG
+            ),
+        )
+        .await;
+    assert_eq!(jobs.status, 200, "{}", jobs.body);
+    let jobs: Value = serde_json::from_str(&jobs.body).unwrap();
+    let job = &jobs["data"][0];
+    assert_eq!(job["attributes"]["jobType"], "notify.email-log.retention", "{jobs}");
+    let queued = create_metadata(
+        &http,
+        &base,
+        &access,
+        "/api/job-runs",
+        json!({"data":{"type":"job-runs","attributes":{},"relationships":{
+            "scheduledJob":{"data":{"type":"scheduled-jobs","id":job["id"]}}}}}),
+    )
+    .await;
+    let run = queued["data"]["id"].as_str().unwrap().to_owned();
+
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
+    let attributes = loop {
+        let read = client
+            .get_as(&access, &format!("/{}/api/job-runs/{run}", common::SLUG))
+            .await;
+        assert_eq!(read.status, 200, "{}", read.body);
+        let read: Value = serde_json::from_str(&read.body).unwrap();
+        let attributes = read["data"]["attributes"].clone();
+        if ["SUCCEEDED", "FAILED", "SKIPPED", "CANCELLED"].contains(&attributes["status"].as_str().unwrap_or("")) {
+            break attributes;
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "the run did not finish: {attributes}"
+        );
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    };
+    assert_eq!(attributes["status"], "SUCCEEDED", "{attributes}");
+    let output = &attributes["output"];
+    assert_eq!(output["dryRun"], true, "{output}");
+    assert_eq!(output["matched"], 1, "{output}");
+    assert_eq!(output["deleted"], 0, "{output}");
+    assert_eq!(output["remaining"], false, "{output}");
+    assert!(output["cutoff"].is_string(), "{output}");
+
+    let (kept,): (i64,) = sqlx::query_as("SELECT count(*) FROM notify.email_message WHERE tenant_id = $1")
+        .bind(tenant)
+        .fetch_one(&mut tdb.admin().await)
+        .await
+        .unwrap();
+    assert_eq!(kept, 2, "a dry run deletes nothing");
+    serve.stop();
+}
