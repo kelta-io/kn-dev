@@ -212,7 +212,10 @@ use a full lifecycle reload/restart. No grace window, ignored event, weakened mi
 or stale authorization fallback is introduced.
 
 Regression coverage includes the actual post-readiness provisioning/public policy feed with
-its five-second deadline and authoritative SQL oracle; committed provisioning receipt replay
+an authoritative SQL oracle and the running follower's full-build counter (the new tenants
+compile once per committed head, the existing tenants never, so no full reload converged it;
+the follower's wall-clock catch-up is the acceptance settle budget's, not this test's);
+committed provisioning receipt replay
 with a test-only full-build counter; real Pipeline revision/outbox commit and rollback; pure
 obsolete-ticket/higher-head/loss/partial/metadata guards; and missing-head/current-status SQL
 reads. Native PostgreSQL/NATS CI is required; formatting or metadata inspection alone is not

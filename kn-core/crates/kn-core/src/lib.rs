@@ -178,6 +178,15 @@ pub(crate) struct Wiring {
 /// caller check, and serves every route of [`routes`]. Shutdown drains NATS, then closes the
 /// pool (R20).
 pub(crate) fn service_on(wiring: Wiring, migrate_command: &'static str) -> Result<Service, BoxError> {
+    service_observed(wiring, migrate_command).map(|(service, _)| service)
+}
+
+/// [`service_on`], and the record and metadata authorization follower it serves, which a test
+/// observes (its full builds) and never drives.
+pub(crate) fn service_observed(
+    wiring: Wiring,
+    migrate_command: &'static str,
+) -> Result<(Service, Arc<core_authz::runtime::TenantAuthorization>), BoxError> {
     let Wiring {
         preparation,
         export,
@@ -419,7 +428,7 @@ pub(crate) fn service_on(wiring: Wiring, migrate_command: &'static str) -> Resul
         quotas,
         dispatcher,
         Some(settings::AuthorizationStartup {
-            authorization,
+            authorization: authorization.clone(),
             relay: relay.clone(),
             realtime: realtime.clone(),
         }),
@@ -547,5 +556,5 @@ pub(crate) fn service_on(wiring: Wiring, migrate_command: &'static str) -> Resul
     for step in lifecycle::shutdown_steps(db, nats) {
         service = service.shutdown_step(step);
     }
-    Ok(service)
+    Ok((service, authorization))
 }

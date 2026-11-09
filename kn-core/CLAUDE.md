@@ -570,7 +570,9 @@ the Docker-backed `kn-core` tests (`max-threads = 8`).
 
 `kn-core`'s `settings::it` tests use their own `Fixture` (two tenants with the core package, settings
 loaded, a `SettingsService`); the API tests serve `core_settings::api::routes` on a loopback
-port with a test `PrincipalSource` (`x-test-caller` header). `testing::Running` exposes `addr`.
+port with a test `PrincipalSource` (`x-test-caller` header). `testing::Running` exposes `addr`,
+and `authorization`, the follower `service_observed` wired: a test reads its full-build counter
+and never drives it.
 
 The package loader treats a system field's unchanged physical column as stable identity across
 API-name changes when its previous name is no longer declared. It updates the existing UUID

@@ -188,6 +188,8 @@ pub(crate) struct Running {
     pub(crate) addr: SocketAddr,
     /// Signs the assertions it accepts.
     pub(crate) signer: TestSigner,
+    /// Its record and metadata authorization follower, to observe (full builds), never to drive.
+    pub(crate) authorization: Arc<core_authz::runtime::TenantAuthorization>,
     stop: SignalSender,
     task: JoinHandle<Exit>,
 }
@@ -323,7 +325,7 @@ impl Running {
             Err(problems) => panic!("the core registry: {problems:?}"),
         };
         let (preparation, export) = db.security_preparation_for_testing().with_export_snapshot();
-        let service = crate::service_on(
+        let service = crate::service_observed(
             crate::Wiring {
                 preparation: Arc::new(preparation),
                 export: Arc::new(export),
@@ -340,8 +342,8 @@ impl Running {
             },
             crate::schema::MIGRATE_COMMAND,
         );
-        let service = match service {
-            Ok(service) => service,
+        let (service, authorization) = match service {
+            Ok(wired) => wired,
             Err(e) => panic!("wire the core service: {e}"),
         };
         let process = Process::new(crate::BUILD).timings(timings).service(service);
@@ -360,6 +362,7 @@ impl Running {
             readiness,
             addr,
             signer,
+            authorization,
             stop,
             task,
         }

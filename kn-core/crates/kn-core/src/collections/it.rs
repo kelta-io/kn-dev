@@ -6,6 +6,7 @@
 
 #![allow(clippy::unwrap_used)]
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -1302,12 +1303,44 @@ async fn a_drop_with_a_system_reference_is_bounded_by_the_lock_timeout(pool: PgP
         .execute(&mut *lock)
         .await
         .unwrap();
-    let started = std::time::Instant::now();
-    match f.delete(COLLECTIONS, tasks, false).await.unwrap_err() {
+    // The bound is the server's own clock: how long the drop's backend has waited for
+    // `platform_user` (`pg_locks.waitstart`), sampled while it waits. A sample is never longer
+    // than the real wait, so load cannot fail a 200 ms timeout, and the 5 s default would be seen
+    // past half of it. A wall-clock bound on the whole delete measured the pipeline under CI load.
+    let deleted = AtomicBool::new(false);
+    let delete = async {
+        let outcome = f.delete(COLLECTIONS, tasks, false).await;
+        deleted.store(true, Ordering::SeqCst);
+        outcome
+    };
+    let longest_wait = async {
+        let mut observer = f.tdb.admin().await;
+        let mut longest = Duration::ZERO;
+        while !deleted.load(Ordering::SeqCst) {
+            // `pg_locks` is the whole server's: other test databases copy the same template, so
+            // `platform_user` has the same oid there.
+            let waited: f64 = sqlx::query_scalar(
+                "SELECT coalesce(max(greatest(extract(epoch FROM clock_timestamp() - waitstart), 0)), 0)::float8 \
+                 FROM pg_locks WHERE relation = 'public.platform_user'::regclass AND NOT granted \
+                 AND database = (SELECT oid FROM pg_database WHERE datname = current_database())",
+            )
+            .fetch_one(&mut observer)
+            .await
+            .unwrap();
+            longest = longest.max(Duration::from_secs_f64(waited));
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        longest
+    };
+    let (outcome, longest) = tokio::join!(delete, longest_wait);
+    match outcome.unwrap_err() {
         WriteError::Unavailable { code, .. } => assert_eq!(code, SCHEMA_BUSY),
         other => panic!("{other:?}"),
     }
-    assert!(started.elapsed() < Duration::from_secs(3), "{:?}", started.elapsed());
+    assert!(
+        longest < super::DDL_LOCK_TIMEOUT_DEFAULT / 2,
+        "the drop waited {longest:?} for platform_user: not the configured 200 ms"
+    );
     lock.rollback().await.unwrap();
     assert!(f.table_exists("tasks").await);
     f.delete(COLLECTIONS, tasks, false).await.unwrap();

@@ -333,6 +333,10 @@ async fn actual_replica_dispatchers_ignore_pending_duplicates_and_discard_revoke
 
 /// New-tenant commits must reach a follower which has already completed startup. A fresh
 /// controller is only a compiler oracle here; it never repairs the running service's state.
+/// The proof is the follower's own work, not the runner's clock: it converges from the live
+/// deliveries alone (the existing tenants are never rebuilt, so no full reload repaired it), and
+/// the seed burst compiles each new tenant once per committed head, not once per row. A 5 s
+/// wall-clock deadline here, the oracle's own compile inside it, measured CI load.
 #[sqlx::test(migrations = false)]
 async fn tenants_provisioned_after_readiness_reach_the_live_policy_feed(
     pool: PgPoolOptions,
@@ -347,11 +351,15 @@ async fn tenants_provisioned_after_readiness_reach_the_live_policy_feed(
         settings,
         Arc::new(CoreSegments::new(None)),
     );
+    let follower = h.running.authorization.clone();
+    let existing = [h.a.id, h.b.id];
+    let existing_builds = existing.map(|tenant| follower.full_build_count(tenant));
     let later = [
         provision(&h.db, &provisioner, &h.emitter, "later-one").await,
         provision(&h.db, &provisioner, &h.emitter, "later-two").await,
     ];
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    // Only turns a lost delivery into a failure, far inside the 600 s backstop reload.
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
     let oracle = TenantAuthorization::new(h.db.clone(), (*h.registry).clone(), h.nats.clone());
     oracle
         .load_all()
@@ -380,10 +388,6 @@ async fn tenants_provisioned_after_readiness_reach_the_live_policy_feed(
         }
         let (admin, _) = h.get(&format!("/{}/api/me", h.a.slug), &h.a, h.a.admin).await;
         if statuses.iter().all(|status| *status == StatusCode::OK) && admin == StatusCode::OK {
-            assert!(
-                tokio::time::Instant::now() <= deadline,
-                "live policy recovery exceeded five seconds"
-            );
             break;
         }
         assert!(
@@ -391,6 +395,21 @@ async fn tenants_provisioned_after_readiness_reach_the_live_policy_feed(
             "new tenant SQL compiles but the production follower did not converge: feed={statuses:?}, existing_admin={admin}"
         );
         tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(
+        existing.map(|tenant| follower.full_build_count(tenant)),
+        existing_builds,
+        "a full reload, not the new tenants' own deliveries, converged the follower"
+    );
+    for tenant in &later {
+        // One build per committed head, and at most one more that the feed's own minimum
+        // generation superseded (`at_least` closes a tenant once per watermark).
+        let builds = follower.full_build_count(tenant.id);
+        assert!(
+            (1..=2).contains(&builds),
+            "{} compiled {builds} times: the seed burst must revalidate its committed head",
+            tenant.slug
+        );
     }
     assert_eq!(h.running.stop().await, kn_service::Exit::Clean);
 }
