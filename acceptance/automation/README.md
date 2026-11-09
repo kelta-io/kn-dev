@@ -9,8 +9,7 @@ with `forSlice('p3/NN')` (`support/slices.ts`, the same file as every suite's), 
 (`tests/scheduled-jobs.spec.ts`) passed with `KN_PHASE=3` on a local all-in-one stack. The other
 slices' cases have not run. The suite is in no gate list yet: the Phase 1 and Phase 2 gates leave
 later-phase cases out by rule, and this suite is new, so their `cases:` counts are unchanged. Slice
-p3/16 adds it to
-`acceptance/gate/p3.yaml`.
+p3/16 adds it to `acceptance/gate/p3.yaml`.
 
 ## Environment
 
