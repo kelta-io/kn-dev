@@ -5,7 +5,7 @@ jobs, flows, approvals, the vault and the git connector. Kelta Next only. Every 
 with `forSlice('p3/NN')` (`support/slices.ts`, the same file as every suite's), so it is tagged
 `@p3-NN` and skips until the stack under test has built that slice.
 
-**Status (2026-11-09):** written with specs p3/01–06, p3/08, p3/11 and p3/15. Slices p3/01 and p3/05 are built.
+**Status (2026-11-09):** written with specs p3/01–06, p3/08, p3/09, p3/11 and p3/15. Slices p3/01 and p3/05 are built.
 p3/01's 16 cases (`tests/scheduled-jobs.spec.ts`) passed with `KN_PHASE=3` on a local all-in-one
 stack. p3/05's 23 cases (`tests/credentials.spec.ts`) passed twice on a local all-in-one test stack
 (`compose.yaml`, `compose.test.yaml`, `compose.p2.yaml`; fixtures from `../gate/fixtures.sh` with
@@ -32,7 +32,8 @@ npm run typecheck
 ```
 
 Two cases wait for a once-a-minute schedule to fire (up to three minutes each). The wait and resume
-cases wait a few seconds each.
+cases wait a few seconds each; the event-trigger cases wait for each event's run, then five seconds
+more to see that no other run starts.
 
 | File | Kind | Spec rows (§6) |
 |---|---|---|
@@ -50,6 +51,7 @@ cases wait a few seconds each.
 | `tests/credentials.spec.ts` | Playwright `request` spec | spec p3/05 §6 |
 | `tests/record-tools.spec.ts` | Playwright `request` spec | spec p3/06 §6 |
 | `tests/wait-resume.spec.ts` | Playwright `request` spec | spec p3/08 §6 |
+| `tests/event-triggers.spec.ts` | Playwright `request` spec | spec p3/09 §6 |
 | `tests/approvals.spec.ts` | Playwright `request` spec | spec p3/11 §6 |
 | `tests/git-connector.spec.ts` | Playwright `request` spec | spec p3/15 §6 |
 
@@ -68,5 +70,6 @@ reads this table as `kn-dev:acceptance/automation/<test>`.
 | `tests/credentials.spec.ts` | `core.tenancy.credentials-vault` |
 | `tests/record-tools.spec.ts` | `core.flows.record-actions`, `core.flows.sql-query` |
 | `tests/wait-resume.spec.ts` | `core.flows.wait-resume` |
+| `tests/event-triggers.spec.ts` | `core.flows.nats-triggers` |
 | `tests/approvals.spec.ts` | `core.approvals.processes`, `core.approvals.runtime` |
 | `tests/git-connector.spec.ts` | — |

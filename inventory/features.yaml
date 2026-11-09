@@ -2064,7 +2064,7 @@
   area: core.flows
   decision: port
   decisionSource: reviewed
-  why: ""
+  why: "free `kelta.trigger.<tenantId>.<topic>` subjects → an `event` trigger naming a triggerable `event-types` entry, read from `KELTA_EVENTS` (spec p3/09); outside publishers → the launch API or webhooks"
   target: { repo: kn-core, phase: 3 }
   status: complete
   owns:
@@ -2073,9 +2073,15 @@
     - "nats-stream:KELTA_TRIGGERS"
   usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
-  tests: []
+  tests:
+    - "kn-dev:acceptance/automation/tests/event-triggers.spec.ts"
   notes: |
-    External publishers use `kelta.trigger.<tenantId>.<topic>`; keep the subject (black-box rule 2).
+    Superseded: "keep the subject" (black-box rule 2) went with Java compatibility (CLAUDE.md rule 2;
+    README design call 9). Outside publishers use the launch API with a PAT (spec p3/03) or an
+    inbound webhook (slice p3/14); the availability and video-session bridges become triggerable
+    entries of their Phase 6 modules. At extraction: 14 flows in 6 tenants (8 active, 4 tenants), 6
+    topics, 9,111 runs in 30 days from 2 tenants. Finding: a failed start or a database error drops
+    the message silently; nothing dedupes.
     planned: slice p3/09
 
 - id: core.flows.member-launchable
