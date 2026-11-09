@@ -157,11 +157,35 @@ test('a record tool names its collection as a reference that holds the collectio
   }
 })
 
+// JSON:API 1.1 → Attributes: an object in an attribute value never holds `relationships` or
+// `links`. A tool's parameters (in `flows.definition`), its output (in a run's state) and its
+// schemas (in `flow-tools`) are all served as attribute values (kn-dev spec p3/06 C1, C8).
+test('no record tool schema names a JSON:API reserved member', () => {
+  const names = (node, found = []) => {
+    if (Array.isArray(node)) node.forEach((item) => names(item, found))
+    else if (node && typeof node === 'object') {
+      for (const [key, value] of Object.entries(node)) {
+        if (key === 'properties' && value && typeof value === 'object') found.push(...Object.keys(value))
+        names(value, found)
+      }
+    }
+    return found
+  }
+  for (const key of RECORD_TOOLS) {
+    const found = names(recordTool(key)).filter((name) => name === 'relationships' || name === 'links')
+    assert.deepEqual(found, [], key)
+  }
+})
+
 test('record tool inputs mirror the JSON:API request', () => {
   const ajvTools = new Ajv2020({ strict: false })
   const input = (key) => ajvTools.compile(recordTool(key).$defs.input)
   const create = input('record.create')
-  assert.ok(create({ collection: 'orders', attributes: { amount: 7 }, relationships: { owner: { data: { type: 'users', id: 'u' } } } }))
+  assert.ok(create({ collection: 'orders', attributes: { amount: 7 }, references: { owner: { type: 'users', id: 'u' }, approver: null } }))
+  assert.ok(
+    !create({ collection: 'orders', attributes: {}, relationships: { owner: { data: { type: 'users', id: 'u' } } } }),
+    'references, not relationships: a flow definition is served as an attribute value',
+  )
   assert.ok(!create({ collection: 'orders' }), 'a create sends attributes')
   assert.ok(!create({ collection: 'orders', attributes: {}, fieldMappings: {} }), 'fieldMappings is gone')
   const update = input('record.update')
@@ -183,6 +207,11 @@ test('record tool outputs are resource objects, a page and the aggregate attribu
   const resource = { type: 'orders', id: 'r', attributes: { amount: 7 }, meta: { protectedFields: ['note'] } }
   assert.ok(output('record.create')(resource))
   assert.ok(output('record.update')(resource))
+  assert.ok(output('record.create')({ ...resource, references: { owner: { type: 'users', id: 'u' }, approver: null } }))
+  assert.ok(
+    !output('record.create')({ ...resource, relationships: { owner: { data: null } } }),
+    'references, not relationships: run state is served as an attribute value',
+  )
   assert.ok(output('record.delete')({ type: 'orders', id: 'r', deleted: true }))
   assert.ok(!output('record.delete')({ type: 'orders', id: 'r', deleted: false }))
   assert.ok(output('record.query')({ records: [resource], page: { number: 1, size: 2 }, hasMore: true }))

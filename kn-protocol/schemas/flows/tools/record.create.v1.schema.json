@@ -28,9 +28,9 @@
           "type": "object",
           "description": "The record's attributes, as a `POST`'s `data.attributes`. A system-maintained field of a user collection may be written only when named literally here (spec p3/06 C5)."
         },
-        "relationships": {
+        "references": {
           "type": "object",
-          "description": "To-one references in the API's shape, by field name: `{\"owner\": {\"data\": {\"type\": \"users\", \"id\": \"…\"}}}`, `data: null` to clear one."
+          "description": "To-one references by field name, each the target's resource identifier or `null` to clear it: `{\"owner\": {\"type\": \"users\", \"id\": \"…\"}}`. The tool sends each as the API's `data.relationships.<field>.data`. The member is not `relationships`: run state and flow definitions are served as JSON:API attribute values, which never hold a `relationships` or `links` member (JSON:API 1.1 → Attributes)."
         }
       }
     },
@@ -54,9 +54,9 @@
         "attributes": {
           "type": "object"
         },
-        "relationships": {
+        "references": {
           "type": "object",
-          "description": "References as `{data: {type, id}}`, or `data: null`."
+          "description": "The to-one references the actor reads, by field name: the target's resource identifier `{type, id}`, or `null`."
         },
         "meta": {
           "type": "object",

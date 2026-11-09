@@ -94,6 +94,10 @@
           "minItems": 1,
           "type": "array"
         },
+        "flowAccess": {
+          "$ref": "#/$defs/FlowAccess",
+          "description": "Which record tools of a flow may use its records (spec p3/06 C12). A package sets it for\nits collections (absent: `none`); a user collection's comes from its `flowAccess`."
+        },
         "grants": {
           "description": "Every item of the type grants access: a plan lists it and needs consent (spec p2/31 R21).",
           "type": "boolean"
@@ -439,6 +443,26 @@
         "type"
       ],
       "type": "object"
+    },
+    "FlowAccess": {
+      "description": "Which record tools of a flow may use a collection's records (spec p3/06 C12).",
+      "oneOf": [
+        {
+          "const": "write",
+          "description": "All five: create, update, delete, query and aggregate. A user collection's default.",
+          "type": "string"
+        },
+        {
+          "const": "read",
+          "description": "`record.query` and `record.aggregate` only.",
+          "type": "string"
+        },
+        {
+          "const": "none",
+          "description": "None: a system or package collection's default.",
+          "type": "string"
+        }
+      ]
     },
     "FormulaReturnType": {
       "description": "A formula's immutable logical result type, independent of physical storage.",
