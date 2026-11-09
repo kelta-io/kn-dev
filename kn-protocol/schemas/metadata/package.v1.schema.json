@@ -21987,6 +21987,53 @@
           ],
           "since": "p3/01",
           "timeoutSeconds": 600
+        },
+        {
+          "description": "Starts a run of the flow named by flow with input, acting as the scheduled job's runAs user. The job run ends when its flow run ends, with the same status, and holds no worker meanwhile (spec p3/03 C16).",
+          "displayName": "Run a flow",
+          "key": "flow.run",
+          "outputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "flowRun": {
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "flowRun"
+            ],
+            "type": "object"
+          },
+          "owner": "core",
+          "parametersSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "flow": {
+                "description": "The name of the flow.",
+                "pattern": "^[a-z][a-z0-9-]{0,62}$",
+                "type": "string"
+              },
+              "input": {
+                "description": "The run's input, checked against the flow's inputSchema.",
+                "type": "object"
+              }
+            },
+            "required": [
+              "flow"
+            ],
+            "type": "object"
+          },
+          "retry": {
+            "backoffSeconds": 10,
+            "maxAttempts": 3
+          },
+          "runsAs": "user",
+          "scopes": [
+            "tenant"
+          ],
+          "since": "p3/03",
+          "timeoutSeconds": 60
         }
       ]
     },
@@ -22684,6 +22731,343 @@
         "MANAGE_WORKFLOWS"
       ],
       "table": "flow",
+      "writePermission": [
+        "MANAGE_WORKFLOWS"
+      ]
+    },
+    {
+      "collection": "flow-tools",
+      "records": [
+        {
+          "category": "flows",
+          "description": "Runs the current version of the flow named by flow with input as a child run of the same actor, waits for it without holding a worker, and returns its final run state. Its uncaught failure is Flow.Failed (its error's name in the cause); a child past flows.run.max-depth is Flow.DepthExceeded (spec p3/03 C11).",
+          "displayName": "Run a flow",
+          "errors": [
+            "Flow.Failed",
+            "Flow.DepthExceeded"
+          ],
+          "idempotent": true,
+          "inputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "flow": {
+                "description": "The name of the flow to run.",
+                "pattern": "^[a-z][a-z0-9-]{0,62}$",
+                "type": "string"
+              },
+              "input": {
+                "description": "The child run's input, checked against the flow's inputSchema.",
+                "type": "object"
+              }
+            },
+            "required": [
+              "flow"
+            ],
+            "type": "object"
+          },
+          "key": "flow.invoke",
+          "kind": "core",
+          "outputSchema": {
+            "type": "object"
+          },
+          "since": "p3/03"
+        }
+      ]
+    },
+    {
+      "description": "One execution of one flow version (spec p3/03): launched by POST naming flow, retried by POST naming retryOf, cancelled by PATCH status CANCELLED; the engine writes the rest. Readable with MANAGE_WORKFLOWS only: its input, output and error may hold values a reader's field security hides (C15).",
+      "displayName": "Flow runs",
+      "fields": [
+        {
+          "column": "flow_id",
+          "description": "The flow it runs; null once the flow is deleted (its name and version stay). A launch names it.",
+          "name": "flow",
+          "reference": {
+            "collection": "flows"
+          },
+          "type": "LOOKUP"
+        },
+        {
+          "description": "The flow's name when the run started.",
+          "name": "flowName",
+          "systemMaintained": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 63
+          }
+        },
+        {
+          "description": "The flow's metadata history version the run pinned (C3).",
+          "name": "flowVersion",
+          "systemMaintained": true,
+          "type": "INTEGER"
+        },
+        {
+          "description": "QUEUED, RUNNING, WAITING, SUCCEEDED, FAILED or CANCELLED. A PATCH sets only CANCELLED (C12).",
+          "name": "status",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 10,
+            "pattern": "^(QUEUED|RUNNING|WAITING|SUCCEEDED|FAILED|CANCELLED)$"
+          }
+        },
+        {
+          "default": false,
+          "description": "A test run (C18): runs an inactive flow's current version as its caller; listed only with filter[test]=true.",
+          "name": "test",
+          "type": "BOOLEAN"
+        },
+        {
+          "description": "How the run started (kn-protocol flow-run-trigger.v1): launch, schedule, retry, subflow, branch or item.",
+          "name": "trigger",
+          "schema": "https://schemas.kelta.io/kn-protocol/schemas/flows/flow-run-trigger.v1.schema.json",
+          "systemMaintained": true,
+          "type": "JSON"
+        },
+        {
+          "description": "The launch's input, at $.input of the run state, checked against the flow's inputSchema (C2).",
+          "name": "input",
+          "type": "JSON"
+        },
+        {
+          "description": "The final run state of a SUCCEEDED run.",
+          "name": "output",
+          "systemMaintained": true,
+          "type": "JSON"
+        },
+        {
+          "description": "Why a FAILED run failed (kn-protocol flow-run-error.v1): {name, cause}.",
+          "name": "error",
+          "schema": "https://schemas.kelta.io/kn-protocol/schemas/flows/flow-run-error.v1.schema.json",
+          "systemMaintained": true,
+          "type": "JSON"
+        },
+        {
+          "column": "actor_id",
+          "description": "The user the run acts as (C14).",
+          "name": "actor",
+          "reference": {
+            "collection": "users"
+          },
+          "systemMaintained": true,
+          "type": "LOOKUP"
+        },
+        {
+          "description": "Why it acts as that user: CALLER, RUN_AS, ORIGINAL or PARENT.",
+          "name": "actorSource",
+          "systemMaintained": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 10,
+            "pattern": "^(CALLER|RUN_AS|ORIGINAL|PARENT)$"
+          }
+        },
+        {
+          "description": "When the run was queued.",
+          "name": "queuedAt",
+          "systemMaintained": true,
+          "type": "DATETIME"
+        },
+        {
+          "description": "When its first state ran.",
+          "name": "startedAt",
+          "systemMaintained": true,
+          "type": "DATETIME"
+        },
+        {
+          "description": "When it ended.",
+          "name": "finishedAt",
+          "systemMaintained": true,
+          "type": "DATETIME"
+        },
+        {
+          "description": "States it executed, attempts included.",
+          "name": "stepCount",
+          "systemMaintained": true,
+          "type": "INTEGER"
+        },
+        {
+          "description": "A retry's mode: full (from startAt) or from-failure (at the failed state, with the run state before it).",
+          "name": "mode",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 12,
+            "pattern": "^(full|from-failure)$"
+          }
+        },
+        {
+          "column": "parent_run_id",
+          "description": "The run whose subflow task, parallel branch or map item started it.",
+          "name": "parentRun",
+          "reference": {
+            "collection": "flow-runs"
+          },
+          "systemMaintained": true,
+          "type": "LOOKUP"
+        },
+        {
+          "column": "retry_of_id",
+          "description": "The FAILED or CANCELLED run it retries. A retry names it.",
+          "name": "retryOf",
+          "reference": {
+            "collection": "flow-runs"
+          },
+          "type": "LOOKUP"
+        },
+        {
+          "column": "job_run_id",
+          "description": "The flow.run job run that started it (C16).",
+          "name": "jobRun",
+          "reference": {
+            "collection": "job-runs"
+          },
+          "systemMaintained": true,
+          "type": "LOOKUP"
+        }
+      ],
+      "immutableFields": [
+        "flow",
+        "input",
+        "test",
+        "mode",
+        "retryOf"
+      ],
+      "kind": "log",
+      "name": "flow-runs",
+      "readPermission": [
+        "MANAGE_WORKFLOWS"
+      ],
+      "table": "flow_run",
+      "writePermission": [
+        "MANAGE_WORKFLOWS"
+      ]
+    },
+    {
+      "description": "One attempt of one state of a flow run (spec p3/03 R5, C5), by the flow's step-logging level. The engine writes them; the API only reads them, with MANAGE_WORKFLOWS.",
+      "displayName": "Flow run steps",
+      "fields": [
+        {
+          "column": "run_id",
+          "description": "The run.",
+          "name": "run",
+          "reference": {
+            "collection": "flow-runs"
+          },
+          "required": true,
+          "systemMaintained": true,
+          "type": "LOOKUP"
+        },
+        {
+          "description": "Its place in the run, from 1.",
+          "name": "sequence",
+          "systemMaintained": true,
+          "type": "INTEGER"
+        },
+        {
+          "description": "The state.",
+          "name": "stateName",
+          "systemMaintained": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 200
+          }
+        },
+        {
+          "description": "The state's type.",
+          "name": "stateType",
+          "systemMaintained": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 20
+          }
+        },
+        {
+          "description": "A task's tool.",
+          "name": "tool",
+          "systemMaintained": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100
+          }
+        },
+        {
+          "description": "RUNNING, SUCCEEDED or FAILED.",
+          "name": "status",
+          "systemMaintained": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 10,
+            "pattern": "^(RUNNING|SUCCEEDED|FAILED)$"
+          }
+        },
+        {
+          "description": "The attempt of the state, from 1.",
+          "name": "attempt",
+          "systemMaintained": true,
+          "type": "INTEGER"
+        },
+        {
+          "description": "A catch took its error.",
+          "name": "caught",
+          "systemMaintained": true,
+          "type": "BOOLEAN"
+        },
+        {
+          "description": "A retry of the state follows.",
+          "name": "retrying",
+          "systemMaintained": true,
+          "type": "BOOLEAN"
+        },
+        {
+          "description": "The run state the state read, capped at flows.step-log.max-snapshot-bytes.",
+          "name": "input",
+          "systemMaintained": true,
+          "type": "JSON"
+        },
+        {
+          "description": "The run state it passed on, capped the same way.",
+          "name": "output",
+          "systemMaintained": true,
+          "type": "JSON"
+        },
+        {
+          "description": "A snapshot was over the cap and replaced by its size.",
+          "name": "truncated",
+          "systemMaintained": true,
+          "type": "BOOLEAN"
+        },
+        {
+          "description": "The error it raised (kn-protocol flow-run-error.v1).",
+          "name": "error",
+          "schema": "https://schemas.kelta.io/kn-protocol/schemas/flows/flow-run-error.v1.schema.json",
+          "systemMaintained": true,
+          "type": "JSON"
+        },
+        {
+          "description": "When the attempt started.",
+          "name": "startedAt",
+          "systemMaintained": true,
+          "type": "DATETIME"
+        },
+        {
+          "description": "When it ended.",
+          "name": "finishedAt",
+          "systemMaintained": true,
+          "type": "DATETIME"
+        },
+        {
+          "description": "How long it took.",
+          "name": "durationMs",
+          "systemMaintained": true,
+          "type": "INTEGER"
+        }
+      ],
+      "kind": "log",
+      "name": "flow-run-steps",
+      "readPermission": [
+        "MANAGE_WORKFLOWS"
+      ],
+      "table": "flow_run_step",
       "writePermission": [
         "MANAGE_WORKFLOWS"
       ]
@@ -26394,6 +26778,142 @@
           "schema": {
             "maximum": 86400,
             "minimum": 60,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier"
+          ],
+          "category": "flows",
+          "default": 3600,
+          "description": "A run's deadline when its flow sets no timeoutSeconds; time spent WAITING counts (spec p3/03 C8).",
+          "exposure": "admin",
+          "key": "flows.run.default-timeout-seconds",
+          "label": "Flow run timeout",
+          "schema": {
+            "maximum": 604800,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier"
+          ],
+          "category": "flows",
+          "default": 86400,
+          "description": "The longest deadline a run gets, whatever its flow says (spec p3/03 C8).",
+          "exposure": "admin",
+          "key": "flows.run.max-timeout-seconds",
+          "label": "Flow run timeout ceiling",
+          "schema": {
+            "maximum": 604800,
+            "minimum": 60,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier"
+          ],
+          "category": "flows",
+          "default": 500,
+          "description": "The most states one run tree executes, attempts and child runs included; past it the run fails Flow.StepLimitExceeded (spec p3/03 C9).",
+          "exposure": "admin",
+          "key": "flows.run.max-steps",
+          "label": "Flow run steps",
+          "schema": {
+            "maximum": 100000,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier"
+          ],
+          "category": "flows",
+          "default": 10,
+          "description": "How deep subflows may call subflows; past it the task fails Flow.DepthExceeded (spec p3/03 C9).",
+          "exposure": "admin",
+          "key": "flows.run.max-depth",
+          "label": "Subflow depth",
+          "schema": {
+            "maximum": 50,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier"
+          ],
+          "category": "flows",
+          "default": 262144,
+          "description": "The largest run state, in bytes of compact JSON; a larger one fails the state States.ResultTooLarge (spec p3/03 C9).",
+          "exposure": "admin",
+          "key": "flows.run.max-state-bytes",
+          "label": "Flow run state size",
+          "schema": {
+            "maximum": 4194304,
+            "minimum": 1024,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier"
+          ],
+          "category": "flows",
+          "default": 1000,
+          "description": "The most items one map state runs; more fail it States.ParametersInvalid (spec p3/03 C9).",
+          "exposure": "admin",
+          "key": "flows.map.max-items",
+          "label": "Map items",
+          "schema": {
+            "maximum": 100000,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier"
+          ],
+          "category": "flows",
+          "default": 10,
+          "description": "The most items of one map state that run at once, whatever its maxConcurrency (spec p3/03 C9).",
+          "exposure": "admin",
+          "key": "flows.map.max-concurrency",
+          "label": "Map concurrency",
+          "schema": {
+            "maximum": 100,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier"
+          ],
+          "category": "flows",
+          "default": 65536,
+          "description": "The largest input or output snapshot a step keeps; a larger one is replaced by its size and marked truncated (spec p3/03 R6).",
+          "exposure": "admin",
+          "key": "flows.step-log.max-snapshot-bytes",
+          "label": "Step snapshot size",
+          "schema": {
+            "maximum": 4194304,
+            "minimum": 0,
             "type": "integer"
           }
         },
