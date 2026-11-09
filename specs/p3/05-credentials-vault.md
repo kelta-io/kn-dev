@@ -1,12 +1,12 @@
 # P3.05 — Credentials vault: `credential-types`, `credentials`, platform credentials, read capabilities
 
-> **Status:** ✅ Built 2026-11-08: kelta-io/kn-protocol#146 and #155, kelta-io/kn-sdk-rust#66
-> (v0.24.0, `kn-egress`), kelta-io/kn-edge#55 and #57 (v0.6.7, `session-only`) merged; held open,
-> not to merge until kn-core's release (HOLD): kelta-io/kn-core#172, kelta-io/kn-notify#41,
-> kelta-io/kn-identity#64 (pins only), kelta-io/kn-shell#86; kn-dev `kn` wiring (build note B22).
-> Every internal test of §6 passes in its repo, and all 23 black-box cases passed twice on a local
-> all-in-one test stack with Phase 2's overlay. Open: the split topology run, tags and the pin
-> moves after kn-core's release, and the Phase 3 gate (slice p3/16); no gate run is implied.
+> **Status:** ✅ Built 2026-11-09. Merged and released: kelta-io/kn-protocol#146 and #155;
+> kelta-io/kn-sdk-rust#66 (v0.24.0, `kn-egress`); kelta-io/kn-edge#55 (v0.6.6, `session-only`) and
+> #57 (v0.6.7); kelta-io/kn-core#172 (v0.37.0); kelta-io/kn-notify#41 (v0.2.0);
+> kelta-io/kn-identity#64 (v0.6.9, pins only); kelta-io/kn-shell#86 (the vault blocks); kn-dev
+> #KN_DEV_PR (`kn` wiring, build note B22; CI budget kn-dev#431). Every internal test of §6 passes in
+> its repo, and all 23 black-box cases passed twice on a local all-in-one test stack with Phase 2's
+> overlay. Open: the split topology run and the Phase 3 gate (slice p3/16); no gate run is implied.
 > Spec reviewed (Craig, 2026-11-08: "i approve them all"; drafted 2026-11-08). Security slice. Reviewed by the reviewer bot on 2026-11-08
 > (kn-dev#419 comment 6725749198: 3 blockers, 9 major, 9 minor); every finding is accepted and
 > answered in this revision (§9). The code PRs touch security paths: the vault's sealing and read

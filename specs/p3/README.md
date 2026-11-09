@@ -9,7 +9,8 @@ slice (its `planned: slice p3/<n>` note says which).
 final gate runs (candidate p2-b12). Specs [01](01-jobs-schedules.md),
 [02](02-flow-definitions.md), [03](03-flow-runs.md), [04](04-retention.md) and [05](05-credentials-vault.md) are reviewed: Craig approved all
 five on 2026-11-08 ("i approve them all"), so their kn-protocol PRs and implementer sessions may
-start, wave by wave (→ Order and waves). The rest are written just in time. Nothing is built. Craig decided
+start, wave by wave (→ Order and waves). Spec [06](06-record-tools.md) is drafted; Craig
+decided its Q1 (→ Decisions). Spec [11](11-approvals.md) is drafted; Craig decided its Q1 (→ Decisions). The rest are written just in time. Nothing is built. Craig decided
 Q1–Q6 as recommended on 2026-11-08 (→ Decisions).
 
 **Scope.** Today's automation jobs, each with the simplest design that does the job: a tenant
@@ -39,20 +40,20 @@ its migration (ROADMAP → Phase 7).
 | 03 | Flow runs: the interpreter on 01's queue (one step per job, state saved between steps), JSONPath (RFC 9535) with one input shape, Retry/Catch, enforced step and run timeouts, limits as settings, runs and step logs as resources (launch, read, cancel, retry), the step-log level, run-as, subflows, the `flow.run` job type (a flow's schedule) | kn-core, kn-protocol, kn-dev | `core.flows.engine`, `core.flows.executions`, `core.flows.schedule-triggers` | 01, 02 | [🟡 Spec reviewed](03-flow-runs.md) |
 | 04 | Retention job types: `job-runs`, `flow-runs`, `record-versions` (spec p2/30, design call 5 of Phase 2), `audit` (spec p2/11), PAT and quota-period cleanup (specs p2/01, p2/06), kn-notify's email log (spec p2/07); each reads its existing setting, dry-run first | kn-core, kn-notify, kn-protocol, kn-dev | `core.flows.log-retention` | 01, 03 | [🟡 Spec reviewed](04-retention.md) |
 | 05 | Credentials vault (security): `credentials` as a config type (name, type and non-secret properties in the tree; the secret write-only, sealed with spec p2/21's key ring and bound to its destination), platform credentials, the `credential-types` catalog with `github-token` (Q5) and `smtp-login`, the test action, `kn-egress` (the outbound guard), a reviewed read capability per consumer (kn-notify's SMTP auth first, then 14 and 15), the vault pages as seeded views; static types only, OAuth 2.0 types join with their first consumer (Q6) | kn-core, kn-sdk-rust, kn-edge, kn-notify, kn-protocol, kn-dev | `core.tenancy.credentials-vault` | — | [🟡 Spec reviewed](05-credentials-vault.md) |
-| 06 | Record tools: `record.create`, `record.update` (today's `UPDATE_RECORD` and `FIELD_UPDATE`), `record.delete`, `record.query` (spec p2/03's filters and aggregates), each through the write and read pipelines as the run's principal: authorization, validation rules, system-maintained fields (spec p2/24), events | kn-core, kn-dev | `core.flows.record-actions`, `core.flows.sql-query` (Q3: `change`) | 03 | — |
+| 06 | Record tools (security): `record.create`, `record.update` (today's `UPDATE_RECORD` and `FIELD_UPDATE`), `record.delete`, `record.query` and `record.aggregate` (spec p2/03's filters and aggregates), each through the write and read pipelines as the run's principal: authorization, validation rules, system-maintained fields (spec p2/24), events | kn-core, kn-protocol, kn-dev | `core.flows.record-actions`, `core.flows.sql-query` (Q3: `change`) | 03 | [⚪ Draft](06-record-tools.md) |
 | 07 | Record triggers: a work consumer on `KELTA_RECORDS` starts the flows whose trigger matches (collection, change types, changed fields, a formula condition from spec p2/16), as the user who wrote the record, at most once per event, with a chain-depth guard | kn-core, kn-dev | `core.flows.record-triggers` | 06 | — |
 | 08 | Wait and resume: Wait for a duration, until a time or until a signal (an API call or an event), inside Parallel and Map too; a waiting run holds no worker and resumes on 01's queue; cancel while waiting | kn-core, kn-protocol, kn-dev | `core.flows.wait-resume` | 03 | — |
 | 09 | Event triggers: a flow starts on an `event-types` entry (platform and module events; tenant topics with publish-event, `later`), on the `KELTA_EVENTS` stream; the event's `payloadSchema` (already in `event-types`) types `$.input` and is served to the designer | kn-core, kn-protocol, kn-dev | `core.flows.nats-triggers` | 03 | — |
 | 10 | The email step: kn-notify's `notify.email` tool (template, recipients from the run, the record), sent through `notify.send` and logged as a workflow mail on the record's timeline | kn-notify, kn-core, kn-dev | `notify.email-alert-action` | 06 | — |
-| 11 | Approvals (security): `approval-processes` as a config type (an entry condition that is evaluated, which today's is not; ordered steps; approvers by user or by a user field of the record; what submit, approve, reject and recall change on the record, through the write pipeline instead of today's raw SQL), submit / approve / reject / recall as actions on approval resources, the record lock as a write-pipeline check on update and delete (today's hook never fires), the `approval.submit` tool, reads limited to the submitter, the approvers and the record's readers (today every tenant user reads every approval) | kn-core, kn-protocol, kn-dev | `core.approvals.processes`, `core.approvals.runtime` | 06 | — |
+| 11 | Approvals (security): `approval-processes` as a config type (an entry condition that is evaluated, which today's is not; ordered steps; approvers by user or by a user field of the record; what submit, approve, reject and recall change on the record, through the write pipeline instead of today's raw SQL), submit / approve / reject / recall as actions on approval resources, the record lock as a write-pipeline check on update and delete (today's hook never fires), the `approval.submit` tool, reads limited to the submitter, the approvers and the record's readers (today every tenant user reads every approval) | kn-core, kn-protocol, kn-dev | `core.approvals.processes`, `core.approvals.runtime` | 06 | [⚪ Draft](11-approvals.md) |
 | 12 | Approvals in the app: the inbox as a seeded view over the caller's pending steps, submit / approve / reject as record-page actions (slot assignments), approvals and flow runs as `activity-sources` rows on the record timeline (Phase 2 design call 6), "run a flow" as a record action | kn-core, kn-shell, kn-sdk-web, kn-dev | `core.approvals.inbox` | 11 | — |
 | 13 | Flow designer: flows, runs and the canvas as seeded views and blocks of the setup bundle (spec p2/41); each step's form rendered from its `flow-tools` config schema, triggers from `trigger-types`, the payload fields from `event-types`; the run monitor | kn-shell, kn-sdk-web, kn-core, kn-dev | `core.flows.designer` | 02, 03 | — |
 | 14 | Inbound webhooks (security; Q1): the `webhook` trigger type, a per-flow endpoint on the edge, Standard Webhooks signature checking with the secret in the vault, replay window, size limit, the run's answer | kn-core, kn-edge, kn-protocol, kn-dev | `core.flows.webhook-triggers` (Q1: `port`) | 03, 05 | — |
 | 15 | Git connector (security): branch and path as tenant settings and the repository from the credential's binding, the GitHub credential in the vault (05's `github-token` type and `kn-egress`; the GitHub App type later: Q5), the `config.git` read capability (its destination check is the credential's own `apiBaseUrl` and `repository`, spec p3/05 C13), "save to git" (export, commit the changes since the last sync on a branch, open a pull request), drift as a `config.drift` job type shown in the UI; plain git over HTTPS later | kn-core, kn-shell, kn-dev | — (enhancement; spec p2 → Decisions, Q4) | 01, 05 | — |
 | 16 | Gate run: `acceptance/gate/p3.yaml`, the Phase 3 suites on both topologies, twice; parity report v3 | kn-dev | — | all | — |
 
-Security slices (05, 11, 14, 15) get the reviewer bot on the spec, and their code PRs touch
-security paths (kn-core authz and the vault, kn-edge): CLAUDE.md rule 10 applies as it stands when
+Security slices (05, 06, 11, 14, 15) get the reviewer bot on the spec, and their code PRs touch
+security paths (kn-core authz and the vault, kn-edge; 06: a run's authorization evidence): CLAUDE.md rule 10 applies as it stands when
 they are built (Phase 2's exception ends at its gate).
 
 ## Order and waves
@@ -126,11 +127,13 @@ reason.
    user who wrote the record (kelta#2137); a scheduled or event-triggered run as the flow's
    configured run-as user, which must exist and be active. Every record tool goes through the
    ordinary read and write pipelines as that principal, so authorization, field security and
-   validation apply; flows write system-maintained fields through the `PlatformWriter` that spec
-   p2/24 reserved, named per flow.
+   validation apply. Flows write system-maintained fields as that principal, with the `WORKFLOW`
+   change source (spec p3/06 C5): spec p2/24 reserved no flow writer, a platform writer skips
+   authorization, and writers are compile-time constants, so none can be named per flow.
 7. **Approvals are records of system collections with actions**, JSON:API resources like any
-   other, not RPC endpoints: `approval-requests` with `submit`, `approve`, `reject` and `recall`
-   as actions. The lock is a write-pipeline check, so every write path honours it.
+   other, not RPC endpoints: submit creates an `approval-requests` row, recall and cancel change
+   it, and approve and reject change the approver's own `approval-assignments` row (spec p3/11
+   C6). The lock is a write-pipeline check, so every write path honours it.
 8. **Admin and inbox screens are views** (spec p2/41): the flow list, the flow editor, the run
    monitor, the scheduled-jobs page, the vault page, the approval process editor and the inbox are
    seeded `ui-views` rows of catalog blocks, editable in the view builder. No hard-coded page.
@@ -278,3 +281,11 @@ them.
 - **Q6. The vault ships static credential types in Phase 3** (slice 05). OAuth 2.0 types join with
   their first consumer (`kn-external-data`'s call API or an OAuth SMTP provider), as a
   `credential-types` entry plus a refresh job type.
+- **Spec p3/06 Q1. `MANAGE_WORKFLOWS` is admin-grade** (Craig, 2026-11-08: "Accept Q1"). A run acts
+  with its actor's permissions, so authoring flows is acting as other users: the permission says so,
+  the seeded Solution Manager profile loses it, and naming or editing another user's `runAs`, or
+  retrying their run, needs a superset of that user's grants (spec p3/06 C17).
+- **Spec p3/11 Q1. `MANAGE_APPROVALS` is admin-grade** (Craig, 2026-11-08: "Accept Q1"). A process
+  writes fields past grants and its approvers read records owner scope would hide, so the
+  permission becomes setup-grade, says so, and leaves the seeded Contract Manager profile (spec
+  p3/11 C17).

@@ -144,6 +144,8 @@ applied by the named code.
 | Unique, reference and cascade refusals (`error.rs`, `cascade.rs::write_error`), `CASCADE_TOO_LARGE` `meta.counts` (`cascade.rs::collect`, `error.rs:422`) | may name fields and values; counts cross hidden references | §7 redaction |
 | Validators and delete guards reading stored values (`picklists.rs::validate_record`, `core-identity-data/users.rs`, `message_templates.rs`, `guards.rs`, `guards/references.rs`, every `ValidatorHook` and `DeleteGuard`) | answer from stored values through `check`'s merge | stored-value closure (§1); mapping left out of definitions (§6) |
 | `/internal/**` reads that serve no end caller (kn-edge, kn-identity's own) | token routes | not caller paths, listed so nobody adds a caller through them; the rows below are the ones a caller does reach |
+| `approval-requests`, `approval-assignments` reads (Phase 3, spec p3/11 C13): get, list, aggregate, realtime, `include` | none yet | `fieldGrants: false`; one typed involvement scope (submitter, approvers, approvals admins) made by the access stage; the record filter runs the record's read gate as the caller first; `include=record` authorizes per target |
+| Owner scope's pending-approver branch (Phase 3, spec p3/11 C14) | none yet | `OwnerRule::PendingApprover`, lowered to one correlated `EXISTS` and evaluated from the caller's pending pairs on every owner-scoped read path |
 | kn-notify email log (`api.rs:387,415`, `email_log.rs`) | `VIEW_EMAIL_LOG` serves stored copies of user data | **Copies** (§1) |
 | kn-identity user commands (`commands.rs:246,502`, `manual.rs`; kn-core `identity_security.rs:195`) | MANAGE_USERS or platform admin; refusals depend on `status`, `userType` | enumerated closed route, governance tier only; residual 11 |
 | `/userinfo` (kn-identity `oidc/userinfo.rs:136-155`) | the caller's own claims | unchanged and enumerated, as `/api/me` |
@@ -185,9 +187,12 @@ the set declared on its enum variant; `screen` checks the set.
 | Sign-in counters (`core-identity-data/signin.rs:23-26`), token and security SQL | direct SQL, no pipeline | stays direct, listed as the owner of `users.lastLoginAt`, `loginCount` | n/a |
 | `users.mfaEnabled` | kernel maintained; no writer exists at these SHAs | stays unwritable; the slice that adds MFA adds its owner here | none |
 | Converter (Phase 7) | planned label | `PlatformWriter::CONVERTER` when it lands | its own validated set |
+| Approval outcomes, requests and assignments (Phase 3, spec p3/11 C9, C18) | raw SQL in `ApprovalService` today | `PlatformWriter::APPROVALS` (core-approvals) through one scan-pinned constructor, `Request::approval_outcome(request, acting user)`, whose private attribution member `Actor::stamp` returns for a user of the record's tenant; change source `APPROVAL`; bounded on every save by the current writer's rights (p3/11 C12) | tenant-set `systemMaintained` fields of user collections, not computed |
+| Record tools (Phase 3, spec p3/06 C2, C5) | none | `Actor::User` through the run identity and `Request::caller`, with the change source `WORKFLOW` set by its one scan-pinned constructor; no `PlatformWriter` | tenant-set `systemMaintained` fields of user collections, not computed, named literally in the task |
 
 SERVICE principals and PATs are callers: they arrive as `Actor::User` with the same admission.
-Flows and schedulers get their own purpose in their own slice.
+Flows write as their run's actor, never as a purpose (spec p3/06 C5). A core job type that writes
+as the platform gets its own purpose with its slice (spec p3/01 C16).
 
 **Where admission runs.** The record route calls the name pass after the object check and
 before `body::sent` (§7). `Pipeline::screen` then refuses `403` any key the admission marks

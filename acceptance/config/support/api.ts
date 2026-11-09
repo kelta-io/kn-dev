@@ -65,13 +65,37 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-/** One call; a JSON:API body is sent as `application/vnd.api+json`. */
+/** How long a `503` is retried: a replica converging after a metadata change settles well inside it. */
+const CONVERGE_MS = 15_000;
+
+/**
+ * One call; a JSON:API body is sent as `application/vnd.api+json`. A `503` is the platform refusing
+ * the attempt while a replica converges after a config change (the edge's tenant policy snapshot is
+ * behind, or the attempt rolled back), and asking for a retry: it is retried for up to CONVERGE_MS,
+ * then returned. No case of this suite expects a `503`.
+ */
 export async function call(
   request: APIRequestContext,
   method: 'GET' | 'POST' | 'PATCH' | 'DELETE',
   path: string,
   body?: unknown,
   client: Client = admin,
+): Promise<ApiResult> {
+  const deadline = Date.now() + CONVERGE_MS;
+  let result = await callOnce(request, method, path, body, client);
+  while (result.status === 503 && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    result = await callOnce(request, method, path, body, client);
+  }
+  return result;
+}
+
+async function callOnce(
+  request: APIRequestContext,
+  method: 'GET' | 'POST' | 'PATCH' | 'DELETE',
+  path: string,
+  body: unknown,
+  client: Client,
 ): Promise<ApiResult> {
   if (client.base === '') throw new Error('API_BASE_URL is required (see ../README.md)');
   const headers: Record<string, string> = { Accept: 'application/vnd.api+json' };

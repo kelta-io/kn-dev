@@ -61,8 +61,9 @@ the menu ids).
 `ui-views` gains `area`: `app` (default) or `setup`, the word p2/33 and p2/34 already use.
 
 - **Setup-grade permissions.** The embedded permission catalog gains `setupGrade: true`, seeded on
-  every permission of the catalog except the four that ordinary users hold: `API_ACCESS`,
-  `MANAGE_LISTVIEWS`, `VIEW_CREDENTIALS` and `MANAGE_APPROVALS` (seeded on Standard User and similar
+  every permission of the catalog except the three that ordinary users hold: `API_ACCESS`,
+  `MANAGE_LISTVIEWS` and `VIEW_CREDENTIALS` (`MANAGE_APPROVALS` became setup-grade with spec p3/11
+  C17, Craig 2026-11-08) (seeded on Standard User and similar
   profiles). Two package checks hold it: every catalog row states the field, and no seeded profile with
   `API_ACCESS` and without `VIEW_SETUP` holds a setup-grade permission. A setup row must list
   at least one, and only those (`routeSetupPermission`). The manifest and setup access read the

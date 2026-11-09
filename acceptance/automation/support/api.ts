@@ -5,7 +5,7 @@
  * Kelta Next only. Every route is JSON:API (spec p2/40): requests and answers are
  * `application/vnd.api+json`.
  *
- * Status (2026-11-08): written with specs p3/01–03 and p3/05, before any Phase 3 slice is built. Every case
+ * Status (2026-11-08): written with specs p3/01–06 and p3/11, before any Phase 3 slice is built. Every case
  * is declared with `forSlice('p3/NN')` and skips until its slice lands.
  *
  * Environment:
@@ -77,6 +77,7 @@ export interface Resource {
   readonly type: string;
   readonly attributes: Record<string, unknown>;
   readonly relationships?: Record<string, { data?: unknown }>;
+  readonly meta?: Record<string, unknown>;
 }
 
 export interface ApiError {
@@ -224,23 +225,30 @@ export interface Scratch {
   readonly name: string;
 }
 
-/** Creates a user collection with `fields` (`{name, type}`) and waits until its record route answers. */
+/** A scratch field: its name and type, and any other `fields` attribute (`required`, `encrypted`, …). */
+export interface ScratchField {
+  readonly name: string;
+  readonly type: string;
+  readonly [attribute: string]: unknown;
+}
+
+/** Creates a user collection with `fields` and waits until its record route answers. */
 export async function scratchCollection(
   request: APIRequestContext,
   client: Client,
-  fields: readonly { readonly name: string; readonly type: string }[],
+  fields: readonly ScratchField[],
 ): Promise<Scratch> {
   const name = uniqueName('acc_p3');
   const created = await create(request, client, '/api/collections', 'collections', { name, displayName: `Acc ${name}` });
   expect(created.status, show(created)).toBe(201);
   const id = resourceOf(created).id;
-  for (const field of fields) {
+  for (const { name: fieldName, type, ...attributes } of fields) {
     const added = await create(
       request,
       client,
       '/api/fields',
       'fields',
-      { name: field.name, displayName: field.name, fieldType: field.type },
+      { name: fieldName, displayName: fieldName, fieldType: type, ...attributes },
       { collectionId: { data: { type: 'collections', id } } },
     );
     expect(added.status, show(added)).toBe(201);

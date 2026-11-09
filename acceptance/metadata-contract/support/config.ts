@@ -168,7 +168,14 @@ export async function items(
     .map(([k, v]) => `&filter[${k}]=${encodeURIComponent(v)}`)
     .join('');
   for (let page = 1; ; page++) {
-    const result = await call(request, 'GET', `/api/admin/config/types/${type}/items?page[number]=${page}&page[size]=1000${query}`);
+    const url = `/api/admin/config/types/${type}/items?page[number]=${page}&page[size]=1000${query}`;
+    // A `503` (the database is busy, or a replica converges) asks for a retry: read again for up to 15 s.
+    const deadline = Date.now() + 15_000;
+    let result = await call(request, 'GET', url);
+    while (result.status === 503 && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      result = await call(request, 'GET', url);
+    }
     expect(result.status, show(result)).toBe(200);
     const batch = resourcesOf(result);
     for (const r of batch) {

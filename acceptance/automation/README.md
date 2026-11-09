@@ -5,13 +5,14 @@ jobs, flows, approvals, the vault and the git connector. Kelta Next only. Every 
 with `forSlice('p3/NN')` (`support/slices.ts`, the same file as every suite's), so it is tagged
 `@p3-NN` and skips until the stack under test has built that slice.
 
-**Status (2026-11-08):** written with specs p3/01–05. Slice p3/05 is built:
-`tests/credentials.spec.ts` (23 cases) passed twice on a local all-in-one test stack
+**Status (2026-11-09):** written with specs p3/01–06 and p3/11. Slices p3/01 and p3/05 are built.
+p3/01's 16 cases (`tests/scheduled-jobs.spec.ts`) passed with `KN_PHASE=3` on a local all-in-one
+stack. p3/05's 23 cases (`tests/credentials.spec.ts`) passed twice on a local all-in-one test stack
 (`compose.yaml`, `compose.test.yaml`, `compose.p2.yaml`; fixtures from `../gate/fixtures.sh` with
 `KN_PHASE=2`, variables from `../gate/env.sh kn-api`, run with `KN_PHASE=3 KN_SLICES=p3/05`). The
-other files have not run yet. The suite is in no gate list yet: the Phase 1 and Phase 2 gates leave later-phase cases out by
-rule, and this suite is new, so their `cases:` counts are unchanged. Slice p3/16 adds it to
-`acceptance/gate/p3.yaml`.
+other slices' cases have not run. The suite is in no gate list yet: the Phase 1 and Phase 2 gates
+leave later-phase cases out by rule, and this suite is new, so their `cases:` counts are unchanged.
+Slice p3/16 adds it to `acceptance/gate/p3.yaml`.
 
 ## Environment
 
@@ -29,7 +30,7 @@ Two cases wait for a once-a-minute schedule to fire (up to three minutes each).
 
 | File | Kind | Spec rows (§6) |
 |---|---|---|
-| `support/api.ts` | environment, clients, JSON:API calls, scratch collections | — |
+| `support/api.ts` | environment, clients, JSON:API calls, scratch collections (with field attributes) | — |
 | `support/flows.ts` | scheduled jobs, job runs, flows and flow runs | — |
 | `support/retention.ts` | retention types, their seeded rows, effective and tenant setting values | — |
 | `support/slices.ts` | `forSlice` (../gate/README.md → Later-phase cases) | — |
@@ -39,6 +40,8 @@ Two cases wait for a once-a-minute schedule to fire (up to three minutes each).
 | `tests/flow-runs.spec.ts` | Playwright `request` spec | spec p3/03 §6 |
 | `tests/retention.spec.ts` | Playwright `request` spec | spec p3/04 §6 |
 | `tests/credentials.spec.ts` | Playwright `request` spec | spec p3/05 §6 |
+| `tests/record-tools.spec.ts` | Playwright `request` spec | spec p3/06 §6 |
+| `tests/approvals.spec.ts` | Playwright `request` spec | spec p3/11 §6 |
 
 ## Inventory rows
 
@@ -53,3 +56,5 @@ reads this table as `kn-dev:acceptance/automation/<test>`.
 | `tests/flow-runs.spec.ts` | `core.flows.engine`, `core.flows.executions`, `core.flows.schedule-triggers` |
 | `tests/retention.spec.ts` | `core.flows.log-retention` |
 | `tests/credentials.spec.ts` | `core.tenancy.credentials-vault` |
+| `tests/record-tools.spec.ts` | `core.flows.record-actions`, `core.flows.sql-query` |
+| `tests/approvals.spec.ts` | `core.approvals.processes`, `core.approvals.runtime` |

@@ -20,7 +20,14 @@ export class Owned {
         await releaseOwnedRecordAccess(fixtureCall(this.request), settle, row.id);
         continue;
       }
-      const reply = await api(this.request, 'DELETE', `/api/${row.collection}/${row.id}`);
+      // A delete may drop a table, which takes longer than a read under the gate's load; a `503`
+      // (a replica converging) deleted nothing and is sent again.
+      const deadline = Date.now() + 30_000;
+      let reply = await api(this.request, 'DELETE', `/api/${row.collection}/${row.id}`, undefined, { timeout: 30_000 });
+      while (reply.status === 503 && Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 250));
+        reply = await api(this.request, 'DELETE', `/api/${row.collection}/${row.id}`, undefined, { timeout: 30_000 });
+      }
       expect([204, 404], `delete owned ${row.collection}`).toContain(reply.status);
     }
   }

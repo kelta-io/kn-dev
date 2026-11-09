@@ -245,6 +245,14 @@ unless { resource has owner && resource.owner == principal };
 is a second forbid, `guest:<uuid>:read`, `principal is Guest`, with no condition: a guest has no
 owner branch.
 
+**Pending approvers (spec p3/11 C14).** The `read` forbid also admits a record for which the
+principal is a pending approver. It is a typed `OwnerRule::PendingApprover`, built like the owner
+branch and never read from the residual: `sql::build` lowers it to one `EXISTS` correlated on the
+tenant, this collection's id, the row's id, a `PENDING` request and a `PENDING` assignment of the
+caller; `eval::matches` decides it from the caller's loaded pending `(collection, record)` pairs;
+realtime cannot decide it from an event and re-reads. `edit` and `delete` are unchanged, and the
+guest forbid has no such branch.
+
 **One decision for all four actions.** `decision` returns `Deny`, `All` or `Conditions` for `read`,
 `edit` and `delete`, and `Deny` or `All` for `create`, which no owner forbid covers. `All` on `create`
 carries a `CreateScope`: `Owned` when the collection is owner-scoped and the caller is scoped for
