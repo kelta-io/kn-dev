@@ -1,11 +1,22 @@
 # P3.04 — Retention job types: every growing log gets a sweep
 
-> **Status:** 🟡 Spec reviewed (Craig, 2026-11-08: "i approve them all"; drafted 2026-11-08)
+> **Status:** ✅ Built (2026-11-09). PRs: kn-protocol
+> [#157](https://github.com/kelta-io/kn-protocol/pull/157) (the job port, the output schema) and
+> [#164](https://github.com/kelta-io/kn-protocol/pull/164) (package examples); kn-sdk-rust
+> [#67](https://github.com/kelta-io/kn-sdk-rust/pull/67) (v0.24.1, `audit.retention-applied`);
+> kn-core [#173](https://github.com/kelta-io/kn-core/pull/173) (v0.38.0) and
+> [#177](https://github.com/kelta-io/kn-core/pull/177) (v0.40.0: `core.flow-runs.retention`, C9,
+> B9; kn-sdk-rust v0.26.0); kn-notify [#43](https://github.com/kelta-io/kn-notify/pull/43) (v0.3.0)
+> and [#44](https://github.com/kelta-io/kn-notify/pull/44) (v0.3.1); kn-identity
+> [#65](https://github.com/kelta-io/kn-identity/pull/65) (v0.6.10) and
+> [#66](https://github.com/kelta-io/kn-identity/pull/66) (v0.6.11); kn-dev
+> [#449](https://github.com/kelta-io/kn-dev/pull/449) (`kn` pins, this status). Spec reviewed
+> (Craig, 2026-11-08: "i approve them all"; drafted 2026-11-08).
 > **Repos:** kn-core (six retention job types, their seeded `scheduled-jobs` rows and settings, the
 > module job port's caller, indexes), kn-notify (`notify.email-log.retention` and the module job
 > port), kn-protocol (catalog entries, output schema, the job port contract, as spec text until
 > Craig approves), kn-dev (`acceptance/automation/`) · **Extractor session:** the Phase 3 planner
-> session, 2026-11-08 · **Implementer session:** —
+> session, 2026-11-08 · **Implementer session:** the p3/04 implementer, 2026-11-09
 > **Reference:** `kelta-io/kelta` at `f0d4278` — trust the code at that SHA over any doc. It shows
 > the jobs, not the shapes: Java compatibility is dropped (Craig, 2026-11-02).
 
@@ -159,25 +170,28 @@ None for Craig. Design calls this spec makes, open to review:
 
 ### Internal (unit and integration tests)
 
+As built (B10): kn-core's retention tests are in `kn_core::records_it::retention` (`ri::` below) and
+`kn_core::audit::retention_it`, beside the slice 01 job tests they share helpers with.
+
 | Rule | Test | Where |
 |---|---|---|
-| C1 | `core_jobs::retention::reads_window_and_dry_run_at_the_run_start` (a setting changed mid-run applies next run) | kn-core integration |
-| C4 | `core_jobs::retention::deletes_oldest_first_in_bounded_batches`, `::remaining_is_true_at_the_bound`, `::dry_run_matches_the_same_rows_and_deletes_nothing`, `::no_count_star` (the statements a run issues, captured) | kn-core integration |
-| C4 | `core_jobs::retention::each_predicate_uses_its_index` (`EXPLAIN` of each type's select) | kn-core integration |
-| C5 | `core_jobs::retention::two_replicas_run_a_tenant_sweep_once`, `::a_killed_run_keeps_committed_batches` | kn-core integration |
-| C6 | `core_jobs::retention::deletes_publish_no_event_and_write_no_version` (outbox, `KELTA_RECORDS`, `record_version` unchanged) | kn-core integration |
-| C7 | `core_jobs::retention::a_run_touches_only_its_tenant` | kn-core integration |
-| C8 | `core_jobs::retention::job_runs_keeps_non_final_and_each_jobs_newest` | kn-core integration |
-| R1, R2, C9 | `core_flows::retention::root_runs_go_with_descendants_and_steps`, `::a_flows_retention_days_replaces_the_setting_both_ways`, `::a_deleted_flows_runs_use_the_setting`, `::a_child_of_a_running_root_stays` | kn-core integration |
-| C10 | `core_audit::retention::deletes_old_entries_and_lowers_storage_usage`, `::receipts_stay_and_a_late_duplicate_is_acknowledged`, `::an_armed_run_is_audited`, `::dry_run_writes_no_audit_entry` | kn-core integration |
-| C10, C12 | `core_settings::it::audit_and_pat_retention_settings_are_guards` | kn-core integration |
-| R4, C11 | `core_history::retention::age_and_cap_both_apply_to_config_and_record_versions`, `::a_records_newest_version_is_never_deleted`, `::a_removed_version_is_404_on_history_and_diff` | kn-core integration |
-| C12 | `core_pats::retention::ended_tokens_go_after_the_window_live_ones_never` | kn-core integration |
-| C13 | `core_quotas::retention::ended_periods_go_the_current_one_never` (daily and monthly keys) | kn-core integration |
-| C14 | `kn_notify::retention::sent_and_failed_go_queued_and_sending_stay` | kn-notify integration |
-| C15 | `core_jobs::module_port::a_module_type_runs_through_the_port_with_the_remaining_deadline`, `::timeout_and_5xx_are_transient_4xx_fails`; `kn_notify::jobs::it::the_port_runs_a_tenant_job_and_answers_its_output`, `::a_repeated_run_id_is_safe`; `kn/tests/notify.rs › core_runs_notify_jobs_through_the_loopback_listener` | kn-core, kn-notify, kn |
-| C2 | `core_metadata::seed::every_tenant_gets_each_retention_row`, `::migrate_seeds_rows_for_existing_tenants` | kn-core integration |
-| C16 | `core_settings::seed::retention_settings_are_defined_with_their_scopes` (kn-core's `APPENDIX_A` list updated) | kn-core |
+| C1 | `ri::reads_window_and_dry_run_at_the_run_start` (a setting changed mid-run applies next run) | kn-core integration |
+| C4 | `ri::deletes_oldest_first_in_bounded_batches`, `::remaining_is_true_at_the_bound`, `::dry_run_matches_the_same_rows_and_deletes_nothing`, `::no_count_star` (the statements a run issues) | kn-core integration |
+| C4 | `ri::each_predicate_uses_its_index` (`EXPLAIN` of each type's select); `kn_notify::retention::it::the_selects_use_the_ended_index` | kn-core, kn-notify integration |
+| C5 | `ri::two_replicas_run_a_tenant_sweep_once`, `::a_killed_run_keeps_committed_batches` | kn-core integration |
+| C6 | `ri::deletes_publish_no_event_and_write_no_version` (outbox, `record_version` unchanged) | kn-core integration |
+| C7 | `ri::a_run_touches_only_its_tenant` | kn-core integration |
+| C8 | `ri::job_runs_keeps_non_final_and_each_jobs_newest` | kn-core integration |
+| R1, R2, C9 | `ri::root_runs_go_with_descendants_and_steps`, `::a_flows_retention_days_replaces_the_setting_both_ways`, `::a_deleted_flows_runs_use_the_setting`, `::a_child_of_a_running_root_stays` (B9) | kn-core integration |
+| C10 | `kn_core::audit::retention_it::deletes_old_entries_and_lowers_storage_usage`, `::receipts_stay_and_a_late_duplicate_is_acknowledged`, `::an_armed_run_is_audited`, `::dry_run_writes_no_audit_entry` | kn-core integration |
+| C10, C12 | `core_settings::seed::tests::audit_and_pat_retention_settings_are_guards` | kn-core |
+| R4, C11 | `ri::age_and_cap_both_apply_to_config_and_record_versions`, `::a_records_newest_version_is_never_deleted`, `::a_removed_version_is_404_on_history_and_diff` | kn-core integration |
+| C12 | `ri::ended_tokens_go_after_the_window_live_ones_never` | kn-core integration |
+| C13 | `ri::ended_periods_go_the_current_one_never` (daily and monthly keys) | kn-core integration |
+| C14 | `kn_notify::retention::it::sent_and_failed_go_queued_and_sending_stay` | kn-notify integration |
+| C15 | `core_jobs::module_port::tests::a_module_type_runs_through_the_port_with_the_remaining_deadline`, `::timeout_and_5xx_are_transient_4xx_fails`; `ri::a_module_type_runs_to_succeeded_through_the_port`; `kn_notify::api::tests::the_port_runs_a_tenant_job_and_answers_its_output`, `::a_repeated_run_id_is_safe`; `kn/tests/notify.rs › core_runs_notify_jobs_through_the_loopback_listener` | kn-core, kn-notify, kn |
+| C2 | `ri::every_tenant_gets_each_retention_row`, `::migrate_seeds_rows_for_existing_tenants` | kn-core integration |
+| C16 | `core_settings::seed::tests::defaults_match_appendix_a` (kn-core's `APPENDIX_A` list updated: the shared bounds replace the per-log ones), `::audit_and_pat_retention_settings_are_guards`; `kn_notify::settings::tests::compiled_package_has_all_twenty_reviewed_defaults` | kn-core, kn-notify |
 
 ## 7. Contracts touched
 
@@ -213,3 +227,70 @@ arming, the output, the bound); kn-notify `CLAUDE.md` (its job type and the port
 D1 (amended here, with a pointer); spec p1/04 Appendix A (the shared bounds, the job row name);
 spec p2/11, p2/01, p2/06, p2/07 and p2/30's Phase 3 follow-ups (a pointer here);
 `inventory/features.yaml` `core.flows.log-retention` (green when built); this status line.
+
+## 9. Build notes
+
+Design calls the build made where the spec left a question open, and one fix the build found (B13), 2026-11-09.
+
+- **B1. The output schema is inlined.** Each retention entry's `outputSchema` is the C3 schema
+  itself, not a `$ref`: a published catalog row embeds no `$ref` (kn-protocol's compound rule).
+  kn-protocol's `schemas/jobs/retention-output.v1.schema.json` is the source, and its
+  `retention-contract.test.mjs` checks every entry's copy equals it.
+- **B2. `audit.retention-applied`** is in kn-sdk-rust's audit catalog (v0.24.1) with category
+  `audit` (no `security` category exists), severity `warning` and the ordinary lane; it names the
+  `cutoff` and the `deleted` count.
+- **B3. Exact storage decrement.** The audit writer now records the bytes it charged
+  `audit_storage_usage` for each entry in `audit_event.payload_bytes` (migration 0052); the sweep's
+  delete lowers the usage by their sum in the same transaction. A row stored before the column
+  existed counts `octet_length(details::text) + 512`, the writer's own estimate.
+- **B4. Quota period length.** A `quota_usage` row's period is a month for the keys the embedded
+  `quotas` catalog defines monthly, and a day for every other key, one no quota defines any more
+  included. The window's minimum of 35 days makes the day reading safe for any removed key.
+- **B5. Reaching a module.** Core reaches kn-notify's port at `KN_NOTIFY_INTERNAL_URL` (the split
+  stack) or the loopback listener (`kn serve`). A `module:<id>` type whose module core has no
+  address for fails the run `TARGET_MISSING`, which is not retried.
+- **B6. No `x-kn-caller`** on `POST /internal/jobs/runs` in kn-protocol's internal OpenAPI: no
+  internal route there carries it. The route takes the internal token like every `/internal/**`
+  route, and Phase 4 narrows its caller.
+- **B7. Categories.** `jobs.log-retention.*` (slice 01) and `audit.retention-days` (spec p2/11)
+  moved to category `retention` with the new keys, so the settings view shows every retention
+  knob together.
+- **B8. History in two passes.** `core.history.retention` runs an age pass (versions created
+  before the cutoff, bounded by the `(tenant_id, created_at)` index), then, only when
+  `history.retention.max-versions-per-record` is above `0`, a cap pass over versions created from
+  the cutoff on. The passes share each table's `retention.max-batches`, so the bound is per table
+  as C4 says, and no version is counted twice. One select for both would make the cutoff
+  non-bounding and could scan a whole table.
+- **B9. Flow runs joined with slice 03.** `core.flow-runs.retention`, its seeded row
+  `flow-runs-retention` and the `flows.log-retention.*` settings joined `job-types` in kn-core
+  v0.40.0, the first release after slice 03's `flow_run` tables (C9: catalog entries join with
+  their engines). The sweep selects final root runs (`parent_run_id` null) through
+  `flow_run_finished`, skips a root with a run still open below it (`root_run_id`), and deletes
+  each root with its tree (`flow_run_step` rows go by cascade); `matched` and `deleted` count root
+  runs. The black-box suite's `RETENTION` list includes the type only once the stack has built
+  p3/03 (`acceptance/automation/support/retention.ts`).
+- **B10. Test paths.** kn-core's retention tests live beside slice 01's job tests
+  (`kn_core::records_it::retention`) and the audit integration tests
+  (`kn_core::audit::retention_it`), not in per-crate `core_*::retention` modules: they need the
+  records and audit fixtures. §6 lists the built names.
+- **B11. kn-notify's port answers.** In order: `401` (no body) without the internal token, `503`
+  while not admitted, `400 INVALID_PAYLOAD` for a body that is not `job-run.v1`, `400
+  UNKNOWN_JOB_TYPE` at `/jobType`, `400 PARAMETERS_INVALID` at `/parameters` unless they are `{}`,
+  `404 TENANT_NOT_FOUND` for a tenant core does not know or that is not active, `200 {"output":
+  …}`. kn-notify reads the shared bounds (core's `retention.batch-size` and `max-batches`) by
+  adding `retention.` to the setting prefixes it loads; the index is kn-notify migration
+  `0003_email_log_retention.sql`.
+- **B12. An idempotent send after its row is gone** is a new message: kn-notify's idempotency key
+  lives on the `email_message` row, so a send retried after the sweep removed its row (90 days by
+  default) sends again. No producer retries a send that late.
+- **B13. System-maintained fields are not package content** (kn-core
+  `core_metadata::provenance::content_hash`; spec p1/03 R28 amended). The hash counted them, so
+  the scheduler's first `nextRunAt` write made every seeded `scheduled-jobs` row read as
+  tenant-modified. Package updates to those rows then stopped applying, and a full plan of a tree
+  exported before the write reset each row: a destructive step, which made the config-plan tests
+  flaky under load. The hash now leaves them out, as the item form (F2) does. A hash recorded
+  under the earlier rule still reads as unedited while it matches the row, and the package loader
+  re-records it. Tests:
+  `core_metadata::provenance::tests::system_maintained_fields_are_not_content`,
+  `::db::a_hash_of_the_previous_rule_reads_as_unedited`,
+  `kn_core::authz_it::config_plan::scheduler_writes_leave_seeded_jobs_unmodified`.

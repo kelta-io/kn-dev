@@ -586,7 +586,8 @@ Slice 11 added the audit events `pat.created` and `pat.revoked` beside them (don
 - **02 (realtime) and 39 (the Phase 2 gate):** spec p2/02's edge case for a PAT on the socket waits
   for `PAT_TOKEN`; the gate's fixtures mint it once this slice is built (an admin-minted PAT of the
   tenant A admin, revoked at teardown).
-- **Phase 3:** a retention job type may delete tokens revoked or expired longer than a setting.
+- **Phase 3:** a retention job type may delete tokens revoked or expired longer than a setting
+  (built: `core.pats.retention`, spec p3/04 C12).
 - **Phase 4:** `SERVICE` users exist; the mint already refuses them (R10).
 - **Phase 5:** kn-cli signs in with OAuth and mints with that session (C2); the MCP slice may add
   the "use with" snippet.
