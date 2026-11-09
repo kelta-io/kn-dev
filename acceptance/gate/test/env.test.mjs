@@ -299,6 +299,58 @@ describe("env.sh", () => {
     assert.equal(aioRun.vars.KILL_CMD, "docker kill kn-gate-test-kn-1");
   });
 
+  test("kn-automation: tenant A's accounts, the designer's sign-in, and the git tenant's session, PAT and stand-in", async () => {
+    const gitDir = tempDir("kn-gate-env-");
+    const git = fixturesFile(gitDir, FIXTURE_VALUES({
+      TENANT_GIT: "gate-git",
+      GIT_ISSUER: "http://auth.app.localhost:8080/gate-git",
+      GIT_USERNAME: "gate-git@example.test",
+      GIT_PASSWORD: "Gate-git-password-000000000000000",
+    }));
+    const patLog = path.join(gitDir, "pat.log");
+    try {
+      const { code, vars, stderr } = await envOf(git, ["kn-automation"], { STUB_PAT_LOG: patLog, KN_SLICES: "p3/15" });
+      assert.equal(code, 0, stderr);
+      assert.equal(vars.API_BASE_URL, `${ORIGIN}/gate-a`);
+      assert.equal(claims(vars.API_TOKEN).sub, "gate-a@example.test");
+      assert.equal(claims(vars.MEMBER_TOKEN).sub, "gate-member@example.test");
+      assert.equal(vars.PLATFORM_BASE_URL, `${ORIGIN}/dev`);
+      assert.equal(claims(vars.PLATFORM_TOKEN).sub, "admin@example.test");
+      assert.equal(vars.TENANT_B_BASE_URL, `${ORIGIN}/gate-b`);
+      assert.equal(claims(vars.TENANT_B_TOKEN).sub, "gate-b@example.test");
+      assert.equal(vars.UI_BASE_URL, ORIGIN);
+      assert.equal(vars.UI_TENANT_SLUG, "gate-a");
+      assert.equal(vars.UI_USERNAME, "gate-a@example.test");
+      assert.equal(vars.UI_PASSWORD, "Gate-a-password-00000000000000000");
+      assert.equal(vars.UI_SECURE_ORIGINS, "1");
+      // The git tenant (spec p3/15 §6 → Environment): a session of its admin, and that admin's PAT.
+      assert.equal(vars.GIT_TENANT_BASE_URL, `${ORIGIN}/gate-git`);
+      assert.equal(claims(vars.GIT_TENANT_TOKEN).sub, "gate-git@example.test");
+      assert.equal(claims(vars.GIT_TENANT_TOKEN).iss, "http://auth.app.localhost:8080/gate-git");
+      assert.equal(claims(vars.GIT_TENANT_TOKEN).client_id, "kn-gate-tokens");
+      assert.equal(vars.GIT_TENANT_PAT, "stub-pat-1");
+      assert.deepEqual(readFileSync(patLog, "utf8").trim().split("\n"), [`POST ${ORIGIN}/gate-git/api/me/tokens ${vars.GIT_TENANT_TOKEN}`], "the git admin mints its own PAT");
+      assert.equal(vars.GITHUB_STAND_IN_URL, "http://localhost:8027");
+      assert.equal(vars.GITHUB_STAND_IN_API, "https://github-stand-in");
+      const minted = readFileSync(`${git}.minted`, "utf-8").split("\n");
+      for (const token of [vars.GIT_TENANT_TOKEN, vars.GIT_TENANT_PAT]) assert.ok(minted.includes(token), "scan-secrets.sh searches for the git tenant's tokens");
+      assert.equal("KN_SLICES" in vars, false);
+      assert.equal("GATE_GIT_PASSWORD" in vars, false);
+      const moved = await envOf(git, ["kn-automation"], { KN_DEV_GITHUB_PORT: "18027" });
+      assert.equal(moved.vars.GITHUB_STAND_IN_URL, "http://localhost:18027", "a local stack's KN_DEV_GITHUB_PORT");
+      const runner = await envOf(git, ["kn-automation"], { GITHUB_STAND_IN_URL: "http://github-stand-in:8080" });
+      assert.equal(runner.vars.GITHUB_STAND_IN_URL, "http://github-stand-in:8080", "gate.sh's value in the runner");
+    } finally {
+      rmSync(gitDir, { recursive: true, force: true });
+    }
+  });
+
+  test("kn-automation refuses fixtures without the git tenant", async () => {
+    const { code, stderr } = await envOf(split, ["kn-automation"]);
+    assert.equal(code, 1);
+    assert.match(stderr, /^env: kn-automation needs the git tenant \(fixtures\.sh with KN_PHASE=3\)$/m);
+  });
+
   test("kn-ui: tenant A's admin, member and user without API_ACCESS, no token", async () => {
     const { code, vars, stderr } = await envOf(split, ["kn-ui"]);
     assert.equal(code, 0, stderr);

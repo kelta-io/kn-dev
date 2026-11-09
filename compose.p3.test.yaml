@@ -1,0 +1,32 @@
+# Phase 3 all-in-one test overlay (spec p3/15 C18), layered after compose.test.yaml and
+# compose.p2.yaml:
+#
+#   GH_TOKEN=$(gh auth token) docker compose -f compose.yaml -f compose.test.yaml \
+#     -f compose.p2.yaml -f compose.p3.test.yaml up --build --wait
+#
+# It adds the GitHub stand-in (compose/github-stand-in.yaml, the definition the split overlay
+# shares) and makes `kn`'s outbound TLS trust the stand-in's test-only CA besides the webpki
+# roots (KN_TLS_EXTRA_CA_FILE, spec p3/05 C18). The CA's name constraint permits only
+# `github-stand-in`, so it vouches for no other host.
+#
+# TEST ONLY. Only the Phase 3 test overlays set KN_TLS_EXTRA_CA_FILE or mount the CA
+# (kn/tests/compose.rs): a dev stack used with a real token never trusts a test CA. A released
+# Phase 1 or Phase 2 `kn` refuses the variable (an unknown KN_* name exits 78), so this overlay
+# needs a Phase 3 `kn`.
+x-kn-phase: 3
+
+include: [compose/github-stand-in.yaml]
+
+services:
+  kn:
+    environment:
+      KN_TLS_EXTRA_CA_FILE: /etc/kn/github-stand-in-ca.test-only.pem
+    configs:
+      - source: github-stand-in-ca
+        target: /etc/kn/github-stand-in-ca.test-only.pem
+        mode: 0444
+
+configs:
+  # A config, not a bind mount, so a gate overlay can hand it over by content (slice p3/16).
+  github-stand-in-ca:
+    file: ./github-stand-in/certs/ca.test-only.pem

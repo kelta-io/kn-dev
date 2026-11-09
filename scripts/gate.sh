@@ -462,6 +462,9 @@ EOF
   say "$topology run $run: runner container"
   local network edge phase_env=(-e "KN_PHASE=$PHASE")
   if ((PHASE >= 2)); then phase_env+=(-e MAILPIT_URL=http://mailpit:8025); fi
+  # The GitHub stand-in's admin API on the stack's network (compose/github-stand-in.yaml, spec
+  # p3/15 C18): env.sh's kn-automation keeps it over its local default.
+  if ((PHASE >= 3)); then phase_env+=(-e GITHUB_STAND_IN_URL=http://github-stand-in:8080); fi
   network="$(jq -r '.networks.default.name' "$stage/config.json")"
   edge="$(edge_service "$topology")"
   timeout -k 30 "$(limit up)" docker run -d --name "$RUNNER" --network "$network" \

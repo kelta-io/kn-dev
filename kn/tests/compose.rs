@@ -4,7 +4,8 @@
 //! in any stack; the issuer base sits under a path on the one published port (all-in-one) or on
 //! its own `*.localhost` origin (split). The test stacks' admin gets first access by claim link,
 //! the dev stacks' by its dev password (spec p1/09b Q9, X10). The gate overrides run only
-//! `distribution.yaml`'s images and publish no port. No database needed.
+//! `distribution.yaml`'s images and publish no port. Only the Phase 3 test overlays run the GitHub
+//! stand-in and trust its test-only CA (spec p3/15 C18). No database needed.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, missing_docs)]
 
@@ -24,6 +25,17 @@ const HASH_KEY: &str = "KN_IDENTITY_HASH_KEY";
 const INTERNAL_TOKEN: &str = "KN_INTERNAL_TOKEN";
 const JWK_SET: &str = "JWK_SET";
 const ENCRYPTION_KEY: &str = "KELTA_ENCRYPTION_KEY";
+const EXTRA_CA_FILE: &str = "KN_TLS_EXTRA_CA_FILE";
+
+/// The GitHub stand-in's shared definition, which only the Phase 3 test overlays include, and its
+/// test-only CA, which only they mount (spec p3/15 C18).
+const STAND_IN_FILE: &str = "compose/github-stand-in.yaml";
+const STAND_IN_CA: &str = "github-stand-in/certs/ca.test-only.pem";
+/// The Phase 3 test overlays and the service that runs core in each topology.
+const PHASE_THREE_TEST_OVERLAYS: [(&str, &str); 2] = [
+    ("compose.p3.test.yaml", "kn"),
+    ("compose.split.p3.test.yaml", "kn-core"),
+];
 
 /// Every compose file of the stacks: the all-in-one stack, its test and gate overrides, the
 /// infrastructure both topologies include, and the split stack with its overrides (spec p1/12).
@@ -738,5 +750,227 @@ fn fault_observers_keep_the_complete_phase_two_edge_bootstrap() {
             effective, expected,
             "{service}: bootstrap differs from the Phase2 Edge apart from its explicit Core replica"
         );
+    }
+}
+
+/// Every compose file `scripts/distribution.py` reads: `compose*.yaml` at the repo root and every
+/// `*.yaml` under `compose/`, as paths relative to the root, sorted.
+fn compose_files() -> Vec<String> {
+    fn walk(dir: &Path, found: &mut Vec<PathBuf>) {
+        for entry in std::fs::read_dir(dir).unwrap_or_else(|e| panic!("{}: {e}", dir.display())) {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                walk(&path, found);
+            } else if path.extension().is_some_and(|e| e == "yaml") {
+                found.push(path);
+            }
+        }
+    }
+    let root = root();
+    let mut found: Vec<PathBuf> = std::fs::read_dir(&root)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| {
+            path.is_file()
+                && path
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .is_some_and(|n| n.starts_with("compose") && n.ends_with(".yaml"))
+        })
+        .collect();
+    walk(&root.join("compose"), &mut found);
+    let mut names: Vec<String> = found
+        .iter()
+        .map(|path| path.strip_prefix(&root).unwrap().to_str().unwrap().replace('\\', "/"))
+        .collect();
+    names.sort();
+    names
+}
+
+/// Every string in `value` that contains `needle`, as `(dotted path, string)`.
+fn mentions(value: &Value, needle: &str, path: &str, found: &mut Vec<(String, String)>) {
+    let join = |key: &str| {
+        if path.is_empty() {
+            key.to_owned()
+        } else {
+            format!("{path}.{key}")
+        }
+    };
+    match value {
+        Value::String(text) if text.contains(needle) => found.push((path.to_owned(), text.clone())),
+        Value::Object(mapping) => {
+            for (key, item) in mapping {
+                mentions(item, needle, &join(key), found);
+            }
+        }
+        Value::Array(items) => {
+            for (index, item) in items.iter().enumerate() {
+                mentions(item, needle, &join(&index.to_string()), found);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn mentions_of(value: &Value, needle: &str) -> Vec<(String, String)> {
+    let mut found = Vec::new();
+    mentions(value, needle, "", &mut found);
+    found
+}
+
+/// A compose `include` list, as strings.
+fn includes(file: &Value) -> Vec<String> {
+    file["include"]
+        .as_array()
+        .map(|items| items.iter().filter_map(Value::as_str).map(str::to_owned).collect())
+        .unwrap_or_default()
+}
+
+/// Spec p3/15 C17, C18: the GitHub stand-in is one shared definition, pinned by digest, healthy
+/// when its admin API answers, with only the admin port published on loopback
+/// (`KN_DEV_GITHUB_PORT`). Each Phase 3 test overlay includes it and gives core's service the
+/// stand-in's CA as a compose config, with `KN_TLS_EXTRA_CA_FILE` naming the mounted file.
+#[test]
+fn phase_three_test_overlays_run_the_stand_in_and_core_trusts_its_ca() {
+    let shared = load(STAND_IN_FILE);
+    assert_eq!(
+        shared["x-kn-phase"],
+        serde_json::json!(3),
+        "{STAND_IN_FILE}: distribution.py reads compose/, so a Phase 1 or 2 distribution must leave it out"
+    );
+    assert_eq!(services(&shared), ["github-stand-in"]);
+    let stand_in = &shared["services"]["github-stand-in"];
+    assert!(stand_in.get("build").is_none(), "the stand-in runs the published image");
+    let image = stand_in["image"].as_str().unwrap();
+    let (name, digest) = image
+        .split_once("@sha256:")
+        .unwrap_or_else(|| panic!("{image}: the stand-in runs by digest"));
+    assert!(
+        name == "ghcr.io/kelta-io/kn-github-stand-in" || name.starts_with("ghcr.io/kelta-io/kn-github-stand-in:"),
+        "{image}: the github-stand-in workflow's image"
+    );
+    assert!(
+        digest.len() == 64 && digest.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()),
+        "{image}: a sha256 digest"
+    );
+    // The image runs as `node`, which binds 443 only with this sysctl.
+    let sysctl = &stand_in["sysctls"]["net.ipv4.ip_unprivileged_port_start"];
+    assert!(
+        sysctl == &serde_json::json!(0) || sysctl == &serde_json::json!("0"),
+        "the stand-in binds 443 as node: {sysctl}"
+    );
+    assert_eq!(
+        stand_in["ports"],
+        serde_json::json!(["127.0.0.1:${KN_DEV_GITHUB_PORT:-8027}:8080"]),
+        "only the admin API is published, on loopback; the API port 443 is not"
+    );
+    let health: Vec<&str> = stand_in["healthcheck"]["test"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_str().unwrap())
+        .collect();
+    assert_eq!(health.first(), Some(&"CMD"), "{health:?}");
+    assert!(health.contains(&"wget"), "{health:?}");
+    assert_eq!(
+        health.last(),
+        Some(&"http://127.0.0.1:8080/_admin/health"),
+        "healthy when the admin API answers"
+    );
+    assert!(stand_in.get("environment").is_none(), "the stand-in holds no secret");
+
+    let ca = std::fs::read_to_string(root().join(STAND_IN_CA)).unwrap();
+    assert!(
+        ca.starts_with("-----BEGIN CERTIFICATE-----"),
+        "{STAND_IN_CA}: a PEM certificate"
+    );
+    assert!(
+        !ca.contains("PRIVATE KEY"),
+        "{STAND_IN_CA}: the CA's key is never committed"
+    );
+
+    for (overlay, core) in PHASE_THREE_TEST_OVERLAYS {
+        assert!(overlay.ends_with(".test.yaml"), "{overlay} is a test overlay");
+        let file = load(overlay);
+        assert_eq!(file["x-kn-phase"], serde_json::json!(3), "{overlay}");
+        assert_eq!(
+            includes(&file),
+            [STAND_IN_FILE],
+            "{overlay} includes the shared stand-in"
+        );
+        assert_eq!(services(&file), [core], "{overlay} changes only {core}");
+
+        let target = env(&file, core, EXTRA_CA_FILE);
+        assert_eq!(
+            set_on(&service_settings(&file, EXTRA_CA_FILE)),
+            [core],
+            "{overlay}: {EXTRA_CA_FILE} on {core} alone"
+        );
+        let mounts = file["services"][core]["configs"].as_array().unwrap();
+        let mount = mounts
+            .iter()
+            .find(|m| m["target"].as_str() == Some(target))
+            .unwrap_or_else(|| panic!("{overlay}: {core} mounts no config at {target}"));
+        let source = mount["source"].as_str().unwrap();
+        let ca_file = file["configs"][source]["file"]
+            .as_str()
+            .unwrap_or_else(|| panic!("{overlay}: the config {source} is not a file"));
+        assert_eq!(
+            ca_file.trim_start_matches("./"),
+            STAND_IN_CA,
+            "{overlay}: {core} trusts the stand-in's CA"
+        );
+        assert!(
+            file["services"][core].get("volumes").is_none(),
+            "{overlay}: the CA is a config, which a gate overlay can hand over by content"
+        );
+    }
+}
+
+/// Spec p3/15 C18: a dev stack used with a real token never trusts a test CA. No compose file but
+/// the Phase 3 test overlays sets `KN_TLS_EXTRA_CA_FILE`, names the stand-in's CA (a config, a
+/// volume or a secret), includes the stand-in or defines it: not `compose.yaml`,
+/// `compose.split.yaml`, the Phase 1 and 2 test overlays, nor any gate or phase overlay.
+#[test]
+fn only_the_phase_three_test_overlays_trust_the_stand_ins_ca() {
+    let files = compose_files();
+    for expected in ["compose.yaml", "compose.split.yaml", STAND_IN_FILE] {
+        assert!(
+            files.iter().any(|f| f == expected),
+            "{expected} is not found: {files:?}"
+        );
+    }
+    for name in &files {
+        let file = load(name);
+        let test_overlay = PHASE_THREE_TEST_OVERLAYS.iter().find(|(overlay, _)| overlay == name);
+        let ca = service_settings(&file, EXTRA_CA_FILE);
+        let named = mentions_of(&file, STAND_IN_CA)
+            .into_iter()
+            .chain(mentions_of(&file, "ca.test-only.pem"))
+            .collect::<Vec<_>>();
+        let included = includes(&file).contains(&STAND_IN_FILE.to_owned());
+        match test_overlay {
+            Some((_, core)) => {
+                assert_eq!(set_on(&ca), [*core], "{name}");
+                assert!(included, "{name}");
+            }
+            None => {
+                assert!(
+                    settings_of(&file, EXTRA_CA_FILE).is_empty(),
+                    "{name} sets {EXTRA_CA_FILE}: {ca:?}"
+                );
+                assert!(named.is_empty(), "{name} names the stand-in's CA: {named:?}");
+                assert!(
+                    !included,
+                    "{name} includes {STAND_IN_FILE}: only test overlays run the stand-in"
+                );
+                if name != STAND_IN_FILE {
+                    assert!(
+                        file["services"].get("github-stand-in").is_none(),
+                        "{name} defines the stand-in: {STAND_IN_FILE} is its one definition"
+                    );
+                }
+            }
+        }
     }
 }

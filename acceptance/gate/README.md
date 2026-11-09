@@ -366,6 +366,15 @@ production. It never substitutes inherited images on exporter failure or pulls a
 list. Failed container enumeration/inspection prevents a provenance receipt. Phase2 runners
 receive `MAILPIT_URL=http://mailpit:8025` alongside their exact pinned image environment.
 
+Phase 3 fixtures (`KN_PHASE=3`, spec p3/15 C18) keep Phase 2's and add the git tenant `gate-git`,
+which no other case writes, and `github-stand-in:443` in the platform value of
+`net.egress.allowed-hosts`, keeping its entries (`scripts/stack-origin.sh` adds it too).
+`env.sh kn-automation` maps `acceptance/automation`: tenant A's accounts, the flow designer's
+`UI_*` sign-in, and the git tenant's `GIT_TENANT_BASE_URL`, `GIT_TENANT_TOKEN` (its admin's
+session), `GIT_TENANT_PAT` (that admin's PAT), `GITHUB_STAND_IN_URL` and `GITHUB_STAND_IN_API`.
+Phase 3 runners receive `GITHUB_STAND_IN_URL=http://github-stand-in:8080`; locally it defaults to
+`http://localhost:${KN_DEV_GITHUB_PORT:-8027}`. The Phase 3 list and gate overlay are slice p3/16's.
+
 ### Ordinary record fixtures on P2/14
 
 `acceptance/support/owned-record-access.ts` prepares only explicitly requested capabilities for

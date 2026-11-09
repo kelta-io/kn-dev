@@ -25,6 +25,12 @@
 #      password set through a claim link
 #   8. the forced-change accounts (../platform/identity-sessions.sh with FORCED_PASSWORD)
 #
+# KN_PHASE (default 1) adds later phases' fixtures; each phase keeps every earlier phase's. Phase
+# 2: tenant C (empty), Mailpit as the notification sink, short audit windows, tenant A's limited
+# author and PORTAL user. Phase 3 (spec p3/15 C18, §6 → Environment): the git tenant, which no
+# other case writes (its admin signs in at suite start, ./env.sh kn-automation), and
+# `github-stand-in:443` in net.egress.allowed-hosts, so kn-core reaches the GitHub stand-in.
+#
 # Every password is random (16 bytes of /dev/urandom). The file is written once, at the end; a
 # failed step leaves no file and exits 1.
 #
@@ -65,6 +71,11 @@ TENANT_A=gate-a
 TENANT_B=gate-b
 # Phase 2: an empty tenant for the config round trip (acceptance/config EMPTY_BASE_URL).
 TENANT_C=gate-c
+# Phase 3: the git connector's tenant (acceptance/automation GIT_TENANT_BASE_URL): no other case
+# writes it, so its export holds still between a save and its check.
+TENANT_GIT=gate-git
+# Phase 3: the GitHub stand-in's API as kn-core reaches it (compose/github-stand-in.yaml).
+GITHUB_STAND_IN_HOST=github-stand-in:443
 A_LOGIN_NAME=gate-a-admin
 MEMBER_EMAIL=gate-member@example.test
 MINIMUM_EMAIL=gate-minimum@example.test
@@ -200,6 +211,22 @@ put_setting() {
   fi
 }
 
+# allow_egress_host <host:port>: adds the destination to the platform value of
+# net.egress.allowed-hosts, keeping every entry it holds (spec p3/05 C18): kn-egress then skips its
+# port and address checks for that one host and port. A value that lists it is not written.
+allow_egress_host() {
+  local status hosts
+  status="$(api platform "$WORK/egress" GET "$PLATFORM_BASE" /api/admin/settings/net.egress.allowed-hosts)"
+  [[ "$status" == 200 ]] || die "GET net.egress.allowed-hosts answered $status $(errors_of "$WORK/egress")"
+  if jq -e --arg h "$1" '.data.attributes.value | index($h)' "$WORK/egress" >/dev/null; then
+    step "net.egress.allowed-hosts already lists $1"
+    return 0
+  fi
+  hosts="$(jq -c --arg h "$1" '(.data.attributes.value // []) + [$h]' "$WORK/egress")" \
+    || die "net.egress.allowed-hosts holds no list"
+  put_setting net.egress.allowed-hosts "$hosts"
+}
+
 b64url() { base64 -w0 | tr '+/' '-_' | tr -d '='; }
 
 # authorizes <issuer> <client> <redirect uri>: true once kn-identity redirects an authorize
@@ -327,6 +354,11 @@ if [[ "$KN_PHASE" != 1 ]]; then
   step "first access: tenant $TENANT_C (empty)"
   first_access C "$TENANT_C"
 fi
+GIT_ISSUER='' GIT_USERNAME='' GIT_PASSWORD=''
+if ((KN_PHASE >= 3)); then
+  step "first access: tenant $TENANT_GIT (the git connector's)"
+  first_access GIT "$TENANT_GIT"
+fi
 A_BASE="$ORIGIN/$TENANT_A"
 A_REDIRECT_URI="http://127.0.0.1:53682/$TENANT_A/auth/callback"
 
@@ -346,6 +378,9 @@ put_setting notify.from.address '"notifications@example.com"'
 # change applies to windows opened after it.
 put_setting identity.audit.coalesce-seconds 10
 put_setting edge.audit.coalesce-seconds 10
+fi
+if ((KN_PHASE >= 3)); then
+  allow_egress_host "$GITHUB_STAND_IN_HOST"
 fi
 put_setting edge.cors.allowed-origin-patterns "$(jq -cn --arg o "$CORS_ORIGIN" '[$o]')"
 status="$(api platform "$WORK/clients" GET "$PLATFORM_BASE" /api/admin/settings/identity.clients)"
@@ -432,6 +467,9 @@ FORCED_LOCKOUT_REDIRECT_URI="$(forced FORCED_LOCKOUT_REDIRECT_URI)"
 # --- the file ----------------------------------------------------------------------------------
 
 step "writing $KN_GATE_SECRETS"
+# Phase 3's names join the file only in Phase 3, so an earlier phase's file is what it was.
+later=()
+((KN_PHASE < 3)) || later+=(TENANT_GIT GIT_ISSUER GIT_USERNAME GIT_PASSWORD)
 {
   echo "# acceptance/gate/fixtures.sh, $(date -u +%Y-%m-%dT%H:%M:%SZ). Secret: never print, upload or copy it."
   for name in TOPOLOGY ORIGIN ISSUER_BASE COMPOSE NATS_URL CORS_ORIGIN \
@@ -444,7 +482,7 @@ step "writing $KN_GATE_SECRETS"
     MEMBER_USERNAME MEMBER_PASSWORD MINIMUM_USERNAME MINIMUM_PASSWORD SECOND_USERNAME SECOND_PASSWORD \
     FORCED_PASSWORD FORCED_ISSUER FORCED_USERNAME FORCED_REDIRECT_URI \
     FORCED_LOCKOUT_ISSUER FORCED_LOCKOUT_USERNAME FORCED_LOCKOUT_REDIRECT_URI \
-    EXPIRED_A_TOKEN EXPIRED_USABLE_AT; do
+    EXPIRED_A_TOKEN EXPIRED_USABLE_AT "${later[@]}"; do
     case "$name" in
       TOPOLOGY) value="$KN_GATE_TOPOLOGY" ;;
       COMPOSE) value="$KN_GATE_COMPOSE" ;;
