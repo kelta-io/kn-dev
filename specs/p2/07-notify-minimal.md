@@ -504,7 +504,7 @@ the variables or the parts (PII and secrets; today the worker logs the recipient
 | The name-keyed system rows (`user_invite`, `password_reset`, `welcome`) | duplicates of the keyed rows, sent by today's SSO JIT invite only | `MIG/V1__baseline.sql:3050-3052` |
 | `user.welcome`, `user.email_verification`, `user.mfa_enrolled`, `user.mfa_disabled` | no sender before Phase 5; they ship with their senders | — |
 | `kelta.email.enabled=false` (a no-op service) | an unset `notify.smtp.host` fails each delivery visibly instead of dropping mail | `W/config/EmailConfig.java:79-115` |
-| Log retention | a Phase 3 job type, like record versions (Phase 2 design call 5) | — |
+| Log retention | a Phase 3 job type, like record versions (Phase 2 design call 5); built as `notify.email-log.retention`, spec p3/04 C14 | — |
 | SES, SMS, push, in-app notifications | later phases and rows (`notify.ses-feedback`, `notify.push`, `notify.in-app-notifications`) | inventory |
 
 ## 5. Open questions

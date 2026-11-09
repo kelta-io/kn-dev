@@ -134,7 +134,7 @@ empty case reads "Record updated"), and `meta.totalCount` counting rows the advi
 | Timeline notes, shares, attachments | Rows are `later`. Each is a package row when it lands. | `files.notes`, `core.authz.record-shares` |
 | Timeline approvals, flow runs | Phase 3 rows, no shell change. | design call 6 |
 | `meta.maskedFields` | Masking is `later`. | README → Not in Phase 2 |
-| Retention sweep | Phase 3 job type. Versions accrue until then; it keeps p1/03 Q7's rule, never removing a record's newest version. | design call 5 |
+| Retention sweep | Phase 3 job type (built: `core.history.retention`, spec p3/04 C11). Versions accrue until then; it keeps p1/03 Q7's rule, never removing a record's newest version. | design call 5 |
 
 ## Design
 

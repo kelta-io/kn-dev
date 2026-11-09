@@ -1,7 +1,8 @@
 // fixtures.sh against a stand-in stack: a local HTTP server answers the settings, users, profiles,
 // claim-link and authorize calls, and test/fixtures/stub-platform/ stands in for the acceptance/platform
 // scripts and kn-dev's stack-origin.sh. kn-dev spec p1/12 R24: the secrets go only to the 0600
-// env file, never to stdout or stderr; the file is written on a tmpfs or not at all.
+// env file, never to stdout or stderr; the file is written on a tmpfs or not at all. With
+// KN_PHASE=3 (spec p3/15 C18): the git tenant and the GitHub stand-in's egress host.
 import assert from "node:assert/strict";
 import { execFile, execFileSync } from "node:child_process";
 import { appendFileSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -33,7 +34,7 @@ const SEEDED_CLIENTS = [
 
 /** The stand-in stack: what fixtures.sh calls, with the state a test reads back. */
 function stack(log) {
-  const state = { settings: {}, users: {}, usernames: {}, claimed: {}, clients: new Set(SEEDED_CLIENTS.map((c) => c.clientId)), unauthenticated: 0 };
+  const state = { settings: {}, writes: {}, users: {}, usernames: {}, claimed: {}, clients: new Set(SEEDED_CLIENTS.map((c) => c.clientId)), unauthenticated: 0 };
   let origin = "";
   let next = 0;
   const server = http.createServer((req, res) => {
@@ -77,10 +78,16 @@ function stack(log) {
       if (req.method === "GET" && p === "/dev/api/admin/settings/identity.clients") {
         return send(200, { data: { type: "effective-settings", id: "identity.clients", attributes: { value: SEEDED_CLIENTS } } });
       }
+      if (req.method === "GET" && p === "/dev/api/admin/settings/net.egress.allowed-hosts") {
+        // The effective value: the stored platform value, else the seeded default [].
+        const value = state.settings["net.egress.allowed-hosts"] ?? [];
+        return send(200, { data: { type: "effective-settings", id: "net.egress.allowed-hosts", attributes: { value } } });
+      }
       // The platform values are `setting-values` resources (spec p2/40 → Settings): ids `value-<key>`.
       const stored = (key) => ({ type: "setting-values", id: `value-${key}`, attributes: { key, scope: "platform", value: state.settings[key] } });
       const store = (key, value) => {
         state.settings[key] = value;
+        state.writes[key] = (state.writes[key] ?? 0) + 1;
         if (key === "identity.clients") for (const client of value) state.clients.add(client.clientId);
       };
       if (req.method === "GET" && p === "/dev/api/admin/setting-values") {
@@ -276,6 +283,12 @@ describe("fixtures.sh", { skip: skipReason }, () => {
     assert.equal(values.GATE_NATS_URL, "nats://nats:4222");
   });
 
+  test("Phase 1 writes no later phase's fixture", () => {
+    for (const name of ["GATE_TENANT_GIT", "GATE_GIT_ISSUER", "GATE_GIT_USERNAME", "GATE_GIT_PASSWORD"]) assert.equal(name in values, false, name);
+    assert.equal("net.egress.allowed-hosts" in fake.stack.state.settings, false);
+    assert.equal(readFileSync(fake.log, "utf8").includes("gate-git@"), false);
+  });
+
   test("refuses a directory that is not a tmpfs", async (t) => {
     const disk = mkdtempSync(path.join(GATE_DIR, ".test-disk-"));
     try {
@@ -305,5 +318,79 @@ describe("fixtures.sh", { skip: skipReason }, () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("fixtures.sh with KN_PHASE=3", { skip: skipReason }, () => {
+  const fake = { stack: null, dir: "", log: "" };
+  let result;
+  let values;
+  let again;
+
+  const phaseEnv = (secrets) => ({
+    KN_PHASE: "3",
+    KN_GATE_TOPOLOGY: "split",
+    KN_GATE_ORIGIN: fake.stack.origin,
+    KN_GATE_ISSUER_BASE: `${fake.stack.origin}/auth`,
+    KN_GATE_COMPOSE: "docker compose -p kn-gate-p3-test -f compose.split.yaml",
+    KN_GATE_STACK_ORIGIN: path.join(STUBS, "stack-origin.sh"),
+    KN_GATE_PG_PASSWORD: "pg-dev-value-not-secret-here",
+    KN_GATE_PLATFORM_DIR: STUBS,
+    KN_GATE_SETTLE_SECONDS: "3",
+    KN_GATE_SECRETS: secrets,
+    STUB_ISSUER_BASE: `${fake.stack.origin}/auth`,
+    STUB_LOG: fake.log,
+  });
+
+  before(async () => {
+    fake.dir = mkdtempSync(path.join(SHM, "kn-gate-fixtures-"));
+    fake.log = path.join(fake.dir, "stub.log");
+    writeFileSync(fake.log, "");
+    fake.stack = stack(fake.log);
+    await fake.stack.start();
+    // An operator's entry, which the stand-in's host joins (spec p3/05 C18).
+    fake.stack.state.settings["net.egress.allowed-hosts"] = ["relay.example.test:2525"];
+    result = await fixtures(phaseEnv(path.join(fake.dir, "gate.env")));
+    if (result.code === 0) values = await sourced(path.join(fake.dir, "gate.env"));
+    // A second run on the same stack finds the host listed.
+    const second = mkdtempSync(path.join(SHM, "kn-gate-fixtures-"));
+    again = await fixtures(phaseEnv(path.join(second, "gate.env")));
+    rmSync(second, { recursive: true, force: true });
+  });
+
+  after(async () => {
+    await fake.stack.stop();
+    rmSync(fake.dir, { recursive: true, force: true });
+  });
+
+  test("makes every fixture and prints only its steps", () => {
+    assert.equal(result.code, 0, result.stderr);
+    assert.equal(result.stdout, "");
+    for (const line of result.stderr.trim().split("\n")) assert.match(line, /^(fixtures|stack-origin): /);
+    assert.match(result.stderr, /fixtures: first access: tenant gate-git \(the git connector's\)$/m);
+  });
+
+  test("adds the GitHub stand-in to net.egress.allowed-hosts and keeps the entries it holds", () => {
+    assert.deepEqual(fake.stack.state.settings["net.egress.allowed-hosts"], ["relay.example.test:2525", "github-stand-in:443"]);
+    assert.equal(again.code, 0, again.stderr);
+    assert.match(again.stderr, /^fixtures: net\.egress\.allowed-hosts already lists github-stand-in:443$/m);
+    assert.equal(fake.stack.state.writes["net.egress.allowed-hosts"], 1, "a value that lists the host is not written again");
+  });
+
+  test("bootstraps the git tenant, whose admin env.sh signs in, and keeps Phase 2's fixtures", () => {
+    assert.equal(values.GATE_TENANT_GIT, "gate-git");
+    assert.equal(values.GATE_GIT_ISSUER, `${fake.stack.origin}/auth/gate-git`);
+    assert.equal(values.GATE_GIT_USERNAME, "gate-git@example.test");
+    assert.match(values.GATE_GIT_PASSWORD, /^Pw-[0-9]{16,48}$/);
+    assert.ok(readFileSync(fake.log, "utf8").includes(`first-access\tgate-git@example.test\t${values.GATE_GIT_PASSWORD}\n`));
+    assert.notEqual(values.GATE_GIT_PASSWORD, values.GATE_A_PASSWORD);
+    assert.equal(values.GATE_C_ISSUER, `${fake.stack.origin}/auth/gate-c`);
+    assert.equal(fake.stack.state.settings["notify.smtp.host"], "mailpit");
+  });
+
+  test("never prints the git admin's password, and inventories it before use (R24)", () => {
+    assert.equal(result.stdout.includes(values.GATE_GIT_PASSWORD) || result.stderr.includes(values.GATE_GIT_PASSWORD), false);
+    const captured = readFileSync(path.join(fake.dir, "gate.env.minted"), "utf8").split("\n");
+    assert(captured.includes(values.GATE_GIT_PASSWORD));
   });
 });
