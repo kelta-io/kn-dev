@@ -3159,6 +3159,39 @@
       "exposure": "admin"
     },
     {
+      "key": "flows.log-retention.max-age-days",
+      "label": "Flow run retention",
+      "description": "Final root flow runs older than this are deleted by core.flow-runs.retention with their child runs and steps; a flow's retentionDays replaces it (spec p3/04 C9).",
+      "category": "retention",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 3650
+      },
+      "default": 60,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "flows.log-retention.dry-run",
+      "label": "Flow run retention dry run",
+      "description": "core.flow-runs.retention counts what it would delete and deletes nothing.",
+      "category": "retention",
+      "schema": {
+        "type": "boolean"
+      },
+      "default": true,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
       "key": "retention.batch-size",
       "label": "Retention batch size",
       "description": "Rows one retention batch deletes, each batch its own short transaction (spec p3/04 C4).",

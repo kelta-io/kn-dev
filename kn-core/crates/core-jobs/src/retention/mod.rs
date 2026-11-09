@@ -10,12 +10,14 @@
 //! metric `kn.retention.rows` (`type`, `outcome`) are its record.
 //!
 //! - [`job_runs`]: `core.job-runs.retention` (C8).
+//! - [`flow_runs`]: `core.flow-runs.retention`, run trees and their steps (C9).
 //! - [`history`]: `core.history.retention`, config and record versions (C11).
 //! - [`audit`]: `core.audit.retention`, the tenant's audit log (C10).
 //! - [`pats`]: `core.pats.retention`, ended personal access tokens (C12).
 //! - [`quota`]: `core.quota-usage.retention`, ended quota periods (C13).
 
 pub mod audit;
+pub mod flow_runs;
 pub mod history;
 pub mod job_runs;
 pub mod pats;
@@ -352,9 +354,8 @@ fn metric() -> &'static Counter<u64> {
     })
 }
 
-/// Every core retention type as `(key, handler)` (the flow-run type joins with slice p3/03's run
-/// tables): the audit sweep writes its entry to `audit_queue`; `monthly_quotas` are the quota keys
-/// whose period is a month (the quota catalog).
+/// Every core retention type as `(key, handler)`: the audit sweep writes its entry to
+/// `audit_queue`; `monthly_quotas` are the quota keys whose period is a month (the quota catalog).
 pub fn handlers(
     db: &Db,
     settings: &Settings,
@@ -366,6 +367,7 @@ pub fn handlers(
     }
     vec![
         of(db, settings, job_runs::JobRuns),
+        of(db, settings, flow_runs::FlowRuns),
         of(db, settings, history::History),
         of(db, settings, audit::Audit::new(audit_queue)),
         of(db, settings, pats::Pats),

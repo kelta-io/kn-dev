@@ -498,6 +498,7 @@ mod tests {
             user_editable: false,
             protected: false,
             guard,
+            local: false,
             owner: "core".into(),
         }
     }

@@ -13,6 +13,17 @@
       "missedRuns": "once"
     },
     {
+      "name": "flow-runs-retention",
+      "description": "Bounds the flow run log (spec p3/04 C9).",
+      "jobType": "core.flow-runs.retention",
+      "parameters": {},
+      "cron": "23 3 * * *",
+      "timeZone": "UTC",
+      "active": true,
+      "overlap": "skip",
+      "missedRuns": "once"
+    },
+    {
       "name": "history-retention",
       "description": "Bounds config and record history (spec p3/04 C11).",
       "jobType": "core.history.retention",

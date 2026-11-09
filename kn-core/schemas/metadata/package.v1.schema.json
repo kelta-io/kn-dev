@@ -11437,6 +11437,159 @@
         },
         {
           "audit": true,
+          "category": "config",
+          "description": "A user asked to save the tenant's configuration to git (kn-dev spec p3/15 C4): the push's copied connection and whether the request came by session or personal access token. The target is the push.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "credential": {
+                "maxLength": 100,
+                "type": "string"
+              },
+              "environment": {
+                "maxLength": 63,
+                "type": "string"
+              },
+              "repository": {
+                "maxLength": 201,
+                "type": "string"
+              },
+              "via": {
+                "enum": [
+                  "session",
+                  "pat"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "via",
+              "credential",
+              "repository",
+              "environment"
+            ],
+            "type": "object"
+          },
+          "displayName": "Save to git requested",
+          "lane": "ordinary",
+          "name": "config-git.push-requested",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p3/15",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.config-git.push-requested"
+        },
+        {
+          "audit": true,
+          "category": "config",
+          "description": "A push is about to send file content to GitHub (kn-dev spec p3/15 C6), written before the first call that carries it, whatever the push's final status. Counts only, no path or value.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "branch": {
+                "maxLength": 200,
+                "type": "string"
+              },
+              "removed": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "repository": {
+                "maxLength": 201,
+                "type": "string"
+              },
+              "written": {
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "repository",
+              "branch",
+              "written",
+              "removed"
+            ],
+            "type": "object"
+          },
+          "displayName": "Configuration sent to git",
+          "lane": "ordinary",
+          "name": "config-git.content-sent",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p3/15",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.config-git.content-sent"
+        },
+        {
+          "audit": true,
+          "category": "config",
+          "description": "A push committed the tenant's configuration on its save branch and kept or opened the pull request (kn-dev spec p3/15 C7).",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "baseBranch": {
+                "maxLength": 200,
+                "type": "string"
+              },
+              "branch": {
+                "maxLength": 200,
+                "type": "string"
+              },
+              "commit": {
+                "pattern": "^[0-9a-f]{40}$",
+                "type": "string"
+              },
+              "pullRequestNumber": {
+                "minimum": 1,
+                "type": "integer"
+              },
+              "removed": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "repository": {
+                "maxLength": 201,
+                "type": "string"
+              },
+              "written": {
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "repository",
+              "baseBranch",
+              "branch",
+              "commit",
+              "pullRequestNumber",
+              "written",
+              "removed"
+            ],
+            "type": "object"
+          },
+          "displayName": "Configuration saved to git",
+          "lane": "ordinary",
+          "name": "config-git.pushed",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p3/15",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.config-git.pushed"
+        },
+        {
+          "audit": true,
           "category": "platform",
           "description": "A tenant was provisioned.",
           "detailsSchema": {
@@ -22212,6 +22365,57 @@
           "timeoutSeconds": 600
         },
         {
+          "description": "Deletes final root flow runs that ended before their flow's retentionDays, else flows.log-retention.max-age-days, each with its child runs and step rows; a run tree with a run still open stays. Dry-run counts only (flows.log-retention.dry-run).",
+          "displayName": "Flow run retention",
+          "key": "core.flow-runs.retention",
+          "outputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "cutoff": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "deleted": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "dryRun": {
+                "type": "boolean"
+              },
+              "matched": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "remaining": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "dryRun",
+              "cutoff",
+              "matched",
+              "deleted",
+              "remaining"
+            ],
+            "type": "object"
+          },
+          "owner": "core",
+          "parametersSchema": {
+            "additionalProperties": false,
+            "type": "object"
+          },
+          "retry": {
+            "backoffSeconds": 60,
+            "maxAttempts": 3
+          },
+          "runsAs": "system",
+          "scopes": [
+            "tenant"
+          ],
+          "since": "p3/04",
+          "timeoutSeconds": 600
+        },
+        {
           "description": "Deletes config and record versions older than history.retention.max-age-days, and beyond history.retention.max-versions-per-record when set; a record's newest version stays. Dry-run counts only (history.retention.dry-run).",
           "displayName": "History retention",
           "key": "core.history.retention",
@@ -22621,6 +22825,17 @@
           "jobType": "core.job-runs.retention",
           "missedRuns": "once",
           "name": "job-runs-retention",
+          "overlap": "skip",
+          "parameters": {},
+          "timeZone": "UTC"
+        },
+        {
+          "active": true,
+          "cron": "23 3 * * *",
+          "description": "Bounds the flow run log (spec p3/04 C9).",
+          "jobType": "core.flow-runs.retention",
+          "missedRuns": "once",
+          "name": "flow-runs-retention",
           "overlap": "skip",
           "parameters": {},
           "timeZone": "UTC"
@@ -27025,6 +27240,39 @@
           "exposure": "admin",
           "key": "jobs.log-retention.dry-run",
           "label": "Job run retention dry run",
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "retention",
+          "default": 60,
+          "description": "Final root flow runs older than this are deleted by core.flow-runs.retention with their child runs and steps; a flow's retentionDays replaces it (spec p3/04 C9).",
+          "exposure": "admin",
+          "key": "flows.log-retention.max-age-days",
+          "label": "Flow run retention",
+          "schema": {
+            "maximum": 3650,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tenant"
+          ],
+          "category": "retention",
+          "default": true,
+          "description": "core.flow-runs.retention counts what it would delete and deletes nothing.",
+          "exposure": "admin",
+          "key": "flows.log-retention.dry-run",
+          "label": "Flow run retention dry run",
           "schema": {
             "type": "boolean"
           }

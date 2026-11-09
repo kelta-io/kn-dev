@@ -1,11 +1,12 @@
 //! Spec p3/04 on migrated PostgreSQL: the engine every retention type shares (run on
-//! `core.job-runs.retention`), and the rules of the config and record version, token, quota and
-//! job-run types. The spec names them `core_jobs::retention::…`, `core_history::retention::…`,
+//! `core.job-runs.retention`), and the rules of the config and record version, token, quota,
+//! job-run and flow-run types. The spec names them `core_jobs::retention::…`, `core_history::retention::…`,
 //! `core_pats::retention::…`, `core_quotas::retention::…` and `core_metadata::seed::…`; they live
 //! here because only the core service has the migrations. The audit type's are in
 //! `crate::audit::retention_it`.
 
 use core_jobs::retention::audit::Audit;
+use core_jobs::retention::flow_runs::FlowRuns;
 use core_jobs::retention::history::History;
 use core_jobs::retention::job_runs::JobRuns;
 use core_jobs::retention::pats::Pats;
@@ -17,8 +18,9 @@ use super::jobs::{RETENTION, drain, job, run_now, runs, seeded, settings, worker
 use super::*;
 
 /// Every core retention type and its seeded job row (spec p3/04 §1, C2).
-const SEEDED_ROWS: [(&str, &str); 5] = [
+const SEEDED_ROWS: [(&str, &str); 6] = [
     ("job-runs-retention", "core.job-runs.retention"),
+    ("flow-runs-retention", "core.flow-runs.retention"),
     ("history-retention", "core.history.retention"),
     ("audit-retention", "core.audit.retention"),
     ("pats-retention", "core.pats.retention"),
@@ -195,6 +197,7 @@ async fn every_type(h: &Harness) -> Vec<(&'static str, Vec<&'static str>, Vec<&'
     }
     vec![
         of(h, JobRuns).await,
+        of(h, FlowRuns).await,
         of(h, History).await,
         of(h, Audit::new(crate::testing::audit_queue_on(&h.db).await)).await,
         of(h, Pats).await,
@@ -222,6 +225,7 @@ async fn no_count_star(pool: PgPoolOptions, connect: PgConnectOptions) {
 fn index_of(table: &str) -> &'static str {
     match table {
         "job_run" => "job_run_finished",
+        "flow_run" => "flow_run_finished",
         "record_version" => "record_version_by_time",
         "data_record_version" => "data_record_version_created",
         "audit_event" => "audit_event_tenant_occurred",
@@ -238,6 +242,7 @@ async fn each_predicate_uses_its_index(pool: PgPoolOptions, connect: PgConnectOp
     let cutoff = jiff::Timestamp::now().as_microsecond();
     let logs: Vec<(Vec<core_jobs::retention::Table>, Extra)> = vec![
         (JobRuns.tables().to_vec(), Extra::None),
+        (FlowRuns.tables().to_vec(), Extra::None),
         (History.tables().to_vec(), Extra::Int(5)),
         (
             Audit::new(crate::testing::audit_queue_on(&h.db).await)
@@ -697,6 +702,149 @@ async fn ended_periods_go_the_current_one_never(pool: PgPoolOptions, connect: Pg
         catalog.bounds(&h.scope).await.1,
         Extra::Texts(core_settings::quota::monthly_keys())
     );
+    h.stop().await;
+}
+
+/// A flow of the tenant, with `retention_days` when given.
+async fn a_flow(h: &Harness, name: &str, retention_days: Option<i32>) -> Uuid {
+    let id = Uuid::now_v7();
+    let days = retention_days.map_or("NULL".to_owned(), |d| d.to_string());
+    h.tdb
+        .run_as_platform(&format!(
+            "INSERT INTO flow (id, tenant_id, name, display_name, trigger, definition, retention_days, updated_at) \
+             VALUES ('{id}', '{tenant}', '{name}', '{name}', '{{\"type\": \"manual\"}}', '{{}}', {days}, now())",
+            tenant = h.scope.id().as_uuid()
+        ))
+        .await;
+    id
+}
+
+/// A run of `flow` (none: its flow was deleted) under `parent` (none: a root), `status`, ended
+/// `days` ago when final; and `steps` step rows.
+async fn a_run(h: &Harness, flow: Option<Uuid>, parent: Option<Uuid>, status: &str, days: i32, steps: i32) -> Uuid {
+    let id = Uuid::now_v7();
+    let tenant = h.scope.id().as_uuid();
+    let flow_id = flow.map_or("NULL".to_owned(), |f| format!("'{f}'"));
+    let parent_id = parent.map_or("NULL".to_owned(), |p| format!("'{p}'"));
+    let root = match parent {
+        None => format!("'{id}'"),
+        Some(p) => format!("(SELECT root_run_id FROM flow_run WHERE id = '{p}')"),
+    };
+    let finished = if ["SUCCEEDED", "FAILED", "CANCELLED"].contains(&status) {
+        format!("now() - make_interval(days => {days})")
+    } else {
+        "NULL".to_owned()
+    };
+    h.tdb
+        .run_as_platform(&format!(
+            "INSERT INTO flow_run (id, tenant_id, flow_id, flow_name, flow_version, status, trigger, actor_source, \
+             queued_at, finished_at, parent_run_id, root_run_id) \
+             VALUES ('{id}', '{tenant}', {flow_id}, 'f', 1, '{status}', '{{\"type\": \"manual\"}}', 'CALLER', \
+             now() - make_interval(days => {days}), {finished}, {parent_id}, {root})"
+        ))
+        .await;
+    for sequence in 1..=steps {
+        h.tdb
+            .run_as_platform(&format!(
+                "INSERT INTO flow_run_step (id, tenant_id, run_id, sequence, state_name, state_type, status, started_at) \
+                 VALUES (gen_random_uuid(), '{tenant}', '{id}', {sequence}, 's', 'Pass', 'SUCCEEDED', now())"
+            ))
+            .await;
+    }
+    id
+}
+
+/// Whether run `id` is still there.
+async fn run_exists(h: &Harness, id: Uuid) -> bool {
+    let mut admin = h.tdb.admin().await;
+    sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM flow_run WHERE id = $1)")
+        .bind(id)
+        .fetch_one(&mut admin)
+        .await
+        .unwrap()
+}
+
+/// C9: an old final root goes with its descendants and their step rows; `deleted` counts roots.
+/// A recent root, and a waiting one, stay.
+#[sqlx::test(migrations = false)]
+async fn root_runs_go_with_descendants_and_steps(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let flow = a_flow(&h, "old_tree", None).await;
+    let root = a_run(&h, Some(flow), None, "SUCCEEDED", 100, 2).await;
+    let child = a_run(&h, Some(flow), Some(root), "SUCCEEDED", 100, 1).await;
+    let grandchild = a_run(&h, Some(flow), Some(child), "FAILED", 100, 1).await;
+    let recent = a_run(&h, Some(flow), None, "SUCCEEDED", 10, 1).await;
+    let waiting = a_run(&h, Some(flow), None, "WAITING", 100, 1).await;
+    let out = sweep_of(&h, FlowRuns)
+        .await
+        .sweep(&h.scope, armed(), &Extra::None)
+        .await
+        .unwrap();
+    assert_eq!((out.matched, out.deleted), (1, 1));
+    for gone in [root, child, grandchild] {
+        assert!(!run_exists(&h, gone).await);
+    }
+    assert!(run_exists(&h, recent).await && run_exists(&h, waiting).await);
+    assert_eq!(number(&h, "SELECT count(*) FROM flow_run_step").await, 2);
+    h.stop().await;
+}
+
+/// C9: a flow's `retentionDays` replaces the setting, shorter or longer.
+#[sqlx::test(migrations = false)]
+async fn a_flows_retention_days_replaces_the_setting_both_ways(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let short = a_flow(&h, "short", Some(5)).await;
+    let long = a_flow(&h, "long", Some(365)).await;
+    let short_gone = a_run(&h, Some(short), None, "SUCCEEDED", 10, 0).await;
+    let short_kept = a_run(&h, Some(short), None, "SUCCEEDED", 2, 0).await;
+    let long_kept = a_run(&h, Some(long), None, "FAILED", 100, 0).await;
+    let long_gone = a_run(&h, Some(long), None, "CANCELLED", 400, 0).await;
+    let out = sweep_of(&h, FlowRuns)
+        .await
+        .sweep(&h.scope, armed(), &Extra::None)
+        .await
+        .unwrap();
+    assert_eq!(out.deleted, 2);
+    assert!(!run_exists(&h, short_gone).await && !run_exists(&h, long_gone).await);
+    assert!(run_exists(&h, short_kept).await && run_exists(&h, long_kept).await);
+    h.stop().await;
+}
+
+/// C9, p3/03 C17: a run whose flow was deleted keeps its name and uses the setting's window.
+#[sqlx::test(migrations = false)]
+async fn a_deleted_flows_runs_use_the_setting(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let old = a_run(&h, None, None, "SUCCEEDED", 61, 1).await;
+    let recent = a_run(&h, None, None, "SUCCEEDED", 59, 1).await;
+    let out = sweep_of(&h, FlowRuns)
+        .await
+        .sweep(&h.scope, armed(), &Extra::None)
+        .await
+        .unwrap();
+    assert_eq!(out.deleted, 1);
+    assert!(!run_exists(&h, old).await && run_exists(&h, recent).await);
+    h.stop().await;
+}
+
+/// C9: a child never goes without its root: an old final child of a running root stays, and so
+/// does an old final root with a run still open below it.
+#[sqlx::test(migrations = false)]
+async fn a_child_of_a_running_root_stays(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let flow = a_flow(&h, "parent", None).await;
+    let running = a_run(&h, Some(flow), None, "RUNNING", 100, 0).await;
+    let child = a_run(&h, Some(flow), Some(running), "SUCCEEDED", 100, 1).await;
+    let ended = a_run(&h, Some(flow), None, "FAILED", 100, 0).await;
+    let open = a_run(&h, Some(flow), Some(ended), "WAITING", 100, 0).await;
+    let out = sweep_of(&h, FlowRuns)
+        .await
+        .sweep(&h.scope, armed(), &Extra::None)
+        .await
+        .unwrap();
+    assert_eq!((out.matched, out.deleted), (0, 0));
+    for kept in [running, child, ended, open] {
+        assert!(run_exists(&h, kept).await);
+    }
     h.stop().await;
 }
 

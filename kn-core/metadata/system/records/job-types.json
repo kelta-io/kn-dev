@@ -53,6 +53,57 @@
       "since": "p3/01"
     },
     {
+      "key": "core.flow-runs.retention",
+      "displayName": "Flow run retention",
+      "description": "Deletes final root flow runs that ended before their flow's retentionDays, else flows.log-retention.max-age-days, each with its child runs and step rows; a run tree with a run still open stays. Dry-run counts only (flows.log-retention.dry-run).",
+      "owner": "core",
+      "scopes": [
+        "tenant"
+      ],
+      "runsAs": "system",
+      "parametersSchema": {
+        "type": "object",
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "dryRun",
+          "cutoff",
+          "matched",
+          "deleted",
+          "remaining"
+        ],
+        "properties": {
+          "dryRun": {
+            "type": "boolean"
+          },
+          "cutoff": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "matched": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "deleted": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "remaining": {
+            "type": "boolean"
+          }
+        }
+      },
+      "timeoutSeconds": 600,
+      "retry": {
+        "maxAttempts": 3,
+        "backoffSeconds": 60
+      },
+      "since": "p3/04"
+    },
+    {
       "key": "core.history.retention",
       "displayName": "History retention",
       "description": "Deletes config and record versions older than history.retention.max-age-days, and beyond history.retention.max-versions-per-record when set; a record's newest version stays. Dry-run counts only (history.retention.dry-run).",

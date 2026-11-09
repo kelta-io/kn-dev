@@ -84,6 +84,7 @@ the queue like any job, each seeded as an active `scheduled-jobs` row at its own
 | Type | Seeded job (UTC) | Deletes | Window, dry-run |
 |---|---|---|---|
 | `core.job-runs.retention` | `job-runs-retention`, 03:17 | final runs that ended before the window, keeping each job's newest final run | `jobs.log-retention.max-age-days` (60), `.dry-run` |
+| `core.flow-runs.retention` | `flow-runs-retention`, 03:23 | final root flow runs that ended before the window, each with its child runs and step rows; a tree with a run still open stays | the flow's `retentionDays`, else `flows.log-retention.max-age-days` (60); `flows.log-retention.dry-run` |
 | `core.history.retention` | `history-retention`, 03:29 | config (`record_version`) and record (`data_record_version`) versions created before the window, and with `history.retention.max-versions-per-record` above `0` a record's versions beyond its newest that many; never a record's newest | `history.retention.max-age-days` (365), `.dry-run` |
 | `core.audit.retention` | `audit-retention`, 03:41 | `audit_event` rows older than the window; `audit_receipt` rows stay | `audit.retention-days` (365, at least 30), `audit.retention.dry-run` |
 | `core.pats.retention` | `pats-retention`, 03:47 | personal access tokens whose end (revoked, or expired) is before the window; never a live token | `pat.retention.max-age-days` (90), `.dry-run` |

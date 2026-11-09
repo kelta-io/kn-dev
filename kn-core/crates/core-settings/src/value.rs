@@ -406,6 +406,7 @@ mod tests {
             user_editable: false,
             guard: false,
             protected: false,
+            local: false,
             owner: "core".into(),
         }
     }

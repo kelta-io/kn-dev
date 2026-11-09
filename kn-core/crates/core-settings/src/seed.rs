@@ -311,6 +311,8 @@ mod tests {
         ("jobs.run.max-output-bytes", r#"4096"#, "P", "platform", false),
         ("jobs.log-retention.max-age-days", r#"60"#, "P T N", "admin", false),
         ("jobs.log-retention.dry-run", r#"true"#, "P N", "admin", false),
+        ("flows.log-retention.max-age-days", r#"60"#, "P T N", "admin", false),
+        ("flows.log-retention.dry-run", r#"true"#, "P N", "admin", false),
         ("retention.batch-size", r#"1000"#, "P", "platform", false),
         ("retention.max-batches", r#"20"#, "P", "platform", false),
         // Spec p3/04 C16.
