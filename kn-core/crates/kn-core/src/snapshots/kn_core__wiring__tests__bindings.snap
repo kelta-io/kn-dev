@@ -70,6 +70,11 @@ global-picklists defaults picklists
 global-picklists validator picklists
 global-picklists validator reference-guard
 global-picklists delete-guard reference-guard
+job-runs access run-now-only
+job-runs defaults run-now
+job-runs effect enqueue-run
+job-types validator reference-guard
+job-types delete-guard reference-guard
 list-views validator list-view-rules
 list-views validator reference-guard
 list-views delete-guard reference-guard
@@ -97,6 +102,10 @@ profiles validator reference-guard
 profiles delete-guard reference-guard
 profiles delete-guard built-in-profiles
 profiles delete-guard grants-follow-their-target
+scheduled-jobs normalize next-slot
+scheduled-jobs validator schedule-and-type
+scheduled-jobs validator reference-guard
+scheduled-jobs delete-guard reference-guard
 setting-values validator setting-value-checks
 setting-values validator view-limit-request
 setting-values validator reference-guard

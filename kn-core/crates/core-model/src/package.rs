@@ -367,6 +367,26 @@ pub const CORE_FILES: &[(&str, &str)] = &[
         include_str!("../../../metadata/system/collections/validation-rules.json"),
     ),
     (
+        "collections/job-types.json",
+        include_str!("../../../metadata/system/collections/job-types.json"),
+    ),
+    (
+        "records/job-types.json",
+        include_str!("../../../metadata/system/records/job-types.json"),
+    ),
+    (
+        "collections/scheduled-jobs.json",
+        include_str!("../../../metadata/system/collections/scheduled-jobs.json"),
+    ),
+    (
+        "records/scheduled-jobs.json",
+        include_str!("../../../metadata/system/records/scheduled-jobs.json"),
+    ),
+    (
+        "collections/job-runs.json",
+        include_str!("../../../metadata/system/collections/job-runs.json"),
+    ),
+    (
         "collections/trigger-types.json",
         include_str!("../../../metadata/system/collections/trigger-types.json"),
     ),

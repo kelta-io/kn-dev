@@ -247,6 +247,9 @@ pub(crate) fn service_on(wiring: Wiring, migrate_command: &'static str) -> Resul
     ));
     let search_jobs =
         core_search::jobs::Jobs::new(db.clone(), search_tenants, settings.clone(), search_indexer.clone());
+    // Spec p3/01: the scheduler and the job workers.
+    let job_scheduler = core_jobs::engine::scheduler(db.clone(), tenants.clone(), settings.clone());
+    let job_workers = core_jobs::engine::workers(db.clone(), tenants.clone(), settings.clone());
     let collections = core_storage::UserCollections::new(db.clone(), Arc::new(collections::Scopes(tenants.clone())));
     let auth = Authenticator::new(verifier, tenants.clone(), db.clone())
         .with_authorization(authorization.clone())
@@ -426,6 +429,26 @@ pub(crate) fn service_on(wiring: Wiring, migrate_command: &'static str) -> Resul
             }
         }))
         .startup_task(startup::search_database_settings(db.clone()))
+        .background_task(BackgroundTask::restartable(
+            core_jobs::engine::SCHEDULER_LABEL,
+            move |cancel| {
+                let scheduler = job_scheduler.clone();
+                async move {
+                    scheduler.run(cancel).await;
+                    Ok(())
+                }
+            },
+        ))
+        .background_task(BackgroundTask::restartable(
+            core_jobs::engine::WORKERS_LABEL,
+            move |cancel| {
+                let workers = job_workers.clone();
+                async move {
+                    workers.run(cancel).await;
+                    Ok(())
+                }
+            },
+        ))
         .background_task(BackgroundTask::critical(audit::PENDING_PASS, {
             let db = db.clone();
             let probe_nats = nats.clone();

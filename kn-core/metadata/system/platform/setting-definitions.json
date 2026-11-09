@@ -3011,6 +3011,185 @@
       "exposure": "client"
     },
     {
+      "key": "jobs.scheduler.tick-seconds",
+      "label": "Scheduler tick",
+      "description": "How often the scheduler looks for due slots of scheduled jobs (spec p3/01).",
+      "category": "jobs",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 60
+      },
+      "default": 5,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "jobs.workers",
+      "label": "Job workers",
+      "description": "Queue jobs one core process runs at once.",
+      "category": "jobs",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 64
+      },
+      "default": 4,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "jobs.lease-seconds",
+      "label": "Job lease",
+      "description": "How long a claimed queue job is held; renewed every third of it while it runs. A job whose process died is claimed again after it.",
+      "category": "jobs",
+      "schema": {
+        "type": "integer",
+        "minimum": 15,
+        "maximum": 600
+      },
+      "default": 60,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "jobs.queue.poll-ms",
+      "label": "Job queue poll",
+      "description": "How often an idle process looks for due queue jobs; a job enqueued in the same process wakes it at once.",
+      "category": "jobs",
+      "schema": {
+        "type": "integer",
+        "minimum": 100,
+        "maximum": 60000
+      },
+      "default": 1000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "jobs.max-concurrent-per-tenant",
+      "label": "Jobs per tenant",
+      "description": "Queue jobs of one tenant running at once in one service, so one tenant's backlog cannot starve the others (spec p3/01 C14).",
+      "category": "jobs",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 64
+      },
+      "default": 2,
+      "allowedScopes": [
+        "platform",
+        "tier"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "jobs.max-timeout-seconds",
+      "label": "Job timeout ceiling",
+      "description": "The longest a run may take, whatever its type or row says (spec p3/01 C11).",
+      "category": "jobs",
+      "schema": {
+        "type": "integer",
+        "minimum": 60,
+        "maximum": 86400
+      },
+      "default": 3600,
+      "allowedScopes": [
+        "platform",
+        "tier"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "jobs.run.max-output-bytes",
+      "label": "Run output limit",
+      "description": "The largest output a run keeps, as compact JSON; a larger one is replaced by a note (spec p3/01 C13).",
+      "category": "jobs",
+      "schema": {
+        "type": "integer",
+        "minimum": 256,
+        "maximum": 65536
+      },
+      "default": 4096,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "jobs.log-retention.max-age-days",
+      "label": "Job run retention",
+      "description": "Final job runs older than this are deleted by core.job-runs.retention; each scheduled job keeps its newest (spec p3/04 C8).",
+      "category": "jobs",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 3650
+      },
+      "default": 60,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "jobs.log-retention.dry-run",
+      "label": "Job run retention dry run",
+      "description": "core.job-runs.retention counts what it would delete and deletes nothing.",
+      "category": "jobs",
+      "schema": {
+        "type": "boolean"
+      },
+      "default": true,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "retention.batch-size",
+      "label": "Retention batch size",
+      "description": "Rows one retention batch deletes, each batch its own short transaction (spec p3/04 C4).",
+      "category": "retention",
+      "schema": {
+        "type": "integer",
+        "minimum": 100,
+        "maximum": 10000
+      },
+      "default": 1000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "retention.max-batches",
+      "label": "Retention batches per run",
+      "description": "Batches one retention run takes per log table; more rows are left for the next run (spec p3/04 C4).",
+      "category": "retention",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1000
+      },
+      "default": 20,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
       "key": "flows.definition.max-states",
       "label": "Flow states",
       "description": "The most states one flow definition may hold, counting every parallel branch and map iterator (spec p3/02 C12).",

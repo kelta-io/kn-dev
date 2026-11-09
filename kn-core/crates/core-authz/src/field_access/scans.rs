@@ -155,6 +155,8 @@ fn direct_store_reads_are_the_checked_list() {
             "core-authz/src/safe_mode.rs",
             "core-authz/src/slots.rs",
             "core-config/src/run.rs",
+            // Spec p3/01: run now reads its scheduled job (C17).
+            "core-jobs/src/hooks.rs",
             "core-metadata/src/collection_schema.rs",
             "core-metadata/src/collections.rs",
             "core-metadata/src/config.rs",
@@ -216,6 +218,12 @@ fn raw_sql_reads_are_the_checked_list() {
             "core-identity-data/src/security.rs",
             "core-identity-data/src/signin.rs",
             "core-identity-data/src/users.rs",
+            // Spec p3/01: the scheduler, the run log and its retention; no field reaches `/api`.
+            "core-jobs/src/catalog.rs",
+            "core-jobs/src/hooks.rs",
+            "core-jobs/src/retention.rs",
+            "core-jobs/src/run.rs",
+            "core-jobs/src/scheduler.rs",
             "core-metadata/src/auto_number.rs",
             "core-metadata/src/checks.rs",
             "core-metadata/src/config.rs",

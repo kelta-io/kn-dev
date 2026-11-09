@@ -608,6 +608,24 @@ validation-rules on AnyUpdate: validation-rules.collectionId
 validation-rules on Delete: collections.name
 validation-rules on Delete: validation-rules.collectionId
 validation-rules on Delete: validation-rules.name
+job-types on write key: job-types.key
+job-types on write key: scheduled-jobs.jobType
+job-types on write key: scheduled-jobs.name
+job-types on Delete: job-types.key
+job-types on Delete: scheduled-jobs.jobType
+job-types on Delete: scheduled-jobs.name
+scheduled-jobs on write jobType: job-types.key
+scheduled-jobs on write name: scheduled-jobs.name
+scheduled-jobs on AnyUpdate: job-types.key
+scheduled-jobs on AnyUpdate: scheduled-jobs.active
+scheduled-jobs on AnyUpdate: scheduled-jobs.cron
+scheduled-jobs on AnyUpdate: scheduled-jobs.jobType
+scheduled-jobs on AnyUpdate: scheduled-jobs.runAs
+scheduled-jobs on AnyUpdate: scheduled-jobs.timeZone
+scheduled-jobs on AnyUpdate: scheduled-jobs.timeoutSeconds
+scheduled-jobs on Delete: scheduled-jobs.name
+job-runs on AnyCreate: scheduled-jobs.jobType
+job-runs on AnyCreate: scheduled-jobs.overlap
 trigger-types on write key: flow-tools.key
 trigger-types on write key: flow-tools.triggerTypes
 trigger-types on write key: flows.name

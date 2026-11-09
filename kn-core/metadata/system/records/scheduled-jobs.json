@@ -1,0 +1,16 @@
+{
+  "collection": "scheduled-jobs",
+  "records": [
+    {
+      "name": "job-runs-retention",
+      "description": "Bounds the job run log (spec p3/04 C8).",
+      "jobType": "core.job-runs.retention",
+      "parameters": {},
+      "cron": "17 3 * * *",
+      "timeZone": "UTC",
+      "active": true,
+      "overlap": "skip",
+      "missedRuns": "once"
+    }
+  ]
+}

@@ -172,14 +172,16 @@ fn bind_authorization(
     let builder = core_metadata::theme::Rules::bind(builder);
     let builder = core_authz::list_views::Rules::bind(builder, settings);
     let builder = core_metadata::flows::Rules::bind(builder, settings);
+    let builder = core_metadata::ui_messages::Rules::bind(builder);
+    let builder = core_jobs::hooks::bind(builder, settings, core_jobs::engine::queue());
     // Spec p3/06 C17 (c): a row that runs as another user needs the writer to hold their rights.
     let builder = match authorization {
         Some(authorization) => {
-            core_authz::run_as::RunAsCovered::bind(builder, authorization, &[core_metadata::flows::FLOWS])
+            let collections = [core_metadata::flows::FLOWS, core_jobs::catalog::SCHEDULED_JOBS];
+            core_authz::run_as::RunAsCovered::bind(builder, authorization, &collections)
         }
         None => builder,
     };
-    let builder = core_metadata::ui_messages::Rules::bind(builder);
     references.bind_validators(builder, registry)
 }
 

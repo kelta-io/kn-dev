@@ -35,6 +35,9 @@ audit fields first, R2). How they are defined, checked and installed:
 | [`ui-messages`](#ui-messages) | `ui_message` | core package | `config` |
 | [`ui-slot-assignments`](#ui-slot-assignments) | `ui_slot_assignment` | core package | `config` |
 | [`validation-rules`](#validation-rules) | `validation_rule` | core package | `config` |
+| [`job-types`](#job-types) | `job_type` | core package | `config` |
+| [`scheduled-jobs`](#scheduled-jobs) | `scheduled_job` | core package | `config` |
+| [`job-runs`](#job-runs) | `job_run` | core package | `log` |
 | [`trigger-types`](#trigger-types) | `trigger_type` | core package | `config` |
 | [`flow-tools`](#flow-tools) | `flow_tool` | core package | `config` |
 | [`flows`](#flows) | `flow` | core package | `config` |
@@ -668,6 +671,88 @@ Immutable: `collectionId`.
 | `evaluateOn` | `STRING` | `evaluate_on` | required, default `"CREATE_AND_UPDATE"`, one of CREATE, UPDATE, CREATE_AND_UPDATE | Which writes run the rule. |
 | `severity` | `STRING` | `severity` | required, default `"ERROR"`, one of ERROR, WARNING | ERROR refuses the write. WARNING reports the rule and stores the record. |
 | `enforceOnClient` | `BOOLEAN` | `enforce_on_client` | required, default `false` | The rule reaches forms through the collection definition. |
+
+## `job-types`
+
+What a scheduled job can run (spec p3/01 C2): key, parameter and output schemas, timeout, retry, scopes and the principal it runs as. Only packages write it.
+
+Job types · table `job_type` · core package · kind `config` · tenancy `tenant` · read-only · natural key `key`
+
+Immutable: `key`.
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `key` | `STRING` | `key` | required, unique, ≤ 100 chars, pattern `^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$` | The type's key: a scheduled job's jobType. |
+| `displayName` | `STRING` | `display_name` | required, ≤ 100 chars | The label. |
+| `description` | `STRING` | `description` | required, ≤ 500 chars | What a run does. |
+| `owner` | `STRING` | `owner` | required, ≤ 100 chars, pattern `^(core\|module:[a-z][a-z0-9-]*)$` | core, or module:<id> for a module's type. |
+| `scopes` | `JSON` | `scopes` | required | Where a row may schedule it: tenant, platform. |
+| `runsAs` | `STRING` | `runs_as` | required, ≤ 10 chars, pattern `^(system\|user)$` | system (a platform writer) or user (the scheduled job's runAs user). |
+| `parametersSchema` | `JSON` | `parameters_schema` | required | The JSON Schema of a scheduled job's parameters. |
+| `outputSchema` | `JSON` | `output_schema` | required | The JSON Schema of a run's output. |
+| `timeoutSeconds` | `INTEGER` | `timeout_seconds` | required | How long a run may take; a scheduled job may lower it. |
+| `retry` | `JSON` | `retry` | required | maxAttempts and backoffSeconds (doubled per attempt) for a transient failure. |
+| `since` | `STRING` | `since` | ≤ 20 chars | The slice that added it. |
+
+## `scheduled-jobs`
+
+A job type run on a cron schedule in an IANA time zone (spec p3/01). nextRunAt, lastRunAt and lastStatus are the scheduler's: not config, never in the tree.
+
+Scheduled jobs · table `scheduled_job` · core package · kind `config` · tenancy `tenant` · natural key `name`
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `name` | `STRING` | `name` | required, unique, ≤ 63 chars, pattern `^[a-z][a-z0-9-]{0,62}$` | The job's key. |
+| `description` | `STRING` | `description` | ≤ 500 chars | What the job is for. |
+| `jobType` | `STRING` | `job_type` | required, ≤ 100 chars | The job type it runs: a job-types key. |
+| `parameters` | `JSON` | `parameters` | required, default `{}` | The parameters, checked against the type's parametersSchema. |
+| `cron` | `STRING` | `cron` | required, ≤ 100 chars | A 5-field cron expression or @hourly, @daily, @weekly, @monthly, @yearly. |
+| `timeZone` | `STRING` | `time_zone` | required, default `"UTC"`, ≤ 64 chars | The IANA time zone the cron is read in. |
+| `active` | `BOOLEAN` | `active` | default `true` | An inactive job runs no slot; run now still runs it. |
+| `overlap` | `STRING` | `overlap` | required, default `"skip"`, ≤ 10 chars, pattern `^(skip\|allow)$` | skip: a slot due while a run is in progress is SKIPPED (OVERLAP); allow: it is queued. |
+| `missedRuns` | `STRING` | `missed_runs` | required, default `"once"`, ≤ 10 chars, pattern `^(once\|skip)$` | once: missed slots collapse into one run; skip: one SKIPPED (MISSED) run records them. |
+| `timeoutSeconds` | `INTEGER` | `timeout_seconds` |  | Lowers the type's timeout; never above it. |
+| `runAs` | `STRING` | `run_as` | ≤ 320 chars | The user a user type runs as: an active user's email. Refused on a system type. |
+| `nextRunAt` | `DATETIME` | `next_run_at` | system-maintained | The next slot; empty when inactive. |
+| `lastRunAt` | `DATETIME` | `last_run_at` | system-maintained | When the last run ended. |
+| `lastStatus` | `STRING` | `last_status` | system-maintained, ≤ 20 chars | The last final run's status. |
+
+## `job-runs`
+
+One run of a scheduled job: a due slot or a run now (spec p3/01 C8, C10). Its one write is run now (POST naming scheduledJob); edits and deletes are refused.
+
+Job runs · table `job_run` · core package · kind `log` · tenancy `tenant`
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `scheduledJob` | `LOOKUP` → `scheduled-jobs` | `scheduled_job_id` | required | The scheduled job it runs. |
+| `jobType` | `STRING` | `job_type` | system-maintained, ≤ 100 chars | The job type it ran. |
+| `trigger` | `STRING` | `trigger` | system-maintained, ≤ 10 chars, pattern `^(SCHEDULE\|MANUAL)$` | SCHEDULE (a slot) or MANUAL (run now). |
+| `dueAt` | `DATETIME` | `due_at` | system-maintained | The slot; the request time of a manual run. |
+| `status` | `STRING` | `status` | system-maintained, ≤ 10 chars, pattern `^(QUEUED\|RUNNING\|SUCCEEDED\|FAILED\|SKIPPED\|CANCELLED)$` | QUEUED, RUNNING, SUCCEEDED, FAILED, SKIPPED or CANCELLED. |
+| `reason` | `STRING` | `reason` | system-maintained, ≤ 20 chars | Why a run was SKIPPED: OVERLAP or MISSED. |
+| `errorCode` | `STRING` | `error_code` | system-maintained, ≤ 30 chars | Why a run FAILED: TIMEOUT, TARGET_MISSING, TARGET_INACTIVE, PARAMETERS_INVALID, HANDLER_FAILED or ABANDONED. |
+| `errorDetail` | `STRING` | `error_detail` | system-maintained, ≤ 1000 chars | The failure, in a sentence. |
+| `attempts` | `INTEGER` | `attempts` | system-maintained | Attempts made. |
+| `queuedAt` | `DATETIME` | `queued_at` | system-maintained | When the run was queued. |
+| `startedAt` | `DATETIME` | `started_at` | system-maintained | When it started. |
+| `finishedAt` | `DATETIME` | `finished_at` | system-maintained | When it ended. |
+| `durationMs` | `INTEGER` | `duration_ms` | system-maintained | How long it ran. |
+| `dryRun` | `BOOLEAN` | `dry_run` | system-maintained | The run changed nothing. |
+| `output` | `JSON` | `output` | system-maintained | The type's summary of the run, per its outputSchema. |
+| `requestedBy` | `LOOKUP` → `users` | `requested_by_id` | system-maintained | The user who ran it now. |
 
 ## `trigger-types`
 

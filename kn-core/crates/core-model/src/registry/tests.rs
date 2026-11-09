@@ -46,6 +46,9 @@ fn built_from_embedded_package_without_db() {
             "ui-messages",
             "ui-slot-assignments",
             "validation-rules",
+            "job-types",
+            "scheduled-jobs",
+            "job-runs",
             "trigger-types",
             "flow-tools",
             "flows"

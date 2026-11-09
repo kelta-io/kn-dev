@@ -55,6 +55,18 @@ mod tests {
         insta::assert_snapshot!(tables.join("\n"));
     }
 
+    /// Spec p3/01: core's copy of kn-jobs's queue tables is exactly kn-jobs's shape.
+    #[sqlx::test(migrations = false)]
+    async fn job_queue_tables_match_kn_jobs(pool: PgPoolOptions, connect: PgConnectOptions) {
+        let tdb = migrated(pool, connect).await;
+        let db = tdb.db();
+        let mut tx = db.begin_platform("test: job queue").await.unwrap();
+        if let Err(mismatch) = kn_jobs::testing::check_queue_tables(&mut tx, &kn_jobs::JobQueue::core()).await {
+            panic!("migration 0050's queue tables differ from kn-jobs's:\n{mismatch}");
+        }
+        tx.rollback().await.unwrap();
+    }
+
     /// Migration SQL is not templated (R18): `${…}` reaches the database as written.
     #[sqlx::test(migrations = false)]
     async fn dollar_brace_survives_migration(pool: PgPoolOptions, connect: PgConnectOptions) {
@@ -121,6 +133,10 @@ mod tests {
             "identity_profile_security",
             "identity_tenant_security",
             "identity_user_security",
+            "job_queue",
+            "job_queue_dead",
+            "job_run",
+            "job_type",
             "list_view",
             "message_template",
             "outbox",
@@ -139,6 +155,7 @@ mod tests {
             "rate_tenant_realm",
             "rate_tenant_receipt",
             "record_version",
+            "scheduled_job",
             "search_coverage",
             "search_reindex",
             "search_retry",
@@ -212,7 +229,8 @@ mod tests {
         // `setting_platform_value` are platform tables. Spec p1/10's `edge_route`,
         // `edge_route_version` and `edge_route_policy` are platform tables. Spec p1/11's
         // `ui_route` and `ui_setup_category` are tenant tables. Spec p2/06's `quota_usage` is a
-        // tenant table. Spec p2/09's `component` is a tenant table too.
+        // tenant table. Spec p2/09's `component` is a tenant table too, and so are spec p3/01's
+        // `job_*` tables and `scheduled_job` (a worker's claim reads the queue in a `PlatformTx`).
         let tables = [
             "activity_source",
             "audit_event",
@@ -241,6 +259,10 @@ mod tests {
             "identity_profile_security",
             "identity_tenant_security",
             "identity_user_security",
+            "job_queue",
+            "job_queue_dead",
+            "job_run",
+            "job_type",
             "kn_export_catalog_guard",
             "list_view",
             "message_template",
@@ -277,6 +299,7 @@ mod tests {
             "rate_tenant_realm",
             "rate_tenant_receipt",
             "record_version",
+            "scheduled_job",
             "search_coverage",
             "search_reindex",
             "search_retry",

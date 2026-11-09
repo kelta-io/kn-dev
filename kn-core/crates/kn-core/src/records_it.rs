@@ -45,6 +45,7 @@ use crate::testing::migrated;
 mod golden;
 mod history_it;
 mod include;
+mod jobs;
 mod protection;
 
 const PROVISIONING: Actor = Actor::Platform(core_metadata::PlatformWriter::TESTING);

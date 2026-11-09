@@ -32,6 +32,7 @@ core-query.workspace = true
 core-realtime.workspace = true
 core-search.workspace = true
 core-identity-data.workspace = true
+core-jobs.workspace = true
 core-settings.workspace = true
 core-protection.workspace = true
 core-storage.workspace = true
@@ -68,6 +69,7 @@ core-query = { workspace = true, features = ["testing"] }
 insta.workspace = true
 jiff.workspace = true
 kn-db = { workspace = true, features = ["testing"] }
+kn-jobs = { workspace = true, features = ["testing"] }
 kn-nats = { workspace = true, features = ["testing"] }
 kn-outbox = { workspace = true, features = ["testing"] }
 kn-revocation.workspace = true

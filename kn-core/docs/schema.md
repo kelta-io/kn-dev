@@ -259,6 +259,19 @@ rows of the admitted fields. Definition writes take the collection row `FOR NO K
 (kn-db `lock_row_within`, `metadata.ddl.lock-timeout-ms`) before DDL and purge; the indexer
 holds it `FOR SHARE`, so a purge and an indexer never interleave.
 
+### Jobs (migration 0050, kn-dev spec p3/01)
+
+| Table | Holds |
+|---|---|
+| `job_queue`, `job_queue_dead` | kn-sdk-rust `kn-jobs`'s queue (copied verbatim from its `sql/jobs.sql`; `kn_jobs::testing::check_queue_tables` pins them): due time, attempts, retry policy, the claim's lease, the last error |
+| `job_type` | the `job-types` catalog: key, scopes, `runs_as`, parameter and output schemas, timeout, retry |
+| `scheduled_job` | the `scheduled-jobs` config rows, plus the scheduler's own columns `next_run_at`, `last_run_at`, `last_status` (index `scheduled_job_due` on `(tenant_id, next_run_at) WHERE active`) |
+| `job_run` | the `job-runs` log: one row per slot run, skipped or run now; deleted with its scheduled job (`ON DELETE CASCADE`); `job_run_finished` serves retention |
+
+All have the forced `tenant_isolation` policy. A worker's claim is one `PlatformTx` labelled
+`job-claim` across tenants (as the outbox relay), under an advisory lock of class `0x6b6a6f62`;
+everything a job does runs in its tenant's `TenantTx`.
+
 ### Security audit (migration 0021, spec p2/11)
 
 | Table | Holds |

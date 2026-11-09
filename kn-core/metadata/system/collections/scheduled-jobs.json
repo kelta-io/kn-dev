@@ -1,0 +1,146 @@
+{
+  "name": "scheduled-jobs",
+  "displayName": "Scheduled jobs",
+  "description": "A job type run on a cron schedule in an IANA time zone (spec p3/01). nextRunAt, lastRunAt and lastStatus are the scheduler's: not config, never in the tree.",
+  "table": "scheduled_job",
+  "naturalKey": [
+    "name"
+  ],
+  "displayField": "name",
+  "readPermission": [
+    "VIEW_SETUP"
+  ],
+  "writePermission": [
+    "MANAGE_WORKFLOWS"
+  ],
+  "fields": [
+    {
+      "name": "name",
+      "type": "STRING",
+      "required": true,
+      "unique": true,
+      "validation": {
+        "maxLength": 63,
+        "pattern": "^[a-z][a-z0-9-]{0,62}$"
+      },
+      "description": "The job's key."
+    },
+    {
+      "name": "description",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 500
+      },
+      "description": "What the job is for."
+    },
+    {
+      "name": "jobType",
+      "type": "STRING",
+      "required": true,
+      "reference": {
+        "collection": "job-types"
+      },
+      "validation": {
+        "maxLength": 100
+      },
+      "description": "The job type it runs: a job-types key."
+    },
+    {
+      "name": "parameters",
+      "type": "JSON",
+      "required": true,
+      "default": {},
+      "schemaFrom": {
+        "field": "jobType",
+        "pointer": "/parametersSchema"
+      },
+      "description": "The parameters, checked against the type's parametersSchema."
+    },
+    {
+      "name": "cron",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "maxLength": 100
+      },
+      "description": "A 5-field cron expression or @hourly, @daily, @weekly, @monthly, @yearly."
+    },
+    {
+      "name": "timeZone",
+      "type": "STRING",
+      "required": true,
+      "default": "UTC",
+      "validation": {
+        "maxLength": 64
+      },
+      "description": "The IANA time zone the cron is read in."
+    },
+    {
+      "name": "active",
+      "type": "BOOLEAN",
+      "default": true,
+      "description": "An inactive job runs no slot; run now still runs it."
+    },
+    {
+      "name": "overlap",
+      "type": "STRING",
+      "required": true,
+      "default": "skip",
+      "validation": {
+        "maxLength": 10,
+        "pattern": "^(skip|allow)$"
+      },
+      "description": "skip: a slot due while a run is in progress is SKIPPED (OVERLAP); allow: it is queued."
+    },
+    {
+      "name": "missedRuns",
+      "type": "STRING",
+      "required": true,
+      "default": "once",
+      "validation": {
+        "maxLength": 10,
+        "pattern": "^(once|skip)$"
+      },
+      "description": "once: missed slots collapse into one run; skip: one SKIPPED (MISSED) run records them."
+    },
+    {
+      "name": "timeoutSeconds",
+      "type": "INTEGER",
+      "validation": {
+        "minValue": 1.0,
+        "maxValue": 86400.0
+      },
+      "description": "Lowers the type's timeout; never above it."
+    },
+    {
+      "name": "runAs",
+      "type": "STRING",
+      "access": true,
+      "validation": {
+        "maxLength": 320
+      },
+      "description": "The user a user type runs as: an active user's email. Refused on a system type."
+    },
+    {
+      "name": "nextRunAt",
+      "type": "DATETIME",
+      "systemMaintained": true,
+      "description": "The next slot; empty when inactive."
+    },
+    {
+      "name": "lastRunAt",
+      "type": "DATETIME",
+      "systemMaintained": true,
+      "description": "When the last run ended."
+    },
+    {
+      "name": "lastStatus",
+      "type": "STRING",
+      "systemMaintained": true,
+      "validation": {
+        "maxLength": 20
+      },
+      "description": "The last final run's status."
+    }
+  ]
+}

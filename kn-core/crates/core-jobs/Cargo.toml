@@ -1,0 +1,39 @@
+[package]
+name = "core-jobs"
+description = "Jobs and schedules (spec p3/01): the job-types catalog, the scheduled-jobs config type and its cron, the job-runs log and run now, the scheduler, the run handler on kn-jobs and the first job type, core.job-runs.retention."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+core-catalogs.workspace = true
+core-metadata.workspace = true
+core-model.workspace = true
+core-tenancy.workspace = true
+futures.workspace = true
+# The zones and their rules, pinned like core-formula's (spec p3/01 C5).
+jiff = { version = "=0.2.38", default-features = false, features = ["std"] }
+jiff-tzdb = "=0.1.9"
+kn-config.workspace = true
+kn-db.workspace = true
+kn-jobs.workspace = true
+kn-outbox.workspace = true
+kn-settings.workspace = true
+serde_json.workspace = true
+sqlx.workspace = true
+tokio = { workspace = true, features = ["sync", "time"] }
+tokio-util.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+core-metadata = { workspace = true, features = ["testing"] }
+kn-db = { workspace = true, features = ["testing"] }
+kn-jobs = { workspace = true, features = ["testing"] }
+kn-settings = { workspace = true, features = ["testing"] }
+tokio = { workspace = true, features = ["macros", "rt", "test-util"] }

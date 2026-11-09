@@ -1,0 +1,65 @@
+//! The engine a core process runs (spec p3/01 R3, R8, C12): the scheduler and the job workers,
+//! their knobs read live from the settings.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use core_tenancy::TenantRegistry;
+use kn_config::Live;
+use kn_db::{Db, TenantId};
+use kn_jobs::{JobQueue, WorkerSettings, Workers};
+use kn_settings::Settings;
+
+use crate::catalog::RUN_KIND;
+use crate::retention::{self, JobRunRetention};
+use crate::run::RunHandler;
+use crate::scheduler::Scheduler;
+
+/// The scheduler's background task.
+pub const SCHEDULER_LABEL: &str = "job scheduler";
+/// The workers' background task.
+pub const WORKERS_LABEL: &str = "job workers";
+/// Jobs one process runs at once.
+pub const WORKERS_KEY: &str = "jobs.workers";
+/// A claim's lease.
+pub const LEASE_KEY: &str = "jobs.lease-seconds";
+/// The idle poll.
+pub const POLL_KEY: &str = "jobs.queue.poll-ms";
+/// Jobs one tenant runs at once across the processes.
+pub const PER_TENANT_KEY: &str = "jobs.max-concurrent-per-tenant";
+
+/// The core's queue: `public.job_queue`.
+pub fn queue() -> JobQueue {
+    JobQueue::core()
+}
+
+/// The scheduler over `tenants`.
+pub fn scheduler(db: Db, tenants: TenantRegistry, settings: Settings) -> Scheduler {
+    Scheduler::new(db, Arc::new(tenants), settings, queue())
+}
+
+/// The workers, with every job type this core runs.
+pub fn workers(db: Db, tenants: TenantRegistry, settings: Settings) -> Workers {
+    let live = settings.live_platform();
+    let knobs = Live::from_fn(move || {
+        let view = live.get();
+        WorkerSettings {
+            workers: usize::try_from(view.u64_or(WORKERS_KEY, 4).clamp(1, 64)).unwrap_or(4),
+            lease: Duration::from_secs(view.u64_or(LEASE_KEY, 60).clamp(15, 600)),
+            poll: Duration::from_millis(view.u64_or(POLL_KEY, 1000).clamp(100, 60_000)),
+        }
+    });
+    let limits = {
+        let settings = settings.clone();
+        move |tenant: TenantId| {
+            let view = settings.cached_tenant(tenant).unwrap_or_else(|| settings.platform());
+            u32::try_from(view.u64_or(PER_TENANT_KEY, 2).clamp(1, 64)).unwrap_or(2)
+        }
+    };
+    let scopes = move |tenant: TenantId| tenants.get(tenant).map(|t| t.scope());
+    let runs = RunHandler::new(db.clone(), settings.clone())
+        .with_type(retention::KEY, Arc::new(JobRunRetention::new(db.clone(), settings)));
+    Workers::builder(db, queue(), knobs, Arc::new(scopes), Arc::new(limits))
+        .handle(RUN_KIND, Arc::new(runs))
+        .build()
+}

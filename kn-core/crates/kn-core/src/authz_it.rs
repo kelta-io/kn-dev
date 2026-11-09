@@ -2557,11 +2557,12 @@ async fn me_reports_the_access_model(pool: PgPoolOptions, connect: PgConnectOpti
         json!({
             "accounts": {"secret": "HIDDEN"},
             // Closure-derived (spec p2/24 §1): the checks read `global-picklists`, `ui-views`,
-            // `ui-menus` and `ui-slot-assignments`, which need VIEW_SETUP; a `trigger-types` key
-            // is named by `flows`, which need MANAGE_WORKFLOWS.
+            // `ui-menus`, `ui-slot-assignments` and `scheduled-jobs`, which need VIEW_SETUP; a
+            // `trigger-types` key is named by `flows`, which need MANAGE_WORKFLOWS.
             "collections": {"name": "READ_ONLY"},
             "components": {"key": "READ_ONLY"},
             "fields": {"picklist": "READ_ONLY"},
+            "job-types": {"key": "READ_ONLY"},
             "permissions": {"name": "READ_ONLY"},
             "profiles": {"name": "READ_ONLY"},
             "trigger-types": {"key": "READ_ONLY"},
@@ -2835,6 +2836,7 @@ mod menus;
 mod messages;
 mod recovery;
 mod routes;
+mod run_as;
 mod setup_audit;
 mod slots;
 mod themes;

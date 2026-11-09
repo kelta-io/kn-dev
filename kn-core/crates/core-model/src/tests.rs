@@ -20,7 +20,8 @@ fn every_collection_is_served_at_api_name() {
         // New in Kelta Next: `field-types` (spec p1/03), `setting-values` (spec p1/04),
         // `ui-routes` and `ui-setup-categories` (spec p1/11), `permissions` (spec p2/04 C1), `audit-events` and
         // `event-types` (spec p2/11), `activity-sources` (spec p2/30), `ui-themes` (spec p2/23),
-        // `list-views` (spec p2/28), `ui-messages` (spec p2/41).
+        // `list-views` (spec p2/28), `ui-messages` (spec p2/41), `job-types`, `scheduled-jobs` and
+        // `job-runs` (spec p3/01).
         if ![
             "activity-sources",
             "audit-events",
@@ -28,6 +29,9 @@ fn every_collection_is_served_at_api_name() {
             "components",
             "event-types",
             "field-types",
+            "job-runs",
+            "job-types",
+            "scheduled-jobs",
             "setting-values",
             "ui-routes",
             "ui-setup-categories",

@@ -30,6 +30,10 @@ identity_creation_receipt
 identity_profile_security
 identity_tenant_security
 identity_user_security
+job_queue
+job_queue_dead
+job_run
+job_type
 kn_export_catalog_guard
 list_view
 message_template
@@ -66,6 +70,7 @@ rate_tenant_head
 rate_tenant_realm
 rate_tenant_receipt
 record_version
+scheduled_job
 search_coverage
 search_reindex
 search_retry
