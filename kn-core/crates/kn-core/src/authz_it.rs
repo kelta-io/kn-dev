@@ -99,6 +99,83 @@ async fn provision(db: &Db, provisioner: &Provisioner, emitter: &Emitter, slug: 
     }
 }
 
+/// The pipeline and the rest of core's write path on `db`, as the harness and its template use them.
+struct Parts;
+
+impl Parts {
+    async fn on(db: &Db) -> (Arc<SystemCollectionRegistry>, Emitter, Grants, Pipeline, Provisioner) {
+        let settings = crate::settings::over(db, &TenantRegistry::new(db.clone()));
+        settings.load().await.unwrap();
+        let registry = Arc::new(crate::wiring::registry().unwrap());
+        let emitter = crate::testing::emitter_on(db).await;
+        let grants = Grants::new(db.clone(), TenantRegistry::new(db.clone()), emitter.clone());
+        let hooks = crate::wiring::hooks(&registry, &settings, &grants).unwrap();
+        let pipeline = Pipeline::new(registry.clone(), Arc::new(hooks), emitter.clone());
+        let loader = Loader::new(registry.clone(), emitter.clone());
+        let provisioner = Provisioner::new(pipeline.clone(), loader, settings, Arc::new(CoreSegments::new(None)));
+        (registry, emitter, grants, pipeline, provisioner)
+    }
+}
+
+/// `tenant-a` and `tenant-b` provisioned on `tdb`, `a`'s admin granted platform admin.
+async fn provision_both(tdb: &TestDatabase) {
+    let db = tdb.db();
+    let (_, emitter, _, _, provisioner) = Parts::on(&db).await;
+    let a = provision(&db, &provisioner, &emitter, "tenant-a").await;
+    provision(&db, &provisioner, &emitter, "tenant-b").await;
+    let mut tx = db.begin_platform("test-bootstrap").await.unwrap();
+    let granted = grant_platform_admin(&emitter, &mut tx, a.id, a.admin).await.unwrap();
+    emitter.outbox().commit_platform(tx, granted.pending).await.unwrap();
+}
+
+/// A migrated database with both tenants. Without platform settings it is a copy of one
+/// template per Postgres server, provisioned once (its outbox rows still pending, as after a
+/// provision here); platform settings are written first, so those tenants are provisioned per test.
+async fn provisioned(pool: PgPoolOptions, connect: PgConnectOptions, platform: &[(&str, &str)]) -> TestDatabase {
+    if platform.is_empty() {
+        let sets = [crate::schema::migrations()];
+        let fingerprint = kn_db::testing::migrations_fingerprint(
+            &sets,
+            &format!("{}\nauthz_it two tenants", env!("CARGO_PKG_VERSION")),
+        );
+        return TestDatabase::provision_from_template(pool, connect, &fingerprint, async |tdb| {
+            crate::testing::migrate(tdb).await;
+            provision_both(tdb).await;
+        })
+        .await;
+    }
+    let tdb = migrated(pool, connect).await;
+    for (key, value) in platform {
+        tdb.run_as_platform(&format!(
+            "DELETE FROM setting_platform_value WHERE key = '{key}'; \
+             INSERT INTO setting_platform_value (id, scope, key, value, updated_at) \
+             VALUES (gen_random_uuid(), 'platform', '{key}', '{value}', now())"
+        ))
+        .await;
+    }
+    provision_both(&tdb).await;
+    tdb
+}
+
+/// The tenant `slug` of [`provisioned`] and its first admin.
+async fn provisioned_tenant(tdb: &TestDatabase, slug: &'static str) -> T {
+    let mut admin = tdb.admin().await;
+    let (id, user): (Uuid, Uuid) = sqlx::query_as(
+        "SELECT t.id, u.id FROM tenant t JOIN platform_user u ON u.tenant_id = t.id \
+         WHERE t.slug = $1 AND u.email = $2",
+    )
+    .bind(slug)
+    .bind(format!("admin@{slug}.example.com"))
+    .fetch_one(&mut admin)
+    .await
+    .unwrap();
+    T {
+        id: TenantId::from_uuid(id).unwrap(),
+        slug,
+        admin: user,
+    }
+}
+
 impl Harness {
     async fn new(pool: PgPoolOptions, connect: PgConnectOptions) -> Self {
         Self::with_pool_limit(pool, connect, None).await
@@ -136,15 +213,7 @@ impl Harness {
         platform: &[(&str, &str)],
         notify: Option<url::Url>,
     ) -> Self {
-        let tdb = migrated(pool, connect).await;
-        for (key, value) in platform {
-            tdb.run_as_platform(&format!(
-                "DELETE FROM setting_platform_value WHERE key = '{key}'; \
-                 INSERT INTO setting_platform_value (id, scope, key, value, updated_at) \
-                 VALUES (gen_random_uuid(), 'platform', '{key}', '{value}', now())"
-            ))
-            .await;
-        }
+        let tdb = provisioned(pool, connect, platform).await;
         let db = if let Some(max) = max {
             let mut configuration = tdb.database();
             configuration.pool_max = max;
@@ -157,26 +226,15 @@ impl Harness {
 
     /// Every connection through PgBouncer in transaction mode.
     async fn through_pgbouncer(pool: PgPoolOptions, connect: PgConnectOptions) -> Self {
-        let tdb = migrated(pool, connect).await;
+        let tdb = provisioned(pool, connect, &[]).await;
         let db = tdb.db_for(&tdb.database_via_pgbouncer());
         Self::on(tdb, db, false, None).await
     }
 
     async fn on(tdb: TestDatabase, db: Db, private: bool, notify: Option<url::Url>) -> Self {
-        let settings = crate::settings::over(&db, &TenantRegistry::new(db.clone()));
-        settings.load().await.unwrap();
-        let registry = Arc::new(crate::wiring::registry().unwrap());
-        let emitter = crate::testing::emitter_on(&db).await;
-        let grants = Grants::new(db.clone(), TenantRegistry::new(db.clone()), emitter.clone());
-        let hooks = crate::wiring::hooks(&registry, &settings, &grants).unwrap();
-        let pipeline = Pipeline::new(registry.clone(), Arc::new(hooks), emitter.clone());
-        let loader = Loader::new(registry.clone(), emitter.clone());
-        let provisioner = Provisioner::new(pipeline.clone(), loader, settings, Arc::new(CoreSegments::new(None)));
-        let a = provision(&db, &provisioner, &emitter, "tenant-a").await;
-        let b = provision(&db, &provisioner, &emitter, "tenant-b").await;
-        let mut tx = db.begin_platform("test-bootstrap").await.unwrap();
-        let granted = grant_platform_admin(&emitter, &mut tx, a.id, a.admin).await.unwrap();
-        emitter.outbox().commit_platform(tx, granted.pending).await.unwrap();
+        let (registry, emitter, grants, pipeline, _) = Parts::on(&db).await;
+        let a = provisioned_tenant(&tdb, "tenant-a").await;
+        let b = provisioned_tenant(&tdb, "tenant-b").await;
         let (server, nats) = if private { private_nats().await } else { nats().await };
         // As `settings::connect`: the service's transactions take their timeouts from settings
         // (`db.tenant-tx.statement-timeout-ms`, …), which a kn-dev spec p3/06 C13 test lowers.
