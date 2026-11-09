@@ -4,8 +4,8 @@
 > user's attribution and a change source to the record write pipeline, a lock check to that
 > pipeline, a read scope for two system collections, and a pending approver's read to owner scope
 > (CLAUDE.md rule 10, kn-core authz paths). Reviewed by the reviewer bot on 2026-11-08 (2 blockers,
-> 10 major, 8 minor); every finding is accepted and answered in this revision (§9). One question
-> for Craig (Q1).
+> 10 major, 8 minor); every finding is accepted and answered in this revision (§9). Craig accepted
+> Q1's recommendation on 2026-11-08 ("Accept Q1"): C17.
 > **Repos:** kn-core (the `approval-processes` config type and its validator, the
 > `approval-requests` and `approval-assignments` collections and their actions, the lock check,
 > `PlatformWriter::APPROVALS`, the `APPROVAL` change source, the read scopes, the `approval.submit`
@@ -112,8 +112,8 @@ The inbox, record-page actions and the timeline are slice 12. Its cases are
 | C13 | **Requests and assignments have their own read scope.** Both are system collections with `fieldGrants: false`, read only through a typed scope that the access stage makes (spec p2/24 §2's one maker, two new consumer rows): a request is readable by its submitter, its approvers (any step) and approvals admins; an assignment by its approver, its request's submitter and approvals admins. The record's readers read through the record: `filter[collection][eq]=<name>&filter[record][eq]=<id>`, each needing the other (`400 required` alone), runs the record's read gate as the caller first and, when it passes, scopes the query to that record's requests, or their assignments; otherwise it answers an empty page. A request or assignment outside the caller's scope is `404`. The same scope serves get, list, aggregate (slice 12's counts), realtime and `include` from either collection; `include=record` authorizes the record as its own collection does, and `include=process` needs `MANAGE_APPROVALS`. Neither takes `DELETE`, and assignments take no `POST`: `405`. | yes | today every tenant user reads every approval (inventory note) |
 | C14 | **A pending approver reads the record.** On an owner-scoped collection (spec p2/25), the owner template's `read` forbid admits a record for which the caller is a pending approver. A new `OwnerRule` variant, `PendingApprover`, is built from the type like the owner branch (never by reading the residual): `sql::build` lowers it to `EXISTS (SELECT 1 FROM approval_assignment a JOIN approval_request r ON r.id = a.request_id WHERE r.tenant_id = $tenant AND r.collection_id = <this collection's id> AND r.record_id = <row>.id AND r.status = 'PENDING' AND a.approver_id = $caller AND a.status = 'PENDING')`, and `eval::matches` decides it against the caller's loaded pending `(collection, record)` pairs. Every read path that uses owner scope takes it: get, list, `include`, aggregate, `_history`, search (spec p2/32), the record tools and realtime, where the disjunct is undecidable from the event and the subscriber re-reads (a re-read per non-owner subscriber of that collection while it has pending requests). `edit` and `delete` are unchanged, a guest has no such branch, and the profile's object read and field grants still apply. Amended in spec p2/25 → Owner template. | yes | an approver who cannot see the record approves blind; owner scope would hide a subordinate's record from the manager who approves it |
 | C15 | **`approval.submit`** is a `flow-tools` entry (`kind: core`, `category: approvals`, usable from every trigger type): input `{collection, id, process?, comment?}` (`process` by its natural key `name`), output the request as a resource object, as the run's actor through C3 (run identity, spec p3/06 C2; rate admission as p3/06 D5). `collection` needs flow access `write` (spec p3/06 C12); `collection` and `process` literals are checked on save (`400 reference`, `409 IN_USE` on delete). Errors: `Approval.NotApplicable` (`APPROVAL_NOT_APPLICABLE`, `APPROVAL_PENDING`, `APPROVER_UNAVAILABLE`), `Approval.OutcomeRefused` (`APPROVAL_OUTCOME_REFUSED`), and the record errors of spec p3/06 C6 for the gate. `timeoutSeconds` 30, `maxTimeoutSeconds` 60, default retry `Record.Busy` ×2, `idempotent: true` (its writes commit with the step, spec p3/06 C7). | yes | R13 through the same entry as the API; a flow's submit is the run actor's, not a platform's |
-| C16 | **The process editor is a seeded view** at the setup route `approvals` (README design call 8, spec p2/41), shown to approvals admins: the list (name, collection, active, order) and the generated config-type editor of spec p2/19, with `x-kn-ref` pickers for the collection, users and fields and the `formula.boolean` editor for conditions. A field update's `value` is a JSON value input, typed by the save check, not by the picker. No block is new. A setup route needs a setup-grade permission (spec p2/41), hence Q1. | yes | the inventory row's `ui-route:/:tenantSlug/approvals` |
-| C17 | **`MANAGE_APPROVALS` says what it grants** in the catalog's description (Q1's recommendation: "Define approval processes and free stuck requests. Admin-grade: a process writes fields on submitted records within its author's rights, and its approvers read records owner scope would hide."). | yes | the profile editor tells an admin what they hand out |
+| C16 | **The process editor is a seeded view** at the setup route `approvals` (README design call 8, spec p2/41), shown to approvals admins: the list (name, collection, active, order) and the generated config-type editor of spec p2/19, with `x-kn-ref` pickers for the collection, users and fields and the `formula.boolean` editor for conditions. A field update's `value` is a JSON value input, typed by the save check, not by the picker. No block is new. A setup route needs a setup-grade permission (spec p2/41), which `MANAGE_APPROVALS` is (C17). | yes | the inventory row's `ui-route:/:tenantSlug/approvals` |
+| C17 | **`MANAGE_APPROVALS` is admin-grade** (Q1, Craig 2026-11-08). (a) The catalog marks it `setupGrade: true`, and its description says what it grants: "Define approval processes and free stuck requests. Admin-grade: a process writes fields on submitted records within its author's rights, and its approvers read records owner scope would hide." (b) kn-core's package no longer grants it to Contract Manager; an installed tenant's profile follows spec p2/36's upgrade rules. Spec p2/41's ordinary permissions become three (`API_ACCESS`, `MANAGE_LISTVIEWS`, `VIEW_CREDENTIALS`; amended in this PR), and kn-core's `no_ordinary_profile_holds_a_setup_grade_permission` drops it. (c) C12's author bound stays, for custom profiles that hold it. Deciding a request needs no permission (C5). | yes | the profile editor tells an admin what they hand out; C16's setup route needs a setup-grade permission |
 | C18 | **Requests and assignments are written as `APPROVALS` too.** Their rows go through the pipeline with the same attribution (C9, C10), so every change is a record event through the outbox (rule 8) and realtime serves it under C13's scope. | yes | slice 12's inbox and the record page update live |
 
 ## 4. Not ported
@@ -132,7 +132,8 @@ The inbox, record-page actions and the timeline are slice 12. Its cases are
 
 ## 5. Open questions
 
-- **Q1. Who may define approval processes?** A process writes fields past grants (C9) and its
+- **Q1. Who may define approval processes?** *Decided (Craig, 2026-11-08: "Accept Q1"): all three
+  parts of the recommendation, built as C17.* The question as asked: A process writes fields past grants (C9) and its
   approvers read records owner scope would hide (C14), so authoring one is admin power. Today's
   catalog makes `MANAGE_APPROVALS` an ordinary permission (spec p2/41 lists it among the four that
   are not setup-grade, "seeded on Standard User and similar profiles"), and kn-core's seed grants
@@ -223,6 +224,7 @@ Design calls open to review:
 | C14 | `core_authz::owner::pending_approver_admits_only_its_record` (record A not B; the same id in another collection), `…::decided_assignment_admits_nothing`, `…::sql_and_eval_agree` (the differential, with a concrete pending set), `…::realtime_re_reads_for_a_pending_approver` | kn-core |
 | C15 | `core_flows::tools::approval::submit_errors_have_flow_names` | kn-core |
 | C16 | `core_metadata::seed::the_approval_views_validate` | kn-core |
+| C17 | `core_model::package::contract_manager_has_no_manage_approvals`, `…::manage_approvals_is_setup_grade` (and `no_ordinary_profile_holds_a_setup_grade_permission` without it) | kn-core |
 | C18 | `core_approvals::events::request_and_assignment_changes_are_record_events` | kn-core |
 
 ## 7. Contracts touched
@@ -249,10 +251,9 @@ Design calls open to review:
 In this PR: spec p2/24 §2 (two read-scope consumer rows) and §3 (`APPROVALS`, its attribution
 constructor); spec p2/25 → Owner template (C14); spec p2/26 (rules run for `APPROVALS`, M4); spec
 p2/30 C5, C6 and the `change_source` CHECK (C10); spec p3/06 C6 (`RECORD_LOCKED`); README design
-call 7 (C6). With the build: kn-core `CLAUDE.md` (the approvals crate, `APPROVALS`, the lock
+call 7 (C6); spec p2/41's ordinary permissions (C17). With the build: kn-core `CLAUDE.md` (the approvals crate, `APPROVALS`, the lock
 check), `docs/schema.md` (the three tables, the partial unique index, `data_record_version`'s new
-column and CHECK); spec p2/41's ordinary-permission list (if Q1 is accepted);
-`inventory/features.yaml` (`core.approvals.processes`, `core.approvals.runtime` → `tests`, green
+column and CHECK); `inventory/features.yaml` (`core.approvals.processes`, `core.approvals.runtime` → `tests`, green
 when built); this status line.
 
 ## 9. Review

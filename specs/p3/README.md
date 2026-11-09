@@ -10,7 +10,7 @@ final gate runs (candidate p2-b12). Specs [01](01-jobs-schedules.md),
 [02](02-flow-definitions.md), [03](03-flow-runs.md), [04](04-retention.md) and [05](05-credentials-vault.md) are reviewed: Craig approved all
 five on 2026-11-08 ("i approve them all"), so their kn-protocol PRs and implementer sessions may
 start, wave by wave (→ Order and waves). Spec [06](06-record-tools.md) is drafted; Craig
-decided its Q1 (→ Decisions). Spec [11](11-approvals.md) is drafted, with one question for Craig (its Q1). The rest are written just in time. Nothing is built. Craig decided
+decided its Q1 (→ Decisions). Spec [11](11-approvals.md) is drafted; Craig decided its Q1 (→ Decisions). The rest are written just in time. Nothing is built. Craig decided
 Q1–Q6 as recommended on 2026-11-08 (→ Decisions).
 
 **Scope.** Today's automation jobs, each with the simplest design that does the job: a tenant
@@ -285,3 +285,7 @@ them.
   with its actor's permissions, so authoring flows is acting as other users: the permission says so,
   the seeded Solution Manager profile loses it, and naming or editing another user's `runAs`, or
   retrying their run, needs a superset of that user's grants (spec p3/06 C17).
+- **Spec p3/11 Q1. `MANAGE_APPROVALS` is admin-grade** (Craig, 2026-11-08: "Accept Q1"). A process
+  writes fields past grants and its approvers read records owner scope would hide, so the
+  permission becomes setup-grade, says so, and leaves the seeded Contract Manager profile (spec
+  p3/11 C17).
