@@ -1,6 +1,6 @@
 # P3.09 — Event triggers: flows started by catalog events on `KELTA_EVENTS`
 
-> **Status:** 🟡 Spec reviewed (Craig, 2026-11-09: "auto approve everything"); drafted 2026-11-09. Field errors follow the platform: `400` at the field's
+> **Status:** ✅ Built (2026-11-09). Released in kn-core v0.43.0; `kn` pins it at kn-dev [#459](https://github.com/kelta-io/kn-dev/pull/459). PRs: kn-core [#180](https://github.com/kelta-io/kn-core/pull/180); kn-sdk-rust [#71](https://github.com/kelta-io/kn-sdk-rust/pull/71) (v0.27.0); kn-protocol [#166](https://github.com/kelta-io/kn-protocol/pull/166). The 10 `@p3-09` cases and `streams.spec.ts` (`KELTA_EVENTS`) passed with `KN_PHASE=3` on a local all-in-one test stack of that pin. Spec reviewed (Craig, 2026-11-09: "auto approve everything"); drafted 2026-11-09. Field errors follow the platform: `400` at the field's
 > pointer with a camelCase constraint code from `errors.yaml` → `constraints` (spec p2/08); `422`
 > stays for checks inside `definition` and for action refusals (spec p3/02 D3, D4).
 > **Repos:** kn-core (the `event` trigger type; `triggerable`, `readPermission` and `inputSchema` on
