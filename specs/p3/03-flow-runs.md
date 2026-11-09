@@ -1,8 +1,8 @@
 # P3.03 — Flow runs: the engine, runs and step logs, subflows, the `flow.run` job type
 
 > **Status:** ✅ Built 2026-11-09: kelta-io/kn-protocol#158 and #159; kelta-io/kn-core#174
-> (v0.39.0); `kn` is pinned with slice p3/04's pin (kn-core v0.40.0, on kn-sdk-rust v0.26.0, which
-> carries this slice). `acceptance/automation/tests/flow-runs.spec.ts` passed 25/25 twice on a local
+> (v0.39.0); `kn` is pinned with slice p3/04's pin, kelta-io/kn-dev#449 (kn-core v0.40.0, on
+> kn-sdk-rust v0.26.0, which carries this slice). `acceptance/automation/tests/flow-runs.spec.ts` passed 25/25 twice on a local
 > all-in-one test stack built from the slice's kn-core branch. Spec reviewed (Craig, 2026-11-08: "i approve them all";
 > drafted 2026-11-08). Field errors follow the platform (2026-11-08): `400` at the
 > field's pointer with a camelCase constraint code from `errors.yaml` → `constraints` (spec p2/08,
