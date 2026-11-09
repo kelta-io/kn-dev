@@ -4,8 +4,10 @@
  *
  * Kelta Next only. Black-box through `/api/config-git-pushes`, the settings routes, the export and
  * `/api/job-runs`, against the GitHub stand-in (support/git.ts): no case reaches github.com.
- * Status (2026-11-09): written with the spec, not yet run; every case skips until slice p3/15 is
- * built. Environment: support/api.ts and support/git.ts.
+ * Status (2026-11-09): slice p3/15 is built (kn-core#176, first in kn-core v0.44.0); all 32 cases
+ * passed twice on a local all-in-one test stack with the Phase 3 test overlay (`KN_PHASE=3
+ * KN_SLICES=p3/15`). `forSlice('p3/15')` stays: it tags the cases for the Phase 3 gate.
+ * Environment: support/api.ts and support/git.ts.
  *
  * The cases run in order: they share the git tenant's connection, which each case sets for its own
  * fresh repository and removes afterwards. The git tenant is one no other case writes, so its
