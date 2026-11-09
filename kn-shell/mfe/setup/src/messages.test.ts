@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { createTranslate } from '@kn/ui';
 import { describe, expect, it } from 'vitest';
 import { MESSAGES } from '../../../src/i18n/messages.ts';
+import { codeSegment, TEST_CODES } from './core/credentials.ts';
 import { SETUP_MESSAGES } from './i18n.ts';
 
 const SRC = join(process.cwd(), 'mfe', 'setup', 'src');
@@ -23,6 +24,7 @@ function sourceFiles(dir: string): string[] {
 const TEMPLATE_KEYS: Readonly<Record<string, readonly string[]>> = {
   'core.wizard.template.': ['custom'],
   'core.quotas.state.': ['unlimited', 'unknown', 'within', 'at', 'over'],
+  'core.credentialTest.code.': TEST_CODES.map(codeSegment),
 };
 
 describe('setup messages', () => {

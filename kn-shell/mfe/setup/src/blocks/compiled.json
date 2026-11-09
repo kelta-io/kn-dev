@@ -286,6 +286,39 @@
   },
   {
     "events": [],
+    "key": "kn.credential-editor",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "listRoute": {
+          "type": "string"
+        },
+        "recordRoute": {
+          "type": "string"
+        },
+        "resource": {
+          "default": "credentials",
+          "enum": [
+            "credentials",
+            "platform-credentials"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "resource"
+      ],
+      "type": "object"
+    },
+    "slots": [],
+    "version": "1.0.0"
+  },
+  {
+    "events": [],
     "key": "kn.dependants-list",
     "props": {
       "additionalProperties": false,
@@ -397,6 +430,17 @@
           "type": "string"
         }
       },
+      "type": "object"
+    },
+    "slots": [],
+    "version": "1.0.0"
+  },
+  {
+    "events": [],
+    "key": "kn.platform-credentials",
+    "props": {
+      "additionalProperties": false,
+      "properties": {},
       "type": "object"
     },
     "slots": [],

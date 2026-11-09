@@ -9,3 +9,9 @@ export const COMPONENTS = 'components';
 export const THEMES = 'ui-themes';
 export const SLOT_ASSIGNMENTS = 'ui-slot-assignments';
 export const VIEWS = 'ui-views';
+// The vault's resources (kn-dev spec p3/05 C11, C15).
+export const CREDENTIALS = 'credentials';
+export const CREDENTIAL_TYPES = 'credential-types';
+export const CREDENTIAL_TESTS = 'credential-tests';
+export const PLATFORM_CREDENTIALS = 'platform-credentials';
+export const PLATFORM_CREDENTIAL_TESTS = 'platform-credential-tests';

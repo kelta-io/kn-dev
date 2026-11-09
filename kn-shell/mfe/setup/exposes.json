@@ -243,5 +243,20 @@
     "kind": "block",
     "entry": "src/chrome/index.ts",
     "export": "outletBlock"
+  },
+  "core.credentials.test": {
+    "kind": "action",
+    "entry": "src/core/actions.ts",
+    "export": "credentialTestAction"
+  },
+  "kn.platform-credentials": {
+    "kind": "block",
+    "entry": "src/blocks/index.ts",
+    "export": "platformCredentialsBlock"
+  },
+  "kn.credential-editor": {
+    "kind": "block",
+    "entry": "src/blocks/index.ts",
+    "export": "credentialEditorBlock"
   }
 }

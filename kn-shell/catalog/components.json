@@ -76,6 +76,54 @@
       "a11y": {
         "keyboard": [
           {
+            "action": "Closes the dialog.",
+            "keys": "Escape"
+          }
+        ],
+        "notes": "Returns focus to the record action menu; the result is a live status with its code, never the destination's answer.",
+        "pattern": "dialog"
+      },
+      "authorPermission": "MANAGE_CREDENTIALS",
+      "bundle": "setup",
+      "category": "actions",
+      "codeExport": null,
+      "description": "Tests a stored credential after explicit confirmation by posting credential-tests, and shows the status and code; never displays the secret.",
+      "displayName": "Test credential",
+      "events": [],
+      "icon": "check-circle",
+      "key": "core.credentials.test",
+      "placements": [
+        "record-action"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "slots": [],
+      "testIds": {
+        "parts": [
+          {
+            "description": "Confirms one test; disabled while pending.",
+            "id": "credential-test-confirm"
+          },
+          {
+            "description": "Closes without starting another test.",
+            "id": "credential-test-close"
+          },
+          {
+            "description": "The test's status and code.",
+            "id": "credential-test-result"
+          }
+        ],
+        "root": "credential-test-dialog"
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "keyboard": [
+          {
             "action": "Closes the dialog without a change.",
             "keys": "Escape"
           }
@@ -2023,6 +2071,112 @@
           }
         ],
         "root": null
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "keyboard": [
+          {
+            "action": "Moves through the fields and the buttons; Enter on Save saves.",
+            "keys": "Tab"
+          }
+        ],
+        "notes": "Every control is labelled; a secret control is a masked input that is never prefilled; an error is shown with the form.",
+        "pattern": "form"
+      },
+      "authorPermission": "MANAGE_CREDENTIALS",
+      "bundle": "setup",
+      "category": "setup",
+      "codeExport": null,
+      "description": "Creates or edits one credential from its type's schemas, with a write-only secret (blank keeps it, Clear removes it), and tests or deletes it.",
+      "displayName": "Credential editor",
+      "events": [],
+      "icon": "key",
+      "key": "kn.credential-editor",
+      "placements": [
+        "view"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "description": "The credential's id; a route binds it to a path parameter. Empty creates one.",
+            "title": "Credential",
+            "type": "string",
+            "x-kn-bindable": true,
+            "x-kn-order": 1
+          },
+          "listRoute": {
+            "description": "Opened after a delete or Cancel.",
+            "title": "List route",
+            "type": "string",
+            "x-kn-order": 2,
+            "x-kn-ref": {
+              "by": "key",
+              "onDelete": "restrict",
+              "scope": "tenant",
+              "type": "ui-routes"
+            }
+          },
+          "recordRoute": {
+            "description": "Opened with the new id after a create.",
+            "title": "Credential route",
+            "type": "string",
+            "x-kn-order": 3,
+            "x-kn-ref": {
+              "by": "key",
+              "onDelete": "restrict",
+              "scope": "tenant",
+              "type": "ui-routes"
+            }
+          },
+          "resource": {
+            "default": "credentials",
+            "description": "A tenant's credentials or the platform's.",
+            "enum": [
+              "credentials",
+              "platform-credentials"
+            ],
+            "title": "Resource",
+            "type": "string",
+            "x-kn-order": 0
+          }
+        },
+        "required": [
+          "resource"
+        ],
+        "type": "object"
+      },
+      "slots": [],
+      "testIds": {
+        "parts": [
+          {
+            "description": "The form: the type, name, labels, properties and secret.",
+            "id": "credential-editor-form"
+          },
+          {
+            "description": "Saves the credential.",
+            "id": "credential-editor-save"
+          },
+          {
+            "description": "Clears the stored secret on the next save.",
+            "id": "credential-editor-clear-secret"
+          },
+          {
+            "description": "The outcome of the last save.",
+            "id": "credential-editor-notice"
+          },
+          {
+            "description": "Opens the test dialog.",
+            "id": "credential-editor-test"
+          },
+          {
+            "description": "Deletes the credential after a confirm.",
+            "id": "credential-editor-delete"
+          }
+        ],
+        "root": "credential-editor"
       },
       "version": "1.0.0"
     },
@@ -4204,6 +4358,40 @@
         "root": null
       },
       "version": "1.1.0"
+    },
+    {
+      "a11y": {
+        "keyboard": [
+          {
+            "action": "Moves through the rows, the editor and their actions.",
+            "keys": "Tab"
+          }
+        ],
+        "notes": "A labelled table and editor; the secret control is write-only (blank keeps the stored secret); loading, empty and error states are distinct, and an error has Retry.",
+        "pattern": "table"
+      },
+      "bundle": "setup",
+      "category": "setup",
+      "codeExport": null,
+      "description": "Lists, creates, edits, tests and deletes the platform's credentials (/api/admin/platform-credentials); the secret is write-only.",
+      "displayName": "Platform credentials",
+      "events": [],
+      "icon": "key",
+      "key": "kn.platform-credentials",
+      "placements": [
+        "view"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "slots": [],
+      "testIds": {
+        "parts": [],
+        "root": null
+      },
+      "version": "1.0.0"
     },
     {
       "a11y": {

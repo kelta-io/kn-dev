@@ -21,6 +21,7 @@ import {
   settingsDescriptor,
   tenantsDescriptor,
 } from './config.ts';
+import { credentialEditorDescriptor, credentialsTestDescriptor, platformCredentialsDescriptor } from './credentials.ts';
 import {
   adminChangesDescriptor,
   collectionBasicsDescriptor,
@@ -95,4 +96,8 @@ export const DESCRIPTORS: readonly ComponentDescriptor[] = [
   collectionsDeleteDescriptor,
   profilesEditDescriptor,
   profilesCopyDescriptor,
+  // Spec p3/05: the vault's pages.
+  credentialsTestDescriptor,
+  platformCredentialsDescriptor,
+  credentialEditorDescriptor,
 ];

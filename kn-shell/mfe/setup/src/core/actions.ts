@@ -6,6 +6,7 @@ import type { Messages } from '@kn/ui';
 import { CollectionDeleteDialog } from '../blocks/pages/collections/actions.tsx';
 import { ProfileCopyAction, ProfileEditAction } from '../blocks/pages/profiles/actions.tsx';
 import { SETUP_MESSAGES } from '../i18n.ts';
+import { CredentialTestRecordDialog } from './credentialTest.tsx';
 import { SignInLinkDialog } from './signInLink.tsx';
 import { UserApiTokensDialog } from './userApiTokens.tsx';
 import { UserInvitationDialog, UserPasswordResetDialog } from './userDelivery.tsx';
@@ -70,5 +71,17 @@ export const profileCopyAction: RecordAction & { readonly messages: Messages } =
   labelKey: 'core.profiles.copy',
   visible: ({ permissions }) => permissions.systemPermissions.MANAGE_USERS === true,
   Dialog: ProfileCopyAction,
+  messages: SETUP_MESSAGES,
+};
+
+/**
+ * `core.credentials.test` (kn-dev spec p3/05 C15, C21): a confirmed test of the credential's stored
+ * secret, showing its status and code. Testing needs `MANAGE_CREDENTIALS`; a PAT may test.
+ */
+export const credentialTestAction: RecordAction & { readonly messages: Messages } = {
+  key: 'core.credentials.test',
+  labelKey: 'core.credentialTest.action',
+  visible: ({ permissions }) => permissions.systemPermissions.MANAGE_CREDENTIALS === true,
+  Dialog: CredentialTestRecordDialog,
   messages: SETUP_MESSAGES,
 };
