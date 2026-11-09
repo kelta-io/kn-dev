@@ -33,7 +33,7 @@
       "type": "object",
       "properties": {
         "record": {"description": "The submitted record: polymorphic, its type is `collection`. `include=record` authorizes it as its own collection does."},
-        "process": {"description": "The `approval-processes` row it started from (`include=process` needs `MANAGE_APPROVALS`)."},
+        "process": {"description": "The `approval-processes` row it started from (`include=process` needs the read of `approval-processes`)."},
         "submittedBy": {"description": "`users`: the submitter."},
         "completedBy": {"description": "`users`: the recalling or cancelling user, the last approver or the rejecter; null while pending."},
         "assignments": {"description": "To-many `approval-assignments` of the request."}

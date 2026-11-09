@@ -5,8 +5,10 @@ openapi: 3.1.0
 info:
   title: Kelta Next approvals
   version: 1.0.0
-  description: 'Approvals (kn-dev spec p3/11). `approval-processes` is a config type on the generic record routes, read
-    and written with `MANAGE_APPROVALS` (`schemas/approvals/approval-process.v1.schema.json`). `approval-requests` (one
+  description: 'Approvals (kn-dev spec p3/11). `approval-processes` is a config type on the generic record routes,
+    written with `MANAGE_APPROVALS` and read by approvals admins and by every definer of collections
+    (`CUSTOMIZE_APPLICATION`, `MODIFY_ALL_DATA`), whose fields and collections a process names (B15)
+    (`schemas/approvals/approval-process.v1.schema.json`). `approval-requests` (one
     per submission) and `approval-assignments` (one per approver of a started step) are runtime system collections served
     by the generic record routes (`openapi/core/records.yaml`): list grammar, sparse fieldsets and `include` as for any
     collection. Submit is a create of a request; recall and cancel are updates of it; approve and reject are updates of
@@ -19,7 +21,7 @@ info:
     the other (`400 required` alone), the pair runs the record''s read gate as the caller first and answers an empty page
     when it refuses; a guest is refused it (`403`, spec p3/12 C5). Anything outside the scope is `404`. The same scope
     serves get, list, aggregate, realtime and `include`; `include=record` authorizes the record as its own collection
-    does, and `include=process` needs `MANAGE_APPROVALS`.
+    does, and `include=process` needs the read of `approval-processes`.
 
 
     While a record has a `PENDING` request, its updates and deletes are `409 RECORD_LOCKED` for every actor but a platform
