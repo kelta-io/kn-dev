@@ -177,7 +177,7 @@ As built (B10): kn-core's retention tests are in `kn_core::records_it::retention
 | C6 | `ri::deletes_publish_no_event_and_write_no_version` (outbox, `record_version` unchanged) | kn-core integration |
 | C7 | `ri::a_run_touches_only_its_tenant` | kn-core integration |
 | C8 | `ri::job_runs_keeps_non_final_and_each_jobs_newest` | kn-core integration |
-| R1, R2, C9 | with `core.flow-runs.retention` (B9): `root_runs_go_with_descendants_and_steps`, `a_flows_retention_days_replaces_the_setting_both_ways`, `a_deleted_flows_runs_use_the_setting`, `a_child_of_a_running_root_stays` | kn-core integration |
+| R1, R2, C9 | `ri::root_runs_go_with_descendants_and_steps`, `::a_flows_retention_days_replaces_the_setting_both_ways`, `::a_deleted_flows_runs_use_the_setting`, `::a_child_of_a_running_root_stays` (B9) | kn-core integration |
 | C10 | `kn_core::audit::retention_it::deletes_old_entries_and_lowers_storage_usage`, `::receipts_stay_and_a_late_duplicate_is_acknowledged`, `::an_armed_run_is_audited`, `::dry_run_writes_no_audit_entry` | kn-core integration |
 | C10, C12 | `core_settings::seed::tests::audit_and_pat_retention_settings_are_guards` | kn-core |
 | R4, C11 | `ri::age_and_cap_both_apply_to_config_and_record_versions`, `::a_records_newest_version_is_never_deleted`, `::a_removed_version_is_404_on_history_and_diff` | kn-core integration |
@@ -256,11 +256,14 @@ Design calls the build made where the spec left a question open, and one fix the
   the cutoff on. The passes share each table's `retention.max-batches`, so the bound is per table
   as C4 says, and no version is counted twice. One select for both would make the cutoff
   non-bounding and could scan a whole table.
-- **B9. Flow runs wait for slice 03.** `core.flow-runs.retention`, its seeded row
-  `flow-runs-retention` and the `flows.log-retention.*` settings join `job-types` with slice 03's
-  `flow_run` tables (C9: catalog entries join with their engines). The black-box suite's
-  `RETENTION` list includes the type only once the stack has built p3/03
-  (`acceptance/automation/support/retention.ts`).
+- **B9. Flow runs joined with slice 03.** `core.flow-runs.retention`, its seeded row
+  `flow-runs-retention` and the `flows.log-retention.*` settings joined `job-types` in kn-core
+  v0.40.0, the first release after slice 03's `flow_run` tables (C9: catalog entries join with
+  their engines). The sweep selects final root runs (`parent_run_id` null) through
+  `flow_run_finished`, skips a root with a run still open below it (`root_run_id`), and deletes
+  each root with its tree (`flow_run_step` rows go by cascade); `matched` and `deleted` count root
+  runs. The black-box suite's `RETENTION` list includes the type only once the stack has built
+  p3/03 (`acceptance/automation/support/retention.ts`).
 - **B10. Test paths.** kn-core's retention tests live beside slice 01's job tests
   (`kn_core::records_it::retention`) and the audit integration tests
   (`kn_core::audit::retention_it`), not in per-crate `core_*::retention` modules: they need the
