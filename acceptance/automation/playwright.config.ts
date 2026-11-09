@@ -1,6 +1,7 @@
 // The acceptance/automation/ suite: black-box specs for Kelta Next's Phase 3 automation (scheduled
 // jobs, flows, approvals). Kelta Next only; see README.md for the environment. One worker: the
-// specs share tenant A and its job scheduler, and some cases wait for a scheduled run.
+// specs share tenant A and its job scheduler, and some cases wait for a scheduled run. The flow
+// designer's cases (spec p3/13) drive a browser; UI_SECURE_ORIGINS works as in acceptance/ui-runtime.
 import { defineConfig } from "@playwright/test";
 
 export default defineConfig({
@@ -12,5 +13,13 @@ export default defineConfig({
   timeout: 300_000,
   expect: { timeout: 15_000 },
   reporter: process.env.CI ? [["list"], ["html", { open: "never" }], ["junit"]] : [["list"]],
-  use: { trace: "retain-on-failure" },
+  use: {
+    trace: "retain-on-failure",
+    ...(process.env.UI_SECURE_ORIGINS === "1"
+      ? {
+          channel: "chromium",
+          launchOptions: { args: [`--unsafely-treat-insecure-origin-as-secure=${process.env.UI_BASE_URL}`] },
+        }
+      : {}),
+  },
 });

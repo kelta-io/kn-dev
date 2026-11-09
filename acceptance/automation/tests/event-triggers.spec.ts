@@ -230,7 +230,7 @@ test.describe('P3.09 event triggers', forSlice('p3/09'), () => {
       runAs: await ownEmail(request, admin),
       inputSchema: { type: 'object', properties: { amount: { type: 'number' } } },
     });
-    expectError(result, 400, 'inputSchemaFromEvent', '/data/attributes/inputSchema');
+    expectError(result, 400, 'inputSchemaNotAllowed', '/data/attributes/inputSchema');
   });
 
   test('an event flow cannot be activated without runAs', async ({ request }) => {
