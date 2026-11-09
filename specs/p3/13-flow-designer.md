@@ -1,7 +1,8 @@
 # P3.13 — Flow designer: flows, runs and schedules as setup views
 
 > **Status:** ✅ Built 2026-11-09: kelta-io/kn-protocol#165; kelta-io/kn-sdk-web#69 (v0.6.0);
-> kelta-io/kn-core#179, #181 and #182 (`kn` takes them with kn-core's next release and pin);
+> kelta-io/kn-core#179, #181 and #182 (v0.42.0; `kn` is pinned with it and kn-shell v0.8.1 by
+> kelta-io/kn-dev#456);
 > kelta-io/kn-shell#90, #92 and #93 (v0.8.0, v0.8.1). `acceptance/automation/tests/flow-designer.spec.ts`
 > passed 18/18 twice on a local all-in-one test stack at `KN_PHASE=3`, built from those branches.
 > Spec reviewed (Craig, 2026-11-09: "auto approve everything"); drafted 2026-11-09. Not a
