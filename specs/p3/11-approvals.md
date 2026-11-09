@@ -127,7 +127,7 @@ The inbox, record-page actions and the timeline are slice 12. Its cases are
 | The flow handler name `SUBMIT_FOR_APPROVAL` and its `processId` config | C15; the converter maps it | `SubmitForApprovalActionHandler.java:31-45` |
 | A process with no steps | `steps` needs at least one (C1); all steps skipping by condition still approves (C5) | `ApprovalService.java:47-50` |
 | The MCP tools `submit_for_approval`, `list_approvals` | the MCP slice re-implements them as clients of these resources | `kelta-mcp/.../SubmitForApprovalTool.java` |
-| Approval events of their own | C18's record events of the two collections carry every change; slice 08 or 09 picks one for a flow that waits on a decision | — |
+| Approval events of their own | C18's record events of the two collections carry every change; a flow waits on a decision with `approval.submit` waiting for the request to be final, as a subflow task waits for its child run (spec p3/08 D3), specified here before the slice is built | — |
 | Retention of final requests | they are the approval record; a retention job type joins slice 04's catalog when a tenant asks (README Q4) | — |
 
 ## 5. Open questions

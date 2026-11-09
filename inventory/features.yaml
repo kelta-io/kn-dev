@@ -2099,7 +2099,7 @@
   area: core.flows
   decision: change
   decisionSource: reviewed
-  why: "`flow_pending_resume` poller → resumes on the shared `SKIP LOCKED` job queue in core-outbox"
+  why: "`flow_pending_resume` poller → resume jobs on slice p3/01's queue; `EventName` → declared signals sent through `flow-signals` (spec p3/08)"
   target: { repo: kn-core, phase: 3 }
   status: complete
   owns:
@@ -2109,8 +2109,10 @@
   docs: []
   tests:
     - "harness:FlowWaitResumeScenarioTest#*"
+    - "kn-dev:acceptance/automation/tests/wait-resume.spec.ts"
   notes: |
-    finding: event-based Wait publisher hook is still TODO (status.md).
+    finding: event-based Wait publisher hook is still TODO (status.md): an `EventName` wait never resumes.
+    finding: 3 of 171 flows (3 tenants) wait, all by seconds; none by time or event (2026-11-09).
     planned: slice p3/08
 
 - id: core.flows.log-retention
