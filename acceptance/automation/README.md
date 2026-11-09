@@ -5,7 +5,7 @@ jobs, flows, approvals, the vault and the git connector. Kelta Next only. Every 
 with `forSlice('p3/NN')` (`support/slices.ts`, the same file as every suite's), so it is tagged
 `@p3-NN` and skips until the stack under test has built that slice.
 
-**Status (2026-11-09):** written with specs p3/01–11 and p3/13–15. Slices p3/01 and p3/05 are built.
+**Status (2026-11-09):** written with specs p3/01–15. Slices p3/01 and p3/05 are built.
 p3/01's 16 cases (`tests/scheduled-jobs.spec.ts`) passed with `KN_PHASE=3` on a local all-in-one
 stack. p3/05's 23 cases (`tests/credentials.spec.ts`) passed twice on a local all-in-one test stack
 (`compose.yaml`, `compose.test.yaml`, `compose.p2.yaml`; fixtures from `../gate/fixtures.sh` with
@@ -26,7 +26,8 @@ stand-in's `GITHUB_STAND_IN_URL` (its admin API) and `GITHUB_STAND_IN_API`; no c
 github.com. The email-step cases (spec p3/10) read the stack's Mailpit API at `MAILPIT_URL`, which
 they require (they fail without it, never skip), and the optional `MAIL_TIMEOUT_MS`
 ([`support/mail.ts`](support/mail.ts)).
-The flow designer's browser cases (spec p3/13) also read, as [`support/browser.ts`](support/browser.ts)
+The browser cases of the flow designer (spec p3/13) and of approvals in the app (spec p3/12, which
+also need `MEMBER_TOKEN`) also read, as [`support/browser.ts`](support/browser.ts)
 documents, `UI_BASE_URL` (the edge's origin), `UI_TENANT_SLUG` (tenant A's slug), `UI_USERNAME` and
 `UI_PASSWORD` (the `API_TOKEN` user, signing in through the shell) and, as `acceptance/ui-runtime/`
 does, `UI_SECURE_ORIGINS`. They run with traces and screenshots off, so no sign-in is recorded.
@@ -46,6 +47,7 @@ deliveries (`support/webhooks.ts`) and post them to `<API_BASE_URL>/hooks/<flow>
 | File | Kind | Spec rows (§6) |
 |---|---|---|
 | `support/api.ts` | environment, clients, JSON:API calls, scratch collections (with field attributes) | — |
+| `support/approvals.ts` | approval processes, records, member grants, submits, decisions and recalls (specs p3/11, p3/12) | — |
 | `support/browser.ts` | the UI environment, setup route URLs, the admin's sign-in through the shell | — |
 | `support/flows.ts` | scheduled jobs, job runs, flows and flow runs | — |
 | `support/git.ts` | the git tenant, the GitHub stand-in's admin API, the connection, pushes, the export as a save commits it | — |
@@ -66,6 +68,7 @@ deliveries (`support/webhooks.ts`) and post them to `<API_BASE_URL>/hooks/<flow>
 | `tests/event-triggers.spec.ts` | Playwright `request` spec | spec p3/09 §6 |
 | `tests/email-step.spec.ts` | Playwright `request` spec | spec p3/10 §6 |
 | `tests/approvals.spec.ts` | Playwright `request` spec | spec p3/11 §6 |
+| `tests/approvals-ui.spec.ts` | Playwright `request` and browser spec | spec p3/12 §6 |
 | `tests/flow-designer.spec.ts` | Playwright browser spec (with `request` fixtures) | spec p3/13 §6 |
 | `tests/webhooks.spec.ts` | Playwright `request` spec | spec p3/14 §6 |
 | `tests/git-connector.spec.ts` | Playwright `request` spec | spec p3/15 §6 |
@@ -89,6 +92,7 @@ reads this table as `kn-dev:acceptance/automation/<test>`.
 | `tests/event-triggers.spec.ts` | `core.flows.nats-triggers` |
 | `tests/email-step.spec.ts` | `notify.email-alert-action` |
 | `tests/approvals.spec.ts` | `core.approvals.processes`, `core.approvals.runtime` |
+| `tests/approvals-ui.spec.ts` | `core.approvals.inbox` |
 | `tests/flow-designer.spec.ts` | `core.flows.designer` |
 | `tests/webhooks.spec.ts` | `core.flows.webhook-triggers` |
 | `tests/git-connector.spec.ts` | — |
