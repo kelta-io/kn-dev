@@ -437,4 +437,16 @@ export const builders: Readonly<Record<string, Builder>> = {
       };
     },
   },
+  // Spec p3/01's scheduled jobs: inactive, so no slot runs while one exists. `name` is
+  // `^[a-z][a-z0-9-]{0,62}$`; the one job type of the slice is the job-runs retention.
+  'scheduled-jobs': {
+    async prepare(request) {
+      const prefix = uniqueName('acc-p301-job').replaceAll('_', '-').toLowerCase();
+      let n = 0;
+      return {
+        body: () => ({ name: `${prefix}-${n++}`, jobType: 'core.job-runs.retention', cron: '17 3 * * *', active: false }),
+        cleanup: () => dropNamed(request, 'scheduled-jobs', 'name', prefix),
+      };
+    },
+  },
 };
