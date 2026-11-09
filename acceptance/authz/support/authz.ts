@@ -347,9 +347,17 @@ export async function profileId(request: APIRequestContext, name: string): Promi
   return rows[0].id;
 }
 
-/** Creates a custom profile as the admin; returns its id. */
+/**
+ * Creates a custom profile as the admin; returns its id. A `503` (the tenant converges after a grant
+ * edit) wrote nothing and asks for a retry: the fixture asks again for up to 15 s.
+ */
 export async function createProfile(request: APIRequestContext, name = uniqueName('Acc profile')): Promise<string> {
-  const created = await post(request, admin, 'profiles', { name, description: 'kn-acceptance p2/04' });
+  const deadline = Date.now() + 15_000;
+  let created = await post(request, admin, 'profiles', { name, description: 'kn-acceptance p2/04' });
+  while (created.status === 503 && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    created = await post(request, admin, 'profiles', { name, description: 'kn-acceptance p2/04' });
+  }
   expect(created.status, show(created)).toBe(201);
   return resourceOf(created).id;
 }
