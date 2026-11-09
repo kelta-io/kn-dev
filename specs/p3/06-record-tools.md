@@ -193,7 +193,7 @@ Design calls open to review:
 | C2 | `kn_core::authz_it::run_identity::cedar_principal_is_never_platform_admin` (`platformAdmin = false`, no `MANAGE_TENANTS`, no `amr` or credential, so every rule that asks counts the run as a PAT, a non-user actor refused, an unknown tenant without a run identity, no prepared slot, no view, no security preparation; on the real gate and database) | kn-core |
 | C2 | `kn_core::authz_it::record_tools::actor_must_be_active_with_api_access` (retries of one run, each acting as its actor: without `API_ACCESS`, without the object grant, `INACTIVE`; each change applies from the next call) | kn-core |
 | C5 | `core_authz::field_access::workflow_source_is_set_only_by_its_constructor` (source scan) | kn-core |
-| C5 | `core_metadata::pipeline::tests::workflow_lift_bounds` (user collections only; tenant-set, not computed; literal names only; audit fields dropped; field security still applies) | kn-core |
+| C5 | `core_metadata::pipeline::tests::workflow_lift_bounds` (user collections only; tenant-set, not computed: no formula, rollup or auto-number; literal names only; audit fields dropped; field security still applies) | kn-core |
 | C6 | `kn_core::record_tools::tests::every_record_error_has_a_flow_name` (every code the record routes answer, by code then by status; a statement timeout, a defect) | kn-core |
 | C6 | `kn_core::record_tools::tests::cause_never_holds_a_value`, `kn_core::authz_it::record_tools::write_rules_apply_to_tool_writes` (the error's `details`) | kn-core |
 | C7 | `kn_core::authz_it::record_tools::a_failed_step_rolls_back_its_write` (result too large), `…::statements_wait_at_most_the_smaller_budget` (timeout); `kn_core::records_it::flow_runs::a_failed_step_tool_leaves_nothing` (a tool error, then Catch) | kn-core |
@@ -204,7 +204,7 @@ Design calls open to review:
 | C9 | `kn_core::authz_it::record_tools::page_size_default_and_max_are_settings` (`hasMore` from one row past the page; a larger `pageSize` served at the maximum), `…::a_flow_writes_and_reads_as_its_actor` (no count); `kn_core::record_tools::tests::query_parameters_are_the_apis` | kn-core |
 | C10 | `kn_core::authz_it::record_tools::a_flow_writes_and_reads_as_its_actor`, `kn_core::record_tools::tests::aggregate_parameters_are_the_apis` | kn-core |
 | C11 | `core_outbox::tests::record_event_names_the_flow_run_and_root_correlation`, `core_metadata::history::tests::workflow_rows_name_the_run` | kn-core |
-| C12 | `core_model::package::tests::flow_access_defaults` (user `write`, system and package `none`, `users` `read`), `kn_core::authz_it::run_identity::flow_access_is_data` (the tools' refusal, a tenant lowering its own), `kn_core::record_tools::literals::tests::{flow_access_is_checked_on_save, literal_names_are_checked_on_save}`, `kn_core::authz_it::record_tools::literals_are_checked_on_save` (the flows route's `422`) | kn-core |
+| C12 | `core_model::package::tests::flow_access_defaults` (user `write`, system and package `none`, `users` `read`), `kn_core::authz_it::run_identity::flow_access_is_data` (the tools' refusal, a tenant lowering its own, no `include`), `kn_core::record_tools::literals::tests::{flow_access_is_checked_on_save, literal_names_are_checked_on_save}`, `kn_core::authz_it::record_tools::{literals_are_checked_on_save, literals_past_the_state_cap_are_not_read}` (the flows route's `422`; past the state cap, no per-task read) | kn-core |
 | C13 | `kn_core::authz_it::record_tools::statements_wait_at_most_the_smaller_budget` (the task's 1 s budget, then `db.tenant-tx.statement-timeout-ms` below the default 30 s) | kn-core |
 | C16 | the metadata-contract case for `x-kn-access` on `runAs` | `acceptance/metadata-contract/` (by rule) |
 | C17 (c) | the superset tests of specs p3/01 C16, p3/02 C7 and p3/03 C13 (create, change, activate, edit, PAT apply, retry; the same profile passes) | kn-core |
@@ -327,7 +327,17 @@ procedure 3):
   filter operator `core_catalogs::filter::Operator::parse` does not know, is `422
   FLOW_PARAMETERS_INVALID` at `definition/…/parameters/…`. A key with a dynamic value
   (`"amount.$"`) still names its field literally; a dynamic member (`"attributes.$"`) is left
-  to the step. Field names are exact: the list grammar has no dotted paths.
+  to the step. Field names are exact: the list grammar has no dotted paths. Each named
+  collection is read once, and a definition with more tasks than `flows.definition.max-states`
+  is left to the definition rules, which refuse its size: a save the definition rules stopped
+  early on a field error reads no collection per task.
+- **The lift's computed kinds** (C5): a field with a `formula`, `rollup` or `autoNumber` spec is
+  never lifted, whatever its type entry's flags (the `AUTO_NUMBER` entry sets neither
+  `computed` nor `platformDerived`, and an overwritten number would collide with the counter's
+  next one).
+- **A tool's read includes nothing** (C9, C12): `tool_call` refuses an `include` parameter
+  (`400 INVALID_QUERY`), since an include target is not the tool's collection and would skip its
+  flow access. `record.query` has no `include` member, so only a future caller could send one.
 - **History** (C11): `data_record_version.flow_run` and `record_version.flow_run` hold the run;
   the version resource's `flowRun` relationship (type `flow-runs`) shows it.
 - **C17 (b)'s fixtures**: kn-core's tests that used the Solution Manager as a
