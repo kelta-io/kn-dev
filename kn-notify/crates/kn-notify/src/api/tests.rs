@@ -205,6 +205,12 @@ impl Stack {
                     key: "notify.smtp.tls".to_owned(),
                     value: "none".into(),
                 },
+                PlatformValue {
+                    scope: Scope::Platform,
+                    tier_id: None,
+                    key: "notify.log-retention.dry-run".to_owned(),
+                    value: false.into(),
+                },
             ],
             ..Layers::default()
         };
@@ -814,5 +820,158 @@ async fn oversized_public_request_keeps_the_normal_jsonapi_resource_path(
     );
     assert_eq!(stack.core.principal_reads.load(Ordering::Acquire), 0);
     assert_eq!(stack.core.template_reads.load(Ordering::Acquire), 0);
+    stack.stop().await;
+}
+fn job_run(run: Uuid, tenant: Uuid, job_type: &str, parameters: Value) -> Value {
+    json!({"runId": run, "tenantId": tenant, "jobType": job_type, "dueAt": "2026-11-08T03:07:00Z", "parameters": parameters})
+}
+impl Stack {
+    async fn job(&self, body: &Value, token: Option<&str>) -> reqwest::Response {
+        let request = self
+            .http
+            .post(format!("{}{JOB_RUNS_PATH}", self.served.url))
+            .header("content-type", "application/json")
+            .body(body.to_string());
+        match token {
+            Some(token) => request.header("authorization", format!("Bearer {token}")),
+            None => request,
+        }
+        .send()
+        .await
+        .unwrap()
+    }
+}
+/// kn-dev spec p3/04 C15: the job port is token first, refuses an unknown type, parameters and an
+/// unknown or inactive tenant, waits for admission, and runs the email log's retention for the
+/// tenant, answering the shared output.
+#[sqlx::test(migrations = false)]
+async fn the_port_runs_a_tenant_job_and_answers_its_output(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let stack = Stack::new(pool, connect).await;
+    let (a, b) = (stack.store.a.clone(), stack.store.b.clone());
+    crate::retention::it::row(&stack.store, &a, "SENT", 400).await;
+    crate::retention::it::row(&stack.store, &a, "QUEUED", 400).await;
+    crate::retention::it::row(&stack.store, &b, "SENT", 400).await;
+    let body = job_run(
+        Uuid::now_v7(),
+        a.id().as_uuid(),
+        crate::retention::JOB_TYPE,
+        json!({}),
+    );
+    for token in [None, Some("wrong-token")] {
+        let response = stack.job(&body, token).await;
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+        assert!(response.text().await.unwrap().is_empty());
+    }
+    let token = Some("internal-test-token");
+    let refusals = [
+        (
+            job_run(Uuid::now_v7(), a.id().as_uuid(), "notify.other", json!({})),
+            400,
+            "UNKNOWN_JOB_TYPE",
+        ),
+        (
+            job_run(
+                Uuid::now_v7(),
+                a.id().as_uuid(),
+                crate::retention::JOB_TYPE,
+                json!({"dryRun": false}),
+            ),
+            400,
+            "PARAMETERS_INVALID",
+        ),
+        (
+            json!({"runId": Uuid::now_v7(), "tenantId": a.id().as_uuid()}),
+            400,
+            "INVALID_PAYLOAD",
+        ),
+        (
+            job_run(
+                Uuid::now_v7(),
+                Uuid::now_v7(),
+                crate::retention::JOB_TYPE,
+                json!({}),
+            ),
+            404,
+            "TENANT_NOT_FOUND",
+        ),
+    ];
+    for (refused, status, code) in refusals {
+        let response = stack.job(&refused, token).await;
+        assert_eq!(response.status().as_u16(), status, "{refused}");
+        let error = json_response(response).await;
+        assert_eq!(error["errors"][0]["code"], code, "{error}");
+    }
+    stack.core.active.store(false, Ordering::SeqCst);
+    assert_eq!(
+        stack.job(&body, token).await.status(),
+        StatusCode::NOT_FOUND
+    );
+    stack.core.active.store(true, Ordering::SeqCst);
+    stack.admission.store(false, Ordering::Release);
+    assert_eq!(
+        stack.job(&body, token).await.status(),
+        StatusCode::SERVICE_UNAVAILABLE
+    );
+    stack.admission.store(true, Ordering::Release);
+    let response = stack.job(&body, token).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let answer = json_response(response).await;
+    let output = &answer["output"];
+    assert_eq!(output["dryRun"], false, "{answer}");
+    assert_eq!(
+        (output["matched"].as_u64(), output["deleted"].as_u64()),
+        (Some(1), Some(1)),
+        "{answer}"
+    );
+    assert_eq!(output["remaining"], false);
+    assert!(
+        output["cutoff"]
+            .as_str()
+            .unwrap()
+            .parse::<jiff::Timestamp>()
+            .is_ok()
+    );
+    assert_eq!(
+        crate::retention::it::rows(&stack.store, &a).await,
+        [("QUEUED".to_owned(), 400)]
+    );
+    assert_eq!(
+        crate::retention::it::rows(&stack.store, &b).await,
+        [("SENT".to_owned(), 400)]
+    );
+    stack.stop().await;
+}
+/// kn-dev spec p3/04 C15: core retries a run with the same run id; the second run deletes nothing
+/// twice and answers its output.
+#[sqlx::test(migrations = false)]
+async fn a_repeated_run_id_is_safe(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let stack = Stack::new(pool, connect).await;
+    let a = stack.store.a.clone();
+    crate::retention::it::row(&stack.store, &a, "FAILED", 400).await;
+    crate::retention::it::row(&stack.store, &a, "SENT", 1).await;
+    let body = job_run(
+        Uuid::now_v7(),
+        a.id().as_uuid(),
+        crate::retention::JOB_TYPE,
+        json!({}),
+    );
+    let mut deleted = Vec::new();
+    for _ in 0..2 {
+        let response = stack.job(&body, Some("internal-test-token")).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        deleted.push(
+            json_response(response).await["output"]["deleted"]
+                .as_u64()
+                .unwrap(),
+        );
+    }
+    assert_eq!(deleted, [1, 0]);
+    assert_eq!(
+        crate::retention::it::rows(&stack.store, &a).await,
+        [("SENT".to_owned(), 1)]
+    );
     stack.stop().await;
 }

@@ -77,13 +77,40 @@ and the credential-test handler in `src/api.rs` are security paths: CODEOWNERS r
   `platform/setting-definitions.json` (`guard: true` on `notify.smtp.host`, `.port`, `.tls`,
   `.credential`; the credential's `x-kn-ref` to `platform-credentials`),
   `records/credential-types.json` (`smtp-login`: `host` binding and `username` properties,
-  `password` secret; `credential_types.rs`) and `routes.json`, byte-identical to kn-protocol.
+  `password` secret; `credential_types.rs`), `records/job-types.json` and
+  `records/scheduled-jobs.json` (spec p3/04) and `routes.json`, byte-identical to kn-protocol.
 - **Tests**: `delivery::it` (vault auth, `tls none`, STARTTLS not offered, bad certificate,
   core timeout, refusal codes, rotated secret) and `credential_test::it` run against the
   in-process relay and vault stand-in of `src/test_smtp.rs` with the test-only CA and
   `localhost` certificate in `tests/fixtures/*.test-only.pem`.
-- **Pins**: kn-sdk-rust v0.24.0 and kn-core at the exact rev of kelta-io/kn-core#172 for
-  integration; the kn-core pin moves to a tag after kn-core's release.
+- **Pins**: kn-sdk-rust v0.24.1 and kn-core v0.38.0 (spec p3/04's retention types and module job
+  port).
+
+## Email log retention and the module job port (spec p3/04)
+
+[Spec p3/04](https://github.com/kelta-io/kn-dev/blob/main/specs/p3/04-retention.md) C14, C15.
+
+- **The job type.** `notify.email-log.retention` (`src/retention.rs`, vendored
+  `records/job-types.json`, owner `module:kn-notify`; seeded row `email-log-retention`, 04:07 UTC,
+  in `records/scheduled-jobs.json`) deletes `SENT` and `FAILED` rows of `notify.email_message`
+  created before `notify.log-retention.max-age-days` (1–3650, 90). `QUEUED` and `SENDING` rows are
+  delivery work and stay at any age. It runs like core's retention types: dry-run until
+  `notify.log-retention.dry-run` is off; oldest first in batches of core's `retention.batch-size`,
+  at most `retention.max-batches` (the `retention.` settings prefix), each batch its own `TenantTx`
+  through `email_message_ended` (migration `0003`), `FOR UPDATE SKIP LOCKED` when armed; no
+  statement counts the table; a delete publishes nothing. The metric `kn.retention.rows`
+  (`type`, `outcome`) counts the rows. An idempotent send retried after its row is gone is a new
+  message.
+- **`POST /internal/jobs/runs`** (`api::job_runs`, kn-protocol `job-run.v1`): core's scheduler and
+  queue own every run and post it here with the internal token (`401` without a body, before
+  anything else) and the run's remaining timeout. `503` until admitted or while a dependency is
+  down (core retries); `400` `INVALID_PAYLOAD`, `UNKNOWN_JOB_TYPE` or `PARAMETERS_INVALID` (the
+  type takes `{}`); `404 TENANT_NOT_FOUND` for an unknown or inactive tenant; else `200
+  {output}`, the shared retention output (`dryRun`, `cutoff`, `matched`, `deleted`,
+  `remaining`). The run id is the idempotency key: a retried run deletes nothing twice. On the
+  split internal listener and the shared loopback in `kn serve`, like the other internal routes.
+- **Tests**: `retention::it` (statuses, bounds, tenant isolation, the index) and
+  `api::tests::the_port_runs_a_tenant_job_and_answers_its_output`, `a_repeated_run_id_is_safe`.
 
 ## Initial settings lifecycle
 

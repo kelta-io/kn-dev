@@ -20,6 +20,7 @@ pub mod email_log;
 pub mod metrics;
 pub mod migrate;
 pub mod queue;
+pub mod retention;
 pub mod worker;
 
 pub mod wiring;

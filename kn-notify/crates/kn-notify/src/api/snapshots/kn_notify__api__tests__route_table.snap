@@ -19,3 +19,4 @@ PATCH /{slug}/api/notify/{*path}
 DELETE /{slug}/api/notify/{*path}
 POST /internal/notify/send
 POST /internal/notify/credential-tests
+POST /internal/jobs/runs

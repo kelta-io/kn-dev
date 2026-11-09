@@ -1,7 +1,7 @@
 //! Public JSON:API send/log and the constant-time-authenticated internal send and credential
 //! test port.
 use crate::{
-    admission, core_client, credential_test, email_log, locale, metrics,
+    admission, core_client, credential_test, email_log, locale, metrics, retention,
     settings::{NotifySettings, Values},
     store, template, tls,
 };
@@ -373,17 +373,21 @@ pub fn internal(state: Arc<Api>) -> Routes {
     Routes::new()
         .post(INTERNAL_PATH, internal_send)
         .post(CREDENTIAL_TESTS_PATH, credential_tests)
+        .post(JOB_RUNS_PATH, job_runs)
         .with_state(state)
 }
 /// Constant route shared by the inventory and the split listener.
 pub const INTERNAL_PATH: &str = "/internal/notify/send";
 /// Core's `smtp-login` credential test (kn-dev spec p3/05 C17).
 pub const CREDENTIAL_TESTS_PATH: &str = "/internal/notify/credential-tests";
+/// The module job port (kn-dev spec p3/04 C15): core runs the module's job types here.
+pub const JOB_RUNS_PATH: &str = "/internal/jobs/runs";
 /// Internal-only router. The process supplies readiness, health and shutdown handling.
 pub fn internal_router(state: Arc<Api>) -> axum::Router {
     axum::Router::new()
         .route(INTERNAL_PATH, axum::routing::post(internal_send))
         .route(CREDENTIAL_TESTS_PATH, axum::routing::post(credential_tests))
+        .route(JOB_RUNS_PATH, axum::routing::post(job_runs))
         .with_state(state)
 }
 async fn list(
@@ -714,6 +718,94 @@ async fn credential_tests(State(api): State<Arc<Api>>, request: Request) -> Resp
                 .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
             response
         }
+    }
+}
+/// A run core's scheduler queued (kn-protocol `job-run.v1`).
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct JobRun {
+    #[allow(dead_code)]
+    run_id: Uuid,
+    tenant_id: Uuid,
+    job_type: String,
+    due_at: jiff::Timestamp,
+    parameters: Value,
+}
+/// Runs one of the module's job types for core (kn-dev spec p3/04 C15). Token first; `503` until
+/// admitted; `400` for a malformed run, an unknown type or parameters its schema refuses; `404`
+/// for an unknown or inactive tenant; else `200 {output}`. The run id is the idempotency key: a
+/// retention run repeated deletes nothing twice.
+async fn job_runs(State(api): State<Arc<Api>>, request: Request) -> Response {
+    let (parts, body) = request.into_parts();
+    if !kn_service::is_internal_caller(&parts.headers, &api.token) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let context = context(&parts, "");
+    let result = async {
+        if !api.admission.get() {
+            return Err(unavailable());
+        }
+        let platform = api.settings.platform();
+        let bytes = bytes(body, platform.body_bytes()).await?;
+        let run: JobRun = serde_json::from_slice(&bytes).map_err(|_| {
+            ApiError::new(
+                StatusCode::BAD_REQUEST,
+                "INVALID_PAYLOAD",
+                "The body is not a job-run.v1 request",
+            )
+        })?;
+        let _ = run.due_at;
+        if run.job_type != retention::JOB_TYPE {
+            return Err(ApiError::new(
+                StatusCode::BAD_REQUEST,
+                "UNKNOWN_JOB_TYPE",
+                "The module has no such job type",
+            )
+            .with_source(Source::Pointer("/jobType".to_owned())));
+        }
+        if run
+            .parameters
+            .as_object()
+            .is_none_or(|members| !members.is_empty())
+        {
+            return Err(ApiError::new(
+                StatusCode::BAD_REQUEST,
+                "PARAMETERS_INVALID",
+                "The job type takes no parameters",
+            )
+            .with_source(Source::Pointer("/parameters".to_owned())));
+        }
+        let tenant = api
+            .core
+            .tenant(run.tenant_id, platform.core_timeout())
+            .await
+            .map_err(|_| unavailable())?
+            .ok_or_else(tenant_missing)?;
+        if tenant.status != "ACTIVE" {
+            return Err(tenant_missing());
+        }
+        let typed = TenantId::from_uuid(tenant.id).map_err(|_| tenant_missing())?;
+        let values = api
+            .settings
+            .tenant(typed)
+            .await
+            .map_err(|_| unavailable())?;
+        let bounds = retention::Bounds::of(&values, &platform);
+        let summary = retention::sweep(&api.db, &store::scope(typed), bounds)
+            .await
+            .map_err(|_| unavailable())?;
+        Ok::<_, ApiError>(
+            (
+                StatusCode::OK,
+                axum::Json(json!({"output": summary.output()})),
+            )
+                .into_response(),
+        )
+    }
+    .await;
+    match result {
+        Ok(response) => response,
+        Err(failure) => internal_error(&context, failure),
     }
 }
 async fn missing(State(api): State<Arc<Api>>, request: Request) -> Response {

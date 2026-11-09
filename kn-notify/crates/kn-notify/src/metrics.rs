@@ -11,6 +11,7 @@ struct Instruments {
     failures: Counter<u64>,
     discarded: Counter<u64>,
     broker: Counter<u64>,
+    retention: Counter<u64>,
 }
 fn instruments() -> &'static Instruments {
     static METRICS: OnceLock<Instruments> = OnceLock::new();
@@ -39,6 +40,10 @@ fn instruments() -> &'static Instruments {
             failures: meter
                 .u64_counter("notify_delivery_failures_total")
                 .with_description("Delivery failures by static category")
+                .build(),
+            retention: meter
+                .u64_counter("kn.retention.rows")
+                .with_description("Retention rows matched and deleted, by job type")
                 .build(),
         }
     })
@@ -81,4 +86,16 @@ pub fn broker_unavailable(stage: &'static str) {
     instruments()
         .broker
         .add(1, &[KeyValue::new("stage", stage)]);
+}
+/// One retention run's rows (kn-dev spec p3/04 C6): `kn_retention_rows_total{type,outcome}`.
+pub fn retention(job_type: &'static str, matched: u64, deleted: u64) {
+    for (outcome, rows) in [("matched", matched), ("deleted", deleted)] {
+        instruments().retention.add(
+            rows,
+            &[
+                KeyValue::new("type", job_type),
+                KeyValue::new("outcome", outcome),
+            ],
+        );
+    }
 }

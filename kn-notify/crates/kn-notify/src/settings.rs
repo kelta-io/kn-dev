@@ -6,16 +6,18 @@ use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::Value;
 use std::{sync::Arc, time::Duration};
 
-/// Reviewed protocol source 3cd563ec70afdd4f267d2dcfcff872160793e65f (kn-protocol, spec p3/05:
-/// guard settings and the `notify.smtp.credential` reference).
+/// Reviewed protocol source 7713783f414ed4c502c0d0df67e1c8acb99ca04b (kn-protocol, spec p3/05:
+/// guard settings and the `notify.smtp.credential` reference; spec p3/04: the email log's
+/// retention settings).
 pub const DEFINITIONS_JSON: &str = include_str!("../package/platform/setting-definitions.json");
 /// The module's owned metadata manifest.
 pub const PACKAGE_JSON: &str = include_str!("../package/package.json");
 /// Definition provenance installed by Core.
 pub const OWNER: &str = "module:kn-notify";
 /// The layers actually read by the service, HTTP query renderer, relay and config subscription.
-pub const PREFIXES: [&str; 11] = [
+pub const PREFIXES: [&str; 12] = [
     "notify.",
+    "retention.",
     "service.",
     "cache.",
     "telemetry.",
@@ -96,6 +98,30 @@ impl Values {
         } else {
             definition.default.as_u64().unwrap_or_default()
         }
+    }
+    /// The email log's retention window in days and dry-run (kn-dev spec p3/04 C14); dry-run
+    /// unless a layer says otherwise.
+    pub fn log_retention(&self) -> (u64, bool) {
+        (
+            self.number("notify.log-retention.max-age-days").max(1),
+            self.view
+                .get("notify.log-retention.dry-run")
+                .unwrap_or(true),
+        )
+    }
+    /// Core's shared retention bounds, `retention.batch-size` (100–10000) and
+    /// `retention.max-batches` (1–1000), clamped to their schemas.
+    pub fn retention_bounds(&self) -> (u64, u64) {
+        (
+            self.view
+                .get::<u64>("retention.batch-size")
+                .unwrap_or(1000)
+                .clamp(100, 10000),
+            self.view
+                .get::<u64>("retention.max-batches")
+                .unwrap_or(20)
+                .clamp(1, 1000),
+        )
     }
     /// Shared upstream request-body ceiling; no second module-specific knob exists.
     pub fn body_bytes(&self) -> u64 {
@@ -289,9 +315,9 @@ impl NotifySettings {
 mod tests {
     use super::*;
     #[test]
-    fn compiled_package_has_all_eighteen_reviewed_defaults() {
+    fn compiled_package_has_all_twenty_reviewed_defaults() {
         let definitions = definitions();
-        assert_eq!(definitions.len(), 18);
+        assert_eq!(definitions.len(), 20);
         assert!(
             definitions.iter().all(
                 |definition| definition.owner == OWNER && definition.key.starts_with("notify.")
@@ -309,6 +335,8 @@ mod tests {
         assert_eq!(values.hourly_limit(), 200);
         assert_eq!(values.stream_bytes(), 268435456);
         assert_eq!(values.default_locale(), "en");
+        assert_eq!(values.log_retention(), (90, true));
+        assert_eq!(values.retention_bounds(), (1000, 20));
         let relay = values.relay();
         let settings = relay.settings();
         assert!(
