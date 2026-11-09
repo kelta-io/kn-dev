@@ -663,6 +663,17 @@
             "null"
           ]
         },
+        "credentialTypes": {
+          "description": "The `credential-types` keys a referenced credential may have (kn-dev spec p3/05 C12): a\nreference to `credentials` or `platform-credentials` only. A credential of another type\nis `400 reference`.",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "type": [
+            "array",
+            "null"
+          ]
+        },
         "inverseName": {
           "description": "The name of the to-many relationship this field gives its target collection (spec p2/03\n→ Inverse name contract): a relationship name of the target, unique among its field\nnames and inverse names. A reference by id only.",
           "type": [
@@ -705,17 +716,6 @@
             }
           ],
           "description": "`self`: the value is the last part of the target's key (a `STRING` field only)."
-        },
-        "credentialTypes": {
-          "description": "The `credential-types` keys a referenced credential may have (kn-dev spec p3/05 C12): a\nreference to `credentials` or `platform-credentials` only. A credential of another type\nis `400 reference`.",
-          "items": {
-            "type": "string"
-          },
-          "minItems": 1,
-          "type": [
-            "array",
-            "null"
-          ]
         }
       },
       "type": "object"
@@ -10917,165 +10917,6 @@
         },
         {
           "audit": true,
-          "category": "platform",
-          "description": "A tenant was provisioned.",
-          "detailsSchema": {
-            "additionalProperties": false,
-            "properties": {},
-            "required": [],
-            "type": "object"
-          },
-          "displayName": "Tenant created",
-          "name": "tenant.created",
-          "payloadSchema": "audit-event.v1.schema.json",
-          "producers": [
-            "kn-core"
-          ],
-          "scope": "platform",
-          "severity": "info",
-          "since": "p2/11",
-          "stream": "KN_AUDIT",
-          "subject": "kn.audit.platform.tenant.created"
-        },
-        {
-          "audit": true,
-          "category": "platform",
-          "description": "A tenant's status changed.",
-          "detailsSchema": {
-            "additionalProperties": false,
-            "properties": {
-              "from": {
-                "maxLength": 20,
-                "type": "string"
-              },
-              "to": {
-                "maxLength": 20,
-                "type": "string"
-              }
-            },
-            "required": [
-              "from",
-              "to"
-            ],
-            "type": "object"
-          },
-          "displayName": "Tenant status changed",
-          "name": "tenant.status-changed",
-          "payloadSchema": "audit-event.v1.schema.json",
-          "producers": [
-            "kn-core"
-          ],
-          "scope": "platform",
-          "severity": "warning",
-          "since": "p2/11",
-          "stream": "KN_AUDIT",
-          "subject": "kn.audit.platform.tenant.status-changed"
-        },
-        {
-          "audit": true,
-          "category": "platform",
-          "description": "A user was given the platform-admin grant.",
-          "detailsSchema": {
-            "additionalProperties": false,
-            "properties": {
-              "granteeTenantId": {
-                "format": "uuid",
-                "type": "string"
-              }
-            },
-            "required": [
-              "granteeTenantId"
-            ],
-            "type": "object"
-          },
-          "displayName": "Platform admin granted",
-          "name": "platform-admin.granted",
-          "payloadSchema": "audit-event.v1.schema.json",
-          "producers": [
-            "kn-core"
-          ],
-          "scope": "platform",
-          "severity": "warning",
-          "since": "p2/11",
-          "stream": "KN_AUDIT",
-          "subject": "kn.audit.platform.platform-admin.granted"
-        },
-        {
-          "audit": true,
-          "category": "platform",
-          "description": "A platform-admin grant was revoked.",
-          "detailsSchema": {
-            "additionalProperties": false,
-            "properties": {
-              "granteeTenantId": {
-                "format": "uuid",
-                "type": "string"
-              }
-            },
-            "required": [
-              "granteeTenantId"
-            ],
-            "type": "object"
-          },
-          "displayName": "Platform admin revoked",
-          "name": "platform-admin.revoked",
-          "payloadSchema": "audit-event.v1.schema.json",
-          "producers": [
-            "kn-core"
-          ],
-          "scope": "platform",
-          "severity": "warning",
-          "since": "p2/11",
-          "stream": "KN_AUDIT",
-          "subject": "kn.audit.platform.platform-admin.revoked"
-        },
-        {
-          "audit": false,
-          "category": "notify",
-          "description": "Private delivery work atomically committed with a notification message; IDs only, no outward mail event.",
-          "displayName": "Email queued",
-          "name": "kn.notify.email.queued",
-          "payloadSchema": "notify-email-queued.v1.schema.json",
-          "producers": [
-            "kn-notify"
-          ],
-          "scope": "tenant",
-          "since": "p2/07",
-          "stream": "KN_NOTIFY",
-          "subject": "kn.notify.email.queued.<tenantId>"
-        },
-        {
-          "audit": false,
-          "category": "identity",
-          "description": "Private durable identity work; no credentials or email content.",
-          "displayName": "identityInvitationRequested",
-          "name": "identity.invitation-requested",
-          "payloadSchema": "identity-invitation-requested.v1.schema.json",
-          "producers": [
-            "kn-core"
-          ],
-          "scope": "tenant",
-          "since": "p2/17",
-          "stream": "KN_IDENTITY_WORK",
-          "subject": "kn.identity.invitation-requested.<tenantId>"
-        },
-        {
-          "audit": false,
-          "category": "identity",
-          "description": "Private durable identity work; no credentials or email content.",
-          "displayName": "identityDeliveryRequested",
-          "name": "identity.delivery-requested",
-          "payloadSchema": "identity-delivery-requested.v1.schema.json",
-          "producers": [
-            "kn-identity"
-          ],
-          "scope": "tenant",
-          "since": "p2/17",
-          "stream": "KN_IDENTITY_WORK",
-          "subject": "kn.identity.delivery-requested.<tenantId>"
-        },
-        {
-          "audit": true,
           "category": "vault",
           "description": "A credential was created; `secretSet` says whether it came with a secret.",
           "detailsSchema": {
@@ -11373,6 +11214,120 @@
         },
         {
           "audit": true,
+          "category": "platform",
+          "description": "A tenant was provisioned.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {},
+            "required": [],
+            "type": "object"
+          },
+          "displayName": "Tenant created",
+          "name": "tenant.created",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "platform",
+          "severity": "info",
+          "since": "p2/11",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.platform.tenant.created"
+        },
+        {
+          "audit": true,
+          "category": "platform",
+          "description": "A tenant's status changed.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "from": {
+                "maxLength": 20,
+                "type": "string"
+              },
+              "to": {
+                "maxLength": 20,
+                "type": "string"
+              }
+            },
+            "required": [
+              "from",
+              "to"
+            ],
+            "type": "object"
+          },
+          "displayName": "Tenant status changed",
+          "name": "tenant.status-changed",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "platform",
+          "severity": "warning",
+          "since": "p2/11",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.platform.tenant.status-changed"
+        },
+        {
+          "audit": true,
+          "category": "platform",
+          "description": "A user was given the platform-admin grant.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "granteeTenantId": {
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "granteeTenantId"
+            ],
+            "type": "object"
+          },
+          "displayName": "Platform admin granted",
+          "name": "platform-admin.granted",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "platform",
+          "severity": "warning",
+          "since": "p2/11",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.platform.platform-admin.granted"
+        },
+        {
+          "audit": true,
+          "category": "platform",
+          "description": "A platform-admin grant was revoked.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "granteeTenantId": {
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "granteeTenantId"
+            ],
+            "type": "object"
+          },
+          "displayName": "Platform admin revoked",
+          "name": "platform-admin.revoked",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "platform",
+          "severity": "warning",
+          "since": "p2/11",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.platform.platform-admin.revoked"
+        },
+        {
+          "audit": true,
           "category": "vault",
           "description": "A credential was created; `secretSet` says whether it came with a secret.",
           "detailsSchema": {
@@ -11660,6 +11615,51 @@
           "since": "p3/05",
           "stream": "KN_AUDIT",
           "subject": "kn.audit.platform.platform-credential.read"
+        },
+        {
+          "audit": false,
+          "category": "notify",
+          "description": "Private delivery work atomically committed with a notification message; IDs only, no outward mail event.",
+          "displayName": "Email queued",
+          "name": "kn.notify.email.queued",
+          "payloadSchema": "notify-email-queued.v1.schema.json",
+          "producers": [
+            "kn-notify"
+          ],
+          "scope": "tenant",
+          "since": "p2/07",
+          "stream": "KN_NOTIFY",
+          "subject": "kn.notify.email.queued.<tenantId>"
+        },
+        {
+          "audit": false,
+          "category": "identity",
+          "description": "Private durable identity work; no credentials or email content.",
+          "displayName": "identityInvitationRequested",
+          "name": "identity.invitation-requested",
+          "payloadSchema": "identity-invitation-requested.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "since": "p2/17",
+          "stream": "KN_IDENTITY_WORK",
+          "subject": "kn.identity.invitation-requested.<tenantId>"
+        },
+        {
+          "audit": false,
+          "category": "identity",
+          "description": "Private durable identity work; no credentials or email content.",
+          "displayName": "identityDeliveryRequested",
+          "name": "identity.delivery-requested",
+          "payloadSchema": "identity-delivery-requested.v1.schema.json",
+          "producers": [
+            "kn-identity"
+          ],
+          "scope": "tenant",
+          "since": "p2/17",
+          "stream": "KN_IDENTITY_WORK",
+          "subject": "kn.identity.delivery-requested.<tenantId>"
         }
       ]
     },
@@ -11738,6 +11738,7 @@
         "jobs",
         "metadata",
         "modules",
+        "net",
         "pat",
         "platform",
         "query",
@@ -11753,7 +11754,6 @@
         "tenancy",
         "ui",
         "users",
-        "net",
         "vault"
       ]
     },
@@ -13715,6 +13715,66 @@
         {
           "area": "setup",
           "chrome": "setup",
+          "description": "Stored credentials for integrations; secrets are write-only",
+          "enabled": true,
+          "icon": "key",
+          "name": "core.credentials",
+          "path": "/credentials",
+          "permissions": [
+            "MANAGE_CREDENTIALS"
+          ],
+          "setupCategory": "administration",
+          "sortOrder": 40,
+          "target": {
+            "kind": "view",
+            "params": {
+              "slots": true
+            },
+            "ref": "core.credentials"
+          },
+          "title": "Credentials"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.credentials.new",
+          "path": "/credentials/new",
+          "permissions": [
+            "MANAGE_CREDENTIALS"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "params": {
+              "slots": true
+            },
+            "ref": "core.credentials.new"
+          },
+          "title": "New credential"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.credentials.detail",
+          "path": "/credentials/:id",
+          "permissions": [
+            "MANAGE_CREDENTIALS"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "params": {
+              "slots": true
+            },
+            "ref": "core.credentials.detail"
+          },
+          "title": "Credential"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
           "description": "Decide what each profile may see and do",
           "enabled": true,
           "icon": "shield",
@@ -14164,6 +14224,25 @@
         {
           "area": "setup",
           "chrome": "setup",
+          "description": "The platform's credentials, such as the mail relay's login",
+          "enabled": true,
+          "icon": "key",
+          "name": "core.platform-credentials",
+          "path": "/platform-credentials",
+          "permissions": [
+            "MANAGE_TENANTS"
+          ],
+          "setupCategory": "administration",
+          "sortOrder": 75,
+          "target": {
+            "kind": "view",
+            "ref": "core.platform-credentials"
+          },
+          "title": "Platform credentials"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
           "description": "Reset setup screens, routes, menus and copy to their packaged content",
           "enabled": true,
           "icon": "rotate-ccw",
@@ -14233,85 +14312,6 @@
             "ref": "core.themes.edit"
           },
           "title": "Theme"
-        },
-        {
-          "area": "setup",
-          "chrome": "setup",
-          "description": "Stored credentials for integrations; secrets are write-only",
-          "enabled": true,
-          "icon": "key",
-          "name": "core.credentials",
-          "path": "/credentials",
-          "permissions": [
-            "MANAGE_CREDENTIALS"
-          ],
-          "setupCategory": "administration",
-          "sortOrder": 40,
-          "target": {
-            "kind": "view",
-            "params": {
-              "slots": true
-            },
-            "ref": "core.credentials"
-          },
-          "title": "Credentials"
-        },
-        {
-          "area": "setup",
-          "chrome": "setup",
-          "enabled": true,
-          "name": "core.credentials.new",
-          "path": "/credentials/new",
-          "permissions": [
-            "MANAGE_CREDENTIALS"
-          ],
-          "sortOrder": 0,
-          "target": {
-            "kind": "view",
-            "params": {
-              "slots": true
-            },
-            "ref": "core.credentials.new"
-          },
-          "title": "New credential"
-        },
-        {
-          "area": "setup",
-          "chrome": "setup",
-          "enabled": true,
-          "name": "core.credentials.detail",
-          "path": "/credentials/:id",
-          "permissions": [
-            "MANAGE_CREDENTIALS"
-          ],
-          "sortOrder": 0,
-          "target": {
-            "kind": "view",
-            "params": {
-              "slots": true
-            },
-            "ref": "core.credentials.detail"
-          },
-          "title": "Credential"
-        },
-        {
-          "area": "setup",
-          "chrome": "setup",
-          "description": "The platform's credentials, such as the mail relay's login",
-          "enabled": true,
-          "icon": "key",
-          "name": "core.platform-credentials",
-          "path": "/platform-credentials",
-          "permissions": [
-            "MANAGE_TENANTS"
-          ],
-          "setupCategory": "administration",
-          "sortOrder": 75,
-          "target": {
-            "kind": "view",
-            "ref": "core.platform-credentials"
-          },
-          "title": "Platform credentials"
         }
       ]
     },
@@ -16336,6 +16336,366 @@
         },
         {
           "area": "setup",
+          "key": "core.credentialEditor.active",
+          "locale": "en",
+          "text": "Active"
+        },
+        {
+          "area": "setup",
+          "key": "core.credentialEditor.badValue",
+          "locale": "en",
+          "text": "This value does not match its type."
+        },
+        {
+          "area": "setup",
+          "key": "core.credentialEditor.cancel",
+          "locale": "en",
+          "text": "Cancel"
+        },
+        {
+          "area": "setup",
+          "key": "core.credentialEditor.clearSecret",
+          "locale": "en",
+          "text": "Clear the stored secret"
+        },
+        {
+          "area": "setup",
+          "key": "core.credentialEditor.create",
+          "locale": "en",
+          "text": "New credential"
+        },
+        {
+          "area": "setup",
+          "key": "core.credentialEditor.delete",
+          "locale": "en",
+          "text": "Delete"
+        },
+        {
+          "area": "setup",
+          "key": "core.credentialEditor.deleteBody",
+          "locale": "en",
+          "text": "Its secret and its test results are deleted too. A setting that names it must be changed first."
+        },
+        {
+          "area": "setup",
+          "key": "core.credentialEditor.deleteTitle",
+          "locale": "en",
+          "text": "Delete {name}?"
+        },
+        {
+          "area": "setup",
+          "key": "core.credentialEditor.denied",
+          "locale": "en",
+          "text": "Your account cannot change this credential."
+        },
+        {
+          "area": "setup",
+          "key": "core.credentialEditor.description",
+          "locale": "en",
+          "text": "Description"
+        },
+        {
+          "area": "setup",
+          "key": "core.credentialEditor.displayName",
+          "locale": "en",
+          "text": "Display name"
+        },
+        {
+          "area": "setup",
+          "key": "core.credentialEditor.editTitle",
+          "locale": "en",
+          "text": "Edit {name}"
+        },
+        {
+          "area": "setup",
+          "key": "core.credentialEditor.error",
+          "locale": "en",
+          "text": "The credential could not be loaded"
+        },
+        {
+          "area": "setup",
+          "key": "core.credentialEditor.inUse",
+          "locale": "en",
+          "text": "A setting names this credential. Change the setting first."
+        },
+        {
+          "area": "setup",
+          "key": "core.credentialEditor.keepSecret",
+          "locale": "en",
+          "text": "Leave blank to keep the stored secret"
+        },
+        {
+          "area": "setup",
+          "key": "core.credentialEditor.name",
+          "locale": "en",
+          "text": "Name"
+        },
+        {
+          "area": "setup",
+          "key": "core.credentialEditor.nameHint",
+          "locale": "en",
+          "text": "Lowercase letters, digits, dots, dashes and underscores; fixed at create."
+        },
+        {
+          "area": "setup",
+          "key": "core.credentialEditor.needsSession",
+          "locale": "en",
+          "text": "Setting, clearing or rebinding a secret needs a signed-in session, not an API token."
+        },
+        {
+          "area": "setup",
+          "key": "core.credentialEditor.neverTested",
+          "locale": "en",
+          "text": "Never tested"
+        },
+        {
+          "area": "setup",
+          "key": "core.credentialEditor.noSecret",
+          "locale": "en",
+          "text": "No secret"
+        },
+        {
+          "area": "setup",
+          "key": "core.credentialEditor.noTypes",
+          "locale": "en",
+          "text": "No credential type can be stored here."
+        },
+        {
+          "area": "setup",
+          "key": "core.credentialEditor.notFound",
+          "locale": "en",
+          "text": "This credential no longer exists."
+        },
+        {
+          "area": "setup",
+          "key": "core.credentialEditor.properties",
+          "locale": "en",
+          "text": "Properties"
+        },
+        {
+          "area": "setup",
+          "key": "core.credentialEditor.save",
+          "locale": "en",
+          "text": "Save"
+        },
+        {
+          "area": "setup",
+          "key": "core.credentialEditor.saveError",
+          "locale": "en",
+          "text": "The credential was not saved"
+        },
+        {
+          "area": "setup",
+          "key": "core.credentialEditor.saved",
+          "locale": "en",
+          "text": "Credential saved"
+        },
+        {
+          "area": "setup",
+          "key": "core.credentialEditor.secret",
+          "locale": "en",
+          "text": "Secret"
+        },
+        {
+          "area": "setup",
+          "key": "core.credentialEditor.secretCleared",
+          "locale": "en",
+          "text": "Credential saved. A bound property changed, so the stored secret was cleared: enter a new one."
+        },
+        {
+          "area": "setup",
+          "key": "core.credentialEditor.secretRefused",
+          "locale": "en",
+          "text": "The secret does not match this credential type."
+        },
+        {
+          "area": "setup",
+          "key": "core.credentialEditor.secretSet",
+          "locale": "en",
+          "text": "Secret set"
+        },
+        {
+          "area": "setup",
+          "key": "core.credentialEditor.type",
+          "locale": "en",
+          "text": "Type"
+        },
+        {
+          "area": "setup",
+          "key": "core.credentialEditor.typeNotAllowed",
+          "locale": "en",
+          "text": "This credential type cannot be stored here."
+        },
+        {
+          "area": "setup",
+          "key": "core.credentialTest.action",
+          "locale": "en",
+          "text": "Test"
+        },
+        {
+          "area": "setup",
+          "key": "core.credentialTest.cancel",
+          "locale": "en",
+          "text": "Cancel"
+        },
+        {
+          "area": "setup",
+          "key": "core.credentialTest.close",
+          "locale": "en",
+          "text": "Close"
+        },
+        {
+          "area": "setup",
+          "key": "core.credentialTest.code.destination-blocked",
+          "locale": "en",
+          "text": "The outbound guard refused the destination; nothing was sent."
+        },
+        {
+          "area": "setup",
+          "key": "core.credentialTest.code.insufficient-access",
+          "locale": "en",
+          "text": "The destination accepted the secret without the access this type needs."
+        },
+        {
+          "area": "setup",
+          "key": "core.credentialTest.code.ok",
+          "locale": "en",
+          "text": "The destination accepted the secret."
+        },
+        {
+          "area": "setup",
+          "key": "core.credentialTest.code.rejected",
+          "locale": "en",
+          "text": "The destination refused the secret."
+        },
+        {
+          "area": "setup",
+          "key": "core.credentialTest.code.secret-missing",
+          "locale": "en",
+          "text": "No secret is set; nothing was sent."
+        },
+        {
+          "area": "setup",
+          "key": "core.credentialTest.code.secret-unavailable",
+          "locale": "en",
+          "text": "The stored secret could not be opened; set it again."
+        },
+        {
+          "area": "setup",
+          "key": "core.credentialTest.code.timeout",
+          "locale": "en",
+          "text": "The destination did not answer in time."
+        },
+        {
+          "area": "setup",
+          "key": "core.credentialTest.code.tls-failed",
+          "locale": "en",
+          "text": "The secure connection or its certificate failed."
+        },
+        {
+          "area": "setup",
+          "key": "core.credentialTest.code.tls-required",
+          "locale": "en",
+          "text": "The configured transport is not encrypted; nothing was sent."
+        },
+        {
+          "area": "setup",
+          "key": "core.credentialTest.code.unexpected-answer",
+          "locale": "en",
+          "text": "The destination gave an unexpected answer."
+        },
+        {
+          "area": "setup",
+          "key": "core.credentialTest.code.unreachable",
+          "locale": "en",
+          "text": "The destination could not be reached."
+        },
+        {
+          "area": "setup",
+          "key": "core.credentialTest.confirm",
+          "locale": "en",
+          "text": "Run test"
+        },
+        {
+          "area": "setup",
+          "key": "core.credentialTest.denied",
+          "locale": "en",
+          "text": "Your account cannot test this credential."
+        },
+        {
+          "area": "setup",
+          "key": "core.credentialTest.effect",
+          "locale": "en",
+          "text": "Sends the stored secret once to the destination its type names and records the result. The secret is never shown."
+        },
+        {
+          "area": "setup",
+          "key": "core.credentialTest.explanation",
+          "locale": "en",
+          "text": "The result shows a status and a code, never the destination's answer."
+        },
+        {
+          "area": "setup",
+          "key": "core.credentialTest.failed",
+          "locale": "en",
+          "text": "Failed"
+        },
+        {
+          "area": "setup",
+          "key": "core.credentialTest.notFound",
+          "locale": "en",
+          "text": "This credential no longer exists."
+        },
+        {
+          "area": "setup",
+          "key": "core.credentialTest.notRun",
+          "locale": "en",
+          "text": "The test did not run"
+        },
+        {
+          "area": "setup",
+          "key": "core.credentialTest.notTestable",
+          "locale": "en",
+          "text": "This credential type has no test."
+        },
+        {
+          "area": "setup",
+          "key": "core.credentialTest.passed",
+          "locale": "en",
+          "text": "Passed"
+        },
+        {
+          "area": "setup",
+          "key": "core.credentialTest.pending",
+          "locale": "en",
+          "text": "Testing…"
+        },
+        {
+          "area": "setup",
+          "key": "core.credentialTest.title",
+          "locale": "en",
+          "text": "Test {name}"
+        },
+        {
+          "area": "setup",
+          "key": "core.credentialTest.tooSoon",
+          "locale": "en",
+          "text": "This credential was tested a moment ago. Try again shortly."
+        },
+        {
+          "area": "setup",
+          "key": "core.credentialTest.tooSoonSeconds",
+          "locale": "en",
+          "text": "This credential was tested a moment ago. Try again in {seconds} s."
+        },
+        {
+          "area": "setup",
+          "key": "core.credentialTest.unconfirmed",
+          "locale": "en",
+          "text": "The test result could not be confirmed."
+        },
+        {
+          "area": "setup",
           "key": "core.dictionary.access",
           "locale": "en",
           "text": "Access"
@@ -16948,6 +17308,144 @@
           "key": "core.picklist.value",
           "locale": "en",
           "text": "Stored value"
+        },
+        {
+          "area": "setup",
+          "key": "core.platformCredentials.actions",
+          "locale": "en",
+          "text": "Actions"
+        },
+        {
+          "area": "setup",
+          "key": "core.platformCredentials.active",
+          "locale": "en",
+          "text": "Active"
+        },
+        {
+          "area": "setup",
+          "key": "core.platformCredentials.cancel",
+          "locale": "en",
+          "text": "Cancel"
+        },
+        {
+          "area": "setup",
+          "key": "core.platformCredentials.create",
+          "locale": "en",
+          "text": "New credential"
+        },
+        {
+          "area": "setup",
+          "key": "core.platformCredentials.delete",
+          "locale": "en",
+          "text": "Delete"
+        },
+        {
+          "area": "setup",
+          "key": "core.platformCredentials.deleteBody",
+          "locale": "en",
+          "text": "Its secret and its test results are deleted too. A setting that names it must be changed first."
+        },
+        {
+          "area": "setup",
+          "key": "core.platformCredentials.deleteTitle",
+          "locale": "en",
+          "text": "Delete {name}?"
+        },
+        {
+          "area": "setup",
+          "key": "core.platformCredentials.deleted",
+          "locale": "en",
+          "text": "Credential deleted"
+        },
+        {
+          "area": "setup",
+          "key": "core.platformCredentials.description",
+          "locale": "en",
+          "text": "Credentials the platform uses, such as the mail relay's login. Secrets are write-only."
+        },
+        {
+          "area": "setup",
+          "key": "core.platformCredentials.edit",
+          "locale": "en",
+          "text": "Edit"
+        },
+        {
+          "area": "setup",
+          "key": "core.platformCredentials.empty",
+          "locale": "en",
+          "text": "There are no platform credentials."
+        },
+        {
+          "area": "setup",
+          "key": "core.platformCredentials.error",
+          "locale": "en",
+          "text": "Platform credentials could not be loaded"
+        },
+        {
+          "area": "setup",
+          "key": "core.platformCredentials.lastTest",
+          "locale": "en",
+          "text": "Last test"
+        },
+        {
+          "area": "setup",
+          "key": "core.platformCredentials.name",
+          "locale": "en",
+          "text": "Name"
+        },
+        {
+          "area": "setup",
+          "key": "core.platformCredentials.next",
+          "locale": "en",
+          "text": "Next"
+        },
+        {
+          "area": "setup",
+          "key": "core.platformCredentials.no",
+          "locale": "en",
+          "text": "No"
+        },
+        {
+          "area": "setup",
+          "key": "core.platformCredentials.noSecret",
+          "locale": "en",
+          "text": "No secret"
+        },
+        {
+          "area": "setup",
+          "key": "core.platformCredentials.previous",
+          "locale": "en",
+          "text": "Previous"
+        },
+        {
+          "area": "setup",
+          "key": "core.platformCredentials.secret",
+          "locale": "en",
+          "text": "Secret"
+        },
+        {
+          "area": "setup",
+          "key": "core.platformCredentials.secretSet",
+          "locale": "en",
+          "text": "Secret set"
+        },
+        {
+          "area": "setup",
+          "key": "core.platformCredentials.title",
+          "locale": "en",
+          "text": "Platform credentials"
+        },
+        {
+          "area": "setup",
+          "key": "core.platformCredentials.type",
+          "locale": "en",
+          "text": "Type"
+        },
+        {
+          "area": "setup",
+          "key": "core.platformCredentials.yes",
+          "locale": "en",
+          "text": "Yes"
         },
         {
           "area": "setup",
@@ -18849,8 +19347,7 @@
                 "props": {
                   "title": {
                     "$message": "core.views.newTitle"
-                  },
-                  "editRoute": "core.views.edit"
+                  }
                 },
                 "slots": {},
                 "type": "kn.page-header"
@@ -19092,8 +19589,7 @@
                 "props": {
                   "title": {
                     "$message": "core.routes.newTitle"
-                  },
-                  "listRoute": "core.routes"
+                  }
                 },
                 "slots": {},
                 "type": "kn.page-header"
@@ -19343,6 +19839,31 @@
           "description": "Every tenant of the platform.",
           "displayName": "Tenants",
           "name": "core.tenants",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "platform-credentials",
+                "kind": "component",
+                "props": {},
+                "slots": {},
+                "type": "kn.platform-credentials"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "The platform's credentials, such as the mail relay's login.",
+          "displayName": "Platform credentials",
+          "name": "core.platform-credentials",
           "published": true
         },
         {
@@ -19733,6 +20254,102 @@
                 "id": "record-list",
                 "kind": "component",
                 "props": {
+                  "collection": "credentials",
+                  "routes": {
+                    "detail": "core.credentials.detail",
+                    "list": "core.credentials",
+                    "new": "core.credentials.new"
+                  }
+                },
+                "slots": {},
+                "type": "kn.record-list"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "Stored credentials: name, type, last test and active; secrets are never shown.",
+          "displayName": "Credentials",
+          "name": "core.credentials",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "credential-editor",
+                "kind": "component",
+                "props": {
+                  "id": {
+                    "$route": "id"
+                  },
+                  "listRoute": "core.credentials",
+                  "recordRoute": "core.credentials.detail",
+                  "resource": "credentials"
+                },
+                "slots": {},
+                "type": "kn.credential-editor"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "The new credential screen: the type's properties and a write-only secret.",
+          "displayName": "New credential",
+          "name": "core.credentials.new",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "credential-editor",
+                "kind": "component",
+                "props": {
+                  "id": {
+                    "$route": "id"
+                  },
+                  "listRoute": "core.credentials",
+                  "recordRoute": "core.credentials.detail",
+                  "resource": "credentials"
+                },
+                "slots": {},
+                "type": "kn.credential-editor"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "The credential screen: its properties, its write-only secret (blank keeps it) and its last test; Test posts credential-tests.",
+          "displayName": "Credential",
+          "name": "core.credentials.detail",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "record-list",
+                "kind": "component",
+                "props": {
                   "collection": "profiles",
                   "columns": [
                     "name",
@@ -20101,17 +20718,7 @@
                 "props": {
                   "title": {
                     "$message": "shell.setup.title"
-                  },
-                  "stats": [
-                    {
-                      "collection": "collections",
-                      "label": "shell.setup.stats.collections"
-                    },
-                    {
-                      "collection": "users",
-                      "label": "shell.setup.stats.users"
-                    }
-                  ]
+                  }
                 },
                 "slots": {},
                 "type": "kn.page-header"
@@ -20169,122 +20776,9 @@
                 "props": {
                   "title": {
                     "$message": "core.wizard.title"
-                  },
-                  "cancelRoute": "core.collections",
-                  "doneRoute": "core.collections.detail",
-                  "relatedRoute": "core.profiles.detail",
-                  "submit": "core.collections.create"
+                  }
                 },
-                "slots": {
-                  "steps": [
-                    {
-                      "componentVersion": "1.0.0",
-                      "events": {},
-                      "id": "basics",
-                      "kind": "component",
-                      "props": {
-                        "title": {
-                          "$message": "core.wizard.basics"
-                        }
-                      },
-                      "slots": {
-                        "children": [
-                          {
-                            "componentVersion": "1.0.0",
-                            "events": {},
-                            "id": "basics-form",
-                            "kind": "component",
-                            "props": {},
-                            "slots": {},
-                            "type": "kn.collection-basics"
-                          }
-                        ]
-                      },
-                      "type": "kn.wizard-step"
-                    },
-                    {
-                      "componentVersion": "1.0.0",
-                      "events": {},
-                      "id": "fields",
-                      "kind": "component",
-                      "props": {
-                        "title": {
-                          "$message": "core.wizard.fields"
-                        }
-                      },
-                      "slots": {
-                        "children": [
-                          {
-                            "componentVersion": "1.0.0",
-                            "events": {},
-                            "id": "field-list",
-                            "kind": "component",
-                            "props": {
-                              "mode": "draft"
-                            },
-                            "slots": {},
-                            "type": "kn.field-list-editor"
-                          }
-                        ]
-                      },
-                      "type": "kn.wizard-step"
-                    },
-                    {
-                      "componentVersion": "1.0.0",
-                      "events": {},
-                      "id": "authorization",
-                      "kind": "component",
-                      "props": {
-                        "requiresCreate": "profile-object-permissions",
-                        "title": {
-                          "$message": "core.wizard.authorization"
-                        }
-                      },
-                      "slots": {
-                        "children": [
-                          {
-                            "componentVersion": "1.0.0",
-                            "events": {},
-                            "id": "grants",
-                            "kind": "component",
-                            "props": {
-                              "mode": "draft",
-                              "scope": "object"
-                            },
-                            "slots": {},
-                            "type": "kn.grant-matrix"
-                          }
-                        ]
-                      },
-                      "type": "kn.wizard-step"
-                    },
-                    {
-                      "componentVersion": "1.0.0",
-                      "events": {},
-                      "id": "review",
-                      "kind": "component",
-                      "props": {
-                        "title": {
-                          "$message": "core.wizard.review"
-                        }
-                      },
-                      "slots": {
-                        "children": [
-                          {
-                            "componentVersion": "1.0.0",
-                            "events": {},
-                            "id": "summary",
-                            "kind": "component",
-                            "props": {},
-                            "slots": {},
-                            "type": "kn.collection-review"
-                          }
-                        ]
-                      },
-                      "type": "kn.wizard-step"
-                    }
-                  ]
-                },
+                "slots": {},
                 "type": "kn.page-header"
               },
               {
@@ -20435,16 +20929,7 @@
                   "editRoute": "core.collections.edit",
                   "id": {
                     "$route": "id"
-                  },
-                  "icon": "layout-grid",
-                  "label": "Record page",
-                  "params": {
-                    "id": {
-                      "$route": "id"
-                    }
-                  },
-                  "route": "core.collections.record-page",
-                  "rules": true
+                  }
                 },
                 "slots": {},
                 "type": "kn.collection-header"
@@ -20584,8 +21069,7 @@
                 "props": {
                   "title": {
                     "$message": "core.resources.title"
-                  },
-                  "recordsRoute": "core.resources.records"
+                  }
                 },
                 "slots": {},
                 "type": "kn.page-header"
@@ -20675,73 +21159,9 @@
                 "props": {
                   "profile": {
                     "$route": "id"
-                  },
-                  "label": "Permissions",
-                  "tabs": [
-                    {
-                      "label": "System permissions",
-                      "value": "system"
-                    },
-                    {
-                      "label": "Object permissions",
-                      "value": "object"
-                    },
-                    {
-                      "label": "Field permissions",
-                      "value": "field"
-                    }
-                  ]
+                  }
                 },
-                "slots": {
-                  "tab1": [
-                    {
-                      "componentVersion": "1.0.0",
-                      "events": {},
-                      "id": "system",
-                      "kind": "component",
-                      "props": {
-                        "profile": {
-                          "$route": "id"
-                        },
-                        "scope": "system"
-                      },
-                      "slots": {},
-                      "type": "kn.grant-matrix"
-                    }
-                  ],
-                  "tab2": [
-                    {
-                      "componentVersion": "1.0.0",
-                      "events": {},
-                      "id": "object",
-                      "kind": "component",
-                      "props": {
-                        "profile": {
-                          "$route": "id"
-                        },
-                        "scope": "object"
-                      },
-                      "slots": {},
-                      "type": "kn.grant-matrix"
-                    }
-                  ],
-                  "tab3": [
-                    {
-                      "componentVersion": "1.0.0",
-                      "events": {},
-                      "id": "field",
-                      "kind": "component",
-                      "props": {
-                        "profile": {
-                          "$route": "id"
-                        },
-                        "scope": "field"
-                      },
-                      "slots": {},
-                      "type": "kn.grant-matrix"
-                    }
-                  ]
-                },
+                "slots": {},
                 "type": "kn.profile-header"
               },
               {
@@ -20848,12 +21268,7 @@
                       "displayName"
                     ]
                   },
-                  "titleTestId": "component-title",
-                  "id": {
-                    "$route": "id"
-                  },
-                  "section": "summary",
-                  "configType": "components"
+                  "titleTestId": "component-title"
                 },
                 "slots": {},
                 "type": "kn.page-header"
@@ -20992,51 +21407,7 @@
                 "props": {
                   "title": {
                     "$message": "core.recovery.title"
-                  },
-                  "sets": [
-                    {
-                      "configType": "ui-routes",
-                      "field": "area",
-                      "values": [
-                        "setup"
-                      ]
-                    },
-                    {
-                      "configType": "ui-views",
-                      "field": "area",
-                      "values": [
-                        "setup"
-                      ]
-                    },
-                    {
-                      "configType": "ui-slot-assignments",
-                      "field": "area",
-                      "values": [
-                        "setup"
-                      ]
-                    },
-                    {
-                      "configType": "ui-messages",
-                      "field": "area",
-                      "values": [
-                        "setup"
-                      ]
-                    },
-                    {
-                      "configType": "ui-menus",
-                      "field": "region",
-                      "values": [
-                        "setup",
-                        "user"
-                      ]
-                    },
-                    {
-                      "configType": "ui-setup-categories"
-                    },
-                    {
-                      "configType": "ui-themes"
-                    }
-                  ]
+                  }
                 },
                 "slots": {},
                 "type": "kn.page-header"
@@ -21119,15 +21490,7 @@
                 "props": {
                   "title": {
                     "$message": "core.themes.newTitle"
-                  },
-                  "id": {
-                    "$route": "id"
-                  },
-                  "listRoute": "core.themes",
-                  "mode": {
-                    "$route": "mode"
-                  },
-                  "recordRoute": "core.themes.edit"
+                  }
                 },
                 "slots": {},
                 "type": "kn.page-header"
@@ -21253,14 +21616,7 @@
                       "events": {},
                       "id": "brand",
                       "kind": "component",
-                      "props": {
-                        "icon": "arrow-left",
-                        "label": "Back to app",
-                        "route": "core.app.home",
-                        "homeRoute": "core.setup",
-                        "region": "setup",
-                        "slot": "shell.header"
-                      },
+                      "props": {},
                       "slots": {},
                       "type": "kn.brand"
                     },
@@ -21356,131 +21712,6 @@
           "description": "The setup area's header, sidebar and page outlet, around every setup screen.",
           "displayName": "Setup chrome",
           "name": "core.chrome.setup",
-          "published": true
-        },
-        {
-          "active": true,
-          "area": "setup",
-          "definition": {
-            "actions": {},
-            "nodes": [
-              {
-                "componentVersion": "1.0.0",
-                "events": {},
-                "id": "platform-credentials",
-                "kind": "component",
-                "props": {},
-                "slots": {},
-                "type": "kn.platform-credentials"
-              }
-            ],
-            "schemaVersion": 1,
-            "sources": {},
-            "state": {}
-          },
-          "description": "The platform's credentials, such as the mail relay's login.",
-          "displayName": "Platform credentials",
-          "name": "core.platform-credentials",
-          "published": true
-        },
-        {
-          "active": true,
-          "area": "setup",
-          "definition": {
-            "actions": {},
-            "nodes": [
-              {
-                "componentVersion": "1.0.0",
-                "events": {},
-                "id": "record-list",
-                "kind": "component",
-                "props": {
-                  "collection": "credentials",
-                  "routes": {
-                    "detail": "core.credentials.detail",
-                    "list": "core.credentials",
-                    "new": "core.credentials.new"
-                  }
-                },
-                "slots": {},
-                "type": "kn.record-list"
-              }
-            ],
-            "schemaVersion": 1,
-            "sources": {},
-            "state": {}
-          },
-          "description": "Stored credentials: name, type, last test and active; secrets are never shown.",
-          "displayName": "Credentials",
-          "name": "core.credentials",
-          "published": true
-        },
-        {
-          "active": true,
-          "area": "setup",
-          "definition": {
-            "actions": {},
-            "nodes": [
-              {
-                "componentVersion": "1.0.0",
-                "events": {},
-                "id": "record-form",
-                "kind": "component",
-                "props": {
-                  "collection": "credentials",
-                  "routes": {
-                    "detail": "core.credentials.detail",
-                    "list": "core.credentials"
-                  }
-                },
-                "slots": {},
-                "type": "kn.record-form"
-              }
-            ],
-            "schemaVersion": 1,
-            "sources": {},
-            "state": {}
-          },
-          "description": "The new credential screen; the secret is write-only.",
-          "displayName": "New credential",
-          "name": "core.credentials.new",
-          "published": true
-        },
-        {
-          "active": true,
-          "area": "setup",
-          "definition": {
-            "actions": {},
-            "nodes": [
-              {
-                "componentVersion": "1.0.0",
-                "events": {},
-                "id": "record-detail",
-                "kind": "component",
-                "props": {
-                  "actions": [
-                    "core.credentials.test"
-                  ],
-                  "collection": "credentials",
-                  "id": {
-                    "$route": "id"
-                  },
-                  "routes": {
-                    "detail": "core.credentials.detail",
-                    "list": "core.credentials"
-                  }
-                },
-                "slots": {},
-                "type": "kn.record-detail"
-              }
-            ],
-            "schemaVersion": 1,
-            "sources": {},
-            "state": {}
-          },
-          "description": "The credential screen: its properties, its secret's state and its last test; Test posts credential-tests.",
-          "displayName": "Credential",
-          "name": "core.credentials.detail",
           "published": true
         }
       ]
@@ -22061,28 +22292,6 @@
       ]
     },
     {
-      "apply": "seed",
-      "records": [
-        {
-          "code": "FREE",
-          "label": "Free"
-        },
-        {
-          "code": "PROFESSIONAL",
-          "label": "Professional"
-        },
-        {
-          "code": "ENTERPRISE",
-          "label": "Enterprise"
-        },
-        {
-          "code": "UNLIMITED",
-          "label": "Unlimited"
-        }
-      ],
-      "resource": "tiers"
-    },
-    {
       "description": "What can start a flow (spec p3/02 C14), each with the schema of a flow's trigger config. Only packages write it; every API caller may read it.",
       "displayField": "displayName",
       "displayName": "Trigger types",
@@ -22478,6 +22687,332 @@
       "writePermission": [
         "MANAGE_WORKFLOWS"
       ]
+    },
+    {
+      "description": "What the vault can store (kn-dev spec p3/05 C1): each type's non-secret properties, its write-only secret, the properties that bind the secret to its destination, the scopes it may be used in and whether it has a test. Only packages write it: core's (`github-token`) and a system module's (kn-notify's `smtp-login`).",
+      "displayField": "displayName",
+      "displayName": "Credential types",
+      "fieldGrants": false,
+      "fields": [
+        {
+          "description": "The type's key, as `credentials.credentialType` names it.",
+          "name": "key",
+          "required": true,
+          "type": "STRING",
+          "unique": true,
+          "validation": {
+            "maxLength": 100,
+            "pattern": "^[a-z][a-z0-9-]*$"
+          }
+        },
+        {
+          "description": "The label.",
+          "name": "displayName",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100
+          }
+        },
+        {
+          "description": "What it is for.",
+          "name": "description",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 1000
+          }
+        },
+        {
+          "description": "The package that owns the type and runs its test: `core` or `module:<id>`.",
+          "name": "owner",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100,
+            "pattern": "^(core|module:[a-z][a-z0-9-]*)$"
+          }
+        },
+        {
+          "description": "Where a credential of the type may live: `tenant`, `platform` or both.",
+          "name": "scopes",
+          "required": true,
+          "type": "JSON"
+        },
+        {
+          "description": "The JSON Schema of `credentials.properties`. A property marked `x-kn-secret-binding` binds the secret to its value; the set of binding properties never changes. Valid against `schemas/vault/credential-type-schema.v1.schema.json`.",
+          "name": "propertiesSchema",
+          "required": true,
+          "type": "JSON"
+        },
+        {
+          "description": "The JSON Schema of the write-only secret. Valid against `schemas/vault/credential-type-schema.v1.schema.json`.",
+          "name": "secretSchema",
+          "required": true,
+          "type": "JSON"
+        },
+        {
+          "default": false,
+          "description": "Whether the type has a test (`credential-tests`).",
+          "name": "testable",
+          "type": "BOOLEAN"
+        },
+        {
+          "description": "The slice that added it.",
+          "name": "since",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 20
+          }
+        }
+      ],
+      "immutableFields": [
+        "key"
+      ],
+      "name": "credential-types",
+      "naturalKey": [
+        "key"
+      ],
+      "readOnly": true,
+      "table": "credential_type"
+    },
+    {
+      "collection": "credential-types",
+      "records": [
+        {
+          "description": "A fine-grained personal access token for one repository (spec p3/05 Q5, D1). The secret is bound to apiBaseUrl and repository: changing either without a new token clears the token. Its test reads the repository and passes when the token may push.",
+          "displayName": "GitHub token",
+          "key": "github-token",
+          "owner": "core",
+          "propertiesSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "apiBaseUrl": {
+                "default": "https://api.github.com",
+                "description": "The GitHub API the token is for. Bound to the token.",
+                "format": "uri",
+                "maxLength": 2000,
+                "pattern": "^https://[^/@?#]+(/[^?#]*)?$",
+                "title": "API base URL",
+                "type": "string",
+                "x-kn-secret-binding": true
+              },
+              "repository": {
+                "description": "owner/name of the one repository the token is for. Bound to the token.",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9-]{0,38}/(?!\\.\\.?$)[A-Za-z0-9._-]{1,100}$",
+                "title": "Repository",
+                "type": "string",
+                "x-kn-secret-binding": true
+              }
+            },
+            "required": [
+              "apiBaseUrl",
+              "repository"
+            ],
+            "type": "object"
+          },
+          "scopes": [
+            "tenant"
+          ],
+          "secretSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "token": {
+                "maxLength": 255,
+                "minLength": 1,
+                "title": "Token",
+                "type": "string",
+                "writeOnly": true
+              }
+            },
+            "required": [
+              "token"
+            ],
+            "type": "object"
+          },
+          "since": "p3/05",
+          "testable": true
+        }
+      ]
+    },
+    {
+      "description": "A tenant's stored credentials (kn-dev spec p3/05 C2): the name, type, description and non-secret properties. The secret is never part of the item: it is sealed in the vault, written only through the resource route's input-only `secret`, and never served, exported, evented or versioned.",
+      "displayField": "name",
+      "displayName": "Credentials",
+      "fields": [
+        {
+          "description": "The natural key.",
+          "name": "name",
+          "required": true,
+          "type": "STRING",
+          "unique": true,
+          "validation": {
+            "maxLength": 100,
+            "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$"
+          }
+        },
+        {
+          "description": "The label; the name when empty.",
+          "name": "displayName",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 200
+          }
+        },
+        {
+          "description": "The `credential-types` key; fixed at create.",
+          "name": "credentialType",
+          "reference": {
+            "collection": "credential-types"
+          },
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100
+          }
+        },
+        {
+          "description": "What it is for.",
+          "name": "description",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 1000
+          }
+        },
+        {
+          "default": true,
+          "description": "An inactive credential is kept and never opened for use.",
+          "name": "active",
+          "type": "BOOLEAN"
+        },
+        {
+          "description": "The non-secret part, validated by the type's `propertiesSchema`.",
+          "name": "properties",
+          "required": true,
+          "schemaFrom": {
+            "field": "credentialType",
+            "pointer": "/propertiesSchema"
+          },
+          "type": "JSON"
+        }
+      ],
+      "immutableFields": [
+        "name",
+        "credentialType"
+      ],
+      "name": "credentials",
+      "naturalKey": [
+        "name"
+      ],
+      "readPermission": [
+        "VIEW_CREDENTIALS",
+        "MANAGE_CREDENTIALS"
+      ],
+      "table": "credential",
+      "writePermission": [
+        "MANAGE_CREDENTIALS"
+      ]
+    },
+    {
+      "description": "One run of a credential type's test against its destination (spec p3/05 C15). Written by the test action, never edited; deleted with its credential, and only the last vault.tests.keep-per-credential per credential are kept. It never holds the destination's answer.",
+      "displayName": "Credential tests",
+      "fieldGrants": false,
+      "fields": [
+        {
+          "column": "credential_id",
+          "description": "The credential tested.",
+          "name": "credential",
+          "reference": {
+            "collection": "credentials",
+            "inverseName": "credentialTests",
+            "relationshipName": "Credential Tests"
+          },
+          "required": true,
+          "type": "MASTER_DETAIL"
+        },
+        {
+          "description": "PASSED or FAILED.",
+          "enum": [
+            "PASSED",
+            "FAILED"
+          ],
+          "name": "status",
+          "required": true,
+          "type": "STRING"
+        },
+        {
+          "description": "OK when PASSED; else the failure code (spec p3/05 C16).",
+          "name": "code",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 50,
+            "pattern": "^[A-Z][A-Z_]*$"
+          }
+        },
+        {
+          "description": "The destination's HTTP status when an HTTP answer arrived.",
+          "name": "httpStatus",
+          "type": "INTEGER",
+          "validation": {
+            "maxValue": 599.0,
+            "minValue": 100.0
+          }
+        },
+        {
+          "description": "How long the test took.",
+          "name": "durationMs",
+          "required": true,
+          "type": "INTEGER",
+          "validation": {
+            "minValue": 0.0
+          }
+        },
+        {
+          "description": "When the test ran.",
+          "name": "testedAt",
+          "required": true,
+          "type": "DATETIME"
+        },
+        {
+          "column": "tested_by_id",
+          "description": "The user who ran it.",
+          "name": "testedBy",
+          "reference": {
+            "collection": "users"
+          },
+          "type": "LOOKUP"
+        }
+      ],
+      "kind": "log",
+      "name": "credential-tests",
+      "readOnly": true,
+      "readPermission": [
+        "VIEW_CREDENTIALS",
+        "MANAGE_CREDENTIALS"
+      ],
+      "table": "credential_test"
+    },
+    {
+      "apply": "seed",
+      "records": [
+        {
+          "code": "FREE",
+          "label": "Free"
+        },
+        {
+          "code": "PROFESSIONAL",
+          "label": "Professional"
+        },
+        {
+          "code": "ENTERPRISE",
+          "label": "Enterprise"
+        },
+        {
+          "code": "UNLIMITED",
+          "label": "Unlimited"
+        }
+      ],
+      "resource": "tiers"
     },
     {
       "records": [
@@ -26057,310 +26592,6 @@
         }
       ],
       "resource": "setting-platform-values"
-    },
-    {
-      "description": "What the vault can store (kn-dev spec p3/05 C1): each type's non-secret properties, its write-only secret, the properties that bind the secret to its destination, the scopes it may be used in and whether it has a test. Only packages write it: core's (`github-token`) and a system module's (kn-notify's `smtp-login`).",
-      "displayField": "displayName",
-      "displayName": "Credential types",
-      "fieldGrants": false,
-      "fields": [
-        {
-          "description": "The type's key, as `credentials.credentialType` names it.",
-          "name": "key",
-          "required": true,
-          "type": "STRING",
-          "unique": true,
-          "validation": {
-            "maxLength": 100,
-            "pattern": "^[a-z][a-z0-9-]*$"
-          }
-        },
-        {
-          "description": "The label.",
-          "name": "displayName",
-          "required": true,
-          "type": "STRING",
-          "validation": {
-            "maxLength": 100
-          }
-        },
-        {
-          "description": "What it is for.",
-          "name": "description",
-          "type": "STRING",
-          "validation": {
-            "maxLength": 1000
-          }
-        },
-        {
-          "description": "The package that owns the type and runs its test: `core` or `module:<id>`.",
-          "name": "owner",
-          "required": true,
-          "type": "STRING",
-          "validation": {
-            "maxLength": 100,
-            "pattern": "^(core|module:[a-z][a-z0-9-]*)$"
-          }
-        },
-        {
-          "description": "Where a credential of the type may live: `tenant`, `platform` or both.",
-          "name": "scopes",
-          "required": true,
-          "type": "JSON"
-        },
-        {
-          "description": "The JSON Schema of `credentials.properties`. A property marked `x-kn-secret-binding` binds the secret to its value; the set of binding properties never changes. Valid against `schemas/vault/credential-type-schema.v1.schema.json`.",
-          "name": "propertiesSchema",
-          "required": true,
-          "type": "JSON"
-        },
-        {
-          "description": "The JSON Schema of the write-only secret. Valid against `schemas/vault/credential-type-schema.v1.schema.json`.",
-          "name": "secretSchema",
-          "required": true,
-          "type": "JSON"
-        },
-        {
-          "default": false,
-          "description": "Whether the type has a test (`credential-tests`).",
-          "name": "testable",
-          "type": "BOOLEAN"
-        },
-        {
-          "description": "The slice that added it.",
-          "name": "since",
-          "type": "STRING",
-          "validation": {
-            "maxLength": 20
-          }
-        }
-      ],
-      "immutableFields": [
-        "key"
-      ],
-      "name": "credential-types",
-      "naturalKey": [
-        "key"
-      ],
-      "readOnly": true,
-      "table": "credential_type"
-    },
-    {
-      "collection": "credential-types",
-      "records": [
-        {
-          "description": "A fine-grained personal access token for one repository (spec p3/05 Q5, D1). The secret is bound to apiBaseUrl and repository: changing either without a new token clears the token. Its test reads the repository and passes when the token may push.",
-          "displayName": "GitHub token",
-          "key": "github-token",
-          "owner": "core",
-          "propertiesSchema": {
-            "additionalProperties": false,
-            "properties": {
-              "apiBaseUrl": {
-                "default": "https://api.github.com",
-                "description": "The GitHub API the token is for. Bound to the token.",
-                "format": "uri",
-                "maxLength": 2000,
-                "pattern": "^https://[^/@?#]+(/[^?#]*)?$",
-                "title": "API base URL",
-                "type": "string",
-                "x-kn-secret-binding": true
-              },
-              "repository": {
-                "description": "owner/name of the one repository the token is for. Bound to the token.",
-                "pattern": "^[A-Za-z0-9][A-Za-z0-9-]{0,38}/(?!\\.\\.?$)[A-Za-z0-9._-]{1,100}$",
-                "title": "Repository",
-                "type": "string",
-                "x-kn-secret-binding": true
-              }
-            },
-            "required": [
-              "apiBaseUrl",
-              "repository"
-            ],
-            "type": "object"
-          },
-          "scopes": [
-            "tenant"
-          ],
-          "secretSchema": {
-            "additionalProperties": false,
-            "properties": {
-              "token": {
-                "maxLength": 255,
-                "minLength": 1,
-                "title": "Token",
-                "type": "string",
-                "writeOnly": true
-              }
-            },
-            "required": [
-              "token"
-            ],
-            "type": "object"
-          },
-          "since": "p3/05",
-          "testable": true
-        }
-      ]
-    },
-    {
-      "description": "A tenant's stored credentials (kn-dev spec p3/05 C2): the name, type, description and non-secret properties. The secret is never part of the item: it is sealed in the vault, written only through the resource route's input-only `secret`, and never served, exported, evented or versioned.",
-      "displayField": "name",
-      "displayName": "Credentials",
-      "fields": [
-        {
-          "description": "The natural key.",
-          "name": "name",
-          "required": true,
-          "type": "STRING",
-          "unique": true,
-          "validation": {
-            "maxLength": 100,
-            "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$"
-          }
-        },
-        {
-          "description": "The label; the name when empty.",
-          "name": "displayName",
-          "type": "STRING",
-          "validation": {
-            "maxLength": 200
-          }
-        },
-        {
-          "description": "The `credential-types` key; fixed at create.",
-          "name": "credentialType",
-          "reference": {
-            "collection": "credential-types"
-          },
-          "required": true,
-          "type": "STRING",
-          "validation": {
-            "maxLength": 100
-          }
-        },
-        {
-          "description": "What it is for.",
-          "name": "description",
-          "type": "STRING",
-          "validation": {
-            "maxLength": 1000
-          }
-        },
-        {
-          "default": true,
-          "description": "An inactive credential is kept and never opened for use.",
-          "name": "active",
-          "type": "BOOLEAN"
-        },
-        {
-          "description": "The non-secret part, validated by the type's `propertiesSchema`.",
-          "name": "properties",
-          "required": true,
-          "schemaFrom": {
-            "field": "credentialType",
-            "pointer": "/propertiesSchema"
-          },
-          "type": "JSON"
-        }
-      ],
-      "immutableFields": [
-        "name",
-        "credentialType"
-      ],
-      "name": "credentials",
-      "naturalKey": [
-        "name"
-      ],
-      "readPermission": [
-        "VIEW_CREDENTIALS",
-        "MANAGE_CREDENTIALS"
-      ],
-      "table": "credential",
-      "writePermission": [
-        "MANAGE_CREDENTIALS"
-      ]
-    },
-    {
-      "description": "One run of a credential type's test against its destination (spec p3/05 C15). Written by the test action, never edited; deleted with its credential, and only the last vault.tests.keep-per-credential per credential are kept. It never holds the destination's answer.",
-      "displayName": "Credential tests",
-      "fieldGrants": false,
-      "fields": [
-        {
-          "column": "credential_id",
-          "description": "The credential tested.",
-          "name": "credential",
-          "reference": {
-            "collection": "credentials",
-            "inverseName": "credentialTests",
-            "relationshipName": "Credential Tests"
-          },
-          "required": true,
-          "type": "MASTER_DETAIL"
-        },
-        {
-          "description": "PASSED or FAILED.",
-          "enum": [
-            "PASSED",
-            "FAILED"
-          ],
-          "name": "status",
-          "required": true,
-          "type": "STRING"
-        },
-        {
-          "description": "OK when PASSED; else the failure code (spec p3/05 C16).",
-          "name": "code",
-          "required": true,
-          "type": "STRING",
-          "validation": {
-            "maxLength": 50,
-            "pattern": "^[A-Z][A-Z_]*$"
-          }
-        },
-        {
-          "description": "The destination's HTTP status when an HTTP answer arrived.",
-          "name": "httpStatus",
-          "type": "INTEGER",
-          "validation": {
-            "maxValue": 599.0,
-            "minValue": 100.0
-          }
-        },
-        {
-          "description": "How long the test took.",
-          "name": "durationMs",
-          "required": true,
-          "type": "INTEGER",
-          "validation": {
-            "minValue": 0.0
-          }
-        },
-        {
-          "description": "When the test ran.",
-          "name": "testedAt",
-          "required": true,
-          "type": "DATETIME"
-        },
-        {
-          "column": "tested_by_id",
-          "description": "The user who ran it.",
-          "name": "testedBy",
-          "reference": {
-            "collection": "users"
-          },
-          "type": "LOOKUP"
-        }
-      ],
-      "kind": "log",
-      "name": "credential-tests",
-      "readOnly": true,
-      "readPermission": [
-        "VIEW_CREDENTIALS",
-        "MANAGE_CREDENTIALS"
-      ],
-      "table": "credential_test"
     }
   ],
   "title": "Kelta Next metadata package, format version 1"
