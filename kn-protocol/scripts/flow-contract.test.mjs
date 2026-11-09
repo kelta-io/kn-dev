@@ -129,3 +129,73 @@ test('the slice p3/03 codes are published with their statuses', () => {
   for (const [code, status] of Object.entries(expected)) assert.equal(codes.get(code), status, code)
   assert.ok(errors.meta.some((entry) => entry.key === 'activeRuns'), 'meta.activeRuns')
 })
+
+// Record tools (kn-dev spec p3/06).
+
+const RECORD_TOOLS = ['record.create', 'record.update', 'record.delete', 'record.query', 'record.aggregate']
+const recordTool = (key) => read(`schemas/flows/tools/${key}.v1.schema.json`)
+const checkSubset = ajv.getSchema(subset.$id)
+
+test('each record tool has an input and an output schema in the p1/04 subset', () => {
+  for (const key of RECORD_TOOLS) {
+    const schema = recordTool(key)
+    assert.equal(schema.$id, `https://schemas.kelta.io/kn-protocol/schemas/flows/tools/${key}.v1.schema.json`)
+    for (const part of ['input', 'output']) {
+      assert.ok(checkSubset(schema.$defs[part]), `${key} ${part}: ${JSON.stringify(checkSubset.errors)}`)
+    }
+    const entry = { key, displayName: key, kind: 'core', category: 'records', inputSchema: schema.$defs.input, outputSchema: schema.$defs.output }
+    assert.ok(checkTool(entry), `${key}: ${JSON.stringify(checkTool.errors)}`)
+  }
+})
+
+test('a record tool names its collection as a reference that holds the collection', () => {
+  for (const key of RECORD_TOOLS) {
+    const input = recordTool(key).$defs.input
+    assert.ok(input.required.includes('collection'), key)
+    assert.deepEqual(input.properties.collection['x-kn-ref'], { type: 'collections', by: 'key', scope: 'tenant', onDelete: 'restrict' }, key)
+    assert.equal(input.additionalProperties, false, `${key}: unknown members are refused`)
+  }
+})
+
+test('record tool inputs mirror the JSON:API request', () => {
+  const ajvTools = new Ajv2020({ strict: false })
+  const input = (key) => ajvTools.compile(recordTool(key).$defs.input)
+  const create = input('record.create')
+  assert.ok(create({ collection: 'orders', attributes: { amount: 7 }, relationships: { owner: { data: { type: 'users', id: 'u' } } } }))
+  assert.ok(!create({ collection: 'orders' }), 'a create sends attributes')
+  assert.ok(!create({ collection: 'orders', attributes: {}, fieldMappings: {} }), 'fieldMappings is gone')
+  const update = input('record.update')
+  assert.ok(update({ collection: 'orders', id: 'r', attributes: { status: 'triaged' } }))
+  assert.ok(!update({ collection: 'orders', attributes: {} }), 'an update names its record')
+  const query = input('record.query')
+  assert.ok(query({ collection: 'orders', filter: { amount: { gte: 50 } }, sort: ['-amount'], fields: ['title'], pageSize: 2, page: 2 }))
+  assert.ok(!query({ collection: 'orders', filter: { amount: 50 } }), 'a condition is an operator object')
+  assert.ok(!query({ collection: 'orders', pageSize: 0 }), 'a page holds a record')
+  assert.ok(!query({ collection: 'orders', include: 'owner' }), 'no include')
+  const aggregate = input('record.aggregate')
+  assert.ok(aggregate({ collection: 'orders', groupBy: ['stage'], sumOf: ['amount'] }))
+  assert.ok(!aggregate({ collection: 'orders', aggregations: [] }), 'aggregations is gone')
+})
+
+test('record tool outputs are resource objects, a page and the aggregate attributes', () => {
+  const ajvTools = new Ajv2020({ strict: false })
+  const output = (key) => ajvTools.compile(recordTool(key).$defs.output)
+  const resource = { type: 'orders', id: 'r', attributes: { amount: 7 }, meta: { protectedFields: ['note'] } }
+  assert.ok(output('record.create')(resource))
+  assert.ok(output('record.update')(resource))
+  assert.ok(output('record.delete')({ type: 'orders', id: 'r', deleted: true }))
+  assert.ok(!output('record.delete')({ type: 'orders', id: 'r', deleted: false }))
+  assert.ok(output('record.query')({ records: [resource], page: { number: 1, size: 2 }, hasMore: true }))
+  assert.ok(!output('record.query')({ records: [], page: { number: 1, size: 2 }, hasMore: false, total: 0 }), 'no total')
+  const groups = [{ key: { stage: 'open' }, count: 2, sum: { amount: 3 } }]
+  assert.ok(output('record.aggregate')({ total: 3, groupBy: ['stage'], groups }))
+})
+
+test('a record refusal lists its codes and pointers, never a value', () => {
+  assert.ok(checkRunError({ name: 'Record.Invalid', cause: 'required at /data/attributes/title', details: [{ code: 'required', pointer: '/data/attributes/title' }] }))
+  assert.ok(checkRunError({ name: 'Record.RuleFailed', details: [{ code: 'VALIDATION_RULE_FAILED', pointer: '/data/attributes/amount', rule: 'no-big' }] }))
+  assert.ok(checkRunError({ name: 'Record.QueryInvalid', details: [{ code: 'INVALID_QUERY', parameter: 'filter[title][bogus]' }] }))
+  assert.ok(!checkRunError({ name: 'Record.Invalid', details: [{ code: 'required', pointer: '/x', parameter: 'y' }] }), 'a pointer or a parameter')
+  assert.ok(!checkRunError({ name: 'Record.Invalid', details: [{ code: 'required', value: 'secret' }] }), 'no value member')
+  for (const example of runError.examples) assert.ok(checkRunError(example), JSON.stringify(example))
+})
