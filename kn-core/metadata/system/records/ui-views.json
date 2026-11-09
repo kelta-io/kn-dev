@@ -2619,8 +2619,8 @@
                   "label": "Runs",
                   "options": [
                     {
-                      "label": "Live and test",
-                      "value": "all"
+                      "label": "Live",
+                      "value": "live"
                     },
                     {
                       "label": "Test",

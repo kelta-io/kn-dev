@@ -25226,8 +25226,8 @@
                       "op": "eq",
                       "options": [
                         {
-                          "label": "Live and test",
-                          "value": "all"
+                          "label": "Live",
+                          "value": "live"
                         },
                         {
                           "filterValue": true,
