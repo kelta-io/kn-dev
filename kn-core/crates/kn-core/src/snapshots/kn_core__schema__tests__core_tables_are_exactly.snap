@@ -15,6 +15,12 @@ collection
 component
 config_apply
 config_plan_approval
+credential
+credential_secret
+credential_state
+credential_test
+credential_test_budget
+credential_type
 data_record_version
 edge_route
 edge_route_policy
@@ -51,6 +57,12 @@ platform_admin
 platform_audit_event
 platform_audit_pending
 platform_audit_receipt
+platform_credential
+platform_credential_read_window
+platform_credential_secret
+platform_credential_state
+platform_credential_test
+platform_credential_test_budget
 platform_event_dead_letter
 platform_outbox
 platform_outbox_dead

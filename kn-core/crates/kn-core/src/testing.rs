@@ -204,6 +204,78 @@ pub(crate) fn test_field_keys() -> Arc<core_protection::FieldKeys> {
     }
 }
 
+/// The test-only CA of `tests/fixtures/ca.test-only.pem`: it issued
+/// `localhost.test-only.pem`, which [`https_server`] serves.
+pub(crate) const TEST_CA: &[u8] = include_bytes!("../tests/fixtures/ca.test-only.pem");
+
+/// Core's outbound wiring in tests: webpki plus [`TEST_CA`], and `notify` as kn-notify's address.
+pub(crate) fn outbound(notify: Option<url::Url>) -> crate::config::Outbound {
+    match kn_egress::Roots::with_extra_pem(TEST_CA) {
+        Ok(roots) => crate::config::Outbound {
+            egress_roots: Arc::new(roots),
+            notify_internal_url: notify,
+        },
+        Err(e) => panic!("the test CA: {e}"),
+    }
+}
+
+/// A local HTTPS server on `127.0.0.1` with the test-only `localhost` certificate (kn-egress's
+/// approach): every connection gets `answer`, a whole HTTP/1.1 answer. Returns its port and the
+/// request heads it read.
+pub(crate) async fn https_server(answer: String) -> (u16, Arc<std::sync::Mutex<Vec<String>>>) {
+    use rustls_pki_types::pem::PemObject;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let certs: Vec<rustls_pki_types::CertificateDer<'static>> =
+        rustls_pki_types::CertificateDer::pem_slice_iter(include_bytes!("../tests/fixtures/localhost.test-only.pem"))
+            .collect::<Result<_, _>>()
+            .unwrap_or_else(|e| panic!("the test certificate: {e}"));
+    let key = rustls_pki_types::PrivateKeyDer::from_pem_slice(include_bytes!(
+        "../tests/fixtures/localhost-key.test-only.pem"
+    ))
+    .unwrap_or_else(|e| panic!("the test key: {e}"));
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+    let config = rustls::ServerConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .unwrap_or_else(|e| panic!("the TLS versions: {e}"))
+        .with_no_client_auth()
+        .with_single_cert(certs, key)
+        .unwrap_or_else(|e| panic!("the server config: {e}"));
+    let acceptor = tokio_rustls::TlsAcceptor::from(Arc::new(config));
+    let listener = TcpListener::bind("127.0.0.1:0")
+        .await
+        .unwrap_or_else(|e| panic!("bind: {e}"));
+    let port = listener.local_addr().unwrap_or_else(|e| panic!("addr: {e}")).port();
+    let heads = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let seen = heads.clone();
+    tokio::spawn(async move {
+        loop {
+            let Ok((tcp, _)) = listener.accept().await else {
+                return;
+            };
+            let (acceptor, answer, seen) = (acceptor.clone(), answer.clone(), seen.clone());
+            tokio::spawn(async move {
+                let Ok(mut tls) = acceptor.accept(tcp).await else {
+                    return;
+                };
+                let mut head = Vec::new();
+                let mut buf = [0u8; 1024];
+                while !head.windows(4).any(|w| w == b"\r\n\r\n") {
+                    match tls.read(&mut buf).await {
+                        Ok(0) | Err(_) => return,
+                        Ok(n) => head.extend_from_slice(&buf[..n]),
+                    }
+                }
+                if let Ok(mut heads) = seen.lock() {
+                    heads.push(String::from_utf8_lossy(&head).into_owned());
+                }
+                let _ = tls.write_all(answer.as_bytes()).await;
+                let _ = tls.shutdown().await;
+            });
+        }
+    });
+    (port, heads)
+}
+
 pub(crate) const INTERNAL_TOKEN: &str = "test-internal-token-0123456789abcdef";
 
 impl Running {
@@ -226,6 +298,18 @@ impl Running {
         nats: Nats,
         settings: kn_settings::Settings,
         tenants: core_tenancy::TenantRegistry,
+    ) -> Self {
+        Self::start_outbound(db, nats, settings, tenants, outbound(None)).await
+    }
+
+    /// The core process on `db` with `settings`, `tenants` and `outbound` (the test CA, and
+    /// kn-notify's stand-in, spec p3/05 C17).
+    pub(crate) async fn start_outbound(
+        db: Db,
+        nats: Nats,
+        settings: kn_settings::Settings,
+        tenants: core_tenancy::TenantRegistry,
+        outbound: crate::config::Outbound,
     ) -> Self {
         let timings = Timings {
             drain_delay: Duration::ZERO,
@@ -252,6 +336,7 @@ impl Running {
                 internal_token: kn_config::Secret::new(INTERNAL_TOKEN.to_owned()),
                 segments: crate::tenancy::CoreSegments::new(None),
                 field_keys: test_field_keys(),
+                outbound,
             },
             crate::schema::MIGRATE_COMMAND,
         );

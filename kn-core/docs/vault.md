@@ -1,0 +1,131 @@
+# Credentials vault (spec p3/05)
+
+The vault stores credentials a tenant or the platform hands to Kelta Next for use against another
+system: a GitHub token, an SMTP relay login. A credential is a config item with a sealed secret
+beside it. The secret is written through the API, used by named capabilities and tests, and never
+read back. Contract: kn-protocol `schemas/vault/*`, `schemas/internal/vault-capability-read.v1`,
+`schemas/internal/notify-credential-test.v1`. Runbook for the keys: `runbooks/field-keys.md`.
+
+## Shape
+
+| Piece | Where | What |
+|---|---|---|
+| `credential-types` | catalog (`metadata/system/records/credential-types.json`, plus each module's own: kn-notify's `smtp-login`) | `key`, `owner`, `scopes` (`tenant`, `platform`), `propertiesSchema` (properties marked `x-kn-secret-binding` form the binding), `secretSchema`, `testable` |
+| `credentials` | a tenant's config type (`/{slug}/api/credentials`, the tree, plan and apply) | `name`, `displayName`, `credentialType` (immutable), `description`, `active`, `properties`; computed `secretSet`, `secretUpdatedAt`, `lastUsedAt`, `lastTestStatus`, `lastTestCode`, `lastTestedAt`. Never `secret` |
+| `credential_secret` | the tenant's table | the `KV` envelope of one credential |
+| `credential-tests` | a tenant's read-only log collection | one row per test: `status`, `code`, `durationMs`, `testedAt`, `testedBy` |
+| `platform_credential*` | platform tables | the same shape for the platform: no tree, no collection, `/{slug}/api/admin/platform-credentials` |
+
+Only `kn_core::vault::store` names the secret tables in Rust. A test
+(`no_generic_read_selects_credential_secret`) fails when any other source does.
+
+## Writing a secret
+
+`secret` is an input-only attribute: the record route takes it out of the body before any pipeline
+stage (`core_api::extension`), so it never reaches a stage, the stored record, an event, a version,
+the tree or an answer. The `vault-store` hook seals it into `credential_secret` in the write's own
+`TenantTx`. `null` clears it. Validation errors against the `secretSchema` and
+`vault.secret.max-bytes` have static details.
+
+- A write that sets or clears a secret, or changes a binding property, needs a session or the
+  tenant's PAT consent (C10). A PAT may still change a description or run a test.
+- A change to a binding property without a new secret clears the secret (`meta.secretCleared`): a
+  token is never carried to a new destination. A plan shows that change as destructive.
+- A changed `credentialType` is a replace in a plan.
+- Every write is audited (`vault-credential.created`, `.updated`, `.secret-set`,
+  `.secret-cleared`, `.deleted`), never with a value.
+
+## Sealing (C5, C7)
+
+A secret is sealed with the field key ring (`KELTA_ENCRYPTION_KEY`) under the vault's own HKDF
+domain `kn-core/vault/v1` (`core_protection::vault`). The `KV` envelope's AAD binds it to its
+owner (a tenant id or the platform), credential id, credential type and binding digest: the
+SHA-256 of the RFC 8785 form of the binding properties after normalization (host lowercase without
+a trailing dot, a URL without its default port or trailing slash). A copied envelope does not open
+under another credential, owner or type, or after a binding change. `core-vault` (`seal`, `types`)
+is pure: no database, no HTTP.
+
+## Tests (C15–C17)
+
+`POST /{slug}/api/credential-tests` (and `…/admin/platform-credential-tests` for the platform)
+with a `credential` relationship runs the type's test. Needs `MANAGE_CREDENTIALS`; a PAT may test.
+
+1. One transaction locks the credential's state row and checks the cooldown
+   (`vault.test.min-interval-seconds`) and the owner's budget (`vault.test.max-per-minute`): either
+   is `429 CREDENTIAL_TEST_TOO_SOON` with `Retry-After`. A type without a test is
+   `422 CREDENTIAL_TYPE_NOT_TESTABLE` before this. No secret is `SECRET_MISSING`, one that does not
+   open `SECRET_UNAVAILABLE`: both record a row and make no call.
+2. The call runs outside any transaction, with an enforced timeout (`vault.test.timeout-ms`):
+   - `github-token` (core, `vault::github`): `GET <apiBaseUrl>/repos/<repository>` through
+     `kn-egress` (`net.egress.*` settings, `KN_TLS_EXTRA_CA_FILE`), passed when `permissions.push`
+     is true. The answer body is read for that one flag and dropped.
+   - `smtp-login` (kn-notify): `POST /internal/notify/credential-tests` on kn-notify's internal
+     listener (`KN_NOTIFY_INTERNAL_URL`, or `kn`'s loopback listener) with the internal token. No
+     address, a transport failure or a bad answer is `503` and records no row.
+3. A second transaction stores the row, copies `status`, `code` and `testedAt` to the credential,
+   keeps the newest `vault.tests.keep-per-credential` rows, and audits `*.tested` with the status
+   and code.
+
+The answer is `201` with the row, `Cache-Control: no-store`. The destination's body is never
+stored or echoed.
+
+## Platform credentials (C11, C12)
+
+`/{slug}/api/admin/platform-credentials[/{id}]` (list with `filter[name]`, get, create, update,
+delete) and `/{slug}/api/admin/platform-credential-tests[/{id}]`. A platform admin only, and only
+on a signed-in session: the edge routes are tagged `session-only` (kn-edge's `pat-no-session-only`
+refuses a PAT or a missing `amr`), and core refuses anything but `amr: oidc` again. A type must
+list `platform` in its `scopes`. Deleting a credential a platform setting names
+(`notify.smtp.credential`, or any setting whose `x-kn-ref` is `platform-credentials`) is
+`409 IN_USE`. Audits are `platform-credential.*` in the platform audit stream.
+
+## Capabilities (C13, C14)
+
+A capability is the only way a stored secret is opened for use, and the only answer that holds
+one. It is code, not data: it names its consumer, picks the credential from its own source and
+checks it. The one capability is `notify.smtp`:
+
+`POST /internal/vault/capabilities/notify.smtp/reads` (internal token; kn-notify only) answers the
+platform credential `notify.smtp.credential` names: `credential`, `credentialType`, `properties`
+and `secret`, with `Cache-Control: no-store`. It refuses with `422`:
+
+- `CREDENTIAL_NEEDS_TLS`: `notify.smtp.tls` is not `starttls` or `tls`.
+- `CREDENTIAL_BINDING_MISMATCH`: the credential's `host` is not `notify.smtp.host` after
+  normalization.
+- `CREDENTIAL_UNAVAILABLE`: no setting, no such credential, inactive, another type, no secret, or
+  an envelope that does not open.
+
+No handler or layer logs a request or answer body. A read sets `lastUsedAt` at most once a minute
+and counts `kn_vault_reads_total{capability, outcome}`.
+
+## Audit of reads (C19)
+
+Reads are audited through a coalescing window (spec p2/11) per credential, capability and consumer
+over `vault.read-audit-window-seconds` (`platform_credential_read_window`). The first read writes a
+`platform-credential.read` entry with `coalescing.phase: first`. The window closes with a second
+entry, `phase: closed`, carrying `repeats` (the reads after the first, `0` included). The read that
+finds a window past its end closes it, and the background task `vault read windows` closes the rest.
+
+## Keys and rotation (C6)
+
+`protection status`, `rewrap` and `clear --credential` cover the vault's rows of every tenant (any
+status) and the platform: see `runbooks/field-keys.md`. `rewrap` keeps `secretUpdatedAt`.
+
+## Pages (C21)
+
+Seeded views: `core.credentials` (list, `kn.record-list`), and `core.credentials.new` and
+`core.credentials.detail`, both kn-shell's `kn.credential-editor` with `resource: credentials`, under
+the administration menu for `MANAGE_CREDENTIALS` holders. The editor is the credential type's
+schemas: `propertiesSchema` members as fields, `secretSchema` members as write-only masked inputs
+(blank keeps the stored secret, Clear sends `secret: null`), only types whose `scopes` hold the
+resource's scope, and the type fixed after create; a credential's screen also has Test and Delete.
+The record action `core.credentials.test` stays in the catalog for authored record pages. The
+platform's view `core.platform-credentials` (`kn.platform-credentials`, which embeds the same form)
+is for `MANAGE_TENANTS` holders. `VIEW_CREDENTIALS` holders read through the API only: setup routes
+list setup-grade permissions alone.
+
+## Rule 5
+
+No secret is in a response other than the capability's, a log, a span, an event, an error, the
+tree, a version or a test row. `authz_it::vault::the_secret_reaches_no_stage_event_history_audit_or_log`
+sends canaries through create, update, test and delete and greps every place a value could land.

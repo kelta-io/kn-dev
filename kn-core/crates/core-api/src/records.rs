@@ -20,6 +20,7 @@
 //! on a write); a second change answers `503 DATABASE_BUSY`. The whole request runs under
 //! `api.request-timeout-seconds`: past it, it answers `503 QUERY_TIMEOUT` and nothing commits.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -51,6 +52,7 @@ use uuid::Uuid;
 
 use crate::body::Target;
 use crate::error::{ApiError, Context};
+use crate::extension::{self as record_extension, RecordExtension};
 use crate::{body, etag, field_gate, jsonapi};
 
 /// `query.page-size.default`.
@@ -371,6 +373,7 @@ pub struct RecordsState<G> {
     settings: Settings,
     dispatcher: ConfigDispatcher,
     metrics: Metrics,
+    extensions: Arc<BTreeMap<String, Arc<dyn RecordExtension>>>,
 }
 
 impl<G> Clone for RecordsState<G> {
@@ -382,6 +385,7 @@ impl<G> Clone for RecordsState<G> {
             settings: self.settings.clone(),
             dispatcher: self.dispatcher.clone(),
             metrics: self.metrics.clone(),
+            extensions: self.extensions.clone(),
         }
     }
 }
@@ -413,12 +417,43 @@ impl<G: Gate> RecordsState<G> {
                     .with_description("Record requests retried on a changed definition (spec p1/08 C21).")
                     .build(),
             },
+            extensions: Arc::new(BTreeMap::new()),
         }
+    }
+
+    /// The same state with `extension` serving the collection `collection` (spec p3/05 C3, C5):
+    /// its input-only attributes and its computed attributes. Wired once, in `main()`.
+    #[must_use]
+    pub fn with_extension(mut self, collection: &str, extension: Arc<dyn RecordExtension>) -> Self {
+        let mut extensions = (*self.extensions).clone();
+        extensions.insert(collection.to_owned(), extension);
+        self.extensions = Arc::new(extensions);
+        self
+    }
+
+    fn extension(&self, collection: &str) -> Option<&Arc<dyn RecordExtension>> {
+        self.extensions.get(collection)
     }
 
     /// The engine.
     pub fn engine(&self) -> &Engine {
         &self.engine
+    }
+
+    /// The gate: a static route beside the record routes admits its callers through it
+    /// (spec p3/05 C15's credential tests).
+    pub fn gate(&self) -> &G {
+        &self.gate
+    }
+
+    /// The database.
+    pub fn db(&self) -> &Db {
+        &self.db
+    }
+
+    /// The settings.
+    pub fn settings(&self) -> &Settings {
+        &self.settings
     }
 }
 
@@ -696,6 +731,35 @@ async fn admit_collection<G: Gate>(
     Ok((resolved, scope))
 }
 
+/// **The record admission of a `PATCH` of `id`**, with no body and no write: the steps a
+/// `PATCH /{slug}/api/{collection}/{id}` runs before its stages (7: the access stage for update;
+/// the caller's write admissions; then [`Engine::admit_update`]: the locked record in the
+/// caller's edit scope, the admission entry and stage 1a), in the caller's write transaction
+/// `tx`. A route that writes one record's state as an update would (a credential test, spec
+/// p3/05 C15) admits through it, so it answers as that `PATCH`: a row outside the edit scope is
+/// `404`, a refused permission `403`. The stored record.
+#[allow(clippy::too_many_arguments)]
+pub async fn admit_update<G: Gate>(
+    gate: &G,
+    engine: &Engine,
+    tx: &mut TenantTx<'_>,
+    caller: &G::Caller,
+    collection: &Collection,
+    id: &str,
+    correlation_id: Option<&str>,
+    client: Option<&kn_audit::Client>,
+) -> Result<core_metadata::store::Record, ApiError> {
+    let scope = gate.access(caller, tx, collection, Operation::Update).await?;
+    let admissions = gate.admissions(caller, collection, Operation::Update)?;
+    let actor = gate.actor(caller).ok_or_else(ApiError::unauthorized)?;
+    let request = Request::caller(&actor, &admissions, correlation_id, client);
+    let entry = admissions.entry(collection.name());
+    engine
+        .admit_update(tx, &request, collection, id, scope.conditions())
+        .await
+        .map_err(|e| ApiError::from(redacted(e, entry.as_deref())))
+}
+
 /// A read decision: the collection a list of it reads, and the records the caller may see.
 #[derive(Clone, Debug)]
 pub struct ReadDecision {
@@ -881,6 +945,25 @@ async fn attempt<G: Gate>(call: &Call<'_, G>, fresh: Fresh) -> Result<Response, 
         return Err(ApiError::busy("authorization snapshot unavailable").into());
     }
     request_state.engine = state.engine.with_user_authorization(evidence);
+    // Spec p3/05 C3: the collection's input-only attributes leave the body here, before the
+    // field gate, the body parser and the pipeline; only this write's hooks see them.
+    let extension = state.extension(collection.name()).cloned();
+    let mut input = None;
+    let stripped;
+    let op = match (op, &extension) {
+        (Op::Create(bytes) | Op::Update(_, bytes), Some(extension)) => {
+            let (bytes, taken) = record_extension::take(bytes, extension.input_only());
+            let only = Arc::new(core_metadata::InputOnly::new(collection.name(), taken));
+            request_state.engine = request_state.engine.with_input_only(only.clone());
+            input = Some(only);
+            stripped = match op {
+                Op::Update(id, _) => Op::Update(id.clone(), bytes),
+                _ => Op::Create(bytes),
+            };
+            &stripped
+        }
+        _ => op,
+    };
     let request_call = Call {
         state: &request_state,
         ctx,
@@ -951,11 +1034,15 @@ async fn attempt<G: Gate>(call: &Call<'_, G>, fresh: Fresh) -> Result<Response, 
     let mut data = if matches!(op, Op::Delete(_)) {
         None
     } else if let Some(read_scope) = &read_scope {
-        Some(
-            crate::formulas::Projection::new(collection, call.formula)?
-                .opening(state.engine.field_keys().map(AsRef::as_ref), tx.tenant().as_uuid())
-                .resource_sealed(&written.record, &sealed, None, read_scope, &ctx.links)?,
-        )
+        let mut resource = crate::formulas::Projection::new(collection, call.formula)?
+            .opening(state.engine.field_keys().map(AsRef::as_ref), tx.tenant().as_uuid())
+            .resource_sealed(&written.record, &sealed, None, read_scope, &ctx.links)?;
+        if let Some(extension) = &extension {
+            let ids = record_extension::ids([&resource]);
+            let computed = extension.computed(&mut tx, &ids).await?;
+            record_extension::decorate([&mut resource], &computed);
+        }
+        Some(resource)
     } else {
         Some(jsonapi::receipt(collection, &written.record, &ctx.links).map_err(document_error)?)
     };
@@ -1080,11 +1167,25 @@ async fn attempt<G: Gate>(call: &Call<'_, G>, fresh: Fresh) -> Result<Response, 
         .and_then(Value::as_str)
         .and_then(|l| HeaderValue::from_str(l).ok());
     let mut document = json!({ "data": data });
+    let mut meta = serde_json::Map::new();
     // Spec p2/26 C1: the true `WARNING` rules of a stored write.
     if !written.warnings.is_empty() {
-        document["meta"] = json!({ "validationWarnings": written.warnings });
+        meta.insert("validationWarnings".into(), json!(written.warnings));
+    }
+    // Spec p3/05 C4: what the write's hooks report (`secretCleared`).
+    let reported = input.as_ref().map(|i| i.reported()).unwrap_or_default();
+    let secret_written = input.as_ref().is_some_and(|i| !i.is_empty()) || !reported.is_empty();
+    meta.extend(reported);
+    if !meta.is_empty() {
+        document["meta"] = Value::Object(meta);
     }
     let mut response = ctx.document(status, &document);
+    if secret_written {
+        // Spec p3/05 C4: no cache holds an answer to a secret write.
+        response
+            .headers_mut()
+            .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    }
     if let Some(tag) = tag {
         response.headers_mut().insert(header::ETAG, tag);
     }
@@ -1185,7 +1286,7 @@ async fn perform<G: Gate>(
             let listed = state.engine.list(tx, &scope.view(collection), &query, &page).await?;
             let projection = crate::formulas::Projection::new(collection, call.formula)?
                 .opening(state.engine.field_keys().map(AsRef::as_ref), tx.tenant().as_uuid());
-            let resources = listed
+            let mut resources = listed
                 .records
                 .iter()
                 .zip(&listed.sealed)
@@ -1193,6 +1294,9 @@ async fn perform<G: Gate>(
                     projection.resource_sealed(record, sealed, query.fields.as_ref(), scope, &ctx.links)
                 })
                 .collect::<Result<Vec<_>, _>>()?;
+            if query.fields.is_none() {
+                computed_into(state, tx, collection, &mut resources).await?;
+            }
             let mut document = jsonapi::list_resources(collection, resources, listed.total, &page, &ctx.links, &params);
             if let Some(included) = included {
                 included
@@ -1208,6 +1312,10 @@ async fn perform<G: Gate>(
             let data = crate::formulas::Projection::new(collection, call.formula)?
                 .opening(state.engine.field_keys().map(AsRef::as_ref), tx.tenant().as_uuid())
                 .resource_sealed(&record, &sealed, fields.as_ref(), scope, &ctx.links)?;
+            let mut data = data;
+            if fields.is_none() {
+                computed_into(state, tx, collection, std::slice::from_mut(&mut data)).await?;
+            }
             let mut document = json!({ "data": data });
             if let Some(included) = included {
                 included
@@ -1527,6 +1635,25 @@ impl<G: Gate> include::Targets for RequestTargets<'_, '_, '_, G> {
     }
 }
 
+/// The computed attributes of `collection`'s extension into `resources` (spec p3/05 C5).
+async fn computed_into<G: Gate>(
+    state: &RecordsState<G>,
+    tx: &mut TenantTx<'_>,
+    collection: &Collection,
+    resources: &mut [Value],
+) -> Result<(), Failure> {
+    let Some(extension) = state.extension(collection.name()) else {
+        return Ok(());
+    };
+    let ids = record_extension::ids(resources.iter());
+    if ids.is_empty() {
+        return Ok(());
+    }
+    let computed = extension.computed(tx, &ids).await?;
+    record_extension::decorate(resources.iter_mut(), &computed);
+    Ok(())
+}
+
 /// A list's or a get's include paths, resolved, and the fieldsets of the types they reach.
 struct Includes {
     plan: include::Plan,
@@ -1615,6 +1742,14 @@ impl Includes {
                 .unwrap_or_default();
             let mut value = projection.resource_sealed(record, &sealed, fields.as_ref(), target_scope, links)?;
             jsonapi::link_to_many(&mut value, &found.to_many);
+            // A sparse fieldset of the type names fields only: no computed attribute (C5).
+            if !self.fieldsets.contains_key(target.name())
+                && let Some(extension) = call.state.extension(target.name())
+            {
+                let ids = record_extension::ids([&value]);
+                let computed = extension.computed(tx, &ids).await?;
+                record_extension::decorate([&mut value], &computed);
+            }
             included.push(value);
         }
         match document.get_mut("data") {

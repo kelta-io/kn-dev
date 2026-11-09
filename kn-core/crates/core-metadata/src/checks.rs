@@ -127,6 +127,11 @@ pub fn package_problems(registry: &SystemCollectionRegistry) -> Vec<String> {
     problems
 }
 
+/// The platform credentials (spec p3/05 C11): only a platform-scope position may name one (C12).
+pub const PLATFORM_CREDENTIALS: &str = "platform-credentials";
+/// The tenant credentials (spec p3/05 C2).
+pub const CREDENTIALS: &str = "credentials";
+
 /// Spec p2/08's package checks P10 to P15 over every collection of `registry`. kn-core runs them
 /// with [`package_problems`] wherever it builds its registry (the build test, `migrate`, `serve`).
 pub fn config_type_problems(registry: &SystemCollectionRegistry) -> Vec<String> {
@@ -208,6 +213,31 @@ pub fn config_type_problems(registry: &SystemCollectionRegistry) -> Vec<String> 
                     }
                     (None, None) => {}
                 }
+            }
+            // Spec p3/05 C12: a tenant writes every collection here, so no field may name a
+            // platform credential: a tenant could make the platform open a platform secret for it.
+            let names_platform_credentials = field.target() == Some(PLATFORM_CREDENTIALS)
+                || field
+                    .key_reference()
+                    .is_some_and(|r| r.target() == PLATFORM_CREDENTIALS);
+            if names_platform_credentials {
+                report(
+                    fname,
+                    format!(
+                        "a tenant position cannot reference {PLATFORM_CREDENTIALS} (only the platform names a platform credential)"
+                    ),
+                );
+            }
+            // Spec p3/05 C12: `credentialTypes` narrows a reference to credentials only.
+            // (An empty list fails the meta-schema's `minItems`.)
+            if let Some(reference) = &field.spec.reference
+                && reference.credential_types.is_some()
+                && !matches!(reference.target(), CREDENTIALS | PLATFORM_CREDENTIALS)
+            {
+                report(
+                    fname,
+                    format!("credentialTypes only narrows a reference to {CREDENTIALS} or {PLATFORM_CREDENTIALS}"),
+                );
             }
             if let Some(target) = field.target()
                 && field.required
@@ -534,6 +564,56 @@ mod tests {
         assert_eq!(
             config_problems(&[("collections/pins.json", file)]),
             ["collection pins: field where: reference resource nowhere is not a declared platform resource"]
+        );
+    }
+
+    /// Spec p3/05 C12 (`core_packages::checks::a_tenant_position_cannot_reference_platform_credentials`):
+    /// a tenant collection's field cannot name a platform credential, by key or by id.
+    #[test]
+    fn a_tenant_position_cannot_reference_platform_credentials() {
+        let file = r#"{"name": "relays", "displayName": "Relays", "table": "relay",
+            "fields": [{"name": "name", "type": "STRING"},
+                       {"name": "login", "type": "STRING", "reference": {"resource": "platform-credentials"}},
+                       {"name": "other", "type": "STRING", "reference": {"collection": "platform-credentials"}},
+                       {"name": "own", "type": "STRING", "reference": {"collection": "credentials"}}]}"#;
+        let problems: Vec<String> = config_problems(&[("collections/relays.json", file)])
+            .into_iter()
+            .filter(|p| p.contains("a tenant position"))
+            .collect();
+        assert_eq!(
+            problems,
+            [
+                "collection relays: field login: a tenant position cannot reference platform-credentials (only the \
+                 platform names a platform credential)",
+                "collection relays: field other: a tenant position cannot reference platform-credentials (only the \
+                 platform names a platform credential)",
+            ]
+        );
+    }
+
+    /// Spec p3/05 C12.
+    #[test]
+    fn credential_types_narrow_only_a_credential_reference() {
+        let file = r#"{"name": "relays", "displayName": "Relays", "table": "relay",
+            "fields": [{"name": "name", "type": "STRING"},
+                       {"name": "login", "type": "STRING",
+                        "reference": {"collection": "credentials", "credentialTypes": ["github-token"]}},
+                       {"name": "user", "type": "STRING",
+                        "reference": {"collection": "users", "credentialTypes": ["github-token"]}},
+                       {"name": "none", "type": "STRING",
+                        "reference": {"collection": "credentials", "credentialTypes": []}}]}"#;
+        let problems: Vec<String> = config_problems(&[("collections/relays.json", file)])
+            .into_iter()
+            .filter(|p| p.contains("credentialTypes"))
+            .collect();
+        assert_eq!(
+            problems,
+            [
+                "collection relays: field user: credentialTypes only narrows a reference to credentials or \
+                 platform-credentials",
+                "collection relays: the generated schema fails the meta-schema at \
+                 /properties/none/x-kn-ref/credentialTypes (minItems)",
+            ]
         );
     }
 

@@ -801,6 +801,40 @@ fn changes(stored: Option<&Item>, form: Option<&Map<String, Value>>, found: &[Fo
         .collect()
 }
 
+/// Whether `form` changes a value that `x-kn-secret-binding` marks in `stored` or in `form`
+/// (`found`), each compared in its normalized form (kn-dev spec p3/05 C7).
+fn rebinds(stored: &Item, form: Option<&Map<String, Value>>, found: &[Found]) -> bool {
+    let Some(form) = form else {
+        return false;
+    };
+    let bindings: BTreeMap<&str, Option<&str>> = stored
+        .found
+        .iter()
+        .chain(found)
+        .filter_map(|f| match &f.annotation {
+            Annotation::SecretBinding { format } => Some((f.path.as_str(), format.as_deref())),
+            _ => None,
+        })
+        .collect();
+    if bindings.is_empty() {
+        return false;
+    }
+    let before = Value::Object(stored.content.clone());
+    let after = Value::Object(form.clone());
+    let normalized = |value: Option<&Value>, format: Option<&str>| match value {
+        None | Some(Value::Null) => None,
+        Some(Value::String(text)) => Some(Value::String(
+            core_vault::seal::Normalization::of_format(format)
+                .apply(text)
+                .unwrap_or_else(|| text.clone()),
+        )),
+        Some(other) => Some(other.clone()),
+    };
+    bindings
+        .iter()
+        .any(|(path, format)| normalized(before.pointer(path), *format) != normalized(after.pointer(path), *format))
+}
+
 /// The attributes of `collection` that declare `x-kn-access` and differ from `before` (R21). On a
 /// create, `before` is the field's default.
 fn access_attributes(
@@ -1353,11 +1387,15 @@ pub fn compute(inputs: &Inputs<'_>) -> Result<Plan, PlanError> {
         let dropping = ops
             .iter()
             .any(|o| matches!(o, DdlOp::DropColumn { .. } | DdlOp::DropTable { .. }));
+        // Kn-dev spec p3/05 C7: an update that changes a credential's binding property clears its
+        // secret, whatever `secretSet` is.
+        let rebinds = action == Action::Update && stored.is_some_and(|stored| rebinds(stored, form, &found));
         let destructive = matches!(action, Action::Delete | Action::Replace | Action::Reset)
             || !cascade.is_empty()
             || dropping
             || in_access
-            || guard;
+            || guard
+            || rebinds;
         let shared_lock = ops.iter().any(|o| is_public(o) || public.holds(o));
         steps.push(Step {
             action,

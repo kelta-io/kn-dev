@@ -21,7 +21,7 @@ fn every_collection_is_served_at_api_name() {
         // `ui-routes` and `ui-setup-categories` (spec p1/11), `permissions` (spec p2/04 C1), `audit-events` and
         // `event-types` (spec p2/11), `activity-sources` (spec p2/30), `ui-themes` (spec p2/23),
         // `list-views` (spec p2/28), `ui-messages` (spec p2/41), `job-types`, `scheduled-jobs` and
-        // `job-runs` (spec p3/01).
+        // `job-runs` (spec p3/01), `credential-types`, `credentials` and `credential-tests` (spec p3/05).
         if ![
             "activity-sources",
             "audit-events",
@@ -42,6 +42,9 @@ fn every_collection_is_served_at_api_name() {
             "ui-views",
             "list-views",
             "validation-rules",
+            "credential-types",
+            "credentials",
+            "credential-tests",
             "permissions",
             "trigger-types",
             "flow-tools",
@@ -93,4 +96,29 @@ fn formula_source_configuration_is_closed_and_return_type_is_logical() {
 fn no_user_preference_collection() {
     let package = crate::package::core().unwrap();
     assert!(package.collections.iter().all(|c| c.name != "user-ui-preferences"));
+}
+
+/// Spec p3/05 C4, C11: no system collection maps to a credential's secret, state or test budget,
+/// or to a platform credential table, so no generic read path can select them.
+#[test]
+fn no_collection_maps_to_a_vault_side_table() {
+    let registry = SystemCollectionRegistry::build(
+        package::core_without_platform(),
+        Vec::new(),
+        &[],
+        DEFAULT_REGEX_BACKTRACK_LIMIT,
+    )
+    .unwrap();
+    let tables: Vec<&str> = registry.collections().iter().map(|c| c.table()).collect();
+    assert!(
+        tables.contains(&"credential") && tables.contains(&"credential_test"),
+        "{tables:?}"
+    );
+    for table in tables {
+        assert!(
+            !["credential_secret", "credential_state", "credential_test_budget"].contains(&table)
+                && !table.starts_with("platform_credential"),
+            "a collection maps to {table}"
+        );
+    }
 }

@@ -41,6 +41,9 @@ audit fields first, R2). How they are defined, checked and installed:
 | [`trigger-types`](#trigger-types) | `trigger_type` | core package | `config` |
 | [`flow-tools`](#flow-tools) | `flow_tool` | core package | `config` |
 | [`flows`](#flows) | `flow` | core package | `config` |
+| [`credential-types`](#credential-types) | `credential_type` | core package | `config` |
+| [`credentials`](#credentials) | `credential` | core package | `config` |
+| [`credential-tests`](#credential-tests) | `credential_test` | core package | `log` |
 | [`message-templates`](#message-templates) | `message_template` | kn-notify package | `config` |
 
 ## `tenants`
@@ -834,6 +837,71 @@ Immutable: `name`.
 | `timeoutSeconds` | `INTEGER` | `timeout_seconds` |  | A run's deadline; empty uses the platform's. |
 | `retentionDays` | `INTEGER` | `retention_days` |  | How long finished runs are kept, 1 to 3650 days; empty uses the platform's. |
 | `layout` | `JSON` | `layout` |  | The designer's canvas positions. The engine never reads it. |
+
+## `credential-types`
+
+What the vault can store (kn-dev spec p3/05 C1): each type's non-secret properties, its write-only secret, the properties that bind the secret to its destination, the scopes it may be used in and whether it has a test. Only packages write it: core's (`github-token`) and a system module's (kn-notify's `smtp-login`).
+
+Credential types · table `credential_type` · core package · kind `config` · tenancy `tenant` · read-only · natural key `key`
+
+Immutable: `key`.
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `key` | `STRING` | `key` | required, unique, ≤ 100 chars, pattern `^[a-z][a-z0-9-]*$` | The type's key, as `credentials.credentialType` names it. |
+| `displayName` | `STRING` | `display_name` | required, ≤ 100 chars | The label. |
+| `description` | `STRING` | `description` | ≤ 1000 chars | What it is for. |
+| `owner` | `STRING` | `owner` | required, ≤ 100 chars, pattern `^(core\|module:[a-z][a-z0-9-]*)$` | The package that owns the type and runs its test: `core` or `module:<id>`. |
+| `scopes` | `JSON` | `scopes` | required | Where a credential of the type may live: `tenant`, `platform` or both. |
+| `propertiesSchema` | `JSON` | `properties_schema` | required | The JSON Schema of `credentials.properties`. A property marked `x-kn-secret-binding` binds the secret to its value; the set of binding properties never changes. Valid against `schemas/vault/credential-type-schema.v1.schema.json`. |
+| `secretSchema` | `JSON` | `secret_schema` | required | The JSON Schema of the write-only secret. Valid against `schemas/vault/credential-type-schema.v1.schema.json`. |
+| `testable` | `BOOLEAN` | `testable` | default `false` | Whether the type has a test (`credential-tests`). |
+| `since` | `STRING` | `since` | ≤ 20 chars | The slice that added it. |
+
+## `credentials`
+
+A tenant's stored credentials (kn-dev spec p3/05 C2): the name, type, description and non-secret properties. The secret is never part of the item: it is sealed in the vault, written only through the resource route's input-only `secret`, and never served, exported, evented or versioned.
+
+Credentials · table `credential` · core package · kind `config` · tenancy `tenant` · natural key `name`
+
+Immutable: `name`, `credentialType`.
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `name` | `STRING` | `name` | required, unique, ≤ 100 chars, pattern `^[a-z0-9][a-z0-9._-]{0,99}$` | The natural key. |
+| `displayName` | `STRING` | `display_name` | ≤ 200 chars | The label; the name when empty. |
+| `credentialType` | `STRING` | `credential_type` | required, ≤ 100 chars | The `credential-types` key; fixed at create. |
+| `description` | `STRING` | `description` | ≤ 1000 chars | What it is for. |
+| `active` | `BOOLEAN` | `active` | default `true` | An inactive credential is kept and never opened for use. |
+| `properties` | `JSON` | `properties` | required | The non-secret part, validated by the type's `propertiesSchema`. |
+
+## `credential-tests`
+
+One run of a credential type's test against its destination (spec p3/05 C15). Written by the test action, never edited; deleted with its credential, and only the last vault.tests.keep-per-credential per credential are kept. It never holds the destination's answer.
+
+Credential tests · table `credential_test` · core package · kind `log` · tenancy `tenant` · read-only
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `credential` | `MASTER_DETAIL` → `credentials` | `credential_id` | required | The credential tested. |
+| `status` | `STRING` | `status` | required, one of PASSED, FAILED | PASSED or FAILED. |
+| `code` | `STRING` | `code` | required, ≤ 50 chars, pattern `^[A-Z][A-Z_]*$` | OK when PASSED; else the failure code (spec p3/05 C16). |
+| `httpStatus` | `INTEGER` | `http_status` |  | The destination's HTTP status when an HTTP answer arrived. |
+| `durationMs` | `INTEGER` | `duration_ms` | required | How long the test took. |
+| `testedAt` | `DATETIME` | `tested_at` | required | When the test ran. |
+| `testedBy` | `LOOKUP` → `users` | `tested_by_id` |  | The user who ran it. |
 
 ## `message-templates`
 

@@ -557,6 +557,31 @@
       }
     },
     {
+      "name": "core.platform-credentials",
+      "displayName": "Platform credentials",
+      "description": "The platform's credentials, such as the mail relay's login.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "platform-credentials",
+            "type": "kn.platform-credentials",
+            "componentVersion": "1.0.0",
+            "props": {},
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
       "name": "core.collections",
       "displayName": "Collections",
       "description": "Define collections, their fields and how records are shown",
@@ -925,6 +950,102 @@
                 "core.users.reset-password",
                 "core.users.api-tokens"
               ]
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.credentials",
+      "displayName": "Credentials",
+      "description": "Stored credentials: name, type, last test and active; secrets are never shown.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "record-list",
+            "type": "kn.record-list",
+            "componentVersion": "1.0.0",
+            "props": {
+              "collection": "credentials",
+              "routes": {
+                "list": "core.credentials",
+                "detail": "core.credentials.detail",
+                "new": "core.credentials.new"
+              }
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.credentials.new",
+      "displayName": "New credential",
+      "description": "The new credential screen: the type's properties and a write-only secret.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "credential-editor",
+            "type": "kn.credential-editor",
+            "componentVersion": "1.0.0",
+            "props": {
+              "resource": "credentials",
+              "id": {
+                "$route": "id"
+              },
+              "listRoute": "core.credentials",
+              "recordRoute": "core.credentials.detail"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.credentials.detail",
+      "displayName": "Credential",
+      "description": "The credential screen: its properties, its write-only secret (blank keeps it) and its last test; Test posts credential-tests.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "credential-editor",
+            "type": "kn.credential-editor",
+            "componentVersion": "1.0.0",
+            "props": {
+              "resource": "credentials",
+              "id": {
+                "$route": "id"
+              },
+              "listRoute": "core.credentials",
+              "recordRoute": "core.credentials.detail"
             },
             "slots": {},
             "events": {}

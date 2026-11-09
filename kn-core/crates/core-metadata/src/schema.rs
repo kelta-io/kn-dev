@@ -126,7 +126,14 @@ fn number(n: f64) -> Value {
 }
 
 /// The `x-kn-ref` of a reference: always its four members, `within` when it applies.
-fn reference(target: &str, by: &str, platform: bool, on_delete: OnDelete, within: Option<Within>) -> Value {
+fn reference(
+    target: &str,
+    by: &str,
+    platform: bool,
+    on_delete: OnDelete,
+    within: Option<Within>,
+    credential_types: Option<&[String]>,
+) -> Value {
     let mut r = Map::new();
     r.insert("type".into(), json!(target));
     r.insert("by".into(), json!(by));
@@ -134,6 +141,9 @@ fn reference(target: &str, by: &str, platform: bool, on_delete: OnDelete, within
     r.insert("onDelete".into(), json!(on_delete.as_str()));
     if let Some(within) = within {
         r.insert("within".into(), json!(within));
+    }
+    if let Some(types) = credential_types {
+        r.insert("credentialTypes".into(), json!(types));
     }
     Value::Object(r)
 }
@@ -279,7 +289,7 @@ fn property(collection: &Collection, field: &Field, order: usize, embedded: &mut
     if let Some(target) = field.target() {
         p.insert(
             "x-kn-ref".into(),
-            reference(target, "id", false, field.on_delete(), None),
+            reference(target, "id", false, field.on_delete(), None, None),
         );
     } else if let Some(r) = field.key_reference() {
         p.insert(
@@ -290,6 +300,7 @@ fn property(collection: &Collection, field: &Field, order: usize, embedded: &mut
                 r.resource.is_some(),
                 field.on_delete(),
                 r.within.clone(),
+                r.credential_types.as_deref(),
             ),
         );
     }
@@ -405,6 +416,8 @@ pub struct Ref {
     pub within_self: bool,
     /// Scope through a reference attribute of the owning item (p2/15).
     pub within_attribute: Option<String>,
+    /// The `credential-types` keys a referenced credential may have (kn-dev spec p3/05 C12).
+    pub credential_types: Option<Vec<String>>,
 }
 
 impl Ref {
@@ -424,6 +437,10 @@ impl Ref {
                 .and_then(|v| v.get("attribute"))
                 .and_then(Value::as_str)
                 .map(str::to_owned),
+            credential_types: map
+                .get("credentialTypes")
+                .and_then(Value::as_array)
+                .map(|types| types.iter().filter_map(Value::as_str).map(str::to_owned).collect()),
         })
     }
 }
@@ -499,6 +516,13 @@ pub enum Annotation {
     SchemaFrom(SchemaFrom),
     /// The string is a sidecar file of this extension in a config tree (spec p2/20).
     Sidecar(String),
+    /// The value is a credential's binding property (`x-kn-secret-binding`, kn-dev spec p3/05
+    /// C7): a change of it clears the credential's secret, so a plan marks it destructive. The
+    /// property's `format` says how its values compare.
+    SecretBinding {
+        /// The property's `format` (`hostname`, `uri`), if any.
+        format: Option<String>,
+    },
 }
 
 /// One annotation and the JSON pointer of the value it applies to.
@@ -615,6 +639,14 @@ impl Walker<'_> {
                     value: text.clone(),
                     required,
                     replace_on_change: map.get("x-kn-replace-on-change") == Some(&Value::Bool(true)),
+                },
+            });
+        }
+        if map.get("x-kn-secret-binding") == Some(&Value::Bool(true)) {
+            self.found.push(Found {
+                path: path.to_owned(),
+                annotation: Annotation::SecretBinding {
+                    format: map.get("format").and_then(Value::as_str).map(str::to_owned),
                 },
             });
         }

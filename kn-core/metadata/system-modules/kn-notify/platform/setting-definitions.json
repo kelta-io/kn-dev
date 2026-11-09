@@ -4,7 +4,7 @@
     {
       "key": "notify.smtp.host",
       "label": "SMTP relay host",
-      "description": "The SMTP relay kn-notify delivers through. Null: no relay, and every delivery fails with RELAY_NOT_CONFIGURED.",
+      "description": "The SMTP relay kn-notify delivers through. Null: no relay, and every delivery fails with RELAY_NOT_CONFIGURED. A guard setting (kn-dev spec p3/05 C11): a personal access token cannot change it.",
       "category": "notify",
       "schema": {
         "type": [
@@ -18,12 +18,13 @@
       "allowedScopes": [
         "platform"
       ],
-      "exposure": "platform"
+      "exposure": "platform",
+      "guard": true
     },
     {
       "key": "notify.smtp.port",
       "label": "SMTP relay port",
-      "description": "The relay's port.",
+      "description": "The relay's port. A guard setting (kn-dev spec p3/05 C11): a personal access token cannot change it.",
       "category": "notify",
       "schema": {
         "type": "integer",
@@ -34,12 +35,13 @@
       "allowedScopes": [
         "platform"
       ],
-      "exposure": "platform"
+      "exposure": "platform",
+      "guard": true
     },
     {
       "key": "notify.smtp.tls",
       "label": "SMTP TLS",
-      "description": "none: plaintext (a relay inside the deployment, such as Mailpit); starttls: upgrade on the plain port; tls: TLS from the first byte.",
+      "description": "none: plaintext (a relay inside the deployment, such as Mailpit); starttls: upgrade on the plain port; tls: TLS from the first byte. A guard setting (kn-dev spec p3/05 C11): a personal access token cannot change it.",
       "category": "notify",
       "schema": {
         "enum": [
@@ -52,25 +54,36 @@
       "allowedScopes": [
         "platform"
       ],
-      "exposure": "platform"
+      "exposure": "platform",
+      "guard": true
     },
     {
       "key": "notify.smtp.credential",
       "label": "SMTP credential",
-      "description": "The name of the vault credential kn-notify authenticates with; null: no authentication. Never the password itself. Until the vault exists (Phase 3) a named credential fails every delivery with CREDENTIAL_UNAVAILABLE.",
+      "description": "The name of the platform credential (`/api/admin/platform-credentials`, type `smtp-login`) kn-notify authenticates with; null: no authentication. Never the password itself. Core opens it only when its `host` equals `notify.smtp.host` and `notify.smtp.tls` is `starttls` or `tls` (kn-dev spec p3/05 C14); otherwise every delivery fails with CREDENTIAL_UNAVAILABLE, CREDENTIAL_BINDING_MISMATCH or CREDENTIAL_NEEDS_TLS. A guard setting: a personal access token cannot change it.",
       "category": "notify",
       "schema": {
         "type": [
           "string",
           "null"
         ],
-        "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$"
+        "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$",
+        "x-kn-ref": {
+          "type": "platform-credentials",
+          "by": "key",
+          "scope": "platform",
+          "onDelete": "restrict",
+          "credentialTypes": [
+            "smtp-login"
+          ]
+        }
       },
       "default": null,
       "allowedScopes": [
         "platform"
       ],
-      "exposure": "platform"
+      "exposure": "platform",
+      "guard": true
     },
     {
       "key": "notify.smtp.timeout-ms",

@@ -106,16 +106,26 @@ impl Harness {
 
     /// On a NATS server of its own, for a test that stops or restarts it.
     async fn private(pool: PgPoolOptions, connect: PgConnectOptions) -> Self {
-        Self::build(pool, connect, None, true, &[]).await
+        Self::build(pool, connect, None, true, &[], None).await
     }
 
     async fn with_pool_limit(pool: PgPoolOptions, connect: PgConnectOptions, max: Option<u32>) -> Self {
-        Self::build(pool, connect, max, false, &[]).await
+        Self::build(pool, connect, max, false, &[], None).await
     }
 
     /// With platform settings `(key, value)` written before the settings load.
     async fn with_settings(pool: PgPoolOptions, connect: PgConnectOptions, settings: &[(&str, &str)]) -> Self {
-        Self::build(pool, connect, None, false, settings).await
+        Self::build(pool, connect, None, false, settings, None).await
+    }
+
+    /// With platform settings and `notify` as kn-notify's internal address (spec p3/05 C17).
+    async fn with_notify(
+        pool: PgPoolOptions,
+        connect: PgConnectOptions,
+        settings: &[(&str, &str)],
+        notify: Option<url::Url>,
+    ) -> Self {
+        Self::build(pool, connect, None, false, settings, notify).await
     }
 
     async fn build(
@@ -124,6 +134,7 @@ impl Harness {
         max: Option<u32>,
         private: bool,
         platform: &[(&str, &str)],
+        notify: Option<url::Url>,
     ) -> Self {
         let tdb = migrated(pool, connect).await;
         for (key, value) in platform {
@@ -141,17 +152,17 @@ impl Harness {
         } else {
             tdb.db()
         };
-        Self::on(tdb, db, private).await
+        Self::on(tdb, db, private, notify).await
     }
 
     /// Every connection through PgBouncer in transaction mode.
     async fn through_pgbouncer(pool: PgPoolOptions, connect: PgConnectOptions) -> Self {
         let tdb = migrated(pool, connect).await;
         let db = tdb.db_for(&tdb.database_via_pgbouncer());
-        Self::on(tdb, db, false).await
+        Self::on(tdb, db, false, None).await
     }
 
-    async fn on(tdb: TestDatabase, db: Db, private: bool) -> Self {
+    async fn on(tdb: TestDatabase, db: Db, private: bool, notify: Option<url::Url>) -> Self {
         let settings = crate::settings::over(&db, &TenantRegistry::new(db.clone()));
         settings.load().await.unwrap();
         let registry = Arc::new(crate::wiring::registry().unwrap());
@@ -167,7 +178,10 @@ impl Harness {
         let granted = grant_platform_admin(&emitter, &mut tx, a.id, a.admin).await.unwrap();
         emitter.outbox().commit_platform(tx, granted.pending).await.unwrap();
         let (server, nats) = if private { private_nats().await } else { nats().await };
-        let running = Running::start(db.clone(), nats.clone()).await;
+        let tenants = TenantRegistry::new(db.clone());
+        let settings = crate::settings::over(&db, &tenants);
+        let outbound = crate::testing::outbound(notify);
+        let running = Running::start_outbound(db.clone(), nats.clone(), settings, tenants, outbound).await;
         running.wait_ready().await;
         Self {
             tdb,
@@ -2561,6 +2575,8 @@ async fn me_reports_the_access_model(pool: PgPoolOptions, connect: PgConnectOpti
             // `trigger-types` key is named by `flows`, which need MANAGE_WORKFLOWS.
             "collections": {"name": "READ_ONLY"},
             "components": {"key": "READ_ONLY"},
+            // Spec p3/05: the `credentials` reference check reads the catalog's key.
+            "credential-types": {"key": "READ_ONLY"},
             "fields": {"picklist": "READ_ONLY"},
             "job-types": {"key": "READ_ONLY"},
             "permissions": {"name": "READ_ONLY"},
@@ -2840,4 +2856,5 @@ mod run_as;
 mod setup_audit;
 mod slots;
 mod themes;
+mod vault;
 mod views;

@@ -51,7 +51,10 @@ fn built_from_embedded_package_without_db() {
             "job-runs",
             "trigger-types",
             "flow-tools",
-            "flows"
+            "flows",
+            "credential-types",
+            "credentials",
+            "credential-tests"
         ]
     );
     assert_eq!(registry.package().key(), "core");

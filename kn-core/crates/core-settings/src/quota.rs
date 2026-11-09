@@ -710,6 +710,7 @@ mod tests {
             keys,
             [
                 "quota.api-calls-per-day",
+                "quota.credentials",
                 "quota.max-collections",
                 "quota.max-fields-per-collection",
                 "quota.max-portal-users",

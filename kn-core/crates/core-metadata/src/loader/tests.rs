@@ -1308,3 +1308,64 @@ async fn package_route_collision_installs_disabled(pool: PgPoolOptions, connect:
         );
     }
 }
+
+/// Spec p3/05 C1 (`core_packages::checks::a_changed_binding_set_is_refused`): a package update
+/// that binds other properties of an installed credential type is refused; one that changes only
+/// a description applies.
+#[sqlx::test(migrations = false)]
+async fn a_changed_binding_set_is_refused(pool: PgPoolOptions, connect: PgConnectOptions) {
+    const PATH: &str = "records/credential-types.json";
+    let tdb = database(pool, connect).await;
+    let a = tenant(&tdb, "acme").await;
+    install(&tdb.db(), test_registry(), a).await;
+    let (_, core) = core_model::package::CORE_FILES
+        .iter()
+        .find(|(p, _)| *p == PATH)
+        .unwrap();
+    let edited = |edit: &dyn Fn(&mut Value)| {
+        let mut file: Value = serde_json::from_str(core).unwrap();
+        edit(&mut file["records"][0]["propertiesSchema"]["properties"]["repository"]);
+        file.to_string()
+    };
+    let unbound = edited(&|repository| {
+        repository.as_object_mut().unwrap().remove("x-kn-secret-binding");
+    });
+    let loader = Loader::new(registry_of(&[(PATH, &unbound)], Vec::new()), emitter(&tdb.db()).await);
+    let db = tdb.db();
+    let mut tx = db.begin_platform("package-install").await.unwrap();
+    let error = loader.install(&mut tx, a, &mut Vec::new()).await.unwrap_err();
+    tx.rollback().await.unwrap();
+    let text = error.to_string();
+    assert!(
+        text.contains("github-token") && text.contains("binding properties"),
+        "{text}"
+    );
+    let described = edited(&|repository| repository["description"] = json!("Another description."));
+    let items = install(&tdb.db(), registry_of(&[(PATH, &described)], Vec::new()), a).await;
+    let types: Vec<_> = actions(&items)
+        .into_iter()
+        .filter(|(collection, ..)| collection == "credential-types")
+        .collect();
+    assert_eq!(types, [("credential-types".into(), "github-token".into(), "UPDATE")]);
+}
+
+/// Kn-dev spec p3/05 B8: a package that drops a credential type orphans its row and never
+/// deletes it, so a credential that names it keeps its type (and its secret its binding).
+#[sqlx::test(migrations = false)]
+async fn a_dropped_credential_type_is_orphaned_not_deleted(pool: PgPoolOptions, connect: PgConnectOptions) {
+    const PATH: &str = "records/credential-types.json";
+    let tdb = database(pool, connect).await;
+    let a = tenant(&tdb, "acme").await;
+    install(&tdb.db(), test_registry(), a).await;
+    let empty = json!({"collection": "credential-types", "records": []}).to_string();
+    let items = install(&tdb.db(), registry_of(&[(PATH, &empty)], Vec::new()), a).await;
+    let types: Vec<_> = actions(&items)
+        .into_iter()
+        .filter(|(collection, ..)| collection == "credential-types")
+        .collect();
+    assert_eq!(types, [("credential-types".into(), "github-token".into(), "ORPHANED")]);
+    assert_eq!(
+        count(&tdb, "SELECT count(*) FROM credential_type WHERE key = 'github-token'").await,
+        1
+    );
+}

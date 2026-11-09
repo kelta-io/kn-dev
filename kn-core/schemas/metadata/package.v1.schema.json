@@ -663,6 +663,17 @@
             "null"
           ]
         },
+        "credentialTypes": {
+          "description": "The `credential-types` keys a referenced credential may have (kn-dev spec p3/05 C12): a\nreference to `credentials` or `platform-credentials` only. A credential of another type\nis `400 reference`.",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "type": [
+            "array",
+            "null"
+          ]
+        },
         "inverseName": {
           "description": "The name of the to-many relationship this field gives its target collection (spec p2/03\n→ Inverse name contract): a relationship name of the target, unique among its field\nnames and inverse names. A reference by id only.",
           "type": [
@@ -1167,6 +1178,54 @@
               }
             ],
             "root": null
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
+            "keyboard": [
+              {
+                "action": "Closes the dialog.",
+                "keys": "Escape"
+              }
+            ],
+            "notes": "Returns focus to the record action menu; the result is a live status with its code, never the destination's answer.",
+            "pattern": "dialog"
+          },
+          "authorPermission": "MANAGE_CREDENTIALS",
+          "bundle": "setup",
+          "category": "actions",
+          "codeExport": null,
+          "description": "Tests a stored credential after explicit confirmation by posting credential-tests, and shows the status and code; never displays the secret.",
+          "displayName": "Test credential",
+          "events": [],
+          "icon": "check-circle",
+          "key": "core.credentials.test",
+          "placements": [
+            "record-action"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {},
+            "type": "object"
+          },
+          "slots": [],
+          "testIds": {
+            "parts": [
+              {
+                "description": "Confirms one test; disabled while pending.",
+                "id": "credential-test-confirm"
+              },
+              {
+                "description": "Closes without starting another test.",
+                "id": "credential-test-close"
+              },
+              {
+                "description": "The test's status and code.",
+                "id": "credential-test-result"
+              }
+            ],
+            "root": "credential-test-dialog"
           },
           "version": "1.0.0"
         },
@@ -3121,6 +3180,112 @@
               }
             ],
             "root": null
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
+            "keyboard": [
+              {
+                "action": "Moves through the fields and the buttons; Enter on Save saves.",
+                "keys": "Tab"
+              }
+            ],
+            "notes": "Every control is labelled; a secret control is a masked input that is never prefilled; an error is shown with the form.",
+            "pattern": "form"
+          },
+          "authorPermission": "MANAGE_CREDENTIALS",
+          "bundle": "setup",
+          "category": "setup",
+          "codeExport": null,
+          "description": "Creates or edits one credential from its type's schemas, with a write-only secret (blank keeps it, Clear removes it), and tests or deletes it.",
+          "displayName": "Credential editor",
+          "events": [],
+          "icon": "key",
+          "key": "kn.credential-editor",
+          "placements": [
+            "view"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "description": "The credential's id; a route binds it to a path parameter. Empty creates one.",
+                "title": "Credential",
+                "type": "string",
+                "x-kn-bindable": true,
+                "x-kn-order": 1
+              },
+              "listRoute": {
+                "description": "Opened after a delete or Cancel.",
+                "title": "List route",
+                "type": "string",
+                "x-kn-order": 2,
+                "x-kn-ref": {
+                  "by": "key",
+                  "onDelete": "restrict",
+                  "scope": "tenant",
+                  "type": "ui-routes"
+                }
+              },
+              "recordRoute": {
+                "description": "Opened with the new id after a create.",
+                "title": "Credential route",
+                "type": "string",
+                "x-kn-order": 3,
+                "x-kn-ref": {
+                  "by": "key",
+                  "onDelete": "restrict",
+                  "scope": "tenant",
+                  "type": "ui-routes"
+                }
+              },
+              "resource": {
+                "default": "credentials",
+                "description": "A tenant's credentials or the platform's.",
+                "enum": [
+                  "credentials",
+                  "platform-credentials"
+                ],
+                "title": "Resource",
+                "type": "string",
+                "x-kn-order": 0
+              }
+            },
+            "required": [
+              "resource"
+            ],
+            "type": "object"
+          },
+          "slots": [],
+          "testIds": {
+            "parts": [
+              {
+                "description": "The form: the type, name, labels, properties and secret.",
+                "id": "credential-editor-form"
+              },
+              {
+                "description": "Saves the credential.",
+                "id": "credential-editor-save"
+              },
+              {
+                "description": "Clears the stored secret on the next save.",
+                "id": "credential-editor-clear-secret"
+              },
+              {
+                "description": "The outcome of the last save.",
+                "id": "credential-editor-notice"
+              },
+              {
+                "description": "Opens the test dialog.",
+                "id": "credential-editor-test"
+              },
+              {
+                "description": "Deletes the credential after a confirm.",
+                "id": "credential-editor-delete"
+              }
+            ],
+            "root": "credential-editor"
           },
           "version": "1.0.0"
         },
@@ -5302,6 +5467,40 @@
             "root": null
           },
           "version": "1.1.0"
+        },
+        {
+          "a11y": {
+            "keyboard": [
+              {
+                "action": "Moves through the rows, the editor and their actions.",
+                "keys": "Tab"
+              }
+            ],
+            "notes": "A labelled table and editor; the secret control is write-only (blank keeps the stored secret); loading, empty and error states are distinct, and an error has Retry.",
+            "pattern": "table"
+          },
+          "bundle": "setup",
+          "category": "setup",
+          "codeExport": null,
+          "description": "Lists, creates, edits, tests and deletes the platform's credentials (/api/admin/platform-credentials); the secret is write-only.",
+          "displayName": "Platform credentials",
+          "events": [],
+          "icon": "key",
+          "key": "kn.platform-credentials",
+          "placements": [
+            "view"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {},
+            "type": "object"
+          },
+          "slots": [],
+          "testIds": {
+            "parts": [],
+            "root": null
+          },
+          "version": "1.0.0"
         },
         {
           "a11y": {
@@ -10906,6 +11105,303 @@
         },
         {
           "audit": true,
+          "category": "vault",
+          "description": "A credential was created; `secretSet` says whether it came with a secret.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "credentialType": {
+                "maxLength": 100,
+                "pattern": "^[a-z][a-z0-9-]{0,99}$",
+                "type": "string"
+              },
+              "properties": {
+                "description": "The non-secret properties as stored.",
+                "type": "object"
+              },
+              "secretSet": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "credentialType",
+              "secretSet",
+              "properties"
+            ],
+            "type": "object"
+          },
+          "displayName": "Credential created",
+          "lane": "ordinary",
+          "name": "vault-credential.created",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p3/05",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.vault-credential.created"
+        },
+        {
+          "audit": true,
+          "category": "vault",
+          "description": "Item attributes of a credential changed; names the changed attributes and the new properties.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "changed": {
+                "items": {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                "maxItems": 16,
+                "type": "array",
+                "uniqueItems": true
+              },
+              "properties": {
+                "type": "object"
+              }
+            },
+            "required": [
+              "changed",
+              "properties"
+            ],
+            "type": "object"
+          },
+          "displayName": "Credential updated",
+          "lane": "ordinary",
+          "name": "vault-credential.updated",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p3/05",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.vault-credential.updated"
+        },
+        {
+          "audit": true,
+          "category": "vault",
+          "description": "A secret was set or replaced (every supplied secret, never compared with the stored one).",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {},
+            "required": [],
+            "type": "object"
+          },
+          "displayName": "Credential secret set",
+          "lane": "ordinary",
+          "name": "vault-credential.secret-set",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "warning",
+          "since": "p3/05",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.vault-credential.secret-set"
+        },
+        {
+          "audit": true,
+          "category": "vault",
+          "description": "A secret was removed: by the caller, by a binding change, or by `kn protection clear` on an envelope that does not open.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "reason": {
+                "enum": [
+                  "explicit",
+                  "binding-changed",
+                  "unopenable"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "reason"
+            ],
+            "type": "object"
+          },
+          "displayName": "Credential secret cleared",
+          "lane": "ordinary",
+          "name": "vault-credential.secret-cleared",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "warning",
+          "since": "p3/05",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.vault-credential.secret-cleared"
+        },
+        {
+          "audit": true,
+          "category": "vault",
+          "description": "A credential, its secret and its tests were deleted.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "credentialType": {
+                "maxLength": 100,
+                "pattern": "^[a-z][a-z0-9-]{0,99}$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "credentialType"
+            ],
+            "type": "object"
+          },
+          "displayName": "Credential deleted",
+          "lane": "ordinary",
+          "name": "vault-credential.deleted",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "warning",
+          "since": "p3/05",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.vault-credential.deleted"
+        },
+        {
+          "audit": true,
+          "category": "vault",
+          "description": "A credential's test ran; its status and code.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "code": {
+                "enum": [
+                  "OK",
+                  "SECRET_MISSING",
+                  "SECRET_UNAVAILABLE",
+                  "TLS_REQUIRED",
+                  "DESTINATION_BLOCKED",
+                  "UNREACHABLE",
+                  "TIMEOUT",
+                  "TLS_FAILED",
+                  "REJECTED",
+                  "INSUFFICIENT_ACCESS",
+                  "UNEXPECTED_ANSWER"
+                ],
+                "type": "string"
+              },
+              "status": {
+                "enum": [
+                  "PASSED",
+                  "FAILED"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "status",
+              "code"
+            ],
+            "type": "object"
+          },
+          "displayName": "Credential tested",
+          "lane": "ordinary",
+          "name": "vault-credential.tested",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p3/05",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.vault-credential.tested"
+        },
+        {
+          "audit": true,
+          "category": "vault",
+          "description": "A capability opened the secret for use. Coalesced per credential, capability and principal over `vault.read-audit-window-seconds`.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "capability": {
+                "maxLength": 100,
+                "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)*$",
+                "type": "string"
+              },
+              "coalescing": {
+                "additionalProperties": false,
+                "properties": {
+                  "aggregate": {
+                    "type": "boolean"
+                  },
+                  "firstEventId": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "incomplete": {
+                    "type": "boolean"
+                  },
+                  "lostRepeats": {
+                    "type": "boolean"
+                  },
+                  "phase": {
+                    "enum": [
+                      "first",
+                      "closed"
+                    ],
+                    "type": "string"
+                  },
+                  "windowEndsAt": {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  "windowId": {
+                    "format": "uuid",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "windowId",
+                  "phase",
+                  "windowEndsAt"
+                ],
+                "type": "object"
+              },
+              "consumer": {
+                "maxLength": 50,
+                "pattern": "^kn-[a-z0-9-]+$",
+                "type": "string"
+              },
+              "repeats": {
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "capability",
+              "consumer"
+            ],
+            "type": "object"
+          },
+          "displayName": "Credential read",
+          "lane": "ordinary",
+          "name": "vault-credential.read",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p3/05",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.vault-credential.read"
+        },
+        {
+          "audit": true,
           "category": "platform",
           "description": "A tenant was provisioned.",
           "detailsSchema": {
@@ -11017,6 +11513,296 @@
           "since": "p2/11",
           "stream": "KN_AUDIT",
           "subject": "kn.audit.platform.platform-admin.revoked"
+        },
+        {
+          "audit": true,
+          "category": "vault",
+          "description": "A credential was created; `secretSet` says whether it came with a secret.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "credentialType": {
+                "maxLength": 100,
+                "pattern": "^[a-z][a-z0-9-]{0,99}$",
+                "type": "string"
+              },
+              "properties": {
+                "description": "The non-secret properties as stored.",
+                "type": "object"
+              },
+              "secretSet": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "credentialType",
+              "secretSet",
+              "properties"
+            ],
+            "type": "object"
+          },
+          "displayName": "Platform credential created",
+          "name": "platform-credential.created",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "platform",
+          "severity": "info",
+          "since": "p3/05",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.platform.platform-credential.created"
+        },
+        {
+          "audit": true,
+          "category": "vault",
+          "description": "Item attributes of a credential changed; names the changed attributes and the new properties.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "changed": {
+                "items": {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                "maxItems": 16,
+                "type": "array",
+                "uniqueItems": true
+              },
+              "properties": {
+                "type": "object"
+              }
+            },
+            "required": [
+              "changed",
+              "properties"
+            ],
+            "type": "object"
+          },
+          "displayName": "Platform credential updated",
+          "name": "platform-credential.updated",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "platform",
+          "severity": "info",
+          "since": "p3/05",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.platform.platform-credential.updated"
+        },
+        {
+          "audit": true,
+          "category": "vault",
+          "description": "A secret was set or replaced (every supplied secret, never compared with the stored one).",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {},
+            "required": [],
+            "type": "object"
+          },
+          "displayName": "Platform credential secret set",
+          "name": "platform-credential.secret-set",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "platform",
+          "severity": "warning",
+          "since": "p3/05",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.platform.platform-credential.secret-set"
+        },
+        {
+          "audit": true,
+          "category": "vault",
+          "description": "A secret was removed: by the caller, by a binding change, or by `kn protection clear` on an envelope that does not open.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "reason": {
+                "enum": [
+                  "explicit",
+                  "binding-changed",
+                  "unopenable"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "reason"
+            ],
+            "type": "object"
+          },
+          "displayName": "Platform credential secret cleared",
+          "name": "platform-credential.secret-cleared",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "platform",
+          "severity": "warning",
+          "since": "p3/05",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.platform.platform-credential.secret-cleared"
+        },
+        {
+          "audit": true,
+          "category": "vault",
+          "description": "A credential, its secret and its tests were deleted.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "credentialType": {
+                "maxLength": 100,
+                "pattern": "^[a-z][a-z0-9-]{0,99}$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "credentialType"
+            ],
+            "type": "object"
+          },
+          "displayName": "Platform credential deleted",
+          "name": "platform-credential.deleted",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "platform",
+          "severity": "warning",
+          "since": "p3/05",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.platform.platform-credential.deleted"
+        },
+        {
+          "audit": true,
+          "category": "vault",
+          "description": "A credential's test ran; its status and code.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "code": {
+                "enum": [
+                  "OK",
+                  "SECRET_MISSING",
+                  "SECRET_UNAVAILABLE",
+                  "TLS_REQUIRED",
+                  "DESTINATION_BLOCKED",
+                  "UNREACHABLE",
+                  "TIMEOUT",
+                  "TLS_FAILED",
+                  "REJECTED",
+                  "INSUFFICIENT_ACCESS",
+                  "UNEXPECTED_ANSWER"
+                ],
+                "type": "string"
+              },
+              "status": {
+                "enum": [
+                  "PASSED",
+                  "FAILED"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "status",
+              "code"
+            ],
+            "type": "object"
+          },
+          "displayName": "Platform credential tested",
+          "name": "platform-credential.tested",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "platform",
+          "severity": "info",
+          "since": "p3/05",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.platform.platform-credential.tested"
+        },
+        {
+          "audit": true,
+          "category": "vault",
+          "description": "A capability opened the secret for use. Coalesced per credential, capability and principal over `vault.read-audit-window-seconds`.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "capability": {
+                "maxLength": 100,
+                "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)*$",
+                "type": "string"
+              },
+              "coalescing": {
+                "additionalProperties": false,
+                "properties": {
+                  "aggregate": {
+                    "type": "boolean"
+                  },
+                  "firstEventId": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "incomplete": {
+                    "type": "boolean"
+                  },
+                  "lostRepeats": {
+                    "type": "boolean"
+                  },
+                  "phase": {
+                    "enum": [
+                      "first",
+                      "closed"
+                    ],
+                    "type": "string"
+                  },
+                  "windowEndsAt": {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  "windowId": {
+                    "format": "uuid",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "windowId",
+                  "phase",
+                  "windowEndsAt"
+                ],
+                "type": "object"
+              },
+              "consumer": {
+                "maxLength": 50,
+                "pattern": "^kn-[a-z0-9-]+$",
+                "type": "string"
+              },
+              "repeats": {
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "capability",
+              "consumer"
+            ],
+            "type": "object"
+          },
+          "displayName": "Platform credential read",
+          "name": "platform-credential.read",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "platform",
+          "severity": "info",
+          "since": "p3/05",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.platform.platform-credential.read"
         },
         {
           "audit": false,
@@ -11140,6 +11926,7 @@
         "jobs",
         "metadata",
         "modules",
+        "net",
         "pat",
         "platform",
         "query",
@@ -11154,7 +11941,8 @@
         "telemetry",
         "tenancy",
         "ui",
-        "users"
+        "users",
+        "vault"
       ]
     },
     {
@@ -13115,6 +13903,66 @@
         {
           "area": "setup",
           "chrome": "setup",
+          "description": "Stored credentials for integrations; secrets are write-only",
+          "enabled": true,
+          "icon": "key",
+          "name": "core.credentials",
+          "path": "/credentials",
+          "permissions": [
+            "MANAGE_CREDENTIALS"
+          ],
+          "setupCategory": "administration",
+          "sortOrder": 40,
+          "target": {
+            "kind": "view",
+            "params": {
+              "slots": true
+            },
+            "ref": "core.credentials"
+          },
+          "title": "Credentials"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.credentials.new",
+          "path": "/credentials/new",
+          "permissions": [
+            "MANAGE_CREDENTIALS"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "params": {
+              "slots": true
+            },
+            "ref": "core.credentials.new"
+          },
+          "title": "New credential"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.credentials.detail",
+          "path": "/credentials/:id",
+          "permissions": [
+            "MANAGE_CREDENTIALS"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "params": {
+              "slots": true
+            },
+            "ref": "core.credentials.detail"
+          },
+          "title": "Credential"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
           "description": "Decide what each profile may see and do",
           "enabled": true,
           "icon": "shield",
@@ -13560,6 +14408,25 @@
             "ref": "core.tenants"
           },
           "title": "Tenants"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "description": "The platform's credentials, such as the mail relay's login",
+          "enabled": true,
+          "icon": "key",
+          "name": "core.platform-credentials",
+          "path": "/platform-credentials",
+          "permissions": [
+            "MANAGE_TENANTS"
+          ],
+          "setupCategory": "administration",
+          "sortOrder": 75,
+          "target": {
+            "kind": "view",
+            "ref": "core.platform-credentials"
+          },
+          "title": "Platform credentials"
         },
         {
           "area": "setup",
@@ -15657,6 +16524,366 @@
         },
         {
           "area": "setup",
+          "key": "core.credentialEditor.active",
+          "locale": "en",
+          "text": "Active"
+        },
+        {
+          "area": "setup",
+          "key": "core.credentialEditor.badValue",
+          "locale": "en",
+          "text": "This value does not match its type."
+        },
+        {
+          "area": "setup",
+          "key": "core.credentialEditor.cancel",
+          "locale": "en",
+          "text": "Cancel"
+        },
+        {
+          "area": "setup",
+          "key": "core.credentialEditor.clearSecret",
+          "locale": "en",
+          "text": "Clear the stored secret"
+        },
+        {
+          "area": "setup",
+          "key": "core.credentialEditor.create",
+          "locale": "en",
+          "text": "New credential"
+        },
+        {
+          "area": "setup",
+          "key": "core.credentialEditor.delete",
+          "locale": "en",
+          "text": "Delete"
+        },
+        {
+          "area": "setup",
+          "key": "core.credentialEditor.deleteBody",
+          "locale": "en",
+          "text": "Its secret and its test results are deleted too. A setting that names it must be changed first."
+        },
+        {
+          "area": "setup",
+          "key": "core.credentialEditor.deleteTitle",
+          "locale": "en",
+          "text": "Delete {name}?"
+        },
+        {
+          "area": "setup",
+          "key": "core.credentialEditor.denied",
+          "locale": "en",
+          "text": "Your account cannot change this credential."
+        },
+        {
+          "area": "setup",
+          "key": "core.credentialEditor.description",
+          "locale": "en",
+          "text": "Description"
+        },
+        {
+          "area": "setup",
+          "key": "core.credentialEditor.displayName",
+          "locale": "en",
+          "text": "Display name"
+        },
+        {
+          "area": "setup",
+          "key": "core.credentialEditor.editTitle",
+          "locale": "en",
+          "text": "Edit {name}"
+        },
+        {
+          "area": "setup",
+          "key": "core.credentialEditor.error",
+          "locale": "en",
+          "text": "The credential could not be loaded"
+        },
+        {
+          "area": "setup",
+          "key": "core.credentialEditor.inUse",
+          "locale": "en",
+          "text": "A setting names this credential. Change the setting first."
+        },
+        {
+          "area": "setup",
+          "key": "core.credentialEditor.keepSecret",
+          "locale": "en",
+          "text": "Leave blank to keep the stored secret"
+        },
+        {
+          "area": "setup",
+          "key": "core.credentialEditor.name",
+          "locale": "en",
+          "text": "Name"
+        },
+        {
+          "area": "setup",
+          "key": "core.credentialEditor.nameHint",
+          "locale": "en",
+          "text": "Lowercase letters, digits, dots, dashes and underscores; fixed at create."
+        },
+        {
+          "area": "setup",
+          "key": "core.credentialEditor.needsSession",
+          "locale": "en",
+          "text": "Setting, clearing or rebinding a secret needs a signed-in session, not an API token."
+        },
+        {
+          "area": "setup",
+          "key": "core.credentialEditor.neverTested",
+          "locale": "en",
+          "text": "Never tested"
+        },
+        {
+          "area": "setup",
+          "key": "core.credentialEditor.noSecret",
+          "locale": "en",
+          "text": "No secret"
+        },
+        {
+          "area": "setup",
+          "key": "core.credentialEditor.noTypes",
+          "locale": "en",
+          "text": "No credential type can be stored here."
+        },
+        {
+          "area": "setup",
+          "key": "core.credentialEditor.notFound",
+          "locale": "en",
+          "text": "This credential no longer exists."
+        },
+        {
+          "area": "setup",
+          "key": "core.credentialEditor.properties",
+          "locale": "en",
+          "text": "Properties"
+        },
+        {
+          "area": "setup",
+          "key": "core.credentialEditor.save",
+          "locale": "en",
+          "text": "Save"
+        },
+        {
+          "area": "setup",
+          "key": "core.credentialEditor.saveError",
+          "locale": "en",
+          "text": "The credential was not saved"
+        },
+        {
+          "area": "setup",
+          "key": "core.credentialEditor.saved",
+          "locale": "en",
+          "text": "Credential saved"
+        },
+        {
+          "area": "setup",
+          "key": "core.credentialEditor.secret",
+          "locale": "en",
+          "text": "Secret"
+        },
+        {
+          "area": "setup",
+          "key": "core.credentialEditor.secretCleared",
+          "locale": "en",
+          "text": "Credential saved. A bound property changed, so the stored secret was cleared: enter a new one."
+        },
+        {
+          "area": "setup",
+          "key": "core.credentialEditor.secretRefused",
+          "locale": "en",
+          "text": "The secret does not match this credential type."
+        },
+        {
+          "area": "setup",
+          "key": "core.credentialEditor.secretSet",
+          "locale": "en",
+          "text": "Secret set"
+        },
+        {
+          "area": "setup",
+          "key": "core.credentialEditor.type",
+          "locale": "en",
+          "text": "Type"
+        },
+        {
+          "area": "setup",
+          "key": "core.credentialEditor.typeNotAllowed",
+          "locale": "en",
+          "text": "This credential type cannot be stored here."
+        },
+        {
+          "area": "setup",
+          "key": "core.credentialTest.action",
+          "locale": "en",
+          "text": "Test"
+        },
+        {
+          "area": "setup",
+          "key": "core.credentialTest.cancel",
+          "locale": "en",
+          "text": "Cancel"
+        },
+        {
+          "area": "setup",
+          "key": "core.credentialTest.close",
+          "locale": "en",
+          "text": "Close"
+        },
+        {
+          "area": "setup",
+          "key": "core.credentialTest.code.destination-blocked",
+          "locale": "en",
+          "text": "The outbound guard refused the destination; nothing was sent."
+        },
+        {
+          "area": "setup",
+          "key": "core.credentialTest.code.insufficient-access",
+          "locale": "en",
+          "text": "The destination accepted the secret without the access this type needs."
+        },
+        {
+          "area": "setup",
+          "key": "core.credentialTest.code.ok",
+          "locale": "en",
+          "text": "The destination accepted the secret."
+        },
+        {
+          "area": "setup",
+          "key": "core.credentialTest.code.rejected",
+          "locale": "en",
+          "text": "The destination refused the secret."
+        },
+        {
+          "area": "setup",
+          "key": "core.credentialTest.code.secret-missing",
+          "locale": "en",
+          "text": "No secret is set; nothing was sent."
+        },
+        {
+          "area": "setup",
+          "key": "core.credentialTest.code.secret-unavailable",
+          "locale": "en",
+          "text": "The stored secret could not be opened; set it again."
+        },
+        {
+          "area": "setup",
+          "key": "core.credentialTest.code.timeout",
+          "locale": "en",
+          "text": "The destination did not answer in time."
+        },
+        {
+          "area": "setup",
+          "key": "core.credentialTest.code.tls-failed",
+          "locale": "en",
+          "text": "The secure connection or its certificate failed."
+        },
+        {
+          "area": "setup",
+          "key": "core.credentialTest.code.tls-required",
+          "locale": "en",
+          "text": "The configured transport is not encrypted; nothing was sent."
+        },
+        {
+          "area": "setup",
+          "key": "core.credentialTest.code.unexpected-answer",
+          "locale": "en",
+          "text": "The destination gave an unexpected answer."
+        },
+        {
+          "area": "setup",
+          "key": "core.credentialTest.code.unreachable",
+          "locale": "en",
+          "text": "The destination could not be reached."
+        },
+        {
+          "area": "setup",
+          "key": "core.credentialTest.confirm",
+          "locale": "en",
+          "text": "Run test"
+        },
+        {
+          "area": "setup",
+          "key": "core.credentialTest.denied",
+          "locale": "en",
+          "text": "Your account cannot test this credential."
+        },
+        {
+          "area": "setup",
+          "key": "core.credentialTest.effect",
+          "locale": "en",
+          "text": "Sends the stored secret once to the destination its type names and records the result. The secret is never shown."
+        },
+        {
+          "area": "setup",
+          "key": "core.credentialTest.explanation",
+          "locale": "en",
+          "text": "The result shows a status and a code, never the destination's answer."
+        },
+        {
+          "area": "setup",
+          "key": "core.credentialTest.failed",
+          "locale": "en",
+          "text": "Failed"
+        },
+        {
+          "area": "setup",
+          "key": "core.credentialTest.notFound",
+          "locale": "en",
+          "text": "This credential no longer exists."
+        },
+        {
+          "area": "setup",
+          "key": "core.credentialTest.notRun",
+          "locale": "en",
+          "text": "The test did not run"
+        },
+        {
+          "area": "setup",
+          "key": "core.credentialTest.notTestable",
+          "locale": "en",
+          "text": "This credential type has no test."
+        },
+        {
+          "area": "setup",
+          "key": "core.credentialTest.passed",
+          "locale": "en",
+          "text": "Passed"
+        },
+        {
+          "area": "setup",
+          "key": "core.credentialTest.pending",
+          "locale": "en",
+          "text": "Testing…"
+        },
+        {
+          "area": "setup",
+          "key": "core.credentialTest.title",
+          "locale": "en",
+          "text": "Test {name}"
+        },
+        {
+          "area": "setup",
+          "key": "core.credentialTest.tooSoon",
+          "locale": "en",
+          "text": "This credential was tested a moment ago. Try again shortly."
+        },
+        {
+          "area": "setup",
+          "key": "core.credentialTest.tooSoonSeconds",
+          "locale": "en",
+          "text": "This credential was tested a moment ago. Try again in {seconds} s."
+        },
+        {
+          "area": "setup",
+          "key": "core.credentialTest.unconfirmed",
+          "locale": "en",
+          "text": "The test result could not be confirmed."
+        },
+        {
+          "area": "setup",
           "key": "core.dictionary.access",
           "locale": "en",
           "text": "Access"
@@ -16269,6 +17496,144 @@
           "key": "core.picklist.value",
           "locale": "en",
           "text": "Stored value"
+        },
+        {
+          "area": "setup",
+          "key": "core.platformCredentials.actions",
+          "locale": "en",
+          "text": "Actions"
+        },
+        {
+          "area": "setup",
+          "key": "core.platformCredentials.active",
+          "locale": "en",
+          "text": "Active"
+        },
+        {
+          "area": "setup",
+          "key": "core.platformCredentials.cancel",
+          "locale": "en",
+          "text": "Cancel"
+        },
+        {
+          "area": "setup",
+          "key": "core.platformCredentials.create",
+          "locale": "en",
+          "text": "New credential"
+        },
+        {
+          "area": "setup",
+          "key": "core.platformCredentials.delete",
+          "locale": "en",
+          "text": "Delete"
+        },
+        {
+          "area": "setup",
+          "key": "core.platformCredentials.deleteBody",
+          "locale": "en",
+          "text": "Its secret and its test results are deleted too. A setting that names it must be changed first."
+        },
+        {
+          "area": "setup",
+          "key": "core.platformCredentials.deleteTitle",
+          "locale": "en",
+          "text": "Delete {name}?"
+        },
+        {
+          "area": "setup",
+          "key": "core.platformCredentials.deleted",
+          "locale": "en",
+          "text": "Credential deleted"
+        },
+        {
+          "area": "setup",
+          "key": "core.platformCredentials.description",
+          "locale": "en",
+          "text": "Credentials the platform uses, such as the mail relay's login. Secrets are write-only."
+        },
+        {
+          "area": "setup",
+          "key": "core.platformCredentials.edit",
+          "locale": "en",
+          "text": "Edit"
+        },
+        {
+          "area": "setup",
+          "key": "core.platformCredentials.empty",
+          "locale": "en",
+          "text": "There are no platform credentials."
+        },
+        {
+          "area": "setup",
+          "key": "core.platformCredentials.error",
+          "locale": "en",
+          "text": "Platform credentials could not be loaded"
+        },
+        {
+          "area": "setup",
+          "key": "core.platformCredentials.lastTest",
+          "locale": "en",
+          "text": "Last test"
+        },
+        {
+          "area": "setup",
+          "key": "core.platformCredentials.name",
+          "locale": "en",
+          "text": "Name"
+        },
+        {
+          "area": "setup",
+          "key": "core.platformCredentials.next",
+          "locale": "en",
+          "text": "Next"
+        },
+        {
+          "area": "setup",
+          "key": "core.platformCredentials.no",
+          "locale": "en",
+          "text": "No"
+        },
+        {
+          "area": "setup",
+          "key": "core.platformCredentials.noSecret",
+          "locale": "en",
+          "text": "No secret"
+        },
+        {
+          "area": "setup",
+          "key": "core.platformCredentials.previous",
+          "locale": "en",
+          "text": "Previous"
+        },
+        {
+          "area": "setup",
+          "key": "core.platformCredentials.secret",
+          "locale": "en",
+          "text": "Secret"
+        },
+        {
+          "area": "setup",
+          "key": "core.platformCredentials.secretSet",
+          "locale": "en",
+          "text": "Secret set"
+        },
+        {
+          "area": "setup",
+          "key": "core.platformCredentials.title",
+          "locale": "en",
+          "text": "Platform credentials"
+        },
+        {
+          "area": "setup",
+          "key": "core.platformCredentials.type",
+          "locale": "en",
+          "text": "Type"
+        },
+        {
+          "area": "setup",
+          "key": "core.platformCredentials.yes",
+          "locale": "en",
+          "text": "Yes"
         },
         {
           "area": "setup",
@@ -18673,6 +20038,31 @@
               {
                 "componentVersion": "1.0.0",
                 "events": {},
+                "id": "platform-credentials",
+                "kind": "component",
+                "props": {},
+                "slots": {},
+                "type": "kn.platform-credentials"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "The platform's credentials, such as the mail relay's login.",
+          "displayName": "Platform credentials",
+          "name": "core.platform-credentials",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
                 "id": "record-list",
                 "kind": "component",
                 "props": {
@@ -19038,6 +20428,102 @@
           "description": "The user screen.",
           "displayName": "User",
           "name": "core.users.detail",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "record-list",
+                "kind": "component",
+                "props": {
+                  "collection": "credentials",
+                  "routes": {
+                    "detail": "core.credentials.detail",
+                    "list": "core.credentials",
+                    "new": "core.credentials.new"
+                  }
+                },
+                "slots": {},
+                "type": "kn.record-list"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "Stored credentials: name, type, last test and active; secrets are never shown.",
+          "displayName": "Credentials",
+          "name": "core.credentials",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "credential-editor",
+                "kind": "component",
+                "props": {
+                  "id": {
+                    "$route": "id"
+                  },
+                  "listRoute": "core.credentials",
+                  "recordRoute": "core.credentials.detail",
+                  "resource": "credentials"
+                },
+                "slots": {},
+                "type": "kn.credential-editor"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "The new credential screen: the type's properties and a write-only secret.",
+          "displayName": "New credential",
+          "name": "core.credentials.new",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "credential-editor",
+                "kind": "component",
+                "props": {
+                  "id": {
+                    "$route": "id"
+                  },
+                  "listRoute": "core.credentials",
+                  "recordRoute": "core.credentials.detail",
+                  "resource": "credentials"
+                },
+                "slots": {},
+                "type": "kn.credential-editor"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "The credential screen: its properties, its write-only secret (blank keeps it) and its last test; Test posts credential-tests.",
+          "displayName": "Credential",
+          "name": "core.credentials.detail",
           "published": true
         },
         {
@@ -21389,6 +22875,310 @@
       "writePermission": [
         "MANAGE_WORKFLOWS"
       ]
+    },
+    {
+      "description": "What the vault can store (kn-dev spec p3/05 C1): each type's non-secret properties, its write-only secret, the properties that bind the secret to its destination, the scopes it may be used in and whether it has a test. Only packages write it: core's (`github-token`) and a system module's (kn-notify's `smtp-login`).",
+      "displayField": "displayName",
+      "displayName": "Credential types",
+      "fieldGrants": false,
+      "fields": [
+        {
+          "description": "The type's key, as `credentials.credentialType` names it.",
+          "name": "key",
+          "required": true,
+          "type": "STRING",
+          "unique": true,
+          "validation": {
+            "maxLength": 100,
+            "pattern": "^[a-z][a-z0-9-]*$"
+          }
+        },
+        {
+          "description": "The label.",
+          "name": "displayName",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100
+          }
+        },
+        {
+          "description": "What it is for.",
+          "name": "description",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 1000
+          }
+        },
+        {
+          "description": "The package that owns the type and runs its test: `core` or `module:<id>`.",
+          "name": "owner",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100,
+            "pattern": "^(core|module:[a-z][a-z0-9-]*)$"
+          }
+        },
+        {
+          "description": "Where a credential of the type may live: `tenant`, `platform` or both.",
+          "name": "scopes",
+          "required": true,
+          "type": "JSON"
+        },
+        {
+          "description": "The JSON Schema of `credentials.properties`. A property marked `x-kn-secret-binding` binds the secret to its value; the set of binding properties never changes. Valid against `schemas/vault/credential-type-schema.v1.schema.json`.",
+          "name": "propertiesSchema",
+          "required": true,
+          "type": "JSON"
+        },
+        {
+          "description": "The JSON Schema of the write-only secret. Valid against `schemas/vault/credential-type-schema.v1.schema.json`.",
+          "name": "secretSchema",
+          "required": true,
+          "type": "JSON"
+        },
+        {
+          "default": false,
+          "description": "Whether the type has a test (`credential-tests`).",
+          "name": "testable",
+          "type": "BOOLEAN"
+        },
+        {
+          "description": "The slice that added it.",
+          "name": "since",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 20
+          }
+        }
+      ],
+      "immutableFields": [
+        "key"
+      ],
+      "name": "credential-types",
+      "naturalKey": [
+        "key"
+      ],
+      "readOnly": true,
+      "table": "credential_type"
+    },
+    {
+      "collection": "credential-types",
+      "records": [
+        {
+          "description": "A fine-grained personal access token for one repository (spec p3/05 Q5, D1). The secret is bound to apiBaseUrl and repository: changing either without a new token clears the token. Its test reads the repository and passes when the token may push.",
+          "displayName": "GitHub token",
+          "key": "github-token",
+          "owner": "core",
+          "propertiesSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "apiBaseUrl": {
+                "default": "https://api.github.com",
+                "description": "The GitHub API the token is for. Bound to the token.",
+                "format": "uri",
+                "maxLength": 2000,
+                "pattern": "^https://[^/@?#]+(/[^?#]*)?$",
+                "title": "API base URL",
+                "type": "string",
+                "x-kn-secret-binding": true
+              },
+              "repository": {
+                "description": "owner/name of the one repository the token is for. Bound to the token.",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9-]{0,38}/(?!\\.\\.?$)[A-Za-z0-9._-]{1,100}$",
+                "title": "Repository",
+                "type": "string",
+                "x-kn-secret-binding": true
+              }
+            },
+            "required": [
+              "apiBaseUrl",
+              "repository"
+            ],
+            "type": "object"
+          },
+          "scopes": [
+            "tenant"
+          ],
+          "secretSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "token": {
+                "maxLength": 255,
+                "minLength": 1,
+                "title": "Token",
+                "type": "string",
+                "writeOnly": true
+              }
+            },
+            "required": [
+              "token"
+            ],
+            "type": "object"
+          },
+          "since": "p3/05",
+          "testable": true
+        }
+      ]
+    },
+    {
+      "description": "A tenant's stored credentials (kn-dev spec p3/05 C2): the name, type, description and non-secret properties. The secret is never part of the item: it is sealed in the vault, written only through the resource route's input-only `secret`, and never served, exported, evented or versioned.",
+      "displayField": "name",
+      "displayName": "Credentials",
+      "fields": [
+        {
+          "description": "The natural key.",
+          "name": "name",
+          "required": true,
+          "type": "STRING",
+          "unique": true,
+          "validation": {
+            "maxLength": 100,
+            "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$"
+          }
+        },
+        {
+          "description": "The label; the name when empty.",
+          "name": "displayName",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 200
+          }
+        },
+        {
+          "description": "The `credential-types` key; fixed at create.",
+          "name": "credentialType",
+          "reference": {
+            "collection": "credential-types"
+          },
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100
+          }
+        },
+        {
+          "description": "What it is for.",
+          "name": "description",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 1000
+          }
+        },
+        {
+          "default": true,
+          "description": "An inactive credential is kept and never opened for use.",
+          "name": "active",
+          "type": "BOOLEAN"
+        },
+        {
+          "description": "The non-secret part, validated by the type's `propertiesSchema`.",
+          "name": "properties",
+          "required": true,
+          "schemaFrom": {
+            "field": "credentialType",
+            "pointer": "/propertiesSchema"
+          },
+          "type": "JSON"
+        }
+      ],
+      "immutableFields": [
+        "name",
+        "credentialType"
+      ],
+      "name": "credentials",
+      "naturalKey": [
+        "name"
+      ],
+      "readPermission": [
+        "VIEW_CREDENTIALS",
+        "MANAGE_CREDENTIALS"
+      ],
+      "table": "credential",
+      "writePermission": [
+        "MANAGE_CREDENTIALS"
+      ]
+    },
+    {
+      "description": "One run of a credential type's test against its destination (spec p3/05 C15). Written by the test action, never edited; deleted with its credential, and only the last vault.tests.keep-per-credential per credential are kept. It never holds the destination's answer.",
+      "displayName": "Credential tests",
+      "fieldGrants": false,
+      "fields": [
+        {
+          "column": "credential_id",
+          "description": "The credential tested.",
+          "name": "credential",
+          "reference": {
+            "collection": "credentials",
+            "inverseName": "credentialTests",
+            "relationshipName": "Credential Tests"
+          },
+          "required": true,
+          "type": "MASTER_DETAIL"
+        },
+        {
+          "description": "PASSED or FAILED.",
+          "enum": [
+            "PASSED",
+            "FAILED"
+          ],
+          "name": "status",
+          "required": true,
+          "type": "STRING"
+        },
+        {
+          "description": "OK when PASSED; else the failure code (spec p3/05 C16).",
+          "name": "code",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 50,
+            "pattern": "^[A-Z][A-Z_]*$"
+          }
+        },
+        {
+          "description": "The destination's HTTP status when an HTTP answer arrived.",
+          "name": "httpStatus",
+          "type": "INTEGER",
+          "validation": {
+            "maxValue": 599.0,
+            "minValue": 100.0
+          }
+        },
+        {
+          "description": "How long the test took.",
+          "name": "durationMs",
+          "required": true,
+          "type": "INTEGER",
+          "validation": {
+            "minValue": 0.0
+          }
+        },
+        {
+          "description": "When the test ran.",
+          "name": "testedAt",
+          "required": true,
+          "type": "DATETIME"
+        },
+        {
+          "column": "tested_by_id",
+          "description": "The user who ran it.",
+          "name": "testedBy",
+          "reference": {
+            "collection": "users"
+          },
+          "type": "LOOKUP"
+        }
+      ],
+      "kind": "log",
+      "name": "credential-tests",
+      "readOnly": true,
+      "readPermission": [
+        "VIEW_CREDENTIALS",
+        "MANAGE_CREDENTIALS"
+      ],
+      "table": "credential_test"
     },
     {
       "apply": "seed",
@@ -24672,6 +26462,218 @@
             "maximum": 100,
             "minimum": 0,
             "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "vault",
+          "default": 16384,
+          "description": "The largest secret a credential holds, in bytes of its RFC 8785 form; a larger one is refused at /data/attributes/secret (spec p3/05 C22).",
+          "exposure": "platform",
+          "key": "vault.secret.max-bytes",
+          "label": "Credential secret size",
+          "schema": {
+            "maximum": 65536,
+            "minimum": 256,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier"
+          ],
+          "category": "quota",
+          "default": 200,
+          "description": "Credentials the tenant keeps (spec p3/05 C22). Empty (null) is no limit.",
+          "exposure": "admin",
+          "key": "quota.credentials",
+          "label": "Credentials",
+          "protected": true,
+          "quota": {
+            "collection": "credentials",
+            "counter": "count"
+          },
+          "schema": {
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "vault",
+          "default": 10000,
+          "description": "How long one credential test may take, connection included, before it fails TIMEOUT (spec p3/05 C17, C22).",
+          "exposure": "platform",
+          "key": "vault.test.timeout-ms",
+          "label": "Credential test timeout",
+          "schema": {
+            "maximum": 30000,
+            "minimum": 1000,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "vault",
+          "default": 10,
+          "description": "The least time between two tests of one credential; a test sooner answers 429 CREDENTIAL_TEST_TOO_SOON (spec p3/05 C15).",
+          "exposure": "platform",
+          "key": "vault.test.min-interval-seconds",
+          "label": "Credential test interval",
+          "schema": {
+            "maximum": 3600,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier"
+          ],
+          "category": "vault",
+          "default": 30,
+          "description": "The most credential tests one tenant runs per minute; past it a test answers 429 CREDENTIAL_TEST_TOO_SOON (spec p3/05 C15).",
+          "exposure": "platform",
+          "key": "vault.test.max-per-minute",
+          "label": "Credential tests per minute",
+          "schema": {
+            "maximum": 600,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "vault",
+          "default": 20,
+          "description": "How many of a credential's latest tests are kept; an older one is removed when a test is recorded (spec p3/05 C15).",
+          "exposure": "platform",
+          "key": "vault.tests.keep-per-credential",
+          "label": "Credential tests kept",
+          "schema": {
+            "maximum": 100,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "vault",
+          "default": 3600,
+          "description": "How long reads of one credential by one capability and principal fold into one audit entry; the window closes with an entry carrying repeats (spec p3/05 C19).",
+          "exposure": "platform",
+          "key": "vault.read-audit-window-seconds",
+          "label": "Credential read audit window",
+          "schema": {
+            "maximum": 86400,
+            "minimum": 60,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "net",
+          "default": [
+            443
+          ],
+          "description": "The ports a call to a destination a tenant chose may use (kn-egress, spec p3/05 C18). A guard setting: a personal access token cannot change it.",
+          "exposure": "platform",
+          "guard": true,
+          "key": "net.egress.allowed-ports",
+          "label": "Outbound ports",
+          "schema": {
+            "items": {
+              "maximum": 65535,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "type": "array",
+            "uniqueItems": true
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "net",
+          "default": [],
+          "description": "Exact host:port destinations that skip the port and address checks of kn-egress, such as a test stack's stand-ins (spec p3/05 C18). A guard setting: a personal access token cannot change it.",
+          "exposure": "platform",
+          "guard": true,
+          "key": "net.egress.allowed-hosts",
+          "label": "Outbound allowed hosts",
+          "schema": {
+            "items": {
+              "maxLength": 260,
+              "minLength": 3,
+              "pattern": "^[^\\s/@?#]+:[0-9]{1,5}$",
+              "type": "string"
+            },
+            "maxItems": 100,
+            "type": "array",
+            "uniqueItems": true
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "net",
+          "default": [
+            "0.0.0.0/8",
+            "10.0.0.0/8",
+            "100.64.0.0/10",
+            "127.0.0.0/8",
+            "169.254.0.0/16",
+            "172.16.0.0/12",
+            "192.0.0.0/24",
+            "192.0.2.0/24",
+            "192.168.0.0/16",
+            "198.18.0.0/15",
+            "198.51.100.0/24",
+            "203.0.113.0/24",
+            "224.0.0.0/4",
+            "240.0.0.0/4",
+            "::/128",
+            "::1/128",
+            "100::/64",
+            "2001:db8::/32",
+            "fc00::/7",
+            "fe80::/10",
+            "ff00::/8"
+          ],
+          "description": "The address ranges kn-egress refuses for a destination a tenant chose, each resolved address checked as itself and as the IPv4 address an IPv6 one embeds (spec p3/05 C18, C22). A guard setting: a personal access token cannot change it.",
+          "exposure": "platform",
+          "guard": true,
+          "key": "net.egress.denied-cidrs",
+          "label": "Outbound denied ranges",
+          "schema": {
+            "items": {
+              "format": "cidr",
+              "type": "string"
+            },
+            "maxItems": 1000,
+            "type": "array",
+            "uniqueItems": true
           }
         }
       ],

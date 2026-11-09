@@ -3260,6 +3260,218 @@
         "tenant"
       ],
       "exposure": "admin"
+    },
+    {
+      "key": "vault.secret.max-bytes",
+      "label": "Credential secret size",
+      "description": "The largest secret a credential holds, in bytes of its RFC 8785 form; a larger one is refused at /data/attributes/secret (spec p3/05 C22).",
+      "category": "vault",
+      "schema": {
+        "type": "integer",
+        "minimum": 256,
+        "maximum": 65536
+      },
+      "default": 16384,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "quota.credentials",
+      "label": "Credentials",
+      "description": "Credentials the tenant keeps (spec p3/05 C22). Empty (null) is no limit.",
+      "category": "quota",
+      "schema": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0
+      },
+      "default": 200,
+      "allowedScopes": [
+        "platform",
+        "tier"
+      ],
+      "exposure": "admin",
+      "protected": true,
+      "quota": {
+        "counter": "count",
+        "collection": "credentials"
+      }
+    },
+    {
+      "key": "vault.test.timeout-ms",
+      "label": "Credential test timeout",
+      "description": "How long one credential test may take, connection included, before it fails TIMEOUT (spec p3/05 C17, C22).",
+      "category": "vault",
+      "schema": {
+        "type": "integer",
+        "minimum": 1000,
+        "maximum": 30000
+      },
+      "default": 10000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "vault.test.min-interval-seconds",
+      "label": "Credential test interval",
+      "description": "The least time between two tests of one credential; a test sooner answers 429 CREDENTIAL_TEST_TOO_SOON (spec p3/05 C15).",
+      "category": "vault",
+      "schema": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 3600
+      },
+      "default": 10,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "vault.test.max-per-minute",
+      "label": "Credential tests per minute",
+      "description": "The most credential tests one tenant runs per minute; past it a test answers 429 CREDENTIAL_TEST_TOO_SOON (spec p3/05 C15).",
+      "category": "vault",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 600
+      },
+      "default": 30,
+      "allowedScopes": [
+        "platform",
+        "tier"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "vault.tests.keep-per-credential",
+      "label": "Credential tests kept",
+      "description": "How many of a credential's latest tests are kept; an older one is removed when a test is recorded (spec p3/05 C15).",
+      "category": "vault",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 100
+      },
+      "default": 20,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "vault.read-audit-window-seconds",
+      "label": "Credential read audit window",
+      "description": "How long reads of one credential by one capability and principal fold into one audit entry; the window closes with an entry carrying repeats (spec p3/05 C19).",
+      "category": "vault",
+      "schema": {
+        "type": "integer",
+        "minimum": 60,
+        "maximum": 86400
+      },
+      "default": 3600,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "net.egress.allowed-ports",
+      "label": "Outbound ports",
+      "description": "The ports a call to a destination a tenant chose may use (kn-egress, spec p3/05 C18). A guard setting: a personal access token cannot change it.",
+      "category": "net",
+      "schema": {
+        "type": "array",
+        "items": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "minItems": 1,
+        "maxItems": 100,
+        "uniqueItems": true
+      },
+      "default": [
+        443
+      ],
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "net.egress.allowed-hosts",
+      "label": "Outbound allowed hosts",
+      "description": "Exact host:port destinations that skip the port and address checks of kn-egress, such as a test stack's stand-ins (spec p3/05 C18). A guard setting: a personal access token cannot change it.",
+      "category": "net",
+      "schema": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 260,
+          "pattern": "^[^\\s/@?#]+:[0-9]{1,5}$"
+        },
+        "maxItems": 100,
+        "uniqueItems": true
+      },
+      "default": [],
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "net.egress.denied-cidrs",
+      "label": "Outbound denied ranges",
+      "description": "The address ranges kn-egress refuses for a destination a tenant chose, each resolved address checked as itself and as the IPv4 address an IPv6 one embeds (spec p3/05 C18, C22). A guard setting: a personal access token cannot change it.",
+      "category": "net",
+      "schema": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "format": "cidr"
+        },
+        "maxItems": 1000,
+        "uniqueItems": true
+      },
+      "default": [
+        "0.0.0.0/8",
+        "10.0.0.0/8",
+        "100.64.0.0/10",
+        "127.0.0.0/8",
+        "169.254.0.0/16",
+        "172.16.0.0/12",
+        "192.0.0.0/24",
+        "192.0.2.0/24",
+        "192.168.0.0/16",
+        "198.18.0.0/15",
+        "198.51.100.0/24",
+        "203.0.113.0/24",
+        "224.0.0.0/4",
+        "240.0.0.0/4",
+        "::/128",
+        "::1/128",
+        "100::/64",
+        "2001:db8::/32",
+        "fc00::/7",
+        "fe80::/10",
+        "ff00::/8"
+      ],
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
     }
   ]
 }

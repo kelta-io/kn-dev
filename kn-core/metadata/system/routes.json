@@ -193,6 +193,36 @@
         "readMs": 3660000
       },
       "maxBodyBytes": 268435456
+    },
+    {
+      "id": "core.api.admin.platform-credentials",
+      "base": "root",
+      "tenant": true,
+      "path": "/api/admin/platform-credentials/**",
+      "target": {
+        "service": "kn-core"
+      },
+      "auth": "required",
+      "permission": "API_ACCESS",
+      "tags": [
+        "admin",
+        "session-only"
+      ]
+    },
+    {
+      "id": "core.api.admin.platform-credential-tests",
+      "base": "root",
+      "tenant": true,
+      "path": "/api/admin/platform-credential-tests/**",
+      "target": {
+        "service": "kn-core"
+      },
+      "auth": "required",
+      "permission": "API_ACCESS",
+      "tags": [
+        "admin",
+        "session-only"
+      ]
     }
   ]
 }

@@ -145,7 +145,33 @@ pub fn check_definition(definition: &Definition, namespaces: &[String]) -> Vec<S
         problems.push("allowedScopes lists a scope twice".to_owned());
     }
     problems.extend(unit_problem(definition));
+    problems.extend(platform_credential_problem(definition));
     problems
+}
+
+/// The reference type of the platform's credentials (spec p3/05 C12).
+pub const PLATFORM_CREDENTIALS: &str = "platform-credentials";
+
+/// Spec p3/05 C12: only the platform names a platform credential, so a definition whose schema
+/// references one (`x-kn-ref` of type [`PLATFORM_CREDENTIALS`]) allows the scope platform alone.
+pub fn platform_credential_problem(definition: &Definition) -> Option<String> {
+    fn references(value: &Value) -> bool {
+        match value {
+            Value::Object(map) => {
+                map.get("x-kn-ref").and_then(|r| r.get("type")).and_then(Value::as_str) == Some(PLATFORM_CREDENTIALS)
+                    || map.values().any(references)
+            }
+            Value::Array(items) => items.iter().any(references),
+            _ => false,
+        }
+    }
+    let tenant_position = definition.allowed_scopes.iter().any(|s| *s != Scope::Platform);
+    (tenant_position && references(&definition.schema)).then(|| {
+        format!(
+            "a tenant position cannot reference {PLATFORM_CREDENTIALS}: a definition that names a \
+             platform credential allows the scope platform alone (spec p3/05 C12)"
+        )
+    })
 }
 
 /// C15: a key ending in a unit holds an integer; a duration key ends in a unit.
@@ -229,6 +255,48 @@ mod tests {
     #[test]
     fn a_good_definition_passes() {
         assert_eq!(problems(|_| {}), Vec::<String>::new());
+    }
+
+    /// Spec p3/05 C12: a definition a tenant, profile or user can set never references a platform
+    /// credential; kn-notify's platform-only `notify.smtp.credential` passes.
+    #[test]
+    fn a_tenant_setting_cannot_reference_platform_credentials() {
+        let refused = "a tenant position cannot reference platform-credentials";
+        let referencing = |scopes: Value| {
+            problems(move |r| {
+                r.insert(
+                    "schema".into(),
+                    json!({"type": ["string", "null"], "x-kn-ref": {
+                        "type": "platform-credentials", "by": "key", "scope": "platform",
+                        "onDelete": "restrict"
+                    }}),
+                );
+                r.insert("default".into(), Value::Null);
+                r.insert("allowedScopes".into(), scopes);
+            })
+        };
+        for scopes in [
+            json!(["tenant"]),
+            json!(["platform", "profile"]),
+            json!(["platform", "user"]),
+        ] {
+            let p = referencing(scopes);
+            assert!(p.iter().any(|p| p.contains(refused)), "{p:?}");
+        }
+        let p = referencing(json!(["platform"]));
+        assert!(!p.iter().any(|p| p.contains(refused)), "{p:?}");
+        let notify: Value = serde_json::from_str(include_str!(
+            "../../../metadata/system-modules/kn-notify/platform/setting-definitions.json"
+        ))
+        .unwrap();
+        let credential = notify["records"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["key"] == "notify.smtp.credential")
+            .unwrap();
+        let definition = parse(credential.as_object().unwrap(), "module:kn-notify").unwrap();
+        assert_eq!(platform_credential_problem(&definition), None);
     }
 
     /// Spec p2/23: a user value needs a definition a user can read and a scope that takes it.

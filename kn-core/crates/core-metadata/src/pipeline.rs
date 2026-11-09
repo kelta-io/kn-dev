@@ -51,6 +51,7 @@ use crate::apply::ApplyContext;
 use crate::error::{FieldError, WriteError};
 use crate::history::{self, ChangeType, NewVersion, RecordAccess};
 use crate::hooks::{Access, EffectHook, HookContext, Hooks, RuleWarning};
+use crate::input::InputOnly;
 use crate::messages::render;
 use crate::personal;
 use crate::protection::{self, Protected};
@@ -257,6 +258,7 @@ pub struct Pipeline {
     personal_owner: Option<Uuid>,
     field_keys: Option<Arc<FieldKeys>>,
     apply: Option<Arc<ApplyContext>>,
+    input_only: Option<Arc<InputOnly>>,
 }
 
 impl std::fmt::Debug for Pipeline {
@@ -407,6 +409,7 @@ impl Pipeline {
             personal_owner: None,
             field_keys: None,
             apply: None,
+            input_only: None,
         }
     }
 
@@ -446,6 +449,24 @@ impl Pipeline {
     /// The apply this clone runs, if any.
     pub fn apply(&self) -> Option<&ApplyContext> {
         self.apply.as_deref()
+    }
+
+    /// A request-local clone carrying the input-only values the route took out of the body
+    /// (spec p3/05 C3). Set only by the record route, for the one write it runs.
+    #[must_use]
+    pub fn with_input_only(&self, input: Arc<InputOnly>) -> Self {
+        Self {
+            input_only: Some(input),
+            ..self.clone()
+        }
+    }
+
+    /// The input-only values of this write of `collection`, if the route sent any. A nested
+    /// write of another collection sees none.
+    pub fn input_only(&self, collection: &str) -> Option<&InputOnly> {
+        self.input_only
+            .as_deref()
+            .filter(|input| input.collection() == collection)
     }
 
     /// The writer's locks, unless an apply holds them: the coordinator took the whole footprint
@@ -1193,20 +1214,32 @@ impl Pipeline {
             .await
     }
 
-    /// [`Pipeline::update`] with `precondition` checked on the locked record before stage 1a
-    /// (spec p1/08 R30: `404`, then `409 STALE_WRITE`, then the stages).
-    #[allow(clippy::too_many_arguments)]
-    pub async fn update_if(
+    /// The admission of an update of `id`, with no write (spec p2/24 → Where admission runs):
+    /// what [`Pipeline::update_if`] runs before its stages, the locked record, `precondition`,
+    /// the caller's admission and stage 1a, with no body. A route that writes a record's state as
+    /// an update would (a credential test, spec p3/05 C15) admits through it. The locked record.
+    pub async fn admit_update(
         &self,
         tx: &mut Tx<'_, '_>,
         request: &Request<'_>,
         collection: &Collection,
         id: Uuid,
-        body: Record,
-        mut protected: Protected,
         precondition: Precondition<'_>,
-    ) -> Result<Written, WriteError> {
-        refuse_protected(collection, &body)?;
+    ) -> Result<Record, WriteError> {
+        self.update_admission(tx, request, collection, id, precondition, None)
+            .await
+    }
+
+    /// The steps of an update before its stages: see [`Pipeline::admit_update`].
+    async fn update_admission(
+        &self,
+        tx: &mut Tx<'_, '_>,
+        request: &Request<'_>,
+        collection: &Collection,
+        id: Uuid,
+        precondition: Precondition<'_>,
+        body: Option<&Record>,
+    ) -> Result<Record, WriteError> {
         if request.actor.is_api_caller() && collection.spec.read_only {
             return Err(WriteError::ReadOnly(collection.name().to_owned()));
         }
@@ -1221,7 +1254,27 @@ impl Pipeline {
         precondition(&before)?;
         self.admit(request, collection, Some(Write::Update))?;
         // 1a.
-        self.access(tx, request, collection, Access::Update, Some(&before), Some(&body))
+        self.access(tx, request, collection, Access::Update, Some(&before), body)
+            .await?;
+        Ok(before)
+    }
+
+    /// [`Pipeline::update`] with `precondition` checked on the locked record before stage 1a
+    /// (spec p1/08 R30: `404`, then `409 STALE_WRITE`, then the stages).
+    #[allow(clippy::too_many_arguments)]
+    pub async fn update_if(
+        &self,
+        tx: &mut Tx<'_, '_>,
+        request: &Request<'_>,
+        collection: &Collection,
+        id: Uuid,
+        body: Record,
+        mut protected: Protected,
+        precondition: Precondition<'_>,
+    ) -> Result<Written, WriteError> {
+        refuse_protected(collection, &body)?;
+        let before = self
+            .update_admission(tx, request, collection, id, precondition, Some(&body))
             .await?;
         personal::refuse_named_owner(collection, &body)?;
         let mut body = self.screen(tx, request, collection, body, &protected, Some(&before))?;

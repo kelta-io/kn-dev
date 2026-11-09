@@ -249,6 +249,23 @@ impl DeleteGuard for PatConsent {
     }
 }
 
+/// Spec p3/05 C10: a credential write that sets or clears a secret, or changes a binding
+/// property, asks what a destructive change asks (R49): a PAT (a missing `amr` included) outside
+/// an apply is refused `403 DESTRUCTIVE_NEEDS_SESSION` unless [`DESTRUCTIVE_BY_PAT`] allows it,
+/// read in the write's transaction. A signed-in session, an apply and a personal row pass. The
+/// caller decides that the write is such a change; this decides on the credential.
+pub async fn require_session_or_consent(
+    settings: &Settings,
+    context: &HookContext<'_>,
+    tx: &mut Tx<'_, '_>,
+) -> Result<(), WriteError> {
+    let apply = context.pipeline.apply().is_some();
+    if personal(context) || !exposed(context.actor, apply, on_session(context)) {
+        return Ok(());
+    }
+    PatConsent(settings.clone()).require(context, tx).await
+}
+
 /// Whether [`ManagedByGit`] reaches this write at all (R13, R14): only a user's write outside an
 /// apply, of a row that is not personal.
 fn managed_reaches(actor: &Actor, apply: bool, personal: bool) -> bool {

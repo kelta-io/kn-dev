@@ -823,7 +823,7 @@
     {
       "key": "identity.audit.coalesce-seconds",
       "label": "Audit coalescing window",
-      "description": "How long kn-identity folds repeats of one coalesced failure (sign-in.failed except wrong-password, claim-link.redeem-failed; same tenant, reason, login or link and client address) into the first one; the window's last event carries the count (spec p2/11 \u2192 Coalescing).",
+      "description": "How long kn-identity folds repeats of one coalesced failure (sign-in.failed except wrong-password, claim-link.redeem-failed; same tenant, reason, account or link, login and client address) into a first event; a closed event carries the count when the window ends (spec p2/11 → Coalescing). A changed value applies to windows opened after it.",
       "category": "identity",
       "schema": {
         "type": "integer",
@@ -831,6 +831,54 @@
         "maximum": 3600
       },
       "default": 300,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "identity.audit.max-open-windows",
+      "label": "Audit open windows",
+      "description": "A tenant's open identified coalescing windows; past it an attempt joins the aggregate window, which stores no login, account or address (spec p2/11 → Coalescing).",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 10,
+        "maximum": 100000
+      },
+      "default": 100,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "identity.audit.admission.tenant-in-flight",
+      "label": "Password attempts in flight per tenant",
+      "description": "A tenant's password attempts in flight, per process. A permit is held through the failure floor, so this also bounds the failure rate (spec p2/11 → Pre-authentication admission). At or above identity.password.hash-queue it voids tenant isolation.",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1024
+      },
+      "default": 8,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "identity.audit.admission.address-in-flight",
+      "label": "Password attempts in flight per address",
+      "description": "One client address's password attempts in flight at a tenant, per process; an IPv6 address counts by its /64 (spec p2/11 → Pre-authentication admission).",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1024
+      },
+      "default": 4,
       "allowedScopes": [
         "platform"
       ],

@@ -24,6 +24,7 @@ pub mod graph;
 pub mod guards;
 pub mod history;
 pub mod hooks;
+pub mod input;
 pub mod loader;
 pub mod menus;
 pub mod message_templates;
@@ -55,6 +56,7 @@ pub use actor::{Actor, Amr, AuthSubject, PlatformWriter, UserAuthorization, View
 pub use admission::{AdmissionFacts, AdmissionSource, Admissions, CreateScope, OwnerAdmission, WriteAdmission};
 pub use error::{FieldError, WriteError};
 pub use hooks::{HookContext, Hooks, HooksBuilder};
+pub use input::InputOnly;
 pub use pipeline::{Pipeline, Precondition, Request, Written};
 pub use store::{Record, Tx};
 

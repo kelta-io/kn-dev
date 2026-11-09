@@ -543,7 +543,8 @@ mod tests {
 
     /// The declared tables pass the validator the edge runs, and core's routes are the four of
     /// spec p1/10 → Sources, the realtime socket of spec p2/02 and spec p2/01's two mint routes
-    /// (tag `credential-issuance`).
+    /// (tag `credential-issuance`), and spec p3/05 C11's platform credential routes (tag
+    /// `session-only`).
     #[test]
     fn declared_routes_pass_the_validator() {
         let routes = declared_routes().unwrap();
@@ -563,7 +564,9 @@ mod tests {
                 "core.config.plans",
                 "core.config.applies",
                 "core.config.applies.one",
-                "core.config.approvals"
+                "core.config.approvals",
+                "core.api.admin.platform-credentials",
+                "core.api.admin.platform-credential-tests"
             ]
         );
         for route in core {

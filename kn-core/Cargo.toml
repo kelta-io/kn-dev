@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/*"]
 
 [workspace.package]
-version = "0.36.0"
+version = "0.37.0"
 edition = "2024"
 rust-version = "1.99"
 repository = "https://github.com/kelta-io/kn-core"
@@ -22,20 +22,21 @@ dbg_macro = "warn"
 print_stdout = "warn"
 
 [workspace.dependencies]
-kn-audit = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.23.0" }
-kn-config = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.23.0" }
-kn-db = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.23.0" }
-kn-jobs = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.23.0" }
-kn-jsonapi = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.23.0" }
-kn-revocation = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.23.0" }
-kn-nats = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.23.0" }
-kn-outbox = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.23.0" }
-kn-routes = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.23.0" }
-kn-service = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.23.0" }
-kn-settings = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.23.0" }
-kn-telemetry = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.23.0" }
-kn-template = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.23.0" }
-kn-rate = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.23.0" }
+kn-audit = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.24.0" }
+kn-config = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.24.0" }
+kn-db = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.24.0" }
+kn-egress = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.24.0" }
+kn-jobs = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.24.0" }
+kn-jsonapi = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.24.0" }
+kn-revocation = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.24.0" }
+kn-nats = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.24.0" }
+kn-outbox = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.24.0" }
+kn-routes = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.24.0" }
+kn-service = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.24.0" }
+kn-settings = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.24.0" }
+kn-telemetry = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.24.0" }
+kn-template = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.24.0" }
+kn-rate = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.24.0" }
 
 core-api = { path = "crates/core-api" }
 core-config = { path = "crates/core-config" }
@@ -58,6 +59,7 @@ core-storage = { path = "crates/core-storage" }
 core-identity-data = { path = "crates/core-identity-data" }
 core-jobs = { path = "crates/core-jobs" }
 core-tenancy = { path = "crates/core-tenancy" }
+core-vault = { path = "crates/core-vault" }
 
 cedar-policy = { version = "4.14", default-features = false, features = ["partial-eval"] }
 axum = { version = "0.8.9", default-features = false, features = ["http1", "json", "matched-path", "query", "tokio"] }
@@ -105,6 +107,10 @@ uuid = { version = "1.18", features = ["v5", "v7"] }
 # Tests only.
 tower = { version = "0.5", default-features = false, features = ["util"] }
 reqwest = { version = "0.13", default-features = false }
+# The local HTTPS stand-in of kn-core's credential tests (spec p3/05 C17); kn-egress's versions.
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
+rustls-pki-types = { version = "1.12", features = ["std"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["aws_lc_rs", "tls12"] }
 # The realtime tests' WebSocket client (axum's own `ws` uses the same version).
 tokio-tungstenite = { version = "0.29", default-features = false, features = ["connect", "handshake"] }
 async-nats = { version = "0.51", default-features = false, features = ["jetstream", "ring"] }

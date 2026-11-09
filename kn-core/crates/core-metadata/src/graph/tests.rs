@@ -241,6 +241,7 @@ fn within_self_target_key_is_the_referencing_key_plus_the_value() {
         on_delete: OnDelete::Restrict,
         within_self: true,
         within_attribute: None,
+        credential_types: None,
     };
     let found = vec![
         Found {

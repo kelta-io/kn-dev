@@ -175,6 +175,14 @@ impl FieldKeys {
             .find(|entry| entry.id == id)
     }
 
+    /// A 32-byte key of another HKDF domain of the master `id` names (spec p3/05 C5: the vault's),
+    /// `None` when the ring does not hold `id`. The master itself never leaves this module.
+    pub(crate) fn domain_key(&self, id: KeyId, salt: &[u8], info: &[&[u8]]) -> Option<Secret<[u8; 32]>> {
+        let entry = self.entry(id)?;
+        let mut key = [0_u8; 32];
+        hkdf_into(entry.master.expose(), salt, info, &mut key).then(|| Secret::new(key))
+    }
+
     /// The tenant key of the current master.
     pub(crate) fn sealing_key(&self, tenant: Uuid) -> Option<TenantKey> {
         tenant_key(self.current.master.expose(), tenant)

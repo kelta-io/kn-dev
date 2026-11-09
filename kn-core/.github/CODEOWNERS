@@ -5,3 +5,6 @@
 /crates/core-settings/src/authz.rs    @cklinker
 /crates/core-settings/src/api.rs      @cklinker
 /.github/                             @cklinker
+/crates/core-vault/                   @cklinker
+/crates/core-protection/src/vault.rs  @cklinker
+/crates/kn-core/src/vault/            @cklinker

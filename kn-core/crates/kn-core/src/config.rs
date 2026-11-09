@@ -5,13 +5,22 @@
 //! that it does not list, so this crate parses it itself, with spec p1/09a's rules (kn-identity's
 //! `IssuerBase`). `serve` and `migrate` read it; unset or blank, nothing is added. A malformed
 //! value is a config error (exit `78`) that names the variable, never the value.
+//!
+//! [`VARS`] declares kn-core's own `KN_*` names (kn-config `ServiceVars`, spec p3/05 C22):
+//! `KN_TLS_EXTRA_CA_FILE`, the extra CA certificates core's outbound TLS trusts beside the webpki
+//! roots, read once into [`kn_egress::Roots`] ([`egress_roots_from_env`]), and the optional
+//! `KN_NOTIFY_INTERNAL_URL`, kn-notify's internal listener, which runs the `smtp-login` credential
+//! tests (C17; [`notify_internal_url_from_env`]). Both go to `service()` in one [`Outbound`]. A
+//! binary that embeds core (the all-in-one `kn`) adds [`VARS`] to its declared names and hands
+//! core its loopback listener as the notify address instead.
 
 use std::env::VarError;
 use std::net::IpAddr;
 
 pub use core_protection::FieldKeys;
 use core_protection::parse_previous;
-use kn_config::{ConfigError, ConfigErrors};
+use kn_config::{ConfigError, ConfigErrors, ServiceVars};
+pub use kn_egress::Roots as EgressRoots;
 use url::Url;
 
 /// Keys that only open (spec p2/21 Annex C): comma-separated Base64 of 32 bytes each, at most 4.
@@ -19,6 +28,82 @@ pub const PREVIOUS_KEYS: &str = "KELTA_ENCRYPTION_KEY_PREVIOUS";
 
 /// The issuer base: each tenant's issuer is `{issuer base}/{slug}` (spec p1/09a).
 pub const ISSUER_URI: &str = "KELTA_AUTH_ISSUER_URI";
+
+/// kn-core's declared `KN_*` variables (spec p3/05 C22): `KN_TLS_EXTRA_CA_FILE`
+/// ([`kn_egress::EXTRA_CA_VAR`]). `serve` and every operator command of the `kn-core` binary
+/// accept them; the all-in-one `kn` lists them in its `DECLARED_VARS`.
+pub const VARS: ServiceVars = ServiceVars {
+    service: "kn-core",
+    vars: &[kn_egress::EXTRA_CA_VAR, NOTIFY_INTERNAL_URL_VAR],
+};
+
+/// The extra CA file's variable.
+pub const EXTRA_CA_FILE: &str = kn_egress::EXTRA_CA_VAR.name;
+
+/// kn-notify's internal listener, the name kn-identity reads too (spec p3/05 C17).
+pub const NOTIFY_INTERNAL_URL: &str = "KN_NOTIFY_INTERNAL_URL";
+
+/// [`NOTIFY_INTERNAL_URL`]: optional; unset, a `smtp-login` test answers `503`.
+pub const NOTIFY_INTERNAL_URL_VAR: kn_config::VarSpec = kn_config::VarSpec {
+    name: NOTIFY_INTERNAL_URL,
+    required: false,
+    secret: false,
+    default: None,
+    format: "private http:// or https:// URL of kn-notify's internal listener; in kn, its loopback listener",
+};
+
+/// The outbound values core reads once at startup (spec p3/05 C17, C22).
+#[derive(Clone, Debug)]
+pub struct Outbound {
+    /// The roots of every outbound TLS connection ([`egress_roots_from_env`]).
+    pub egress_roots: std::sync::Arc<EgressRoots>,
+    /// kn-notify's internal listener; `None` when this install runs no kn-notify.
+    pub notify_internal_url: Option<Url>,
+}
+
+impl Outbound {
+    /// The webpki roots and no notify address.
+    pub fn webpki() -> Self {
+        Self {
+            egress_roots: std::sync::Arc::new(EgressRoots::webpki()),
+            notify_internal_url: None,
+        }
+    }
+}
+
+/// `KN_NOTIFY_INTERNAL_URL` from `value` (`None` when unset; blank is unset): an absolute
+/// `http`/`https` URL with a host and without userinfo, query or fragment. The problem never
+/// carries the value.
+pub fn notify_internal_url_from(value: Option<&str>) -> Result<Option<Url>, ConfigErrors> {
+    let Some(value) = value.map(str::trim).filter(|v| !v.is_empty()) else {
+        return Ok(None);
+    };
+    match Url::parse(value) {
+        Ok(url)
+            if matches!(url.scheme(), "http" | "https")
+                && url.host_str().is_some_and(|h| !h.is_empty())
+                && url.username().is_empty()
+                && url.password().is_none()
+                && url.query().is_none()
+                && url.fragment().is_none() =>
+        {
+            Ok(Some(url))
+        }
+        _ => Err(key_problem(
+            NOTIFY_INTERNAL_URL,
+            "must be a private http:// or https:// URL without userinfo, query or fragment".to_owned(),
+        )),
+    }
+}
+
+/// [`notify_internal_url_from`] on the process environment.
+pub fn notify_internal_url_from_env() -> Result<Option<Url>, ConfigErrors> {
+    match std::env::var(NOTIFY_INTERNAL_URL) {
+        Ok(value) => notify_internal_url_from(Some(&value)),
+        Err(VarError::NotPresent) => Ok(None),
+        Err(VarError::NotUnicode(_)) => Err(key_problem(NOTIFY_INTERNAL_URL, "is not valid UTF-8".to_owned())),
+    }
+}
 
 /// The issuer base (`KELTA_AUTH_ISSUER_URI`), checked.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -109,6 +194,30 @@ pub fn field_keys_from_env(current: &[u8; 32]) -> Result<FieldKeys, ConfigErrors
         Ok(value) => field_keys_from(current, Some(&value)),
         Err(VarError::NotPresent) => field_keys_from(current, None),
         Err(VarError::NotUnicode(_)) => Err(key_problem(PREVIOUS_KEYS, "is not valid UTF-8".to_owned())),
+    }
+}
+
+/// The roots of core's outbound TLS from `value` (the `KN_TLS_EXTRA_CA_FILE` value, `None` when
+/// unset; blank is unset): the webpki roots, plus every certificate of the PEM file when set. A
+/// file that cannot be read or holds no usable CA certificate is a config error naming the
+/// variable, never the path or the content.
+pub fn egress_roots_from(value: Option<&str>) -> Result<EgressRoots, ConfigErrors> {
+    let path = value.map(str::trim).filter(|v| !v.is_empty()).map(std::path::Path::new);
+    EgressRoots::from_file(path).map_err(|error| {
+        let problem = match error {
+            kn_egress::RootsError::Read { .. } => "the file cannot be read",
+            kn_egress::RootsError::Invalid { .. } => "the file holds no usable CA certificate (PEM)",
+        };
+        key_problem(EXTRA_CA_FILE, problem.to_owned())
+    })
+}
+
+/// [`egress_roots_from`] on the process environment; a value that is not UTF-8 is a config error.
+pub fn egress_roots_from_env() -> Result<EgressRoots, ConfigErrors> {
+    match std::env::var(EXTRA_CA_FILE) {
+        Ok(value) => egress_roots_from(Some(&value)),
+        Err(VarError::NotPresent) => egress_roots_from(None),
+        Err(VarError::NotUnicode(_)) => Err(key_problem(EXTRA_CA_FILE, "is not valid UTF-8".to_owned())),
     }
 }
 
@@ -234,5 +343,62 @@ mod tests {
             assert!(text.starts_with("KELTA_AUTH_ISSUER_URI: "), "{text}");
             assert!(!text.contains("sekrit"), "printed the value: {text}");
         }
+    }
+
+    /// Spec p3/05 C17: `KN_NOTIFY_INTERNAL_URL` is optional (unset or blank: no kn-notify); a
+    /// value that is not a plain `http(s)` URL refuses to start naming the variable, never the
+    /// value.
+    #[test]
+    fn the_notify_internal_url_is_optional_and_checked() {
+        assert_eq!(notify_internal_url_from(None).unwrap(), None);
+        assert_eq!(notify_internal_url_from(Some("  ")).unwrap(), None);
+        assert_eq!(
+            notify_internal_url_from(Some("http://kn-notify:8081"))
+                .unwrap()
+                .map(String::from),
+            Some("http://kn-notify:8081/".to_owned())
+        );
+        for bad in [
+            "kn-notify:8081",
+            "ftp://kn-notify",
+            "http://user:sekrit@kn-notify",
+            "http://kn-notify/?sekrit",
+            "http://kn-notify/#sekrit",
+        ] {
+            let errors = notify_internal_url_from(Some(bad)).unwrap_err();
+            assert_eq!(errors.0[0].variable, NOTIFY_INTERNAL_URL, "{bad}");
+            assert!(!errors.to_string().contains("sekrit"), "printed the value: {errors}");
+        }
+    }
+
+    /// Spec p3/05 C22: `KN_TLS_EXTRA_CA_FILE` is a declared variable of kn-core; unset or blank
+    /// gives the webpki roots; a file that cannot be read or holds no CA certificate refuses to
+    /// start (`78`) naming the variable, never the path or the content.
+    #[test]
+    fn the_extra_ca_file_is_declared_and_checked() {
+        assert_eq!(kn_config::check_declared(&[VARS]), Vec::<String>::new());
+        assert_eq!(
+            VARS.vars.iter().map(|v| v.name).collect::<Vec<_>>(),
+            ["KN_TLS_EXTRA_CA_FILE", "KN_NOTIFY_INTERNAL_URL"]
+        );
+        egress_roots_from(None).unwrap();
+        egress_roots_from(Some("  ")).unwrap();
+        let dir = std::env::temp_dir().join(format!("kn-core-extra-ca-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let garbage = dir.join("not-a-ca.pem");
+        std::fs::write(&garbage, "sekrit-content").unwrap();
+        let missing = dir.join("missing.pem");
+        for (path, problem) in [
+            (&missing, "the file cannot be read"),
+            (&garbage, "the file holds no usable CA certificate (PEM)"),
+        ] {
+            let errors = egress_roots_from(path.to_str()).err().unwrap();
+            assert_eq!(errors.0.len(), 1);
+            assert_eq!(errors.0[0].variable, "KN_TLS_EXTRA_CA_FILE");
+            assert_eq!(errors.0[0].problem, problem);
+            let text = errors.to_string();
+            assert!(!text.contains("sekrit") && !text.contains("kn-core-extra-ca"), "{text}");
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

@@ -67,8 +67,9 @@ pub const API_ACCESS: &str = "API_ACCESS";
 pub const TENANTS_LIST_TX: &str = "tenants-list";
 
 /// The page size settings (spec p1/04; read like slice p1/08's list, R9, R10).
-pub(crate) const PAGE_SIZE_DEFAULT: &str = "query.page-size.default";
-pub(crate) const PAGE_SIZE_MAX: &str = "query.page-size.max-http";
+pub const PAGE_SIZE_DEFAULT: &str = "query.page-size.default";
+/// See [`PAGE_SIZE_DEFAULT`].
+pub const PAGE_SIZE_MAX: &str = "query.page-size.max-http";
 
 /// One page of tenants, in slug order, with the count of every match. `$1` and `$2` are the
 /// optional status and slug filters.
@@ -236,7 +237,7 @@ impl AuthzState {
     }
 
     /// A signed-in platform admin, or `403` before anything else is read.
-    pub(crate) async fn platform_admin(&self, head: &RequestHead) -> Result<Caller, ApiError> {
+    pub async fn platform_admin(&self, head: &RequestHead) -> Result<Caller, ApiError> {
         let mut caller = self.auth.signed_in(head).await?;
         if !caller.principal.platform_admin {
             return Err(ApiError::forbidden(PLATFORM_ADMIN_REQUIRED));
@@ -856,13 +857,17 @@ fn tenant_not_found(id: &str) -> ApiError {
 
 /// A page request as slice p1/08 reads it (R9, R10): an unparsable value is the default.
 #[derive(Debug, PartialEq, Eq)]
-pub(crate) struct Page {
-    pub(crate) number: u64,
-    pub(crate) size: u64,
-    pub(crate) requested: Option<u64>,
+pub struct Page {
+    /// The page number, from 1.
+    pub number: u64,
+    /// The page size.
+    pub size: u64,
+    /// The size asked for when it was over the maximum.
+    pub requested: Option<u64>,
 }
 
-pub(crate) fn page(query: &QueryParams, default: u64, max: u64) -> Page {
+/// The page `query` asks for, sized by `default` and `max`.
+pub fn page(query: &QueryParams, default: u64, max: u64) -> Page {
     let number = query
         .page_number()
         .and_then(|v| v.parse::<u64>().ok())

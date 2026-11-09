@@ -14,6 +14,7 @@ workspace = true
 core-catalogs.workspace = true
 core-config-tree.workspace = true
 core-metadata.workspace = true
+core-vault.workspace = true
 core-model.workspace = true
 core-storage.workspace = true
 kn-audit.workspace = true

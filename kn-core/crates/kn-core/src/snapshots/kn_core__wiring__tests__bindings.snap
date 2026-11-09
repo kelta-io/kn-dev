@@ -22,6 +22,14 @@ collections delete-effect user-definitions
 collections ownership system-definition-guard
 components validator reference-guard
 components delete-guard reference-guard
+credential-types validator reference-guard
+credential-types delete-guard reference-guard
+credentials access vault-consent
+credentials validator vault-rules
+credentials validator reference-guard
+credentials effect vault-store
+credentials delete-guard reference-guard
+credentials delete-guard vault-deleted
 event-types validator reference-guard
 event-types delete-guard reference-guard
 field-types validator tenant-field-types

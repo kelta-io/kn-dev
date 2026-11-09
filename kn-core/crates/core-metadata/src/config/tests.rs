@@ -22,6 +22,8 @@ fn phase1_types() {
             "activity-sources",
             "collections",
             "components",
+            "credential-types",
+            "credentials",
             "event-types",
             "field-types",
             "fields",

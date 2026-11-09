@@ -3,8 +3,10 @@
 core.collections dataModel
 core.components userInterface
 core.config-dictionary dataModel
+core.credentials administration
 core.login-history administration
 core.packages dataModel
+core.platform-credentials administration
 core.profiles administration
 core.quotas administration
 core.recovery userInterface

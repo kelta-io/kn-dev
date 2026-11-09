@@ -137,7 +137,7 @@
       "pattern": "^(/([^~/]|~[01])*)*$"
     },
     "ref": {
-      "description": "x-kn-ref: the value is the natural key of an item of `type` (a config type, or a platform resource when scope is platform). `by: id` means the database stores the target's UUID and the item form shows its key; `by: key` means the key is stored. `onDelete`: restrict refuses deleting the target while this reference exists (`409 IN_USE`); cascade deletes this item with its target. The first four members are always written; `within` only when it applies.",
+      "description": "x-kn-ref: the value is the natural key of an item of `type` (a config type, or a platform resource when scope is platform). `by: id` means the database stores the target's UUID and the item form shows its key; `by: key` means the key is stored. `onDelete`: restrict refuses deleting the target while this reference exists (`409 IN_USE`); cascade deletes this item with its target. The first four members are always written; `within` only when it applies. `credentialTypes` only on a reference to `credentials` or `platform-credentials`.",
       "type": "object",
       "required": [
         "type",
@@ -187,6 +187,17 @@
               }
             }
           ]
+        },
+        "credentialTypes": {
+          "description": "Only when `type` is `credentials` or `platform-credentials` (kn-dev spec p3/05 C12): the `credential-types` keys the referenced credential may have. A credential of another type is `400 reference` at the referencing pointer, and the detail names the accepted types.",
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]*$",
+            "maxLength": 100
+          }
         }
       },
       "allOf": [
@@ -222,6 +233,26 @@
               },
               "scope": {
                 "const": "tenant"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "credentialTypes"
+            ]
+          },
+          "then": {
+            "properties": {
+              "type": {
+                "enum": [
+                  "credentials",
+                  "platform-credentials"
+                ]
+              },
+              "by": {
+                "const": "key"
               }
             }
           }

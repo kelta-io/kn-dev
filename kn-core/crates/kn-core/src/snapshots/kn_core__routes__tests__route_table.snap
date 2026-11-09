@@ -127,6 +127,17 @@ GET /{slug}/api/_search
 GET /{slug}/api/admin/search-indexes
 POST /{slug}/api/admin/search-reindexes
 GET /{slug}/api/admin/search-reindexes/{id}
+POST /internal/vault/capabilities/{key}/reads
+GET /{slug}/api/credential-tests
+POST /{slug}/api/credential-tests
+GET /{slug}/api/admin/platform-credentials
+POST /{slug}/api/admin/platform-credentials
+GET /{slug}/api/admin/platform-credentials/{id}
+PATCH /{slug}/api/admin/platform-credentials/{id}
+DELETE /{slug}/api/admin/platform-credentials/{id}
+GET /{slug}/api/admin/platform-credential-tests
+POST /{slug}/api/admin/platform-credential-tests
+GET /{slug}/api/admin/platform-credential-tests/{id}
 POST /{slug}/api/formula-checks
 GET /{slug}/api/{collection}
 POST /{slug}/api/{collection}

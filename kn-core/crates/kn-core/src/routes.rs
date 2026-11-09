@@ -19,6 +19,7 @@ use crate::admission::routes::AdmissionState;
 use crate::audit::AuditState;
 use crate::edge::internal::EdgeState;
 use crate::realtime::CoreRealtime;
+use crate::vault::VaultState;
 use kn_service::{RouteEntry, Routes};
 
 /// The state core's handlers share: one part per route module.
@@ -35,6 +36,7 @@ pub struct CoreState {
     realtime: CoreRealtime,
     admission: AdmissionState,
     search: SearchState<RecordGate>,
+    vault: VaultState,
 }
 
 impl std::fmt::Debug for CoreState {
@@ -58,6 +60,7 @@ impl CoreState {
         realtime: CoreRealtime,
         admission: AdmissionState,
         search: SearchState<RecordGate>,
+        vault: VaultState,
     ) -> Self {
         Self {
             layers,
@@ -71,7 +74,14 @@ impl CoreState {
             realtime,
             admission,
             search,
+            vault,
         }
+    }
+}
+
+impl FromRef<CoreState> for VaultState {
+    fn from_ref(state: &CoreState) -> Self {
+        state.vault.clone()
     }
 }
 
@@ -154,6 +164,7 @@ fn table(routes: Routes<CoreState>) -> Routes<CoreState> {
     let routes = core_settings::api::add(routes);
     let routes = CoreRealtime::add(routes);
     let routes = core_search::api::add::<CoreState, RecordGate>(routes);
+    let routes = crate::vault::add(routes);
     core_api::routes::add::<CoreState, RecordGate>(routes)
 }
 

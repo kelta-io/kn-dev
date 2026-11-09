@@ -34,6 +34,9 @@ use crate::pipeline::parents;
 use crate::provenance::{Action, Ownership, content_hash, decide};
 use crate::store::{self, Record, Tx, on_conn};
 
+/// The `credential-types` catalog (spec p3/05 C1).
+pub const CREDENTIAL_TYPES: &str = "credential-types";
+
 /// The `migrate` step's name.
 pub const STEP: &str = "load-core-metadata-package";
 
@@ -846,6 +849,13 @@ impl Loader {
                             .await?;
                         }
                         (Action::Update, Some(row)) => {
+                            // Spec p3/05 C1: an installed credential type's binding set never
+                            // changes, so a catalog update never orphans a sealed secret.
+                            if name == CREDENTIAL_TYPES
+                                && let Some(problem) = core_vault::types::binding_set_change(&row, &wanted)
+                            {
+                                return Err(WriteError::Internal(format!("records/{name}.json {key}: {problem}")));
+                            }
                             let id = id_of(&row)?;
                             let after = update(tx, collection, id, &differences(collection, &row, &wanted)).await?;
                             let hash = content_hash(collection, &after);

@@ -5,6 +5,8 @@
 //! - [`envelope`]: the `KF` envelope and the AAD that binds a value to its slot ([`Slot`]).
 //! - [`codec`]: a value as plaintext bytes, by storage type.
 //! - [`legacy`]: the two named readers of today's Kelta formats. No record read reaches them.
+//! - [`vault`]: the vault's key domain and AEAD (spec p3/05 C5); `core_vault::seal` builds its
+//!   envelope and AAD.
 //!
 //! Plaintext crosses this crate's boundary only as [`Plain`], which has no `Serialize`:
 //! ```compile_fail
@@ -18,10 +20,12 @@ pub mod codec;
 pub mod envelope;
 pub mod keys;
 pub mod legacy;
+pub mod vault;
 
 pub use codec::StorageTag;
 pub use envelope::{RewrapFailure, Slot, claimed_kid};
 pub use keys::{FieldKeys, KeyId, KeyRingError, parse_key, parse_previous};
+pub use vault::{VaultScope, VaultSealed};
 
 /// A protected value in the clear: a [`serde_json::Value`] that cannot be serialized or printed.
 pub type Plain = kn_config::Secret<serde_json::Value>;

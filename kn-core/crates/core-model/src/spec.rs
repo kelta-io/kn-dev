@@ -165,6 +165,12 @@ pub struct ReferenceSpec {
     /// `self`: the value is the last part of the target's key (a `STRING` field only).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub within: Option<Within>,
+    /// The `credential-types` keys a referenced credential may have (kn-dev spec p3/05 C12): a
+    /// reference to `credentials` or `platform-credentials` only. A credential of another type
+    /// is `400 reference`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(length(min = 1))]
+    pub credential_types: Option<Vec<String>>,
 }
 
 impl ReferenceSpec {
@@ -177,6 +183,7 @@ impl ReferenceSpec {
             inverse_name: None,
             on_delete: None,
             within: None,
+            credential_types: None,
         }
     }
 

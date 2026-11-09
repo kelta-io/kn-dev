@@ -17,6 +17,7 @@
     "jobs",
     "metadata",
     "modules",
+    "net",
     "pat",
     "platform",
     "query",
@@ -31,6 +32,7 @@
     "telemetry",
     "tenancy",
     "ui",
-    "users"
+    "users",
+    "vault"
   ]
 }

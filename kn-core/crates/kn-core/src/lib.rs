@@ -29,6 +29,7 @@ mod startup;
 pub mod system_modules;
 pub mod tenancy;
 pub mod ui_reset;
+pub mod vault;
 pub mod wiring;
 
 #[cfg(test)]
@@ -84,7 +85,10 @@ pub const AUDIENCE: &str = "kn-core";
 /// The core service. `segments` are the top-level path segments no tenant slug may take
 /// ([`tenancy::CoreSegments`], built from the issuer base `main()` read: spec p1/06 C6, spec
 /// p1/10 Q7); the segment the issuer base adds is logged once here. `field_keys` is the ring
-/// `main()` built ([`config::field_keys_from_env`], spec p2/21 Annex C). `binary` names the NATS
+/// `main()` built ([`config::field_keys_from_env`], spec p2/21 Annex C). `outbound` holds the
+/// roots of core's outbound TLS `main()` read once from `KN_TLS_EXTRA_CA_FILE`
+/// ([`config::egress_roots_from_env`], spec p3/05 C22) and kn-notify's internal address
+/// (`KN_NOTIFY_INTERNAL_URL`, or the all-in-one binary's loopback listener; C17). `binary` names the NATS
 /// connection (spec p1/05 C23: `kn-core`, or `kn` in the all-in-one binary). `migrate_command` is
 /// the command that migrates this binary's schema and streams, which the startup checks name
 /// while either is behind: [`schema::MIGRATE_COMMAND`] for `kn-core`, `kn migrate` in the
@@ -101,6 +105,7 @@ pub fn service(
     bootstrap: &Bootstrap,
     segments: tenancy::CoreSegments,
     field_keys: Arc<core_protection::FieldKeys>,
+    outbound: config::Outbound,
     binary: &'static str,
     migrate_command: &'static str,
 ) -> Result<Service, BoxError> {
@@ -127,6 +132,7 @@ pub fn service(
             internal_token: bootstrap.internal_token.clone(),
             segments,
             field_keys,
+            outbound,
         },
         migrate_command,
     )
@@ -155,6 +161,8 @@ pub(crate) struct Wiring {
     pub(crate) segments: tenancy::CoreSegments,
     /// The ring that seals and opens protected fields (spec p2/21 Annex A).
     pub(crate) field_keys: Arc<core_protection::FieldKeys>,
+    /// The roots of core's outbound TLS: webpki plus `KN_TLS_EXTRA_CA_FILE` (spec p3/05 C22).
+    pub(crate) outbound: config::Outbound,
 }
 
 /// The core service on a given pool, NATS connection and settings: not ready until the schema
@@ -177,6 +185,7 @@ pub(crate) fn service_on(wiring: Wiring, migrate_command: &'static str) -> Resul
         internal_token,
         segments,
         field_keys,
+        outbound,
     } = wiring;
     let authorization = Arc::new(core_authz::runtime::TenantAuthorization::new(
         db.clone(),
@@ -190,6 +199,7 @@ pub(crate) fn service_on(wiring: Wiring, migrate_command: &'static str) -> Resul
     let audit_metrics = audit::AuditMetrics::new();
     let audit_details = audit::DetailsSchemas::load()?;
     let emitter = settings::emitter(outbox.clone(), &nats, &settings).with_audit(audit_queue.clone());
+    let vault_emitter = emitter.clone();
     let grants = Grants::new(db.clone(), tenants.clone(), emitter.clone());
     let hooks = wiring::hooks_with_authorization(&registry, &settings, &grants, &authorization)
         .map_err(|problems| problems.join("; "))?;
@@ -199,7 +209,7 @@ pub(crate) fn service_on(wiring: Wiring, migrate_command: &'static str) -> Resul
     authorization.bind_hooks(hooks.clone());
     let pipeline = Pipeline::new(registry.clone(), hooks, emitter.clone())
         .with_quota(Arc::new(quotas.clone()))
-        .with_field_keys(field_keys);
+        .with_field_keys(field_keys.clone());
     let provisioner = Provisioner::new(
         pipeline.clone(),
         Loader::new(registry.clone(), emitter),
@@ -288,7 +298,36 @@ pub(crate) fn service_on(wiring: Wiring, migrate_command: &'static str) -> Resul
         db.clone(),
         settings.clone(),
         dispatcher.clone(),
-    );
+    )
+    // Spec p3/05 C3, C5: the secret leaves a credential write's body; answers carry the
+    // computed attributes.
+    .with_extension(vault::CREDENTIALS, Arc::new(vault::Extension));
+    let vault_closer = (db.clone(), vault_emitter.clone(), settings.clone());
+    let authz_state = AuthzState::new(AuthzParts {
+        auth: auth.clone(),
+        grants,
+        provisioner,
+        pipeline: pipeline.clone(),
+        db: db.clone(),
+        tenants: tenants.clone(),
+        settings: settings.clone(),
+        dispatcher: dispatcher.clone(),
+    })
+    .with_authorization(authorization.clone())
+    .with_security_preparation(preparation.clone())
+    .with_export_snapshot(export.clone(), settings::request_deadline(&settings))
+    .with_records(records.clone());
+    // Spec p3/05 stage C: tests, platform credentials and the read capability.
+    let vault_state = vault::VaultState::new(vault::VaultParts {
+        records: records.clone(),
+        authz: authz_state.clone(),
+        db: db.clone(),
+        settings: settings.clone(),
+        emitter: vault_emitter,
+        keys: field_keys,
+        outbound,
+        token: internal_token.clone(),
+    })?;
     let state = routes::CoreState::new(
         LayersState::new(
             settings::layers(&db, &tenants),
@@ -308,20 +347,7 @@ pub(crate) fn service_on(wiring: Wiring, migrate_command: &'static str) -> Resul
             settings::request_deadline(&settings),
             internal_token.clone(),
         ),
-        AuthzState::new(AuthzParts {
-            auth: auth.clone(),
-            grants,
-            provisioner,
-            pipeline: pipeline.clone(),
-            db: db.clone(),
-            tenants: tenants.clone(),
-            settings: settings.clone(),
-            dispatcher: dispatcher.clone(),
-        })
-        .with_authorization(authorization.clone())
-        .with_security_preparation(preparation.clone())
-        .with_export_snapshot(export.clone(), settings::request_deadline(&settings))
-        .with_records(records.clone()),
+        authz_state,
         InternalState::new(db.clone(), internal_token.clone())
             .with_templates(registry.clone())
             .with_authorization(authorization.clone()),
@@ -347,6 +373,7 @@ pub(crate) fn service_on(wiring: Wiring, migrate_command: &'static str) -> Resul
             settings.clone(),
             search_indexer,
         ),
+        vault_state,
     );
     let package_hash = registry.package().hash.clone();
     let body_limit = settings::body_limit(&settings, &tenants);
@@ -449,6 +476,14 @@ pub(crate) fn service_on(wiring: Wiring, migrate_command: &'static str) -> Resul
                 }
             },
         ))
+        // Spec p3/05 C19: closes the capability reads' audit windows past their deadline.
+        .background_task(BackgroundTask::restartable(vault::capability::CLOSER, move |cancel| {
+            let (db, emitter, settings) = vault_closer.clone();
+            async move {
+                vault::capability::close_windows(db, emitter, settings, cancel).await;
+                Ok(())
+            }
+        }))
         .background_task(BackgroundTask::critical(audit::PENDING_PASS, {
             let db = db.clone();
             let probe_nats = nats.clone();

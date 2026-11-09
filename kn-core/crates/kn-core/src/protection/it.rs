@@ -848,3 +848,275 @@ async fn a_ring_entry_reads_while_current_writes(pool: PgPoolOptions, connect: P
     let unread = old.open(&column.slot(f.tenant, id(2)), &written).err();
     assert_eq!(unread, Some(OpenFailure::UnknownKey));
 }
+
+// ---- Spec p3/05 C6: the vault's rows ----
+
+/// The credential `name` of type `github-token` (tenant) or `smtp-login` (platform), sealed
+/// under `keys`: its id.
+async fn vault_row(f: &Fixture, keys: &FieldKeys, platform: bool, name: &str, secret: &str) -> Uuid {
+    let types = crate::vault::embedded_types();
+    let credential = Uuid::now_v7();
+    let (kind, properties, value) = if platform {
+        (
+            "smtp-login",
+            json!({"host": "smtp.example.com", "username": "relay"}),
+            json!({"password": secret}),
+        )
+    } else {
+        (
+            "github-token",
+            json!({"apiBaseUrl": "https://api.github.com", "repository": "acme/site"}),
+            json!({"token": secret}),
+        )
+    };
+    let slot = core_vault::Slot {
+        scope: if platform {
+            core_protection::vault::VaultScope::Platform
+        } else {
+            core_protection::vault::VaultScope::Tenant(f.tenant)
+        },
+        credential,
+        credential_type: kind,
+        binding: types.get(kind).unwrap().binding_digest(&properties).unwrap(),
+    };
+    let sealed = core_vault::seal(keys, &slot, &kn_config::Secret::new(value), 16_384).unwrap();
+    // The credential row by SQL; its secret through the vault's store, the only writer.
+    if platform {
+        f.tdb
+            .run_as_platform(&format!(
+                "INSERT INTO platform_credential (id, name, credential_type, properties, updated_at) \
+                 VALUES ('{credential}', '{name}', '{kind}', '{properties}', now())"
+            ))
+            .await;
+        let mut tx = f.db.begin_platform("test: vault row").await.unwrap();
+        crate::vault::store::put_platform(&mut tx, credential, &sealed, None)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+    } else {
+        f.tdb
+            .run_as_platform(&format!(
+                "INSERT INTO credential (id, tenant_id, name, credential_type, properties, updated_at) \
+                 VALUES ('{credential}', '{tenant}', '{name}', '{kind}', '{properties}', now())",
+                tenant = f.tenant
+            ))
+            .await;
+        let mut tx = f.db.begin_tenant(&f.scope).await.unwrap();
+        crate::vault::store::put(&mut Tx::Tenant(&mut tx), f.tenant, credential, &sealed, None)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+    }
+    credential
+}
+
+/// The envelope and `secretUpdatedAt` of the vault row of `credential`, read through the store.
+async fn vault_stored(f: &Fixture, platform: bool, credential: Uuid) -> Option<(Vec<u8>, Value)> {
+    if platform {
+        let mut tx = f.db.begin_platform("test: vault row").await.unwrap();
+        let row = crate::vault::store::sealed_one(&mut Tx::Platform(&mut tx), credential)
+            .await
+            .unwrap();
+        let computed = crate::vault::store::computed_platform(&mut tx, &[credential])
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        row.map(|row| (row.envelope, computed[&credential]["secretUpdatedAt"].clone()))
+    } else {
+        let mut tx = f.db.begin_tenant(&f.scope).await.unwrap();
+        let row = crate::vault::store::sealed_one(&mut Tx::Tenant(&mut tx), credential)
+            .await
+            .unwrap();
+        let computed = crate::vault::store::computed(&mut tx, &[credential]).await.unwrap();
+        tx.commit().await.unwrap();
+        row.map(|row| (row.envelope, computed[&credential]["secretUpdatedAt"].clone()))
+    }
+}
+
+fn vault_opened(keys: &FieldKeys, f: &Fixture, platform: bool, credential: Uuid, envelope: &[u8]) -> Value {
+    let types = crate::vault::embedded_types();
+    let (kind, properties) = if platform {
+        ("smtp-login", json!({"host": "smtp.example.com", "username": "relay"}))
+    } else {
+        (
+            "github-token",
+            json!({"apiBaseUrl": "https://api.github.com", "repository": "acme/site"}),
+        )
+    };
+    let slot = core_vault::Slot {
+        scope: if platform {
+            core_protection::vault::VaultScope::Platform
+        } else {
+            core_protection::vault::VaultScope::Tenant(f.tenant)
+        },
+        credential,
+        credential_type: kind,
+        binding: types.get(kind).unwrap().binding_digest(&properties).unwrap(),
+    };
+    core_vault::open(keys, &slot, envelope).unwrap().expose().clone()
+}
+
+fn vault_lines(lines: &[Value]) -> Vec<&Value> {
+    lines.iter().filter(|line| line["scope"] == json!("vault")).collect()
+}
+
+/// C6: `status` counts the vault rows of each tenant and of the platform per key id, and exits
+/// `1` while one is off the current key.
+#[sqlx::test(migrations = false)]
+async fn status_counts_vault_rows_per_kid(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    let (old, new) = (ring(1, &[]), ring(2, &[1]));
+    vault_row(&f, &old, false, "one", "vaultStatusSecret1").await;
+    vault_row(&f, &new, false, "two", "vaultStatusSecret2").await;
+    vault_row(&f, &old, true, "relay", "vaultStatusSecret3").await;
+
+    let mut out = Vec::new();
+    let outcome = status(&f.db, &f.base, &new, None, true, &mut out).await.unwrap();
+    let text = String::from_utf8(out).unwrap();
+    assert_eq!(outcome, Outcome::Remaining, "{text}");
+    assert!(!text.contains("vaultStatusSecret"), "{text}");
+    let lines: Vec<Value> = text.lines().map(|line| serde_json::from_str(line).unwrap()).collect();
+    let vault = vault_lines(&lines);
+    assert_eq!(vault.len(), 3, "{lines:?}");
+    let tenant = Some(json!(f.tenant));
+    for (owner, key) in [(tenant.clone(), kid(1)), (tenant, kid(2)), (Some(Value::Null), kid(1))] {
+        let line = vault
+            .iter()
+            .find(|line| Some(line["tenantId"].clone()) == owner && line["keyId"] == json!(key))
+            .unwrap();
+        assert_eq!(line["rows"], json!(1), "{line}");
+        assert_eq!(line["known"], json!(true), "{line}");
+    }
+    // `--tenant` leaves the platform's rows out.
+    let mut out = Vec::new();
+    status(&f.db, &f.base, &new, Some(SLUG), false, &mut out).await.unwrap();
+    let text = String::from_utf8(out).unwrap();
+    assert!(
+        text.contains(&format!("vault tenant {} key {} known true rows 1", f.tenant, kid(1))),
+        "{text}"
+    );
+    assert!(!text.contains("vault platform"), "{text}");
+}
+
+/// C6: `rewrap` seals every vault row off the current key under it, and `secretUpdatedAt` (the
+/// row's `updated_at`) stays.
+#[sqlx::test(migrations = false)]
+async fn rewrap_reseals_vault_rows_without_touching_secret_updated_at(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    let (old, new) = (ring(1, &[]), ring(2, &[1]));
+    let credential = vault_row(&f, &old, false, "deploy", "rewrapSecret1").await;
+    let (before, updated) = vault_stored(&f, false, credential).await.unwrap();
+    let emitted = f.emitted().await;
+
+    let (outcome, out) = f.rewrap(&new, 500).await;
+
+    assert_eq!(outcome, Outcome::Done, "{out}");
+    assert!(out.contains("rows off the current key: 0"), "{out}");
+    assert!(!out.contains("rewrapSecret1"), "{out}");
+    let (after, updated_after) = vault_stored(&f, false, credential).await.unwrap();
+    assert_ne!(after, before);
+    assert_eq!(core_vault::claimed_kid(&after), Some(new.current()));
+    assert_eq!(
+        vault_opened(&ring(2, &[]), &f, false, credential, &after),
+        json!({"token": "rewrapSecret1"})
+    );
+    assert_eq!(updated_after, updated);
+    assert!(updated.is_string(), "{updated}");
+    assert_eq!(f.emitted().await, emitted);
+    let (outcome, _) = f.rewrap(&new, 500).await;
+    assert_eq!(outcome, Outcome::Done);
+    assert_eq!(vault_stored(&f, false, credential).await.unwrap().0, after);
+}
+
+/// C6: `rewrap` reaches the platform's rows and a decommissioned tenant's, across batches.
+#[sqlx::test(migrations = false)]
+async fn rewrap_reaches_platform_and_decommissioned_rows(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    let (old, new) = (ring(1, &[]), ring(2, &[1]));
+    let mut tenant_rows = Vec::new();
+    for n in 0..3 {
+        tenant_rows.push(vault_row(&f, &old, false, &format!("deploy-{n}"), "decommissionedSecret").await);
+    }
+    let platform = vault_row(&f, &old, true, "relay", "platformSecret").await;
+    f.decommission().await;
+
+    let (outcome, out) = f.rewrap(&new, 2).await;
+
+    assert_eq!(outcome, Outcome::Done, "{out}");
+    for credential in tenant_rows {
+        let (envelope, _) = vault_stored(&f, false, credential).await.unwrap();
+        assert_eq!(core_vault::claimed_kid(&envelope), Some(new.current()));
+    }
+    let (envelope, _) = vault_stored(&f, true, platform).await.unwrap();
+    assert_eq!(core_vault::claimed_kid(&envelope), Some(new.current()));
+    assert_eq!(
+        vault_opened(&new, &f, true, platform, &envelope),
+        json!({"password": "platformSecret"})
+    );
+}
+
+/// C6: `clear --credential` removes a vault secret only when it does not open, and audits
+/// `*.secret-cleared` with reason `unopenable`.
+#[sqlx::test(migrations = false)]
+async fn clear_removes_only_an_unopenable_vault_secret(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    let keys = ring(2, &[1]);
+    let opens = vault_row(&f, &ring(1, &[]), false, "opens", "clearOpens").await;
+    let lost = vault_row(&f, &ring(3, &[]), false, "lost", "clearLost").await;
+    let spoiled = vault_row(&f, &keys, true, "relay", "clearSpoiled").await;
+    f.tdb
+        .run_as_platform(&format!(
+            "UPDATE platform_credential_secret SET envelope = overlay(envelope placing \
+             decode(lpad(to_hex(get_byte(envelope, octet_length(envelope) - 1) # 1), 2, '0'), 'hex') \
+             from octet_length(envelope) for 1) WHERE credential_id = '{spoiled}'"
+        ))
+        .await;
+    let queue = crate::testing::audit_queue_on(&f.db).await;
+    let target =
+        |tenant: Option<&'static str>, credential: Uuid, unmatched_kid: Option<&'static str>| vault::VaultTarget {
+            tenant,
+            credential,
+            unmatched_kid,
+        };
+    let run = |target: vault::VaultTarget<'static>| {
+        let (db, keys, queue) = (f.db.clone(), &keys, &queue);
+        async move {
+            let mut out = Vec::new();
+            let outcome = vault::clear(&db, keys, queue, target, &mut out).await.unwrap();
+            (outcome, String::from_utf8(out).unwrap())
+        }
+    };
+    // A secret that opens is kept.
+    let (outcome, out) = run(target(Some(SLUG), opens, None)).await;
+    assert_eq!(outcome, Outcome::Remaining, "{out}");
+    assert!(vault_stored(&f, false, opens).await.is_some());
+    // A key outside the ring needs its exact key id.
+    let (outcome, _) = run(target(Some(SLUG), lost, None)).await;
+    assert_eq!(outcome, Outcome::Remaining);
+    let three: &'static str = Box::leak(kid(3).into_boxed_str());
+    let (outcome, out) = run(target(Some(SLUG), lost, Some(three))).await;
+    assert_eq!(outcome, Outcome::Done, "{out}");
+    assert!(vault_stored(&f, false, lost).await.is_none());
+    // A tag that does not verify goes without one.
+    let (outcome, out) = run(target(None, spoiled, None)).await;
+    assert_eq!(outcome, Outcome::Done, "{out}");
+    assert!(vault_stored(&f, true, spoiled).await.is_none());
+    assert!(!out.contains("clearSpoiled"), "{out}");
+    // Each removal is one audit entry in the queue, without a value.
+    let mut admin = f.tdb.admin().await;
+    let queued: Vec<String> = sqlx::query_scalar(
+        "SELECT convert_from(payload, 'UTF8') FROM audit_queue.outbox \
+         UNION ALL SELECT convert_from(payload, 'UTF8') FROM audit_queue.platform_outbox",
+    )
+    .fetch_all(&mut admin)
+    .await
+    .unwrap();
+    let cleared: Vec<&String> = queued.iter().filter(|p| p.contains("secret-cleared")).collect();
+    assert_eq!(cleared.len(), 2, "{queued:?}");
+    assert!(cleared.iter().all(|p| p.contains("unopenable")), "{cleared:?}");
+    assert!(
+        queued
+            .iter()
+            .all(|p| !p.contains("clearLost") && !p.contains("clearSpoiled"))
+    );
+}

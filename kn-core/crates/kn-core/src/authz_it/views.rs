@@ -391,3 +391,82 @@ async fn seeded_views_validate_on_a_tenant(pool: PgPoolOptions, connect: PgConne
         );
     }
 }
+
+/// Spec p3/05 C21: the vault pages are seeded views that validate on a tenant (the credentials
+/// list, and `kn.credential-editor` for a new credential and a credential's screen with its Test;
+/// the platform credentials view), behind setup
+/// routes: `/credentials` for `MANAGE_CREDENTIALS`, `/platform-credentials` for the platform
+/// admin (`MANAGE_TENANTS`).
+#[sqlx::test(migrations = false)]
+async fn the_vault_views_validate(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let file = |text: &str| serde_json::from_str::<Value>(text).unwrap()["records"].clone();
+    let views = file(include_str!("../../../../metadata/system/records/ui-views.json"));
+    let routes = file(include_str!("../../../../metadata/system/records/ui-routes.json"));
+    let components = file(include_str!("../../../../metadata/system/records/components.json"));
+    let by = |list: &Value, key: &str, name: &str| -> Value {
+        list.as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row[key] == json!(name))
+            .unwrap_or_else(|| panic!("{name} is not seeded"))
+            .clone()
+    };
+    let path = format!("/{}/api/ui-view-validations", h.a.slug);
+    for name in [
+        "core.credentials",
+        "core.credentials.new",
+        "core.credentials.detail",
+        "core.platform-credentials",
+    ] {
+        let view = by(&views, "name", name);
+        assert_eq!(view["area"], json!("setup"), "{name}");
+        let body = json!({"data": {"type": "view-validations", "attributes": {
+            "definition": view["definition"], "published": true, "area": view["area"],
+        }}});
+        let (status, answer) = h.call(Method::POST, &path, &h.a, Some(h.a.admin), Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{name}: {answer}");
+        assert_eq!(answer["data"]["attributes"]["valid"], json!(true), "{name}: {answer}");
+        let route = by(&routes, "name", name);
+        assert_eq!(route["target"]["ref"], json!(name), "{name}");
+    }
+    // The editor and the detail are the schema-driven editor over the tenant's credentials.
+    for name in ["core.credentials.new", "core.credentials.detail"] {
+        let node = &by(&views, "name", name)["definition"]["nodes"][0];
+        assert_eq!(node["type"], json!("kn.credential-editor"), "{name}");
+        assert_eq!(node["props"]["resource"], json!("credentials"), "{name}");
+        assert_eq!(node["props"]["id"], json!({"$route": "id"}), "{name}");
+    }
+    let list = by(&routes, "name", "core.credentials");
+    assert_eq!(list["path"], json!("/credentials"));
+    assert_eq!(list["permissions"], json!(["MANAGE_CREDENTIALS"]));
+    assert_eq!(list["setupCategory"], json!("administration"));
+    let platform = by(&routes, "name", "core.platform-credentials");
+    assert_eq!(platform["permissions"], json!(["MANAGE_TENANTS"]));
+    let test = by(&components, "key", "core.credentials.test");
+    assert_eq!(test["placements"], json!(["record-action"]));
+    assert_eq!(test["authorPermission"], json!("MANAGE_CREDENTIALS"));
+    assert_eq!(
+        by(&components, "key", "kn.platform-credentials")["placements"],
+        json!(["view"])
+    );
+    let editor = by(&components, "key", "kn.credential-editor");
+    assert_eq!(editor["placements"], json!(["view"]));
+    assert_eq!(
+        editor["propsSchema"]["properties"]["resource"]["enum"],
+        json!(["credentials", "platform-credentials"])
+    );
+    // The platform page is the platform admin's only.
+    let manifest = format!("/{}/api/ui/manifest", h.b.slug);
+    let (_, tenant_admin) = h.get(&manifest, &h.b, h.b.admin).await;
+    assert!(tenant_admin.to_string().contains("core.credentials"), "{tenant_admin}");
+    assert!(
+        !tenant_admin.to_string().contains("core.platform-credentials"),
+        "{tenant_admin}"
+    );
+    let (_, platform_admin) = h.get(&format!("/{}/api/ui/manifest", h.a.slug), &h.a, h.a.admin).await;
+    assert!(
+        platform_admin.to_string().contains("core.platform-credentials"),
+        "{platform_admin}"
+    );
+}

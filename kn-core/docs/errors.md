@@ -224,3 +224,31 @@ When every field passes, the definition's problems are `422`, one error object e
 - A change of `encrypted` or of the `secret` class after creation: `400 VALIDATION_FAILED`.
 - A formula that reaches a secret: `FORMULA_INVALID`, diagnostic `SECRET`.
 - No message, on any path, holds a value of a protected field.
+
+## Credentials vault (spec p3/05, `docs/vault.md`)
+
+| Status | Code | When |
+|---|---|---|
+| 400 | `credentialTypeNotAllowed` (field code, pointer `/data/attributes/credentialType`) | The type's `scopes` do not hold the owner (`tenant`, or `platform` on `/{slug}/api/admin/platform-credentials`) |
+| 400 | field codes (`type`, `additionalProperties`, `required`, `pattern`, …, `maxBytes`; pointer `/data/attributes/secret…`) | A secret that does not match the type's `secretSchema`, or longer than `vault.secret.max-bytes`: the detail is static and never quotes the value or the schema |
+| 403 | `FORBIDDEN` (`Platform credentials need a signed-in session`) | A platform credential route called with a PAT or without `amr: oidc` (C11; kn-edge refuses it first) |
+| 403 | `FORBIDDEN` | A `VIEW_CREDENTIALS` holder tests a credential: tests need `MANAGE_CREDENTIALS` |
+| 409 | `IN_USE` | Deleting a credential a reference names: a config item's `x-kn-ref`, or for a platform credential `notify.smtp.credential` |
+| 409 | `TYPE_MISMATCH` (pointer `/data/type`) | A credential-test document whose type is not `credential-tests` or `platform-credential-tests` |
+| 422 | `CREDENTIAL_TYPE_NOT_TESTABLE` | The credential's type has no test; no budget is spent |
+| 429 | `CREDENTIAL_TEST_TOO_SOON` (`Retry-After`) | The credential was tested less than `vault.test.min-interval-seconds` ago, or the owner ran `vault.test.max-per-minute` tests this minute; nothing is spent |
+| 503 | `SERVICE_UNAVAILABLE` (`Retry-After`) | An `smtp-login` test while kn-notify is not configured or does not answer; no test row is recorded |
+
+A test that runs answers `201` with its row, whatever the destination said: the row's `status` is
+`PASSED` or `FAILED` and its `code` one of `OK`, `REJECTED`, `INSUFFICIENT_ACCESS`,
+`UNEXPECTED_ANSWER`, `UNREACHABLE`, `DESTINATION_BLOCKED`, `TLS_REQUIRED`, `TLS_FAILED`,
+`TIMEOUT`, `SECRET_MISSING` or `SECRET_UNAVAILABLE` (kn-protocol `credential-test.v1`); any other
+code kn-notify sends is recorded as `UNEXPECTED_ANSWER`. The destination's body is never
+stored or echoed.
+
+The internal capability route `POST /internal/vault/capabilities/notify.smtp/reads` (kn-notify
+only) answers `422` with `CREDENTIAL_UNAVAILABLE` (no such credential, another type, inactive, no
+secret, or a secret that does not open), `CREDENTIAL_NEEDS_TLS` (`notify.smtp.tls` is `none`) or
+`CREDENTIAL_BINDING_MISMATCH` (the credential's `host` is not `notify.smtp.host` after
+normalization); `404 NOT_FOUND` for another capability. No error carries a value, a name of a
+secret part or an envelope.

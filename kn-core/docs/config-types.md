@@ -32,6 +32,12 @@ by-id reference (`LOOKUP`, `MASTER_DETAIL`) as its target's natural key.
   is `cascade` for `MASTER_DETAIL`, else `restrict`, unless `reference.onDelete` says otherwise.
   `reference.resource` names a platform resource (`scope: platform`). `reference.within: "self"`:
   the value is the last part of the target's key, the referencing item the rest.
+  `reference.credentialTypes` (spec p3/05 C12, only on a reference to `credentials` or
+  `platform-credentials`) becomes the `x-kn-ref`'s `credentialTypes`: G1 refuses a target of
+  another `credentialType` (`400 reference`); G2's `409 IN_USE` keeps the referenced credential.
+- A property marked `x-kn-secret-binding: true` (a credential type's `propertiesSchema`) is the
+  walker's `Annotation::SecretBinding`: a plan that changes its normalized value is
+  `destructive` (spec p3/05 C7), since the write clears the secret.
 - A `JSON` field with `schema` (the `$id` of a kn-protocol schema vendored under `schemas/` and
   embedded by `core_model::protocol`) carries that schema's `x-kn-ref`s: `ui-routes.target`
   (`ui-route-target.v1`: a redirect's `ref`), `collections.uniqueConstraints`

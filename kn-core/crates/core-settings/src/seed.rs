@@ -318,6 +318,23 @@ mod tests {
         ("flows.definition.max-bytes", r#"262144"#, "P T N", "admin", false),
         ("flows.definition.max-depth", r#"5"#, "P T N", "admin", false),
         ("flows.definition.max-retry", r#"10"#, "P T N", "admin", false),
+        // Spec p3/05 C22 (`vault.max-credentials` is the count quota `quota.credentials`).
+        ("vault.secret.max-bytes", r#"16384"#, "P", "platform", false),
+        ("quota.credentials", r#"200"#, "P T", "admin", true),
+        ("vault.test.timeout-ms", r#"10000"#, "P", "platform", false),
+        ("vault.test.min-interval-seconds", r#"10"#, "P", "platform", false),
+        ("vault.test.max-per-minute", r#"30"#, "P T", "platform", false),
+        ("vault.tests.keep-per-credential", r#"20"#, "P", "platform", false),
+        ("vault.read-audit-window-seconds", r#"3600"#, "P", "platform", false),
+        ("net.egress.allowed-ports", r#"[443]"#, "P", "platform", false),
+        ("net.egress.allowed-hosts", r#"[]"#, "P", "platform", false),
+        (
+            "net.egress.denied-cidrs",
+            r#"["0.0.0.0/8","10.0.0.0/8","100.64.0.0/10","127.0.0.0/8","169.254.0.0/16","172.16.0.0/12","192.0.0.0/24","192.0.2.0/24","192.168.0.0/16","198.18.0.0/15","198.51.100.0/24","203.0.113.0/24","224.0.0.0/4","240.0.0.0/4","::/128","::1/128","100::/64","2001:db8::/32","fc00::/7","fe80::/10","ff00::/8"]"#,
+            "P",
+            "platform",
+            false,
+        ),
     ];
 
     /// (key, lands, scopes as Appendix A writes them, default as Appendix A writes it): every
@@ -437,6 +454,41 @@ mod tests {
         // The build-time backtrack limit is the seeded default.
         let limit = find(&defs, "metadata.validation.regex-backtrack-limit").unwrap();
         assert_eq!(limit.default.as_u64(), Some(DEFAULT_REGEX_BACKTRACK_LIMIT as u64));
+    }
+
+    /// Spec p3/05 C11: the relay's settings (kn-notify's vendored definitions) and core's outbound
+    /// guard settings are guard settings, so a personal access token cannot repoint the relay or
+    /// open egress.
+    #[test]
+    fn notify_smtp_and_egress_settings_are_guards() {
+        const NOTIFY: &str =
+            include_str!("../../../metadata/system-modules/kn-notify/platform/setting-definitions.json");
+        let file: Value = serde_json::from_str(NOTIFY).unwrap();
+        let notify: Vec<Definition> = file["records"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|record| crate::definitions::parse(record.as_object().unwrap(), "module:kn-notify").unwrap())
+            .collect();
+        for key in [
+            "notify.smtp.host",
+            "notify.smtp.port",
+            "notify.smtp.tls",
+            "notify.smtp.credential",
+        ] {
+            let d = find(&notify, key).unwrap_or_else(|| panic!("{key} is not defined"));
+            assert!(d.guard, "{key} is a guard setting");
+        }
+        let core = embedded();
+        let egress: Vec<&Definition> = core.iter().filter(|d| d.key.starts_with("net.egress.")).collect();
+        assert_eq!(
+            egress.len(),
+            3,
+            "net.egress.allowed-ports, allowed-hosts and denied-cidrs"
+        );
+        for d in egress {
+            assert!(d.guard, "{} is a guard setting", d.key);
+        }
     }
 
     /// C1: every core setting of Appendix A that lands in Phase 1 has its definition with the

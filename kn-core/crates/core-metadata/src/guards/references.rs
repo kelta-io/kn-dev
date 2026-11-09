@@ -27,6 +27,9 @@ use crate::graph::{Edge, Graph, NodeId};
 use crate::hooks::{DeleteGuard, HookContext, HooksBuilder, StoredRead, Trigger, ValidatorHook};
 use crate::pipeline::Request;
 use crate::schema::{Annotation, Found, Ref, SchemaFrom};
+
+/// The type attribute of a credential (kn-dev spec p3/05 C2), which `credentialTypes` checks.
+const CREDENTIAL_TYPE: &str = "credentialType";
 use crate::store::{self, Record, Tx};
 
 /// The hook name in the binding snapshot.
@@ -549,6 +552,38 @@ impl ReferenceGuard {
                     REFERENCE,
                     format!("{} '{target_key}' does not exist", reference.target),
                 ));
+                continue;
+            }
+            // Kn-dev spec p3/05 C12: a reference that names the credential types it accepts.
+            if let Some(accepted) = &reference.credential_types {
+                let target_type = if reference.platform {
+                    self.rows(&context)
+                        .row(&reference.target, &target_key)
+                        .and_then(|row| row.get(CREDENTIAL_TYPE).and_then(Value::as_str).map(str::to_owned))
+                } else {
+                    match types.collection(&reference.target) {
+                        Some(target) => cache
+                            .find_by_key(tx, registry, target, &target_key)
+                            .await?
+                            .and_then(|row| row.get(CREDENTIAL_TYPE).and_then(Value::as_str).map(str::to_owned)),
+                        None => None,
+                    }
+                };
+                // A credential the same apply creates later is judged when it exists (its own
+                // write), so only a known type that is not accepted refuses.
+                if let Some(target_type) = target_type
+                    && !accepted.contains(&target_type)
+                {
+                    errors.push(at(
+                        &f.path,
+                        REFERENCE,
+                        format!(
+                            "{} '{target_key}' has type {target_type}; this reference accepts {}",
+                            reference.target,
+                            accepted.join(", ")
+                        ),
+                    ));
+                }
             }
         }
         let own_id = after.get("id").and_then(Value::as_str).map(str::to_owned);

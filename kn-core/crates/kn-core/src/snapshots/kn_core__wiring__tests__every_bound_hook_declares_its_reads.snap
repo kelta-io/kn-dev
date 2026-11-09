@@ -708,6 +708,21 @@ flows on AnyUpdate: users.status
 flows on Delete: flow-tools.flow
 flows on Delete: flow-tools.key
 flows on Delete: flows.name
+credential-types on write key: credential-types.key
+credential-types on write key: credentials.credentialType
+credential-types on write key: credentials.name
+credential-types on Delete: credential-types.key
+credential-types on Delete: credentials.credentialType
+credential-types on Delete: credentials.name
+credentials on write credentialType: credential-types.key
+credentials on write name: credentials.name
+credentials on write properties: credentials.credentialType
+credentials on write properties: credentials.properties
+credentials on AnyUpdate: credential-types.key
+credentials on AnyUpdate: credentials.credentialType
+credentials on AnyUpdate: credentials.properties
+credentials on Delete: credentials.credentialType
+credentials on Delete: credentials.name
 message-templates on write key: message-templates.key
 message-templates on write key: message-templates.locale
 message-templates on write locale: message-templates.key

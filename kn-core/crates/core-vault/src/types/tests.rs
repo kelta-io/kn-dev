@@ -1,0 +1,184 @@
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use kn_config::Secret;
+use serde_json::json;
+
+use super::*;
+
+const CORE: &str = include_str!("../../../../metadata/system/records/credential-types.json");
+const NOTIFY: &str = include_str!("../../../../metadata/system-modules/kn-notify/records/credential-types.json");
+const LIMIT: usize = 1_000_000;
+
+fn records(text: &str) -> Vec<Map<String, Value>> {
+    let file: Value = serde_json::from_str(text).unwrap();
+    file["records"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r.as_object().unwrap().clone())
+        .collect()
+}
+
+fn catalog() -> CredentialTypes {
+    let all: Vec<Map<String, Value>> = records(CORE).into_iter().chain(records(NOTIFY)).collect();
+    CredentialTypes::from_records(all.iter(), LIMIT).unwrap()
+}
+
+/// Spec p3/05 C1, C7, §7: the embedded entries build the catalog: their scopes, tests and binding
+/// properties.
+#[test]
+fn the_embedded_entries_build_the_catalog() {
+    let catalog = catalog();
+    let keys: Vec<&str> = catalog.iter().map(CredentialType::key).collect();
+    assert_eq!(keys, ["github-token", "smtp-login"]);
+    let github = catalog.get("github-token").unwrap();
+    assert_eq!(github.owner(), "core");
+    assert!(github.allows(Scope::Tenant) && !github.allows(Scope::Platform));
+    assert!(github.testable());
+    assert_eq!(github.binding_names(), BTreeSet::from(["apiBaseUrl", "repository"]));
+    let smtp = catalog.get("smtp-login").unwrap();
+    assert_eq!(smtp.owner(), "module:kn-notify");
+    assert!(smtp.allows(Scope::Platform) && !smtp.allows(Scope::Tenant));
+    assert_eq!(smtp.binding_names(), BTreeSet::from(["host"]));
+    assert_eq!(smtp.bindings()[0].normalization, Normalization::Hostname);
+}
+
+/// Spec p3/05 C7: binding values are compared normalized.
+#[test]
+fn a_binding_change_is_compared_normalized() {
+    let catalog = catalog();
+    let github = catalog.get("github-token").unwrap();
+    let before = json!({"apiBaseUrl": "https://api.github.com", "repository": "example/config"});
+    let respelled = json!({"apiBaseUrl": "https://API.github.com:443/", "repository": "example/config"});
+    let moved = json!({"apiBaseUrl": "https://api.github.com", "repository": "example/Config"});
+    assert!(!github.binding_changed(&before, &respelled));
+    assert!(github.binding_changed(&before, &moved));
+    assert_eq!(github.binding_digest(&before), github.binding_digest(&respelled));
+    let smtp = catalog.get("smtp-login").unwrap();
+    assert!(!smtp.binding_changed(
+        &json!({"host": "smtp.example.com", "username": "a"}),
+        &json!({"host": "SMTP.example.com.", "username": "b"})
+    ));
+}
+
+/// Spec p3/05 C2: properties are checked by the type's schema, with pointers below
+/// `properties`.
+#[test]
+fn properties_follow_the_type_schema() {
+    let catalog = catalog();
+    let github = catalog.get("github-token").unwrap();
+    assert!(
+        github
+            .validate_properties(
+                &json!({"apiBaseUrl": "https://api.github.com", "repository": "example/config"}),
+                LIMIT
+            )
+            .is_empty()
+    );
+    let violations = github.validate_properties(
+        &json!({"apiBaseUrl": "http://api.github.com", "repository": "a/..", "extra": 1}),
+        LIMIT,
+    );
+    let mut found: Vec<(String, &str)> = violations.iter().map(|v| (v.path.clone(), v.code)).collect();
+    found.sort();
+    assert_eq!(
+        found,
+        [
+            ("/apiBaseUrl".to_owned(), "pattern"),
+            ("/extra".to_owned(), "additionalProperties"),
+            ("/repository".to_owned(), "pattern"),
+        ]
+    );
+}
+
+/// Spec p3/05 C3: a refused secret names the member and the constraint with a static detail:
+/// never the value, the pattern, an enum, an example or a member name the type does not define.
+#[test]
+fn secret_errors_carry_no_value_or_schema_detail() {
+    let catalog = catalog();
+    let github = catalog.get("github-token").unwrap();
+    let canary = "canary-secret-value-1234";
+    let ok = Secret::new(json!({"token": canary}));
+    assert!(github.validate_secret(&ok, 16384, LIMIT).is_empty());
+    let cases = [
+        (json!({"token": 12}), "/token", "type"),
+        (json!({"token": ""}), "/token", "minLength"),
+        (json!({"token": canary.repeat(20)}), "/token", "maxLength"),
+        (json!({}), "/token", "required"),
+        (json!({"token": canary, canary: canary}), "", "additionalProperties"),
+        (json!(canary), "", "type"),
+    ];
+    for (secret, pointer, code) in cases {
+        let errors = github.validate_secret(&Secret::new(secret), 16384, LIMIT);
+        assert!(
+            errors.iter().any(|e| e.pointer == pointer && e.code == code),
+            "{pointer} {code}: {errors:?}"
+        );
+        let text = format!("{errors:?}");
+        assert!(!text.contains("canary"), "{text}");
+        assert!(!text.contains("[A-Za-z") && !text.contains('^'), "{text}");
+    }
+    // A pattern miss names no pattern (a type with a patterned secret member).
+    let mut record = records(CORE).remove(0);
+    record["secretSchema"]["properties"]["token"]["pattern"] = json!("^ghp_[a-z]+$");
+    let patterned = CredentialTypes::from_records([&record], LIMIT).unwrap();
+    let errors =
+        patterned
+            .get("github-token")
+            .unwrap()
+            .validate_secret(&Secret::new(json!({"token": canary})), 16384, LIMIT);
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert_eq!((errors[0].pointer.as_str(), errors[0].code), ("/token", "pattern"));
+    assert!(!format!("{errors:?}").contains("ghp_") && !format!("{errors:?}").contains("canary"));
+    // Over `vault.secret.max-bytes`.
+    let errors = github.validate_secret(&Secret::new(json!({"token": "x".repeat(250)})), 256, LIMIT);
+    assert_eq!(errors.iter().map(|e| e.code).collect::<Vec<_>>(), ["maxBytes"]);
+}
+
+/// Spec p3/05 C1 (kn-protocol `credential-type-schema.v1`): an entry outside the contract is
+/// refused, every problem named.
+#[test]
+fn an_entry_outside_the_contract_is_refused() {
+    let good = records(CORE).remove(0);
+    assert!(entry_problems(&good, LIMIT).is_empty());
+    let mut bad = good.clone();
+    bad.insert("scopes".into(), json!(["tenant", "galaxy"]));
+    bad["secretSchema"]["properties"]["token"]
+        .as_object_mut()
+        .unwrap()
+        .remove("writeOnly");
+    bad["secretSchema"]["properties"]["token"]["x-kn-secret-binding"] = json!(true);
+    bad["propertiesSchema"]["properties"]["repository"]["enum"] = json!(["a/b"]);
+    bad["propertiesSchema"]["properties"]["apiBaseUrl"]["format"] = json!("email");
+    let problems = entry_problems(&bad, LIMIT);
+    for expected in [
+        "scopes holds tenant and platform",
+        "secretSchema: member token: a secret member is writeOnly",
+        "secretSchema: member token: x-kn-secret-binding marks a property",
+        "propertiesSchema: member repository: keyword enum is not allowed",
+        "propertiesSchema: member apiBaseUrl: format must be uri or hostname",
+    ] {
+        assert!(
+            problems.iter().any(|p| p.contains(expected)),
+            "{expected}: {problems:?}"
+        );
+    }
+    let twice = CredentialTypes::from_records([&good, &good], LIMIT).unwrap_err();
+    assert_eq!(twice, ["credential type github-token: listed twice"]);
+}
+
+/// Spec p3/05 C1: the binding set of an installed entry never changes.
+#[test]
+fn a_changed_binding_set_is_refused() {
+    let installed = records(CORE).remove(0);
+    let mut described = installed.clone();
+    described["propertiesSchema"]["properties"]["repository"]["description"] = json!("Another text.");
+    assert_eq!(binding_set_change(&installed, &described), None);
+    let mut unbound = installed.clone();
+    unbound["propertiesSchema"]["properties"]["repository"]
+        .as_object_mut()
+        .unwrap()
+        .remove(BINDING);
+    let problem = binding_set_change(&installed, &unbound).unwrap();
+    assert!(problem.contains("[apiBaseUrl, repository] → [apiBaseUrl]"), "{problem}");
+}

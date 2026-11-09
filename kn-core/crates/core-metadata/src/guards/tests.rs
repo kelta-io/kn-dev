@@ -356,3 +356,104 @@ async fn optional_cycle_is_deferred(pool: PgPoolOptions, connect: PgConnectOptio
     // `root` is on a cycle, and `p` and `q` depend on it: all three end the order, by key.
     assert_eq!(order, ["p", "q", "root"]);
 }
+
+/// Kn-dev spec p3/05 C12: a config type that names a `github-token` credential by key.
+const DEPLOY_KEYS: &str = r#"{"name": "deploy-keys", "displayName": "Deploy keys", "table": "deploy_key",
+  "naturalKey": ["name"],
+  "fields": [{"name": "name", "type": "STRING", "required": true},
+             {"name": "credential", "type": "STRING",
+              "reference": {"collection": "credentials", "credentialTypes": ["github-token"]}}]}"#;
+
+async fn credential_fixture(pool: PgPoolOptions, connect: PgConnectOptions) -> Fixture {
+    let mut files: Vec<(&str, &str)> = TEST_FILES.to_vec();
+    files.push(("collections/deploy-keys.json", DEPLOY_KEYS));
+    let registry = registry_of(&files, Vec::new());
+    Fixture::with(pool, connect, registry, |registry| {
+        let guard = ReferenceGuard::new(Arc::new(NoPlatformRows));
+        let builder = guard.bind_delete_guards(SystemDefinitionGuard::bind(crate::Hooks::builder()), registry);
+        guard.bind_validators(builder, registry)
+    })
+    .await
+}
+
+/// A credential row of `credential_type`, written around the pipeline (the vault's hooks are
+/// kn-core's).
+async fn raw_credential(f: &Fixture, name: &str, credential_type: &str) -> Uuid {
+    let id = Uuid::now_v7();
+    let mut admin = f.tdb.admin().await;
+    sqlx::query(
+        "INSERT INTO credential (id, tenant_id, name, credential_type, properties, updated_at) \
+         VALUES ($1, $2, $3, $4, '{}', now())",
+    )
+    .bind(id)
+    .bind(f.tenant.as_uuid())
+    .bind(name)
+    .bind(credential_type)
+    .execute(&mut admin)
+    .await
+    .unwrap();
+    id
+}
+
+/// Kn-dev spec p3/05 C12 (G2): a credential an item names cannot be deleted.
+#[sqlx::test(migrations = false)]
+async fn a_referenced_credential_cannot_be_deleted(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = credential_fixture(pool, connect).await;
+    let named = raw_credential(&f, "deploy", "github-token").await;
+    let free = raw_credential(&f, "spare", "github-token").await;
+    f.create(
+        &f.user(),
+        "deploy-keys",
+        json!({"name": "site", "credential": "deploy"}),
+    )
+    .await
+    .unwrap();
+    match f.delete(&f.user(), "credentials", named, true).await.unwrap_err() {
+        WriteError::Conflict { code, detail, meta } => {
+            assert_eq!(code, IN_USE);
+            assert_eq!(
+                detail,
+                "credentials 'deploy' is used by deploy-keys 'site'; change or delete them first"
+            );
+            assert_eq!(
+                meta["dependants"],
+                json!([{"type": "deploy-keys", "key": "site", "path": "/credential"}])
+            );
+        }
+        other => panic!("not 409: {other:?}"),
+    }
+    f.delete(&f.user(), "credentials", free, false).await.unwrap();
+}
+
+/// Kn-dev spec p3/05 C12 (G1): a credential of a type the reference does not accept is
+/// `400 reference` at the referencing pointer, and the detail names the accepted types.
+#[sqlx::test(migrations = false)]
+async fn a_reference_to_another_type_is_400_reference(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = credential_fixture(pool, connect).await;
+    raw_credential(&f, "relay", "smtp-login").await;
+    raw_credential(&f, "deploy", "github-token").await;
+    let refused = f
+        .create(&f.user(), "deploy-keys", json!({"name": "site", "credential": "relay"}))
+        .await
+        .unwrap_err();
+    assert_eq!(
+        errors(&refused),
+        [(
+            "/data/attributes/credential".to_owned(),
+            "reference".to_owned(),
+            "credentials 'relay' has type smtp-login; this reference accepts github-token".to_owned()
+        )]
+    );
+    let missing = f
+        .create(&f.user(), "deploy-keys", json!({"name": "site", "credential": "nope"}))
+        .await
+        .unwrap_err();
+    assert_eq!(errors(&missing)[0].2, "credentials 'nope' does not exist");
+    f.create(
+        &f.user(),
+        "deploy-keys",
+        json!({"name": "site", "credential": "deploy"}),
+    )
+    .await
+    .unwrap();
+}

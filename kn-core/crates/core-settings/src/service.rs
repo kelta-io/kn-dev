@@ -219,6 +219,58 @@ pub fn value_ok(definition: &Definition, value: &Value, scope: Scope, view: &Vie
     }
 }
 
+/// The `credentialTypes` of a definition whose value names a platform credential (spec p3/05
+/// C12: `x-kn-ref` of type `platform-credentials`; empty: any type), else `None`.
+pub fn platform_credential_types(schema: &Value) -> Option<Vec<String>> {
+    let reference = schema.get("x-kn-ref")?;
+    if reference.get("type").and_then(Value::as_str) != Some(crate::definitions::PLATFORM_CREDENTIALS) {
+        return None;
+    }
+    Some(
+        reference
+            .get("credentialTypes")
+            .and_then(Value::as_array)
+            .map(|types| types.iter().filter_map(Value::as_str).map(str::to_owned).collect())
+            .unwrap_or_default(),
+    )
+}
+
+/// G1 of a platform value that names a platform credential (spec p3/05 C12): the credential
+/// exists and has one of `types`, read `FOR SHARE` so a concurrent delete waits for this write
+/// (and then sees the value: `409 IN_USE`).
+async fn check_platform_credential(
+    tx: &mut kn_db::PlatformTx<'_>,
+    name: &str,
+    types: &[String],
+) -> Result<(), SettingsFailure> {
+    let found: Option<String> =
+        sqlx::query_scalar("SELECT credential_type FROM platform_credential WHERE name = $1 FOR SHARE")
+            .bind(name)
+            .fetch_optional(tx.conn())
+            .await
+            .map_err(|e| SettingsFailure::Unavailable(e.to_string()))?;
+    let accepted = || {
+        if types.is_empty() {
+            "any type".to_owned()
+        } else {
+            types.join(", ")
+        }
+    };
+    match found {
+        Some(kind) if types.is_empty() || types.contains(&kind) => Ok(()),
+        Some(_) => Err(SettingsFailure::Refused(vec![FieldError::new(
+            "value",
+            "reference",
+            format!("The platform credential is of another type; accepted: {}", accepted()),
+        )])),
+        None => Err(SettingsFailure::Refused(vec![FieldError::new(
+            "value",
+            "reference",
+            format!("No platform credential has this name; accepted types: {}", accepted()),
+        )])),
+    }
+}
+
 /// The settings service of core: reads through [`Settings`], writes as the module docs say.
 #[derive(Clone)]
 pub struct SettingsService {
@@ -442,6 +494,7 @@ impl SettingsService {
             _ => None,
         };
         value_ok(&definition, &value, target.scope(), &view)?;
+        let reference = platform_credential_types(&definition.schema);
         let receipts = match target {
             Target::Tenant(scope) => self.put_tenant(actor, request_id, scope, None, key, value).await?,
             Target::Profile(scope, profile) => {
@@ -449,8 +502,16 @@ impl SettingsService {
                     .await?
             }
             _ => {
-                self.put_platform(actor, request_id, target.scope(), tier.map(|t| t.id), key, Some(value))
-                    .await?
+                self.put_platform(
+                    actor,
+                    request_id,
+                    target.scope(),
+                    tier.map(|t| t.id),
+                    key,
+                    Some(value),
+                    reference.as_deref(),
+                )
+                .await?
             }
         };
         self.echo(&receipts).await;
@@ -476,11 +537,11 @@ impl SettingsService {
             }
             Target::Tier(code) => {
                 let tier = self.tier(key, code)?;
-                self.put_platform(actor, request_id, Scope::Tier, Some(tier.id), key, None)
+                self.put_platform(actor, request_id, Scope::Tier, Some(tier.id), key, None, None)
                     .await?
             }
             Target::Platform => {
-                self.put_platform(actor, request_id, Scope::Platform, None, key, None)
+                self.put_platform(actor, request_id, Scope::Platform, None, key, None, None)
                     .await?
             }
         };
@@ -765,6 +826,7 @@ impl SettingsService {
 
     /// Upserts (`Some`) or deletes (`None`) one `setting_platform_value` row and enqueues its
     /// platform event, in one `PlatformTx`.
+    #[allow(clippy::too_many_arguments)]
     async fn put_platform(
         &self,
         actor: &Actor,
@@ -773,6 +835,7 @@ impl SettingsService {
         tier_id: Option<Uuid>,
         key: &str,
         value: Option<Value>,
+        reference: Option<&[String]>,
     ) -> Result<Vec<OutboxReceipt>, SettingsFailure> {
         let by = match actor {
             Actor::PlatformAdmin { user_id, .. } | Actor::User { user_id, .. } => Some(*user_id),
@@ -780,6 +843,9 @@ impl SettingsService {
         };
         let mut tx = self.inner.db.begin_platform(WRITE_TX).await?;
         tx.export_write_guards(Some(ExportGuardMode::RowExclusive), &[]).await?;
+        if let (Some(types), Some(Value::String(name))) = (reference, value.as_ref()) {
+            check_platform_credential(&mut tx, name, types).await?;
+        }
         // These keys are the global UI input G (spec p2/29 annex §3): the trigger moves the head.
         if key.starts_with("ui.views.") {
             tx.ui_input_exclusive().await?;

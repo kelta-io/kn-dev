@@ -546,6 +546,66 @@
       "sortOrder": 0
     },
     {
+      "name": "core.credentials",
+      "path": "/credentials",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.credentials",
+        "params": {
+          "slots": true
+        }
+      },
+      "title": "Credentials",
+      "description": "Stored credentials for integrations; secrets are write-only",
+      "icon": "key",
+      "permissions": [
+        "MANAGE_CREDENTIALS"
+      ],
+      "setupCategory": "administration",
+      "enabled": true,
+      "sortOrder": 40
+    },
+    {
+      "name": "core.credentials.new",
+      "path": "/credentials/new",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.credentials.new",
+        "params": {
+          "slots": true
+        }
+      },
+      "title": "New credential",
+      "permissions": [
+        "MANAGE_CREDENTIALS"
+      ],
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.credentials.detail",
+      "path": "/credentials/:id",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.credentials.detail",
+        "params": {
+          "slots": true
+        }
+      },
+      "title": "Credential",
+      "permissions": [
+        "MANAGE_CREDENTIALS"
+      ],
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
       "name": "core.profiles",
       "path": "/profiles",
       "area": "setup",
@@ -987,6 +1047,25 @@
       "icon": "building",
       "setupCategory": "administration",
       "sortOrder": 70,
+      "area": "setup",
+      "chrome": "setup",
+      "permissions": [
+        "MANAGE_TENANTS"
+      ],
+      "enabled": true
+    },
+    {
+      "name": "core.platform-credentials",
+      "path": "/platform-credentials",
+      "target": {
+        "kind": "view",
+        "ref": "core.platform-credentials"
+      },
+      "title": "Platform credentials",
+      "description": "The platform's credentials, such as the mail relay's login",
+      "icon": "key",
+      "setupCategory": "administration",
+      "sortOrder": 75,
       "area": "setup",
       "chrome": "setup",
       "permissions": [

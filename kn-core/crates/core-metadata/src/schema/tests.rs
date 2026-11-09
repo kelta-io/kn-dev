@@ -44,6 +44,8 @@ fn phase1_types_snapshot() {
             "activity-sources",
             "collections",
             "components",
+            "credential-types",
+            "credentials",
             "event-types",
             "field-types",
             "fields",

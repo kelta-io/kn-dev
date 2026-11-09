@@ -20,10 +20,10 @@ fn document(kind: &str, attributes: Value) -> Value {
 
 /// A tree as the request's `files` attribute.
 #[derive(Clone)]
-struct Tree(Vec<Value>);
+pub(super) struct Tree(pub(super) Vec<Value>);
 
 impl Tree {
-    fn edit(&mut self, path: &str, change: impl FnOnce(&mut Value)) {
+    pub(super) fn edit(&mut self, path: &str, change: impl FnOnce(&mut Value)) {
         let file = self
             .0
             .iter_mut()
@@ -34,7 +34,7 @@ impl Tree {
         file["content"] = json!(serde_json::to_string_pretty(&content).unwrap() + "\n");
     }
 
-    fn add(&mut self, path: &str, content: Value) {
+    pub(super) fn add(&mut self, path: &str, content: Value) {
         self.0
             .push(json!({"path": path, "content": serde_json::to_string_pretty(&content).unwrap() + "\n"}));
     }
@@ -46,7 +46,7 @@ impl Tree {
     }
 
     /// Without its manifest: the form a person edits.
-    fn authored(mut self) -> Self {
+    pub(super) fn authored(mut self) -> Self {
         self.remove("config-tree.json");
         self
     }
@@ -58,7 +58,7 @@ impl Tree {
 
 impl Harness {
     /// The tenant's whole tree, as a client would receive it.
-    async fn tree(&self, tenant: &T) -> Tree {
+    pub(super) async fn tree(&self, tenant: &T) -> Tree {
         let path = format!("/{}/api/admin/config/exports", tenant.slug);
         let body = json!({"data": {"type": "config-exports", "attributes": {}}});
         let (status, exported) = self
@@ -74,7 +74,7 @@ impl Harness {
         )
     }
 
-    async fn plan(&self, tenant: &T, user: Uuid, tree: &Tree, extra: Value) -> (StatusCode, Value) {
+    pub(super) async fn plan(&self, tenant: &T, user: Uuid, tree: &Tree, extra: Value) -> (StatusCode, Value) {
         let mut attributes = json!({"files": tree.0, "mode": "full"});
         merge(&mut attributes, extra);
         self.call(
@@ -87,7 +87,14 @@ impl Harness {
         .await
     }
 
-    async fn apply(&self, tenant: &T, user: Uuid, tree: &Tree, plan: &Value, extra: Value) -> (StatusCode, Value) {
+    pub(super) async fn apply(
+        &self,
+        tenant: &T,
+        user: Uuid,
+        tree: &Tree,
+        plan: &Value,
+        extra: Value,
+    ) -> (StatusCode, Value) {
         let plan = &plan["data"]["attributes"];
         let mut attributes = json!({
             "files": tree.0,
@@ -161,7 +168,7 @@ async fn an_authored_copy_plans_nothing_then_one_edit_applies(pool: PgPoolOption
     assert_eq!(plan["data"]["attributes"]["steps"], json!([]), "{plan}");
 }
 
-fn item_path(kind: &str, key: &str) -> String {
+pub(super) fn item_path(kind: &str, key: &str) -> String {
     core_config_tree::path::item(kind, key).unwrap()
 }
 
@@ -1052,7 +1059,7 @@ async fn the_largest_apply_is_linear(pool: PgPoolOptions, connect: PgConnectOpti
 }
 
 /// What applying the whole tree takes: admission, and the grant types' read.
-const SETUP: [&str; 4] = ["API_ACCESS", "VIEW_SETUP", "CUSTOMIZE_APPLICATION", "MANAGE_USERS"];
+pub(super) const SETUP: [&str; 4] = ["API_ACCESS", "VIEW_SETUP", "CUSTOMIZE_APPLICATION", "MANAGE_USERS"];
 
 /// The permission a test's setting definition asks for, which [`SETUP`] does not hold.
 const RARE: &str = "MANAGE_CONNECTED_APPS";
@@ -1084,7 +1091,7 @@ impl Tree {
 
 impl Harness {
     /// A profile holding `permissions`, and a user on it.
-    async fn on_profile(&self, tenant: &T, name: &str, permissions: &[&str]) -> Uuid {
+    pub(super) async fn on_profile(&self, tenant: &T, name: &str, permissions: &[&str]) -> Uuid {
         let (status, body) = self
             .post(
                 tenant,
@@ -1182,7 +1189,7 @@ fn approval_body(tree: &Tree, plan: &Value) -> Value {
     )
 }
 
-fn step_of(plan: &Value, kind: &str, action: &str) -> Option<usize> {
+pub(super) fn step_of(plan: &Value, kind: &str, action: &str) -> Option<usize> {
     let steps = plan["data"]["attributes"]["steps"].as_array().unwrap();
     steps.iter().position(|s| s["type"] == kind && s["action"] == action)
 }

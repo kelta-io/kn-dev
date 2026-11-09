@@ -1,0 +1,1894 @@
+//! Spec p3/05 stage B: tenant `credentials` on the generic record routes and config apply,
+//! through the real Core router, a real PostgreSQL and NATS (spec §6's `core_vault::it` rows:
+//! core-vault is pure, so they run here, beside the routes they call).
+
+use std::fmt::Write as _;
+
+use super::apply_prereqs::pat;
+use super::config_plan::{SETUP, item_path, step_of};
+use super::*;
+use futures::TryStreamExt as _;
+use tracing::span;
+
+const CREDENTIALS: &str = "credentials";
+const CONSENT: &str = "config.apply.destructive-by-pat";
+const NEEDS_SESSION: &str = "DESTRUCTIVE_NEEDS_SESSION";
+
+fn properties(repository: &str) -> Value {
+    json!({"apiBaseUrl": "https://api.github.com", "repository": repository})
+}
+
+/// A create body; `secret` as given (absent when `None`).
+fn credential(name: &str, secret: Option<Value>) -> Value {
+    let mut attributes = json!({
+        "name": name,
+        "credentialType": "github-token",
+        "description": "deploys the site",
+        "properties": properties("acme/site"),
+    });
+    if let Some(secret) = secret {
+        attributes["secret"] = secret;
+    }
+    json!({"data": {"type": CREDENTIALS, "attributes": attributes}})
+}
+
+fn update(id: &str, attributes: Value) -> Value {
+    json!({"data": {"type": CREDENTIALS, "id": id, "attributes": attributes}})
+}
+
+fn token(value: &str) -> Value {
+    json!({"token": value})
+}
+
+fn collection_path(tenant: &T) -> String {
+    api_path(tenant, CREDENTIALS)
+}
+
+fn item(tenant: &T, id: &str) -> String {
+    api_path(tenant, &format!("{CREDENTIALS}/{id}"))
+}
+
+/// The answer with its `Cache-Control`.
+async fn send(
+    h: &Harness,
+    method: Method,
+    path: &str,
+    tenant: &T,
+    user: Uuid,
+    body: Option<Value>,
+) -> (StatusCode, Option<String>, Value) {
+    let response = h.send(method, path, tenant, Some(user), body).await;
+    let cache = response
+        .headers()
+        .get("cache-control")
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_owned);
+    let (status, body) = read(response).await;
+    (status, cache, body)
+}
+
+/// Creates `name` with `secret` as the tenant's admin: its id.
+async fn created(h: &Harness, tenant: &T, name: &str, secret: Option<Value>) -> String {
+    let (status, body) = h
+        .call(
+            Method::POST,
+            &collection_path(tenant),
+            tenant,
+            Some(tenant.admin),
+            Some(credential(name, secret)),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    resource_id(&body)
+}
+
+async fn patched(h: &Harness, tenant: &T, id: &str, attributes: Value) -> Value {
+    let (status, body) = h
+        .call(
+            Method::PATCH,
+            &item(tenant, id),
+            tenant,
+            Some(tenant.admin),
+            Some(update(id, attributes)),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    body
+}
+
+async fn fetched(h: &Harness, tenant: &T, id: &str) -> Value {
+    let (status, body) = h.get(&item(tenant, id), tenant, tenant.admin).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    body
+}
+
+/// Sets the tenant's PAT consent on a session.
+async fn consent(h: &Harness, tenant: &T) {
+    let route = format!("/{}/api/admin/setting-values", tenant.slug);
+    let body =
+        json!({"data": {"type": "setting-values", "attributes": {"scope": "tenant", "key": CONSENT, "value": true}}});
+    let (status, body) = h
+        .call(Method::POST, &route, tenant, Some(tenant.admin), Some(body))
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+}
+
+/// The vault audit entries of `credential`, oldest first, once `expected` arrived (the running
+/// service's relay publishes them and its audit writer stores them).
+async fn audited(h: &Harness, tenant: &T, credential: &str, expected: usize) -> Vec<(String, Value)> {
+    let mut admin = h.tdb.admin().await;
+    let mut rows: Vec<(String, Value)> = Vec::new();
+    for _ in 0..150 {
+        rows = sqlx::query_as(
+            "SELECT event_type, details FROM audit_event WHERE tenant_id = $1 AND target_id = $2 \
+             AND event_type LIKE 'vault-credential.%' ORDER BY occurred_at, id",
+        )
+        .bind(tenant.uuid())
+        .bind(credential)
+        .fetch_all(&mut admin)
+        .await
+        .unwrap();
+        if rows.len() >= expected {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    rows
+}
+
+fn types(rows: &[(String, Value)]) -> Vec<&str> {
+    rows.iter().map(|(t, _)| t.as_str()).collect()
+}
+
+/// Every log line and span field of the process, on this thread (`sqlx::test` runs on a
+/// current-thread runtime, so the service's tasks run here).
+#[derive(Clone, Default)]
+struct Lines(Arc<Mutex<Vec<String>>>);
+
+struct Fields(String);
+
+impl Visit for Fields {
+    fn record_str(&mut self, field: &Field, value: &str) {
+        let _ = write!(self.0, " {}={value}", field.name());
+    }
+    fn record_debug(&mut self, field: &Field, value: &dyn std::fmt::Debug) {
+        let _ = write!(self.0, " {}={value:?}", field.name());
+    }
+}
+
+impl<S: tracing::Subscriber> Layer<S> for Lines {
+    fn on_event(&self, event: &tracing::Event<'_>, _: Context<'_, S>) {
+        let mut fields = Fields(event.metadata().target().to_owned());
+        event.record(&mut fields);
+        self.0.lock().unwrap().push(fields.0);
+    }
+
+    fn on_new_span(&self, attrs: &span::Attributes<'_>, _: &span::Id, _: Context<'_, S>) {
+        let mut fields = Fields(attrs.metadata().name().to_owned());
+        attrs.record(&mut fields);
+        self.0.lock().unwrap().push(fields.0);
+    }
+
+    fn on_record(&self, _: &span::Id, values: &span::Record<'_>, _: Context<'_, S>) {
+        let mut fields = Fields(String::new());
+        values.record(&mut fields);
+        self.0.lock().unwrap().push(fields.0);
+    }
+}
+
+fn hex(text: &str) -> String {
+    text.bytes().fold(String::new(), |mut out, b| {
+        let _ = write!(out, "{b:02x}");
+        out
+    })
+}
+
+/// Every table of every schema whose rows hold `canary`, as text or as the bytes of a `bytea`.
+async fn tables_holding(h: &Harness, canary: &str) -> Vec<String> {
+    let mut admin = h.tdb.admin().await;
+    let tables: Vec<(String, String)> = sqlx::query_as(
+        "SELECT table_schema::text, table_name::text FROM information_schema.tables \
+         WHERE table_type = 'BASE TABLE' AND table_schema NOT IN ('pg_catalog', 'information_schema')",
+    )
+    .fetch_all(&mut admin)
+    .await
+    .unwrap();
+    let mut holding = Vec::new();
+    for (schema, table) in tables {
+        let mut query = sqlx::QueryBuilder::<sqlx::Postgres>::new(format!(
+            "SELECT count(*) FROM \"{schema}\".\"{table}\" t WHERE row_to_json(t)::text LIKE "
+        ));
+        query.push_bind(format!("%{canary}%"));
+        query.push(" OR row_to_json(t)::text LIKE ");
+        query.push_bind(format!("%{}%", hex(canary)));
+        let count: i64 = query.build_query_scalar().fetch_one(&mut admin).await.unwrap();
+        if count > 0 {
+            holding.push(format!("{schema}.{table}"));
+        }
+    }
+    holding
+}
+
+/// Every JetStream message (every stream) whose subject, headers or payload holds `canary`.
+async fn messages_holding(h: &Harness, canary: &str) -> Vec<String> {
+    let jetstream = h.nats.jetstream();
+    let names: Vec<String> = jetstream.stream_names().try_collect().await.unwrap();
+    let mut holding = Vec::new();
+    for name in names {
+        let mut stream = jetstream.get_stream(&name).await.unwrap();
+        let state = stream.info().await.unwrap().state.clone();
+        for sequence in state.first_sequence..=state.last_sequence {
+            let Ok(message) = stream.get_raw_message(sequence).await else {
+                continue;
+            };
+            let text = format!(
+                "{} {:?} {}",
+                message.subject,
+                message.headers,
+                String::from_utf8_lossy(&message.payload)
+            );
+            if text.contains(canary) {
+                holding.push(format!("{name}#{sequence}"));
+            }
+        }
+    }
+    holding
+}
+
+/// C3, C4, C16, R10: a canary secret through create, replace, clear, rebind, test and delete
+/// reaches no answer, table (outbox, `KELTA_RECORDS`' rows, versions, audit, test rows), stream,
+/// log line or span.
+#[sqlx::test(migrations = false)]
+async fn the_secret_reaches_no_stage_event_history_audit_or_log(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let lines = Lines::default();
+    let _guard = tracing::subscriber::set_default(tracing_subscriber::registry().with(lines.clone()));
+    let (port, _) = crate::testing::https_server(answer("200 OK", r#"{"permissions": {"push": true}}"#)).await;
+    let h = with_stand_in(pool, connect, port, &[]).await;
+    let canaries = [
+        "vaultCanaryOne7Qx",
+        "vaultCanaryTwo8Rz",
+        "vaultCanaryThree9Sw",
+        "vaultCanaryFour0Tv",
+    ];
+    let mut answers = Vec::new();
+    let (status, _, body) = send(
+        &h,
+        Method::POST,
+        &collection_path(&h.b),
+        &h.b,
+        h.b.admin,
+        Some(credential("deploy", Some(token(canaries[0])))),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let id = resource_id(&body);
+    answers.push(body);
+    answers.push(
+        patched(
+            &h,
+            &h.b,
+            &id,
+            json!({"description": "rotated", "secret": token(canaries[1])}),
+        )
+        .await,
+    );
+    answers.push(patched(&h, &h.b, &id, json!({"secret": null})).await);
+    answers.push(patched(&h, &h.b, &id, json!({"secret": token(canaries[2])})).await);
+    answers.push(fetched(&h, &h.b, &id).await);
+    answers.push(h.get(&collection_path(&h.b), &h.b, h.b.admin).await.1);
+    answers.push(
+        h.get(
+            &api_path(&h.b, &format!("{CREDENTIALS}/{id}/_history")),
+            &h.b,
+            h.b.admin,
+        )
+        .await
+        .1,
+    );
+    // A refused write that names a secret answers without it.
+    let (status, refused) = h
+        .call(
+            Method::PATCH,
+            &item(&h.b, &id),
+            &h.b,
+            Some(h.b.admin),
+            Some(update(
+                &id,
+                json!({"properties": {"repository": "?"}, "secret": token(canaries[0])}),
+            )),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{refused}");
+    answers.push(refused);
+    let (status, body) = h.delete(&h.b, h.b.admin, CREDENTIALS, &id).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    // The test path: tx1 opens the secret, the call sends it, tx2 records the result.
+    let tested_id = at_stand_in(&h, &h.b, "tested", port, canaries[3]).await;
+    let test = tested(&h, &h.b, &tested_id).await;
+    assert_eq!(attributes(&test)["code"], json!("OK"), "{test}");
+    answers.push(test);
+    answers.push(h.get(&api_path(&h.b, "credential-tests"), &h.b, h.b.admin).await.1);
+    // Every write is audited (and so relayed) before anything is searched.
+    let audits = audited(&h, &h.b, &id, 7).await;
+    assert_eq!(audits.len(), 7, "{audits:?}");
+    let audits = audited(&h, &h.b, &tested_id, 3).await;
+    assert_eq!(audits.len(), 3, "{audits:?}");
+    for canary in canaries {
+        for answer in &answers {
+            assert!(!answer.to_string().contains(canary), "{answer}");
+        }
+        assert_eq!(tables_holding(&h, canary).await, Vec::<String>::new(), "{canary}");
+        assert_eq!(messages_holding(&h, canary).await, Vec::<String>::new(), "{canary}");
+        let lines = lines.0.lock().unwrap();
+        assert!(!lines.is_empty());
+        assert!(lines.iter().all(|line| !line.contains(canary)), "{canary}");
+    }
+}
+
+/// C3, B6: a refused secret answers `400` at `/data/attributes/secret/<member>` (or at the
+/// secret) with a static detail: never the value, a member name it does not define, or the
+/// schema's limits. (No tenant type's secret has a `pattern`; the static detail of one is
+/// `core_vault::types`' unit tests.)
+#[sqlx::test(migrations = false)]
+async fn secret_errors_carry_no_value_or_schema_detail(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let long = "vaultLongCanary".repeat(20);
+    let cases = [
+        (
+            json!({"token": 731_904_118}),
+            "/data/attributes/secret/token",
+            "type",
+            "731904118",
+        ),
+        (
+            json!({"token": long}),
+            "/data/attributes/secret/token",
+            "maxLength",
+            "vaultLongCanary",
+        ),
+        (
+            json!({"token": ""}),
+            "/data/attributes/secret/token",
+            "minLength",
+            "minLength",
+        ),
+        (
+            json!({"token": "a", "vaultMemberCanary": "b"}),
+            "/data/attributes/secret",
+            "additionalProperties",
+            "vaultMemberCanary",
+        ),
+        (
+            json!("vaultStringCanary"),
+            "/data/attributes/secret",
+            "type",
+            "vaultStringCanary",
+        ),
+        (json!({}), "/data/attributes/secret/token", "required", "required"),
+    ];
+    for (secret, pointer, constraint, absent) in cases {
+        let (status, body) = h
+            .call(
+                Method::POST,
+                &collection_path(&h.b),
+                &h.b,
+                Some(h.b.admin),
+                Some(credential("deploy", Some(secret.clone()))),
+            )
+            .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{secret}: {body}");
+        let error = &body["errors"][0];
+        assert_eq!(error["source"]["pointer"], json!(pointer), "{secret}: {body}");
+        assert_eq!(error["code"], json!(constraint), "{secret}: {body}");
+        let text = body.to_string();
+        assert!(!text.contains(absent) || absent == constraint, "{secret}: {body}");
+        for limit in ["255", "writeOnly"] {
+            assert!(!text.contains(limit), "{secret}: {body}");
+        }
+    }
+    let (status, body) = h.get(&collection_path(&h.b), &h.b, h.b.admin).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"], json!([]), "a refused secret writes nothing");
+}
+
+/// C4: only the vault's store names `credential_secret` in SQL, and every generic read (list,
+/// get, include, history, the config items, the export) carries the computed attributes only.
+#[sqlx::test(migrations = false)]
+async fn no_generic_read_selects_credential_secret(pool: PgPoolOptions, connect: PgConnectOptions) {
+    // The source: no `FROM`/`JOIN` of a secret table outside the store.
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let mut offending = Vec::new();
+    let mut pending = vec![root];
+    while let Some(dir) = pending.pop() {
+        for entry in std::fs::read_dir(&dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                if !path.ends_with("target") {
+                    pending.push(path);
+                }
+                continue;
+            }
+            if path.extension().is_none_or(|e| e != "rs")
+                || path.ends_with("vault/store.rs")
+                || path.ends_with("authz_it/vault.rs")
+            {
+                continue;
+            }
+            let text = std::fs::read_to_string(&path).unwrap().to_lowercase();
+            for table in ["credential_secret", "platform_credential_secret"] {
+                if [
+                    format!("from {table}"),
+                    format!("join {table}"),
+                    format!("into {table}"),
+                ]
+                .iter()
+                .any(|sql| text.contains(sql.as_str()))
+                {
+                    offending.push(path.display().to_string());
+                }
+            }
+        }
+    }
+    assert_eq!(offending, Vec::<String>::new());
+
+    // The routes: a canary set through the route is in none of their answers.
+    let h = Harness::new(pool, connect).await;
+    let canary = "vaultReadCanary4Tq";
+    let id = created(&h, &h.b, "deploy", Some(token(canary))).await;
+    let mut admin = h.tdb.admin().await;
+    sqlx::query(
+        "INSERT INTO credential_test (id, tenant_id, credential_id, status, code, duration_ms, tested_at, updated_at) \
+         VALUES ($1, $2, $3, 'PASSED', 'OK', 12, now(), now())",
+    )
+    .bind(Uuid::now_v7())
+    .bind(h.b.uuid())
+    .bind(Uuid::parse_str(&id).unwrap())
+    .execute(&mut admin)
+    .await
+    .unwrap();
+    let reads = [
+        collection_path(&h.b),
+        item(&h.b, &id),
+        api_path(&h.b, &format!("{CREDENTIALS}/{id}/_history")),
+        api_path(&h.b, "credential-tests?include=credential"),
+        config_path(&h.b, "types/credentials/items"),
+    ];
+    for path in &reads {
+        let (status, body) = h.get(path, &h.b, h.b.admin).await;
+        assert_eq!(status, StatusCode::OK, "{path}: {body}");
+        let text = body.to_string();
+        assert!(!text.contains(canary), "{path}: {body}");
+        assert!(!text.contains("envelope"), "{path}: {body}");
+    }
+    let (_, included) = h
+        .get(&api_path(&h.b, "credential-tests?include=credential"), &h.b, h.b.admin)
+        .await;
+    assert_eq!(
+        included["included"][0]["attributes"]["secretSet"],
+        json!(true),
+        "{included}"
+    );
+    let tree = h.tree(&h.b).await;
+    assert!(!tree.0.iter().any(|f| f.to_string().contains(canary)));
+    let file = tree
+        .0
+        .iter()
+        .find(|f| f["path"] == item_path(CREDENTIALS, "deploy"))
+        .unwrap();
+    assert!(!file["content"].as_str().unwrap().contains("secret"), "{file}");
+}
+
+/// C2, C4, C5: the answers carry the computed attributes on list, get, write and include;
+/// `meta.secretCleared` and `Cache-Control: no-store` follow a secret write; neither `secret` nor
+/// a computed attribute is a query field or an input.
+#[sqlx::test(migrations = false)]
+async fn credentials_answer_the_computed_attributes(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let admin = h.b.admin;
+    let (status, cache, body) = send(
+        &h,
+        Method::POST,
+        &collection_path(&h.b),
+        &h.b,
+        admin,
+        Some(credential("deploy", Some(token("first")))),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    assert_eq!(cache.as_deref(), Some("no-store"));
+    let id = resource_id(&body);
+    let created = attributes(&body).clone();
+    assert_eq!(created["secretSet"], json!(true), "{body}");
+    assert_eq!(created["secretUpdatedBy"], json!(admin.to_string()), "{body}");
+    for name in crate::vault::COMPUTED_ATTRIBUTES {
+        assert!(created.get(name).is_some(), "{name}: {body}");
+    }
+    assert!(body.get("meta").is_none(), "{body}");
+
+    // A description alone: no secret written, no `no-store`, the secret's instant unchanged.
+    let (status, cache, body) = send(
+        &h,
+        Method::PATCH,
+        &item(&h.b, &id),
+        &h.b,
+        admin,
+        Some(update(&id, json!({"description": "again"}))),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_ne!(cache.as_deref(), Some("no-store"));
+    assert_eq!(attributes(&body)["secretUpdatedAt"], created["secretUpdatedAt"]);
+
+    // A rebind without a secret clears it and says so.
+    let (status, cache, body) = send(
+        &h,
+        Method::PATCH,
+        &item(&h.b, &id),
+        &h.b,
+        admin,
+        Some(update(&id, json!({"properties": properties("acme/other")}))),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(cache.as_deref(), Some("no-store"));
+    assert_eq!(body["meta"]["secretCleared"], json!(true), "{body}");
+    assert_eq!(attributes(&body)["secretSet"], json!(false), "{body}");
+    assert_eq!(attributes(&body)["secretUpdatedAt"], Value::Null, "{body}");
+
+    // A normalized-equal binding is no rebind.
+    patched(&h, &h.b, &id, json!({"secret": token("second")})).await;
+    let body = patched(
+        &h,
+        &h.b,
+        &id,
+        json!({"properties": {"apiBaseUrl": "https://API.github.com:443/", "repository": "acme/other"}}),
+    )
+    .await;
+    assert!(body.get("meta").is_none(), "{body}");
+    assert_eq!(attributes(&body)["secretSet"], json!(true), "{body}");
+
+    // List and get carry them; a sparse fieldset names fields only.
+    let (_, list) = h.get(&collection_path(&h.b), &h.b, admin).await;
+    assert_eq!(list["data"][0]["attributes"]["secretSet"], json!(true), "{list}");
+    let (status, sparse) = h
+        .get(
+            &api_path(&h.b, &format!("{CREDENTIALS}/{id}?fields[credentials]=name")),
+            &h.b,
+            admin,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{sparse}");
+    assert_eq!(attributes(&sparse), &json!({"name": "deploy"}), "{sparse}");
+
+    // Not query fields.
+    for query in [
+        "fields[credentials]=secretSet",
+        "fields[credentials]=secret",
+        "filter[secretSet][eq]=true",
+        "filter[secret][eq]=x",
+        "sort=lastTestedAt",
+        "sort=secret",
+    ] {
+        let (status, body) = h
+            .get(&api_path(&h.b, &format!("{CREDENTIALS}?{query}")), &h.b, admin)
+            .await;
+        assert_eq!(
+            (status, code(&body)),
+            (StatusCode::BAD_REQUEST, "INVALID_QUERY"),
+            "{query}: {body}"
+        );
+    }
+
+    // Not inputs: refused like an unknown attribute.
+    let (status, body) = h
+        .call(
+            Method::PATCH,
+            &item(&h.b, &id),
+            &h.b,
+            Some(admin),
+            Some(update(&id, json!({"secretSet": false}))),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(body["errors"][0]["code"], json!("unknownAttribute"), "{body}");
+
+    // C8: the type is fixed at create, and must allow a tenant.
+    let (status, body) = h
+        .call(
+            Method::PATCH,
+            &item(&h.b, &id),
+            &h.b,
+            Some(admin),
+            Some(update(&id, json!({"credentialType": "smtp-login"}))),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(
+        body["errors"][0]["source"]["pointer"],
+        json!("/data/attributes/credentialType")
+    );
+    let mut admin_db = h.tdb.admin().await;
+    sqlx::query("UPDATE credential_type SET scopes = '[\"platform\"]' WHERE tenant_id = $1")
+        .bind(h.b.uuid())
+        .execute(&mut admin_db)
+        .await
+        .unwrap();
+    let (status, body) = h
+        .call(
+            Method::POST,
+            &collection_path(&h.b),
+            &h.b,
+            Some(admin),
+            Some(credential("relay", None)),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(body["errors"][0]["code"], json!("credentialTypeNotAllowed"), "{body}");
+    assert_eq!(
+        body["errors"][0]["source"]["pointer"],
+        json!("/data/attributes/credentialType")
+    );
+
+    // C2: properties against the type's schema.
+    sqlx::query("UPDATE credential_type SET scopes = '[\"tenant\"]' WHERE tenant_id = $1")
+        .bind(h.b.uuid())
+        .execute(&mut admin_db)
+        .await
+        .unwrap();
+    let (status, body) = h
+        .call(
+            Method::PATCH,
+            &item(&h.b, &id),
+            &h.b,
+            Some(admin),
+            Some(update(
+                &id,
+                json!({"properties": {"apiBaseUrl": "http://plain.example.com", "repository": "a/b"}}),
+            )),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(
+        body["errors"][0]["source"]["pointer"],
+        json!("/data/attributes/properties/apiBaseUrl"),
+        "{body}"
+    );
+}
+
+/// C3, C4: an apply that changes a description keeps the secret and its instant.
+#[sqlx::test(migrations = false)]
+async fn apply_that_changes_a_description_keeps_the_secret(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let id = created(&h, &h.b, "deploy", Some(token("kept"))).await;
+    let before = fetched(&h, &h.b, &id).await;
+    let mut tree = h.tree(&h.b).await.authored();
+    tree.edit(&item_path(CREDENTIALS, "deploy"), |item| {
+        item["description"] = json!("described by an apply");
+    });
+    let (status, plan) = h.plan(&h.b, h.b.admin, &tree, json!({})).await;
+    assert_eq!(status, StatusCode::OK, "{plan}");
+    assert_eq!(plan["data"]["attributes"]["destructive"], json!(false), "{plan}");
+    let (status, applied) = h.apply(&h.b, h.b.admin, &tree, &plan, json!({})).await;
+    assert_eq!(status, StatusCode::CREATED, "{applied}");
+    let after = fetched(&h, &h.b, &id).await;
+    assert_eq!(attributes(&after)["description"], json!("described by an apply"));
+    assert_eq!(attributes(&after)["secretSet"], json!(true), "{after}");
+    assert_eq!(
+        attributes(&after)["secretUpdatedAt"],
+        attributes(&before)["secretUpdatedAt"]
+    );
+}
+
+/// C3 (P10): the published item schema of `credentials` names no secret, the package checks
+/// pass, and the served type schema and items carry none.
+#[sqlx::test(migrations = false)]
+async fn the_item_schema_has_no_secret(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let published: Value = serde_json::from_str(include_str!(
+        "../../../../schemas/config/types/credentials.v1.schema.json"
+    ))
+    .unwrap();
+    let names: Vec<&String> = published["properties"].as_object().unwrap().keys().collect();
+    assert!(!names.iter().any(|n| n.to_lowercase().contains("secret")), "{names:?}");
+    let registry = crate::wiring::registry().unwrap();
+    assert_eq!(
+        core_metadata::checks::config_type_problems(&registry),
+        Vec::<String>::new()
+    );
+    let generated = core_metadata::schema::config_type_schema(
+        registry.get(CREDENTIALS).unwrap(),
+        core_metadata::config::CORE_PACKAGE,
+    );
+    assert!(generated["properties"].get("secret").is_none(), "{generated}");
+
+    let h = Harness::new(pool, connect).await;
+    created(&h, &h.b, "deploy", Some(token("hidden"))).await;
+    let (status, served) = h.get(&config_path(&h.b, "types/credentials"), &h.b, h.b.admin).await;
+    assert_eq!(status, StatusCode::OK, "{served}");
+    assert!(!served.to_string().contains("\"secret\""), "{served}");
+    let (status, items) = h
+        .get(&config_path(&h.b, "types/credentials/items"), &h.b, h.b.admin)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{items}");
+    assert!(!items.to_string().contains("secret"), "{items}");
+}
+
+/// C7: a plan step that changes a binding property is destructive, with and without a secret
+/// set; a description or a normalized-equal binding is not; the apply clears the secret.
+#[sqlx::test(migrations = false)]
+async fn a_plan_that_changes_a_binding_property_is_destructive(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let with = created(&h, &h.b, "with-secret", Some(token("bound"))).await;
+    created(&h, &h.b, "without-secret", None).await;
+    let base = h.tree(&h.b).await.authored();
+    for name in ["with-secret", "without-secret"] {
+        let mut tree = base.clone();
+        tree.edit(&item_path(CREDENTIALS, name), |item| {
+            item["properties"]["repository"] = json!("acme/moved");
+        });
+        let (status, plan) = h.plan(&h.b, h.b.admin, &tree, json!({})).await;
+        assert_eq!(status, StatusCode::OK, "{plan}");
+        let steps = plan["data"]["attributes"]["steps"].as_array().unwrap();
+        assert_eq!(steps.len(), 1, "{plan}");
+        assert_eq!(steps[0]["action"], json!("update"), "{plan}");
+        assert_eq!(steps[0]["destructive"], json!(true), "{name}: {plan}");
+        assert_eq!(plan["data"]["attributes"]["destructive"], json!(true), "{plan}");
+    }
+    for edit in [
+        json!({"description": "only words"}),
+        json!({"properties": {"apiBaseUrl": "https://api.github.com/", "repository": "acme/site"}}),
+    ] {
+        let mut tree = base.clone();
+        tree.edit(&item_path(CREDENTIALS, "with-secret"), |item| {
+            for (key, value) in edit.as_object().unwrap() {
+                item[key] = value.clone();
+            }
+        });
+        let (status, plan) = h.plan(&h.b, h.b.admin, &tree, json!({})).await;
+        assert_eq!(status, StatusCode::OK, "{plan}");
+        assert_eq!(
+            plan["data"]["attributes"]["destructive"],
+            json!(false),
+            "{edit}: {plan}"
+        );
+    }
+    let mut tree = base.clone();
+    tree.edit(&item_path(CREDENTIALS, "with-secret"), |item| {
+        item["properties"]["repository"] = json!("acme/moved");
+    });
+    let (_, plan) = h.plan(&h.b, h.b.admin, &tree, json!({})).await;
+    let (status, applied) = h
+        .apply(&h.b, h.b.admin, &tree, &plan, json!({"allowDestructive": true}))
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{applied}");
+    let after = fetched(&h, &h.b, &with).await;
+    assert_eq!(attributes(&after)["secretSet"], json!(false), "{after}");
+    let audits = audited(&h, &h.b, &with, 4).await;
+    assert_eq!(
+        types(&audits),
+        [
+            "vault-credential.created",
+            "vault-credential.secret-set",
+            "vault-credential.updated",
+            "vault-credential.secret-cleared",
+        ],
+        "{audits:?}"
+    );
+    assert_eq!(audits[3].1, json!({"reason": "binding-changed"}));
+}
+
+/// C8: a plan that changes a credential's type replaces it.
+#[sqlx::test(migrations = false)]
+async fn a_plan_that_changes_the_type_is_a_replace(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    created(&h, &h.b, "deploy", Some(token("typed"))).await;
+    let mut tree = h.tree(&h.b).await.authored();
+    tree.edit(&item_path(CREDENTIALS, "deploy"), |item| {
+        item["credentialType"] = json!("smtp-login");
+    });
+    let (status, plan) = h.plan(&h.b, h.b.admin, &tree, json!({})).await;
+    assert_eq!(status, StatusCode::OK, "{plan}");
+    assert!(step_of(&plan, CREDENTIALS, "replace").is_some(), "{plan}");
+    assert_eq!(plan["data"]["attributes"]["destructive"], json!(true), "{plan}");
+}
+
+/// C9: an apply whose caller reads credentials but lacks `MANAGE_CREDENTIALS` refuses a
+/// credentials step.
+#[sqlx::test(migrations = false)]
+async fn apply_without_manage_credentials_refuses_a_credentials_step(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    created(&h, &h.b, "deploy", None).await;
+    let mut permissions = SETUP.to_vec();
+    permissions.push("VIEW_CREDENTIALS");
+    let deployer = h.on_profile(&h.b, "Deployers", &permissions).await;
+    let mut tree = h.tree(&h.b).await.authored();
+    tree.edit(&item_path(CREDENTIALS, "deploy"), |item| {
+        item["description"] = json!("by a deployer");
+    });
+    let (status, plan) = h.plan(&h.b, deployer, &tree, json!({})).await;
+    assert_eq!(status, StatusCode::OK, "{plan}");
+    let (status, refused) = h.apply(&h.b, deployer, &tree, &plan, json!({})).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{refused}");
+    assert_eq!(refused["errors"][0]["code"], "FORBIDDEN", "{refused}");
+    assert_eq!(
+        refused["errors"][0]["detail"],
+        "Insufficient permissions for edit on credentials"
+    );
+    let (status, applied) = h.apply(&h.b, h.b.admin, &tree, &plan, json!({})).await;
+    assert_eq!(status, StatusCode::CREATED, "{applied}");
+}
+
+/// C9: `VIEW_CREDENTIALS` lists and reads credentials with their computed attributes, and
+/// writes none: a test (`POST credential-tests`, a write of the credential's state) is `403`.
+#[sqlx::test(migrations = false)]
+async fn view_credentials_reads_and_cannot_test(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let id = created(&h, &h.b, "deploy", Some(token("viewed"))).await;
+    let viewer = h.user(&h.b, "viewer@tenant-b.example.com", "Standard User").await;
+    let (status, list) = h.get(&collection_path(&h.b), &h.b, viewer).await;
+    assert_eq!(status, StatusCode::OK, "{list}");
+    assert_eq!(list["data"][0]["attributes"]["secretSet"], json!(true), "{list}");
+    let (status, one) = h.get(&item(&h.b, &id), &h.b, viewer).await;
+    assert_eq!(status, StatusCode::OK, "{one}");
+    let forbidden = (StatusCode::FORBIDDEN, "FORBIDDEN");
+    let (status, body) = h
+        .call(
+            Method::POST,
+            &collection_path(&h.b),
+            &h.b,
+            Some(viewer),
+            Some(credential("other", None)),
+        )
+        .await;
+    assert_eq!((status, code(&body)), forbidden, "{body}");
+    let (status, body) = h
+        .call(
+            Method::PATCH,
+            &item(&h.b, &id),
+            &h.b,
+            Some(viewer),
+            Some(update(&id, json!({"secret": token("theirs")}))),
+        )
+        .await;
+    assert_eq!((status, code(&body)), forbidden, "{body}");
+    let (status, body) = h.delete(&h.b, viewer, CREDENTIALS, &id).await;
+    assert_eq!((status, code(&body)), forbidden, "{body}");
+    let test = json!({"data": {"type": "credential-tests", "relationships": {
+        "credential": {"data": {"type": CREDENTIALS, "id": id}}}}});
+    let (status, body) = h
+        .call(
+            Method::POST,
+            &api_path(&h.b, "credential-tests"),
+            &h.b,
+            Some(viewer),
+            Some(test),
+        )
+        .await;
+    assert_eq!((status, code(&body)), forbidden, "{body}");
+    assert_eq!(attributes(&fetched(&h, &h.b, &id).await)["secretSet"], json!(true));
+    assert_eq!(attributes(&fetched(&h, &h.b, &id).await)["lastTestedAt"], Value::Null);
+}
+
+/// C10: on a PAT, a write that sets or clears a secret or changes a binding property needs the
+/// tenant's consent; a session never does.
+#[sqlx::test(migrations = false)]
+async fn a_pat_needs_consent_to_set_clear_or_rebind(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let admin = h.b.admin;
+    let refused = (StatusCode::FORBIDDEN, NEEDS_SESSION);
+    let collection = collection_path(&h.b);
+    let (status, body) = pat(
+        &h,
+        Method::POST,
+        &collection,
+        &h.b,
+        admin,
+        Some(credential("deploy", Some(token("by-pat")))),
+    )
+    .await;
+    assert_eq!((status, code(&body)), refused, "{body}");
+    let (status, body) = pat(
+        &h,
+        Method::POST,
+        &collection,
+        &h.b,
+        admin,
+        Some(credential("deploy", None)),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let id = resource_id(&body);
+    let path = item(&h.b, &id);
+    for attributes in [
+        json!({"secret": token("by-pat")}),
+        json!({"secret": null}),
+        json!({"properties": properties("acme/elsewhere")}),
+        json!({"description": "and moved", "properties": properties("acme/elsewhere")}),
+    ] {
+        let (status, body) = pat(
+            &h,
+            Method::PATCH,
+            &path,
+            &h.b,
+            admin,
+            Some(update(&id, attributes.clone())),
+        )
+        .await;
+        assert_eq!((status, code(&body)), refused, "{attributes}: {body}");
+    }
+    // A session needs no consent.
+    patched(&h, &h.b, &id, json!({"secret": token("by-session")})).await;
+    consent(&h, &h.b).await;
+    let (status, body) = pat(
+        &h,
+        Method::PATCH,
+        &path,
+        &h.b,
+        admin,
+        Some(update(&id, json!({"secret": token("by-pat")}))),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (status, body) = pat(
+        &h,
+        Method::PATCH,
+        &path,
+        &h.b,
+        admin,
+        Some(update(&id, json!({"properties": properties("acme/elsewhere")}))),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["meta"]["secretCleared"], json!(true), "{body}");
+}
+
+/// C10: a PAT may change a description, a display name or `active`, and the secret stays; it
+/// may test a credential without the tenant's consent (a test writes no secret).
+#[sqlx::test(migrations = false)]
+async fn a_pat_may_change_a_description_and_test(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let (port, _) = crate::testing::https_server(answer("200 OK", r#"{"permissions": {"push": true}}"#)).await;
+    let h = with_stand_in(pool, connect, port, &[]).await;
+    let local = at_stand_in(&h, &h.b, "tested", port, "patTested").await;
+    let (status, body) = pat(
+        &h,
+        Method::POST,
+        &api_path(&h.b, "credential-tests"),
+        &h.b,
+        h.b.admin,
+        Some(test_body("credential-tests", CREDENTIALS, &local)),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    assert_eq!(attributes(&body)["code"], json!("OK"), "{body}");
+    let id = created(&h, &h.b, "deploy", Some(token("kept"))).await;
+    let path = item(&h.b, &id);
+    for change in [
+        json!({"description": "by a PAT"}),
+        json!({"displayName": "Deploy"}),
+        json!({"active": false}),
+        json!({"properties": properties("acme/site")}),
+    ] {
+        let (status, body) = pat(
+            &h,
+            Method::PATCH,
+            &path,
+            &h.b,
+            h.b.admin,
+            Some(update(&id, change.clone())),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{change}: {body}");
+        assert_eq!(attributes(&body)["secretSet"], json!(true), "{body}");
+    }
+}
+
+/// C19: creates, updates, secret sets, clears (explicit and by a binding change), deletes and
+/// tests are audited with their details, never with a value.
+#[sqlx::test(migrations = false)]
+async fn secret_writes_clears_deletes_and_tests_are_audited(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let (port, _) = crate::testing::https_server(answer("200 OK", r#"{"permissions": {"push": false}}"#)).await;
+    let h = with_stand_in(pool, connect, port, &[]).await;
+    let local = at_stand_in(&h, &h.b, "tested", port, "auditedValue0").await;
+    tested(&h, &h.b, &local).await;
+    let audits = audited(&h, &h.b, &local, 3).await;
+    assert_eq!(
+        types(&audits),
+        [
+            "vault-credential.created",
+            "vault-credential.secret-set",
+            "vault-credential.tested"
+        ],
+        "{audits:?}"
+    );
+    assert_eq!(audits[2].1, json!({"status": "FAILED", "code": "INSUFFICIENT_ACCESS"}));
+    let id = created(&h, &h.b, "deploy", Some(token("auditedValue1"))).await;
+    patched(&h, &h.b, &id, json!({"description": "changed"})).await;
+    patched(&h, &h.b, &id, json!({"secret": token("auditedValue2")})).await;
+    patched(&h, &h.b, &id, json!({"secret": null})).await;
+    patched(&h, &h.b, &id, json!({"secret": token("auditedValue3")})).await;
+    patched(&h, &h.b, &id, json!({"properties": properties("acme/moved")})).await;
+    let (status, body) = h.delete(&h.b, h.b.admin, CREDENTIALS, &id).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    let audits = audited(&h, &h.b, &id, 10).await;
+    assert_eq!(
+        types(&audits),
+        [
+            "vault-credential.created",
+            "vault-credential.secret-set",
+            "vault-credential.updated",
+            "vault-credential.secret-set",
+            "vault-credential.secret-cleared",
+            "vault-credential.secret-set",
+            "vault-credential.updated",
+            "vault-credential.secret-cleared",
+            "vault-credential.deleted",
+        ],
+        "{audits:?}"
+    );
+    assert_eq!(
+        audits[0].1,
+        json!({"credentialType": "github-token", "secretSet": true, "properties": properties("acme/site")})
+    );
+    assert_eq!(
+        audits[2].1,
+        json!({"changed": ["description"], "properties": properties("acme/site")})
+    );
+    assert_eq!(audits[4].1, json!({"reason": "explicit"}));
+    assert_eq!(audits[7].1, json!({"reason": "binding-changed"}));
+    assert_eq!(audits[8].1, json!({"credentialType": "github-token"}));
+    let text = format!("{audits:?}");
+    assert!(!text.contains("auditedValue"), "{text}");
+}
+
+/// C22, B5: `quota.credentials` is a count quota: past it a create is `409 QUOTA_EXCEEDED`.
+#[sqlx::test(migrations = false)]
+async fn quota_credentials_is_quota_exceeded(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::with_settings(pool, connect, &[("quota.credentials", "1")]).await;
+    created(&h, &h.b, "first", None).await;
+    let (status, body) = h
+        .call(
+            Method::POST,
+            &collection_path(&h.b),
+            &h.b,
+            Some(h.b.admin),
+            Some(credential("second", Some(token("over")))),
+        )
+        .await;
+    assert_eq!(
+        (status, code(&body)),
+        (StatusCode::CONFLICT, "QUOTA_EXCEEDED"),
+        "{body}"
+    );
+    assert!(!body.to_string().contains("over\""), "{body}");
+}
+
+/// C22: a secret whose RFC 8785 form passes `vault.secret.max-bytes` is refused at the secret.
+#[sqlx::test(migrations = false)]
+async fn an_oversized_secret_is_refused(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::with_settings(pool, connect, &[("vault.secret.max-bytes", "256")]).await;
+    // `{"token":"…"}` is 12 bytes and the value.
+    let (status, body) = h
+        .call(
+            Method::POST,
+            &collection_path(&h.b),
+            &h.b,
+            Some(h.b.admin),
+            Some(credential("big", Some(token(&"b".repeat(245))))),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(body["errors"][0]["code"], json!("maxBytes"), "{body}");
+    assert_eq!(
+        body["errors"][0]["source"]["pointer"],
+        json!("/data/attributes/secret"),
+        "{body}"
+    );
+    assert!(!body.to_string().contains("bbbb"), "{body}");
+    created(&h, &h.b, "fits", Some(token(&"b".repeat(244)))).await;
+}
+
+// ---- Stage C: tests, platform credentials and the read capability (spec p3/05 C11–C19) ----
+
+const PLATFORM_CREDENTIALS: &str = "platform-credentials";
+const SMTP_READ: &str = "/internal/vault/capabilities/notify.smtp/reads";
+
+/// A whole HTTP/1.1 answer for the stand-in destination.
+fn answer(status: &str, body: &str) -> String {
+    format!(
+        "HTTP/1.1 {status}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+        body.len()
+    )
+}
+
+fn local(port: u16) -> Value {
+    json!({"apiBaseUrl": format!("https://localhost:{port}"), "repository": "acme/site"})
+}
+
+/// A harness whose egress policy lets `localhost:<port>` through (the stand-in's address).
+async fn with_stand_in(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+    port: u16,
+    settings: &[(&str, &str)],
+) -> Harness {
+    let hosts = format!("[\"localhost:{port}\"]");
+    let mut all = vec![("net.egress.allowed-hosts", hosts.as_str())];
+    all.extend_from_slice(settings);
+    Harness::with_settings(pool, connect, &all).await
+}
+
+/// Creates a `github-token` credential at the stand-in on `port`: its id.
+async fn at_stand_in(h: &Harness, tenant: &T, name: &str, port: u16, secret: &str) -> String {
+    let body = json!({"data": {"type": CREDENTIALS, "attributes": {
+        "name": name, "credentialType": "github-token", "properties": local(port), "secret": token(secret)}}});
+    let (status, body) = h
+        .call(
+            Method::POST,
+            &collection_path(tenant),
+            tenant,
+            Some(tenant.admin),
+            Some(body),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    resource_id(&body)
+}
+
+fn test_body(kind: &str, credential_kind: &str, id: &str) -> Value {
+    json!({"data": {"type": kind, "relationships": {"credential": {"data": {"type": credential_kind, "id": id}}}}})
+}
+
+/// `POST /api/credential-tests` of `id` as `user`: status, `Retry-After` and body.
+async fn tested_as(h: &Harness, tenant: &T, user: Uuid, id: &str) -> (StatusCode, Option<String>, Value) {
+    let response = h
+        .send(
+            Method::POST,
+            &api_path(tenant, "credential-tests"),
+            tenant,
+            Some(user),
+            Some(test_body("credential-tests", CREDENTIALS, id)),
+        )
+        .await;
+    let retry = response
+        .headers()
+        .get("retry-after")
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_owned);
+    let (status, body) = read(response).await;
+    (status, retry, body)
+}
+
+async fn tested(h: &Harness, tenant: &T, id: &str) -> Value {
+    let (status, _, body) = tested_as(h, tenant, tenant.admin, id).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    body
+}
+
+/// C15, C17: a `github-token` test against a local HTTPS stand-in (the test-only CA, its port in
+/// `net.egress.allowed-hosts`) passes on `push: true`, with the token as a bearer, and copies its
+/// result to the credential; the list and the row read back on the log routes, which refuse edits.
+#[sqlx::test(migrations = false)]
+async fn github_token_test_passes_against_a_local_https_server(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let (port, heads) =
+        crate::testing::https_server(answer("200 OK", r#"{"permissions": {"push": true, "pull": true}}"#)).await;
+    let h = with_stand_in(pool, connect, port, &[]).await;
+    let id = at_stand_in(&h, &h.b, "deploy", port, "ghTokenPass1").await;
+    let body = tested(&h, &h.b, &id).await;
+    let row = attributes(&body);
+    assert_eq!(row["status"], json!("PASSED"), "{body}");
+    assert_eq!(row["code"], json!("OK"), "{body}");
+    assert_eq!(row["httpStatus"], json!(200), "{body}");
+    assert!(row["durationMs"].as_u64().is_some(), "{body}");
+    assert_eq!(
+        body["data"]["relationships"]["testedBy"]["data"]["id"],
+        json!(h.b.admin.to_string()),
+        "{body}"
+    );
+    assert_eq!(
+        body["data"]["relationships"]["credential"]["data"]["id"],
+        json!(id),
+        "{body}"
+    );
+    let heads = heads.lock().unwrap().clone();
+    assert_eq!(heads.len(), 1, "{heads:?}");
+    assert!(heads[0].starts_with("GET /repos/acme/site HTTP/1.1"), "{heads:?}");
+    assert!(
+        heads[0].to_lowercase().contains("authorization: bearer ghtokenpass1"),
+        "{heads:?}"
+    );
+    let credential = attributes(&fetched(&h, &h.b, &id).await).clone();
+    assert_eq!(credential["lastTestStatus"], json!("PASSED"));
+    assert_eq!(credential["lastTestCode"], json!("OK"));
+    assert_eq!(credential["lastTestedAt"], row["testedAt"]);
+    let test_id = resource_id(&body);
+    let (status, list) = h.get(&api_path(&h.b, "credential-tests"), &h.b, h.b.admin).await;
+    assert_eq!(status, StatusCode::OK, "{list}");
+    assert_eq!(list["data"][0]["id"], json!(test_id), "{list}");
+    let one = api_path(&h.b, &format!("credential-tests/{test_id}"));
+    let (status, got) = h.get(&one, &h.b, h.b.admin).await;
+    assert_eq!(status, StatusCode::OK, "{got}");
+    let (status, body) = h
+        .call(
+            Method::PATCH,
+            &one,
+            &h.b,
+            Some(h.b.admin),
+            Some(json!({"data": {"type": "credential-tests", "id": test_id, "attributes": {"code": "OK"}}})),
+        )
+        .await;
+    assert!(status.is_client_error(), "{status}: {body}");
+    let (status, body) = h.delete(&h.b, h.b.admin, "credential-tests", &test_id).await;
+    assert!(status.is_client_error(), "{status}: {body}");
+}
+
+/// C17: `push: false` is `FAILED INSUFFICIENT_ACCESS`.
+#[sqlx::test(migrations = false)]
+async fn push_false_is_insufficient_access(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let (port, _) = crate::testing::https_server(answer("200 OK", r#"{"permissions": {"push": false}}"#)).await;
+    let h = with_stand_in(pool, connect, port, &[]).await;
+    let id = at_stand_in(&h, &h.b, "deploy", port, "ghTokenRead").await;
+    let body = tested(&h, &h.b, &id).await;
+    assert_eq!(attributes(&body)["status"], json!("FAILED"), "{body}");
+    assert_eq!(attributes(&body)["code"], json!("INSUFFICIENT_ACCESS"), "{body}");
+    assert_eq!(attributes(&body)["httpStatus"], json!(200), "{body}");
+}
+
+/// C17: a `401` is `FAILED REJECTED`; a destination outside the policy is `DESTINATION_BLOCKED`
+/// without a call.
+#[sqlx::test(migrations = false)]
+async fn a_401_is_rejected(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let (port, heads) =
+        crate::testing::https_server(answer("401 Unauthorized", r#"{"message": "Bad credentials"}"#)).await;
+    let h = with_stand_in(pool, connect, port, &[]).await;
+    let id = at_stand_in(&h, &h.b, "deploy", port, "ghTokenBad").await;
+    let body = tested(&h, &h.b, &id).await;
+    assert_eq!(attributes(&body)["code"], json!("REJECTED"), "{body}");
+    assert_eq!(attributes(&body)["httpStatus"], json!(401), "{body}");
+    let (other, other_heads) = crate::testing::https_server(answer("200 OK", "{}")).await;
+    let blocked = at_stand_in(&h, &h.b, "elsewhere", other, "ghTokenBlocked").await;
+    let body = tested(&h, &h.b, &blocked).await;
+    assert_eq!(attributes(&body)["code"], json!("DESTINATION_BLOCKED"), "{body}");
+    assert_eq!(attributes(&body)["httpStatus"], Value::Null, "{body}");
+    assert!(other_heads.lock().unwrap().is_empty());
+    assert_eq!(heads.lock().unwrap().len(), 1);
+}
+
+/// C16: the destination's body (here echoing the token and a canary) is never stored, answered,
+/// relayed or logged: only the code is.
+#[sqlx::test(migrations = false)]
+async fn the_answer_body_is_never_stored(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let lines = Lines::default();
+    let _guard = tracing::subscriber::set_default(tracing_subscriber::registry().with(lines.clone()));
+    let canary = "destinationBodyCanary4Kp";
+    let secret = "ghTokenEchoed5Lm";
+    let body = format!(r#"{{"permissions": {{"push": true}}, "note": "{canary}", "echo": "{secret}"}}"#);
+    let (port, _) = crate::testing::https_server(answer("200 OK", &body)).await;
+    let h = with_stand_in(pool, connect, port, &[]).await;
+    let id = at_stand_in(&h, &h.b, "deploy", port, secret).await;
+    let answer = tested(&h, &h.b, &id).await;
+    assert_eq!(attributes(&answer)["code"], json!("OK"), "{answer}");
+    let audits = audited(&h, &h.b, &id, 3).await;
+    assert_eq!(audits.len(), 3, "{audits:?}");
+    for value in [canary, secret] {
+        assert!(!answer.to_string().contains(value), "{answer}");
+        assert_eq!(tables_holding(&h, value).await, Vec::<String>::new(), "{value}");
+        assert_eq!(messages_holding(&h, value).await, Vec::<String>::new(), "{value}");
+        let lines = lines.0.lock().unwrap();
+        assert!(lines.iter().all(|line| !line.contains(value)), "{value}");
+    }
+}
+
+/// C16: an envelope that does not open is `SECRET_UNAVAILABLE` and no call is made; no secret
+/// is `SECRET_MISSING`.
+#[sqlx::test(migrations = false)]
+async fn an_unopenable_secret_is_secret_unavailable(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let (port, heads) = crate::testing::https_server(answer("200 OK", r#"{"permissions": {"push": true}}"#)).await;
+    let h = with_stand_in(pool, connect, port, &[]).await;
+    let id = at_stand_in(&h, &h.b, "deploy", port, "ghTokenSpoiled").await;
+    h.tdb
+        .run_as_platform(&format!(
+            "UPDATE credential_secret SET envelope = overlay(envelope placing \
+             decode(lpad(to_hex(get_byte(envelope, 40) # 1), 2, '0'), 'hex') from 41 for 1) \
+             WHERE credential_id = '{id}'"
+        ))
+        .await;
+    let body = tested(&h, &h.b, &id).await;
+    assert_eq!(attributes(&body)["status"], json!("FAILED"), "{body}");
+    assert_eq!(attributes(&body)["code"], json!("SECRET_UNAVAILABLE"), "{body}");
+    let bare = created(&h, &h.b, "bare", None).await;
+    let body = tested(&h, &h.b, &bare).await;
+    assert_eq!(attributes(&body)["code"], json!("SECRET_MISSING"), "{body}");
+    assert!(heads.lock().unwrap().is_empty());
+}
+
+/// C15: a second test of one credential within `vault.test.min-interval-seconds`, or one past
+/// the tenant's `vault.test.max-per-minute`, is `429 CREDENTIAL_TEST_TOO_SOON` with
+/// `Retry-After`; a refused test spends nothing, and another tenant's budget is its own.
+#[sqlx::test(migrations = false)]
+async fn the_tenant_test_budget_is_enforced(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let (port, heads) = crate::testing::https_server(answer("200 OK", r#"{"permissions": {"push": true}}"#)).await;
+    let h = with_stand_in(
+        pool,
+        connect,
+        port,
+        &[
+            ("vault.test.max-per-minute", "2"),
+            ("vault.test.min-interval-seconds", "600"),
+        ],
+    )
+    .await;
+    let first = at_stand_in(&h, &h.b, "first", port, "ghBudget1").await;
+    let second = at_stand_in(&h, &h.b, "second", port, "ghBudget2").await;
+    let third = at_stand_in(&h, &h.b, "third", port, "ghBudget3").await;
+    tested(&h, &h.b, &first).await;
+    let too_soon = (StatusCode::TOO_MANY_REQUESTS, "CREDENTIAL_TEST_TOO_SOON");
+    let (status, retry, body) = tested_as(&h, &h.b, h.b.admin, &first).await;
+    assert_eq!((status, code(&body)), too_soon, "{body}");
+    let seconds: u64 = retry.unwrap().parse().unwrap();
+    assert!((590..=600).contains(&seconds), "{seconds}");
+    tested(&h, &h.b, &second).await;
+    let (status, retry, body) = tested_as(&h, &h.b, h.b.admin, &third).await;
+    assert_eq!((status, code(&body)), too_soon, "{body}");
+    let seconds: u64 = retry.unwrap().parse().unwrap();
+    assert!((1..=60).contains(&seconds), "{seconds}");
+    // Tenant a's budget is untouched.
+    let theirs = at_stand_in(&h, &h.a, "theirs", port, "ghBudget4").await;
+    tested(&h, &h.a, &theirs).await;
+    assert_eq!(heads.lock().unwrap().len(), 3);
+    // A type without a test is 422 and spends nothing; the stored rows are the three tests.
+    let rows: i64 = sqlx::query_scalar("SELECT count(*) FROM credential_test")
+        .fetch_one(&mut h.tdb.admin().await)
+        .await
+        .unwrap();
+    assert_eq!(rows, 3);
+}
+
+/// C15, spec p2/24: a test writes the credential's state, so it runs only where a `PATCH` of
+/// that credential is admitted, not on the collection's write permission alone. A manager whose
+/// profile hides `properties` (which the vault's update validation reads, so the bundle closes
+/// their updates of `credentials`) still reads the credential, and its test answers what the
+/// `PATCH` answers, `403`, with no test row, no started state and no budget spent: within a budget
+/// of one, another manager's test of another credential still runs.
+#[sqlx::test(migrations = false)]
+async fn a_test_runs_only_where_an_update_is_admitted(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let (port, heads) = crate::testing::https_server(answer("200 OK", r#"{"permissions": {"push": true}}"#)).await;
+    let h = with_stand_in(pool, connect, port, &[("vault.test.max-per-minute", "1")]).await;
+    let refused = at_stand_in(&h, &h.b, "refused", port, "ghRefused1").await;
+    let other = at_stand_in(&h, &h.b, "other", port, "ghOther1").await;
+    let managers = ["API_ACCESS", "VIEW_CREDENTIALS", "MANAGE_CREDENTIALS"];
+    let closed = h.on_profile(&h.b, "Closed managers", &managers).await;
+    let open = h.on_profile(&h.b, "Open managers", &managers).await;
+    let profile = h.profile(&h.b, "Closed managers").await;
+    let collection = h.collection_id(&h.b, CREDENTIALS).await;
+    let field: Uuid = sqlx::query_scalar("SELECT id FROM field WHERE collection_id = $1 AND name = 'properties'")
+        .bind(collection)
+        .fetch_one(&mut h.tdb.admin().await)
+        .await
+        .unwrap();
+    let grant = json!({"profileId": profile, "fieldId": field, "visibility": "HIDDEN"});
+    let (status, body) = h.post(&h.b, h.b.admin, "profile-field-permissions", grant).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+
+    let (status, body) = h.get(&item(&h.b, &refused), &h.b, closed).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (status, patched) = h
+        .patch(&h.b, closed, CREDENTIALS, &refused, json!({"description": "closed"}))
+        .await;
+    assert_eq!(
+        (status, code(&patched)),
+        (StatusCode::FORBIDDEN, "FORBIDDEN"),
+        "{patched}"
+    );
+    let (status, retry, body) = tested_as(&h, &h.b, closed, &refused).await;
+    assert_eq!((status, code(&body)), (StatusCode::FORBIDDEN, "FORBIDDEN"), "{body}");
+    assert_eq!(detail(&body), detail(&patched), "{body}");
+    assert_eq!(retry, None);
+
+    let mut sql = h.tdb.admin().await;
+    let rows: i64 = sqlx::query_scalar("SELECT count(*) FROM credential_test")
+        .fetch_one(&mut sql)
+        .await
+        .unwrap();
+    assert_eq!(rows, 0);
+    let started: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM credential_state WHERE last_test_started_at IS NOT NULL")
+            .fetch_one(&mut sql)
+            .await
+            .unwrap();
+    assert_eq!(started, 0);
+    let spent: i64 = sqlx::query_scalar("SELECT COALESCE(sum(count), 0)::bigint FROM credential_test_budget")
+        .fetch_one(&mut sql)
+        .await
+        .unwrap();
+    assert_eq!(spent, 0);
+    let stored = attributes(&fetched(&h, &h.b, &refused).await).clone();
+    assert_eq!(stored["lastTestedAt"], Value::Null, "{stored}");
+    assert_eq!(stored["lastTestStatus"], Value::Null, "{stored}");
+    assert!(heads.lock().unwrap().is_empty());
+
+    let (status, _, body) = tested_as(&h, &h.b, open, &other).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    assert_eq!(attributes(&body)["code"], json!("OK"), "{body}");
+    assert_eq!(heads.lock().unwrap().len(), 1);
+}
+
+/// The platform credentials' path under the platform admin's tenant.
+fn platform_path(h: &Harness, rest: &str) -> String {
+    format!("/{}/api/admin/{rest}", h.a.slug)
+}
+
+fn smtp(name: &str, host: &str, password: Option<&str>) -> Value {
+    let mut attributes = json!({
+        "name": name,
+        "credentialType": "smtp-login",
+        "properties": {"host": host, "username": "relay-user"},
+    });
+    if let Some(password) = password {
+        attributes["secret"] = json!({"password": password});
+    }
+    json!({"data": {"type": PLATFORM_CREDENTIALS, "attributes": attributes}})
+}
+
+/// Creates a platform `smtp-login` credential as the platform admin: its id.
+async fn platform_created(h: &Harness, name: &str, host: &str, password: Option<&str>) -> String {
+    let (status, body) = h
+        .call(
+            Method::POST,
+            &platform_path(h, PLATFORM_CREDENTIALS),
+            &h.a,
+            Some(h.a.admin),
+            Some(smtp(name, host, password)),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    resource_id(&body)
+}
+
+async fn platform_fetched(h: &Harness, id: &str) -> Value {
+    let (status, body) = h
+        .get(
+            &platform_path(h, &format!("{PLATFORM_CREDENTIALS}/{id}")),
+            &h.a,
+            h.a.admin,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    body
+}
+
+/// Writes the platform value `key` through the platform settings route (an update when it has
+/// one).
+async fn platform_value(h: &Harness, key: &str, value: Value) -> (StatusCode, Value) {
+    let body =
+        json!({"data": {"type": "setting-values", "attributes": {"scope": "platform", "key": key, "value": value}}});
+    let values = platform_path(h, "setting-values");
+    let (status, answer) = h.call(Method::POST, &values, &h.a, Some(h.a.admin), Some(body)).await;
+    if status != StatusCode::CONFLICT {
+        return (status, answer);
+    }
+    let id = answer["errors"][0]["meta"]["id"].as_str().unwrap().to_owned();
+    let body = json!({"data": {"type": "setting-values", "id": id, "attributes": {"value": value}}});
+    h.call(
+        Method::PATCH,
+        &format!("{values}/{id}"),
+        &h.a,
+        Some(h.a.admin),
+        Some(body),
+    )
+    .await
+}
+
+async fn platform_set(h: &Harness, key: &str, value: Value) {
+    let (status, body) = platform_value(h, key, value).await;
+    assert!(status.is_success(), "{key}: {body}");
+}
+
+/// The relay settings `notify.smtp` reads.
+async fn relay(h: &Harness, host: &str, tls: &str, credential: Option<&str>) {
+    platform_set(h, "notify.smtp.host", json!(host)).await;
+    platform_set(h, "notify.smtp.tls", json!(tls)).await;
+    platform_set(h, "notify.smtp.credential", json!(credential)).await;
+}
+
+/// One capability read: status, `Cache-Control`, body.
+async fn smtp_read(h: &Harness) -> (StatusCode, Option<String>, Value) {
+    let response = h
+        .http
+        .post(h.running.url(SMTP_READ))
+        .bearer_auth(TOKEN)
+        .header("content-type", "application/json")
+        .body("{}")
+        .send()
+        .await
+        .unwrap();
+    let cache = response
+        .headers()
+        .get("cache-control")
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_owned);
+    let (status, body) = read(response).await;
+    (status, cache, body)
+}
+
+/// Reads until the answer is `status` (the settings reach the process by broadcast).
+async fn smtp_read_until(h: &Harness, status: StatusCode, code_of: Option<&str>) -> Value {
+    let mut last = Value::Null;
+    for _ in 0..100 {
+        let (got, _, body) = smtp_read(h).await;
+        if got == status && code_of.is_none_or(|c| code(&body) == c) {
+            return body;
+        }
+        last = json!({"status": got.as_u16(), "body": body});
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!("never {status} {code_of:?}: {last}");
+}
+
+/// C11: the platform credentials refuse a PAT in core too (behind the edge's
+/// `pat-no-session-only`), and anyone but a platform admin.
+#[sqlx::test(migrations = false)]
+async fn platform_credentials_refuse_a_pat_in_core_too(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let id = platform_created(&h, "relay", "smtp.example.com", Some("relayPassword1")).await;
+    let collection = platform_path(&h, PLATFORM_CREDENTIALS);
+    let one = platform_path(&h, &format!("{PLATFORM_CREDENTIALS}/{id}"));
+    let tests = platform_path(&h, "platform-credential-tests");
+    let forbidden = StatusCode::FORBIDDEN;
+    for (method, path, body) in [
+        (Method::GET, &collection, None),
+        (Method::GET, &one, None),
+        (Method::POST, &collection, Some(smtp("other", "smtp.example.com", None))),
+        (
+            Method::PATCH,
+            &one,
+            Some(json!({"data": {"type": PLATFORM_CREDENTIALS, "id": id, "attributes": {"description": "x"}}})),
+        ),
+        (Method::DELETE, &one, None),
+        (Method::GET, &tests, None),
+        (
+            Method::POST,
+            &tests,
+            Some(test_body("platform-credential-tests", PLATFORM_CREDENTIALS, &id)),
+        ),
+    ] {
+        let (status, answer) = pat(&h, method.clone(), path, &h.a, h.a.admin, body.clone()).await;
+        assert_eq!(status, forbidden, "{method} {path} by a PAT: {answer}");
+        let theirs = path.replacen(h.a.slug, h.b.slug, 1);
+        let (status, answer) = h.call(method.clone(), &theirs, &h.b, Some(h.b.admin), body).await;
+        assert_eq!(status, forbidden, "{method} {theirs} by a tenant admin: {answer}");
+    }
+    let (status, list) = h.get(&collection, &h.a, h.a.admin).await;
+    assert_eq!(status, StatusCode::OK, "{list}");
+    let row = &list["data"][0];
+    assert_eq!(row["attributes"]["name"], json!("relay"), "{list}");
+    assert_eq!(row["attributes"]["secretSet"], json!(true), "{list}");
+    assert!(!list.to_string().contains("relayPassword1"), "{list}");
+    let (status, body) = h
+        .call(
+            Method::POST,
+            &collection,
+            &h.a,
+            Some(h.a.admin),
+            Some(json!({"data": {"type": PLATFORM_CREDENTIALS, "attributes": {
+                "name": "gh", "credentialType": "github-token",
+                "properties": properties("acme/site")}}})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(body["errors"][0]["code"], json!("credentialTypeNotAllowed"), "{body}");
+}
+
+/// C12, G1, G2: `notify.smtp.credential` must name an `smtp-login` platform credential, and the
+/// credential it names cannot be deleted (`409 IN_USE`) until it names another.
+#[sqlx::test(migrations = false)]
+async fn a_platform_credential_named_by_notify_smtp_credential_is_in_use(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let h = Harness::new(pool, connect).await;
+    let id = platform_created(&h, "relay", "smtp.example.com", Some("relayPassword2")).await;
+    let (status, body) = platform_value(&h, "notify.smtp.credential", json!("missing")).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    platform_set(&h, "notify.smtp.credential", json!("relay")).await;
+    let one = platform_path(&h, &format!("{PLATFORM_CREDENTIALS}/{id}"));
+    let (status, body) = h.call(Method::DELETE, &one, &h.a, Some(h.a.admin), None).await;
+    assert_eq!((status, code(&body)), (StatusCode::CONFLICT, "IN_USE"), "{body}");
+    platform_set(&h, "notify.smtp.credential", Value::Null).await;
+    let (status, body) = h.call(Method::DELETE, &one, &h.a, Some(h.a.admin), None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+}
+
+/// C13: the capability opens only the credential `notify.smtp.credential` names.
+#[sqlx::test(migrations = false)]
+async fn reads_only_the_credential_its_setting_names(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    smtp_read_until(&h, StatusCode::UNPROCESSABLE_ENTITY, Some("CREDENTIAL_UNAVAILABLE")).await;
+    platform_created(&h, "relay-a", "smtp.example.com", Some("passwordOfA")).await;
+    platform_created(&h, "relay-b", "smtp.example.com", Some("passwordOfB")).await;
+    relay(&h, "smtp.example.com", "starttls", Some("relay-b")).await;
+    let body = smtp_read_until(&h, StatusCode::OK, None).await;
+    assert_eq!(
+        body,
+        json!({"credential": "relay-b", "credentialType": "smtp-login",
+            "properties": {"host": "smtp.example.com", "username": "relay-user"},
+            "secret": {"password": "passwordOfB"}})
+    );
+    // The wrong token is 401; another capability is 404.
+    let (status, _) = h
+        .internal(Method::POST, SMTP_READ, Some("wrong"), Some(json!({})))
+        .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let (status, _) = h
+        .internal(
+            Method::POST,
+            "/internal/vault/capabilities/other/reads",
+            Some(TOKEN),
+            Some(json!({})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+/// C13: a credential of another type is `CREDENTIAL_UNAVAILABLE`.
+#[sqlx::test(migrations = false)]
+async fn refuses_another_type(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let id = platform_created(&h, "relay", "smtp.example.com", Some("typedPassword")).await;
+    relay(&h, "smtp.example.com", "tls", Some("relay")).await;
+    smtp_read_until(&h, StatusCode::OK, None).await;
+    // Only a row edited behind the API can hold another type.
+    h.tdb
+        .run_as_platform(&format!(
+            "UPDATE platform_credential SET credential_type = 'github-token' WHERE id = '{id}'"
+        ))
+        .await;
+    let body = smtp_read_until(&h, StatusCode::UNPROCESSABLE_ENTITY, Some("CREDENTIAL_UNAVAILABLE")).await;
+    assert!(!body.to_string().contains("typedPassword"), "{body}");
+}
+
+/// C13: an inactive credential is `CREDENTIAL_UNAVAILABLE`.
+#[sqlx::test(migrations = false)]
+async fn refuses_an_inactive_credential(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let id = platform_created(&h, "relay", "smtp.example.com", Some("inactivePassword")).await;
+    relay(&h, "smtp.example.com", "starttls", Some("relay")).await;
+    smtp_read_until(&h, StatusCode::OK, None).await;
+    let (status, body) = h
+        .call(
+            Method::PATCH,
+            &platform_path(&h, &format!("{PLATFORM_CREDENTIALS}/{id}")),
+            &h.a,
+            Some(h.a.admin),
+            Some(json!({"data": {"type": PLATFORM_CREDENTIALS, "id": id, "attributes": {"active": false}}})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(attributes(&body)["secretSet"], json!(true), "{body}");
+    smtp_read_until(&h, StatusCode::UNPROCESSABLE_ENTITY, Some("CREDENTIAL_UNAVAILABLE")).await;
+}
+
+/// C14: a credential bound to another host is `CREDENTIAL_BINDING_MISMATCH`; the comparison is
+/// normalized; a transport without TLS is `CREDENTIAL_NEEDS_TLS`.
+#[sqlx::test(migrations = false)]
+async fn refuses_a_destination_mismatch(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    platform_created(&h, "relay", "smtp.example.com", Some("boundPassword")).await;
+    relay(&h, "other.example.com", "starttls", Some("relay")).await;
+    smtp_read_until(
+        &h,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        Some("CREDENTIAL_BINDING_MISMATCH"),
+    )
+    .await;
+    platform_set(&h, "notify.smtp.host", json!("SMTP.Example.com.")).await;
+    smtp_read_until(&h, StatusCode::OK, None).await;
+    platform_set(&h, "notify.smtp.tls", json!("none")).await;
+    let body = smtp_read_until(&h, StatusCode::UNPROCESSABLE_ENTITY, Some("CREDENTIAL_NEEDS_TLS")).await;
+    assert!(!body.to_string().contains("boundPassword"), "{body}");
+}
+
+/// C13: a read sets `lastUsedAt`, at most once a minute.
+#[sqlx::test(migrations = false)]
+async fn sets_last_used_at_at_most_once_a_minute(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let id = platform_created(&h, "relay", "smtp.example.com", Some("usedPassword")).await;
+    assert_eq!(attributes(&platform_fetched(&h, &id).await)["lastUsedAt"], Value::Null);
+    relay(&h, "smtp.example.com", "starttls", Some("relay")).await;
+    smtp_read_until(&h, StatusCode::OK, None).await;
+    let first = attributes(&platform_fetched(&h, &id).await)["lastUsedAt"].clone();
+    assert!(first.is_string(), "{first}");
+    smtp_read_until(&h, StatusCode::OK, None).await;
+    assert_eq!(attributes(&platform_fetched(&h, &id).await)["lastUsedAt"], first);
+    h.tdb
+        .run_as_platform(&format!(
+            "UPDATE platform_credential_state SET last_used_at = last_used_at - interval '61 seconds' \
+             WHERE credential_id = '{id}'"
+        ))
+        .await;
+    let moved = attributes(&platform_fetched(&h, &id).await)["lastUsedAt"].clone();
+    smtp_read_until(&h, StatusCode::OK, None).await;
+    let third = attributes(&platform_fetched(&h, &id).await)["lastUsedAt"].clone();
+    assert_ne!(third, moved);
+    assert!(third.as_str() > moved.as_str(), "{third} {moved}");
+}
+
+/// C14: the answer is `Cache-Control: no-store` and its secret reaches no log line or span.
+#[sqlx::test(migrations = false)]
+async fn notify_smtp_answer_is_no_store_and_unlogged(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let lines = Lines::default();
+    let _guard = tracing::subscriber::set_default(tracing_subscriber::registry().with(lines.clone()));
+    let h = Harness::new(pool, connect).await;
+    let canary = "smtpPasswordCanary6Tn";
+    platform_created(&h, "relay", "smtp.example.com", Some(canary)).await;
+    relay(&h, "smtp.example.com", "starttls", Some("relay")).await;
+    smtp_read_until(&h, StatusCode::OK, None).await;
+    let (status, cache, body) = smtp_read(&h).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(cache.as_deref(), Some("no-store"));
+    assert_eq!(body["secret"]["password"], json!(canary));
+    let lines = lines.0.lock().unwrap();
+    assert!(!lines.is_empty());
+    assert!(lines.iter().all(|line| !line.contains(canary)));
+}
+
+/// The platform audit entries of `credential`, oldest first, once `expected` arrived.
+async fn platform_audited(h: &Harness, credential: &str, expected: usize) -> Vec<(String, Value)> {
+    let mut admin = h.tdb.admin().await;
+    let mut rows: Vec<(String, Value)> = Vec::new();
+    for _ in 0..150 {
+        rows = sqlx::query_as(
+            "SELECT event_type, details FROM platform_audit_event WHERE target_id = $1 \
+             AND event_type LIKE 'platform-credential.%' ORDER BY occurred_at, id",
+        )
+        .bind(credential)
+        .fetch_all(&mut admin)
+        .await
+        .unwrap();
+        if rows.len() >= expected {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    rows
+}
+
+/// C19: reads are audited once per window (`vault.read-audit-window-seconds`): the first read is
+/// a `platform-credential.read` entry, and the window closes with one carrying `repeats` (the
+/// reads after the first); the next read opens a new window.
+#[sqlx::test(migrations = false)]
+async fn capability_reads_are_audited_once_per_window_with_repeats(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let id = platform_created(&h, "relay", "smtp.example.com", Some("windowPassword")).await;
+    relay(&h, "smtp.example.com", "starttls", Some("relay")).await;
+    smtp_read_until(&h, StatusCode::OK, None).await;
+    for _ in 0..2 {
+        let (status, _, body) = smtp_read(&h).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+    }
+    let rows = platform_audited(&h, &id, 2).await;
+    let reads: Vec<&Value> = rows
+        .iter()
+        .filter(|(t, _)| t == "platform-credential.read")
+        .map(|(_, d)| d)
+        .collect();
+    assert_eq!(reads.len(), 1, "{rows:?}");
+    assert_eq!(reads[0]["capability"], json!("notify.smtp"));
+    assert_eq!(reads[0]["consumer"], json!("kn-notify"));
+    assert_eq!(reads[0]["coalescing"]["phase"], json!("first"));
+    // The window ends: the next read closes it and opens another.
+    h.tdb
+        .run_as_platform("UPDATE platform_credential_read_window SET ends_at = clock_timestamp() - interval '1 second'")
+        .await;
+    let (status, _, body) = smtp_read(&h).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let rows = platform_audited(&h, &id, 4).await;
+    let reads: Vec<&Value> = rows
+        .iter()
+        .filter(|(t, _)| t == "platform-credential.read")
+        .map(|(_, d)| d)
+        .collect();
+    assert_eq!(reads.len(), 3, "{rows:?}");
+    let closed = reads
+        .iter()
+        .find(|d| d["coalescing"]["phase"] == json!("closed"))
+        .unwrap();
+    assert_eq!(closed["repeats"], json!(2), "{rows:?}");
+    assert_eq!(closed["coalescing"]["windowId"], reads[0]["coalescing"]["windowId"]);
+    assert_eq!(
+        reads
+            .iter()
+            .filter(|d| d["coalescing"]["phase"] == json!("first"))
+            .count(),
+        2
+    );
+    assert!(!format!("{rows:?}").contains("windowPassword"));
+}
+
+/// A stand-in for kn-notify's internal credential-test route: answers `answer`, records bodies.
+async fn notify_stand_in(answer: Value) -> (url::Url, Arc<Mutex<Vec<Value>>>) {
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let bodies = seen.clone();
+    let app = axum::Router::new().route(
+        "/internal/notify/credential-tests",
+        axum::routing::post(move |headers: axum::http::HeaderMap, body: axum::Json<Value>| {
+            let (bodies, answer) = (bodies.clone(), answer.clone());
+            async move {
+                let bearer = headers
+                    .get("authorization")
+                    .and_then(|v| v.to_str().ok())
+                    .map(str::to_owned);
+                bodies.lock().unwrap().push(json!({"bearer": bearer, "body": body.0}));
+                axum::Json(answer)
+            }
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, app).await;
+    });
+    (url::Url::parse(&format!("http://{addr}")).unwrap(), seen)
+}
+
+/// C15, C17, C19: a platform `smtp-login` test is kn-notify's (internal token, the properties
+/// and the opened secret, a bounded timeout), recorded with its code and audited
+/// `platform-credential.tested`; without kn-notify it answers `503` and records nothing.
+#[sqlx::test(migrations = false)]
+async fn platform_smtp_tests_run_through_kn_notify(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let (notify, seen) = notify_stand_in(json!({"status": "FAILED", "code": "REJECTED", "durationMs": 12})).await;
+    let h = Harness::with_notify(pool, connect, &[], Some(notify)).await;
+    let id = platform_created(&h, "relay", "smtp.example.com", Some("notifyPassword")).await;
+    let tests = platform_path(&h, "platform-credential-tests");
+    let (status, body) = h
+        .call(
+            Method::POST,
+            &tests,
+            &h.a,
+            Some(h.a.admin),
+            Some(test_body("platform-credential-tests", PLATFORM_CREDENTIALS, &id)),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    assert_eq!(attributes(&body)["status"], json!("FAILED"), "{body}");
+    assert_eq!(attributes(&body)["code"], json!("REJECTED"), "{body}");
+    assert_eq!(attributes(&body)["testedBy"], Value::Null, "{body}");
+    let seen = seen.lock().unwrap().clone();
+    assert_eq!(seen.len(), 1);
+    assert_eq!(seen[0]["bearer"], json!(format!("Bearer {TOKEN}")));
+    assert_eq!(
+        seen[0]["body"],
+        json!({"credentialType": "smtp-login", "properties": {"host": "smtp.example.com", "username": "relay-user"},
+            "secret": {"password": "notifyPassword"}, "timeoutMs": 10000})
+    );
+    let (status, list) = h.get(&tests, &h.a, h.a.admin).await;
+    assert_eq!(status, StatusCode::OK, "{list}");
+    assert_eq!(list["data"][0]["id"], body["data"]["id"], "{list}");
+    let credential = attributes(&platform_fetched(&h, &id).await).clone();
+    assert_eq!(credential["lastTestCode"], json!("REJECTED"));
+    let rows = platform_audited(&h, &id, 3).await;
+    let tested: Vec<&(String, Value)> = rows.iter().filter(|(t, _)| t == "platform-credential.tested").collect();
+    assert_eq!(tested.len(), 1, "{rows:?}");
+    assert_eq!(tested[0].1, json!({"status": "FAILED", "code": "REJECTED"}));
+    assert!(!format!("{rows:?}").contains("notifyPassword"));
+}
+
+/// C17: without kn-notify an `smtp-login` test is `503` and records nothing.
+#[sqlx::test(migrations = false)]
+async fn an_smtp_test_without_kn_notify_is_unavailable(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let id = platform_created(&h, "relay", "smtp.example.com", Some("lonelyPassword")).await;
+    let (status, body) = h
+        .call(
+            Method::POST,
+            &platform_path(&h, "platform-credential-tests"),
+            &h.a,
+            Some(h.a.admin),
+            Some(test_body("platform-credential-tests", PLATFORM_CREDENTIALS, &id)),
+        )
+        .await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{body}");
+    let rows: i64 = sqlx::query_scalar("SELECT count(*) FROM platform_credential_test")
+        .fetch_one(&mut h.tdb.admin().await)
+        .await
+        .unwrap();
+    assert_eq!(rows, 0);
+}

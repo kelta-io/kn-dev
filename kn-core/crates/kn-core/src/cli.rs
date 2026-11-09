@@ -211,7 +211,8 @@ pub fn main() -> ExitCode {
     };
     match cli.command() {
         Command::Serve => {
-            let (bootstrap, issuer) = match (Bootstrap::from_env(), crate::config::issuer_from_env()) {
+            let declared = [crate::config::VARS];
+            let (bootstrap, issuer) = match (Bootstrap::from_env_with(&declared), crate::config::issuer_from_env()) {
                 (Ok(bootstrap), Ok(issuer)) => (bootstrap, issuer),
                 (bootstrap, issuer) => {
                     if let Err(errors) = bootstrap {
@@ -227,12 +228,25 @@ pub fn main() -> ExitCode {
                 Ok(keys) => std::sync::Arc::new(keys),
                 Err(errors) => return config_errors(&errors),
             };
+            let egress_roots = match crate::config::egress_roots_from_env() {
+                Ok(roots) => std::sync::Arc::new(roots),
+                Err(errors) => return config_errors(&errors),
+            };
+            let notify_internal_url = match crate::config::notify_internal_url_from_env() {
+                Ok(url) => url,
+                Err(errors) => return config_errors(&errors),
+            };
+            let outbound = crate::config::Outbound {
+                egress_roots,
+                notify_internal_url,
+            };
             let segments = CoreSegments::new(issuer.as_ref().map(IssuerBase::path));
             kn_service::serve(crate::BUILD, &bootstrap, |b| {
                 Ok(vec![crate::service(
                     b,
                     segments,
                     field_keys,
+                    outbound,
                     crate::BUILD.name,
                     crate::schema::MIGRATE_COMMAND,
                 )?])
@@ -241,7 +255,7 @@ pub fn main() -> ExitCode {
         Command::Migrate => crate::migrate::main(),
         Command::Outbox { command } => outbox(command),
         Command::Streams { command } => streams(crate::BUILD.name, command),
-        Command::RateAdmission { command } => rate_admission_with(command, &[]),
+        Command::RateAdmission { command } => rate_admission_with(command, &[crate::config::VARS]),
         Command::Events { command } => events(crate::BUILD.name, command),
         Command::Protection { command } => crate::protection::protection(command),
         Command::Ui { command } => ui(command),
@@ -252,7 +266,7 @@ pub fn main() -> ExitCode {
 /// `ui reset …`: reads only the `DATABASE_*` values. Exit `0` when done, `1` when refused or
 /// failed, `78` on a config problem.
 pub fn ui(command: UiCommand) -> ExitCode {
-    ui_with(command, &[])
+    ui_with(command, &[crate::config::VARS])
 }
 
 /// [`ui`] in a binary that also runs other services: the config read accepts the `KN_*` names
@@ -268,7 +282,7 @@ pub fn ui_with(command: UiCommand, declared: &[ServiceVars]) -> ExitCode {
 /// `config …`: reads only the `DATABASE_*` values. Exit `0` when done, `1` when it failed or
 /// refused (an unknown type or tenant), `78` on a config problem.
 pub fn config(command: ConfigCommand) -> ExitCode {
-    config_with(command, &[])
+    config_with(command, &[crate::config::VARS])
 }
 
 /// [`config`] in a binary that also runs other services (the all-in-one `kn`): the config read
@@ -509,7 +523,7 @@ async fn move_global_head(tx: &mut PlatformTx<'_>) -> Result<(), sqlx::Error> {
 /// `events …`: reads the `DATABASE_*` values, and the `NATS_*` values to replay. Exit `0` when
 /// done, `1` when it failed or found nothing to act on, `78` on a config problem.
 pub fn events(binary: &'static str, command: EventsCommand) -> ExitCode {
-    events_with(binary, command, &[])
+    events_with(binary, command, &[crate::config::VARS])
 }
 
 /// [`events`] in a binary that also runs other services: the config read accepts the `KN_*`
@@ -532,7 +546,7 @@ pub fn events_with(binary: &'static str, command: EventsCommand, declared: &[Ser
 /// `outbox …` on kn-core's own outbox: reads only the `DATABASE_*` values. Exit `0` when done,
 /// `1` when it failed or found nothing to act on, `78` on a config problem.
 pub fn outbox(command: OutboxCommand) -> ExitCode {
-    outbox_with(command, &[], &[])
+    outbox_with(command, &[crate::config::VARS], &[])
 }
 
 /// [`outbox`] in a binary that also runs other services (the all-in-one `kn`): the config read
@@ -640,7 +654,7 @@ fn stream_config(declared: &[ServiceVars]) -> Result<(NatsBootstrap, DatabaseBoo
 /// all-in-one binary). Exit `0` when done, `1` when it failed, `78` on a config problem (every
 /// bad value of both at once).
 pub fn streams(binary: &'static str, command: StreamsCommand) -> ExitCode {
-    streams_with(binary, command, &[])
+    streams_with(binary, command, &[crate::config::VARS])
 }
 
 /// [`streams`] in a binary that also runs other services: the config read accepts the `KN_*`
@@ -825,6 +839,7 @@ mod tests {
             &bootstrap(),
             CoreSegments::new(None),
             crate::testing::test_field_keys(),
+            crate::config::Outbound::webpki(),
             crate::BUILD.name,
             crate::schema::MIGRATE_COMMAND,
         )

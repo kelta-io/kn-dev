@@ -6,6 +6,11 @@ can still read are `KELTA_ENCRYPTION_KEY_PREVIOUS`, a comma-separated list of Ba
 envelope names its key by `kid`, the first 8 bytes of a one-way hash of the key. Contract: spec p2/21
 (Annex C).
 
+The vault's secrets (spec p3/05, `docs/vault.md`) use the same ring under their own key domain
+(`kn-core/vault/v1`): each `credential_secret` row (any tenant, decommissioned ones included) and
+each `platform_credential_secret` row is a `KV` envelope bound to its owner, credential, type and
+binding. The commands below cover them with the fields, so one rotation moves both.
+
 The commands below are `kn-core`'s. On an all-in-one install run the same ones with `kn`
 (`kn protection status`). Their output holds ids and counts, never a value, ciphertext or key.
 
@@ -15,9 +20,20 @@ The commands below are `kn-core`'s. On an all-in-one install run the same ones w
 | `protection status [--tenant <slug>] [--json]` | Rows per `kid` of every protected column, in tenants of any status. | `0` every row is on the current key, `1` otherwise |
 | `protection rewrap --to-kid <kid> [--tenant <slug>] [--batch-size <n>]` | Seals every row off the current key under it. No `updatedAt`, version or event. Refuses a `kid` other than the current key's. Resumes after a crash: rerun it. | `0` nothing left, `1` rows remain |
 | `protection clear --tenant <slug> --collection <id> --field <id> [--part <suffix>] --record <id> [--unmatched-kid <kid>]` | Empties one column of one record whose value is lost. Refuses a value that opens and a plain field. A value under a key outside the ring needs the exact `kid`. | `0`, `1` |
+| `protection clear (--tenant <slug> \| --platform) --credential <id> [--unmatched-kid <kid>]` | Removes one credential's secret that is lost, and audits `vault-credential.secret-cleared` or `platform-credential.secret-cleared` (reason `unopenable`, actor system) in the same transaction. Same refusals as a field. The credential keeps its properties; its `secretSet` is then `false`. | `0`, `1` |
 
 `status --json` prints `protection-status-line.v1` (kn-protocol). `known: false` is a `kid` outside
 this process's ring; `keyId: null` is a value too short to carry one.
+
+The vault adds lines of its own. Text: `vault tenant <id> key <kid> known <bool> rows <n>`, or
+`vault platform …` for the platform's rows. JSON: `{"scope":"vault","tenantId":<id or null>,
+"keyId":…,"known":…,"rows":…}`. `status` exits `0` only when every field line and every vault line
+is on the current key. With `--tenant`, the platform's rows are left out (status, rewrap). `rewrap`
+re-seals a vault row without touching its `secretUpdatedAt`. A vault row `rewrap` cannot open is
+printed `unreadable: vault <owner> credential <id> reason <reason>`, where the reason is the open
+failure, or `unknown-type` when no embedded credential type has the row's type. A lost secret is
+resolved like a lost field value (below): a credential manager sets a new secret through the API,
+or the operator runs `clear --credential`.
 
 ## Alerts
 

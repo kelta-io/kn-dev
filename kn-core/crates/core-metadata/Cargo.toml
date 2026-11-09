@@ -26,6 +26,7 @@ core-model.workspace = true
 core-outbox.workspace = true
 core-protection.workspace = true
 core-storage.workspace = true
+core-vault.workspace = true
 fancy-regex.workspace = true
 futures.workspace = true
 jiff.workspace = true

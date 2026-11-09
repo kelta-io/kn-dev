@@ -46,6 +46,8 @@ files=(
   flows/flow-corpus.v1.json
   catalogs/trigger-types.v1.schema.json
   catalogs/flow-tools.v1.schema.json
+  vault/credential-type-schema.v1.schema.json
+  vault/envelope-vectors.json
 )
 
 if [[ "$ref" == origin/* ]]; then

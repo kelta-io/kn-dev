@@ -215,7 +215,7 @@ pub fn run(
     migrations: Vec<Migrations>,
     steps: impl FnOnce(kn_config::Nats, CoreSegments) -> Vec<Step>,
 ) -> ExitCode {
-    run_with(binary, migrations, steps, &[])
+    run_with(binary, migrations, steps, &[crate::config::VARS])
 }
 
 /// [`run`] in a binary whose other services read `KN_*` variables of their own (spec p1/09a

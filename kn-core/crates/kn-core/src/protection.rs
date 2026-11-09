@@ -4,6 +4,10 @@
 //! the one place outside the response projection that opens a stored value, and it seals it again
 //! at once; `clear` only tests that a value opens. Output holds ids and counts, never a value,
 //! ciphertext or key.
+//!
+//! The vault's sealed secrets (spec p3/05 C6) are covered by the same three commands
+//! ([`vault`]): `status` and `rewrap` walk every tenant's `credential_secret` and, without
+//! `--tenant`, `platform_credential_secret`; `clear --credential` removes one unopenable secret.
 
 use std::collections::BTreeMap;
 use std::io::{Read as _, Write};
@@ -63,23 +67,30 @@ pub enum ProtectionCommand {
         #[arg(long, default_value_t = 500)]
         batch_size: i64,
     },
-    /// Empty one column of one record whose value is lost.
+    /// Empty one column of one record whose value is lost, or remove one vault secret that
+    /// does not open (`--credential`, with `--tenant` or `--platform`).
     Clear {
         /// The tenant's slug.
-        #[arg(long)]
-        tenant: String,
+        #[arg(long, required_unless_present = "platform", conflicts_with = "platform")]
+        tenant: Option<String>,
+        /// A platform credential's secret (with `--credential`).
+        #[arg(long, requires = "credential")]
+        platform: bool,
         /// The collection's id.
-        #[arg(long)]
-        collection: Uuid,
+        #[arg(long, required_unless_present = "credential", conflicts_with = "credential")]
+        collection: Option<Uuid>,
         /// The field's id.
-        #[arg(long)]
-        field: Uuid,
+        #[arg(long, required_unless_present = "credential", conflicts_with = "credential")]
+        field: Option<Uuid>,
         /// The companion suffix; omitted for the field's own column.
-        #[arg(long, default_value = "")]
+        #[arg(long, default_value = "", conflicts_with = "credential")]
         part: String,
         /// The record's id.
+        #[arg(long, required_unless_present = "credential", conflicts_with = "credential")]
+        record: Option<Uuid>,
+        /// The credential whose vault secret to remove (spec p3/05 C6).
         #[arg(long)]
-        record: Uuid,
+        credential: Option<Uuid>,
         /// The exact key id of a value whose key is outside the ring.
         #[arg(long)]
         unmatched_kid: Option<String>,
@@ -89,7 +100,7 @@ pub enum ProtectionCommand {
 /// `protection …`: exit `0` when done, `1` when rows remain or a refusal stands, `78` on a config
 /// problem.
 pub fn protection(command: ProtectionCommand) -> ExitCode {
-    protection_with(command, &[])
+    protection_with(command, &[crate::config::VARS])
 }
 
 /// [`protection`] in a binary that also runs other services: the config read accepts the `KN_*`
@@ -129,21 +140,40 @@ pub fn protection_with(command: ProtectionCommand, declared: &[ServiceVars]) -> 
             } => rewrap(&db, &catalog, &keys, &to_kid, tenant.as_deref(), batch_size, out).await,
             ProtectionCommand::Clear {
                 tenant,
+                platform: _,
                 collection,
                 field,
                 part,
                 record,
+                credential,
                 unmatched_kid,
-            } => {
-                let target = Target {
-                    collection,
-                    field,
-                    part: &part,
-                    record,
-                    unmatched_kid: unmatched_kid.as_deref(),
-                };
-                clear(&db, &catalog, &keys, &tenant, target, out).await
-            }
+            } => match (credential, tenant, collection, field, record) {
+                (Some(credential), tenant, ..) => {
+                    let outbox = crate::audit::outbox();
+                    outbox.load(&db).await?;
+                    let queue = crate::audit::queue(outbox);
+                    let target = vault::VaultTarget {
+                        tenant: tenant.as_deref(),
+                        credential,
+                        unmatched_kid: unmatched_kid.as_deref(),
+                    };
+                    vault::clear(&db, &keys, &queue, target, out).await
+                }
+                (None, Some(tenant), Some(collection), Some(field), Some(record)) => {
+                    let target = Target {
+                        collection,
+                        field,
+                        part: &part,
+                        record,
+                        unmatched_kid: unmatched_kid.as_deref(),
+                    };
+                    clear(&db, &catalog, &keys, &tenant, target, out).await
+                }
+                _ => {
+                    eprintln!("clear needs --credential, or --tenant with --collection, --field and --record");
+                    Ok(Outcome::Refused)
+                }
+            },
         };
         db.close().await;
         outcome
@@ -376,6 +406,7 @@ pub async fn status(
     out: &mut impl Write,
 ) -> Result<Outcome, BoxError> {
     let lines = status_lines(db, base, keys, slug).await?;
+    let vault_lines = vault::status_lines(db, keys, slug).await?;
     let current = keys.current().to_string();
     for line in &lines {
         if json {
@@ -394,10 +425,18 @@ pub async fn status(
             )?;
         }
     }
+    for line in &vault_lines {
+        if json {
+            writeln!(out, "{}", serde_json::to_string(line)?)?;
+        } else {
+            writeln!(out, "{}", line.text())?;
+        }
+    }
     Ok(
         if lines
             .iter()
             .all(|line| line.key_id.as_deref() == Some(current.as_str()))
+            && vault_lines.iter().all(|line| line.key_id == current)
         {
             Outcome::Done
         } else {
@@ -508,6 +547,7 @@ pub async fn rewrap(
             remaining += left;
         }
     }
+    remaining += vault::rewrap(db, keys, slug, limit, out).await?;
     writeln!(out, "rows off the current key: {remaining}")?;
     Ok(if remaining == 0 {
         Outcome::Done
@@ -601,6 +641,8 @@ pub async fn clear(
     )?;
     Ok(Outcome::Done)
 }
+
+pub mod vault;
 
 #[cfg(test)]
 mod it;

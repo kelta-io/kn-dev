@@ -485,6 +485,15 @@ impl Engine {
         }
     }
 
+    /// A request-local clone whose write carries the route's input-only values (spec p3/05 C3).
+    #[must_use]
+    pub fn with_input_only(&self, input: Arc<core_metadata::InputOnly>) -> Self {
+        Self {
+            pipeline: self.pipeline.with_input_only(input),
+            ..self.clone()
+        }
+    }
+
     /// The write pipeline.
     pub fn pipeline(&self) -> &Pipeline {
         &self.pipeline
@@ -915,6 +924,25 @@ impl Engine {
             .map_err(|e| write_error(collection, Write::Update, &sent, Some(raw), e))?;
         written.record = served(collection, written.record);
         Ok(written)
+    }
+
+    /// The admission of a `PATCH` of `raw` with no body and no write: what [`Engine::update`]
+    /// runs before its stages (the locked record, in `conditions` or a missing one, then the
+    /// caller's admission and stage 1a; `Pipeline::admit_update`). The stored record.
+    pub async fn admit_update(
+        &self,
+        tx: &mut TenantTx<'_>,
+        request: &Request<'_>,
+        collection: &Collection,
+        raw: &str,
+        conditions: &[Condition],
+    ) -> Result<Record, EngineError> {
+        let id = record_id(collection, raw)?;
+        let precondition = |stored: &Record| scoped_etag(stored, conditions, None);
+        self.pipeline
+            .admit_update(&mut Tx::Tenant(tx), request, collection, id, &precondition)
+            .await
+            .map_err(|e| write_error(collection, Write::Update, &Record::new(), Some(raw), e))
     }
 
     /// Spec p2/30 → Read, step 2: the live row through `scope`. Outside a narrowed scope a

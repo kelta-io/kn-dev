@@ -38,6 +38,9 @@ pub fn reserved_segments() -> Vec<String> {
     let mut kernel: BTreeSet<String> = core_model::kernel::collections().into_iter().map(|c| c.name).collect();
     // `/api/ui-views/{name}/render` is that package collection's own route, as above.
     kernel.insert(core_authz::views::UI_VIEWS.to_owned());
+    // `/api/credential-tests` (`POST`, spec p3/05 C15) is that package collection's own route:
+    // its list and rows stay the generic record routes.
+    kernel.insert(crate::vault::credential_test::CREDENTIAL_TESTS.to_owned());
     let table = crate::routes::route_table();
     core_api::routes::reserved_names(
         table.iter().map(|route| route.path),
@@ -182,6 +185,8 @@ fn bind_authorization(
         }
         None => builder,
     };
+    // Spec p3/05: the vault's hooks on `credentials`, after the permission and consent hooks.
+    let builder = crate::vault::bind(builder, settings);
     references.bind_validators(builder, registry)
 }
 
