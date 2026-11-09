@@ -362,7 +362,13 @@ test('a tenant that leaves ACTIVE loses every grant', async ({ playwright, reque
     const second = await refreshOk(request, tenantClient.clientId, first.refreshToken as string, {}, issuer);
     const edgeBase = edgeChecks() ? edgeBaseFor(tenant.slug) : null;
     if (edgeBase !== null) {
-      expect(await edgeStatus(request, second.accessToken, edgeBase)).toBe(200);
+      // The edge answers 503 while its policy snapshot of the new tenant converges; then 200.
+      let status = 503;
+      await eventually('the edge serves the new tenant', async () => {
+        status = await edgeStatus(request, second.accessToken, edgeBase);
+        return status !== 503;
+      });
+      expect(status).toBe(200);
     }
     // The token endpoint, read while the tenant is ACTIVE: behind the edge (slice 10) discovery
     // of a suspended tenant answers 404 too, so `refresh` could not find the endpoint

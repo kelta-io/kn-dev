@@ -1910,7 +1910,7 @@
   area: core.flows
   decision: change
   decisionSource: reviewed
-  why: "hardcoded step forms (`TaskProperties` chain) → `flow-tools` catalog with config schema + `configEditor`; `GET /api/flows/step-catalog`"
+  why: "hardcoded step forms (`TaskProperties` chain) and a lossy node model → seeded setup views and the blocks `kn.flow-designer`, `kn.flow-run`, `kn.job-runs`; step forms from the `flow-tools` catalog, the trigger from `trigger-types`, the document edited in place"
   target: { repo: kn-core, phase: 3 }
   status: complete
   owns:
@@ -1924,9 +1924,12 @@
   tests:
     - "e2e:admin/automation/flows.spec.ts › *"
     - "kn-acc:ui/tests/admin/automation/flows.spec.ts"
+    - "kn-dev:acceptance/automation/tests/flow-designer.spec.ts"
   notes: |
     finding: the `ActionHandlerDescriptor` SPI is not consumed by the builder; a new handler needs hardcoded UI wiring.
     finding: INVOKE_SCRIPT and OUTBOUND_MESSAGE are offered in the step picker with no parameter form.
+    finding: property edits never reach the canvas, save drops compound choice rules and InvokeFlow fields, and a flow cannot be activated from the UI (spec p3/13 findings 2, 6).
+    Spec p3/13: the Automation hub's flows, run monitor, run screen and scheduled-jobs page as seeded setup views; the `layout` contract `flow-layout.v1`.
     planned: slice p3/13
 
 - id: core.flows.step-catalog
@@ -1995,7 +1998,7 @@
   area: core.flows
   decision: port
   decisionSource: reviewed
-  why: ""
+  why: "48 active flows in 19 tenants (86 in 22), 42 of them writing records: the main automation job (spec p3/07)"
   target: { repo: kn-core, phase: 3 }
   status: complete
   owns:
@@ -2008,8 +2011,14 @@
     - "kn-acc:api/tests/harness/system-maintained-field.spec.ts"
     - "kn-acc:platform/tests/flows.spec.ts › Flow runs › a record-triggered flow updates the record it fired on"
     - "kn-acc:platform/tests/lost-events.spec.ts › Lost events › the record-triggered flow runs on every record written around the crash"
+    - "kn-dev:acceptance/automation/tests/record-triggers.spec.ts"
   notes: |
     A record-triggered run starts as the user who wrote the record, not the record's creator (kelta#2137).
+    Kelta Next (spec p3/07): the `record` trigger type (collection and change types required, changed
+    fields, a BOOLEAN condition, all checked on save), a work consumer on `KELTA_RECORDS` that starts
+    one run per flow and event, the writer as actor (the flow's run-as user for approvals and
+    unattributed changes), the record at `$.record` as the actor reads it, and spec p3/09's chain guard.
+    At extraction 34 of the 48 active flows listed trigger fields, 4 had a formula, 1 named no collection.
     planned: slice p3/07
 
 - id: core.flows.schedule-triggers
@@ -2055,8 +2064,13 @@
     - "kn-acc:api/tests/endpoints/config-webhooks.spec.ts › Endpoint index: inbound webhooks › GET /api/webhooks/{flowId}"
     - "kn-acc:api/tests/endpoints/config-webhooks.spec.ts › Endpoint index: inbound webhooks › POST /api/webhooks/{flowId}"
     - "kn-acc:ui/tests/admin/automation/webhook-flows.spec.ts"
+    - "kn-dev:acceptance/automation/tests/webhooks.spec.ts"
   notes: |
     Opt-in GET/form/secret/response via `triggerConfig.webhook`. The `webhooks` gateway route also fronts `/api/webhooks/mail/*` (support) and `/api/webhooks/ses` (notify).
+    Kelta Next (spec p3/14): the `webhook` trigger type and `POST /{slug}/hooks/{flow}`, Standard
+    Webhooks signatures with the secret a `webhook-secret` credential in the vault. GET, form bodies,
+    custom responses and the per-flow `AUTOLAUNCHED` switch are not ported; the mail and SES
+    callbacks are their own modules' routes.
     planned: slice p3/14
 
 - id: core.flows.nats-triggers
@@ -2308,6 +2322,7 @@
     - "kn-dev:acceptance/automation/tests/scheduled-jobs.spec.ts"
   notes: |
     REPORT_EXPORT emails a CSV to `config.recipients`.
+    The setup page (the Automation hub's Scheduled jobs, run now and each job's run log) is spec p3/13's (C1, C18); slice p3/01 left the rows to the generic config editor.
     built: slice p3/01 (kn-sdk-rust `kn-jobs`; kn-core `core-jobs`: `job-types`, `scheduled-jobs`, `job-runs`, the scheduler and `core.job-runs.retention`). Spec p3/01 C2: `flow.run` joins `job-types` with slice p3/03, the other retention types with p3/04, report and data export with their Phase 6 modules, scripts after Phase 4.
 
 - id: core.approvals.processes
@@ -2378,7 +2393,7 @@
   area: core.approvals
   decision: port
   decisionSource: reviewed
-  why: ""
+  why: "1 approval process in 1 tenant; 45 requests in 90 days (spec p3/12)"
   target: { repo: kn-core, phase: 3 }
   status: partial
   owns:
@@ -2389,7 +2404,9 @@
   tests:
     - "e2e:end-user/approvals-inbox.spec.ts › *"
     - "kn-acc:ui/tests/end-user/approvals-inbox.spec.ts"
+    - "kn-dev:acceptance/automation/tests/approvals-ui.spec.ts"
   notes: |
+    1 process in 1 tenant; 45 requests, all in the last 90 days (spec p3/12). Kelta Next: a seeded app view of two lists (waiting on me, my submissions), decisions on the record page from the record's `meta.approval`, a menu link count, timeline entries as activity-sources rows, and the view runtime's flow.launch action.
     planned: slice p3/12
 
 - id: core.scripts.scripts
@@ -4599,7 +4616,7 @@
   area: notify
   decision: port
   decisionSource: reviewed
-  why: ""
+  why: "20 active EMAIL_ALERT steps in 6 tenants (29 in 8); 89 flow mails in 30 days (spec p3/10)"
   target: { repo: kn-notify, phase: 3 }
   status: complete
   owns:
@@ -4608,7 +4625,15 @@
   docs: []
   tests:
     - "kn-acc:platform/tests/email.spec.ts › Email › a flow's email step sends the mail and logs it as a workflow mail"
+    - "kn-dev:acceptance/automation/tests/email-step.spec.ts"
   notes: |
+    Kelta Next (spec p3/10): the `notify.email` port tool of kn-notify's package, run through the module
+    tool port (`POST /internal/flow-tools/calls`): a stored `message-templates` key, the recipient, the
+    variables and the locale literal or from the run, the run's record as the mail's record (so it shows
+    on the record's timeline), one send per visit (the call id as `notify.send`'s idempotency key), flow
+    mail logged as `source` `flow` with its run, and a per-tenant hourly cap.
+    At extraction all 20 active steps used inline subject and body (Phase 7's converter makes each a
+    template); none used templateId, transactional, replyTo, raw placeholders or JSONata.
     planned: platform/ — email-alert flow action delivers to Mailpit
     planned: slice p3/10
 

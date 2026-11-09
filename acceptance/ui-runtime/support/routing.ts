@@ -34,8 +34,8 @@ export class Owned {
 }
 
 export type Reply = Awaited<ReturnType<typeof api>>;
-export const write = (request: APIRequestContext, collection: string, values: Json, token?: string) =>
-  api(request, 'POST', `/api/${collection}`, { data: { type: collection, attributes: values } }, { token });
+export const write = (request: APIRequestContext, collection: string, values: Json, token?: string, timeout?: number) =>
+  api(request, 'POST', `/api/${collection}`, { data: { type: collection, attributes: values } }, { token, timeout });
 export const update = (request: APIRequestContext, collection: string, id: string, values: Json, etag?: string) =>
   api(request, 'PATCH', `/api/${collection}/${id}`, { data: { type: collection, id, attributes: values } },
     { headers: etag === undefined ? {} : { 'If-Match': etag } });
@@ -92,17 +92,20 @@ export async function expectNoReload(page: Page): Promise<void> {
   expect(await page.evaluate(() => (window as unknown as Record<string, boolean>).__knNoReload)).toBe(true);
 }
 
+/** Fixture writes that change a collection's schema: under gate load they can take longer than five seconds. */
+const SCHEMA_WRITE_MS = 30_000;
+
 /** An owned collection with one text field and one record: the record pages' fixture. */
 export async function makeRecord(request: APIRequestContext, owned: Owned): Promise<{ collection: string; collectionId: string; fieldId: string; record: string }> {
   const collection = `acc_${suffix().replace('-', '_')}`;
-  const made = await write(request, 'collections', { name: collection, displayName: 'Acceptance records' });
+  const made = await write(request, 'collections', { name: collection, displayName: 'Acceptance records' }, undefined, SCHEMA_WRITE_MS);
   expect(made.status, 'create owned collection').toBe(201);
   const id = String(resource(made.body).id);
   const field = await api(request, 'POST', '/api/fields', { data: { type: 'fields',
     attributes: { name: 'subject', displayName: 'Subject', fieldType: 'STRING', required: true },
-    relationships: { collectionId: { data: { type: 'collections', id } } } } });
+    relationships: { collectionId: { data: { type: 'collections', id } } } } }, { timeout: SCHEMA_WRITE_MS });
   expect(field.status, 'create owned field').toBe(201);
-  const row = await write(request, collection, { subject: 'Acceptance subject' });
+  const row = await write(request, collection, { subject: 'Acceptance subject' }, undefined, SCHEMA_WRITE_MS);
   expect(row.status, 'create owned record').toBe(201);
   owned.add('collections', `${id}?confirmDestructive=true`);
   return { collection, collectionId: id, fieldId: String(resource(field.body).id), record: String(resource(row.body).id) };

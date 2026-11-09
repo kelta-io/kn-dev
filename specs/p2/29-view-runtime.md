@@ -289,7 +289,9 @@ IDs and declared input/output schemas and permission contracts. This slice defin
 interfaces, missing-capability validation/runtime behavior and tests; installing modules,
 service ports and flow engine belongs to their owning slices. There is no fake successful
 adapter and no raw network URL escape. An installed flow run is a user action, never a GET
-source or automatic mount side effect. See Q2 for the explicit roadmap reconciliation.
+source or automatic mount side effect. See Q2 for the explicit roadmap reconciliation. Spec
+p3/12 C13 registers the `flow` adapter's one operation, `flow.launch`, with a literal flow name
+checked on save.
 
 Action forms: `navigate {routeId,params}`, `setState {name,value}`, `openDialog {nodeId}`,
 `closeDialog {nodeId}`, `toast {message,severity}`, `submitForm {nodeId}` and registered
