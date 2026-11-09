@@ -90,7 +90,7 @@ async fn creating_a_job_as_another_user_needs_their_grants(pool: PgPoolOptions, 
     h.user(&h.a, "member@tenant-a.example.com", "Standard User").await;
     // The check reads users' email and profile (spec p2/24 §1): a writer who cannot read users
     // writes no scheduled job, even one that runs as no user.
-    let blind = h.user(&h.a, "blind@tenant-a.example.com", "Solution Manager").await;
+    let blind = h.blind_author("scheduled-jobs").await;
     let attributes = json!({"name": "blind", "jobType": AS_USER, "cron": "0 3 * * *", "active": false});
     let (status, body) = h
         .jobs_call(&h.a, Method::POST, "scheduled-jobs", blind, attributes)

@@ -73,6 +73,53 @@ impl Kind {
     }
 }
 
+/// Which record tools of a flow may use a collection's records (spec p3/06 C12).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum FlowAccess {
+    /// All five: create, update, delete, query and aggregate. A user collection's default.
+    Write,
+    /// `record.query` and `record.aggregate` only.
+    Read,
+    /// None: a system or package collection's default.
+    #[default]
+    None,
+}
+
+impl FlowAccess {
+    fn is_default(&self) -> bool {
+        *self == FlowAccess::None
+    }
+
+    /// `write`, `read` or `none`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            FlowAccess::Write => "write",
+            FlowAccess::Read => "read",
+            FlowAccess::None => "none",
+        }
+    }
+
+    /// The stored value; anything else is `None`.
+    pub fn parse(value: &str) -> Self {
+        match value {
+            "write" => FlowAccess::Write,
+            "read" => FlowAccess::Read,
+            _ => FlowAccess::None,
+        }
+    }
+
+    /// Whether the record tools that write may use it.
+    pub fn writes(self) -> bool {
+        self == FlowAccess::Write
+    }
+
+    /// Whether the record tools that read may use it.
+    pub fn reads(self) -> bool {
+        self != FlowAccess::None
+    }
+}
+
 /// Who owner scoping applies to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "UPPERCASE")]
@@ -615,6 +662,10 @@ pub struct CollectionSpec {
     /// scope, so the list, the get, includes and the realtime socket agree.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub read_through: Option<String>,
+    /// Which record tools of a flow may use its records (spec p3/06 C12). A package sets it for
+    /// its collections (absent: `none`); a user collection's comes from its `flowAccess`.
+    #[serde(default, skip_serializing_if = "FlowAccess::is_default")]
+    pub flow_access: FlowAccess,
     /// The fields, in order; the four audit fields are implicit (R2).
     #[schemars(length(min = 1))]
     pub fields: Vec<FieldSpec>,

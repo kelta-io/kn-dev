@@ -149,6 +149,8 @@ pub struct NewVersion<'a> {
     pub source: ChangeSource,
     /// The apply that wrote the version (spec p2/31 R34).
     pub apply_id: Option<Uuid>,
+    /// The flow run whose record tool wrote (kn-dev spec p3/06 C11).
+    pub flow_run: Option<Uuid>,
 }
 
 /// The definition row id of `collection` in the transaction's tenant.
@@ -184,10 +186,10 @@ pub async fn write_version(
     let changed = json!(version.changed_fields).to_string();
     let query = sqlx::query_scalar(
         "INSERT INTO record_version (id, tenant_id, collection_id, record_id, version_number, change_type, \
-                                     change_source, changed_by, changed_fields, snapshot, field_ids, apply_id) \
+                                     change_source, changed_by, changed_fields, snapshot, field_ids, apply_id, flow_run) \
          SELECT $1, $2, $3, $4, COALESCE(MAX(version_number), 0) + 1, $5, $6, $7, $8::jsonb, $9::jsonb, \
                 (SELECT jsonb_object_agg(f.name, f.id) FROM field f \
-                 WHERE f.tenant_id = $2 AND f.collection_id = $3), $10 \
+                 WHERE f.tenant_id = $2 AND f.collection_id = $3), $10, $11 \
          FROM record_version WHERE tenant_id = $2 AND collection_id = $3 AND record_id = $4 \
          RETURNING version_number",
     )
@@ -200,7 +202,8 @@ pub async fn write_version(
     .bind(version.changed_by)
     .bind(changed)
     .bind(snapshot)
-    .bind(version.apply_id);
+    .bind(version.apply_id)
+    .bind(version.flow_run);
     let number: i32 = on_conn!(tx, |conn| query.fetch_one(conn).await)?;
     Ok(i64::from(number))
 }
@@ -224,6 +227,9 @@ pub struct Version {
     pub change_source: String,
     /// The apply that wrote the version (spec p2/31 R34).
     pub apply_id: Option<Uuid>,
+    /// The flow run whose record tool wrote the version (kn-dev spec p3/06 C11).
+    #[serde(skip)]
+    pub flow_run: Option<Uuid>,
     /// The principal, or `null`.
     pub changed_by: Option<Uuid>,
     /// See [`NewVersion::changed_fields`].
@@ -284,6 +290,7 @@ type VersionRow = (
     String,
     Option<String>,
     Option<Uuid>,
+    Option<Uuid>,
 );
 
 fn to_version(row: VersionRow) -> Result<Version, WriteError> {
@@ -300,6 +307,7 @@ fn to_version(row: VersionRow) -> Result<Version, WriteError> {
         created_at,
         field_ids,
         apply_id,
+        flow_run,
     ) = row;
     Ok(Version {
         id,
@@ -309,6 +317,7 @@ fn to_version(row: VersionRow) -> Result<Version, WriteError> {
         change_type,
         change_source,
         apply_id,
+        flow_run,
         changed_by,
         changed_fields: serde_json::from_str(&changed).map_err(|e| WriteError::Internal(e.to_string()))?,
         snapshot: serde_json::from_str(&snapshot).map_err(|e| WriteError::Internal(e.to_string()))?,
@@ -335,7 +344,7 @@ async fn versions(
     let query = sqlx::query_as::<_, VersionRow>(
         "SELECT v.id, v.collection_id, v.record_id, v.version_number::bigint, v.change_type, v.change_source, \
                 v.changed_by, v.changed_fields::text, v.snapshot::text, \
-                to_char(v.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'), v.field_ids::text, v.apply_id \
+                to_char(v.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'), v.field_ids::text, v.apply_id, v.flow_run \
          FROM record_version v JOIN collection c ON c.tenant_id = v.tenant_id AND c.id = v.collection_id \
          WHERE v.tenant_id = $1 AND c.name = $2 AND v.record_id = $3 \
            AND ($4::bigint IS NULL OR v.version_number = $4) \

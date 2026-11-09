@@ -76,6 +76,7 @@ fn version(change_type: &str, snapshot: Map<String, Value>, changed: Vec<String>
         field_ids: None,
         changed_by_hidden: false,
         apply_id: None,
+        flow_run: None,
     }
 }
 

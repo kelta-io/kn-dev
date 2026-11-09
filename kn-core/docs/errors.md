@@ -204,6 +204,11 @@ When every field passes, the definition's problems are `422`, one error object e
 | `FLOW_LIMIT_EXCEEDED` | A `flows.definition.*` limit (`meta.limit`, `meta.setting`) or a tool's `maxTimeoutSeconds` (`meta.limit`) |
 | `FLOW_NOT_RUNNABLE` | `active: true` with a task whose tool kind has no engine yet (subflow tools until p3/03) |
 
+A record tool's call (spec p3/06, [`flows.md`](flows.md) → Record tools) answers like the route it
+stands for, plus `403 FLOW_ACCESS_DENIED` (`Flows may not <action> <collection>`) for a collection
+whose `flowAccess` does not allow the tool, and `401` for a run whose actor is no `ACTIVE` user of
+the tenant.
+
 ## Field security (spec p2/24)
 
 - A write naming a restricted field: `403 FORBIDDEN`, one error per sorted `source.pointer`, detail

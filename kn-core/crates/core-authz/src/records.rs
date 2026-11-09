@@ -85,6 +85,27 @@ pub struct Identity {
     credential: Option<Credential>,
     amr: Option<kn_service::assertion::Amr>,
     client_ip: Option<std::net::IpAddr>,
+    /// A run's identity (kn-dev spec p3/06 C2), made only by [`Identity::run`].
+    run: bool,
+}
+
+impl Identity {
+    /// A run's identity: `actor` in `tenant`, never a platform admin, no `amr`, no client, no
+    /// credential, never a guest. Only [`RecordGate::run_identity`] calls it.
+    fn run(tenant: Arc<Tenant>, actor: Uuid) -> Self {
+        Self {
+            tenant,
+            user: Some(User {
+                id: actor,
+                platform_admin: false,
+            }),
+            guest: false,
+            credential: None,
+            amr: None,
+            client_ip: None,
+            run: true,
+        }
+    }
 }
 
 /// The assertion's user and the grant read for it in step 2.
@@ -142,16 +163,24 @@ impl RecordGate {
     /// the durable head. It runs before the request's transaction opens, because the rebuild
     /// uses the same pool and a wait inside a transaction would pin connections for every tenant.
     async fn converged(&self, tenant: &Tenant) -> Result<(), ApiError> {
-        let (Some(authorization), Some(settings)) = (&self.authorization, &self.settings) else {
+        let Some(settings) = &self.settings else {
+            return Ok(());
+        };
+        let wait = settings.platform().millis_or(
+            core_api::records::AUTHZ_REFRESH_WAIT,
+            std::time::Duration::from_millis(5000),
+        );
+        self.converged_within(tenant, wait).await
+    }
+
+    /// [`Self::converged`], waiting at most `wait` for the installed bundle.
+    async fn converged_within(&self, tenant: &Tenant, wait: std::time::Duration) -> Result<(), ApiError> {
+        let (Some(authorization), Some(_)) = (&self.authorization, &self.settings) else {
             return Ok(());
         };
         let (head, _) = crate::loader::head(&self.db, &tenant.scope())
             .await
             .map_err(|e| ApiError::busy(&e.to_string()))?;
-        let wait = settings.platform().millis_or(
-            core_api::records::AUTHZ_REFRESH_WAIT,
-            std::time::Duration::from_millis(5000),
-        );
         let head = i64::try_from(head.value()).map_err(|e| ApiError::busy(&e.to_string()))?;
         if authorization.at_least(tenant.id, head, wait).await {
             Ok(())
@@ -189,6 +218,15 @@ impl RecordGate {
         self.views.as_ref()
     }
 
+    /// The one run identity constructor (kn-dev spec p3/06 C2): `actor` acting in a run of
+    /// `tenant`, for the record tools. Never a platform admin, a guest or `Actor::Platform`; no
+    /// `amr` (every rule that asks counts it as a PAT), no client, no credential. `None` when the
+    /// tenant does not answer requests. The record entry checks the actor at each step: an
+    /// `ACTIVE` user whose profile holds `API_ACCESS`, else `401`.
+    pub fn run_identity(&self, tenant: kn_db::TenantId, actor: Uuid) -> Option<Identity> {
+        self.auth.routable(tenant).map(|tenant| Identity::run(tenant, actor))
+    }
+
     /// The production Cedar gate; absence of a usable bundle denies rather than filling it.
     pub fn with_authorization(
         mut self,
@@ -199,6 +237,31 @@ impl RecordGate {
         self.settings = Some(settings);
         self
     }
+}
+
+/// Whether a write of `collection` opens a security preparation in [`Gate::begin_write`].
+fn prepares(collection: &str) -> bool {
+    matches!(
+        collection,
+        "users"
+            | "profiles"
+            | "profile-system-permissions"
+            | "profile-object-permissions"
+            | "profile-field-permissions"
+    )
+}
+
+/// Whether a write of `collection` takes the export guard and the UI-input lock.
+fn ui_input(collection: &str) -> bool {
+    matches!(
+        collection,
+        "components" | "ui-routes" | "setting-values" | crate::views::UI_VIEWS | crate::slots::UI_SLOT_ASSIGNMENTS
+    )
+}
+
+/// Whether a write of `collection` takes the export guard and the security metadata lock.
+fn guards_metadata(collection: &str) -> bool {
+    core_events::authz::compiler_input(collection) || matches!(collection, "tenants" | "profile-field-permissions")
 }
 
 fn refusal(refusal: Refusal) -> ApiError {
@@ -224,6 +287,10 @@ impl Gate for RecordGate {
         operation: core_api::records::Operation,
     ) -> BoxFuture<'a, Result<core_api::records::WriteTransaction<'a>, ApiError>> {
         Box::pin(async move {
+            // Kn-dev spec p3/06 C3: a run writes only in its step's transaction.
+            if identity.run {
+                return Err(ApiError::forbidden(operation.action(), collection));
+            }
             if matches!(
                 collection,
                 crate::views::UI_VIEWS | crate::slots::UI_SLOT_ASSIGNMENTS | "setting-values"
@@ -254,23 +321,9 @@ impl Gate for RecordGate {
                 });
                 return Ok((tx, Some(evidence)));
             }
-            if !matches!(
-                collection,
-                "users"
-                    | "profiles"
-                    | "profile-system-permissions"
-                    | "profile-object-permissions"
-                    | "profile-field-permissions"
-            ) {
+            if !prepares(collection) {
                 let mut tx = db.begin_tenant(&scope).await.map_err(|e| ApiError::internal(&e))?;
-                if matches!(
-                    collection,
-                    "components"
-                        | "ui-routes"
-                        | "setting-values"
-                        | crate::views::UI_VIEWS
-                        | crate::slots::UI_SLOT_ASSIGNMENTS
-                ) {
+                if ui_input(collection) {
                     tx.export_write_guard(ExportGuardMode::RowExclusive)
                         .await
                         .map_err(|e| ApiError::internal(&e))?;
@@ -278,9 +331,7 @@ impl Gate for RecordGate {
                     tx.security_metadata_exclusive(scope.id())
                         .await
                         .map_err(|e| ApiError::internal(&e))?;
-                } else if core_events::authz::compiler_input(collection)
-                    || matches!(collection, "tenants" | "profile-field-permissions")
-                {
+                } else if guards_metadata(collection) {
                     tx.export_write_guard(ExportGuardMode::RowExclusive)
                         .await
                         .map_err(|e| ApiError::internal(&e))?;
@@ -397,7 +448,8 @@ impl Gate for RecordGate {
     ) -> BoxFuture<'a, core_api::records::ViewDecision> {
         use core_api::records::ViewDecision;
         Box::pin(async move {
-            let (Some(views), Some(user)) = (&self.views, identity.user) else {
+            // A run reads records, never a view (kn-dev spec p3/06 C2).
+            let (Some(views), Some(user), false) = (&self.views, identity.user, identity.run) else {
                 return ViewDecision::Reauthenticate;
             };
             let subject = crate::views::Subject {
@@ -451,6 +503,7 @@ impl Gate for RecordGate {
                 credential: assertion.credential,
                 amr: assertion.amr,
                 client_ip: assertion.client_ip,
+                run: false,
             })
         })
     }
@@ -661,13 +714,31 @@ impl Gate for RecordGate {
         Box::pin(async move {
             let mut refreshed = identity.clone();
             if let Some(user) = &mut refreshed.user {
-                user.platform_admin = principal::grant_held(&self.db, refreshed.tenant.id, user.id)
-                    .await
-                    .map_err(|error| ApiError::busy(&error.to_string()))?;
+                // A run never holds the platform-admin grant (kn-dev spec p3/06 D1).
+                if !refreshed.run {
+                    user.platform_admin = principal::grant_held(&self.db, refreshed.tenant.id, user.id)
+                        .await
+                        .map_err(|error| ApiError::busy(&error.to_string()))?;
+                }
                 self.converged(&refreshed.tenant).await?;
             }
             Ok(Some(refreshed))
         })
+    }
+
+    fn ready<'a>(&'a self, identity: &'a Identity) -> BoxFuture<'a, Result<(), ApiError>> {
+        Box::pin(async move {
+            // Kn-dev spec p3/06 C3: a run never waits for its tenant's bundle.
+            if identity.user.is_some() {
+                self.converged_within(&identity.tenant, std::time::Duration::ZERO)
+                    .await?;
+            }
+            Ok(())
+        })
+    }
+
+    fn borrows(&self, collection: &str) -> bool {
+        !prepares(collection) && !ui_input(collection) && !guards_metadata(collection)
     }
 
     fn current(&self, identity: &Identity, collection: &Collection) -> bool {

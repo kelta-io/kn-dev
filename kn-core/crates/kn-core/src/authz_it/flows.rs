@@ -512,7 +512,7 @@ async fn running_as_another_user_needs_their_rights(pool: PgPoolOptions, connect
     let path = format!("/{}/api/flows", h.a.slug);
     let as_author = |body: Value| h.call(Method::POST, &path, &h.a, Some(author), Some(body));
     let refused = [("/data/attributes/runAs".to_owned(), "runAsNotPermitted".to_owned())];
-    let blind = h.user(&h.a, "blind@tenant-a.example.com", "Solution Manager").await;
+    let blind = h.blind_author("flows").await;
     let (status, body) = h
         .call(Method::POST, &path, &h.a, Some(blind), Some(flow("blind", json!({}))))
         .await;

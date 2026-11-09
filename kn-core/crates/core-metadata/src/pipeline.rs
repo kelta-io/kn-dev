@@ -67,9 +67,10 @@ pub const OWNER_IMMUTABLE: &str = "OWNER_IMMUTABLE";
 /// The code of an attribute the collection does not have (spec p2/08 C16).
 pub const UNKNOWN_ATTRIBUTE: &str = "unknownAttribute";
 
-/// What the pipeline needs to know about the request. Three constructors, one per kind of
+/// What the pipeline needs to know about the request. Four constructors, one per kind of
 /// writer (spec p2/24 → The model): [`Request::caller`] for a record session, with its
-/// [`Admissions`]; [`Request::platform`] for a typed platform writer; and
+/// [`Admissions`]; [`Request::workflow`] for a flow's record tool acting as its run's actor (kn-dev
+/// spec p3/06 C5); [`Request::platform`] for a typed platform writer; and
 /// [`Request::platform_admin`] for tenant administration, which is not a record session.
 #[derive(Clone, Copy, Debug)]
 pub struct Request<'a> {
@@ -87,6 +88,19 @@ pub struct Request<'a> {
     in_cascade: bool,
     /// Stage 8a does not run: the platform keeping integrity, not an edit (spec p2/26 C6).
     skips_rules: bool,
+    /// A record tool's write (kn-dev spec p3/06 C5, C11): set only by [`Request::workflow`].
+    workflow: Option<Workflow<'a>>,
+}
+
+/// What [`Request::workflow`] adds to a caller's write.
+#[derive(Clone, Copy, Debug)]
+struct Workflow<'a> {
+    /// The run that writes.
+    run: Uuid,
+    /// The collection the task names.
+    collection: &'a str,
+    /// The attribute names the task writes literally, where its flow's save check saw them.
+    literal: &'a std::collections::BTreeSet<String>,
 }
 
 impl<'a> Request<'a> {
@@ -114,6 +128,80 @@ impl<'a> Request<'a> {
             client,
             skips_rules: false,
             in_cascade: false,
+            workflow: None,
+        }
+    }
+
+    /// A record tool's write in `collection` as the run's `actor`, admitted by `admissions` (kn-dev
+    /// spec p3/06 C5, C11): its history source is `WORKFLOW` and it names the run `run`; stage 4
+    /// takes a value of a system-maintained field of a user collection, set by the tenant and no
+    /// computed kind, whose name is in `literal`: the task's literal attribute names. Every other
+    /// stage runs as for the actor. Scan-pinned to the record entry
+    /// (`workflow_source_is_set_only_by_its_constructor`).
+    pub fn workflow(
+        actor: &'a Actor,
+        admissions: &'a Admissions,
+        correlation_id: Option<&'a str>,
+        run: Uuid,
+        collection: &'a str,
+        literal: &'a std::collections::BTreeSet<String>,
+    ) -> Self {
+        Self {
+            actor,
+            admissions: Some(admissions),
+            correlation_id,
+            client: None,
+            skips_rules: false,
+            in_cascade: false,
+            workflow: Some(Workflow {
+                run,
+                collection,
+                literal,
+            }),
+        }
+    }
+
+    /// The run that writes, on a record tool's write (kn-dev spec p3/06 C11).
+    pub fn flow_run(&self) -> Option<Uuid> {
+        self.workflow.map(|workflow| workflow.run)
+    }
+
+    /// Whether stage 4 takes a value of `field`, a system-maintained field of `collection`: a
+    /// platform writer that declares it, or a record tool whose task names it literally on a user
+    /// collection, where the tenant set it and it is no computed kind: no formula, rollup or
+    /// auto-number, whose value only the platform writes (kn-dev spec p3/06 C5).
+    fn may_maintain(&self, collection: &Collection, field: &core_model::Field) -> bool {
+        if self.actor.may_maintain(collection.name(), field.name()) {
+            return true;
+        }
+        self.workflow.is_some_and(|workflow| {
+            collection.origin == core_model::Origin::User
+                && workflow.collection == collection.name()
+                && !field.audit
+                && field.companion_of.is_none()
+                && !field.entry.is_platform_derived()
+                && field.spec.formula.is_none()
+                && field.spec.rollup.is_none()
+                && field.spec.auto_number.is_none()
+                && workflow.literal.contains(field.name())
+        })
+    }
+
+    /// A record version's `change_source`: `WORKFLOW` for a record tool's write, else the actor's
+    /// (spec p2/30 C6).
+    fn data_change_source(&self) -> history::ChangeSource {
+        match self.workflow {
+            Some(_) => history::ChangeSource::Workflow,
+            None => self.actor.data_change_source(),
+        }
+    }
+
+    /// A metadata version's `change_source`: `WORKFLOW` for a record tool's write, else the
+    /// actor's.
+    fn change_source(&self) -> history::ChangeSource {
+        match self.workflow {
+            Some(_) => history::ChangeSource::Workflow,
+            None => self.actor.change_source(),
         }
     }
 
@@ -130,6 +218,7 @@ impl<'a> Request<'a> {
             client,
             skips_rules: false,
             in_cascade: false,
+            workflow: None,
         }
     }
 
@@ -148,6 +237,7 @@ impl<'a> Request<'a> {
             client,
             skips_rules: false,
             in_cascade: false,
+            workflow: None,
         }
     }
 
@@ -196,6 +286,7 @@ impl<'a> Request<'a> {
             client,
             skips_rules: false,
             in_cascade: false,
+            workflow: None,
         }
     }
 }
@@ -919,7 +1010,7 @@ impl Pipeline {
         let mut refused = Vec::new();
         for field in collection.fields.iter().filter(|f| f.spec.system_maintained) {
             let name = field.name();
-            if body.contains_key(name) && !request.actor.may_maintain(collection.name(), name) {
+            if body.contains_key(name) && !request.may_maintain(collection, field) {
                 refused.push(FieldError::new(
                     name,
                     "systemMaintained",
@@ -1520,9 +1611,10 @@ impl Pipeline {
                         changed_by: actor_id,
                         source: match &self.apply {
                             Some(_) => history::ChangeSource::Apply,
-                            None => request.actor.change_source(),
+                            None => request.change_source(),
                         },
                         apply_id: self.apply.as_ref().map(|a| a.id()),
+                        flow_run: request.flow_run(),
                     },
                 )
                 .await?,
@@ -1551,7 +1643,8 @@ impl Pipeline {
                     snapshot: history::data::snapshot(collection, record),
                     changed_fields: changed,
                     changed_by: actor_id,
-                    source: request.actor.data_change_source(),
+                    source: request.data_change_source(),
+                    flow_run: request.flow_run(),
                 };
                 Some(history::write_data_version(tx, collection, version).await?)
             }
@@ -1597,7 +1690,10 @@ impl Pipeline {
             .map_err(|e| WriteError::Internal(e.to_string()))?;
             pending.extend(revision);
         }
-        pending.push(self.emit_record(tx, &context, collection, id, change).await?);
+        pending.push(
+            self.emit_record(tx, &context, collection, id, change, request.flow_run())
+                .await?,
+        );
         Ok((version, pending))
     }
 
@@ -1627,7 +1723,8 @@ impl Pipeline {
             written,
             written_protected: &[],
         };
-        self.emit_record(tx, &context, parent, id, change).await
+        self.emit_record(tx, &context, parent, id, change, request.flow_run())
+            .await
     }
 
     /// The `record.*` event of `change`.
@@ -1638,6 +1735,7 @@ impl Pipeline {
         collection: &Collection,
         id: Uuid,
         change: Change<'_>,
+        flow_run: Option<Uuid>,
     ) -> Result<PendingReceipt, WriteError> {
         let withheld = collection.withheld();
         let written_protected = match change {
@@ -1658,6 +1756,7 @@ impl Pipeline {
             written_protected,
             contains_masked_fields: false,
             owner_scoped: collection.spec.owner.is_some(),
+            flow_run,
         };
         Ok(match tx {
             Tx::Tenant(tx) => self.emitter.emit_record_changed(tx, context, write).await?,

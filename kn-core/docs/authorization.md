@@ -320,3 +320,19 @@ carries the budgets (C23), so no production route admits a guest yet.
   rename a view to a name under `core.` or an embedded module's prefix (`viewNameReserved`). A
   `kn.outlet` is allowed only in a setup view, at most once; `core.chrome.setup` must keep exactly
   one, visible and outside a conditional slot (`VIEW_CHROME_OUTLET`, `core_views::chrome`).
+
+## Runs (spec p3/06)
+
+- **Run identity** (C2). A record tool presents `RecordGate::run_identity(tenant, actor)`: the
+  run's actor, never a platform admin (`principal.platform_admin` is `false`, so the Cedar
+  principal holds no `MANAGE_TENANTS`), never a guest; no `amr` (a PAT), no client, no credential,
+  no prepared slot or view ceilings. `refresh_identity` reads no grant for it, `begin_write`
+  refuses it, and `admit_view` answers `Reauthenticate`. Tests:
+  `kn_core::authz_it::run_identity::cedar_principal_is_never_platform_admin`, the scan
+  `core_authz::run_identity::only_the_record_tools_build_it`.
+- **No wait** (C3). `Gate::ready` checks convergence with a zero wait for a run: a bundle behind
+  the durable head is `503 DATABASE_BUSY` at once
+  (`…::unconverged_authorization_is_busy_without_sleeping`).
+- **Flow access** (C12) is data: `collections.flowAccess` (`…::flow_access_is_data`).
+- **Acting as another user** (C17). `MANAGE_WORKFLOWS` is admin-grade ("a flow acts as other
+  users"); kn-core's package grants it to the System Administrator only.

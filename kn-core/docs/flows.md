@@ -165,3 +165,41 @@ flight, with the same step id (a tool's idempotency key).
   `flows.run.max-steps` (500), `flows.run.max-depth` (10), `flows.run.max-state-bytes` (262144),
   `flows.map.max-items` (1000), `flows.map.max-concurrency` (10),
   `flows.step-log.max-snapshot-bytes` (65536).
+
+## Record tools (spec p3/06)
+
+A flow reads and writes records only through the record entry the API uses, as the run's actor.
+This part of the slice is the entry and its data; the five tools (`record.create`, `.update`,
+`.delete`, `.query`, `.aggregate`) join the engine of spec p3/03.
+
+- **The run identity** (C2): `RecordGate::run_identity(tenant, actor)` is the one constructor of a
+  run's record identity: the actor in a routable tenant, never a platform admin, a guest or
+  `Actor::Platform`; no `amr` (every rule that asks counts it as a PAT), no client, no
+  credential, no prepared slot or view ceilings, no view. The record entry reads the actor at each
+  call: an `ACTIVE` user of the tenant, else `401`. A source scan (`core-authz::run_identity`)
+  pins its callers.
+- **The record entry, split at the transaction** (C3): `core_api::records::tool_ready` runs
+  before the step's transaction (the authorization convergence check, never waiting:
+  `503 DATABASE_BUSY` at once; the tenant's settings and formula context);
+  `core_api::records::tool_call` runs a route's own stages (lock the caller, read it, resolve the
+  collection, read-only and flow access, access, field admissions, the fence, perform, the
+  definition check, the projection) in a nested savepoint of the step's `TenantTx`, and returns
+  the document and the pending events without committing. A stale definition is read again from
+  the database once. HTTP runs the same `within` in its own transaction and keeps its body, its
+  deadline, its convergence wait, its retry loop, the commit and the answer.
+- **Flow access** (C12): `collections.flowAccess` (`write`, `read`, `none`; an access attribute)
+  says which tools may use a collection's records: `write` for a user collection by default,
+  `none` for a system or package collection unless its package sets it (kn-core sets `users` to
+  `read`). The write tools need `write`, the read tools `read` or `write`; otherwise
+  `403 FLOW_ACCESS_DENIED`, before the access stage. A tool never reaches the security
+  preparation, the export guard or the metadata locks of `Gate::begin_write`
+  (`Gate::borrows`).
+- **The `WORKFLOW` lift** (C5): a tool's write is `Request::workflow` (scan-pinned to core-api):
+  stage 4 takes a value of a system-maintained field of the user collection the task names, set
+  by the tenant and no computed kind, only for a name the task writes literally. Every other
+  stage, field security included, runs as for the actor.
+- **History and events** (C11): the write's versions have `changeSource: WORKFLOW`, `changedBy`
+  the actor and `data_record_version.flow_run` (the `flowRun` relationship of a version); the
+  record event has `userId` the actor, `correlationId` the root run and the payload's `flowRun`.
+- **Acting as another user** (C17): `MANAGE_WORKFLOWS` is admin-grade, and the seeded Solution
+  Manager no longer holds it.

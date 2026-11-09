@@ -142,6 +142,8 @@ pub struct NewDataVersion {
     pub changed_by: Option<Uuid>,
     /// The write path (C6).
     pub source: ChangeSource,
+    /// The flow run whose record tool wrote (kn-dev spec p3/06 C11).
+    pub flow_run: Option<Uuid>,
 }
 
 /// Writes one version in the record's transaction and returns its number; a failure fails the
@@ -161,9 +163,9 @@ pub async fn write_data_version(
         .ok_or_else(|| WriteError::Internal(format!("history: {} is no user collection", collection.name())))?;
     let query = sqlx::query_scalar(
         "INSERT INTO data_record_version (id, tenant_id, collection_id, record_id, version_number, change_type, \
-                                          change_source, changed_by, changed_fields, snapshot, created_at) \
+                                          change_source, changed_by, changed_fields, snapshot, created_at, flow_run) \
          SELECT $1, $2, $3, $4, COALESCE(MAX(version_number), 0) + 1, $5, $6, $7, $8::jsonb, $9::jsonb, \
-                clock_timestamp() \
+                clock_timestamp(), $10 \
          FROM data_record_version WHERE tenant_id = $2 AND collection_id = $3 AND record_id = $4 \
          RETURNING version_number",
     )
@@ -175,7 +177,8 @@ pub async fn write_data_version(
     .bind(version.source.as_str())
     .bind(version.changed_by)
     .bind(json!(version.changed_fields).to_string())
-    .bind(Value::Object(version.snapshot).to_string());
+    .bind(Value::Object(version.snapshot).to_string())
+    .bind(version.flow_run);
     let number: i32 = on_conn!(tx, |conn| query.fetch_one(conn).await)?;
     Ok(i64::from(number))
 }
@@ -195,7 +198,7 @@ macro_rules! rows {
         concat!(
             "SELECT id, collection_id, record_id, version_number::bigint, change_type, change_source, \
              changed_by, changed_fields::text, snapshot::text, \
-             to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'), NULL::text, NULL::uuid \
+             to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'), NULL::text, NULL::uuid, flow_run \
              FROM data_record_version ",
             $rest
         )

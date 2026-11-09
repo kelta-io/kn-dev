@@ -31,7 +31,7 @@ eventTypes:
     producers: ["kn-core"]
     audit: false
     since: p1/05
-    examples: [examples/record-changed.updated.json, examples/record-changed.omitted.json]
+    examples: [examples/record-changed.updated.json, examples/record-changed.omitted.json, examples/record-changed.workflow.json]
   - eventType: record.deleted
     displayName: "Record deleted"
     description: "A record was deleted through the write pipeline."

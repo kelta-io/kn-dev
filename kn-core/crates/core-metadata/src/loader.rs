@@ -290,6 +290,7 @@ fn collection_row(collection: &Collection) -> Record {
     row.insert("active".into(), json!(true));
     row.insert("currentVersion".into(), json!(1));
     row.insert("systemCollection".into(), json!(true));
+    row.insert("flowAccess".into(), json!(spec.flow_access.as_str()));
     row
 }
 
@@ -961,6 +962,7 @@ impl Loader {
                     changed_by: actor.stamp(tenant),
                     source: actor.change_source(),
                     apply_id: None,
+                    flow_run: None,
                 },
             )
             .await?;

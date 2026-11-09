@@ -694,6 +694,7 @@ impl SystemCollectionRegistry {
                 personal_field: None,
                 grants: false,
                 read_through: None,
+                flow_access: crate::FlowAccess::None,
                 fields: resource.fields.clone(),
             };
             let collection = resolve(

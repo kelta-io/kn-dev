@@ -1040,3 +1040,106 @@ async fn a_store_error_never_names_a_value(pool: PgPoolOptions, connect: PgConne
         "{refused}"
     );
 }
+
+/// Kn-dev spec p3/06 C5: a record tool's write takes a system-maintained value only on the user
+/// collection it names, for a field the tenant sets (no audit field, companion or computed kind)
+/// whose name the task writes literally; every other stage, field security included, runs as for
+/// its actor.
+#[sqlx::test(migrations = false)]
+async fn workflow_lift_bounds(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    let user = f.user();
+    let open = crate::Admissions::testing_open();
+    let run = Uuid::now_v7();
+    let literal: std::collections::BTreeSet<String> = ["stamp", "createdBy"].map(str::to_owned).into();
+    let request = Request::workflow(&user, &open, Some("run-1"), run, "tools", &literal);
+    let field = |collection: &Collection, name: &str| collection.field(name).unwrap().clone();
+
+    // A system collection: refused as for the actor.
+    let tools = f.collection("tools");
+    assert!(!request.may_maintain(tools, &field(tools, "stamp")));
+    let db = f.tdb.db();
+    let mut tx = begin(&db, f.tenant).await;
+    let refused = f
+        .pipeline
+        .create(
+            &mut crate::Tx::Tenant(&mut tx),
+            &request,
+            tools,
+            body(json!({"name": "a", "stamp": "x"})),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(codes(&refused), ["stamp:systemMaintained"]);
+    tx.rollback().await.unwrap();
+
+    // The same definition as a user collection: only the literal, tenant-set field is taken.
+    let mut users_own = tools.clone();
+    users_own.origin = core_model::Origin::User;
+    let stamp = field(&users_own, "stamp");
+    assert!(request.may_maintain(&users_own, &stamp));
+    let unnamed = std::collections::BTreeSet::new();
+    let dynamic = Request::workflow(&user, &open, None, run, "tools", &unnamed);
+    assert!(
+        !dynamic.may_maintain(&users_own, &stamp),
+        "a dynamic name is not literal"
+    );
+    let elsewhere = Request::workflow(&user, &open, None, run, "gadgets", &literal);
+    assert!(!elsewhere.may_maintain(&users_own, &stamp), "another collection's task");
+    let created_by = field(&users_own, "createdBy");
+    assert!(created_by.audit);
+    assert!(
+        !request.may_maintain(&users_own, &created_by),
+        "an audit field is dropped"
+    );
+    let mut computed = stamp.clone();
+    computed.entry.computed = true;
+    assert!(
+        !request.may_maintain(&users_own, &computed),
+        "a computed kind is dropped"
+    );
+    let mut derived = stamp.clone();
+    derived.entry.platform_derived = true;
+    assert!(
+        !request.may_maintain(&users_own, &derived),
+        "a platform-derived kind is dropped"
+    );
+    let mut numbered = stamp.clone();
+    numbered.spec.auto_number = Some(serde_json::from_value(json!({"prefix": "INV-"})).unwrap());
+    assert!(
+        !request.may_maintain(&users_own, &numbered),
+        "an auto-number is dropped: its value is the counter's"
+    );
+    let mut rolled = stamp.clone();
+    rolled.spec.rollup = Some(
+        serde_json::from_value(json!({"childCollection": "lines", "relationshipField": "tool", "function": "COUNT"}))
+            .unwrap(),
+    );
+    assert!(!request.may_maintain(&users_own, &rolled), "a rollup is dropped");
+    let mut companion = stamp.clone();
+    companion.companion_of = Some("name".to_owned());
+    assert!(!request.may_maintain(&users_own, &companion), "a companion is dropped");
+    assert!(!Request::caller(&user, &open, None, None).may_maintain(&users_own, &stamp));
+
+    // Field security still applies.
+    let entry = crate::WriteAdmission::from_access_stage(crate::AdmissionFacts {
+        read_only: ["name".to_owned()].into_iter().collect(),
+        read: true,
+        ..Default::default()
+    });
+    let restricted = crate::Admissions::from_access_stage(None, None).with("tools", entry);
+    let request = Request::workflow(&user, &restricted, None, run, "tools", &literal);
+    let mut tx = begin(&db, f.tenant).await;
+    let refused = f
+        .pipeline
+        .create(
+            &mut crate::Tx::Tenant(&mut tx),
+            &request,
+            tools,
+            body(json!({"name": "a", "size": 1})),
+        )
+        .await
+        .unwrap_err();
+    assert!(matches!(refused, WriteError::Forbidden(_)), "{refused:?}");
+    tx.rollback().await.unwrap();
+}

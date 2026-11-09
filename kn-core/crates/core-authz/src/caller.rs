@@ -101,6 +101,11 @@ impl Authenticator {
         self
     }
 
+    /// The tenant `id`, when it answers requests (`ACTIVE`): a run's (kn-dev spec p3/06 C2).
+    pub(crate) fn routable(&self, id: kn_db::TenantId) -> Option<Arc<Tenant>> {
+        self.tenants.get(id).filter(|tenant| tenant.is_routable())
+    }
+
     /// Steps 1 to 3: the verified assertion and the URL's routable tenant.
     pub fn tenant(&self, head: &RequestHead) -> Result<(Arc<Tenant>, Assertion), Refusal> {
         let assertion = self

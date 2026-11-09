@@ -114,6 +114,9 @@ pub struct RecordChanged {
     pub contains_masked_fields: bool,
     /// The collection is owner-scoped.
     pub owner_scoped: bool,
+    /// The flow run whose record tool wrote (kn-dev spec p3/06 C11); kept in a slim event.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub flow_run: Option<Uuid>,
     /// `true` when `data` and `previousData` were removed for size.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub payload_omitted: bool,
@@ -176,6 +179,8 @@ pub struct RecordWrite<'a> {
     pub contains_masked_fields: bool,
     /// The collection is owner-scoped (R9).
     pub owner_scoped: bool,
+    /// The flow run whose record tool wrote (kn-dev spec p3/06 C11).
+    pub flow_run: Option<Uuid>,
 }
 
 impl RecordWrite<'_> {
@@ -210,6 +215,7 @@ impl RecordWrite<'_> {
             changed_fields,
             contains_masked_fields: self.contains_masked_fields,
             owner_scoped: self.owner_scoped,
+            flow_run: self.flow_run,
             payload_omitted: false,
         }
     }

@@ -42,6 +42,7 @@ fn write<'a>(change: RecordChange<'a>, withheld: &'a [String]) -> RecordWrite<'a
         written_protected: &[],
         contains_masked_fields: false,
         owner_scoped: false,
+        flow_run: None,
     }
 }
 
@@ -197,6 +198,39 @@ fn masked_and_owner_scoped_flags() {
         assert_eq!(payload["containsMaskedFields"], json!(masked));
         assert_eq!(payload["ownerScoped"], json!(owner));
     }
+}
+
+/// Kn-dev spec p3/06 C11: a record tool's write names its run after `ownerScoped`, also in the slim
+/// form, and its envelope carries the actor and the root run's id as `correlationId`; no other
+/// write has the member.
+#[test]
+fn record_event_names_the_flow_run_and_root_correlation() {
+    let row = record(json!({"id": RECORD}));
+    let run = Uuid::now_v7();
+    let root = Uuid::now_v7();
+    let actor = Uuid::now_v7();
+    let written = RecordWrite {
+        flow_run: Some(run),
+        ..write(RecordChange::Created { record: &row }, &[])
+    };
+    let context = EventContext {
+        correlation_id: Some(root.to_string()),
+        user_id: Some(actor),
+    };
+    let event = json_of(&written.event(tenant(), &context));
+    assert_eq!(event["payload"]["flowRun"], json!(run.to_string()));
+    assert_eq!(event["correlationId"], json!(root.to_string()));
+    assert_eq!(event["userId"], json!(actor.to_string()));
+    let text = serde_json::to_string(&written.payload()).unwrap();
+    assert!(
+        text.contains(&format!(r#""ownerScoped":false,"flowRun":"{run}""#)),
+        "{text}"
+    );
+    let slim = json_of(&written.payload().slim());
+    assert_eq!(slim["flowRun"], json!(run.to_string()));
+    assert_eq!(slim["payloadOmitted"], json!(true));
+    let api = json_of(&write(RecordChange::Created { record: &row }, &[]).payload());
+    assert!(api.get("flowRun").is_none());
 }
 
 /// C7: `userId` is the acting principal from the context, whoever created the record.

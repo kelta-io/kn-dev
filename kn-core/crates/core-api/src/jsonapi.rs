@@ -72,6 +72,13 @@ pub fn version(
     if !version.changed_by_hidden {
         resource = resource.relationship("changedBy", Relationship::to_one(changed_by));
     }
+    // Kn-dev spec p3/06 C11: a record tool's write names its run.
+    if let Some(run) = version.flow_run {
+        resource = resource.relationship(
+            "flowRun",
+            Relationship::to_one(Some(Identifier::new("flow-runs", run.to_string()))),
+        );
+    }
     resource.build()
 }
 

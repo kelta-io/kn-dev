@@ -120,6 +120,11 @@ fn kernel_matches_reference() {
                 let fields = added["fields"].as_array().unwrap();
                 let track = fields.iter().find(|x| x["name"] == "trackHistory").unwrap();
                 field_mut(&mut expected, "trackHistory").insert("description".into(), track["description"].clone());
+                // Spec p3/06 C12: `flowAccess` is an access attribute (after `ownerScopeReads`).
+                let flow = fields.iter().find(|x| x["name"] == "flowAccess").unwrap().clone();
+                let fields = expected["fields"].as_array_mut().unwrap();
+                let at = fields.iter().position(|f| f["name"] == "ownerScopeReads").unwrap() + 1;
+                fields.insert(at, flow);
             }
             // Spec p1/07 Q6: `immutable` and `columnName` are new kernel fields.
             "fields" => {

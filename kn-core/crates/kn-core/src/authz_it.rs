@@ -362,6 +362,29 @@ impl Harness {
         id_of(&self.write_user(tenant, &PLATFORM, None, body).await.unwrap())
     }
 
+    /// A user of `a` whose profile holds `API_ACCESS` and `MANAGE_WORKFLOWS` and may create, read
+    /// and edit `collection`, but may not read `users`. Kn-dev spec p3/06 C17 (b) took
+    /// `MANAGE_WORKFLOWS` from the seeded Solution Manager, which these tests used.
+    async fn blind_author(&self, collection: &str) -> Uuid {
+        let admin = self.a.admin;
+        let (status, body) = self
+            .post(&self.a, admin, "profiles", json!({"name": "Blind Author"}))
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        let profile = body["data"]["id"].as_str().unwrap().to_owned();
+        for permission in ["API_ACCESS", "MANAGE_WORKFLOWS"] {
+            let grant = json!({"profileId": profile, "permissionName": permission});
+            let (status, body) = self.post(&self.a, admin, "profile-system-permissions", grant).await;
+            assert_eq!(status, StatusCode::CREATED, "{body}");
+        }
+        let id = self.collection_id(&self.a, collection).await;
+        let object = json!({"profileId": profile, "collectionId": id,
+            "canCreate": true, "canRead": true, "canEdit": true});
+        let (status, body) = self.post(&self.a, admin, "profile-object-permissions", object).await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        self.user(&self.a, "blind@tenant-a.example.com", "Blind Author").await
+    }
+
     async fn execute(&self, sql: &'static str, a: Uuid, b: Uuid) {
         let mut admin = self.tdb.admin().await;
         sqlx::query(sql).bind(a).bind(b).execute(&mut admin).await.unwrap();
@@ -2188,6 +2211,65 @@ async fn a_record_request_holds_one_connection(pool: PgPoolOptions, connect: PgC
     }
 }
 
+/// Kn-dev spec p3/06 C3: the record entry splits at the transaction, so a write holds one
+/// pooled connection too: identity, the grant and convergence run before its transaction opens,
+/// and nothing inside it takes a second. Concurrent creates on a pool of one all succeed.
+#[sqlx::test(migrations = false)]
+async fn http_write_holds_one_connection(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let (status, body) = h
+        .post(
+            &h.b,
+            h.b.admin,
+            "collections",
+            json!({"name": "widgets", "displayName": "Widgets"}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let collection = body["data"]["id"].as_str().unwrap().to_owned();
+    let field = json!({"data": {"type": "fields", "attributes": {"name": "label", "fieldType": "STRING"},
+        "relationships": {"collectionId": {"data": {"type": "collections", "id": collection}}}}});
+    let (status, body) = h
+        .call(
+            Method::POST,
+            &api_path(&h.b, "fields"),
+            &h.b,
+            Some(h.b.admin),
+            Some(field),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let mut database = h.tdb.database();
+    database.pool_max = 1;
+    let options = DbOptions {
+        min_idle: 0,
+        acquire_timeout: Duration::from_secs(5),
+        ..DbOptions::default()
+    };
+    let (_server, nats) = nats().await;
+    let running = Running::start(Db::connect(&database, options).unwrap(), nats).await;
+    running.wait_ready().await;
+    let path = api_path(&h.b, "widgets");
+    let mut requests = tokio::task::JoinSet::new();
+    for n in 0..4 {
+        let request = h
+            .http
+            .post(running.url(&path))
+            .header(
+                kn_service::assertion::HEADER,
+                running.assertion(h.b.uuid(), Some(h.b.admin), "POST", &path),
+            )
+            .header("content-type", "application/vnd.api+json")
+            .body(json!({"data": {"type": "widgets", "attributes": {"label": format!("w{n}")}}}).to_string())
+            .timeout(Duration::from_secs(30));
+        requests.spawn(async move { read(request.send().await.unwrap()).await });
+    }
+    while let Some(done) = requests.join_next().await {
+        let (status, body) = done.unwrap();
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+    }
+}
+
 /// C34 (spec p1/06's `atomic_operations_check_the_permission`; atomic operations are a later
 /// row): the permission hook runs in the pipeline's stage 1a for every write path, not only the
 /// record routes. A member's direct pipeline write to `collections` is refused; a trusted
@@ -2305,7 +2387,8 @@ impl Harness {
 }
 
 /// C1, R17: the catalog holds 18 core/module entries, `MANAGE_TENANTS` the only platform-only one,
-/// and the API cannot write it. C2: built-in profiles hold rows only for what they hold (33).
+/// and the API cannot write it. C2: built-in profiles hold rows only for what they hold (32:
+/// spec p3/06 C17 took Solution Manager's `MANAGE_WORKFLOWS`).
 #[sqlx::test(migrations = false)]
 async fn the_catalog_and_the_held_rows(pool: PgPoolOptions, connect: PgConnectOptions) {
     let h = Harness::new(pool, connect).await;
@@ -2336,7 +2419,7 @@ async fn the_catalog_and_the_held_rows(pool: PgPoolOptions, connect: PgConnectOp
             &h.b
         )
         .await,
-        33
+        32
     );
 }
 
@@ -2854,6 +2937,7 @@ mod messages;
 mod recovery;
 mod routes;
 mod run_as;
+mod run_identity;
 mod setup_audit;
 mod slots;
 mod themes;

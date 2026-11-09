@@ -51,7 +51,7 @@ fn sources() -> Vec<(String, String)> {
         .collect()
 }
 
-fn users_of(needles: &[&str]) -> BTreeSet<String> {
+pub(crate) fn users_of(needles: &[&str]) -> BTreeSet<String> {
     sources()
         .into_iter()
         .filter(|(_, text)| needles.iter().any(|needle| text.contains(needle)))
@@ -59,8 +59,23 @@ fn users_of(needles: &[&str]) -> BTreeSet<String> {
         .collect()
 }
 
-fn set(files: &[&str]) -> BTreeSet<String> {
+pub(crate) fn set(files: &[&str]) -> BTreeSet<String> {
     files.iter().map(|file| (*file).to_owned()).collect()
+}
+
+/// Kn-dev spec p3/06 C5: only a record tool's call builds a workflow request, and only the
+/// pipeline names the source it records.
+#[test]
+fn workflow_source_is_set_only_by_its_constructor() {
+    assert_eq!(
+        users_of(&[concat!("Request::", "workflow(")]),
+        set(&["core-api/src/records.rs"])
+    );
+    // `history.rs` only names it as its column value.
+    assert_eq!(
+        users_of(&[concat!("ChangeSource::", "Workflow")]),
+        set(&["core-metadata/src/history.rs", "core-metadata/src/pipeline.rs"])
+    );
 }
 
 #[test]

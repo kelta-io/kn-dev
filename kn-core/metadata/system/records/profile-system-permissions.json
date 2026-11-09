@@ -28,7 +28,6 @@
     {"profileId": "Solution Manager", "permissionName": "API_ACCESS"},
     {"profileId": "Solution Manager", "permissionName": "CUSTOMIZE_APPLICATION"},
     {"profileId": "Solution Manager", "permissionName": "MANAGE_LISTVIEWS"},
-    {"profileId": "Solution Manager", "permissionName": "MANAGE_WORKFLOWS"},
     {"profileId": "Solution Manager", "permissionName": "VIEW_SETUP"},
     {"profileId": "Portal User", "permissionName": "API_ACCESS"},
     {"profileId": "Guest", "permissionName": "API_ACCESS"}

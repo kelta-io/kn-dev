@@ -72,6 +72,11 @@ pub const RETRY_AFTER_SECONDS: &str = "api.retry-after-seconds";
 pub const VIEW_SETUP: &str = "VIEW_SETUP";
 /// The `403` detail of a config type's history without [`VIEW_SETUP`].
 pub const SETUP_HISTORY_REQUIRED: &str = "Reading the config needs the VIEW_SETUP permission";
+/// The system permission the edge requires of a record route; a record tool's actor needs it too
+/// (kn-dev spec p3/06 C2).
+pub const API_ACCESS: &str = "API_ACCESS";
+/// `403`: a record tool on a collection whose `flowAccess` does not allow it (kn-dev spec p3/06 C12).
+pub const FLOW_ACCESS_DENIED: &str = "FLOW_ACCESS_DENIED";
 /// `api.authz-refresh-wait-ms`: how long a request waits for its tenant's authorization to
 /// converge after a config change (a rebuild in progress, or a bundle that moved between the
 /// caller's evidence and the collection) before it answers `503`; `0` answers at once.
@@ -149,6 +154,19 @@ pub trait Gate: Send + Sync + 'static {
         _operation: Operation,
     ) -> BoxFuture<'a, Result<WriteTransaction<'a>, ApiError>> {
         Box::pin(async move { Ok((db.begin_tenant(&scope).await.map_err(db_error)?, None)) })
+    }
+
+    /// The part of a record tool's call before its step's transaction (kn-dev spec p3/06 C3):
+    /// whether the actor's authorization has converged, answered at once (`503 DATABASE_BUSY`
+    /// otherwise): a tool never waits. A framework gate has nothing to converge.
+    fn ready<'a>(&'a self, _identity: &'a Self::Identity) -> BoxFuture<'a, Result<(), ApiError>> {
+        Box::pin(async { Ok(()) })
+    }
+
+    /// Whether a write of `collection` may run in a borrowed transaction (kn-dev spec p3/06 C3):
+    /// [`Self::begin_write`] takes no preparation or lock of its own for it.
+    fn borrows(&self, _collection: &str) -> bool {
+        true
     }
 
     /// The view runtime's admission for a verified socket identity (spec p2/29 annex §2). A gate
@@ -673,12 +691,34 @@ struct Call<'a, G: Gate> {
     op: &'a Op,
     /// The query parameters: the request's own, or a route's in their place ([`list_with`]).
     params: &'a [(String, String)],
+    /// Who calls the entry.
+    origin: Origin<'a>,
+}
+
+impl<G: Gate> Call<'_, G> {
+    /// The field keys a projection opens sealed values with: none for a record tool, whose reads
+    /// never open a value (kn-dev spec p3/06 C8).
+    fn opening<'k>(&self, keys: Option<&'k Arc<core_protection::FieldKeys>>) -> Option<&'k core_protection::FieldKeys> {
+        match self.origin {
+            Origin::Http => keys.map(AsRef::as_ref),
+            Origin::Tool(_) => None,
+        }
+    }
+}
+
+/// Who calls the record entry (kn-dev spec p3/06 C3).
+#[derive(Clone, Copy)]
+enum Origin<'a> {
+    /// A request, in its own transaction.
+    Http,
+    /// A record tool, in a savepoint of its step's transaction.
+    Tool(&'a ToolCall<'a>),
 }
 
 /// What step 10 produced, before the commit.
 enum Done {
     /// A read's answer.
-    Read(Response),
+    Read(Answer),
     /// A write, its events not yet committed.
     Write(core_metadata::Written),
 }
@@ -691,7 +731,10 @@ struct Admitted<C> {
 }
 
 /// Steps 4 to 7 in `tx`: the caller, then [`admit_collection`]. The list path runs it inside its
-/// request; [`read_decisions`] runs the same steps for the realtime subscribe.
+/// request; [`read_decisions`] runs the same steps for the realtime subscribe. A record tool's
+/// actor also needs `API_ACCESS`, as the edge requires of a record route, and the collection the
+/// tool's flow access (kn-dev spec p3/06 C2, C12).
+#[allow(clippy::too_many_arguments)]
 async fn admit<G: Gate>(
     gate: &G,
     engine: &Engine,
@@ -700,10 +743,15 @@ async fn admit<G: Gate>(
     name: &str,
     fresh: Fresh,
     operation: Operation,
+    origin: Origin<'_>,
 ) -> Result<Admitted<G::Caller>, Failure> {
     // 4.
     let caller = gate.caller(identity, tx).await?;
-    let (resolved, scope) = admit_collection(gate, engine, tx, &caller, name, fresh, operation).await?;
+    if matches!(origin, Origin::Tool(_)) && !gate.permission_result(&caller, API_ACCESS)? {
+        return Err(ApiError::unauthorized().into());
+    }
+    let tool = matches!(origin, Origin::Tool(_));
+    let (resolved, scope) = admit_collection(gate, engine, tx, &caller, name, fresh, operation, tool).await?;
     Ok(Admitted {
         caller,
         resolved,
@@ -711,7 +759,9 @@ async fn admit<G: Gate>(
     })
 }
 
-/// Steps 5 to 7 in `tx` for `caller`: the collection, read-only on a write, the access stage.
+/// Steps 5 to 7 in `tx` for `caller`: the collection, read-only on a write, a record tool's flow
+/// access (`tool`), the access stage.
+#[allow(clippy::too_many_arguments)]
 async fn admit_collection<G: Gate>(
     gate: &G,
     engine: &Engine,
@@ -720,6 +770,7 @@ async fn admit_collection<G: Gate>(
     name: &str,
     fresh: Fresh,
     operation: Operation,
+    tool: bool,
 ) -> Result<(Resolved, ReadScope), Failure> {
     // 5.
     let resolved = engine.resolve(tx, name, fresh).await?;
@@ -727,6 +778,24 @@ async fn admit_collection<G: Gate>(
     // 6.
     if operation.is_write() && collection.spec.read_only {
         return Err(ApiError::from(core_metadata::WriteError::ReadOnly(collection.name().to_owned())).into());
+    }
+    // Kn-dev spec p3/06 C3, C12: before any preparation, and never a collection whose write takes
+    // a lock or a preparation of its own transaction.
+    if tool {
+        let access = collection.spec.flow_access;
+        let allowed = if operation.is_write() {
+            access.writes() && gate.borrows(collection.name())
+        } else {
+            access.reads()
+        };
+        if !allowed {
+            return Err(ApiError::new(
+                StatusCode::FORBIDDEN,
+                FLOW_ACCESS_DENIED,
+                format!("Flows may not {} {}", operation.action(), collection.name()),
+            )
+            .into());
+        }
     }
     // 7.
     let scope = gate.access(caller, tx, collection, operation).await?;
@@ -809,14 +878,15 @@ pub async fn read_decisions<G: Gate>(
             if answer.is_some() {
                 continue;
             }
-            let admitted = match admit_collection(gate, engine, &mut tx, &caller, name, fresh, Operation::Read).await {
-                Ok((resolved, scope)) => engine
-                    .check_definition(&mut tx, &resolved)
-                    .await
-                    .map(|()| (resolved, scope))
-                    .map_err(Failure::from),
-                Err(failure) => Err(failure),
-            };
+            let admitted =
+                match admit_collection(gate, engine, &mut tx, &caller, name, fresh, Operation::Read, false).await {
+                    Ok((resolved, scope)) => engine
+                        .check_definition(&mut tx, &resolved)
+                        .await
+                        .map(|()| (resolved, scope))
+                        .map_err(Failure::from),
+                    Err(failure) => Err(failure),
+                };
             *answer = match admitted {
                 Ok((resolved, scope)) => Some(Ok(ReadDecision {
                     collection: resolved.collection,
@@ -860,6 +930,7 @@ pub async fn read_decision_in<G: Gate>(
         name,
         Fresh::Database { lock: false },
         Operation::Read,
+        false,
     )
     .await
     {
@@ -872,7 +943,8 @@ pub async fn read_decision_in<G: Gate>(
     }
 }
 
-/// One attempt, steps 4 to 11.
+/// One attempt, steps 4 to 11: the request's own transaction (step 4), [`within`] it, then the
+/// commit and the answer.
 async fn attempt<G: Gate>(call: &Call<'_, G>, fresh: Fresh) -> Result<Response, Failure> {
     let Call {
         state,
@@ -896,227 +968,20 @@ async fn attempt<G: Gate>(call: &Call<'_, G>, fresh: Fresh) -> Result<Response, 
     } else {
         (state.db.begin_tenant_read(&scope).await.map_err(db_error)?, None)
     };
-    if operation.is_write() {
-        state.gate.lock_caller(identity, &mut tx).await?;
-    }
-    let guest = state.gate.is_guest(identity);
-    if guest {
-        state.gate.guest_head(identity, &mut tx).await?;
-    }
-    let admitted = admit(
-        &*state.gate,
-        &state.engine,
-        &mut tx,
-        identity,
-        call.name,
-        fresh,
-        operation,
-    )
-    .await;
-    let Admitted {
-        caller,
-        resolved,
-        scope,
-    } = match admitted {
-        // The bundle moved since the preflight: the same answer, never the collection's own.
-        Err(Failure::Api(error)) if guest && error.status().is_client_error() => {
-            return Err(ApiError::no_credential().into());
-        }
-        other => other?,
-    };
-    let collection = &resolved.collection;
-    let actor = state.gate.actor(&caller);
-    let admissions = if operation.is_write() {
-        Some(state.gate.admissions(&caller, collection, operation)?)
-    } else {
-        None
-    };
-    // P6: a transaction that will bump the revision compares now, under its exclusive lock.
-    let stamp = admissions.as_ref().and_then(Admissions::stamp);
-    if tx.has_security_metadata_guard() || guest {
-        state.gate.fence(&mut tx, stamp).await?;
-    }
-    // Evidence lives only in this attempt's private engine/pipeline clone. Nested writes
-    // inherit it; the global state and other concurrent callers never retain it.
-    let source_evidence = prepared_evidence.clone();
-    let mut request_state = state.clone();
-    let evidence = prepared_evidence.or_else(|| state.gate.authorization(identity, &caller));
-    if evidence.is_none() && state.gate.authorization_converging(&caller) {
-        // The snapshot the collection was resolved against closed before the evidence could be
-        // taken. The write has not run: the whole attempt runs again within the refresh wait.
-        return Err(ApiError::busy("authorization snapshot unavailable").into());
-    }
-    request_state.engine = state.engine.with_user_authorization(evidence);
-    // Spec p3/05 C3: the collection's input-only attributes leave the body here, before the
-    // field gate, the body parser and the pipeline; only this write's hooks see them.
-    let extension = state.extension(collection.name()).cloned();
-    let mut input = None;
-    let stripped;
-    let op = match (op, &extension) {
-        (Op::Create(bytes) | Op::Update(_, bytes), Some(extension)) => {
-            let (bytes, taken) = record_extension::take(bytes, extension.input_only());
-            let only = Arc::new(core_metadata::InputOnly::new(collection.name(), taken));
-            request_state.engine = request_state.engine.with_input_only(only.clone());
-            input = Some(only);
-            stripped = match op {
-                Op::Update(id, _) => Op::Update(id.clone(), bytes),
-                _ => Op::Create(bytes),
-            };
-            &stripped
-        }
-        _ => op,
-    };
-    let request_call = Call {
-        state: &request_state,
-        ctx,
-        head: call.head,
-        identity,
-        view: call.view,
-        formula: call.formula,
-        name: call.name,
-        op,
-        params: call.params,
-    };
-    // 8 to 10.
-    let done = match perform(
-        &request_call,
-        &mut tx,
-        collection,
-        &caller,
-        actor.as_ref(),
-        admissions.as_ref(),
-        &scope,
-    )
-    .await
-    {
-        Ok(done) => done,
-        // A nested write refused under a guest answers as the top-level one (spec p2/25).
-        Err(Failure::Api(error)) if guest && error.is_denial() => return Err(ApiError::no_credential().into()),
-        Err(failure) => return Err(explain(state, &mut tx, &resolved, failure).await),
-    };
-    state.engine.check_definition(&mut tx, &resolved).await?;
-    // 11.
-    let mut written = match done {
-        Done::Read(response) => {
+    let wrote = match within(call, &mut tx, prepared_evidence, fresh).await? {
+        Entered::Read(answer) => {
             tx.commit().await.map_err(db_error)?;
-            return Ok(response);
+            return Ok(answer.respond(ctx));
         }
-        Done::Write(written) => written,
+        Entered::Write(wrote) => *wrote,
     };
-    // Spec p2/24 R11: a write response is projected like a read, by the caller's read scope, and
-    // never echoes the stored row. Without READ on the written row it is a receipt.
-    let mut sealed = Sealed::default();
-    let read_scope = if matches!(op, Op::Delete(_)) {
-        None
-    } else {
-        match state.gate.access(&caller, &mut tx, collection, Operation::Read).await {
-            Ok(read_scope) => {
-                let id = written
-                    .record
-                    .get("id")
-                    .and_then(serde_json::Value::as_str)
-                    .ok_or_else(|| ApiError::internal(&"written record has no identity"))?;
-                if read_scope.is_all() && !collection.has_protected() {
-                    Some(read_scope)
-                } else {
-                    // Spec p2/21 R6: the same read gives the ciphertext the scope admits.
-                    match state.engine.get_sealed(&mut tx, collection, id, &read_scope).await {
-                        Ok((_, found)) => {
-                            sealed = found;
-                            Some(read_scope)
-                        }
-                        Err(EngineError::RecordNotFound { .. }) => None,
-                        Err(error) => return Err(error.into()),
-                    }
-                }
-            }
-            Err(error) if error.is_denial() => None,
-            Err(error) => return Err(error.into()),
-        }
-    };
-    let mut data = if matches!(op, Op::Delete(_)) {
-        None
-    } else if let Some(read_scope) = &read_scope {
-        let mut resource = crate::formulas::Projection::new(collection, call.formula)?
-            .opening(state.engine.field_keys().map(AsRef::as_ref), tx.tenant().as_uuid())
-            .resource_sealed(&written.record, &sealed, None, read_scope, &ctx.links)?;
-        if let Some(extension) = &extension {
-            let ids = record_extension::ids([&resource]);
-            let computed = extension.computed(&mut tx, &ids).await?;
-            record_extension::decorate([&mut resource], &computed);
-        }
-        Some(resource)
-    } else {
-        Some(jsonapi::receipt(collection, &written.record, &ctx.links).map_err(document_error)?)
-    };
-    state.engine.check_definition(&mut tx, &resolved).await?;
-    request_state
-        .engine
-        .pipeline()
-        .check_security_commit(&mut tx)
-        .await
-        .map_err(ApiError::from)?;
-    // P6: every other write holds the revision shared up to its commit.
-    if !tx.has_security_metadata_guard() {
-        state.gate.fence(&mut tx, stamp).await?;
-    }
-    // Finalize the canonical source trigger only after all effects/definition checks. No
-    // security mutation follows this point; source generation and 201 receipt are identical.
-    if matches!(op, Op::Create(_)) && collection.name() == "users" {
-        let initiator = state.gate.invitation_initiator(identity).ok_or_else(|| {
-            ApiError::new(
-                StatusCode::SERVICE_UNAVAILABLE,
-                "SERVICE_UNAVAILABLE",
-                "Verified creation provenance unavailable",
-            )
-        })?;
-        let user = written
-            .record
-            .get("id")
-            .and_then(Value::as_str)
-            .and_then(|id| Uuid::parse_str(id).ok())
-            .ok_or_else(|| ApiError::internal(&"created user has no identity"))?;
-        let created = written
-            .creation_identity()
-            .ok_or_else(|| ApiError::busy("runtime creation identity unavailable"))?;
-        if !state
-            .gate
-            .invitation_source_unprotected(&tx, source_evidence.as_deref(), created, user)
-        {
-            return Err(ApiError::busy("runtime creation protection proof unavailable").into());
-        }
-        let target = core_identity_data::security::target(&mut tx, user)
-            .await
-            .map_err(|e| ApiError::internal(&e))?
-            .ok_or_else(|| ApiError::internal(&"created user generation unavailable"))?;
-        let work = core_events::invitations::WorkReference {
-            id: Uuid::now_v7(),
-            subject_generation: target.subject_generation,
-        };
-        let context = kn_nats::EventContext {
-            correlation_id: Some(ctx.request_id.as_str().to_owned()),
-            user_id: actor.as_ref().and_then(|a| a.stamp(tx.tenant())),
-        };
-        written.pending.push(
-            core_events::invitations::emit(
-                state.engine.pipeline().emitter(),
-                &mut tx,
-                &context,
-                user,
-                &work,
-                core_events::invitations::Origin::RuntimeUser,
-                &initiator,
-            )
-            .await
-            .map_err(|e| ApiError::internal(&e))?,
-        );
-        if let Some(Value::Object(resource)) = &mut data {
-            let meta = resource.entry("meta").or_insert_with(|| json!({}));
-            meta.as_object_mut()
-                .ok_or_else(|| ApiError::internal(&"resource meta is not an object"))?
-                .insert("identityWork".into(), json!(work));
-        }
-    }
+    // 11.
+    let Wrote {
+        written,
+        data,
+        tag,
+        input,
+    } = wrote;
     let receipts = state
         .engine
         .pipeline()
@@ -1134,11 +999,6 @@ async fn attempt<G: Gate>(call: &Call<'_, G>, fresh: Fresh) -> Result<Response, 
     let Some(data) = data else {
         return Ok(ctx.no_content());
     };
-    // R12: an `ETag` is `updatedAt`, so it follows that field's visibility.
-    let tag = read_scope
-        .as_ref()
-        .filter(|scope| scope.admits_field("updatedAt"))
-        .and_then(|_| etag::header_of(&written.record));
     if let Op::Revert(id, bytes) = op {
         // Spec p2/40 A14: the request created a `metadata-reverts` resource; the reverted record
         // is included, its ETag in `meta.etag`. It has no read URL, so no `Location` (A23).
@@ -1155,9 +1015,9 @@ async fn attempt<G: Gate>(call: &Call<'_, G>, fresh: Fresh) -> Result<Response, 
             .attribute("newVersion", new_version)
             .relationship(
                 "record",
-                kn_jsonapi::Relationship::to_one(Some(kn_jsonapi::Identifier::new(collection.name(), id.clone()))),
+                kn_jsonapi::Relationship::to_one(Some(kn_jsonapi::Identifier::new(call.name, id.clone()))),
             )
-            .self_link(ctx.links.path(&[collection.name(), id, "_revert"]))
+            .self_link(ctx.links.path(&[call.name, id, "_revert"]))
             .build()
             .map_err(document_error)?;
         let document = Document::resource(revert).include([included]);
@@ -1199,6 +1059,302 @@ async fn attempt<G: Gate>(call: &Call<'_, G>, fresh: Fresh) -> Result<Response, 
     Ok(response)
 }
 
+/// What steps 4 to 10 produced in a borrowed transaction, nothing committed (kn-dev spec p3/06 C3).
+enum Entered {
+    /// A read's answer.
+    Read(Answer),
+    /// A write and its answer, its events pending.
+    Write(Box<Wrote>),
+}
+
+/// A write [`within`] a transaction, before the commit.
+struct Wrote {
+    /// The write, its events pending.
+    written: core_metadata::Written,
+    /// The resource the answer serves (projected by the caller's read scope, or a receipt);
+    /// `None` after a delete.
+    data: Option<Value>,
+    /// The answer's `ETag` (R12).
+    tag: Option<HeaderValue>,
+    /// The write's input-only attributes (spec p3/05 C3).
+    input: Option<Arc<core_metadata::InputOnly>>,
+}
+
+/// A read's answer before it is a response: its document and `ETag`, served with `200`.
+struct Answer {
+    document: Value,
+    tag: Option<HeaderValue>,
+}
+
+impl Answer {
+    /// `document`, without an `ETag`.
+    fn of(document: Value) -> Self {
+        Self { document, tag: None }
+    }
+
+    /// The `200` response.
+    fn respond(self, ctx: &Context) -> Response {
+        let mut response = ctx.document(StatusCode::OK, &self.document);
+        if let Some(tag) = self.tag {
+            response.headers_mut().insert(header::ETAG, tag);
+        }
+        response
+    }
+}
+
+/// **The record entry in a borrowed transaction** (kn-dev spec p3/06 C3): steps 4 to 10 in `tx`,
+/// which the caller opened (a request: its own, with `prepared_evidence` from
+/// [`Gate::begin_write`]; a record tool: a savepoint of its step's transaction, with none). It
+/// locks the caller's row, reads the caller, resolves the collection, checks read-only and a
+/// tool's flow access, runs the access stage, the field admissions, the authorization fence, the
+/// operation and the definition check, and returns the answer and its pending events. It commits
+/// nothing and never waits.
+async fn within<G: Gate>(
+    call: &Call<'_, G>,
+    tx: &mut TenantTx<'_>,
+    prepared_evidence: Option<Arc<dyn core_metadata::UserAuthorization>>,
+    fresh: Fresh,
+) -> Result<Entered, Failure> {
+    let Call {
+        state,
+        ctx,
+        identity,
+        op,
+        ..
+    } = *call;
+    let operation = op.operation();
+    if operation.is_write() {
+        state.gate.lock_caller(identity, tx).await?;
+    }
+    let guest = state.gate.is_guest(identity);
+    if guest {
+        state.gate.guest_head(identity, tx).await?;
+    }
+    let admitted = admit(
+        &*state.gate,
+        &state.engine,
+        tx,
+        identity,
+        call.name,
+        fresh,
+        operation,
+        call.origin,
+    )
+    .await;
+    let Admitted {
+        caller,
+        resolved,
+        scope,
+    } = match admitted {
+        // The bundle moved since the preflight: the same answer, never the collection's own.
+        Err(Failure::Api(error)) if guest && error.status().is_client_error() => {
+            return Err(ApiError::no_credential().into());
+        }
+        other => other?,
+    };
+    let collection = &resolved.collection;
+    let actor = state.gate.actor(&caller);
+    let admissions = if operation.is_write() {
+        Some(state.gate.admissions(&caller, collection, operation)?)
+    } else {
+        None
+    };
+    // P6: a transaction that will bump the revision compares now, under its exclusive lock.
+    let stamp = admissions.as_ref().and_then(Admissions::stamp);
+    if tx.has_security_metadata_guard() || guest {
+        state.gate.fence(tx, stamp).await?;
+    }
+    // Evidence lives only in this attempt's private engine/pipeline clone. Nested writes
+    // inherit it; the global state and other concurrent callers never retain it.
+    let source_evidence = prepared_evidence.clone();
+    let mut request_state = state.clone();
+    let evidence = prepared_evidence.or_else(|| state.gate.authorization(identity, &caller));
+    if evidence.is_none() && state.gate.authorization_converging(&caller) {
+        // The snapshot the collection was resolved against closed before the evidence could be
+        // taken. The write has not run: the whole attempt runs again within the refresh wait.
+        return Err(ApiError::busy("authorization snapshot unavailable").into());
+    }
+    request_state.engine = state.engine.with_user_authorization(evidence);
+    // Spec p3/05 C3: the collection's input-only attributes leave the body here, before the
+    // field gate, the body parser and the pipeline; only this write's hooks see them.
+    let extension = state.extension(collection.name()).cloned();
+    let mut input = None;
+    let stripped;
+    let op = match (op, &extension) {
+        (Op::Create(bytes) | Op::Update(_, bytes), Some(extension)) => {
+            let (bytes, taken) = record_extension::take(bytes, extension.input_only());
+            let only = Arc::new(core_metadata::InputOnly::new(collection.name(), taken));
+            request_state.engine = request_state.engine.with_input_only(only.clone());
+            input = Some(only);
+            stripped = match op {
+                Op::Update(id, _) => Op::Update(id.clone(), bytes),
+                _ => Op::Create(bytes),
+            };
+            &stripped
+        }
+        _ => op,
+    };
+    let request_call = Call {
+        state: &request_state,
+        ctx,
+        head: call.head,
+        identity,
+        view: call.view,
+        formula: call.formula,
+        name: call.name,
+        op,
+        params: call.params,
+        origin: call.origin,
+    };
+    // 8 to 10.
+    let done = match perform(
+        &request_call,
+        tx,
+        collection,
+        &caller,
+        actor.as_ref(),
+        admissions.as_ref(),
+        &scope,
+    )
+    .await
+    {
+        Ok(done) => done,
+        // A nested write refused under a guest answers as the top-level one (spec p2/25).
+        Err(Failure::Api(error)) if guest && error.is_denial() => return Err(ApiError::no_credential().into()),
+        Err(failure) => return Err(explain(state, tx, &resolved, failure).await),
+    };
+    state.engine.check_definition(tx, &resolved).await?;
+    let mut written = match done {
+        Done::Read(answer) => return Ok(Entered::Read(answer)),
+        Done::Write(written) => written,
+    };
+    // Spec p2/24 R11: a write response is projected like a read, by the caller's read scope, and
+    // never echoes the stored row. Without READ on the written row it is a receipt.
+    let mut sealed = Sealed::default();
+    let read_scope = if matches!(op, Op::Delete(_)) {
+        None
+    } else {
+        match state.gate.access(&caller, tx, collection, Operation::Read).await {
+            Ok(read_scope) => {
+                let id = written
+                    .record
+                    .get("id")
+                    .and_then(serde_json::Value::as_str)
+                    .ok_or_else(|| ApiError::internal(&"written record has no identity"))?;
+                if read_scope.is_all() && !collection.has_protected() {
+                    Some(read_scope)
+                } else {
+                    // Spec p2/21 R6: the same read gives the ciphertext the scope admits.
+                    match state.engine.get_sealed(tx, collection, id, &read_scope).await {
+                        Ok((_, found)) => {
+                            sealed = found;
+                            Some(read_scope)
+                        }
+                        Err(EngineError::RecordNotFound { .. }) => None,
+                        Err(error) => return Err(error.into()),
+                    }
+                }
+            }
+            Err(error) if error.is_denial() => None,
+            Err(error) => return Err(error.into()),
+        }
+    };
+    let mut data = if matches!(op, Op::Delete(_)) {
+        None
+    } else if let Some(read_scope) = &read_scope {
+        let mut resource = crate::formulas::Projection::new(collection, call.formula)?
+            .opening(call.opening(state.engine.field_keys()), tx.tenant().as_uuid())
+            .resource_sealed(&written.record, &sealed, None, read_scope, &ctx.links)?;
+        if let Some(extension) = &extension {
+            let ids = record_extension::ids([&resource]);
+            let computed = extension.computed(tx, &ids).await?;
+            record_extension::decorate([&mut resource], &computed);
+        }
+        Some(resource)
+    } else {
+        Some(jsonapi::receipt(collection, &written.record, &ctx.links).map_err(document_error)?)
+    };
+    state.engine.check_definition(tx, &resolved).await?;
+    request_state
+        .engine
+        .pipeline()
+        .check_security_commit(tx)
+        .await
+        .map_err(ApiError::from)?;
+    // P6: every other write holds the revision shared up to its commit.
+    if !tx.has_security_metadata_guard() {
+        state.gate.fence(tx, stamp).await?;
+    }
+    // Finalize the canonical source trigger only after all effects/definition checks. No
+    // security mutation follows this point; source generation and 201 receipt are identical.
+    if matches!(op, Op::Create(_)) && collection.name() == "users" {
+        let initiator = state.gate.invitation_initiator(identity).ok_or_else(|| {
+            ApiError::new(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "SERVICE_UNAVAILABLE",
+                "Verified creation provenance unavailable",
+            )
+        })?;
+        let user = written
+            .record
+            .get("id")
+            .and_then(Value::as_str)
+            .and_then(|id| Uuid::parse_str(id).ok())
+            .ok_or_else(|| ApiError::internal(&"created user has no identity"))?;
+        let created = written
+            .creation_identity()
+            .ok_or_else(|| ApiError::busy("runtime creation identity unavailable"))?;
+        if !state
+            .gate
+            .invitation_source_unprotected(tx, source_evidence.as_deref(), created, user)
+        {
+            return Err(ApiError::busy("runtime creation protection proof unavailable").into());
+        }
+        let target = core_identity_data::security::target(tx, user)
+            .await
+            .map_err(|e| ApiError::internal(&e))?
+            .ok_or_else(|| ApiError::internal(&"created user generation unavailable"))?;
+        let work = core_events::invitations::WorkReference {
+            id: Uuid::now_v7(),
+            subject_generation: target.subject_generation,
+        };
+        let context = kn_nats::EventContext {
+            correlation_id: Some(ctx.request_id.as_str().to_owned()),
+            user_id: actor.as_ref().and_then(|a| a.stamp(tx.tenant())),
+        };
+        written.pending.push(
+            core_events::invitations::emit(
+                state.engine.pipeline().emitter(),
+                tx,
+                &context,
+                user,
+                &work,
+                core_events::invitations::Origin::RuntimeUser,
+                &initiator,
+            )
+            .await
+            .map_err(|e| ApiError::internal(&e))?,
+        );
+        if let Some(Value::Object(resource)) = &mut data {
+            let meta = resource.entry("meta").or_insert_with(|| json!({}));
+            meta.as_object_mut()
+                .ok_or_else(|| ApiError::internal(&"resource meta is not an object"))?
+                .insert("identityWork".into(), json!(work));
+        }
+    }
+    // R12: an `ETag` is `updatedAt`, so it follows that field's visibility.
+    let tag = read_scope
+        .as_ref()
+        .filter(|scope| scope.admits_field("updatedAt"))
+        .and_then(|_| etag::header_of(&written.record));
+    Ok(Entered::Write(Box::new(Wrote {
+        written,
+        data,
+        tag,
+        input,
+    })))
+}
+
 /// Steps 8 to 10 in `tx`: the content type, the body or the query, and the operation.
 /// The caller's redaction of a refused write, when the write has an admission entry.
 fn redacted(error: EngineError, entry: Option<&core_metadata::WriteAdmission>) -> EngineError {
@@ -1233,13 +1389,21 @@ async fn perform<G: Gate>(
         .and_then(|value| value.to_str().ok());
     let ip = state.gate.client_ip(identity);
     let client = (ip.is_some() || agent.is_some()).then(|| kn_audit::Client::new(ip, agent));
-    // A write needs an actor; a read does not.
-    let request = || match (actor, admissions) {
-        (Some(actor), Some(admissions)) => Ok(Request::caller(
+    // A write needs an actor; a read does not. A record tool's is the run's (kn-dev spec p3/06 C5).
+    let request = || match (actor, admissions, call.origin) {
+        (Some(actor), Some(admissions), Origin::Http) => Ok(Request::caller(
             actor,
             admissions,
             Some(ctx.request_id.as_str()),
             client.as_ref(),
+        )),
+        (Some(actor), Some(admissions), Origin::Tool(tool)) => Ok(Request::workflow(
+            actor,
+            admissions,
+            Some(ctx.request_id.as_str()),
+            tool.run,
+            collection.name(),
+            tool.literal,
         )),
         _ => Err(ApiError::unauthorized()),
     };
@@ -1288,7 +1452,7 @@ async fn perform<G: Gate>(
             // 10.
             let listed = state.engine.list(tx, &scope.view(collection), &query, &page).await?;
             let projection = crate::formulas::Projection::new(collection, call.formula)?
-                .opening(state.engine.field_keys().map(AsRef::as_ref), tx.tenant().as_uuid());
+                .opening(call.opening(state.engine.field_keys()), tx.tenant().as_uuid());
             let mut resources = listed
                 .records
                 .iter()
@@ -1306,14 +1470,14 @@ async fn perform<G: Gate>(
                     .compound(call, tx, collection, &listed.records, &mut document)
                     .await?;
             }
-            return Ok(Done::Read(ctx.document(StatusCode::OK, &document)));
+            return Ok(Done::Read(Answer::of(document)));
         }
         Op::Get(id) => {
             let included = scanned(call, tx, collection, caller, scope, params, &[]).await?;
             let fields = grammar::get_params(params, collection).map_err(ApiError::from)?;
             let (record, sealed) = state.engine.get_sealed(tx, collection, id, scope).await?;
             let data = crate::formulas::Projection::new(collection, call.formula)?
-                .opening(state.engine.field_keys().map(AsRef::as_ref), tx.tenant().as_uuid())
+                .opening(call.opening(state.engine.field_keys()), tx.tenant().as_uuid())
                 .resource_sealed(&record, &sealed, fields.as_ref(), scope, &ctx.links)?;
             let mut data = data;
             if fields.is_none() {
@@ -1325,12 +1489,11 @@ async fn perform<G: Gate>(
                     .compound(call, tx, collection, std::slice::from_ref(&record), &mut document)
                     .await?;
             }
-            let mut response = ctx.document(StatusCode::OK, &document);
             // A record read without `updatedAt` has no tag (R12): its column was not selected.
-            if let Some(tag) = etag::header_of(&record) {
-                response.headers_mut().insert(header::ETAG, tag);
-            }
-            return Ok(Done::Read(response));
+            return Ok(Done::Read(Answer {
+                document,
+                tag: etag::header_of(&record),
+            }));
         }
         Op::Aggregate => {
             let limits = aggregate::Limits {
@@ -1358,7 +1521,7 @@ async fn perform<G: Gate>(
             let collection_id = state.engine.collection_id(tx, collection).await?;
             let document =
                 jsonapi::aggregate(collection, collection_id, &query, &groups, &ctx.links).map_err(document_error)?;
-            return Ok(Done::Read(ctx.document(StatusCode::OK, &document)));
+            return Ok(Done::Read(Answer::of(document)));
         }
         Op::History(id) => {
             let page = history_page(params, view);
@@ -1371,7 +1534,7 @@ async fn perform<G: Gate>(
                 .map_err(document_error)?;
             let path = ctx.links.path(&[collection.name(), id, "_history"]);
             let document = jsonapi::paged(&path, data, found.total, &page, params);
-            return Ok(Done::Read(ctx.document(StatusCode::OK, &document)));
+            return Ok(Done::Read(Answer::of(document)));
         }
         Op::CollectionHistory => {
             // A deleted record has no live row to test a predicate on, so this read is all-row only.
@@ -1392,7 +1555,7 @@ async fn perform<G: Gate>(
                 .map_err(document_error)?;
             let path = ctx.links.path(&[collection.name(), "_history"]);
             let document = jsonapi::paged(&path, data, found.total, &page, params);
-            return Ok(Done::Read(ctx.document(StatusCode::OK, &document)));
+            return Ok(Done::Read(Answer::of(document)));
         }
         Op::Version(id, raw) => {
             let version = match raw.parse::<i64>() {
@@ -1414,7 +1577,7 @@ async fn perform<G: Gate>(
                 }
             };
             let data = jsonapi::version(collection, id, &version, &ctx.links).map_err(document_error)?;
-            return Ok(Done::Read(ctx.document(StatusCode::OK, &json!({ "data": data }))));
+            return Ok(Done::Read(Answer::of(json!({ "data": data }))));
         }
         Op::Diff(id) => {
             let from = match diff_version(params, "fromVersion", false)? {
@@ -1424,7 +1587,7 @@ async fn perform<G: Gate>(
             let to = diff_version(params, "toVersion", true)?;
             let changes = state.engine.diff(tx, collection, id, from, to, scope).await?;
             let data = jsonapi::diff(collection, id, from, to, &changes, &ctx.links).map_err(document_error)?;
-            return Ok(Done::Read(ctx.document(StatusCode::OK, &json!({ "data": data }))));
+            return Ok(Done::Read(Answer::of(json!({ "data": data }))));
         }
         Op::Create(bytes) => {
             // 8.
@@ -1731,7 +1894,7 @@ impl Includes {
                 projections.insert(
                     *index,
                     crate::formulas::Projection::new(target, call.formula)?
-                        .opening(call.state.engine.field_keys().map(AsRef::as_ref), tx.tenant().as_uuid()),
+                        .opening(call.opening(call.state.engine.field_keys()), tx.tenant().as_uuid()),
                 );
             }
             let projection = projections
@@ -1797,6 +1960,24 @@ async fn explain<G: Gate>(
     }
 }
 
+/// The tenant's settings and the formula context a call of the entry runs with, read before its
+/// transaction opens (a settings read may take a connection).
+async fn environment<G: Gate>(
+    state: &RecordsState<G>,
+    identity: &G::Identity,
+) -> Result<(View, crate::formulas::FormulaContext), ApiError> {
+    let tenant = state.gate.scope(identity).id();
+    let view = state
+        .settings
+        .tenant(tenant)
+        .await
+        .map_err(|e| ApiError::internal(&e))?;
+    let options = core_metadata::formulas::FormulaOptions::from_view(&view).map_err(ApiError::from)?;
+    let environment = core_formula::Environment::new(&jiff::Timestamp::now().to_string(), &options.time_zone)
+        .map_err(|_| ApiError::internal(&"invalid formula request environment"))?;
+    Ok((view, crate::formulas::FormulaContext { environment, options }))
+}
+
 /// Steps 2 to 11, with the C21 retry.
 async fn serve<G: Gate>(
     state: &RecordsState<G>,
@@ -1811,16 +1992,7 @@ async fn serve<G: Gate>(
     // 3.
     state.gate.preflight(&identity, name, op.guest_route())?;
     let guest = state.gate.is_guest(&identity);
-    let tenant = state.gate.scope(&identity).id();
-    let view = state
-        .settings
-        .tenant(tenant)
-        .await
-        .map_err(|e| ApiError::internal(&e))?;
-    let options = core_metadata::formulas::FormulaOptions::from_view(&view).map_err(ApiError::from)?;
-    let environment = core_formula::Environment::new(&jiff::Timestamp::now().to_string(), &options.time_zone)
-        .map_err(|_| ApiError::internal(&"invalid formula request environment"))?;
-    let formula = crate::formulas::FormulaContext { environment, options };
+    let (view, formula) = environment(state, &identity).await?;
     let call = Call {
         state,
         ctx,
@@ -1831,6 +2003,7 @@ async fn serve<G: Gate>(
         name,
         op,
         params,
+        origin: Origin::Http,
     };
     let mut fresh = Fresh::Registry;
     // A 503 DATABASE_BUSY is a replica still converging (the bundle was rebuilt between the
@@ -2059,6 +2232,194 @@ mod tests {
     }
 }
 
+// ---- Record tools (kn-dev spec p3/06 C3) ---------------------------------------------------
+
+/// The operation a record tool asks of the record entry: the matching route's, with its body or
+/// query parameters.
+#[derive(Clone, Debug)]
+pub enum ToolOperation {
+    /// `POST /{collection}` with this JSON:API document.
+    Create(Bytes),
+    /// `PATCH /{collection}/{id}` with this JSON:API document.
+    Update(String, Bytes),
+    /// `DELETE /{collection}/{id}`.
+    Delete(String),
+    /// `GET /{collection}` with these query parameters.
+    List(Vec<(String, String)>),
+    /// `GET /{collection}/_aggregate` with these query parameters.
+    Aggregate(Vec<(String, String)>),
+}
+
+/// One record tool call of the record entry.
+#[derive(Debug)]
+pub struct ToolCall<'a> {
+    /// The tenant's slug: the base of the answer's links.
+    pub slug: &'a str,
+    /// The collection.
+    pub collection: &'a str,
+    /// What the tool asks.
+    pub operation: ToolOperation,
+    /// The run whose step calls: a write's `flowRun` (C11).
+    pub run: Uuid,
+    /// The root run's id: a write's `correlationId` (C11).
+    pub correlation_id: Uuid,
+    /// The attribute names the task writes literally: the system-maintained fields a write may
+    /// hold (C5).
+    pub literal: &'a std::collections::BTreeSet<String>,
+}
+
+/// What [`tool_ready`] read before the step's transaction.
+pub struct ToolReady {
+    view: View,
+    formula: crate::formulas::FormulaContext,
+}
+
+impl std::fmt::Debug for ToolReady {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ToolReady").finish_non_exhaustive()
+    }
+}
+
+/// What a record tool's call answered; its write is not committed.
+#[derive(Debug)]
+pub struct ToolAnswer {
+    /// The document the route answers with `200` or `201`; `None` after a delete.
+    pub document: Option<Value>,
+    /// The write's events: the step's transaction commits them (`Outbox::commit_all`).
+    pub pending: Vec<kn_outbox::PendingReceipt>,
+}
+
+/// **The record entry's part before a step's transaction** (C3): the actor's authorization has
+/// converged now ([`Gate::ready`]: `503 DATABASE_BUSY` at once otherwise), and the tenant's
+/// settings and formula context are read. Nothing here waits.
+///
+/// # Errors
+/// `503 DATABASE_BUSY` while authorization converges; `500` on unreadable settings.
+pub async fn tool_ready<G: Gate>(state: &RecordsState<G>, identity: &G::Identity) -> Result<ToolReady, ApiError> {
+    state.gate.ready(identity).await?;
+    let (view, formula) = environment(state, identity).await?;
+    Ok(ToolReady { view, formula })
+}
+
+/// **The record entry's part in a step's transaction** (C3): `call` as `identity`, in `tx` (a
+/// savepoint of the step's transaction), through the route's own steps ([`within`]): its answer
+/// and pending events, nothing committed. Each attempt runs in a nested savepoint: a definition
+/// that changed under the first is read again from the database once; a second change is `503`.
+/// It never waits or sleeps.
+///
+/// # Errors
+/// The route's answer: the status and code it would serve.
+pub async fn tool_call<G: Gate>(
+    state: &RecordsState<G>,
+    identity: &G::Identity,
+    ready: &ToolReady,
+    tx: &mut TenantTx<'_>,
+    call: &ToolCall<'_>,
+) -> Result<ToolAnswer, ApiError> {
+    let (method, path, op, params) = match &call.operation {
+        ToolOperation::Create(bytes) => (
+            axum::http::Method::POST,
+            call.collection.to_owned(),
+            Op::Create(bytes.clone()),
+            &[][..],
+        ),
+        ToolOperation::Update(id, bytes) => (
+            axum::http::Method::PATCH,
+            format!("{}/{id}", call.collection),
+            Op::Update(id.clone(), bytes.clone()),
+            &[][..],
+        ),
+        ToolOperation::Delete(id) => (
+            axum::http::Method::DELETE,
+            format!("{}/{id}", call.collection),
+            Op::Delete(id.clone()),
+            &[][..],
+        ),
+        ToolOperation::List(params) => (
+            axum::http::Method::GET,
+            call.collection.to_owned(),
+            Op::List,
+            params.as_slice(),
+        ),
+        ToolOperation::Aggregate(params) => (
+            axum::http::Method::GET,
+            format!("{}/_aggregate", call.collection),
+            Op::Aggregate,
+            params.as_slice(),
+        ),
+    };
+    // A tool reads its own collection only: an include target would skip its flow access.
+    if params.iter().any(|(key, _)| key == "include") {
+        return Err(core_query::QueryError::new("include", "a record tool reads no included resources").into());
+    }
+    let mut target = format!("/{}/api/{path}", call.slug);
+    if !params.is_empty() {
+        target.push('?');
+        target.push_str(
+            &form_urlencoded::Serializer::new(String::new())
+                .extend_pairs(params)
+                .finish(),
+        );
+    }
+    // The route's own query parameters and an empty header set: no `If-Match`, no client.
+    let head = RequestHead {
+        method,
+        uri: target
+            .parse()
+            .map_err(|_| ApiError::from(EngineError::CollectionNotFound(call.collection.to_owned())))?,
+        headers: axum::http::HeaderMap::new(),
+    };
+    let request_id = RequestId::parse(&call.correlation_id.to_string()).unwrap_or_else(RequestId::generate);
+    let ctx = context(request_id, &head, &state.settings);
+    let entry = Call {
+        state,
+        ctx: &ctx,
+        head: &head,
+        identity,
+        view: &ready.view,
+        formula: &ready.formula,
+        name: call.collection,
+        op: &op,
+        params,
+        origin: Origin::Tool(call),
+    };
+    let mut fresh = Fresh::Registry;
+    loop {
+        let savepoint = tx.savepoint().await.map_err(db_error)?;
+        let failure = match within(&entry, tx, None, fresh).await {
+            Ok(entered) => {
+                tx.release_savepoint(savepoint).await.map_err(db_error)?;
+                return Ok(match entered {
+                    Entered::Read(answer) => ToolAnswer {
+                        document: Some(answer.document),
+                        pending: Vec::new(),
+                    },
+                    Entered::Write(wrote) => ToolAnswer {
+                        document: wrote.data.map(|data| json!({ "data": data })),
+                        pending: wrote.written.pending,
+                    },
+                });
+            }
+            Err(failure) => failure,
+        };
+        tx.rollback_to_savepoint(savepoint).await.map_err(db_error)?;
+        match failure {
+            Failure::Api(error) => return Err(error),
+            Failure::Stale if fresh == Fresh::Registry => {
+                fresh = Fresh::Database {
+                    lock: op.operation().is_write(),
+                };
+            }
+            Failure::Stale => {
+                return Err(ApiError::busy(&format!(
+                    "the definition of {} changed twice",
+                    call.collection
+                )));
+            }
+        }
+    }
+}
+
 // ---- Seed records (kn-dev spec p2/36 R15–R17) ----------------------------------------------
 
 /// One seed record to insert under its derived id.
@@ -2140,6 +2501,7 @@ async fn seed_attempt<G: Gate>(
             &record.collection,
             fresh,
             Operation::Create,
+            false,
         )
         .await?;
         let collection = &resolved.collection;

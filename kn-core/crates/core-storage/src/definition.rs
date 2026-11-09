@@ -9,8 +9,8 @@
 
 use core_catalogs::{FieldTypeCatalog, FieldTypeEntry, ValidationRules};
 use core_model::{
-    Classification, Collection, CollectionSpec, FieldSpec, Kind, OwnerScope, OwnerSpec, ReferenceSpec, RuleEvent,
-    RuleSeverity, SystemCollectionRegistry, Tenancy, ValidationRule,
+    Classification, Collection, CollectionSpec, FieldSpec, FlowAccess, Kind, OwnerScope, OwnerSpec, ReferenceSpec,
+    RuleEvent, RuleSeverity, SystemCollectionRegistry, Tenancy, ValidationRule,
 };
 use kn_db::{DbError, TenantTx};
 use serde_json::{Map, Value};
@@ -182,6 +182,8 @@ pub struct UserCollection {
     pub rules: Vec<ValidationRule>,
     /// `trackHistory`: record versions are written (spec p2/30).
     pub track_history: bool,
+    /// `flowAccess` (spec p3/06 C12); absent is `write`.
+    pub flow_access: FlowAccess,
 }
 
 impl UserCollection {
@@ -298,6 +300,7 @@ impl UserCollection {
             personal_field: None,
             grants: false,
             read_through: None,
+            flow_access: self.flow_access,
             fields,
         })
     }
@@ -315,22 +318,23 @@ type CollectionRow = (
     Option<String>,
     Option<bool>,
     bool,
+    String,
 );
 
 const COLLECTIONS: &str = "SELECT id, name, coalesce(active, true), current_version, display_name, display_field_id, \
-     unique_constraints::text, owner_field, owner_scope, owner_scope_reads, coalesce(track_history, false) FROM collection WHERE tenant_id = $1 AND system_collection IS NOT TRUE ORDER BY name";
+     unique_constraints::text, owner_field, owner_scope, owner_scope_reads, coalesce(track_history, false), coalesce(flow_access, 'write') FROM collection WHERE tenant_id = $1 AND system_collection IS NOT TRUE ORDER BY name";
 
 const COLLECTION: &str = "SELECT id, name, coalesce(active, true), current_version, display_name, display_field_id, \
-     unique_constraints::text, owner_field, owner_scope, owner_scope_reads, coalesce(track_history, false) FROM collection WHERE tenant_id = $1 AND id = $2 AND system_collection IS NOT TRUE";
+     unique_constraints::text, owner_field, owner_scope, owner_scope_reads, coalesce(track_history, false), coalesce(flow_access, 'write') FROM collection WHERE tenant_id = $1 AND id = $2 AND system_collection IS NOT TRUE";
 
 /// [`COLLECTION`] by name, `FOR SHARE`: a write that rebuilds a stale definition holds it, so no
 /// definition change can commit under the write (spec p1/08 C21).
 const COLLECTION_BY_NAME_FOR_SHARE: &str = "SELECT id, name, coalesce(active, true), current_version, display_name, \
-     display_field_id, unique_constraints::text, owner_field, owner_scope, owner_scope_reads, coalesce(track_history, false) FROM collection WHERE tenant_id = $1 AND name = $2 AND system_collection IS NOT TRUE FOR SHARE";
+     display_field_id, unique_constraints::text, owner_field, owner_scope, owner_scope_reads, coalesce(track_history, false), coalesce(flow_access, 'write') FROM collection WHERE tenant_id = $1 AND name = $2 AND system_collection IS NOT TRUE FOR SHARE";
 
 /// [`COLLECTION`] by name, read in the caller's transaction (its snapshot, for a read).
 const COLLECTION_BY_NAME: &str = "SELECT id, name, coalesce(active, true), current_version, display_name, \
-     display_field_id, unique_constraints::text, owner_field, owner_scope, owner_scope_reads, coalesce(track_history, false) FROM collection WHERE tenant_id = $1 AND name = $2 AND system_collection IS NOT TRUE";
+     display_field_id, unique_constraints::text, owner_field, owner_scope, owner_scope_reads, coalesce(track_history, false), coalesce(flow_access, 'write') FROM collection WHERE tenant_id = $1 AND name = $2 AND system_collection IS NOT TRUE";
 
 /// The active rollups of the tenant reading collection `$2`, in parent and field order (p2/27).
 const ROLLUPS_READING: &str = "SELECT c.name, f.name, f.rollup::text FROM field f \
@@ -521,6 +525,7 @@ fn collection(
         owner_scope,
         reads,
         track_history,
+        flow_access,
     ) = row;
     let display_field = display_field_id.and_then(|d| fields.iter().find(|f| f.id == d).map(|f| f.name.clone()));
     let field_types = types
@@ -543,6 +548,7 @@ fn collection(
         owner_scope_reads: reads,
         rules,
         track_history,
+        flow_access: FlowAccess::parse(&flow_access),
     })
 }
 

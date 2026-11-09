@@ -10,7 +10,7 @@
 use core_catalogs::{StorageType, ValidationRules};
 use serde_json::{Value, json};
 
-use crate::spec::{CollectionSpec, FieldSpec, Kind, ReferenceSpec, Tenancy};
+use crate::spec::{CollectionSpec, FieldSpec, FlowAccess, Kind, ReferenceSpec, Tenancy};
 
 /// `tenants`, the self-scoped collection of tenants.
 pub const TENANTS: &str = "tenants";
@@ -154,6 +154,7 @@ fn collection(name: &str, display_name: &str, table: &str, kind: Kind, fields: V
         personal_field: None,
         grants: false,
         read_through: None,
+        flow_access: FlowAccess::None,
         fields,
     }
 }
@@ -234,6 +235,8 @@ fn users() -> CollectionSpec {
         read_permission: names(&USERS_READ),
         write_permission: names(&USERS_WRITE),
         immutable_fields: vec!["tenantId".into(), "userType".into()],
+        // Spec p3/06 C12, D2: flows look users up; `users` has its own invitation path.
+        flow_access: FlowAccess::Read,
         ..collection(
             USERS,
             "Users",
@@ -402,6 +405,16 @@ fn collections_collection() -> CollectionSpec {
                     "Whether owner scoping also hides other people's records from reads; false keeps reads open and \
                      limits only writes.",
                 ),
+                // Spec p3/06 C12: a package sets its collections' in their definition.
+                field("flowAccess", "STRING")
+                    .max(5)
+                    .default_value(json!("write"))
+                    .one_of(&["write", "read", "none"])
+                    .access()
+                    .describe(
+                        "Which record tools of a flow may use the records: write (create, update, delete, query and \
+                         aggregate), read (query and aggregate) or none. A system collection takes its package's.",
+                    ),
             ],
         )
     }

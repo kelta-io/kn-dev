@@ -571,6 +571,6 @@ pub fn compile(
 }
 
 #[cfg(test)]
-mod scans;
+pub(crate) mod scans;
 #[cfg(test)]
 mod tests;

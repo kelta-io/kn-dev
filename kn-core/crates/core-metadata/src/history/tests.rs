@@ -264,3 +264,80 @@ async fn revert_writes_no_protected_field(pool: PgPoolOptions, connect: PgConnec
     let body = revert_body(&collection, snapshot.as_object().unwrap());
     assert!(!body.contains_key("size"), "{body:?}");
 }
+
+/// Kn-dev spec p3/06 C11: a record tool's version says `WORKFLOW`, its actor, and the run that
+/// wrote; any other write names no run.
+#[sqlx::test(migrations = false)]
+async fn workflow_rows_name_the_run(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    let mut tracked = f.collection("tools").clone();
+    tracked.identity = Some(core_model::CollectionIdentity {
+        id: Uuid::now_v7(),
+        track_history: true,
+        fields: std::collections::BTreeMap::new(),
+    });
+    let collection_id = tracked.identity.as_ref().unwrap().id;
+    let (record, actor, run) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+    let version = |source, flow_run| data::NewDataVersion {
+        record_id: record,
+        change_type: ChangeType::Updated,
+        snapshot: serde_json::Map::new(),
+        changed_fields: Vec::new(),
+        changed_by: Some(actor),
+        source,
+        flow_run,
+    };
+    let db = f.tdb.db();
+    let mut tx = begin(&db, f.tenant).await;
+    let mut store = Tx::Tenant(&mut tx);
+    data::write_data_version(&mut store, &tracked, version(ChangeSource::Workflow, Some(run)))
+        .await
+        .unwrap();
+    data::write_data_version(&mut store, &tracked, version(ChangeSource::Api, None))
+        .await
+        .unwrap();
+    let (versions, _) = data::list(&mut store, collection_id, record, ALL).await.unwrap();
+    let [api, flow] = versions.try_into().unwrap();
+    assert_eq!(
+        (flow.change_source.as_str(), flow.changed_by, flow.flow_run),
+        ("WORKFLOW", Some(actor), Some(run))
+    );
+    assert_eq!((api.change_source.as_str(), api.flow_run), ("API", None));
+    tx.rollback().await.unwrap();
+
+    // A metadata version names it too.
+    let user = Actor::User {
+        tenant_id: f.tenant,
+        user_id: actor,
+    };
+    let open = crate::Admissions::testing_open();
+    let literal = std::collections::BTreeSet::new();
+    let request = Request::workflow(&user, &open, None, run, "tools", &literal);
+    let mut tx = begin(&db, f.tenant).await;
+    let written = f
+        .pipeline
+        .create(
+            &mut Tx::Tenant(&mut tx),
+            &request,
+            f.collection("tools"),
+            body(json!({"name": "a"})),
+        )
+        .await
+        .unwrap();
+    let written = f.finish(tx, Ok(written)).await.unwrap();
+    let mut tx = begin(&db, f.tenant).await;
+    let versions = every(
+        &mut Tx::Tenant(&mut tx),
+        f.collection("tools"),
+        id(&written.record),
+        &Access(true),
+    )
+    .await
+    .unwrap();
+    let [version] = versions.try_into().unwrap();
+    assert_eq!(
+        (version.change_source.as_str(), version.changed_by, version.flow_run),
+        ("WORKFLOW", Some(actor), Some(run))
+    );
+    tx.rollback().await.unwrap();
+}

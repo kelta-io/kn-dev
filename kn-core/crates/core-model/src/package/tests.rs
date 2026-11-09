@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use serde_json::{Map, Value, json};
 
 use super::*;
+use crate::FlowAccess;
 use crate::registry::{DEFAULT_REGEX_BACKTRACK_LIMIT, SystemCollectionRegistry};
 use crate::schema;
 use crate::testing::dump;
@@ -734,4 +735,66 @@ fn ui_messages_seed_is_the_vendored_copy() {
         .find(|(path, _)| *path == "records/ui-messages.json")
         .map(|(_, text)| *text);
     assert_eq!(in_package, Some(records));
+}
+
+/// The records of the core package file `path`.
+fn core_records(path: &str) -> Vec<Value> {
+    let (_, text) = CORE_FILES.iter().find(|(p, _)| *p == path).unwrap();
+    let file: Value = serde_json::from_str(text).unwrap();
+    file["records"].as_array().unwrap().clone()
+}
+
+/// Spec p3/06 C17 (b): no seeded profile but System Administrator authors flows, since a flow
+/// acts as other users.
+#[test]
+fn solution_manager_has_no_manage_workflows() {
+    let holders: BTreeSet<String> = core_records("records/profile-system-permissions.json")
+        .iter()
+        .filter(|grant| grant["permissionName"] == "MANAGE_WORKFLOWS")
+        .map(|grant| grant["profileId"].as_str().unwrap().to_owned())
+        .collect();
+    assert_eq!(holders, BTreeSet::from(["System Administrator".to_owned()]));
+}
+
+/// Spec p3/06 C17 (a): the catalog says `MANAGE_WORKFLOWS` is admin-grade.
+#[test]
+fn manage_workflows_description_says_admin_grade() {
+    let permissions = core_records("records/permissions.json");
+    let manage = permissions
+        .iter()
+        .find(|permission| permission["name"] == "MANAGE_WORKFLOWS")
+        .unwrap();
+    assert_eq!(
+        manage["description"],
+        "Create and modify flows and scheduled jobs. Admin-grade: a flow acts as other users."
+    );
+    assert_eq!(manage["setupGrade"], true);
+}
+
+/// Spec p3/06 C12: a package collection has no flow access unless its package sets it; kn-core's
+/// sets `users` to `read`, and a user collection's `flowAccess` defaults to `write`.
+#[test]
+fn flow_access_defaults() {
+    let opted = r#"{"name": "gadgets", "displayName": "Gadgets", "table": "gadget", "flowAccess": "read",
+        "fields": [{"name": "name", "type": "STRING"}]}"#;
+    let registry = with_core(&[("collections/gadgets.json", opted)]).unwrap();
+    assert_eq!(registry.get("users").unwrap().spec.flow_access, FlowAccess::Read);
+    assert_eq!(registry.get("gadgets").unwrap().spec.flow_access, FlowAccess::Read);
+    for name in [
+        "tenants",
+        "profiles",
+        "collections",
+        "fields",
+        "flows",
+        "flow-tools",
+        "scheduled-jobs",
+    ] {
+        assert_eq!(registry.get(name).unwrap().spec.flow_access, FlowAccess::None, "{name}");
+    }
+    let collections = registry.get("collections").unwrap();
+    let field = collections.field("flowAccess").unwrap();
+    assert_eq!(field.spec.default, Some(json!("write")));
+    assert!(field.spec.access, "raising it lets flows write: a plan asks consent");
+    assert_eq!(FlowAccess::parse("write"), FlowAccess::Write);
+    assert_eq!(FlowAccess::parse("bogus"), FlowAccess::None);
 }
