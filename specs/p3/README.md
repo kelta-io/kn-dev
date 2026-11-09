@@ -10,7 +10,7 @@ final gate runs (candidate p2-b12). Specs [01](01-jobs-schedules.md),
 [02](02-flow-definitions.md), [03](03-flow-runs.md), [04](04-retention.md) and [05](05-credentials-vault.md) are reviewed: Craig approved all
 five on 2026-11-08 ("i approve them all"), so their kn-protocol PRs and implementer sessions may
 start, wave by wave (→ Order and waves). Spec [06](06-record-tools.md) is drafted; Craig
-decided its Q1 (→ Decisions). Spec [11](11-approvals.md) is drafted, with no question for Craig. The rest are written just in time. Nothing is built. Craig decided
+decided its Q1 (→ Decisions). Spec [11](11-approvals.md) is drafted, with one question for Craig (its Q1). The rest are written just in time. Nothing is built. Craig decided
 Q1–Q6 as recommended on 2026-11-08 (→ Decisions).
 
 **Scope.** Today's automation jobs, each with the simplest design that does the job: a tenant
@@ -131,8 +131,9 @@ reason.
    change source (spec p3/06 C5): spec p2/24 reserved no flow writer, a platform writer skips
    authorization, and writers are compile-time constants, so none can be named per flow.
 7. **Approvals are records of system collections with actions**, JSON:API resources like any
-   other, not RPC endpoints: `approval-requests` with `submit`, `approve`, `reject` and `recall`
-   as actions. The lock is a write-pipeline check, so every write path honours it.
+   other, not RPC endpoints: submit creates an `approval-requests` row, recall and cancel change
+   it, and approve and reject change the approver's own `approval-assignments` row (spec p3/11
+   C6). The lock is a write-pipeline check, so every write path honours it.
 8. **Admin and inbox screens are views** (spec p2/41): the flow list, the flow editor, the run
    monitor, the scheduled-jobs page, the vault page, the approval process editor and the inbox are
    seeded `ui-views` rows of catalog blocks, editable in the view builder. No hard-coded page.

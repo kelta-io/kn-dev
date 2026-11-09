@@ -313,14 +313,14 @@ test.describe('P3.11 approvals', forSlice('p3/11'), () => {
       collection: 'users',
       steps,
     });
-    expectError(system, 400, 'reference', '/data/attributes/collection');
+    expectError(system, 400, 'userCollectionRequired', '/data/attributes/collection');
     // A valid process saves, and the field it writes cannot be deleted under it.
     const made = await process(request, target, { steps });
     expect(made.attributes).toMatchObject({ collection: target.name, active: true, recordEditability: 'LOCKED', allowRecall: true });
     const fields = await call(request, admin, 'GET', `/api/fields?filter[name][eq]=stage&filter[collectionId][eq]=${target.id}`);
     const [stage] = resourcesOf(fields);
     expect(stage, show(fields)).toBeDefined();
-    expect((await call(request, admin, 'DELETE', `/api/fields/${stage.id}`)).status).toBe(409);
+    expectError(await call(request, admin, 'DELETE', `/api/fields/${stage.id}`), 409, 'IN_USE');
   });
 
   test('submitting locks the record and assigns the first step', async ({ request }) => {
@@ -395,15 +395,41 @@ test.describe('P3.11 approvals', forSlice('p3/11'), () => {
 
   test('the submitter recalls; an approver cannot', async ({ request }) => {
     const asMember = need(member, 'MEMBER_TOKEN is not set');
-    const { target, record } = await memberApproves(request);
-    const created = await submitted(request, admin, target, record.id);
-    expect((await recall(request, asMember, created.id)).status, 'the approver reads the request but may not recall it').toBe(403);
-    const recalled = await recall(request, admin, created.id);
+    // The admin submits and the member approves: the approver reads the request but may not recall it.
+    const { target, record } = await memberApproves(request, {}, { canCreate: true, canEdit: true });
+    const theirs = await submitted(request, admin, target, record.id);
+    expect((await recall(request, asMember, theirs.id)).status).toBe(403);
+    // The member submits to the admin: a plain submitter, without MANAGE_APPROVALS, recalls.
+    const adminEmail = await emailOf(request, admin);
+    const own = await process(request, target, { order: -1, condition: 'amount < 100', steps: [step('Admin', [{ user: adminEmail }])] });
+    const mine = await postRecord(request, asMember, target, { title: 'mine', amount: 10 });
+    const created = await submitted(request, asMember, target, mine.id);
+    expect(relatedId(created, 'process')).toBe(own.id);
+    const recalled = await recall(request, asMember, created.id);
     expect(recalled.status, show(recalled)).toBe(200);
     expect(resourceOf(recalled).attributes.status).toBe('RECALLED');
+    expect(relatedId(resourceOf(recalled), 'completedBy')).toBe((await me(request, asMember)).id);
+    expect((await assignments(request, asMember, created.id)).map((row) => row.attributes.status)).toEqual(['CANCELLED']);
+    expect(resourceOf(await getRecord(request, admin, target, mine.id)).attributes.stage).toBe('Recalled');
+    expectError(await recall(request, asMember, created.id), 409, 'APPROVAL_NOT_PENDING');
+  });
+
+  test('an approvals admin cancels a request without its updates', async ({ request }) => {
+    const asMember = need(member, 'MEMBER_TOKEN is not set');
+    const { target, record } = await memberApproves(request);
+    const created = await submitted(request, admin, target, record.id);
+    const path = `/api/approval-requests/${created.id}`;
+    expect((await update(request, asMember, path, 'approval-requests', created.id, { status: 'CANCELLED' })).status).toBe(403);
+    const cancelled = await update(request, admin, path, 'approval-requests', created.id, {
+      status: 'CANCELLED',
+      completionComment: 'approver left',
+    });
+    expect(cancelled.status, show(cancelled)).toBe(200);
+    expect(resourceOf(cancelled).attributes).toMatchObject({ status: 'CANCELLED', completionComment: 'approver left' });
     expect((await assignments(request, admin, created.id)).map((row) => row.attributes.status)).toEqual(['CANCELLED']);
-    expect(resourceOf(await getRecord(request, admin, target, record.id)).attributes.stage).toBe('Recalled');
-    expectError(await recall(request, admin, created.id), 409, 'APPROVAL_NOT_PENDING');
+    // No outcome's field updates apply: the record keeps the submit update, and is unlocked.
+    expect(resourceOf(await getRecord(request, admin, target, record.id)).attributes.stage).toBe('Submitted');
+    expect((await patchRecord(request, admin, target, record.id, { title: 'free' })).status).toBe(200);
   });
 
   test('without recall the submitter is refused and an approvals admin recalls', async ({ request }) => {
@@ -423,8 +449,8 @@ test.describe('P3.11 approvals', forSlice('p3/11'), () => {
     const target = await scratch(request);
     const adminEmail = await emailOf(request, admin);
     const steps = [step('Review', [{ user: adminEmail }])];
-    const large = await process(request, target, { order: 1, condition: 'amount > 1000', steps });
-    const any = await process(request, target, { order: 2, condition: 'amount > 100', steps });
+    const large = await process(request, target, { order: 1, condition: 'amount > 1000', allowSelfApproval: true, steps });
+    const any = await process(request, target, { order: 2, condition: 'amount > 100', allowSelfApproval: true, steps });
     const small = await postRecord(request, admin, target, { title: 'small', amount: 50 });
     expectError(await submit(request, admin, target, small.id), 409, 'APPROVAL_NOT_APPLICABLE');
     expectError(await submit(request, admin, target, small.id, { process: any.id }), 409, 'APPROVAL_NOT_APPLICABLE');
@@ -437,6 +463,24 @@ test.describe('P3.11 approvals', forSlice('p3/11'), () => {
     expect(off.status, show(off)).toBe(200);
     const another = await postRecord(request, admin, target, { title: 'another', amount: 500 });
     expectError(await submit(request, admin, target, another.id), 409, 'APPROVAL_NOT_APPLICABLE');
+  });
+
+  test('a submitter field limits who submits, and a reader who cannot update is refused', async ({ request }) => {
+    const asMember = need(member, 'MEMBER_TOKEN is not set');
+    const target = await scratch(request);
+    await grantMember(request, target, { canEdit: true });
+    const memberId = (await me(request, asMember)).id;
+    await process(request, target, { submitterField: 'manager', steps: [step('Admin', [{ user: await emailOf(request, admin) }])] });
+    const record = await postRecord(request, admin, target, { title: 'theirs' }, { manager: { data: { type: 'users', id: memberId } } });
+    expectError(await submit(request, admin, target, record.id), 409, 'APPROVAL_NOT_APPLICABLE');
+    const created = await submitted(request, asMember, target, record.id);
+    expect(relatedId(created, 'submittedBy')).toBe(memberId);
+    // A collection the member reads but may not update.
+    const readOnly = await scratch(request);
+    await grantMember(request, readOnly, {});
+    await process(request, readOnly, { steps: [step('Admin', [{ user: await emailOf(request, admin) }])] });
+    const other = await postRecord(request, admin, readOnly, { title: 'read only' });
+    expect((await submit(request, asMember, readOnly, other.id)).status).toBe(403);
   });
 
   test('a record has one pending request', async ({ request }) => {
@@ -456,7 +500,7 @@ test.describe('P3.11 approvals', forSlice('p3/11'), () => {
       status: 'APPROVED',
       step: 'Elsewhere',
     });
-    expect(other.status, 'only status and comment are writable').toBe(400);
+    expectError(other, 400, 'immutable', '/data/attributes/step');
     expect((await readRequest(request, admin, created.id)).attributes.status).toBe('PENDING');
     expect((await decide(request, asMember, assignment.id, 'APPROVED')).status).toBe(200);
   });
@@ -477,6 +521,28 @@ test.describe('P3.11 approvals', forSlice('p3/11'), () => {
     expect(resourceOf(await getRecord(request, admin, target, unmanaged.id)).attributes.stage ?? null).toBeNull();
   });
 
+  test('a submitter is not their own approver unless the process allows it', async ({ request }) => {
+    const target = await scratch(request);
+    const adminId = (await me(request, admin)).id;
+    const adminEmail = await emailOf(request, admin);
+    // The submitter names themselves in the field the step reads.
+    await process(request, target, { order: 1, condition: 'amount < 100', steps: [step('Manager', [{ field: 'manager' }])] });
+    const own = await postRecord(request, admin, target, { title: 'own', amount: 10 }, { manager: { data: { type: 'users', id: adminId } } });
+    const refused = await submit(request, admin, target, own.id);
+    expectError(refused, 409, 'APPROVER_UNAVAILABLE');
+    expect(resourceOf(await getRecord(request, admin, target, own.id)).attributes.stage ?? null, 'nothing changed').toBeNull();
+    const allowed = await process(request, target, {
+      order: 2,
+      condition: 'amount >= 100',
+      allowSelfApproval: true,
+      steps: [step('Self', [{ user: adminEmail }])],
+    });
+    const big = await postRecord(request, admin, target, { title: 'big', amount: 500 });
+    const created = await submitted(request, admin, target, big.id);
+    expect(relatedId(created, 'process')).toBe(allowed.id);
+    expect(relatedId(await pendingFor(request, created.id, adminId), 'approver')).toBe(adminId);
+  });
+
   test('steps run in order and a false step condition skips its step', async ({ request }) => {
     const asMember = need(member, 'MEMBER_TOKEN is not set');
     const target = await scratch(request);
@@ -486,6 +552,7 @@ test.describe('P3.11 approvals', forSlice('p3/11'), () => {
     const memberEmail = await emailOf(request, asMember);
     const adminEmail = await emailOf(request, admin);
     await process(request, target, {
+      allowSelfApproval: true,
       steps: [
         step('Member', [{ user: memberEmail }]),
         step('Large only', [{ user: adminEmail }], { condition: 'amount > 1000' }),
@@ -508,8 +575,8 @@ test.describe('P3.11 approvals', forSlice('p3/11'), () => {
     const memberId = (await me(request, asMember)).id;
     const adminId = (await me(request, admin)).id;
     const both = [{ user: await emailOf(request, asMember) }, { user: await emailOf(request, admin) }];
-    const all = await process(request, target, { order: 1, condition: 'amount > 100', steps: [step('Both', both, { requireAll: true })] });
-    const first = await process(request, target, { order: 2, condition: 'amount < 100', steps: [step('Either', both)] });
+    const all = await process(request, target, { order: 1, condition: 'amount > 100', allowSelfApproval: true, steps: [step('Both', both, { requireAll: true })] });
+    const first = await process(request, target, { order: 2, condition: 'amount < 100', allowSelfApproval: true, steps: [step('Either', both)] });
     const everyone = await postRecord(request, admin, target, { title: 'all', amount: 500 });
     const allRequest = await submitted(request, admin, target, everyone.id);
     expect(relatedId(allRequest, 'process')).toBe(all.id);
@@ -529,7 +596,7 @@ test.describe('P3.11 approvals', forSlice('p3/11'), () => {
     expectError(await decide(request, asMember, theirs.id, 'APPROVED'), 409, 'APPROVAL_NOT_PENDING');
   });
 
-  test('ADMIN_ONLY lets a MODIFY_ALL_DATA holder edit a pending record', async ({ request }) => {
+  test('ADMIN_ONLY lets an owner-exempt admin edit a pending record', async ({ request }) => {
     const asMember = need(member, 'MEMBER_TOKEN is not set');
     const { target, record } = await memberApproves(request, { recordEditability: 'ADMIN_ONLY' }, { canEdit: true });
     await submitted(request, admin, target, record.id);
@@ -572,7 +639,7 @@ test.describe('P3.11 approvals', forSlice('p3/11'), () => {
     const asMember = need(member, 'MEMBER_TOKEN is not set');
     const target = await scratch(request);
     const adminEmail = await emailOf(request, admin);
-    await process(request, target, { steps: [step('Self', [{ user: adminEmail }])] });
+    await process(request, target, { allowSelfApproval: true, steps: [step('Self', [{ user: adminEmail }])] });
     const record = await postRecord(request, admin, target, { title: 'private' });
     const created = await submitted(request, admin, target, record.id);
     const path = `/api/approval-requests/${created.id}`;
@@ -592,6 +659,10 @@ test.describe('P3.11 approvals', forSlice('p3/11'), () => {
     // The pinned process is not served.
     expect(resourceOf(await call(request, asMember, 'GET', path)).attributes).not.toHaveProperty('fieldUpdates');
     expect((await call(request, admin, 'DELETE', path)).status).toBe(405);
+    const forged = await create(request, admin, '/api/approval-assignments', 'approval-assignments', { status: 'APPROVED' }, {
+      request: { data: { type: 'approval-requests', id: created.id } },
+    });
+    expect(forged.status, show(forged)).toBe(405);
   });
 
   test('a pending approver reads an owner-scoped record until they decide', async ({ request }) => {
@@ -682,6 +753,7 @@ test.describe('P3.11 approvals', forSlice('p3/11'), () => {
     expect(listed.status, show(listed)).toBe(200);
     const [permission] = resourcesOf(listed);
     expect(permission, show(listed)).toBeDefined();
-    expect(String(permission.attributes.description)).toContain('within your own rights');
+    expect(String(permission.attributes.description)).toContain('Admin-grade');
+    expect(permission.attributes.setupGrade).toBe(true);
   });
 });

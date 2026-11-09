@@ -83,8 +83,9 @@ Stage **8a**, after the validator hooks and before quota (8b):
    go to the answer (R8) and the write continues.
 
 Stage 8a binds as an every-collection hook list, added beside `every_access`, so a new write path
-cannot miss it. It runs for every actor but `Actor::Platform` (migrate, package install, the Phase 7
-converter), as quota does: imported history
+cannot miss it. It runs for every actor but the import and migration purposes of `Actor::Platform` (migrate,
+package install, the Phase 7 converter), as quota does; `PlatformWriter::APPROVALS` runs it (spec
+p3/11 C9): imported history
 must not be refused by a rule written later. The delete cascade's lookup clear also skips it:
 clearing a reference is the platform keeping integrity, and the reference does that in a database
 `ON DELETE SET NULL`, which runs no rule.
