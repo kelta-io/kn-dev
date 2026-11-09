@@ -485,4 +485,18 @@ export const builders: Readonly<Record<string, Builder>> = {
       };
     },
   },
+  // Spec p3/05: a credential of the seeded tenant type `github-token`, with no secret. A body
+  // never carries `secret`, so no value can reach a report, and a PAT needs no consent (C10).
+  // `name` is `^[a-z0-9][a-z0-9._-]{0,99}$`.
+  credentials: {
+    async prepare(request) {
+      const prefix = uniqueName('acc-p305-credential').replaceAll('_', '-').toLowerCase();
+      let n = 0;
+      return {
+        body: () => ({ name: `${prefix}-${n++}`, displayName: 'Acceptance credential', credentialType: 'github-token',
+          active: false, properties: { apiBaseUrl: 'https://api.github.com', repository: 'example/config' } }),
+        cleanup: () => dropNamed(request, 'credentials', 'name', prefix),
+      };
+    },
+  },
 };

@@ -39,9 +39,17 @@ export function expectRefused(reply: Reply, status: number, code?: string): void
   if (code !== undefined) expect(errorsOf(reply).map(error => error.code)).toContain(code);
 }
 
-/** The caller's manifest; `included` holds its routes, menus and theme. */
-export function manifest(request: APIRequestContext, token?: string): Promise<Reply> {
-  return api(request, 'GET', '/api/ui/manifest', undefined, { token });
+/**
+ * The caller's manifest; `included` holds its routes, menus and theme. A 503 (the database busy,
+ * a snapshot converging) is retried for 15 s: no case here expects the manifest to refuse.
+ */
+export async function manifest(request: APIRequestContext, token?: string): Promise<Reply> {
+  const deadline = Date.now() + 15_000;
+  for (;;) {
+    const reply = await api(request, 'GET', '/api/ui/manifest', undefined, { token });
+    if (reply.status !== 503 || Date.now() > deadline) return reply;
+    await new Promise(resolve => setTimeout(resolve, 250));
+  }
 }
 export function included(reply: Reply, type: string): Json[] {
   expect(reply.status, JSON.stringify(reply.body)).toBe(200);
