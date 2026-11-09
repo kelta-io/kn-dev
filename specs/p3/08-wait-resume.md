@@ -1,6 +1,6 @@
 # P3.08 — Wait and resume: time waits, signals, waits in parallel and map, cancel while waiting
 
-> **Status:** ⚪ Draft (2026-11-09). Field errors follow the platform: `400` at the field's
+> **Status:** 🟡 Spec reviewed (Craig, 2026-11-09: "auto approve everything"); drafted 2026-11-09. Field errors follow the platform: `400` at the field's
 > pointer with a camelCase constraint code from `errors.yaml` → `constraints` (spec p2/08); `422`
 > stays for checks inside `definition` and for action refusals (spec p3/02 D3, D4).
 > **Repos:** kn-core (the wait state in the engine, resume jobs on slice 01's queue, `flow-signals`,

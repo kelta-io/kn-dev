@@ -118,6 +118,14 @@ guide and the code disagree, trust the code and fix this guide in the same PR.
     `kelta-io/pingora` has no required check, so its PRs are merged by hand once their checks
     pass. When the Phase 2 gate passes, turn `allow_auto_merge` off on kn-identity and kn-edge,
     and the rule above applies again.
+    **Exception (Craig, 2026-11-09): Phase 3.** "keep going until phase 3 is complete. auto
+    approve everything". Until Phase 3's gate run passes (spec p3/16, `specs/p3/README.md`),
+    Phase 3 slice specs are approved without Craig's review (marked `🟡 Spec reviewed` with this
+    quote), and security PRs merge as under the Phase 2 exception: squash auto-merge once every
+    required check is green, the PR body naming the security paths it touches, CODEOWNERS kept,
+    and security slice specs still reviewed by the reviewer bot. `allow_auto_merge` stays on for
+    kn-identity and kn-edge after the Phase 2 gate until the Phase 3 gate passes; then turn it
+    off, and the rule above applies again.
 
 ## Pitfalls carried over from the reference
 
