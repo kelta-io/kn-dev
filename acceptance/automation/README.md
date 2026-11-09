@@ -11,9 +11,13 @@ all-in-one stack. p3/05's 23 cases (`tests/credentials.spec.ts`) passed twice on
 test stack (`compose.yaml`, `compose.test.yaml`, `compose.p2.yaml`; fixtures from
 `../gate/fixtures.sh` with `KN_PHASE=2`, variables from `../gate/env.sh kn-api`, run with
 `KN_PHASE=3 KN_SLICES=p3/05`). p3/02's 16 cases (`tests/flow-definitions.spec.ts`) ran the same way
-with `KN_PHASE=3`: 15 passed, and the wait case skips until p3/08. p3/03's 25 cases
+with `KN_PHASE=3`: 15 passed, and the wait case skipped until p3/08; with p3/08 built it expects
+the wait to save, and all 16 passed. p3/03's 25 cases
 (`tests/flow-runs.spec.ts`) passed twice on the same kind of stack, run with `KN_PHASE=3
-KN_SLICES=p3/01,p3/02,p3/03`; in that run all 57 selected cases of the suite passed. The other
+KN_SLICES=p3/01,p3/02,p3/03`; in that run all 57 selected cases of the suite passed. p3/08's 21 cases
+(`tests/wait-resume.spec.ts`) passed twice on the same kind of stack built from the slice's kn-core
+branch, run with `KN_PHASE=3 KN_SLICES=p3/01,p3/02,p3/03,p3/08`, with `flow-definitions`,
+`flow-runs` and `scheduled-jobs` green beside them. The other
 slices' cases have not run. The suite is in no gate list yet: the Phase 1 and Phase 2 gates
 leave later-phase cases out by rule, and this suite is new, so their `cases:` counts are unchanged.
 Slice p3/16 adds it to `acceptance/gate/p3.yaml`.
