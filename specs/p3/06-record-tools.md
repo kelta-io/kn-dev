@@ -193,11 +193,11 @@ Design calls open to review:
 | C2 | `kn_core::authz_it::run_identity::cedar_principal_is_never_platform_admin` (`platformAdmin = false`, no `MANAGE_TENANTS`, no `amr` or credential, so every rule that asks counts the run as a PAT, a non-user actor refused, an unknown tenant without a run identity, no prepared slot, no view, no security preparation; on the real gate and database) | kn-core |
 | C2 | `kn_core::authz_it::record_tools::actor_must_be_active_with_api_access` (retries of one run, each acting as its actor: without `API_ACCESS`, without the object grant, `INACTIVE`; each change applies from the next call) | kn-core |
 | C5 | `core_authz::field_access::workflow_source_is_set_only_by_its_constructor` (source scan) | kn-core |
-| C5 | `core_metadata::pipeline::tests::workflow_lift_bounds` (user collections only; tenant-set, not computed: no formula, rollup or auto-number; literal names only; audit fields dropped; field security still applies) | kn-core |
+| C5 | `kn_core::record_tools::tests::literal_names_are_the_written_keys` (a dynamic collection lifts nothing), `core_metadata::pipeline::tests::workflow_lift_bounds` (user collections only; tenant-set, not computed: no formula, rollup or auto-number; literal names only; audit fields dropped; field security still applies) | kn-core |
 | C6 | `kn_core::record_tools::tests::every_record_error_has_a_flow_name` (every code the record routes answer, by code then by status; a statement timeout, a defect) | kn-core |
 | C6 | `kn_core::record_tools::tests::cause_never_holds_a_value`, `kn_core::authz_it::record_tools::write_rules_apply_to_tool_writes` (the error's `details`) | kn-core |
 | C7 | `kn_core::authz_it::record_tools::a_failed_step_rolls_back_its_write` (result too large), `…::statements_wait_at_most_the_smaller_budget` (timeout); `kn_core::records_it::flow_runs::a_failed_step_tool_leaves_nothing` (a tool error, then Catch) | kn-core |
-| C7 | `kn_core::records_it::flow_runs::cancel_during_a_record_step_discards_its_write`, `…::crash_after_a_record_write_writes_once` (a step tool that writes, on the engine) | kn-core |
+| C7 | `kn_core::records_it::flow_runs::cancel_during_a_record_step_discards_its_write`, `…::crash_after_a_record_write_writes_once`, `…::an_unreadable_step_after_a_tool_fails_the_run` (a step tool that writes, on the engine) | kn-core |
 | C4 | `kn_core::authz_it::record_tools::delete_cascades_like_the_route` (a detail created by `record.create` with `references`, then gone with its master) | kn-core |
 | C1 | `kn_core::record_tools::tests::an_update_changes_something`, `…::a_resource_has_no_links` (`references` in as linkage, out from linkage; no `relationships` or `links` in a tool's output); kn-protocol `scripts/flow-contract.test.mjs › no record tool schema names a JSON:API reserved member` | kn-core, kn-protocol |
 | C8 | `kn_core::authz_it::record_tools::the_run_state_holds_only_what_the_actor_reads` (a hidden field absent and refused in a filter; an encrypted value absent and named in `meta.protectedFields`; an encrypted write's value reaches neither the tool's result nor that result in a step log); the keyless projection's formula closure and `protectedFields` naming are p2/21's (`kn_core::records_it::protection::an_unreadable_value_is_left_out_and_named_in_meta`, `…::an_unserved_or_sparse_excluded_field_is_not_named`) | kn-core |
@@ -334,7 +334,14 @@ procedure 3):
 - **The lift's computed kinds** (C5): a field with a `formula`, `rollup` or `autoNumber` spec is
   never lifted, whatever its type entry's flags (the `AUTO_NUMBER` entry sets neither
   `computed` nor `platformDerived`, and an overwritten number would collide with the counter's
-  next one).
+  next one). Only a task whose `collection` is literal lifts: with `collection.$` the author
+  named no field of the collection a launcher passes in, so its literal attribute names lift
+  nothing there.
+- **An unreadable step after a call** (C7): when the engine cannot read the step's context
+  after a step tool returns (its flow version or state is gone), it rolls the savepoint back,
+  locks the run's tree again and fails the run with `States.TaskFailed`; failing it inside the
+  savepoint would roll the failure back with the write and leave the run running with no step
+  job.
 - **A tool's read includes nothing** (C9, C12): `tool_call` refuses an `include` parameter
   (`400 INVALID_QUERY`), since an include target is not the tool's collection and would skip its
   flow access. `record.query` has no `include` member, so only a future caller could send one.
