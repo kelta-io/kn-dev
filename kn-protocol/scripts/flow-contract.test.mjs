@@ -474,3 +474,83 @@ test('phase 3 starts flows on eight tenant audit entries, read with MANAGE_USERS
   const codes = new Set(errors.constraints.map((c) => c.code))
   for (const code of ['eventNotTriggerable', 'eventNotPermitted', 'inputSchemaNotAllowed']) assert.ok(codes.has(code), code)
 })
+
+// Record triggers (kn-dev spec p3/07).
+
+const recordTriggerType = {
+  key: 'record',
+  displayName: 'Record change',
+  description: 'Started when a record of a collection is created, updated or deleted.',
+  configSchema: {
+    type: 'object',
+    additionalProperties: false,
+    required: ['collection', 'changeTypes'],
+    properties: {
+      collection: { type: 'string', maxLength: 100, 'x-kn-ref': { type: 'collections', by: 'key', scope: 'tenant', onDelete: 'restrict' } },
+      changeTypes: { type: 'array', minItems: 1, maxItems: 3, uniqueItems: true, items: { enum: ['CREATED', 'UPDATED', 'DELETED'] } },
+      fields: {
+        type: 'array',
+        minItems: 1,
+        maxItems: 100,
+        uniqueItems: true,
+        items: { type: 'string', maxLength: 100, 'x-kn-ref': { type: 'fields', by: 'key', scope: 'tenant', onDelete: 'restrict', within: { member: 'collection' } } },
+      },
+      condition: { type: 'string', minLength: 1 },
+    },
+  },
+  requiresRunAs: false,
+  inputSchemaAllowed: false,
+  runState: { type: 'object', properties: { input: { type: 'object' }, trigger: { type: 'object' }, record: { type: 'object' } }, required: ['trigger', 'input', 'record'] },
+  since: 'p3/07',
+}
+
+test('the record trigger type names a collection, its change types and fields within it (C1)', () => {
+  assert.ok(checkTriggerType(recordTriggerType), JSON.stringify(checkTriggerType.errors))
+  const meta = read('schemas/config/config-type-schema.v1.schema.json')
+  const checkRef = ajv.compile({ $defs: meta.$defs, $ref: '#/$defs/ref' })
+  const field = recordTriggerType.configSchema.properties.fields.items['x-kn-ref']
+  assert.ok(checkRef(field), JSON.stringify(checkRef.errors))
+  assert.ok(checkRef(recordTriggerType.configSchema.properties.collection['x-kn-ref']))
+  assert.ok(!checkRef({ ...field, within: { member: 'collection', attribute: 'collectionId' } }), 'one within form at a time')
+  assert.ok(!checkRef({ ...field, within: { member: '' } }), 'a member is a property name')
+})
+
+test('a trigger config takes its schema and its references from the trigger type (C2)', () => {
+  assert.deepEqual(trigger.properties.config['x-kn-schema-from'], { ref: 'type', pointer: '/configSchema' })
+  assert.ok(trigger.properties.type['x-kn-ref'], 'the sibling reference the config schema comes from')
+  const published = read('schemas/config/types/flows.v1.schema.json').$defs['flow-trigger.v1']
+  assert.deepEqual(published.properties.config['x-kn-schema-from'], trigger.properties.config['x-kn-schema-from'])
+  assert.ok(checkTrigger({ type: 'record', config: { collection: 'invoices', changeTypes: ['UPDATED'], fields: ['status'] } }))
+})
+
+test('a record run names the change, the readable changed fields and its event (C6)', () => {
+  const run = { type: 'record', change: 'UPDATED', changedFields: ['status'], eventId: '0193a1b2-0000-7000-8000-00000000000a', occurredAt: '2026-11-09T08:00:00Z' }
+  assert.ok(checkRunTrigger(run), JSON.stringify(checkRunTrigger.errors))
+  assert.ok(checkRunTrigger({ ...run, change: 'CREATED', changedFields: [], payloadOmitted: true }))
+  assert.ok(checkRunTrigger({ ...run, previous: { attributes: { status: 'open' }, references: {} } }), 'the run state adds previous')
+  assert.ok(checkRunTrigger({ ...run, previous: null }))
+  assert.ok(!checkRunTrigger({ ...run, change: 'UPDATE' }), 'a change is CREATED, UPDATED or DELETED')
+  assert.ok(!checkRunTrigger({ ...run, changedFields: undefined }), 'a record run lists its changed fields')
+  assert.ok(!checkRunTrigger({ ...run, payloadOmitted: false }), 'payloadOmitted only when true')
+  assert.ok(!checkRunTrigger({ ...run, event: 'record.updated' }), 'a record run names no event')
+  assert.ok(!checkRunTrigger({ ...run, previous: { attributes: {}, relationships: {} } }), 'previous holds references, as record tools answer')
+  for (const member of ['change', 'changedFields', 'previous', 'payloadOmitted']) {
+    assert.ok(!checkRunTrigger({ type: 'launch', [member]: run[member] ?? true }), `only a record run has ${member}`)
+    assert.ok(!checkRunTrigger({ type: 'event', event: 'pat.created', eventId: run.eventId, occurredAt: run.occurredAt, [member]: run[member] ?? true }), `an event run has no ${member}`)
+  }
+  assert.ok(checkRunError({ name: 'Flow.RunAsRequired' }))
+  assert.match(runError.description, /Flow\.RunAsRequired/)
+})
+
+test('the slice p3/07 constraints, filters and launch relationship are published (C2, C8, C9)', () => {
+  const codes = new Map(errors.constraints.map((c) => [c.code, c]))
+  for (const code of ['noFlowAccess', 'fieldsNeedUpdate', 'recordNotAllowed']) assert.equal(codes.get(code)?.since, 'p3/07', code)
+  assert.ok(codes.has('inputSchemaNotAllowed'))
+  const runs = YAML.parse(readFileSync(new URL('../openapi/core/flow-runs.yaml', import.meta.url), 'utf8'))
+  const names = runs.paths['/api/flow-runs'].get.parameters.map((p) => p.name).filter(Boolean)
+  for (const name of ['filter[collection]', 'filter[record]']) assert.ok(names.includes(name), name)
+  const relationships = runs.components.schemas.create.properties.data.properties.relationships
+  assert.equal(relationships.maxProperties, 2)
+  assert.deepEqual(relationships.properties.record.properties.data.required, ['type', 'id'])
+  assert.match(runs.info.description, /`WRITER`/)
+})

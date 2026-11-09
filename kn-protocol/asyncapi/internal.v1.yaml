@@ -46,7 +46,7 @@ defaultContentType: application/json
 channels:
   recordChanged:
     address: kelta.record.changed.{tenantId}.{collectionName}
-    description: Record create, update and delete, one per committed write through the write pipeline. Stream `KELTA_RECORDS` (24 h, duplicate window 2 min). Tenant events only. Name kept from today's Kelta; internal.
+    description: "Record create, update and delete, one per committed write through the write pipeline. Stream `KELTA_RECORDS` (24 h, duplicate window 2 min). Tenant events only. Name kept from today's Kelta; internal. Read by kn-core's durable work consumers `kn-core-search-indexer` (kn-dev spec p2/32) and `kn-core-flow-records` (kn-dev spec p3/07 C3: the record flows that match an event start, once per flow and `eventId`; the envelope's `userId` is the run's actor, `correlationId` a run's id sets the chain depth, and a payload with `approvalRequest` makes the flow's `runAs` act)."
     parameters:
       tenantId:
         description: The writing transaction's tenant.

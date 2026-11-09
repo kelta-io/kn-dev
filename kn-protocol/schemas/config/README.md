@@ -187,6 +187,13 @@ with the supplied final part using the target's key composer. Never split compos
 Only tenant references by key allow `within`; package validation verifies the named
 attribute references the first key part's type. Existing `within: "self"` is unchanged.
 
+`x-kn-ref.within` also accepts `{ "member": "collection" }` (kn-dev spec p3/07 C2): the first
+natural-key part is the value of that sibling member, in the object that holds the reference
+or, for an array item, in the object that holds the array. The member is itself a tenant
+reference by key to the first part's type (a record trigger's `config.collection`, whose
+`fields` items are field names of that collection). An absent or unresolved member leaves the
+reference unresolved, so it is `400 reference` like a missing target.
+
 `PICKLIST` uses string storage (`picklist` alias/renderer, exact search).
 `MULTI_PICKLIST` uses string storage with `storageConfig.many: true`
 (`multi_picklist` alias/renderer, exact search), retaining array order and rejecting

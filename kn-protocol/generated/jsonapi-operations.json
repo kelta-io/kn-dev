@@ -1387,9 +1387,11 @@
       ],
       "familyParameters": [
         "fields[{type}]",
+        "filter[collection]",
         "filter[flow]",
         "filter[jobRun]",
         "filter[parentRun]",
+        "filter[record]",
         "filter[retryOf]",
         "filter[status]",
         "filter[test]",

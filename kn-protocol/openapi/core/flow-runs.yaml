@@ -14,7 +14,7 @@ info:
     its `error` and each step''s `error` `schemas/flows/flow-run-error.v1.schema.json`. The run state `$` is `{"input", "trigger",
     "run": {"id", "flow", "version", "startedAt"}}` (C2); a map item''s is `{"item", "index", "context"}`, a parallel branch''s
     the parallel''s input (C10). A run acts as `actor` (`actorSource`: `CALLER` for a launch, `RUN_AS` for a schedule, a webhook or an event,
-    `ORIGINAL` for a retry, `PARENT` for a child run) (C14).
+    `ORIGINAL` for a retry, `PARENT` for a child run, `WRITER` for a record run that acts as the record''s writer) (C14).
 
 
     A run a signed delivery started (kn-dev spec p3/14, `openapi/core/webhooks.yaml`) has `trigger` `{"type": "webhook",
@@ -31,6 +31,18 @@ info:
     or whose run-as user is inactive at the event, is created `FAILED` with no `input` and `error` `Flow.ChainDepthExceeded`
     or `Flow.RunAsInactive` (C8, C10). A launch of an event flow checks `input` against its `event-types` entry''s
     `inputSchema` (C9).
+
+
+    A record run (kn-dev spec p3/07) is created by the consumer `kn-core-flow-records` on `KELTA_RECORDS`, never by a client:
+    `trigger` `{"type": "record", "change", "changedFields", "eventId", "occurredAt", "payloadOmitted"}` (`payloadOmitted`
+    only when `true`), `input` `{}`, and the run state''s `$.record` the record as a resource object as the actor reads it
+    (`type`, `id`, `attributes`, `references`, as record tools answer: no hidden, encrypted, formula or rollup field), its
+    `$.trigger` also `previous`, the values before an update (C6). It acts as the record''s writer (`actorSource` `WRITER`)
+    when the event names an active user of the tenant, else as the flow''s `runAs` (`RUN_AS`: an approval''s change, an
+    unattributed one); a run that needs a `runAs` the flow lacks is created `FAILED` with `Flow.RunAsRequired` (C5).
+    `triggerEvent` and `chainDepth` are as for an event run (C3, C7). A record run, its retries and a launch against a
+    record name the record in the polymorphic relationship `record` (`{"type": "<collection>", "id"}`, kept when the
+    record is deleted), and the run''s `collection` attribute is that collection''s name (C8).
 
 
     Waits (kn-dev spec p3/08): a run at a `wait` state that has not ended is `WAITING` and holds no worker; its `waiting`
@@ -55,7 +67,8 @@ paths:
       summary: Flow runs (`MANAGE_WORKFLOWS`).
       description: 'Test runs (`test: true`) are listed only with `filter[test]=true`: without a `filter[test]` the list has
         `filter[test]=false` (C18). Child runs have `parentRun`; a scheduled run has `jobRun`. `filter[status]=WAITING` lists
-        the runs at a wait (spec p3/08 C5).'
+        the runs at a wait (spec p3/08 C5). `filter[collection]` and `filter[record]` come together and list the runs of
+        one record (kn-dev spec p3/07 C8): either alone is `400 required` at the other.'
       parameters:
       - name: filter[flow]
         in: query
@@ -85,6 +98,18 @@ paths:
       - name: filter[jobRun]
         in: query
         required: false
+        schema:
+          type: string
+      - name: filter[collection]
+        in: query
+        required: false
+        description: A collection's name; only with `filter[record]` (spec p3/07 C8).
+        schema:
+          type: string
+      - name: filter[record]
+        in: query
+        required: false
+        description: A record's id; only with `filter[collection]` (spec p3/07 C8).
         schema:
           type: string
       - $ref: ../common/jsonapi.yaml#/components/parameters/fieldsByType
@@ -131,7 +156,14 @@ paths:
         A retry names `retryOf` and `mode`: `full` (default) runs the same version with the same input from `startAt`; `from-failure`
         resumes at the state that failed, with the run state as it was before that state (C13). Only a `FAILED` or `CANCELLED`
         root run is retried: else `409 FLOW_RUN_NOT_RETRYABLE`. A retry acts as the original run''s actor: when that is another
-        user, the caller''s profile must give every grant the actor''s profile gives, else `403 RUN_AS_NOT_PERMITTED`.'
+        user, the caller''s profile must give every grant the actor''s profile gives, else `403 RUN_AS_NOT_PERMITTED`.
+
+
+        A launch of a flow whose trigger config names a `collection` (a record flow, kn-dev spec p3/07 C9) may also name
+        `record`, a record of that collection read as the caller: `404` when it is unknown or the caller cannot read it,
+        `400 reference` at `/data/relationships/record` for a record of another collection. The run''s `$.record` is that
+        record as the caller reads it, `$.trigger` stays `{"type": "launch"}`. `record` in a launch of any other flow, or in
+        a retry, is `400 recordNotAllowed` at `/data/relationships/record`.'
       requestBody:
         required: true
         content:
@@ -600,7 +632,8 @@ components:
               type: object
               additionalProperties: false
               minProperties: 1
-              maxProperties: 1
+              maxProperties: 2
+              description: '`flow` (a launch, optionally with `record`) or `retryOf` (a retry) alone.'
               properties:
                 flow:
                   type: object
@@ -631,6 +664,26 @@ components:
                       properties:
                         type:
                           const: flow-runs
+                        id:
+                          type: string
+                          format: uuid
+                record:
+                  type: object
+                  required:
+                  - data
+                  description: The record a launch runs against (spec p3/07 C9).
+                  properties:
+                    data:
+                      type: object
+                      required:
+                      - type
+                      - id
+                      properties:
+                        type:
+                          type: string
+                          pattern: ^[a-z][a-z0-9_-]*$
+                          maxLength: 100
+                          description: The record's collection.
                         id:
                           type: string
                           format: uuid
