@@ -972,6 +972,9 @@ constraints:
   - code: runAsNotPermitted
     since: p3/02
     description: "A write to a `flows` or `scheduled-jobs` row whose resulting `runAs` names another user while the writer's profile does not give every system permission, object grant and field grant the target's profile gives in the tenant's compiled Cedar bundle (kn-dev spec p3/06 C17; p3/02 C7, p3/01 C16). The same profile always passes; record-level access is not compared; a PAT applying a plan is checked as its user. Pointer `/data/attributes/runAs`."
+  - code: inputSchemaNotAllowed
+    since: p3/13
+    description: "A `flows` row that sets `inputSchema` while its trigger type's `inputSchemaAllowed` is false: the trigger supplies `$.input` itself (a record change, an event entry's payload; kn-dev spec p3/13 C10, D6; p3/07 C2, p3/09 C3). Pointer `/data/attributes/inputSchema`."
 meta:
   - key: diagnostic
     since: p2/29

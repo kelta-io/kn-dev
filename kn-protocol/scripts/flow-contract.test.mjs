@@ -18,13 +18,15 @@ const tools = read('schemas/catalogs/flow-tools.v1.schema.json')
 const triggerTypes = read('schemas/catalogs/trigger-types.v1.schema.json')
 const runTrigger = read('schemas/flows/flow-run-trigger.v1.schema.json')
 const runError = read('schemas/flows/flow-run-error.v1.schema.json')
-for (const schema of [subset, language, trigger, tools, triggerTypes, runTrigger, runError]) ajv.addSchema(schema)
+const layout = read('schemas/flows/flow-layout.v1.schema.json')
+for (const schema of [subset, language, trigger, tools, triggerTypes, runTrigger, runError, layout]) ajv.addSchema(schema)
 const checkDefinition = ajv.getSchema(language.$id)
 const checkTrigger = ajv.getSchema(trigger.$id)
 const checkTool = ajv.getSchema(tools.$id)
 const checkTriggerType = ajv.getSchema(triggerTypes.$id)
 const checkRunTrigger = ajv.getSchema(runTrigger.$id)
 const checkRunError = ajv.getSchema(runError.$id)
+const checkLayout = ajv.getSchema(layout.$id)
 const corpus = read('schemas/flows/flow-corpus.v1.json')
 const errors = YAML.parse(readFileSync(new URL('../errors.yaml', import.meta.url), 'utf8'))
 
@@ -84,11 +86,13 @@ test('the manual trigger type is a catalog entry', () => {
     description: 'Started by the launch API or a scheduled job.',
     configSchema: { type: 'object', additionalProperties: false, properties: {} },
     requiresRunAs: false,
+    inputSchemaAllowed: true,
     runState: { type: 'object', properties: { input: {}, trigger: { type: 'object' } } },
     since: 'p3/02',
   }
   assert.ok(checkTriggerType(manual), JSON.stringify(checkTriggerType.errors))
   assert.ok(!checkTriggerType({ ...manual, requiresRunAs: undefined }), 'requiresRunAs is required')
+  assert.ok(!checkTriggerType({ ...manual, inputSchemaAllowed: undefined }), 'inputSchemaAllowed is required (spec p3/13 C10)')
   assert.ok(!checkTriggerType({ ...manual, configSchema: { allOf: [] } }), 'configSchema is the p1/04 subset')
 })
 
@@ -227,4 +231,32 @@ test('a record refusal lists its codes and pointers, never a value', () => {
   assert.ok(!checkRunError({ name: 'Record.Invalid', details: [{ code: 'required', pointer: '/x', parameter: 'y' }] }), 'a pointer or a parameter')
   assert.ok(!checkRunError({ name: 'Record.Invalid', details: [{ code: 'required', value: 'secret' }] }), 'no value member')
   for (const example of runError.examples) assert.ok(checkRunError(example), JSON.stringify(example))
+})
+
+test('a layout keys positions by state pointer (spec p3/13 C5)', () => {
+  const positions = { '/states/Start': { x: 0, y: -40.5 }, '/states/Fan/branches/0/states/A': { x: 1, y: 2 }, '/states/Each/iterator/states/B': { x: 3, y: 4 } }
+  assert.ok(checkLayout({ version: 1, positions }), JSON.stringify(checkLayout.errors))
+  assert.ok(checkLayout({ version: 1, positions: {} }), 'no positions is a layout')
+  assert.ok(!checkLayout({ positions }), 'version is required')
+  assert.ok(!checkLayout({ version: 2, positions }), 'version 1 only')
+  assert.ok(!checkLayout({ version: 1, positions: { Start: { x: 0, y: 0 } } }), 'a key is a state pointer')
+  assert.ok(!checkLayout({ version: 1, positions: { '/states/Start/next': { x: 0, y: 0 } } }), 'a key names a state, not a member')
+  assert.ok(!checkLayout({ version: 1, positions: { '/states/Start': { x: 1000001, y: 0 } } }), 'coordinates within ±1000000')
+  assert.ok(!checkLayout({ version: 1, positions: { '/states/Start': { x: 0 } } }), 'both coordinates')
+  assert.ok(!checkLayout({ version: 1, positions: { '/states/Start': { x: 0, y: 0, z: 1 } } }), 'nothing else')
+  const many = Object.fromEntries(Array.from({ length: 2001 }, (_, n) => [`/states/S${n}`, { x: n, y: 0 }]))
+  assert.ok(!checkLayout({ version: 1, positions: many }), 'at most 2000 positions')
+})
+
+test('the slice p3/13 constraint and record tool form hints are published', () => {
+  const constraint = errors.constraints.find((entry) => entry.code === 'inputSchemaNotAllowed')
+  assert.ok(constraint, 'inputSchemaNotAllowed')
+  assert.equal(constraint.since, 'p3/13')
+  for (const name of ['record.create', 'record.update']) {
+    const tool = read(`schemas/flows/tools/${name}.v1.schema.json`)
+    const attributes = tool.$defs.input.properties.attributes
+    assert.equal(attributes['x-kn-widget'], 'field-map', name)
+    assert.equal(attributes['x-kn-collection-from'], 'collection', name)
+    assert.ok(tool.$defs.input.properties.collection, `${name}: the sibling it names exists`)
+  }
 })
