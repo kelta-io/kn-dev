@@ -11,6 +11,8 @@
  *   GIT_TENANT_TOKEN     no other case writes, and the session token of its System Administrator
  *                        (a session, not a PAT: the connection settings are guard settings). The
  *                        Phase 3 fixtures bootstrap it.
+ *   GIT_TENANT_PAT       optional. A personal access token of that administrator; the PAT case
+ *                        skips without it.
  *   GITHUB_STAND_IN_URL  required once slice p3/15 lands. The stand-in's admin API, plain HTTP:
  *                        `http://localhost:8027` on a test stack, `http://github-stand-in:8080` in
  *                        the gate.
@@ -44,11 +46,19 @@ function trimBase(base: string): string {
   return base.replace(/\/+$/, '');
 }
 
+const gitBase = trimBase(optional('GIT_TENANT_BASE_URL') ?? '');
+
 /** The git tenant's administrator, or null when the environment does not name one. */
 export const gitAdmin: Client | null =
-  optional('GIT_TENANT_BASE_URL') === null || optional('GIT_TENANT_TOKEN') === null
+  gitBase === '' || optional('GIT_TENANT_TOKEN') === null
     ? null
-    : { label: 'git tenant admin', base: trimBase(optional('GIT_TENANT_BASE_URL') ?? ''), token: optional('GIT_TENANT_TOKEN') };
+    : { label: 'git tenant admin', base: gitBase, token: optional('GIT_TENANT_TOKEN') };
+
+/** The same administrator on a PAT, or null. */
+export const gitPat: Client | null =
+  gitBase === '' || optional('GIT_TENANT_PAT') === null
+    ? null
+    : { label: 'git tenant admin PAT', base: gitBase, token: optional('GIT_TENANT_PAT') };
 
 const standInUrl = trimBase(optional('GITHUB_STAND_IN_URL') ?? '');
 const standInApi = trimBase(optional('GITHUB_STAND_IN_API') ?? 'https://github-stand-in');
@@ -59,7 +69,15 @@ export const BRANCH_SETTING = 'config.git.branch';
 export const PATH_SETTING = 'config.git.path';
 export const ENVIRONMENT_SETTING = 'config.git.environment';
 export const PREFIX_SETTING = 'config.git.branch-prefix';
-export const CONNECTION_SETTINGS = [CREDENTIAL_SETTING, BRANCH_SETTING, PATH_SETTING, ENVIRONMENT_SETTING, PREFIX_SETTING];
+export const ALLOW_PUBLIC_SETTING = 'config.git.allow-public-repository';
+export const CONNECTION_SETTINGS = [
+  CREDENTIAL_SETTING,
+  BRANCH_SETTING,
+  PATH_SETTING,
+  ENVIRONMENT_SETTING,
+  PREFIX_SETTING,
+  ALLOW_PUBLIC_SETTING,
+];
 
 /** The drift job type and its seeded row (spec p3/15 C9). */
 export const DRIFT_TYPE = 'core.config-git.drift';
@@ -108,11 +126,14 @@ export interface Repo {
   readonly fullName: string;
 }
 
-/** Creates a repository whose `main` holds `files`; its token pushes unless `push` is false. */
+/**
+ * Creates a repository whose `main` holds `files` (none: an empty repository). Its token pushes
+ * unless `push` is false; `visibility` defaults to private.
+ */
 export async function createRepo(
   request: APIRequestContext,
   files: Record<string, string> = { 'README.md': '# Configuration\n' },
-  push = true,
+  options: { push?: boolean; visibility?: 'public' | 'private' | 'internal' } = {},
 ): Promise<Repo> {
   const owner = 'acme';
   const name = uniqueName('config').replace(/_/g, '-');
@@ -121,8 +142,9 @@ export async function createRepo(
     owner,
     name,
     defaultBranch: 'main',
+    visibility: options.visibility ?? 'private',
     files,
-    tokens: [{ token, push }],
+    tokens: [{ token, push: options.push ?? true }],
   });
   expect(made.status, JSON.stringify(made.body)).toBe(201);
   return { owner, name, token, fullName: `${owner}/${name}` };
@@ -138,6 +160,7 @@ export async function addToken(request: APIRequestContext, repo: Repo, push: boo
 
 export interface Branch {
   readonly commit: string;
+  readonly parents: readonly string[];
   readonly files: Record<string, string>;
 }
 
@@ -146,10 +169,14 @@ export async function branchOf(request: APIRequestContext, repo: Repo, branch: s
   const read = await standIn(request, 'GET', `/_admin/repos/${repo.fullName}/branches/${branch}`);
   if (read.status === 404) return null;
   expect(read.status, JSON.stringify(read.body)).toBe(200);
-  return { commit: String(read.body.commit), files: read.body.files as Record<string, string> };
+  return {
+    commit: String(read.body.commit),
+    parents: (read.body.parents as string[] | undefined) ?? [],
+    files: read.body.files as Record<string, string>,
+  };
 }
 
-/** A commit by someone else on `branch`; returns its id. */
+/** A commit by someone else on `branch` (created from `main` when absent); returns its id. */
 export async function foreignCommit(
   request: APIRequestContext,
   repo: Repo,
@@ -186,8 +213,15 @@ export async function mergePull(request: APIRequestContext, repo: Repo, pull: nu
   expect(merged.status, JSON.stringify(merged.body)).toBe(200);
 }
 
-/** Sets the stand-in's knobs for `repo`: latency, truncated trees, a redirect, a rate limit. */
-export async function knobs(request: APIRequestContext, repo: Repo, settings: Record<string, unknown>): Promise<void> {
+export interface Knobs {
+  readonly latencyMs?: number;
+  readonly truncateTrees?: boolean;
+  readonly redirect?: boolean;
+  readonly rateLimited?: 'primary' | 'secondary' | null;
+}
+
+/** Sets the stand-in's knobs for `repo`. */
+export async function knobs(request: APIRequestContext, repo: Repo, settings: Knobs): Promise<void> {
   const set = await standIn(request, 'PATCH', `/_admin/repos/${repo.fullName}`, settings);
   expect(set.status, JSON.stringify(set.body)).toBe(200);
 }
@@ -196,6 +230,10 @@ export interface Logged {
   readonly method: string;
   readonly path: string;
   readonly authorized: boolean;
+  /** The ref a ref write targets (`refs/heads/…`). */
+  readonly ref?: string;
+  /** A ref update's `force` flag. */
+  readonly force?: boolean;
 }
 
 /** Every API call the stand-in served for `repo`. */
@@ -208,6 +246,12 @@ export async function requestsOf(request: APIRequestContext, repo: Repo): Promis
 /** True for a call that writes: anything but a GET. */
 export function isWrite(logged: Logged): boolean {
   return logged.method !== 'GET';
+}
+
+/** The pull request link kn-core derives (spec p3/15 C13); the stand-in's API base has no `/api/v3`. */
+export function pullUrlOf(repo: Repo, number: number): string {
+  const origin = standInApi === 'https://api.github.com' ? 'https://github.com' : standInApi.replace(/\/api\/v3$/, '');
+  return `${origin}/${repo.fullName}/pull/${number}`;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -223,17 +267,22 @@ export interface Connection {
   readonly branch: string;
 }
 
+/** Every credential `credentialFor` made, so `disconnect` removes it even when a case fails early. */
+const madeCredentials: { client: Client; id: string }[] = [];
+
 /** A `github-token` credential of `client`'s tenant for `repo` with `token`. */
-export function credentialFor(
+export async function credentialFor(
   request: APIRequestContext,
   client: Client,
   repo: Repo,
   token: string,
 ): Promise<Resource> {
-  return createCredential(request, client, {
+  const credential = await createCredential(request, client, {
     properties: { apiBaseUrl: standInApi, repository: repo.fullName },
     secret: { token },
   });
+  madeCredentials.push({ client, id: credential.id });
+  return credential;
 }
 
 /** Stores the connection settings; asserts each write. */
@@ -241,26 +290,31 @@ export async function connect(
   request: APIRequestContext,
   client: Client,
   repo: Repo,
-  options: { path?: string; environment?: string; token?: string } = {},
+  options: { path?: string; environment?: string; token?: string; branch?: string; allowPublic?: boolean } = {},
 ): Promise<Connection> {
   const path = options.path ?? 'config';
   const environment = options.environment ?? 'dev';
   const credential = await credentialFor(request, client, repo, options.token ?? repo.token);
-  for (const [key, value] of [
+  const values: [string, unknown][] = [
     [CREDENTIAL_SETTING, credential.attributes.name],
     [PATH_SETTING, path],
     [ENVIRONMENT_SETTING, environment],
-  ] as const) {
+  ];
+  if (options.branch !== undefined) values.push([BRANCH_SETTING, options.branch]);
+  if (options.allowPublic !== undefined) values.push([ALLOW_PUBLIC_SETTING, options.allowPublic]);
+  for (const [key, value] of values) {
     const written = await writeTenantSetting(request, client, key, value);
     expect([200, 201], `${key}: ${show(written)}`).toContain(written.status);
   }
   return { repo, credential, path, environment, branch: `kelta/save/${environment}` };
 }
 
-/** Removes every connection setting, then the credential; asserts nothing beyond the helpers. */
-export async function disconnect(request: APIRequestContext, client: Client, connection: Connection | null): Promise<void> {
+/** Removes every connection setting, then every credential `credentialFor` made. */
+export async function disconnect(request: APIRequestContext, client: Client): Promise<void> {
   for (const key of CONNECTION_SETTINGS) await removeTenantSetting(request, client, key);
-  if (connection !== null) await call(request, client, 'DELETE', `/api/credentials/${connection.credential.id}`);
+  for (const made of madeCredentials.splice(0)) {
+    await call(request, made.client, 'DELETE', `/api/credentials/${made.id}`);
+  }
 }
 
 /** POST /api/config-git-pushes; asserts nothing. */

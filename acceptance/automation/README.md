@@ -20,7 +20,8 @@ As [`support/api.ts`](support/api.ts) documents: `API_BASE_URL` and `API_TOKEN` 
 without the platform-admin grant), optionally `MEMBER_TOKEN`, `TENANT_B_BASE_URL` with
 `TENANT_B_TOKEN`, `PLATFORM_BASE_URL` with `PLATFORM_TOKEN` (a platform admin's session), `RUN_WAIT_MS`, and `KN_PHASE` / `KN_SLICES` (`support/slices.ts`).
 The git connector cases (spec p3/15) also read, as [`support/git.ts`](support/git.ts) documents,
-`GIT_TENANT_BASE_URL` with `GIT_TENANT_TOKEN` (a tenant no other case writes) and the GitHub
+`GIT_TENANT_BASE_URL` with `GIT_TENANT_TOKEN` (a tenant no other case writes), the optional
+`GIT_TENANT_PAT` (its administrator's PAT; the PAT case skips without it) and the GitHub
 stand-in's `GITHUB_STAND_IN_URL` (its admin API) and `GITHUB_STAND_IN_API`; no case reaches
 github.com.
 
