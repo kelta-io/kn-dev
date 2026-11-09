@@ -1,0 +1,75 @@
+name: github-conformance
+
+# Conformance of the GitHub stand-in with github.com (spec p3/15 C17): a manual run of
+# github-stand-in/conformance.mjs against two scratch repositories, with the fine-grained token in
+# the repository secret KN_GITHUB_CONFORMANCE_TOKEN. It fails unless the transcript equals
+# github-stand-in/conformance/expected.json, and uploads only the transcript (statuses, header
+# presence and field shapes; never a body, an object id, a header value or the token). Outside the
+# gate: no gate or pull request runs it. github-stand-in/README.md says what the run needs.
+
+on:
+  workflow_dispatch:
+    inputs:
+      repo:
+        description: 'owner/name of a scratch repository with a commit (the token reads and writes it)'
+        required: true
+        type: string
+      empty:
+        description: 'owner/name of an empty repository the token can read'
+        required: true
+        type: string
+      foreign:
+        description: 'owner/name of a repository the token cannot see (default: a name that does not exist)'
+        required: false
+        type: string
+        default: ''
+      api:
+        description: 'GitHub API base URL'
+        required: false
+        type: string
+        default: 'https://api.github.com'
+
+permissions:
+  contents: read
+
+jobs:
+  conformance:
+    name: Conformance
+    runs-on: kn-runner
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        timeout-minutes: 2
+      - uses: actions/setup-node@v7
+        timeout-minutes: 5
+        with:
+          node-version: 24
+      - name: Run the conformance calls
+        timeout-minutes: 8
+        env:
+          KN_GITHUB_CONFORMANCE_TOKEN: ${{ secrets.KN_GITHUB_CONFORMANCE_TOKEN }}
+          REPO: ${{ inputs.repo }}
+          EMPTY: ${{ inputs.empty }}
+          FOREIGN: ${{ inputs.foreign }}
+          API: ${{ inputs.api }}
+        run: |
+          set -euo pipefail
+          if [ -z "$KN_GITHUB_CONFORMANCE_TOKEN" ]; then
+            echo "::error::the repository secret KN_GITHUB_CONFORMANCE_TOKEN is not set"
+            exit 1
+          fi
+          mkdir -p "$RUNNER_TEMP/github-conformance"
+          args=(--api "$API" --repo "$REPO" --empty "$EMPTY" --out "$RUNNER_TEMP/github-conformance/transcript.json")
+          if [ -n "$FOREIGN" ]; then
+            args+=(--foreign "$FOREIGN")
+          fi
+          node github-stand-in/conformance.mjs "${args[@]}"
+      - name: Upload the transcript
+        if: always()
+        timeout-minutes: 5
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: github-conformance-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/github-conformance/transcript.json
+          if-no-files-found: ignore
+          retention-days: 30

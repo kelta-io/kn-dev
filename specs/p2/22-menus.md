@@ -89,6 +89,7 @@ An **item** (`ui-menu-items.v1`) is exactly one of a link, a group, a source or 
 | `route` | required | absent | absent | absent | a `ui-routes` name: `x-kn-ref` by key, `restrict` |
 | `params` | when the route has parameters | absent | absent | absent | exactly the route's `:parameters`, string values ≤ 200 |
 | `query` | optional | absent | absent | absent | at most 8 members, names `^[a-z][a-zA-Z0-9]*$`, string values ≤ 500; the shell adds them to the URL |
+| `count` | optional | absent | absent | absent | a badge: `{collection, filters}`, one to three `eq` filters whose value may be `{"$user": "id"}`; the shell shows the `_aggregate` count (spec p3/12 C10) |
 | `children` | absent | required | absent | absent | one or more links or `collections` sources; a child cannot be a group |
 | `source` | absent | absent | required | absent | `collections` or `setup-categories` |
 | `action` | absent | absent | absent | required | a name in the catalog below |

@@ -1,0 +1,504 @@
+{
+  "version": 1,
+  "steps": [
+    {
+      "step": "repository.read",
+      "status": 200,
+      "headers": {
+        "x-ratelimit-remaining": true,
+        "x-ratelimit-reset": true,
+        "retry-after": false
+      },
+      "fields": {
+        "default_branch": "string",
+        "visibility": "string",
+        "private": "boolean",
+        "full_name": "string",
+        "permissions.push": "boolean"
+      },
+      "checks": {
+        "defaultBranchIsBranch": true,
+        "visibilityKnown": true,
+        "privateFollowsVisibility": true,
+        "pushPermission": true
+      }
+    },
+    {
+      "step": "base.ref.read",
+      "status": 200,
+      "headers": {
+        "x-ratelimit-remaining": true,
+        "x-ratelimit-reset": true,
+        "retry-after": false
+      },
+      "fields": {
+        "ref": "string",
+        "object.sha": "sha",
+        "object.type": "string"
+      },
+      "checks": {
+        "refNamesBranch": true
+      }
+    },
+    {
+      "step": "base.commit.read",
+      "status": 200,
+      "headers": {
+        "x-ratelimit-remaining": true,
+        "x-ratelimit-reset": true,
+        "retry-after": false
+      },
+      "fields": {
+        "sha": "sha",
+        "tree.sha": "sha",
+        "parents": "array",
+        "message": "string"
+      },
+      "checks": {
+        "shaMatches": true
+      }
+    },
+    {
+      "step": "base.tree.read",
+      "status": 200,
+      "headers": {
+        "x-ratelimit-remaining": true,
+        "x-ratelimit-reset": true,
+        "retry-after": false
+      },
+      "fields": {
+        "sha": "sha",
+        "truncated": "boolean",
+        "tree": "array",
+        "tree[].path": "string",
+        "tree[].mode": "string",
+        "tree[].type": "string",
+        "tree[].sha": "sha"
+      },
+      "checks": {
+        "modesKnown": true,
+        "typesFollowModes": true,
+        "pathsRelative": true,
+        "treeModeIs040000": true,
+        "notEmpty": true
+      }
+    },
+    {
+      "step": "base.tree.recursive",
+      "status": 200,
+      "headers": {
+        "x-ratelimit-remaining": true,
+        "x-ratelimit-reset": true,
+        "retry-after": false
+      },
+      "fields": {
+        "sha": "sha",
+        "truncated": "boolean",
+        "tree": "array",
+        "tree[].path": "string",
+        "tree[].mode": "string",
+        "tree[].type": "string",
+        "tree[].sha": "sha"
+      },
+      "checks": {
+        "modesKnown": true,
+        "typesFollowModes": true,
+        "pathsRelative": true
+      }
+    },
+    {
+      "step": "tree.create",
+      "status": 201,
+      "headers": {
+        "x-ratelimit-remaining": true,
+        "x-ratelimit-reset": true,
+        "retry-after": false
+      },
+      "fields": {
+        "sha": "sha",
+        "truncated": "boolean",
+        "tree": "array",
+        "tree[].path": "string",
+        "tree[].mode": "string",
+        "tree[].type": "string",
+        "tree[].sha": "sha"
+      },
+      "checks": {
+        "modesKnown": true,
+        "typesFollowModes": true,
+        "pathsRelative": true
+      }
+    },
+    {
+      "step": "tree.created.recursive",
+      "status": 200,
+      "headers": {
+        "x-ratelimit-remaining": true,
+        "x-ratelimit-reset": true,
+        "retry-after": false
+      },
+      "fields": {
+        "truncated": "boolean"
+      },
+      "checks": {
+        "blobIdsAreGits": true,
+        "treeIdIsGits": true,
+        "baseEntriesKept": true
+      }
+    },
+    {
+      "step": "tree.create.delete",
+      "status": 201,
+      "headers": {
+        "x-ratelimit-remaining": true,
+        "x-ratelimit-reset": true,
+        "retry-after": false
+      },
+      "fields": {
+        "sha": "sha",
+        "tree": "array",
+        "truncated": "boolean"
+      }
+    },
+    {
+      "step": "tree.deleted.recursive",
+      "status": 200,
+      "headers": {
+        "x-ratelimit-remaining": true,
+        "x-ratelimit-reset": true,
+        "retry-after": false
+      },
+      "fields": {
+        "truncated": "boolean"
+      },
+      "checks": {
+        "deletedPathAbsent": true,
+        "emptyTreeRemoved": true,
+        "otherFilesKept": true,
+        "treeIdIsGits": true
+      }
+    },
+    {
+      "step": "commit.create",
+      "status": 201,
+      "headers": {
+        "x-ratelimit-remaining": true,
+        "x-ratelimit-reset": true,
+        "retry-after": false
+      },
+      "fields": {
+        "sha": "sha",
+        "tree.sha": "sha",
+        "parents": "array",
+        "parents[].sha": "sha",
+        "message": "string"
+      },
+      "checks": {
+        "treeMatches": true,
+        "parentsMatch": true
+      }
+    },
+    {
+      "step": "ref.create",
+      "status": 201,
+      "headers": {
+        "x-ratelimit-remaining": true,
+        "x-ratelimit-reset": true,
+        "retry-after": false
+      },
+      "fields": {
+        "ref": "string",
+        "object.sha": "sha",
+        "object.type": "string"
+      },
+      "checks": {
+        "refNamesBranch": true,
+        "objectMatches": true
+      }
+    },
+    {
+      "step": "ref.create.again",
+      "status": 422,
+      "headers": {
+        "x-ratelimit-remaining": true,
+        "x-ratelimit-reset": true,
+        "retry-after": false
+      }
+    },
+    {
+      "step": "commit.create.child",
+      "status": 201,
+      "headers": {
+        "x-ratelimit-remaining": true,
+        "x-ratelimit-reset": true,
+        "retry-after": false
+      },
+      "fields": {
+        "sha": "sha",
+        "tree.sha": "sha",
+        "parents": "array",
+        "parents[].sha": "sha",
+        "message": "string"
+      },
+      "checks": {
+        "treeMatches": true,
+        "parentsMatch": true
+      }
+    },
+    {
+      "step": "ref.move.fast-forward",
+      "status": 200,
+      "headers": {
+        "x-ratelimit-remaining": true,
+        "x-ratelimit-reset": true,
+        "retry-after": false
+      },
+      "fields": {
+        "ref": "string",
+        "object.sha": "sha",
+        "object.type": "string"
+      },
+      "checks": {
+        "objectMatches": true
+      }
+    },
+    {
+      "step": "commit.create.diverging",
+      "status": 201,
+      "headers": {
+        "x-ratelimit-remaining": true,
+        "x-ratelimit-reset": true,
+        "retry-after": false
+      },
+      "fields": {
+        "sha": "sha",
+        "tree.sha": "sha",
+        "parents": "array",
+        "parents[].sha": "sha",
+        "message": "string"
+      },
+      "checks": {
+        "treeMatches": true,
+        "parentsMatch": true
+      }
+    },
+    {
+      "step": "ref.move.not-fast-forward",
+      "status": 422,
+      "headers": {
+        "x-ratelimit-remaining": true,
+        "x-ratelimit-reset": true,
+        "retry-after": false
+      }
+    },
+    {
+      "step": "ref.read.encoded",
+      "status": 200,
+      "headers": {
+        "x-ratelimit-remaining": true,
+        "x-ratelimit-reset": true,
+        "retry-after": false
+      },
+      "fields": {
+        "ref": "string",
+        "object.sha": "sha",
+        "object.type": "string"
+      },
+      "checks": {
+        "objectMatches": true
+      }
+    },
+    {
+      "step": "commit.create.grandchild",
+      "status": 201,
+      "headers": {
+        "x-ratelimit-remaining": true,
+        "x-ratelimit-reset": true,
+        "retry-after": false
+      },
+      "fields": {
+        "sha": "sha",
+        "tree.sha": "sha",
+        "parents": "array",
+        "parents[].sha": "sha",
+        "message": "string"
+      },
+      "checks": {
+        "treeMatches": true,
+        "parentsMatch": true
+      }
+    },
+    {
+      "step": "ref.move.encoded",
+      "status": 200,
+      "headers": {
+        "x-ratelimit-remaining": true,
+        "x-ratelimit-reset": true,
+        "retry-after": false
+      },
+      "fields": {
+        "ref": "string",
+        "object.sha": "sha",
+        "object.type": "string"
+      },
+      "checks": {
+        "objectMatches": true
+      }
+    },
+    {
+      "step": "ref.read.literal",
+      "status": 200,
+      "headers": {
+        "x-ratelimit-remaining": true,
+        "x-ratelimit-reset": true,
+        "retry-after": false
+      },
+      "fields": {
+        "ref": "string",
+        "object.sha": "sha",
+        "object.type": "string"
+      },
+      "checks": {
+        "objectMatches": true
+      }
+    },
+    {
+      "step": "pulls.lookup.empty",
+      "status": 200,
+      "headers": {
+        "x-ratelimit-remaining": true,
+        "x-ratelimit-reset": true,
+        "retry-after": false
+      },
+      "checks": {
+        "items": 0
+      }
+    },
+    {
+      "step": "pulls.create",
+      "status": 201,
+      "headers": {
+        "x-ratelimit-remaining": true,
+        "x-ratelimit-reset": true,
+        "retry-after": false
+      },
+      "fields": {
+        "number": "positive-integer",
+        "html_url": "string",
+        "state": "string",
+        "head.ref": "string",
+        "base.ref": "string"
+      },
+      "checks": {
+        "headMatches": true,
+        "baseMatches": true,
+        "isOpen": true
+      }
+    },
+    {
+      "step": "pulls.create.again",
+      "status": 422,
+      "headers": {
+        "x-ratelimit-remaining": true,
+        "x-ratelimit-reset": true,
+        "retry-after": false
+      }
+    },
+    {
+      "step": "pulls.lookup.one",
+      "status": 200,
+      "headers": {
+        "x-ratelimit-remaining": true,
+        "x-ratelimit-reset": true,
+        "retry-after": false
+      },
+      "fields": {
+        "[].number": "positive-integer",
+        "[].state": "string",
+        "[].head.ref": "string",
+        "[].base.ref": "string",
+        "[].title": "string"
+      },
+      "checks": {
+        "items": 1,
+        "numberMatches": true
+      }
+    },
+    {
+      "step": "pull.close",
+      "status": 200,
+      "headers": {
+        "x-ratelimit-remaining": true,
+        "x-ratelimit-reset": true,
+        "retry-after": false
+      },
+      "fields": {
+        "number": "positive-integer",
+        "state": "string"
+      },
+      "checks": {
+        "isClosed": true
+      }
+    },
+    {
+      "step": "pulls.lookup.closed",
+      "status": 200,
+      "headers": {
+        "x-ratelimit-remaining": true,
+        "x-ratelimit-reset": true,
+        "retry-after": false
+      },
+      "checks": {
+        "items": 0
+      }
+    },
+    {
+      "step": "tree.delete.absent",
+      "status": 422,
+      "headers": {
+        "x-ratelimit-remaining": true,
+        "x-ratelimit-reset": true,
+        "retry-after": false
+      }
+    },
+    {
+      "step": "empty.repository.read",
+      "status": 200,
+      "headers": {
+        "x-ratelimit-remaining": true,
+        "x-ratelimit-reset": true,
+        "retry-after": false
+      },
+      "fields": {
+        "default_branch": "string"
+      }
+    },
+    {
+      "step": "empty.ref.read",
+      "status": 409,
+      "headers": {
+        "x-ratelimit-remaining": true,
+        "x-ratelimit-reset": true,
+        "retry-after": false
+      }
+    },
+    {
+      "step": "foreign.repository.read",
+      "status": 404,
+      "headers": {
+        "x-ratelimit-remaining": true,
+        "x-ratelimit-reset": true,
+        "retry-after": false
+      }
+    },
+    {
+      "step": "cleanup.ref.delete",
+      "status": 204,
+      "headers": {
+        "x-ratelimit-remaining": true,
+        "x-ratelimit-reset": true,
+        "retry-after": false
+      }
+    }
+  ]
+}
