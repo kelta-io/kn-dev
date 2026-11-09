@@ -98,7 +98,10 @@ guide and the code disagree, trust the code and fix this guide in the same PR.
     trust in `kn serve`, spec p1/10; the credentials vault, spec p3/05: kn-core's sealing, store
     and read capabilities (`crates/core-vault/`, `crates/core-protection/src/vault.rs`,
     `crates/kn-core/src/vault/`), kn-sdk-rust's outbound guard `crates/kn-egress`, and kn-notify's
-    SMTP authentication): CODEOWNERS + required human review, never auto-merge,
+    SMTP authentication; the git connector, spec p3/15: the `config.git` capability and the GitHub
+    client (kn-core `crates/kn-core/src/vault/config_git.rs`, `crates/core-config-git/`), and
+    kn-dev's `github-stand-in/certs/`, the CA the Phase 3 test stacks trust): CODEOWNERS +
+    required human review, never auto-merge,
     although other kn-dev PRs are. Auto-merge has appeared on security PRs unasked before:
     check the PR ~10 minutes after creating it.
     **Exception (Craig, 2026-11-01): pin-only bumps.** A PR whose only change is the `tag` of
@@ -617,6 +620,52 @@ Project name `kelta-next-split`; Postgres and NATS are `compose/infra.yaml`'s.
 - `kn/tests/compose.rs` checks the public half matches the PEM, the shared token and dev values,
   the origins, that only the edge is published, and that the stack names only
   `distribution.yaml`'s image variables.
+
+## Phase 3 test stacks (`compose.p3.test.yaml`, `compose.split.p3.test.yaml`)
+
+Spec p3/15 C17, C18: the git connector's cases push to a GitHub stand-in, never to github.com.
+
+```bash
+# all-in-one
+GH_TOKEN=$(gh auth token) docker compose -f compose.yaml -f compose.test.yaml -f compose.p2.yaml \
+  -f compose.p3.test.yaml up --build --wait
+# split: Phase 3 images in the *_IMAGE variables (a candidate file's `env`)
+docker compose -f compose.split.yaml -f compose.split.test.yaml -f compose.p2.yaml \
+  -f compose.split.p2.yaml -f compose.split.p3.yaml -f compose.split.p3.test.yaml up --wait
+```
+
+- **`github-stand-in/`** (its `README.md` is the manual): `server.mjs`, one Node 24 file with no
+  dependency and its state in memory, serves spec p3/15 §7's GitHub paths over HTTPS on 443 for
+  the host `github-stand-in`, and the test-only admin API (Annex A) over HTTP on 8080. Its CA,
+  `certs/ca.test-only.pem`, permits only `DNS:github-stand-in` (`nameConstraints`), and its key
+  was never written under the repo; `certs/` is a security path (rule 10, CODEOWNERS). The
+  `github-stand-in` workflow runs its `node --test` and `smoke.sh` on each pull request that
+  touches it and pushes `ghcr.io/kelta-io/kn-github-stand-in:<commit>` from `main` (the digest is
+  in the job summary). `github-conformance.yml`, manual and outside the gate, runs
+  `conformance.mjs` against two scratch github.com repositories with the repository secret
+  `KN_GITHUB_CONFORMANCE_TOKEN` and fails unless the transcript equals `conformance/expected.json`.
+- **`compose/github-stand-in.yaml`** (`x-kn-phase: 3`, so released Phase 1 and 2 distributions
+  leave it out): the one stand-in definition, pinned by digest, `sysctls` so `node` binds 443,
+  healthy once `/_admin/health` answers. Only the admin API is published, on
+  `127.0.0.1:${KN_DEV_GITHUB_PORT:-8027}`; port 443 is reached on the stack's network.
+- **The overlays** (`x-kn-phase: 3`): `compose.p3.test.yaml` follows `compose.test.yaml` and
+  `compose.p2.yaml`; `compose.split.p3.test.yaml` follows `compose.split.p3.yaml`. Each includes
+  the stand-in and mounts its CA as the compose config `github-stand-in-ca` on core's service
+  (`kn`, `kn-core`), with `KN_TLS_EXTRA_CA_FILE` naming the file. Both need Phase 3 images: a
+  released Phase 1 or 2 core refuses the variable (`78`). `kn/tests/compose.rs` checks them, and
+  that no other compose file sets `KN_TLS_EXTRA_CA_FILE`, names the CA or includes the stand-in: a
+  dev stack used with a real token never trusts a test CA.
+- **`KN_PHASE=3`**: `scripts/stack-origin.sh` and `acceptance/gate/fixtures.sh` add
+  `github-stand-in:443` to the platform setting `net.egress.allowed-hosts` (the stand-in's address
+  is private, spec p3/05 C22), keeping its entries and writing nothing when it is listed;
+  fixtures.sh also bootstraps the git tenant `gate-git`, which no other case writes.
+  `acceptance/gate/env.sh kn-automation` gives `acceptance/automation` tenant A's accounts and
+  `GIT_TENANT_BASE_URL`, `GIT_TENANT_TOKEN` (the git admin's session), `GIT_TENANT_PAT` (that
+  admin's PAT), `GITHUB_STAND_IN_URL` (`http://localhost:${KN_DEV_GITHUB_PORT:-8027}`, unless the
+  caller sets it: `gate.sh` gives a Phase 3 runner `http://github-stand-in:8080`) and
+  `GITHUB_STAND_IN_API` (`https://github-stand-in`).
+- Slice p3/16 adds the overlays to `distribution.py stack-files`' Phase 3 order with a gate
+  overlay (no published port, the CA by content) and pins the stand-in in `candidates/`.
 
 ## Gate stacks (`compose.gate.yaml`, `compose.split.gate.yaml`)
 

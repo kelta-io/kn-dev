@@ -1,0 +1,33 @@
+# The GitHub stand-in (github-stand-in/, spec p3/15 C17, C18): the subset of GitHub's REST API the
+# git connector calls, in memory, so no test reaches github.com. One definition, which the Phase 3
+# test overlays include: compose.p3.test.yaml (all-in-one) and compose.split.p3.test.yaml (split).
+# TEST ONLY: no dev stack includes this file, and only those overlays trust the stand-in's CA
+# (kn/tests/compose.rs).
+#
+#   API    https://github-stand-in (port 443) on the stack's network, with the committed test-only
+#          leaf for the host `github-stand-in`. kn-core reaches it once the platform setting
+#          net.egress.allowed-hosts lists `github-stand-in:443` (its address is private, spec
+#          p3/05 C22): scripts/stack-origin.sh and acceptance/gate/fixtures.sh add it with
+#          KN_PHASE=3. Not published.
+#   Admin  http://localhost:${KN_DEV_GITHUB_PORT:-8027} (port 8080), the tests' admin API (spec
+#          Annex A); http://github-stand-in:8080 from the gate runner.
+#
+# The image is the one the github-stand-in workflow pushed from main, by digest. Phase 3 only: a
+# released Phase 1 or Phase 2 distribution leaves this file out (scripts/distribution.py).
+x-kn-phase: 3
+
+services:
+  github-stand-in:
+    # github-stand-in.yml run 42587558464 (main, b9cf036): the Push step's digest.
+    image: ghcr.io/kelta-io/kn-github-stand-in:b9cf0365b99b7f87f5252f8ea9a53eb7d6d1bc6c@sha256:df5ee38841180811fbe0a7d01f1f0fa25403181739f4fa10cd2982cd4460fc48
+    # The image runs as `node`, which binds 443 only with this (github-stand-in/README.md).
+    sysctls:
+      net.ipv4.ip_unprivileged_port_start: 0
+    ports:
+      - 127.0.0.1:${KN_DEV_GITHUB_PORT:-8027}:8080
+    healthcheck:
+      # Busybox's wget (node:24-alpine): healthy once the admin API answers.
+      test: [CMD, wget, -q, -T, "2", -O, /dev/null, http://127.0.0.1:8080/_admin/health]
+      interval: 2s
+      timeout: 3s
+      retries: 30

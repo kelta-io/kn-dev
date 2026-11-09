@@ -37,6 +37,10 @@
 #   CLI_CLIENT_ID    the client to sign in with (default kelta-cli, the seeded CLI client).
 #   SETTLE_SECONDS   how long the writes may take to reach kn-identity (default 30).
 #   HTTP_TIMEOUT     seconds per request (default 30).
+#   KN_PHASE         the stack's phase (default 1); each phase keeps every earlier phase's
+#                    values. 2: the disposable Mailpit sink in the notify.* values. 3: on a Phase 3
+#                    test stack, `github-stand-in:443` in net.egress.allowed-hosts, so kn-core
+#                    reaches the GitHub stand-in (compose/github-stand-in.yaml, spec p3/15 C18).
 #
 # Needs bash 4.4+, curl, jq, openssl, GNU sed.
 set -euo pipefail
@@ -230,6 +234,20 @@ for pair in 'notify.smtp.host="mailpit"' 'notify.smtp.port=1025' 'notify.smtp.tl
   write_setting "$key" "$WORK/notify-value"
 done
 say "configured the disposable Mailpit notification sink"
+fi
+
+if ((KN_PHASE >= 3)); then
+# The GitHub stand-in's address is private, so kn-egress refuses it unless the host and port are
+# listed (spec p3/05 C18, C22). The entries the value holds are kept.
+stand_in=github-stand-in:443
+read_setting net.egress.allowed-hosts "$WORK/egress"
+if jq -e --arg h "$stand_in" '.data.attributes.value | index($h)' "$WORK/egress" >/dev/null; then
+  say "net.egress.allowed-hosts already lists $stand_in"
+else
+  jq -c --arg h "$stand_in" '(.data.attributes.value // []) + [$h]' "$WORK/egress" >"$WORK/egress.next"
+  write_setting net.egress.allowed-hosts "$WORK/egress.next"
+  say "added $stand_in to net.egress.allowed-hosts"
+fi
 fi
 
 # 4. kn-identity has the redirect once its authorize endpoint redirects instead of the 400 page.
