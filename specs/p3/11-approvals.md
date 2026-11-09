@@ -174,8 +174,8 @@ Design calls open to review:
   read once; changing it later does not move a started assignment. The next step reads afresh.
 - **D7. For slice 07.** An `APPROVAL` change's record event names the approver as `userId`; README
   design call 6 would run a record-triggered flow as that user, who usually cannot edit the record.
-  Slice 07 decides the actor for `APPROVAL`-source events (the process's own run-as user is the
-  likely answer).
+  Spec p3/07 C5 decides: a record flow started by an `APPROVAL` change acts as the flow's own
+  `runAs`, and fails with `Flow.RunAsRequired` when it has none.
 
 ## 6. Test map
 
