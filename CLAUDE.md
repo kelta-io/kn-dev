@@ -138,8 +138,12 @@ construction here (rules 3–8); keep them that way.
 - A bean gated on a property supplied only as an env var → silently missing in native builds
   (rule 6; there are no gated beans here).
 - A catch-all route registered under `/api` → shadows every more specific GET (rule 7).
-- A flow input read as `$.<key>` instead of `$.input.<key>` → one boundary shape only.
-- A flow `TimeoutSeconds` that is parsed but never enforced (rule 8).
+- A flow input read as `$.<key>` instead of `$.input.<key>` → one boundary shape only (spec p3/03
+  C2: every trigger starts the run state `{input, trigger, run}`, kn-core
+  `core_flows::state::tests::one_shape_per_trigger`).
+- A flow `TimeoutSeconds` that is parsed but never enforced (rule 8; spec p3/03 C8 enforces the
+  task's and the run's, kn-core `records_it::flow_runs::task_timeout_raises_states_timeout` and
+  `run_timeout_is_not_catchable`).
 - An authenticated API call during UI bootstrap → a 401 there loops login on every tenant.
 - `switchIfEmpty` / "empty means not found" logic after a call that always completes empty on
   success → decide on the lookup itself, and test the negative path.

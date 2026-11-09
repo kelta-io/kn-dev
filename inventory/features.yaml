@@ -1903,7 +1903,7 @@
     Inputs are read as `$.input.<key>` (manual/MCP/HTTP invocation double-wraps) — keep one boundary shape only.
     finding: status.md says 8 state types; FlowDefinitionParser accepts 9 (incl. InvokeFlow), and the designer has property panels for 8 (none for InvokeFlow).
     finding: flow `TimeoutSeconds` is parsed but not enforced (ROADMAP pitfall); waits inside Parallel/Map are not resumable.
-    planned: slice p3/03
+    built: slice p3/03 (kn-core `core-flows` interpreter and `core-flow-runs` engine: one state per `core.flow-step` queue job, RFC 9535 paths, named errors with retry and catch, enforced task and run timeouts, limits as `flows.run.*` settings; one run-state shape `{input, trigger, run}`). Waits inside a run land with slice p3/08.
 
 - id: core.flows.designer
   name: "Visual flow designer"
@@ -1991,7 +1991,7 @@
     - "kn-dev:acceptance/automation/tests/flow-runs.spec.ts"
   notes: |
     Per-flow step logging FULL / ERRORS_ONLY / NONE; FLOW_INACTIVE, FLOW_NOT_LAUNCHABLE, FLOW_HAS_ACTIVE_EXECUTIONS errors.
-    planned: slice p3/03
+    built: slice p3/03 (kn-core `flow-runs` and `flow-run-steps`: launch, test runs, cancel, retry full or from failure, subflows, parallel and map as child runs; kn-protocol `flows/flow-run-trigger.v1`, `flows/flow-run-error.v1`, `openapi/core/flow-runs.yaml`). The record timeline's run status lands with slice p3/12.
 
 - id: core.flows.record-triggers
   name: "Record-triggered flows"
@@ -2040,7 +2040,7 @@
     - "kn-acc:api/tests/endpoints/apps-flows.spec.ts › Endpoint index: flow versions, webhook and schedule › GET /api/flows/{flowId}/schedule"
     - "kn-dev:acceptance/automation/tests/flow-runs.spec.ts"
   notes: |
-    planned: slice p3/03
+    built: slice p3/03 (kn-core job type `flow.run`: a scheduled job starts a run as its `runAs`; the job run follows the flow run). `GET /api/flows/{flowId}/schedule` and `/runs` are cut (C16): a flow's schedules are `scheduled-jobs` with `parameters.flow`.
 
 - id: core.flows.webhook-triggers
   name: "Inbound webhook flows"
