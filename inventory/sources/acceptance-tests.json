@@ -473,7 +473,7 @@
   {
     "id": "kn-dev:acceptance/automation/tests/approvals.spec.ts",
     "file": "acceptance/automation/README.md",
-    "line": 56,
+    "line": 67,
     "suite": "acceptance/automation",
     "rows": [
       "core.approvals.processes",
@@ -484,7 +484,7 @@
   {
     "id": "kn-dev:acceptance/automation/tests/credentials.spec.ts",
     "file": "acceptance/automation/README.md",
-    "line": 54,
+    "line": 65,
     "suite": "acceptance/automation",
     "rows": [
       "core.tenancy.credentials-vault"
@@ -494,7 +494,7 @@
   {
     "id": "kn-dev:acceptance/automation/tests/flow-definitions.spec.ts",
     "file": "acceptance/automation/README.md",
-    "line": 51,
+    "line": 62,
     "suite": "acceptance/automation",
     "rows": [
       "core.flows.definitions",
@@ -505,7 +505,7 @@
   {
     "id": "kn-dev:acceptance/automation/tests/flow-runs.spec.ts",
     "file": "acceptance/automation/README.md",
-    "line": 52,
+    "line": 63,
     "suite": "acceptance/automation",
     "rows": [
       "core.flows.engine",
@@ -515,9 +515,17 @@
     "tags": []
   },
   {
+    "id": "kn-dev:acceptance/automation/tests/git-connector.spec.ts",
+    "file": "acceptance/automation/README.md",
+    "line": 68,
+    "suite": "acceptance/automation",
+    "rows": [],
+    "tags": []
+  },
+  {
     "id": "kn-dev:acceptance/automation/tests/record-tools.spec.ts",
     "file": "acceptance/automation/README.md",
-    "line": 55,
+    "line": 66,
     "suite": "acceptance/automation",
     "rows": [
       "core.flows.record-actions",
@@ -528,7 +536,7 @@
   {
     "id": "kn-dev:acceptance/automation/tests/retention.spec.ts",
     "file": "acceptance/automation/README.md",
-    "line": 53,
+    "line": 64,
     "suite": "acceptance/automation",
     "rows": [
       "core.flows.log-retention"
@@ -538,7 +546,7 @@
   {
     "id": "kn-dev:acceptance/automation/tests/scheduled-jobs.spec.ts",
     "file": "acceptance/automation/README.md",
-    "line": 50,
+    "line": 61,
     "suite": "acceptance/automation",
     "rows": [
       "core.flows.scheduled-jobs"

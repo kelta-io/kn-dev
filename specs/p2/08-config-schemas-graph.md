@@ -287,7 +287,8 @@ computed property of each item, so slice 20 exports by rule and never by type li
 - **`inTree`** = not `personal` and (provenance `tenant`, or a package provenance with
   `modified`). `platform` items are never in the tree: they follow the item that made them.
 - **Setting values** are `setting-values` items: tenant-scope values are in the tree, except
-  `protected` and platform-exposure values, which are platform-managed (spec p2/31 C14); profile
+  `protected` and platform-exposure values, which are platform-managed (spec p2/31 C14), and
+  values of a `local` definition, which are the environment's own (spec p3/15 C2); profile
   scope (when it exists) too, user scope is `personal` (its `userId` field is the type's
   `personalField` when that scope is added).
 - **Environment-specific values**: every value at a location annotated `x-kn-env` (found by the

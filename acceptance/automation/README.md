@@ -5,17 +5,25 @@ jobs, flows, approvals, the vault and the git connector. Kelta Next only. Every 
 with `forSlice('p3/NN')` (`support/slices.ts`, the same file as every suite's), so it is tagged
 `@p3-NN` and skips until the stack under test has built that slice.
 
-**Status (2026-11-08):** written with specs p3/01–06 and p3/11. Slice p3/01 is built: its 16 cases
-(`tests/scheduled-jobs.spec.ts`) passed with `KN_PHASE=3` on a local all-in-one stack. The other
-slices' cases have not run. The suite is in no gate list yet: the Phase 1 and Phase 2 gates leave
-later-phase cases out by rule, and this suite is new, so their `cases:` counts are unchanged. Slice
-p3/16 adds it to `acceptance/gate/p3.yaml`.
+**Status (2026-11-09):** written with specs p3/01–06, p3/11 and p3/15. Slices p3/01 and p3/05 are built.
+p3/01's 16 cases (`tests/scheduled-jobs.spec.ts`) passed with `KN_PHASE=3` on a local all-in-one
+stack. p3/05's 23 cases (`tests/credentials.spec.ts`) passed twice on a local all-in-one test stack
+(`compose.yaml`, `compose.test.yaml`, `compose.p2.yaml`; fixtures from `../gate/fixtures.sh` with
+`KN_PHASE=2`, variables from `../gate/env.sh kn-api`, run with `KN_PHASE=3 KN_SLICES=p3/05`). The
+other slices' cases have not run. The suite is in no gate list yet: the Phase 1 and Phase 2 gates
+leave later-phase cases out by rule, and this suite is new, so their `cases:` counts are unchanged.
+Slice p3/16 adds it to `acceptance/gate/p3.yaml`.
 
 ## Environment
 
 As [`support/api.ts`](support/api.ts) documents: `API_BASE_URL` and `API_TOKEN` (a tenant A admin
 without the platform-admin grant), optionally `MEMBER_TOKEN`, `TENANT_B_BASE_URL` with
 `TENANT_B_TOKEN`, `PLATFORM_BASE_URL` with `PLATFORM_TOKEN` (a platform admin's session), `RUN_WAIT_MS`, and `KN_PHASE` / `KN_SLICES` (`support/slices.ts`).
+The git connector cases (spec p3/15) also read, as [`support/git.ts`](support/git.ts) documents,
+`GIT_TENANT_BASE_URL` with `GIT_TENANT_TOKEN` (a tenant no other case writes), the optional
+`GIT_TENANT_PAT` (its administrator's PAT; the PAT case skips without it) and the GitHub
+stand-in's `GITHUB_STAND_IN_URL` (its admin API) and `GITHUB_STAND_IN_API`; no case reaches
+github.com.
 
 ```bash
 cd acceptance/automation && npm ci
@@ -29,6 +37,7 @@ Two cases wait for a once-a-minute schedule to fire (up to three minutes each).
 |---|---|---|
 | `support/api.ts` | environment, clients, JSON:API calls, scratch collections (with field attributes) | — |
 | `support/flows.ts` | scheduled jobs, job runs, flows and flow runs | — |
+| `support/git.ts` | the git tenant, the GitHub stand-in's admin API, the connection, pushes, the export as a save commits it | — |
 | `support/retention.ts` | retention types, their seeded rows, effective and tenant setting values | — |
 | `support/slices.ts` | `forSlice` (../gate/README.md → Later-phase cases) | — |
 | `support/vault.ts` | credentials, platform credentials, credential tests, leak checks | — |
@@ -39,6 +48,7 @@ Two cases wait for a once-a-minute schedule to fire (up to three minutes each).
 | `tests/credentials.spec.ts` | Playwright `request` spec | spec p3/05 §6 |
 | `tests/record-tools.spec.ts` | Playwright `request` spec | spec p3/06 §6 |
 | `tests/approvals.spec.ts` | Playwright `request` spec | spec p3/11 §6 |
+| `tests/git-connector.spec.ts` | Playwright `request` spec | spec p3/15 §6 |
 
 ## Inventory rows
 
@@ -55,3 +65,4 @@ reads this table as `kn-dev:acceptance/automation/<test>`.
 | `tests/credentials.spec.ts` | `core.tenancy.credentials-vault` |
 | `tests/record-tools.spec.ts` | `core.flows.record-actions`, `core.flows.sql-query` |
 | `tests/approvals.spec.ts` | `core.approvals.processes`, `core.approvals.runtime` |
+| `tests/git-connector.spec.ts` | — |
