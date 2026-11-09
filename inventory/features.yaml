@@ -1995,7 +1995,7 @@
   area: core.flows
   decision: port
   decisionSource: reviewed
-  why: ""
+  why: "48 active flows in 19 tenants (86 in 22), 42 of them writing records: the main automation job (spec p3/07)"
   target: { repo: kn-core, phase: 3 }
   status: complete
   owns:
@@ -2008,8 +2008,14 @@
     - "kn-acc:api/tests/harness/system-maintained-field.spec.ts"
     - "kn-acc:platform/tests/flows.spec.ts › Flow runs › a record-triggered flow updates the record it fired on"
     - "kn-acc:platform/tests/lost-events.spec.ts › Lost events › the record-triggered flow runs on every record written around the crash"
+    - "kn-dev:acceptance/automation/tests/record-triggers.spec.ts"
   notes: |
     A record-triggered run starts as the user who wrote the record, not the record's creator (kelta#2137).
+    Kelta Next (spec p3/07): the `record` trigger type (collection and change types required, changed
+    fields, a BOOLEAN condition, all checked on save), a work consumer on `KELTA_RECORDS` that starts
+    one run per flow and event, the writer as actor (the flow's run-as user for approvals and
+    unattributed changes), the record at `$.record` as the actor reads it, and spec p3/09's chain guard.
+    At extraction 34 of the 48 active flows listed trigger fields, 4 had a formula, 1 named no collection.
     planned: slice p3/07
 
 - id: core.flows.schedule-triggers
