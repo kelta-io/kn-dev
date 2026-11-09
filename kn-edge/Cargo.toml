@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/*"]
 
 [workspace.package]
-version = "0.6.7"
+version = "0.6.8"
 edition = "2024"
 rust-version = "1.99"
 repository = "https://github.com/kelta-io/kn-edge"
@@ -27,18 +27,19 @@ print_stdout = "warn"
 # renderer of error documents (spec p2/40). v0.14.0: `ws` routes (kn-dev spec p2/02 E1) and a
 # `ws` handshake's cexp/cjti in the assertion verifier. v0.15.0: kn-db (spec p2/12), the tag kn-core
 # v0.24.1 builds on. kn-audit and the assertion's `cip` (kn-dev spec p2/11). v0.19.0: the `guest`
-# route mode and its validator refusals (kn-dev spec p2/25).
-kn-audit = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.24.0" }
-kn-config = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.24.0" }
-kn-db = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.24.0" }
-kn-jsonapi = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.24.0" }
-kn-nats = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.24.0" }
-kn-rate = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.24.0" }
-kn-revocation = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.24.0" }
-kn-routes = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.24.0" }
-kn-service = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.24.0" }
-kn-settings = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.24.0" }
-kn-telemetry = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.24.0" }
+# route mode and its validator refusals (kn-dev spec p2/25). v0.26.0: the setting definition's
+# `local` flag (kn-dev spec p3/15 C2), so every service of `kn` links one SDK tag.
+kn-audit = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.26.0" }
+kn-config = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.26.0" }
+kn-db = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.26.0" }
+kn-jsonapi = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.26.0" }
+kn-nats = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.26.0" }
+kn-rate = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.26.0" }
+kn-revocation = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.26.0" }
+kn-routes = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.26.0" }
+kn-service = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.26.0" }
+kn-settings = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.26.0" }
+kn-telemetry = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.26.0" }
 
 kn-edge-core = { path = "crates/kn-edge-core" }
 
