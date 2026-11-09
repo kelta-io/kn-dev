@@ -140,8 +140,11 @@ export function knMfe(options: MfeOptions): Plugin {
     name: 'kn-mfe',
     apply: 'build',
     enforce: 'post',
-    config: () => ({
+    config: (_config, env) => ({
       root: options.root,
+      // A library build keeps `process.env.NODE_ENV` as written, and the browser has no `process`:
+      // a dependency that reads it would throw when its chunk loads (kn-dev spec p3/13 D26).
+      define: { 'process.env.NODE_ENV': JSON.stringify(env.mode) },
       // The bundle ships no copy of a public dir and no CSS: its classes are in the shell's sheet.
       publicDir: false,
       build: {

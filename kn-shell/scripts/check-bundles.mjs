@@ -1,5 +1,5 @@
 // The build checks of the shell and its bundles (spec p2/09a → Build, CI and release; B1–B8, B7 is
-// Biome's; B9 is kn-dev spec p2/09's S3; B10–B12 and R18 are kn-dev spec p2/41's source checks of
+// Biome's; B9 is kn-dev spec p2/09's S3; B13 is kn-dev spec p3/13 D26; B10–B12 and R18 are kn-dev spec p2/41's source checks of
 // the setup bundle, `checkSetupSource`). `pnpm run build` runs it after both builds, on `dist/` and the graphs the builds wrote
 // to `.kn-build/`; `scripts/check-bundles.test.mjs` gives each check a failing fixture.
 //
@@ -205,6 +205,24 @@ export function checkBundles({ dist, info, budget = END_USER_JS_BUDGET, sentinel
         for (const message of sharedImports(readFileSync(path, 'utf8'), new Set()).problems) {
           fail('B8', `${bundle.name}/${file}: ${message}`);
         }
+      }
+    }
+
+    // B13: bundle code needs nothing only Node gives. A library build leaves
+    // `process.env.NODE_ENV` as written, and a CommonJS `require` of a shared package becomes
+    // rolldown's throwing `require` shim: the module throws when it loads (kn-dev spec p3/13 D26).
+    // The bundle's build defines the one and imports the other.
+    for (const file of Object.keys(manifest.files ?? {})) {
+      const path = join(dir, file);
+      if (!existsSync(path)) {
+        continue;
+      }
+      const code = readFileSync(path, 'utf8');
+      if (/\bprocess\.env\b/.test(code)) {
+        fail('B13', `${bundle.name}/${file}: reads process.env, which no browser defines`);
+      }
+      if (code.includes("doesn't expose the `require` function")) {
+        fail('B13', `${bundle.name}/${file}: requires a module, which no browser can`);
       }
     }
   }
@@ -441,6 +459,6 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     process.exit(1);
   }
   console.log(
-    `check-bundles: B1–B6, B8–B12 and R18 pass; the end-user graph is ${endUserBytes} of ${END_USER_JS_BUDGET} bytes`,
+    `check-bundles: B1–B6, B8–B13 and R18 pass; the end-user graph is ${endUserBytes} of ${END_USER_JS_BUDGET} bytes`,
   );
 }

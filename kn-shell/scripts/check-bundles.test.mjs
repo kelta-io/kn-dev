@@ -1,5 +1,5 @@
 // `check-bundles.mjs` against a synthetic build: the clean one passes, and each change below fails
-// exactly its check (spec p2/09a B1–B6, B8; spec p2/09's B9). `pnpm run test` runs it with `node --test`.
+// exactly its check (spec p2/09a B1–B6, B8; spec p2/09's B9; spec p3/13's B13). `pnpm run test` runs it with `node --test`.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -118,7 +118,9 @@ function build(m) {
 function failing(m, options = {}) {
   const built = build(m);
   options.after?.(built);
-  return [...new Set(checkBundles({ ...built, budget: options.budget }).failures.map((f) => f.slice(0, 2)))];
+  return [
+    ...new Set(checkBundles({ ...built, budget: options.budget }).failures.map((f) => f.slice(0, f.indexOf(':')))),
+  ];
 }
 
 const changed = (edit) => {
@@ -182,6 +184,13 @@ describe('check-bundles', () => {
     assert.deepEqual(failing(changed((m) => (m.pageCode = 'export const Page = () => import("./other.js");\n'))), [
       'B8',
     ]);
+  });
+
+  it('B13: bundle code reading process.env or requiring a module', () => {
+    assert.deepEqual(failing(changed((m) => (m.pageCode = 'export const mode = process.env.NODE_ENV;\n'))), ['B13']);
+    const shim =
+      'throw Error("Calling `require` for react in an environment that doesn\'t expose the `require` function.");';
+    assert.deepEqual(failing(changed((m) => (m.pageCode = `export const f = () => { ${shim} };\n`))), ['B13']);
   });
 
   it('B9: no chunk holds a descriptor', () => {

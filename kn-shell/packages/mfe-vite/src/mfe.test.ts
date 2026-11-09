@@ -59,6 +59,15 @@ describe('knMfe', () => {
     ).rejects.toThrow(/dynamic import/);
   });
 
+  it('replaces process.env.NODE_ENV with the build mode', async () => {
+    const dir = join(out, 'mode');
+    const manifest = await buildFixture({ 'core.page': { kind: 'page', entry: 'src/mode.ts', export: 'mode' } }, dir);
+    const file = manifest.exposes['core.page']?.file ?? '';
+    const code = readFileSync(join(dir, file), 'utf8');
+    expect(code).not.toContain('process.env');
+    expect(code).toContain('"production"');
+  });
+
   it('fails the build when an entry lacks its export', async () => {
     await expect(
       buildFixture({ 'core.page': { kind: 'page', entry: 'src/page.ts', export: 'Missing' } }, join(out, 'missing')),
