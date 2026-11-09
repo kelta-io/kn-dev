@@ -358,3 +358,405 @@ async fn notify_send_reaches_smtp_sink_through_the_loopback_listener(pool: PgPoo
     );
     serve.stop();
 }
+
+/// What one session of [`TlsRelay`] saw.
+#[derive(Clone, Debug, Default)]
+struct RelaySession {
+    /// STARTTLS had completed when AUTH arrived.
+    encrypted_at_auth: bool,
+    /// The decoded AUTH username and password.
+    login: Option<(String, String)>,
+    /// A message was accepted.
+    delivered: bool,
+}
+
+/// A relay that requires STARTTLS before AUTH (the test-only `localhost` certificate) and
+/// accepts one password: spec p3/05 C14's relay on a test stack.
+struct TlsRelay {
+    port: u16,
+    sessions: Arc<std::sync::Mutex<Vec<RelaySession>>>,
+    task: tokio::task::JoinHandle<()>,
+}
+impl Drop for TlsRelay {
+    fn drop(&mut self) {
+        self.task.abort();
+    }
+}
+impl TlsRelay {
+    async fn start(password: &'static str) -> Self {
+        use tokio_rustls::rustls::pki_types::{CertificateDer, PrivateKeyDer, pem::PemObject as _};
+        let certs = CertificateDer::pem_slice_iter(include_bytes!("fixtures/localhost.test-only.pem"))
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap();
+        let key = PrivateKeyDer::from_pem_slice(include_bytes!("fixtures/localhost-key.test-only.pem")).unwrap();
+        let config = tokio_rustls::rustls::ServerConfig::builder_with_provider(Arc::new(
+            tokio_rustls::rustls::crypto::aws_lc_rs::default_provider(),
+        ))
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_no_client_auth()
+        .with_single_cert(certs, key)
+        .unwrap();
+        let acceptor = tokio_rustls::TlsAcceptor::from(Arc::new(config));
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let sessions = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let recorded = sessions.clone();
+        let task = tokio::spawn(async move {
+            loop {
+                let Ok((socket, _)) = listener.accept().await else {
+                    return;
+                };
+                let (acceptor, recorded) = (acceptor.clone(), recorded.clone());
+                tokio::spawn(async move {
+                    let mut session = RelaySession::default();
+                    let mut plain = BufReader::new(socket);
+                    if relay_reply(&mut plain, "220 localhost vault relay").await
+                        && relay_talk(&mut plain, false, password, &mut session).await
+                        && let Ok(tls) = acceptor.accept(plain.into_inner()).await
+                    {
+                        relay_talk(&mut BufReader::new(tls), true, password, &mut session).await;
+                    }
+                    recorded.lock().unwrap().push(session);
+                });
+            }
+        });
+        Self { port, sessions, task }
+    }
+
+    fn sessions(&self) -> Vec<RelaySession> {
+        self.sessions.lock().unwrap().clone()
+    }
+}
+
+async fn relay_reply<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(
+    stream: &mut BufReader<S>,
+    line: &str,
+) -> bool {
+    stream
+        .get_mut()
+        .write_all(format!("{line}\r\n").as_bytes())
+        .await
+        .is_ok()
+}
+
+async fn relay_line<S: tokio::io::AsyncRead + Unpin>(stream: &mut BufReader<S>) -> Option<String> {
+    let mut line = String::new();
+    match stream.read_line(&mut line).await {
+        Ok(0) | Err(_) => None,
+        Ok(_) => Some(line.trim_end_matches(['\r', '\n']).to_owned()),
+    }
+}
+
+fn relay_decode(value: &str) -> String {
+    use base64::Engine as _;
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(value.trim())
+        .unwrap_or_default();
+    String::from_utf8(bytes).unwrap_or_default()
+}
+
+/// One SMTP conversation. Before STARTTLS it offers STARTTLS and refuses AUTH, so a client that
+/// would authenticate over plaintext is caught. `true` when the client asked for STARTTLS.
+async fn relay_talk<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(
+    stream: &mut BufReader<S>,
+    encrypted: bool,
+    password: &str,
+    session: &mut RelaySession,
+) -> bool {
+    while let Some(command) = relay_line(stream).await {
+        let upper = command.to_ascii_uppercase();
+        let ok = if upper.starts_with("EHLO") || upper.starts_with("HELO") {
+            let offer = if encrypted {
+                "250-AUTH PLAIN LOGIN"
+            } else {
+                "250-STARTTLS"
+            };
+            relay_reply(stream, &format!("250-localhost\r\n{offer}\r\n250 8BITMIME")).await
+        } else if upper == "STARTTLS" && !encrypted {
+            return relay_reply(stream, "220 Ready to start TLS").await;
+        } else if upper.starts_with("AUTH ") && !encrypted {
+            relay_reply(stream, "530 Must issue a STARTTLS command first").await
+        } else if let Some(rest) = command.strip_prefix("AUTH PLAIN") {
+            let initial = match rest.trim() {
+                "" => {
+                    if !relay_reply(stream, "334 ").await {
+                        break;
+                    }
+                    relay_line(stream).await.unwrap_or_default()
+                }
+                value => value.to_owned(),
+            };
+            let decoded = relay_decode(&initial);
+            let mut parts = decoded.split('\0').skip(1);
+            let login = (
+                parts.next().unwrap_or_default().to_owned(),
+                parts.next().unwrap_or_default().to_owned(),
+            );
+            relay_auth(stream, login, password, session).await
+        } else if upper.starts_with("AUTH LOGIN") {
+            if !relay_reply(stream, "334 VXNlcm5hbWU6").await {
+                break;
+            }
+            let user = relay_decode(&relay_line(stream).await.unwrap_or_default());
+            if !relay_reply(stream, "334 UGFzc3dvcmQ6").await {
+                break;
+            }
+            let pass = relay_decode(&relay_line(stream).await.unwrap_or_default());
+            relay_auth(stream, (user, pass), password, session).await
+        } else if upper.starts_with("MAIL FROM:") || upper.starts_with("RCPT TO:") || upper == "NOOP" || upper == "RSET"
+        {
+            relay_reply(stream, "250 OK").await
+        } else if upper == "DATA" {
+            if !relay_reply(stream, "354 End with dot").await {
+                break;
+            }
+            while let Some(body) = relay_line(stream).await {
+                if body == "." {
+                    break;
+                }
+            }
+            session.delivered = true;
+            relay_reply(stream, "250 Accepted").await
+        } else if upper == "QUIT" {
+            let _ = relay_reply(stream, "221 Bye").await;
+            break;
+        } else {
+            relay_reply(stream, "502 Unknown command").await
+        };
+        if !ok {
+            break;
+        }
+    }
+    false
+}
+
+async fn relay_auth<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(
+    stream: &mut BufReader<S>,
+    login: (String, String),
+    password: &str,
+    session: &mut RelaySession,
+) -> bool {
+    session.encrypted_at_auth = true;
+    let accepted = login.1 == password;
+    session.login = Some(login);
+    if accepted {
+        relay_reply(stream, "235 2.7.0 Authentication successful").await
+    } else {
+        relay_reply(stream, "535 5.7.8 Authentication failed").await
+    }
+}
+
+/// Spec p3/05 C14, C17 in `kn serve`: the platform admin keeps an `smtp-login` platform
+/// credential; core's `smtp-login` test reaches kn-notify's credential-test route, and kn-notify
+/// reads the credential through core's `notify.smtp` capability, both on the loopback listener
+/// alone. The relay requires STARTTLS, verified against `KN_TLS_EXTRA_CA_FILE`'s test-only CA.
+/// The secret is never answered by a read path or logged.
+#[sqlx::test(migrations = false)]
+async fn notify_reads_its_smtp_credential_through_the_loopback_listener(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    const PASSWORD: &str = "relay-password-c14-canary";
+    let tdb = TestDatabase::provision(pool, connect).await;
+    let url = database_url(&tdb);
+    let nats = NatsServer::start();
+    assert!(migrate(&url, &nats).status.success());
+    let port = free_port();
+    let token = common::bootstrap_with_claim_link(&url, port);
+    let relay = TlsRelay::start(PASSWORD).await;
+    let ca = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/ca.test-only.pem");
+    let extra = [("KN_TLS_EXTRA_CA_FILE", ca.to_owned())];
+    let serve = Serve::start_with_env(&url, &nats, port, port, "warn", &extra);
+    wait_for("readiness", Duration::from_secs(90), || {
+        status(port, "/actuator/health/readiness") == Some(200)
+    });
+    let client = Client::new(port);
+    client.claim(&token).await;
+    let (access, _) = client.sign_in().await;
+    let http = reqwest::Client::builder()
+        .timeout(Duration::from_secs(20))
+        .build()
+        .unwrap();
+    let base = format!("{}/{}", common::origin(port), common::SLUG);
+    let created = create_metadata(
+        &http,
+        &base,
+        &access,
+        "/api/admin/platform-credentials",
+        json!({"data":{"type":"platform-credentials","attributes":{
+            "name":"relay","credentialType":"smtp-login",
+            "properties":{"host":"localhost","username":"kelta"},
+            "secret":{"password":PASSWORD}
+        }}}),
+    )
+    .await;
+    let id = created["data"]["id"].as_str().unwrap().to_owned();
+    assert_eq!(created["data"]["attributes"]["secretSet"], true, "{created}");
+    for (key, value) in [
+        ("notify.smtp.host", json!("localhost")),
+        ("notify.smtp.port", json!(relay.port)),
+        ("notify.smtp.tls", json!("starttls")),
+        ("notify.smtp.credential", json!("relay")),
+        ("notify.from.address", json!("sender@example.com")),
+    ] {
+        create_metadata(
+            &http,
+            &base,
+            &access,
+            "/api/admin/setting-values",
+            json!({"data":{"type":"setting-values","attributes":{"scope":"platform","key":key,"value":value}}}),
+        )
+        .await;
+    }
+    create_metadata(
+        &http,
+        &base,
+        &access,
+        "/api/message-templates",
+        json!({"data":{"type":"message-templates","attributes":{
+            "key":"integration.vault","locale":"en","name":"Vault integration","subject":"Vault SMTP integration",
+            "html":"<p>Vault body</p>","text":"Vault text","variables":{"type":"object","properties":{}}
+        }}}),
+    )
+    .await;
+    // A fresh startup loads the accepted settings, as in the delivery test above.
+    serve.stop();
+    let mut serve = Serve::start_with_env(&url, &nats, port, port, "info", &extra);
+    wait_for("Notify startup", Duration::from_secs(90), || {
+        status(port, "/actuator/health/readiness") == Some(200)
+    });
+    serve.wait_for_log("bound loopback address", Duration::from_secs(10), |lines| {
+        lines.iter().any(|line| line.contains("loopback_address"))
+    });
+    let loopback = serve
+        .seen
+        .iter()
+        .find_map(|line| {
+            let value: Value = serde_json::from_str(line).ok()?;
+            value
+                .get("fields")
+                .unwrap_or(&value)
+                .get("loopback_address")?
+                .as_str()
+                .map(str::to_owned)
+        })
+        .unwrap();
+    assert!(loopback.starts_with("127.0.0.1:"), "internal listener is loopback only");
+
+    // Core's capability route: on the loopback listener behind the internal token, never on the edge.
+    let read = format!("http://{loopback}/internal/vault/capabilities/notify.smtp/reads");
+    let refused = http.post(&read).body("{}").send().await.unwrap();
+    assert_eq!(refused.status(), 401);
+    let outside = http
+        .post(format!(
+            "{}/internal/vault/capabilities/notify.smtp/reads",
+            common::origin(port)
+        ))
+        .bearer_auth(common::INTERNAL_TOKEN)
+        .body("{}")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(outside.status(), 404, "the edge never forwards /internal/**");
+    let answer = http
+        .post(&read)
+        .bearer_auth(common::INTERNAL_TOKEN)
+        .header("content-type", "application/json")
+        .body("{}")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(answer.status(), 200);
+    assert_eq!(answer.headers()["cache-control"], "no-store");
+    let answer: Value = serde_json::from_str(&answer.text().await.unwrap()).unwrap();
+    assert_eq!(answer["credentialType"], "smtp-login");
+    assert_eq!(answer["properties"]["host"], "localhost");
+    assert_eq!(answer["secret"]["password"], PASSWORD);
+
+    // Core's smtp-login test runs in kn-notify, reached on the loopback listener (C17).
+    let tested = create_metadata(
+        &http,
+        &base,
+        &access,
+        "/api/admin/platform-credential-tests",
+        json!({"data":{"type":"platform-credential-tests","relationships":{"credential":{"data":{"type":"platform-credentials","id":id}}}}}),
+    )
+    .await;
+    assert_eq!(tested["data"]["attributes"]["status"], "PASSED", "{tested}");
+    assert_eq!(tested["data"]["attributes"]["code"], "OK", "{tested}");
+
+    // A delivery reads the credential through the capability and authenticates after STARTTLS.
+    let me = client.get_as(&access, &format!("/{}/api/me", common::SLUG)).await;
+    assert_eq!(me.status, 200, "{}", me.body);
+    let principal: Value = serde_json::from_str(&me.body).unwrap();
+    let tenant = principal["data"]["relationships"]["tenant"]["data"]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let payload = json!({"tenantId":tenant,"source":"kn-identity","idempotencyKey":"integration-vault-once",
+        "to":"recipient@example.com","templateKey":"integration.vault","variables":{}});
+    let accepted = http
+        .post(format!("http://{loopback}/internal/notify/send"))
+        .bearer_auth(common::INTERNAL_TOKEN)
+        .body(payload.to_string())
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(accepted.status(), 201);
+    let accepted: Value = serde_json::from_str(&accepted.text().await.unwrap()).unwrap();
+    let message = accepted["id"].as_str().unwrap().to_owned();
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
+    loop {
+        let response = client
+            .get_as(
+                &access,
+                &format!("/{}/api/notify/email-messages/{message}", common::SLUG),
+            )
+            .await;
+        assert_eq!(response.status, 200, "{}", response.body);
+        let log: Value = serde_json::from_str(&response.body).unwrap();
+        if log["data"]["attributes"]["status"] == "SENT" {
+            break;
+        }
+        assert_ne!(log["data"]["attributes"]["status"], "FAILED", "{log}");
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "message did not finish delivery: {log}; relay saw {:?}",
+            relay.sessions().len()
+        );
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let sessions = relay.sessions();
+    let delivered: Vec<&RelaySession> = sessions.iter().filter(|s| s.delivered).collect();
+    assert_eq!(delivered.len(), 1, "one delivery session");
+    assert!(delivered[0].encrypted_at_auth, "AUTH only after STARTTLS");
+    assert_eq!(
+        delivered[0].login,
+        Some(("kelta".to_owned(), PASSWORD.to_owned())),
+        "the vault credential authenticated the delivery"
+    );
+    assert!(
+        sessions.iter().all(|s| s.login.is_none() || s.encrypted_at_auth),
+        "no session authenticated over plaintext"
+    );
+
+    // No read path answers the secret; the capability read set lastUsedAt.
+    let fetched = client
+        .get_as(
+            &access,
+            &format!("/{}/api/admin/platform-credentials/{id}", common::SLUG),
+        )
+        .await;
+    assert_eq!(fetched.status, 200, "{}", fetched.body);
+    assert!(!fetched.body.contains(PASSWORD));
+    let fetched: Value = serde_json::from_str(&fetched.body).unwrap();
+    assert!(fetched["data"]["attributes"].get("secret").is_none());
+    assert!(fetched["data"]["attributes"]["lastUsedAt"].is_string(), "{fetched}");
+    serve.authorization_diagnostics();
+    assert!(
+        !serve.seen.iter().any(|line| line.contains(PASSWORD)),
+        "the secret is never logged"
+    );
+    serve.stop();
+}

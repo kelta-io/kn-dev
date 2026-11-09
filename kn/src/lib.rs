@@ -33,23 +33,16 @@ pub const MIGRATE_COMMAND: &str = "kn migrate";
 /// the binary.
 pub const EDGE_SERVICE_NAMES: &[&str] = &[kn_edge::BUILD.name];
 
-/// The `KN_*` names `kn`'s commands accept besides kn-sdk-rust's own: kn-identity's and
-/// kn-edge's, so `serve`, `migrate`, `outbox` and `streams` all run with the `kn` container's
-/// environment. Any other unknown `KN_*` name still exits `78`.
+/// The `KN_*` names `kn`'s commands accept besides kn-sdk-rust's own: kn-core's
+/// (`KN_TLS_EXTRA_CA_FILE`, `KN_NOTIFY_INTERNAL_URL`), kn-identity's, kn-notify's and kn-edge's,
+/// so `serve`, `migrate`, `outbox` and `streams` all run with the `kn` container's environment.
+/// A name two services declare is one name (kn-config). `kn serve` still refuses an explicit
+/// `KN_NOTIFY_INTERNAL_URL` (Notify is in process). Any other unknown `KN_*` name exits `78`.
 pub const DECLARED_VARS: &[ServiceVars] = &[
+    kn_core::config::VARS,
     kn_identity::config::VARS,
     kn_notify::config::VARS,
     kn_edge_core::bootstrap::VARS,
-    ServiceVars {
-        service: "kn",
-        vars: &[kn_config::VarSpec {
-            name: "KN_NOTIFY_INTERNAL_URL",
-            required: false,
-            default: None,
-            secret: false,
-            format: "not accepted by kn serve; Notify is in process",
-        }],
-    },
 ];
 
 /// Every split binary and the services it runs. `kn` runs their union ([`services`]).
@@ -156,6 +149,37 @@ mod tests {
                     json: true
                 }
             }
+        );
+        // Spec p3/05 C6, build note B19: `clear` removes one vault secret that does not open.
+        let credential = "0190f5a4-0000-7000-8000-000000000001";
+        assert_eq!(
+            parse(&["kn", "protection", "clear", "--platform", "--credential", credential]),
+            cli::Command::Protection {
+                command: ProtectionCommand::Clear {
+                    tenant: None,
+                    platform: true,
+                    collection: None,
+                    field: None,
+                    part: String::new(),
+                    record: None,
+                    credential: Some(credential.parse().unwrap()),
+                    unmatched_kid: None,
+                }
+            }
+        );
+        assert!(
+            cli::Cli::try_parse_from([
+                "kn",
+                "protection",
+                "clear",
+                "--platform",
+                "--tenant",
+                "acme",
+                "--credential",
+                credential
+            ])
+            .is_err(),
+            "--platform and --tenant exclude each other"
         );
         assert_eq!(kn_config::check_declared(DECLARED_VARS), Vec::<String>::new());
     }

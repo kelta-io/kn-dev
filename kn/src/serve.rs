@@ -5,8 +5,12 @@
 //!   `KN_EDGE_HEALTH_PORT` when set).
 //! - Core, Identity and Notify serve one loopback listener on an ephemeral port ([`LOOPBACK`]), which
 //!   only the edge calls. `main()` hands its bound address to the edge as the `kn-core` and
-//!   `kn-identity` and `kn-notify` upstreams (routes and internal API), and to Identity/Notify as Core's address unless
-//!   `KN_CORE_URL` is set.
+//!   `kn-identity` and `kn-notify` upstreams (routes and internal API), to Identity/Notify as Core's address unless
+//!   `KN_CORE_URL` is set, and to Core and Identity as Notify's internal address (core's
+//!   `smtp-login` credential test, spec p3/05 C17). Core's vault capability route
+//!   (`/internal/vault/**`, C14) and Notify's credential-test route are internal routes of that
+//!   listener; the edge never forwards `/internal/**`.
+//! - Core's outbound TLS roots (`KN_TLS_EXTRA_CA_FILE`, spec p3/05 C18) are read once here.
 //! - The edge's signing key is the key the in-process `Kn-Assertion` verifiers trust: its public
 //!   half goes into the bootstrap's `assertion_public_keys`, so `KN_ASSERTION_PUBLIC_KEYS` may be
 //!   unset. When it is set, it must list that key (exit `78`).
@@ -54,6 +58,8 @@ pub struct ServeConfig {
     edge: EdgeConfig,
     /// Core's field keys (spec p2/21): `KELTA_ENCRYPTION_KEY` and `KELTA_ENCRYPTION_KEY_PREVIOUS`.
     field_keys: Arc<kn_core::config::FieldKeys>,
+    /// Core's outbound TLS roots (spec p3/05 C18): the webpki roots plus `KN_TLS_EXTRA_CA_FILE`.
+    egress_roots: Arc<kn_core::config::EgressRoots>,
     /// `KN_CORE_URL` is set: identity calls core there instead of on the loopback listener.
     core_url_set: bool,
 }
@@ -83,6 +89,15 @@ impl ServeConfig {
         // Identity reaches Notify on the same loopback listener; `KN_NOTIFY_INTERNAL_URL` is refused.
         identity.notify_internal_url = loopback.url().clone();
         identity
+    }
+
+    /// Core's outbound values: its TLS roots, and Notify's internal routes on the loopback
+    /// listener (spec p3/05 C17).
+    fn outbound_on(&self, loopback: &UpstreamUrl) -> kn_core::config::Outbound {
+        kn_core::config::Outbound {
+            egress_roots: Arc::clone(&self.egress_roots),
+            notify_internal_url: Some(loopback.url().clone()),
+        }
     }
 
     /// Notify's Core address uses the same explicit override or shared loopback as Identity.
@@ -144,7 +159,7 @@ where
         kn_edge_core::bootstrap::IDENTITY_URL,
         kn_edge_core::bootstrap::IDENTITY_INTERNAL_URL,
         kn_edge_core::bootstrap::NOTIFY_URL,
-        "KN_NOTIFY_INTERNAL_URL",
+        kn_core::config::NOTIFY_INTERNAL_URL,
     ]
     .into_iter()
     .filter(|name| raw(&all, name).is_some())
@@ -198,11 +213,17 @@ where
     let placeholder = Url::parse(&format!("http://{}", LOOPBACK.ip())).ok();
     let identity = IdentityConfig::from_vars(&all, Topology::AllInOne, port, placeholder.clone(), placeholder.clone());
     let notify = kn_notify::config::Config::from_vars(&all, kn_notify::config::Topology::AllInOne, port, placeholder);
-    // Identity and Notify both read `KN_NOTIFY_INTERNAL_URL`; Notify reports it once.
+    // `KN_NOTIFY_INTERNAL_URL` is refused above (the edge's list); Identity does not repeat it.
     let identity = identity.map_err(|mut errors| {
-        errors.0.retain(|e| e.variable != "KN_NOTIFY_INTERNAL_URL");
+        errors.0.retain(|e| e.variable != kn_core::config::NOTIFY_INTERNAL_URL);
         errors
     });
+    // Core and Notify both read `KN_TLS_EXTRA_CA_FILE` (kn-egress's declaration); Core reports it.
+    let notify = notify.map_err(|mut errors| {
+        errors.0.retain(|e| e.variable != kn_core::config::EXTRA_CA_FILE);
+        errors
+    });
+    let egress_roots = kn_core::config::egress_roots_from(raw(&all, kn_core::config::EXTRA_CA_FILE)).map(Arc::new);
     let field_keys = match &bootstrap {
         Ok(bootstrap) => kn_core::config::field_keys_from(
             bootstrap.encryption_key.expose(),
@@ -212,22 +233,26 @@ where
         // The bootstrap's own error names a missing or bad current key.
         Err(_) => Err(ConfigErrors(Vec::new())),
     };
-    match (bootstrap, identity, notify, edge, trust, field_keys) {
-        (Ok(bootstrap), Ok(identity), Ok(notify), Ok(edge), Ok(()), Ok(field_keys)) => Ok(ServeConfig {
-            bootstrap,
-            identity,
-            notify,
-            edge,
-            field_keys,
-            core_url_set,
-        }),
-        (bootstrap, identity, notify, edge, trust, field_keys) => Err([
+    match (bootstrap, identity, notify, edge, trust, field_keys, egress_roots) {
+        (Ok(bootstrap), Ok(identity), Ok(notify), Ok(edge), Ok(()), Ok(field_keys), Ok(egress_roots)) => {
+            Ok(ServeConfig {
+                bootstrap,
+                identity,
+                notify,
+                edge,
+                field_keys,
+                egress_roots,
+                core_url_set,
+            })
+        }
+        (bootstrap, identity, notify, edge, trust, field_keys, egress_roots) => Err([
             bootstrap.err(),
             identity.err(),
             notify.err(),
             edge.err(),
             trust.err(),
             field_keys.err(),
+            egress_roots.err(),
         ]
         .into_iter()
         .flatten()
@@ -288,6 +313,7 @@ pub fn services(config: &ServeConfig, listeners: Listeners) -> Result<Vec<Servic
     let loopback = UpstreamUrl::parse(&format!("http://{}", listeners.loopback))?;
     let identity = config.identity_on(&loopback);
     let notify = config.notify_on(&loopback);
+    let outbound = config.outbound_on(&loopback);
     let edge_config = config.edge_on(&loopback);
     let edge = Edge::from_config(&edge_config)?;
     // The in-process verifiers trust the key this edge signs with (config_from put it there).
@@ -309,6 +335,7 @@ pub fn services(config: &ServeConfig, listeners: Listeners) -> Result<Vec<Servic
             &config.bootstrap,
             CoreSegments::new(Some(config.identity.issuer.path())),
             Arc::clone(&config.field_keys),
+            outbound,
             BUILD.name,
             MIGRATE_COMMAND,
         )?,

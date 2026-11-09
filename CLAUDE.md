@@ -95,7 +95,10 @@ guide and the code disagree, trust the code and fix this guide in the same PR.
     `docker/entrypoint.sh`, `nginx.conf` and its runtime dependency manifests (`package.json`,
     `pnpm-lock.yaml`); kn-sdk-web `packages/sdk/src/http/**` and its dependency manifests, spec
     p1/11; kn-dev `kn/src/identity_commands.rs`, spec p1/09a, and `kn/src/serve.rs`, the edge's
-    trust in `kn serve`, spec p1/10): CODEOWNERS + required human review, never auto-merge,
+    trust in `kn serve`, spec p1/10; the credentials vault, spec p3/05: kn-core's sealing, store
+    and read capabilities (`crates/core-vault/`, `crates/core-protection/src/vault.rs`,
+    `crates/kn-core/src/vault/`), kn-sdk-rust's outbound guard `crates/kn-egress`, and kn-notify's
+    SMTP authentication): CODEOWNERS + required human review, never auto-merge,
     although other kn-dev PRs are. Auto-merge has appeared on security PRs unasked before:
     check the PR ~10 minutes after creating it.
     **Exception (Craig, 2026-11-01): pin-only bumps.** A PR whose only change is the `tag` of
@@ -301,11 +304,24 @@ spec p1/10) runs the edge in front of core and identity:
   trust. Unset, `KN_ASSERTION_PUBLIC_KEYS` becomes its public half; set, it must list it (`78`).
 - `kn::read_config()` reads three configs from the same variables into one `kn::ServeConfig`:
   kn-edge's `EdgeConfig` (all-in-one: no upstream addresses), `kn_config::Bootstrap` with the
-  declared names `kn::DECLARED_VARS` (kn-config `ServiceVars`: kn-identity's
-  `kn_identity::config::VARS` and `kn_edge_core::bootstrap::VARS`; any other unknown `KN_*`
-  name is still refused), and kn-identity's
-  `IdentityConfig` (`KELTA_AUTH_ISSUER_URI`, `JWK_SET`, `KN_IDENTITY_HASH_KEY`, …); any problem
-  exits `78`. `KN_EDGE_THREADS` sets the process's worker threads.
+  declared names `kn::DECLARED_VARS` (kn-config `ServiceVars`: `kn_core::config::VARS`,
+  `kn_identity::config::VARS`, `kn_notify::config::VARS` and `kn_edge_core::bootstrap::VARS`; a
+  name two services declare is one name; any other unknown `KN_*` name is still refused), and
+  kn-identity's `IdentityConfig` (`KELTA_AUTH_ISSUER_URI`, `JWK_SET`, `KN_IDENTITY_HASH_KEY`,
+  …); any problem exits `78`. `KN_EDGE_THREADS` sets the process's worker threads.
+- The credentials vault (spec p3/05): `kn_core::service` takes `kn_core::config::Outbound
+  { egress_roots, notify_internal_url }`. `egress_roots` is read once in `config_from` from
+  `KN_TLS_EXTRA_CA_FILE` (optional PEM of CA certificates trusted besides the webpki roots, test
+  stacks only; kn-egress's `EXTRA_CA_VAR`, which kn-notify's relay TLS reads too; a bad file
+  exits `78`, reported once). `notify_internal_url` is the loopback listener, so core's
+  `smtp-login` credential test reaches kn-notify's `POST /internal/notify/credential-tests` there;
+  an explicit `KN_NOTIFY_INTERNAL_URL` (kn-core and kn-identity both declare it, for split) is
+  refused (`78`). Core's capability route `POST /internal/vault/capabilities/notify.smtp/reads`
+  (C14), which kn-notify calls per delivery attempt, is on the same loopback listener behind
+  `KN_INTERNAL_TOKEN`; the edge never forwards `/internal/**`
+  (`kn/tests/notify.rs › notify_reads_its_smtp_credential_through_the_loopback_listener`: a
+  STARTTLS relay with the test-only CA in `kn/tests/fixtures/`). `kn protection clear` takes
+  `--credential <id>` with `--tenant` or `--platform` (`kn::tests::protection_commands_are_declared`).
 - `migrate`, `outbox` and `streams` accept the same declared names (kn-core's `run_with`,
   `outbox_with`, `streams_with`), so they run in the `kn` container. Core reserves the first
   segment of the issuer base's path as a tenant slug (`CoreSegments`, spec p1/10 Q7), in `serve`
@@ -555,6 +571,10 @@ eval "$(python3 scripts/distribution.py env)"
 docker compose -f compose.split.yaml up --wait                            # dev
 docker compose -f compose.split.yaml -f compose.split.test.yaml up --wait # for the suites
 ```
+
+Phase 3 adds `compose.split.p3.yaml` (`x-kn-phase: 3`) after the Phase 2 overlays: `kn-core`'s
+`KN_NOTIFY_INTERNAL_URL=http://kn-notify:8081` for `smtp-login` credential tests (spec p3/05
+C17). It is not in `compose.split.p2.yaml`, since a released Phase 2 kn-core refuses the name.
 
 One service per binary, the shape a split install runs (spec p1/12 → The split topology). The
 homelab staging app (homelab-argo `kelta-next-staging/`, spec `specs/ops/homelab-staging.md`) runs

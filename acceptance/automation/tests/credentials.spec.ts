@@ -3,8 +3,10 @@
  * credentials (spec: kn-dev/specs/p3/05-credentials-vault.md, §6).
  *
  * Kelta Next only. Black-box through the generic config routes and the platform-admin routes.
- * Status (2026-11-08): written with the spec, not yet run; every case skips until slice p3/05 is
- * built. Environment: support/api.ts (PLATFORM_BASE_URL and PLATFORM_TOKEN for the platform cases).
+ * Status (2026-11-08): slice p3/05 is built (kn-core#172, kn-notify#41, kn-shell#86, kn-identity#64,
+ * open); all 23 cases passed twice on a local all-in-one test stack with Phase 2's overlay
+ * (`KN_PHASE=3 KN_SLICES=p3/05`). `forSlice('p3/05')` stays: it tags the cases for the Phase 3
+ * gate. Environment: support/api.ts (PLATFORM_BASE_URL and PLATFORM_TOKEN for the platform cases).
  *
  * Every case that writes a secret uses a fresh canary value and greps whole answers for it. No case
  * reaches GitHub or an SMTP server: a passing GitHub test needs slice p3/15's stand-in, and SMTP
