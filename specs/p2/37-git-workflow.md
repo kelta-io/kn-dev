@@ -19,7 +19,7 @@ merge per environment with that environment's PAT, and a scheduled plan catches 
 git" makes the UI read-only or warns. `acceptance/config/` holds the end-to-end cases.
 
 Not here: the per-tenant git connector, "save to git", drift in the UI from a scheduled job
-(Phase 3, Q4). Phase 2 has no server-side git.
+(Phase 3, Q4: spec p3/15). Phase 2 has no server-side git.
 
 ### What exists today
 
@@ -62,7 +62,7 @@ environments, and let a second person approve (`PromotionController`, `MetadataP
 |---|---|---|
 | R12 | Setting `config.managed-by-git`, tenant scope, `off` (default), `warn`, `block`; `writePermission: CUSTOMIZE_APPLICATION`, exposure `client`. | Decisions Q3 |
 | R13 | `block`: a stage 1a access hook on every config type refuses a create, update or delete by `Actor::User` with `403 CONFIG_MANAGED_BY_GIT` unless the write carries p2/31's apply value. It covers every path through the pipeline: resource routes, `_define`, `setting-values`, history revert, nested writes. | Decisions Q3; `CollectionPermission` shows the hook form |
-| R14 | Exempt: `Actor::Platform` (migrate, package installs), `Actor::PlatformAdmin`, and an item with a non-null `x-kn-personal` field (a user's saved view is not config). | p2/08 Tree membership |
+| R14 | Exempt: `Actor::Platform` (migrate, package installs), `Actor::PlatformAdmin`, an item with a non-null `x-kn-personal` field (a user's saved view is not config), and a value of a `local` setting definition, which no apply can write (spec p3/15 C2). | p2/08 Tree membership |
 | R15 | While the setting is `block`, a bundle is refused at plan and apply with `403 CONFIG_MANAGED_BY_GIT`: a bundle's content reaches such a tenant through its repository. | D2 |
 | R16 | The setting is itself a config value, and a guard setting (p2/31 R49): a PAT alone cannot write it unless a person approved that plan; p2/31 §5's accepted limit applies to a PAT whose owner holds `MANAGE_USERS`. While `block`, only apply or a platform admin can change it (R17). A session admin can run such an apply from a laptop: apply cannot tell CI from a person (D2), so that change is visible in `config-applies`, not prevented. | Decisions Q3 |
 | R17 | Break-glass: a platform admin, on a signed-in session (p2/31 R49), writes the value through `/tenants/{id}/setting-values`, the existing route, with history and audit. | p1/04 |

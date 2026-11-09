@@ -10,7 +10,7 @@ final gate runs (candidate p2-b12). Specs [01](01-jobs-schedules.md),
 [02](02-flow-definitions.md), [03](03-flow-runs.md), [04](04-retention.md) and [05](05-credentials-vault.md) are reviewed: Craig approved all
 five on 2026-11-08 ("i approve them all"), so their kn-protocol PRs and implementer sessions may
 start, wave by wave (→ Order and waves). Spec [06](06-record-tools.md) is drafted; Craig
-decided its Q1 (→ Decisions). Spec [11](11-approvals.md) is drafted; Craig decided its Q1 (→ Decisions). The rest are written just in time. Nothing is built. Craig decided
+decided its Q1 (→ Decisions). Spec [11](11-approvals.md) is drafted; Craig decided its Q1 (→ Decisions). Spec [15](15-git-connector.md) is drafted, for the reviewer bot. The rest are written just in time. Nothing is built. Craig decided
 Q1–Q6 as recommended on 2026-11-08 (→ Decisions).
 
 **Scope.** Today's automation jobs, each with the simplest design that does the job: a tenant
@@ -49,7 +49,7 @@ its migration (ROADMAP → Phase 7).
 | 12 | Approvals in the app: the inbox as a seeded view over the caller's pending steps, submit / approve / reject as record-page actions (slot assignments), approvals and flow runs as `activity-sources` rows on the record timeline (Phase 2 design call 6), "run a flow" as a record action | kn-core, kn-shell, kn-sdk-web, kn-dev | `core.approvals.inbox` | 11 | — |
 | 13 | Flow designer: flows, runs and the canvas as seeded views and blocks of the setup bundle (spec p2/41); each step's form rendered from its `flow-tools` config schema, triggers from `trigger-types`, the payload fields from `event-types`; the run monitor | kn-shell, kn-sdk-web, kn-core, kn-dev | `core.flows.designer` | 02, 03 | — |
 | 14 | Inbound webhooks (security; Q1): the `webhook` trigger type, a per-flow endpoint on the edge, Standard Webhooks signature checking with the secret in the vault, replay window, size limit, the run's answer | kn-core, kn-edge, kn-protocol, kn-dev | `core.flows.webhook-triggers` (Q1: `port`) | 03, 05 | — |
-| 15 | Git connector (security): branch and path as tenant settings and the repository from the credential's binding, the GitHub credential in the vault (05's `github-token` type and `kn-egress`; the GitHub App type later: Q5), the `config.git` read capability (its destination check is the credential's own `apiBaseUrl` and `repository`, spec p3/05 C13), "save to git" (export, commit the changes since the last sync on a branch, open a pull request), drift as a `config.drift` job type shown in the UI; plain git over HTTPS later | kn-core, kn-shell, kn-dev | — (enhancement; spec p2 → Decisions, Q4) | 01, 05 | — |
+| 15 | Git connector (security): branch and path as local tenant settings (never in the tree) and the repository from the credential's binding, the GitHub credential in the vault (05's `github-token` type and `kn-egress`; the GitHub App type later: Q5), the `config.git` read capability (its destination check is the credential's own `apiBaseUrl` and `repository`, spec p3/05 C13), "save to git" (export, commit the changes since the last sync on a branch, open a pull request), drift as the `core.config-git.drift` job type, seeded and shown in the UI; plain git over HTTPS later | kn-core, kn-shell, kn-dev | — (enhancement; spec p2 → Decisions, Q4) | 01, 05 | [⚪ Draft](15-git-connector.md) |
 | 16 | Gate run: `acceptance/gate/p3.yaml`, the Phase 3 suites on both topologies, twice; parity report v3 | kn-dev | — | all | — |
 
 Security slices (05, 06, 11, 14, 15) get the reviewer bot on the spec, and their code PRs touch
@@ -147,9 +147,12 @@ reason.
     parameters are its existing `*.retention*` settings, with `dry-run` on by default as today.
     Per-collection record retention, legal hold and erasure come when a tenant needs them (Q4).
 11. **The git connector is GitHub's REST API over the vault**, no git binary in the image: it
-    exports the tree (spec p2/20), diffs it against the branch head through the contents API,
-    commits the changed files in one tree commit, and opens a pull request. Drift is a scheduled
-    job that compares the export with the default branch's head and stores the plan's counts.
+    exports the tree (spec p2/20), compares each file's blob id with the base branch head's tree
+    listing (git data API: one listing, no file downloaded), commits the changed files in one
+    commit on the environment's save branch, and opens a pull request. Drift is the seeded system
+    job `config-git-drift`, which makes the same comparison daily and stores its counts. The
+    connection (credential, branch, path, environment) is `local` settings, never in the tree
+    (spec p3/15).
 
 ## Cut or merged
 
