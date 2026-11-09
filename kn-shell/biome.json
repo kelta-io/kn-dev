@@ -14,7 +14,8 @@
       "!**/pnpm-lock.yaml",
       "!**/*.md",
       "!catalog/components.json",
-      "!mfe/setup/src/blocks/compiled.json"
+      "!mfe/setup/src/blocks/compiled.json",
+      "!test/fixtures/flow-corpus.v1.json"
     ]
   },
   "formatter": {
@@ -140,9 +141,11 @@
                       "!@kn/blocks/view-runtime",
                       "!@kn/sdk",
                       "!@kn/sdk/react",
-                      "!@kn/shell-api"
+                      "!@kn/shell-api",
+                      "!@xyflow/react",
+                      "!@dagrejs/dagre"
                     ],
-                    "message": "spec p2/09a B7: a bundle imports only @kn/shell-api, the shared packages and its own files."
+                    "message": "spec p2/09a B7: a bundle imports only @kn/shell-api, the shared packages, its own files and the libraries its spec names (p3/13 D1: the flow canvas)."
                   },
                   {
                     "group": ["**/src/**"],

@@ -392,6 +392,79 @@
   },
   {
     "events": [],
+    "key": "kn.flow-designer",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "flow": {
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "flowRoute": {
+          "type": "string"
+        },
+        "listRoute": {
+          "type": "string"
+        },
+        "mode": {
+          "enum": [
+            "edit",
+            "new"
+          ],
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "runRoute": {
+          "type": "string"
+        },
+        "runsRoute": {
+          "type": "string"
+        },
+        "scheduledJobRoute": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "flowRoute"
+      ],
+      "type": "object"
+    },
+    "slots": [],
+    "version": "1.0.0"
+  },
+  {
+    "events": [],
+    "key": "kn.flow-run",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "flowRoute": {
+          "type": "string"
+        },
+        "pollSeconds": {
+          "default": 2,
+          "maximum": 60,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "run": {
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "runRoute": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "run"
+      ],
+      "type": "object"
+    },
+    "slots": [],
+    "version": "1.0.0"
+  },
+  {
+    "events": [],
     "key": "kn.grant-matrix",
     "props": {
       "additionalProperties": false,
@@ -418,6 +491,44 @@
           "type": "string"
         }
       },
+      "type": "object"
+    },
+    "slots": [],
+    "version": "1.0.0"
+  },
+  {
+    "events": [],
+    "key": "kn.job-runs",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "flowRunRoute": {
+          "type": "string"
+        },
+        "pageSize": {
+          "default": 10,
+          "maximum": 100,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "pollSeconds": {
+          "default": 2,
+          "maximum": 60,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "runNow": {
+          "default": true,
+          "type": "boolean"
+        },
+        "scheduledJob": {
+          "type": "string",
+          "x-kn-bindable": true
+        }
+      },
+      "required": [
+        "scheduledJob"
+      ],
       "type": "object"
     },
     "slots": [],

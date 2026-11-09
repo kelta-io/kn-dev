@@ -21,3 +21,12 @@ export const CONFIG_GIT_PUSHES = 'config-git-pushes';
 export const SCHEDULED_JOBS = 'scheduled-jobs';
 export const JOB_RUNS = 'job-runs';
 export const CONFIG_GIT_DRIFT_JOB = 'config-git-drift';
+// The flow designer's resources (kn-dev spec p3/13 C8, C10, C15–C18): flows, their catalogs, runs
+// and steps, the users a flow may run as, and the job type a flow's schedule runs.
+export const FLOWS = 'flows';
+export const FLOW_TOOLS = 'flow-tools';
+export const TRIGGER_TYPES = 'trigger-types';
+export const FLOW_RUNS = 'flow-runs';
+export const FLOW_RUN_STEPS = 'flow-run-steps';
+export const USERS = 'users';
+export const FLOW_RUN_JOB_TYPE = 'flow.run';

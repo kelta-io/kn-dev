@@ -64,9 +64,11 @@ export interface ConfigHistoryProps {
   readonly configType: string;
   readonly id: string;
   readonly readOnly: boolean;
+  /** Called after a revert, once the queries are invalidated (the flow designer reloads its draft). */
+  readonly onReverted?: (() => void) | undefined;
 }
 
-export function ConfigHistory({ configType, id, readOnly }: ConfigHistoryProps): ReactNode {
+export function ConfigHistory({ configType, id, readOnly, onReverted }: ConfigHistoryProps): ReactNode {
   const t = useT();
   const api = useApi();
   const client = useQueryClient();
@@ -87,6 +89,7 @@ export function ConfigHistory({ configType, id, readOnly }: ConfigHistoryProps):
       current.etag === null ? {} : { ifMatch: current.etag },
     );
     await client.invalidateQueries();
+    onReverted?.();
   };
   return (
     <Section title={t('core.config.history')}>

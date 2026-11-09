@@ -3223,6 +3223,448 @@
       "a11y": {
         "keyboard": [
           {
+            "action": "Moves through the header, the palette, the outline, the canvas nodes and the form.",
+            "keys": "Tab"
+          },
+          {
+            "action": "On a palette entry: adds that state after the selected one. On a node: selects it.",
+            "keys": "Enter"
+          },
+          {
+            "action": "Move the focused node (Shift: further).",
+            "keys": "Arrow keys"
+          },
+          {
+            "action": "Deletes the focused node after a confirmation.",
+            "keys": "Delete"
+          },
+          {
+            "action": "Undoes the last change of the draft; Shift+Z or Y redoes it.",
+            "keys": "Ctrl/Cmd+Z"
+          },
+          {
+            "action": "Copies the selected state and pastes it with a free name.",
+            "keys": "Ctrl/Cmd+C, Ctrl/Cmd+V"
+          },
+          {
+            "action": "Saves.",
+            "keys": "Ctrl/Cmd+S"
+          }
+        ],
+        "notes": "Nothing needs dragging (WCAG 2.2 SC 2.5.7): every state is reached from the outline and every transition is a select. Nodes are buttons named by state and type; problems are listed as buttons that select their state.",
+        "pattern": "region"
+      },
+      "authorPermission": "MANAGE_WORKFLOWS",
+      "bundle": "setup",
+      "category": "setup",
+      "codeExport": null,
+      "description": "Edits one flow in place: its states on a canvas with an outline and a keyboard path for every action, each step's form from its tool's catalog entry, the trigger and settings, the definition as JSON, the flow's runs and versions; saves with If-Match and shows each refusal at its state and field. In mode new, creates an inactive flow.",
+      "displayName": "Flow designer",
+      "events": [],
+      "icon": "workflow",
+      "key": "kn.flow-designer",
+      "placements": [
+        "view"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "flow": {
+            "description": "The flow's id; empty with mode new.",
+            "title": "Flow",
+            "type": "string",
+            "x-kn-bindable": true,
+            "x-kn-order": 0
+          },
+          "flowRoute": {
+            "description": "Opens a flow, with the param id: after create and copy.",
+            "title": "Flow route",
+            "type": "string",
+            "x-kn-order": 3,
+            "x-kn-ref": {
+              "by": "key",
+              "onDelete": "restrict",
+              "scope": "tenant",
+              "type": "ui-routes"
+            }
+          },
+          "listRoute": {
+            "description": "Opened after a delete and by Cancel on the create form.",
+            "title": "Flow list route",
+            "type": "string",
+            "x-kn-order": 2,
+            "x-kn-ref": {
+              "by": "key",
+              "onDelete": "restrict",
+              "scope": "tenant",
+              "type": "ui-routes"
+            }
+          },
+          "mode": {
+            "description": "`new` shows the create form.",
+            "enum": [
+              "edit",
+              "new"
+            ],
+            "title": "Mode",
+            "type": "string",
+            "x-kn-bindable": true,
+            "x-kn-order": 1
+          },
+          "runRoute": {
+            "description": "Opens a run, with the param id: after a test run and from the Runs tab.",
+            "title": "Run route",
+            "type": "string",
+            "x-kn-order": 4,
+            "x-kn-ref": {
+              "by": "key",
+              "onDelete": "restrict",
+              "scope": "tenant",
+              "type": "ui-routes"
+            }
+          },
+          "runsRoute": {
+            "description": "The run monitor, the list route of the Runs tab.",
+            "title": "Run monitor route",
+            "type": "string",
+            "x-kn-order": 5,
+            "x-kn-ref": {
+              "by": "key",
+              "onDelete": "restrict",
+              "scope": "tenant",
+              "type": "ui-routes"
+            }
+          },
+          "scheduledJobRoute": {
+            "description": "Edits one of the flow's schedules, with the param id.",
+            "title": "Scheduled job route",
+            "type": "string",
+            "x-kn-order": 6,
+            "x-kn-ref": {
+              "by": "key",
+              "onDelete": "restrict",
+              "scope": "tenant",
+              "type": "ui-routes"
+            }
+          }
+        },
+        "required": [
+          "flowRoute"
+        ],
+        "type": "object"
+      },
+      "slots": [],
+      "testIds": {
+        "parts": [
+          {
+            "description": "Saves the changed attributes with If-Match; disabled without changes.",
+            "id": "flow-designer-save"
+          },
+          {
+            "description": "Opens the test dialog; disabled while the draft has unsaved changes.",
+            "id": "flow-designer-test"
+          },
+          {
+            "description": "The Active switch: writes active alone; disabled while the draft has unsaved changes.",
+            "id": "flow-designer-active"
+          },
+          {
+            "description": "Shown while the draft differs from the saved version.",
+            "id": "flow-designer-dirty"
+          },
+          {
+            "description": "Opens the More menu.",
+            "id": "flow-designer-more"
+          },
+          {
+            "description": "More menu: copies the flow, inactive, under a new name.",
+            "id": "flow-designer-copy"
+          },
+          {
+            "description": "More menu: deletes the flow after a confirmation.",
+            "id": "flow-designer-delete"
+          },
+          {
+            "description": "A tab: design, settings, json, runs or history.",
+            "id": "flow-designer-tab-{tab}"
+          },
+          {
+            "description": "The palette: state types and tools by category.",
+            "id": "flow-palette"
+          },
+          {
+            "description": "Adds a state of the type after the selected one.",
+            "id": "flow-palette-state-{type}"
+          },
+          {
+            "description": "Adds a task of the tool after the selected state.",
+            "id": "flow-palette-tool-{key}"
+          },
+          {
+            "description": "The machine's canvas.",
+            "id": "flow-canvas"
+          },
+          {
+            "description": "A state on a canvas, with data-start, data-problem and data-status.",
+            "id": "flow-node-{state}"
+          },
+          {
+            "description": "The machines from the definition down to the one shown.",
+            "id": "flow-breadcrumb"
+          },
+          {
+            "description": "The machine's states.",
+            "id": "flow-outline"
+          },
+          {
+            "description": "Selects the state.",
+            "id": "flow-outline-{state}"
+          },
+          {
+            "description": "The selected state's form.",
+            "id": "flow-inspector"
+          },
+          {
+            "description": "The state's name; Enter renames it and every transition to it.",
+            "id": "flow-state-name"
+          },
+          {
+            "description": "Makes the state its machine's start.",
+            "id": "flow-state-set-start"
+          },
+          {
+            "description": "Deletes the state after a confirmation; disabled on the start.",
+            "id": "flow-state-delete"
+          },
+          {
+            "description": "The state that follows, or the end.",
+            "id": "flow-state-next"
+          },
+          {
+            "description": "Switches a parameter between a value and a path from the run.",
+            "id": "flow-param-mode-{pointer}"
+          },
+          {
+            "description": "The refused save's problems.",
+            "id": "flow-problems"
+          },
+          {
+            "description": "One problem, with data-code and data-state; selects its state.",
+            "id": "flow-problem"
+          },
+          {
+            "description": "The definition as JSON.",
+            "id": "flow-json"
+          },
+          {
+            "description": "Replaces the draft's definition with the parsed JSON.",
+            "id": "flow-json-apply"
+          },
+          {
+            "description": "The stale-save dialog.",
+            "id": "flow-conflict"
+          },
+          {
+            "description": "Loads the saved version, dropping the draft.",
+            "id": "flow-conflict-load"
+          },
+          {
+            "description": "Saves the draft over the newer version.",
+            "id": "flow-conflict-overwrite"
+          },
+          {
+            "description": "Offers back the draft kept in the tab.",
+            "id": "flow-draft-restore"
+          },
+          {
+            "description": "Confirms deleting states, naming the states that lead to them.",
+            "id": "flow-confirm"
+          },
+          {
+            "description": "The create form (mode new).",
+            "id": "flow-new"
+          },
+          {
+            "description": "Creates the flow.",
+            "id": "flow-new-create"
+          },
+          {
+            "description": "The Settings tab.",
+            "id": "flow-settings"
+          },
+          {
+            "description": "The input schema table.",
+            "id": "flow-input-schema"
+          },
+          {
+            "description": "The flow's schedules.",
+            "id": "flow-schedules"
+          },
+          {
+            "description": "Opens the schedule form.",
+            "id": "flow-schedule-add"
+          },
+          {
+            "description": "Posts the schedule.",
+            "id": "flow-schedule-save"
+          },
+          {
+            "description": "One schedule, with data-id.",
+            "id": "flow-schedule"
+          },
+          {
+            "description": "The test dialog.",
+            "id": "flow-test-dialog"
+          },
+          {
+            "description": "Starts a test run of the saved version and opens it.",
+            "id": "flow-test-run"
+          },
+          {
+            "description": "A refused copy, delete or reload.",
+            "id": "flow-designer-error"
+          }
+        ],
+        "root": "flow-designer"
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "keyboard": [
+          {
+            "action": "Moves through the actions, the links and the step rows.",
+            "keys": "Tab"
+          },
+          {
+            "action": "On a step row: opens its snapshots.",
+            "keys": "Enter"
+          }
+        ],
+        "notes": "The status is text, not only colour; the canvas is read-only and the steps table carries the same information.",
+        "pattern": "region"
+      },
+      "authorPermission": "MANAGE_WORKFLOWS",
+      "bundle": "setup",
+      "category": "setup",
+      "codeExport": null,
+      "description": "Shows one flow run: its status, actor and times, the version it pinned on a read-only canvas with each state's latest step status, every step attempt with its snapshots, and Cancel or Retry by status. Reads again while the run is not final.",
+      "displayName": "Flow run",
+      "events": [],
+      "icon": "activity",
+      "key": "kn.flow-run",
+      "placements": [
+        "view"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "flowRoute": {
+            "description": "Opens the run's flow, with the param id.",
+            "title": "Flow route",
+            "type": "string",
+            "x-kn-order": 1,
+            "x-kn-ref": {
+              "by": "key",
+              "onDelete": "restrict",
+              "scope": "tenant",
+              "type": "ui-routes"
+            }
+          },
+          "pollSeconds": {
+            "default": 2,
+            "description": "How often a run that is not final is read again.",
+            "maximum": 60,
+            "minimum": 1,
+            "title": "Poll seconds",
+            "type": "integer",
+            "x-kn-order": 3
+          },
+          "run": {
+            "description": "The run's id.",
+            "title": "Run",
+            "type": "string",
+            "x-kn-bindable": true,
+            "x-kn-order": 0
+          },
+          "runRoute": {
+            "description": "Opens another run (a retry, a parent or a child), with the param id.",
+            "title": "Run route",
+            "type": "string",
+            "x-kn-order": 2,
+            "x-kn-ref": {
+              "by": "key",
+              "onDelete": "restrict",
+              "scope": "tenant",
+              "type": "ui-routes"
+            }
+          }
+        },
+        "required": [
+          "run"
+        ],
+        "type": "object"
+      },
+      "slots": [],
+      "testIds": {
+        "parts": [
+          {
+            "description": "The pinned version, read-only.",
+            "id": "flow-run-canvas"
+          },
+          {
+            "description": "Replaces the canvas when the version cannot be read.",
+            "id": "flow-run-version-missing"
+          },
+          {
+            "description": "The steps table.",
+            "id": "flow-run-steps"
+          },
+          {
+            "description": "One attempt, with data-state, data-attempt and data-status; opens its snapshots.",
+            "id": "flow-run-step"
+          },
+          {
+            "description": "The opened step's input.",
+            "id": "flow-run-step-input"
+          },
+          {
+            "description": "The opened step's output.",
+            "id": "flow-run-step-output"
+          },
+          {
+            "description": "The opened step's error.",
+            "id": "flow-run-step-error"
+          },
+          {
+            "description": "Cancels a queued, running or waiting run.",
+            "id": "flow-run-cancel"
+          },
+          {
+            "description": "Opens the retry menu of a failed or cancelled run.",
+            "id": "flow-run-retry"
+          },
+          {
+            "description": "Retries from the start and opens the new run.",
+            "id": "flow-run-retry-full"
+          },
+          {
+            "description": "Retries from the failed state and opens the new run.",
+            "id": "flow-run-retry-from-failure"
+          },
+          {
+            "description": "Why a cancel or retry was refused.",
+            "id": "flow-run-refusal"
+          }
+        ],
+        "root": "flow-run"
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "keyboard": [
+          {
             "action": "Moves through the expression, result type, Check formula and Preview controls.",
             "keys": "Tab"
           },
@@ -3659,6 +4101,102 @@
     },
     {
       "a11y": {
+        "keyboard": [
+          {
+            "action": "Moves to Run now and the flow run links.",
+            "keys": "Tab"
+          }
+        ],
+        "notes": "A refused run now is announced with its detail.",
+        "pattern": "table"
+      },
+      "authorPermission": "MANAGE_WORKFLOWS",
+      "bundle": "setup",
+      "category": "setup",
+      "codeExport": null,
+      "description": "Lists one scheduled job's runs, newest first, with status, trigger, times and error, reads them again while one is not final, and offers Run now.",
+      "displayName": "Job runs",
+      "events": [],
+      "icon": "list",
+      "key": "kn.job-runs",
+      "placements": [
+        "view"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "flowRunRoute": {
+            "description": "Opens a flow.run job run's flow run, with the param id.",
+            "title": "Flow run route",
+            "type": "string",
+            "x-kn-order": 4,
+            "x-kn-ref": {
+              "by": "key",
+              "onDelete": "restrict",
+              "scope": "tenant",
+              "type": "ui-routes"
+            }
+          },
+          "pageSize": {
+            "default": 10,
+            "description": "How many runs are listed.",
+            "maximum": 100,
+            "minimum": 1,
+            "title": "Page size",
+            "type": "integer",
+            "x-kn-order": 2
+          },
+          "pollSeconds": {
+            "default": 2,
+            "description": "How often runs that are not final are read again.",
+            "maximum": 60,
+            "minimum": 1,
+            "title": "Poll seconds",
+            "type": "integer",
+            "x-kn-order": 3
+          },
+          "runNow": {
+            "default": true,
+            "description": "Offers Run now.",
+            "title": "Run now",
+            "type": "boolean",
+            "x-kn-order": 1
+          },
+          "scheduledJob": {
+            "description": "The scheduled job's id.",
+            "title": "Scheduled job",
+            "type": "string",
+            "x-kn-bindable": true,
+            "x-kn-order": 0
+          }
+        },
+        "required": [
+          "scheduledJob"
+        ],
+        "type": "object"
+      },
+      "slots": [],
+      "testIds": {
+        "parts": [
+          {
+            "description": "Posts one job run.",
+            "id": "job-runs-run-now"
+          },
+          {
+            "description": "Why Run now was refused.",
+            "id": "job-runs-error"
+          },
+          {
+            "description": "One run, with data-status.",
+            "id": "job-run"
+          }
+        ],
+        "root": "job-runs"
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
         "keyboard": [],
         "notes": "Every control is labelled by its schema title; errors are tied by aria-describedby.",
         "pattern": "none"
@@ -3677,6 +4215,12 @@
       "propsSchema": {
         "additionalProperties": false,
         "properties": {
+          "collection": {
+            "description": "A widget with x-kn-collection-from lists the collection its sibling member names instead.",
+            "title": "Collection whose fields the field-names and field-map widgets list",
+            "type": "string",
+            "x-kn-order": 3
+          },
           "disabled": {
             "title": "Disabled",
             "type": "boolean",
@@ -3703,7 +4247,7 @@
         "parts": [],
         "root": null
       },
-      "version": "1.1.0"
+      "version": "1.2.0"
     },
     {
       "a11y": {

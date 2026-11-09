@@ -23,6 +23,7 @@ import {
 } from './config.ts';
 import { configGitDescriptor } from './config-git.ts';
 import { credentialEditorDescriptor, credentialsTestDescriptor, platformCredentialsDescriptor } from './credentials.ts';
+import { flowDesignerDescriptor, flowRunDescriptor, jobRunsDescriptor } from './flows.ts';
 import {
   adminChangesDescriptor,
   collectionBasicsDescriptor,
@@ -103,4 +104,8 @@ export const DESCRIPTORS: readonly ComponentDescriptor[] = [
   credentialEditorDescriptor,
   // Spec p3/15: the git page.
   configGitDescriptor,
+  // Spec p3/13: the flow designer.
+  flowDesignerDescriptor,
+  flowRunDescriptor,
+  jobRunsDescriptor,
 ];

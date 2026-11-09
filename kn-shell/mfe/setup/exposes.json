@@ -263,5 +263,20 @@
     "kind": "block",
     "entry": "src/blocks/index.ts",
     "export": "configGitBlock"
+  },
+  "kn.flow-designer": {
+    "kind": "block",
+    "entry": "src/blocks/flows/index.ts",
+    "export": "flowDesignerBlock"
+  },
+  "kn.flow-run": {
+    "kind": "block",
+    "entry": "src/blocks/flows/index.ts",
+    "export": "flowRunBlock"
+  },
+  "kn.job-runs": {
+    "kind": "block",
+    "entry": "src/blocks/flows/index.ts",
+    "export": "jobRunsBlock"
   }
 }

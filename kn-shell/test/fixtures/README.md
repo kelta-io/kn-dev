@@ -8,3 +8,7 @@ When core's seed changes, copy the files again.
 `ui-views-chrome.json` holds the setup chrome view `core.chrome.setup` (kn-dev spec p2/41) as
 kn-core seeds it in `metadata/system/records/ui-views.json`; `mfe/setup/src/testing.tsx` serves it
 as the chrome's render, so the bundle's tests run through the real host.
+
+`flow-corpus.v1.json` is kn-protocol's `schemas/flows/flow-corpus.v1.json` (kn-dev spec p3/02, p3/13
+C4): `mfe/setup/src/blocks/flows/document.test.ts` checks that every schema-valid document loads and
+saves unchanged. When kn-protocol's corpus changes, copy the file again.
