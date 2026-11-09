@@ -2823,9 +2823,8 @@
     - "kn-dev:acceptance/automation/tests/credentials.spec.ts"
   notes: |
     Secrets are credentials in the vault, never settings (ROADMAP Unified settings).
-    planned: api/ — credential CRUD never returns the secret; typed validation
     Static credential types in Phase 3; OAuth 2.0 types join with their first consumer (spec p3 → Decisions, Q6).
-    planned: slice p3/05
+    built: slice p3/05 (2026-11-08; kelta-io/kn-protocol#146 and #155, kelta-io/kn-sdk-rust#66 v0.24.0 `kn-egress`, kelta-io/kn-edge#55 and #57 v0.6.7 `session-only`, open on HOLD: kelta-io/kn-core#172, kelta-io/kn-notify#41, kelta-io/kn-identity#64, kelta-io/kn-shell#86; kn-dev `kn` wiring): the `credential-types` catalog (`github-token`, `smtp-login`), the `credentials` config type with an input-only sealed secret, credential tests through `kn-egress`, platform credentials, the `notify.smtp` read capability and the vault pages. `acceptance/automation/tests/credentials.spec.ts` (23) passed twice on a local all-in-one stack; no gate run is implied (Phase 3 gate, slice p3/16).
 
 - id: core.tenancy.config-health
   name: "Config-health governance score"

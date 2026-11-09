@@ -1,6 +1,13 @@
 # P3.05 — Credentials vault: `credential-types`, `credentials`, platform credentials, read capabilities
 
-> **Status:** 🟡 Spec reviewed (Craig, 2026-11-08: "i approve them all"; drafted 2026-11-08). Security slice. Reviewed by the reviewer bot on 2026-11-08
+> **Status:** ✅ Built 2026-11-08: kelta-io/kn-protocol#146 and #155, kelta-io/kn-sdk-rust#66
+> (v0.24.0, `kn-egress`), kelta-io/kn-edge#55 and #57 (v0.6.7, `session-only`) merged; held open,
+> not to merge until kn-core's release (HOLD): kelta-io/kn-core#172, kelta-io/kn-notify#41,
+> kelta-io/kn-identity#64 (pins only), kelta-io/kn-shell#86; kn-dev `kn` wiring (build note B22).
+> Every internal test of §6 passes in its repo, and all 23 black-box cases passed twice on a local
+> all-in-one test stack with Phase 2's overlay. Open: the split topology run, tags and the pin
+> moves after kn-core's release, and the Phase 3 gate (slice p3/16); no gate run is implied.
+> Spec reviewed (Craig, 2026-11-08: "i approve them all"; drafted 2026-11-08). Security slice. Reviewed by the reviewer bot on 2026-11-08
 > (kn-dev#419 comment 6725749198: 3 blockers, 9 major, 9 minor); every finding is accepted and
 > answered in this revision (§9). The code PRs touch security paths: the vault's sealing and read
 > capabilities (kn-core), `kn-egress` (kn-sdk-rust), the `session-only` policy (kn-edge) and
@@ -12,7 +19,7 @@
 > type and its test), kn-sdk-web and kn-shell (only for a view block p2/41 lacks, C21), kn-protocol
 > (schemas and vectors, as spec text until Craig approves), kn-dev (`kn` wiring,
 > `acceptance/automation/`) · **Extractor session:** the Phase 3 planner session, 2026-11-08 ·
-> **Implementer session:** —
+> **Implementer session:** the p3/05 implementer session, 2026-11-08
 > **Reference:** `kelta-io/kelta` at `f0d4278` — trust the code at that SHA over any doc. It shows
 > the jobs, not the shapes: Java compatibility is dropped (Craig, 2026-11-02).
 
@@ -418,3 +425,15 @@ above.
   `platform-credentials`; it offers only types whose `scopes` hold the resource's scope. A new
   type needs no UI code. The test action is `core.credentials.test`; the platform list is
   `kn.platform-credentials`.
+- **B22.** `kn serve` (kn-dev): `kn_core::service` takes `config::Outbound`, whose `egress_roots`
+  are read once in `config_from` from `KN_TLS_EXTRA_CA_FILE` (a bad file is reported once, by
+  core's reader, though kn-notify reads it too) and whose `notify_internal_url` is the loopback
+  listener. `kn::DECLARED_VARS` takes `kn_core::config::VARS` in place of `kn`'s own
+  `KN_NOTIFY_INTERNAL_URL` entry; kn-core and kn-identity both declare that name, which kn-config
+  allows across services, and `kn serve` still refuses an explicit value (`78`). kn-notify's relay
+  roots are `kn_egress::Roots`: lettre takes no rustls `ClientConfig`, so kn-notify adds
+  `Roots::extra()` to lettre's webpki roots. The split stack's `KN_NOTIFY_INTERNAL_URL` for
+  `kn-core` is a new Phase 3 overlay, `compose.split.p3.yaml`, not `compose.split.p2.yaml`: a
+  released Phase 2 kn-core refuses the unknown name. `kn/tests/notify.rs ›
+  notify_reads_its_smtp_credential_through_the_loopback_listener` runs a STARTTLS relay with
+  kn-notify's test-only CA (`kn/tests/fixtures/`).
