@@ -349,8 +349,8 @@ above where a row states it.
   fallback. Placeholders are filled only in the message; a push's own title is used as written.
 - **B2.** A push row keeps `via` (`session` or `pat`), not a PAT id: the request does not say which
   PAT it came by. A `pat` push is re-admitted (C4) only when none of the requester's PATs was
-  revoked at or after the push was queued and one created before it is still unrevoked and
-  unexpired; otherwise it fails `NOT_PERMITTED`.
+  revoked or expired at or after the push was queued and one created before it is still unrevoked
+  and unexpired; otherwise it fails `NOT_PERMITTED` (`::an_expired_pat_fails_its_queued_push`).
 - **B3.** `config_git_save_branch` follows kn-core's schema conventions: a uuid `id` primary key,
   `UNIQUE (tenant_id, id)`, `UNIQUE (tenant_id, api_base_url, repository, branch)` and
   `created_at`. The push counts and the pull request number are `integer` (the field type
@@ -406,6 +406,12 @@ above where a row states it.
   seeds no scheduled-job route). The credential picker offers the types of the setting's
   `x-kn-ref.credentialTypes`; the list re-reads every 3 s while a push is live.
 - **B18.** The stand-in's health route is `GET /_admin/health` (Annex A).
+- **B19.** C1's credential reference is checked by core-settings' value validator, so every path
+  that writes a tenant value runs it: the settings route and generic `setting-values` CRUD alike
+  (`::a_tenant_credential_reference_is_checked`). Drift sends the token only to the binding it was
+  opened with: a credential rebound between the connection read and the open is
+  `CREDENTIAL_UNAVAILABLE` for that run. A `retry-after` too long to add to a clock is past every
+  deadline (`GIT_RATE_LIMITED`).
 
 ## Annex A. The stand-in's admin API
 
