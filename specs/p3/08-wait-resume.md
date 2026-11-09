@@ -1,10 +1,10 @@
 # P3.08 — Wait and resume: time waits, signals, waits in parallel and map, cancel while waiting
 
 > **Status:** ✅ Built 2026-11-09: kelta-io/kn-protocol#167 and #169; kelta-io/kn-core#178
-> (v0.41.0, after slice p3/04's v0.40.0). `acceptance/automation/tests/wait-resume.spec.ts` passed
+> (v0.42.0, after slice p3/06's v0.41.0). `acceptance/automation/tests/wait-resume.spec.ts` passed
 > 21/21 twice on a local all-in-one test stack built from the slice's kn-core branch, with
 > `flow-definitions.spec.ts` (16, its wait case now saving), `flow-runs.spec.ts` and
-> `scheduled-jobs.spec.ts` green beside it; no gate run is implied. `kn` takes v0.41.0 with the
+> `scheduled-jobs.spec.ts` green beside it; no gate run is implied. `kn` takes v0.42.0 with the
 > next platform pin. Spec reviewed (Craig, 2026-11-09: "auto approve everything"); drafted 2026-11-09. Field errors follow the platform: `400` at the field's
 > pointer with a camelCase constraint code from `errors.yaml` → `constraints` (spec p2/08); `422`
 > stays for checks inside `definition` and for action refusals (spec p3/02 D3, D4).

@@ -2133,7 +2133,7 @@
   notes: |
     finding: event-based Wait publisher hook is still TODO (status.md): an `EventName` wait never resumes.
     finding: 3 of 171 flows (3 tenants) wait, all by seconds; none by time or event (2026-11-09).
-    built: slice p3/08 (2026-11-09; kelta-io/kn-protocol#167 and #169, kelta-io/kn-core#178 v0.41.0): time waits and signal waits on the core queue (resume jobs, no poller, no pending-resume table), `flows.signals`, the `flow-signals` log collection and `POST /api/flow-signals`, waits in parallel branches and map items, cancel and the run deadline while waiting. `acceptance/automation/tests/wait-resume.spec.ts` (21) passed twice on a local all-in-one stack; no gate run is implied (Phase 3 gate, slice p3/16).
+    built: slice p3/08 (2026-11-09; kelta-io/kn-protocol#167 and #169, kelta-io/kn-core#178 v0.42.0): time waits and signal waits on the core queue (resume jobs, no poller, no pending-resume table), `flows.signals`, the `flow-signals` log collection and `POST /api/flow-signals`, waits in parallel branches and map items, cancel and the run deadline while waiting. `acceptance/automation/tests/wait-resume.spec.ts` (21) passed twice on a local all-in-one stack; no gate run is implied (Phase 3 gate, slice p3/16).
 
 - id: core.flows.log-retention
   name: "Flow and job log retention"
