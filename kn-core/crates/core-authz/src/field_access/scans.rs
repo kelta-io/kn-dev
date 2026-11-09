@@ -292,15 +292,25 @@ fn raw_sql_reads_are_the_checked_list() {
             "kn-core/src/audit_writer.rs",
             "kn-core/src/audit_writer/dead.rs",
             "kn-core/src/cli.rs",
+            // Spec p3/15: the git connector's push rows, save-branch ownership, the PAT re-admission
+            // and the commit texts; `config-git-pushes` is served by the generic record routes.
+            "kn-core/src/config_git.rs",
+            "kn-core/src/config_git/connection.rs",
+            "kn-core/src/config_git/push.rs",
+            "kn-core/src/config_git/store.rs",
             "kn-core/src/edge.rs",
             "kn-core/src/edge/internal.rs",
             "kn-core/src/protection.rs",
             "kn-core/src/quota.rs",
             "kn-core/src/startup.rs",
+            // Spec p3/15 C1: the `vault-connected` delete guard reads the tenant's setting values.
+            "kn-core/src/vault.rs",
             // Spec p3/05: the vault's side tables, which no collection maps and no `/api` read serves.
             // The capability reads `platform_credential` (no tenant field); `platform` is the
             // platform admin's own CRUD over the platform tables (C11), which hold no tenant field.
             "kn-core/src/vault/capability.rs",
+            // Spec p3/15 C12: the `config.git` capability and its read windows.
+            "kn-core/src/vault/config_git.rs",
             "kn-core/src/vault/platform.rs",
             "kn-core/src/vault/store.rs",
         ])

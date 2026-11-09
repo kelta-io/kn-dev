@@ -1107,7 +1107,7 @@ impl Tree {
     }
 
     /// A tenant-scope value of `key`.
-    fn add_setting(&mut self, key: &str, value: Value) {
+    pub(super) fn add_setting(&mut self, key: &str, value: Value) {
         self.add(
             &item_path("setting-values", &format!("tenant:{key}")),
             json!({"scope": "tenant", "key": key, "value": value}),

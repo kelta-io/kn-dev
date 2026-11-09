@@ -281,18 +281,40 @@ impl std::fmt::Debug for ManagedByGit {
     }
 }
 
+/// Spec p3/15 C2: whether the write is of a `local` setting's value, which no apply can write,
+/// so `block` admits it. The definition is the created row's `key`, else the stored row's.
+fn local_setting(
+    settings: &Settings,
+    context: &HookContext<'_>,
+    access: Access,
+    stored: Option<&Record>,
+    body: Option<&Record>,
+) -> bool {
+    if context.collection.name() != kn_settings::SETTING_VALUES {
+        return false;
+    }
+    let row = if access == Access::Create { body } else { stored };
+    let Some(key) = row.and_then(|row| row.get("key")).and_then(Value::as_str) else {
+        return false;
+    };
+    registry_of(settings, context).definition(key).is_some_and(|d| d.local)
+}
+
 impl AccessHook for ManagedByGit {
     fn check<'a>(
         &'a self,
         context: HookContext<'a>,
         tx: &'a mut Tx<'_, '_>,
-        _access: Access,
-        _stored: Option<&'a Record>,
-        _body: Option<&'a Record>,
+        access: Access,
+        stored: Option<&'a Record>,
+        body: Option<&'a Record>,
     ) -> BoxFuture<'a, Result<(), WriteError>> {
         Box::pin(async move {
             let apply = context.pipeline.apply().is_some();
             if !managed_reaches(context.actor, apply, personal(&context)) {
+                return Ok(());
+            }
+            if local_setting(&self.0, &context, access, stored, body) {
                 return Ok(());
             }
             // Read in the write's transaction, so a value the same transaction wrote counts.
@@ -310,9 +332,16 @@ impl AccessHook for ManagedByGit {
         })
     }
 
-    fn reads(&self, _collection: &Collection) -> Vec<StoredRead> {
-        // Decides on the actor and the tenant's setting, never on a stored value.
-        Vec::new()
+    fn reads(&self, collection: &Collection) -> Vec<StoredRead> {
+        // Decides on the actor and the tenant's setting; for a setting value, also on the stored
+        // row's `key` (spec p3/15 C2: a local setting passes).
+        if collection.name() != kn_settings::SETTING_VALUES {
+            return Vec::new();
+        }
+        [Trigger::AnyUpdate, Trigger::Delete]
+            .iter()
+            .flat_map(|trigger| StoredRead::each(trigger, collection.name(), &["key"]))
+            .collect()
     }
 }
 

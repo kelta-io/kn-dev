@@ -405,6 +405,25 @@
       "sortOrder": 40
     },
     {
+      "name": "core.config-git",
+      "path": "/config-git",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.config-git"
+      },
+      "title": "Git",
+      "description": "Connect a repository, save the configuration to git and see drift",
+      "icon": "history",
+      "permissions": [
+        "CUSTOMIZE_APPLICATION"
+      ],
+      "setupCategory": "dataModel",
+      "enabled": true,
+      "sortOrder": 45
+    },
+    {
       "name": "core.resources.records",
       "path": "/resources/:collection",
       "area": "setup",

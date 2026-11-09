@@ -1861,6 +1861,31 @@
       }
     },
     {
+      "name": "core.config-git",
+      "displayName": "Git",
+      "description": "The git connection, Save to git, the saves and, for MANAGE_WORKFLOWS readers, the latest drift run (spec p3/15 C15).",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "config-git",
+            "type": "kn.config-git",
+            "componentVersion": "1.0.0",
+            "props": {"scheduledJobRoute": "core.resources.record"},
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
       "name": "core.profiles.detail",
       "displayName": "Profile",
       "description": "A profile's header and its system, object and field permissions.",

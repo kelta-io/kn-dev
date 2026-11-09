@@ -131,7 +131,7 @@ pub async fn read_platform(tx: &mut PlatformTx<'_>) -> Result<Layers, SettingsEr
                 'category', category, 'schema', schema, 'default', default_value, \
                 'allowedScopes', allowed_scopes, 'exposure', exposure, \
                 'writePermission', write_permission, 'userEditable', user_editable, \
-                'protected', protected, 'guard', guard, 'owner', owner)::text \
+                'protected', protected, 'guard', guard, 'local', local, 'owner', owner)::text \
          FROM setting_definition ORDER BY key",
     )
     .fetch_all(tx.conn())

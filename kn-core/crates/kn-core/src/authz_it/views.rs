@@ -470,3 +470,44 @@ async fn the_vault_views_validate(pool: PgPoolOptions, connect: PgConnectOptions
         "{platform_admin}"
     );
 }
+
+/// Spec p3/15 C15: the git page is a seeded view that validates on a tenant, `kn.config-git` behind
+/// the setup route `/config-git` for `CUSTOMIZE_APPLICATION`, beside the packages page.
+#[sqlx::test(migrations = false)]
+async fn the_config_git_view_validates(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let file = |text: &str| serde_json::from_str::<Value>(text).unwrap()["records"].clone();
+    let by = |list: &Value, key: &str, name: &str| -> Value {
+        list.as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row[key] == json!(name))
+            .unwrap_or_else(|| panic!("{name} is not seeded"))
+            .clone()
+    };
+    let views = file(include_str!("../../../../metadata/system/records/ui-views.json"));
+    let routes = file(include_str!("../../../../metadata/system/records/ui-routes.json"));
+    let components = file(include_str!("../../../../metadata/system/records/components.json"));
+    let view = by(&views, "name", "core.config-git");
+    assert_eq!(view["area"], json!("setup"));
+    let body = json!({"data": {"type": "view-validations", "attributes": {
+        "definition": view["definition"], "published": true, "area": view["area"],
+    }}});
+    let path = format!("/{}/api/ui-view-validations", h.a.slug);
+    let (status, answer) = h.call(Method::POST, &path, &h.a, Some(h.a.admin), Some(body)).await;
+    assert_eq!(status, StatusCode::CREATED, "{answer}");
+    assert_eq!(answer["data"]["attributes"]["valid"], json!(true), "{answer}");
+    let node = &view["definition"]["nodes"][0];
+    assert_eq!(node["type"], json!("kn.config-git"));
+    let route = by(&routes, "name", "core.config-git");
+    assert_eq!(route["path"], json!("/config-git"));
+    assert_eq!(route["target"]["ref"], json!("core.config-git"));
+    assert_eq!(route["permissions"], json!(["CUSTOMIZE_APPLICATION"]));
+    assert_eq!(
+        route["setupCategory"],
+        by(&routes, "name", "core.packages")["setupCategory"]
+    );
+    let component = by(&components, "key", "kn.config-git");
+    assert_eq!(component["placements"], json!(["view"]));
+    assert_eq!(component["bundle"], json!("setup"));
+}

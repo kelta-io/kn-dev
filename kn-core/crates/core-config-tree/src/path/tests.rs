@@ -130,3 +130,19 @@ fn file_set_digest_follows_the_published_frames() {
     let duplicate = [("a", b"".as_slice()), ("a", b"".as_slice())];
     assert!(crate::digest::file_set(duplicate.into_iter()).is_err());
 }
+
+/// `kn config pull`'s vectors (its test `pull_owns_items_sidecars_and_one_overlay`), plus a sidecar
+/// and the manifest: the git connector and `pull` own the same paths.
+#[test]
+fn managed_matches_pull() {
+    let overlay = "environments/e~default.json";
+    assert!(managed("collections/k~accounts.json", overlay));
+    assert!(managed(overlay, overlay));
+    assert!(!managed("environments/e~other.json", overlay));
+    assert!(!managed("README.md", overlay));
+    assert!(!managed("collections/notes.txt", overlay));
+    let side = sidecar("flows", "a", "/definition/script", "js").unwrap();
+    assert!(managed(&side, overlay));
+    assert!(!managed(TREE_MANIFEST, overlay));
+    assert!(environment("default").unwrap().starts_with(ENVIRONMENTS_DIR));
+}

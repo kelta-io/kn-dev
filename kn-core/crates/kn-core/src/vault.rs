@@ -22,6 +22,7 @@
 //! C13, C14), all on [`VaultState`].
 
 pub mod capability;
+pub mod config_git;
 pub mod credential_test;
 mod github;
 mod notify;
@@ -275,6 +276,8 @@ pub const RULES_HOOK: &str = "vault-rules";
 pub const STORE_HOOK: &str = "vault-store";
 /// The delete guard of `credentials` whose `prepare` audits the delete (C19).
 pub const DELETED_HOOK: &str = "vault-deleted";
+/// The delete guard of `credentials` that refuses a credential a tenant setting names (spec p3/15 C1).
+pub const CONNECTED_HOOK: &str = "vault-connected";
 
 /// Binds the vault's hooks on `credentials`: bind after the permission and consent hooks.
 pub fn bind(builder: HooksBuilder, settings: &Settings) -> HooksBuilder {
@@ -282,6 +285,7 @@ pub fn bind(builder: HooksBuilder, settings: &Settings) -> HooksBuilder {
         .access(CREDENTIALS, CONSENT_HOOK, Arc::new(Consent(settings.clone())))
         .validator(CREDENTIALS, RULES_HOOK, Arc::new(Rules(settings.clone())))
         .effect(CREDENTIALS, STORE_HOOK, Arc::new(Store(settings.clone())))
+        .delete_guard(CREDENTIALS, CONNECTED_HOOK, Arc::new(Connected(settings.clone())))
         .delete_guard(CREDENTIALS, DELETED_HOOK, Arc::new(Deleted))
 }
 
@@ -658,6 +662,70 @@ impl EffectHook for Store {
             }
             Ok(pending)
         })
+    }
+}
+
+/// Spec p3/15 C1: a credential a tenant setting names (a definition whose `x-kn-ref` is
+/// `credentials`, `config.git.credential` among them) is `409 IN_USE`. The values are read in the
+/// delete's transaction, and a setting write reads the credential `FOR SHARE`, so the two order.
+pub struct Connected(Settings);
+
+impl std::fmt::Debug for Connected {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Connected").finish_non_exhaustive()
+    }
+}
+
+/// The keys of `keys` whose definition names a tenant credential.
+fn credential_keys(registry: &kn_settings::Registry, keys: Vec<String>) -> Vec<String> {
+    keys.into_iter()
+        .filter(|key| {
+            registry
+                .definition(key)
+                .is_some_and(|d| core_settings::service::tenant_credential_types(&d.schema).is_some())
+        })
+        .collect()
+}
+
+impl DeleteGuard for Connected {
+    fn check<'a>(
+        &'a self,
+        _context: HookContext<'a>,
+        tx: &'a mut Tx<'_, '_>,
+        record: &'a Record,
+        _confirmed: bool,
+    ) -> BoxFuture<'a, Result<(), WriteError>> {
+        Box::pin(async move {
+            let Some(name) = text(record, "name") else {
+                return Ok(());
+            };
+            // A tenant's credentials are written only in its own `TenantTx`.
+            let Tx::Tenant(tenant) = tx else {
+                return Ok(());
+            };
+            let keys: Vec<String> = sqlx::query_scalar(
+                "SELECT DISTINCT key FROM setting_value WHERE tenant_id = $1 AND value = to_jsonb($2::text) ORDER BY key",
+            )
+            .bind(tenant.tenant().as_uuid())
+            .bind(name)
+            .fetch_all(tenant.conn())
+            .await?;
+            let keys = credential_keys(&self.0.registry(), keys);
+            if keys.is_empty() {
+                return Ok(());
+            }
+            let mut meta = Map::new();
+            meta.insert("settings".into(), json!(keys));
+            Err(WriteError::Conflict {
+                code: core_metadata::guards::references::IN_USE,
+                detail: format!("Credential '{name}' is named by the setting {}", keys.join(", ")),
+                meta,
+            })
+        })
+    }
+
+    fn reads(&self, collection: &Collection) -> Vec<StoredRead> {
+        vec![StoredRead::new(Trigger::Delete, collection.name(), "name")]
     }
 }
 

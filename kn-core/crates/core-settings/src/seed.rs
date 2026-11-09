@@ -382,6 +382,21 @@ mod tests {
             "platform",
             false,
         ),
+        // Spec p3/15 C1 (the six local tenant settings) and C16 (the connector's limits).
+        ("config.git.credential", r#"null"#, "N", "admin", false),
+        ("config.git.branch", r#""""#, "N", "admin", false),
+        ("config.git.path", r#"".""#, "N", "admin", false),
+        ("config.git.environment", r#""default""#, "N", "admin", false),
+        ("config.git.branch-prefix", r#""kelta/save/""#, "N", "admin", false),
+        ("config.git.allow-public-repository", r#"false"#, "N", "admin", false),
+        ("config.git.call-timeout-ms", r#"15000"#, "P", "platform", false),
+        ("config.git.deadline-seconds", r#"180"#, "P", "platform", false),
+        ("config.git.max-response-bytes", r#"33554432"#, "P", "platform", false),
+        ("config.git.max-request-bytes", r#"16777216"#, "P", "platform", false),
+        ("config.git.max-tree-entries", r#"20000"#, "P", "platform", false),
+        ("config.git.push.max-attempts", r#"3"#, "P", "platform", false),
+        ("config.git.push.backoff-seconds", r#"30"#, "P", "platform", false),
+        ("config.git.pushes.keep", r#"100"#, "P", "platform", false),
     ];
 
     /// (key, lands, scopes as Appendix A writes them, default as Appendix A writes it): every
@@ -572,6 +587,155 @@ mod tests {
                 let d = find(&defs, key).unwrap_or_else(|| panic!("{key} lands in {lands} but has no definition"));
                 assert_eq!(sorted(d), scopes(letters), "{key} scopes");
             }
+        }
+    }
+
+    /// The six connection settings of spec p3/15 C1.
+    const CONNECTION: [&str; 6] = [
+        "config.git.credential",
+        "config.git.branch",
+        "config.git.path",
+        "config.git.environment",
+        "config.git.branch-prefix",
+        "config.git.allow-public-repository",
+    ];
+
+    fn violations(d: &Definition, value: Value) -> Vec<&'static str> {
+        let registry = kn_settings::Registry::from_layers(kn_settings::Layers {
+            definitions: embedded(),
+            tiers: Vec::new(),
+            values: Vec::new(),
+            tenant: None,
+        });
+        let view = kn_settings::View::new(std::sync::Arc::new(registry), None);
+        let limits = crate::value::Limits {
+            max_bytes: 65_536,
+            backtrack_limit: DEFAULT_REGEX_BACKTRACK_LIMIT,
+        };
+        crate::value::check(d, &value, Scope::Tenant, &view, limits)
+            .into_iter()
+            .map(|v| v.code)
+            .collect()
+    }
+
+    /// Spec p3/15 C1, C2: the six are tenant-only, admin-exposed guard settings whose values stay
+    /// in their environment, and the definition checks hold the flags to the tenant scope.
+    #[test]
+    fn config_git_settings_are_tenant_local_guards() {
+        let defs = embedded();
+        for key in CONNECTION {
+            let d = find(&defs, key).unwrap_or_else(|| panic!("{key} is not seeded"));
+            assert_eq!(d.allowed_scopes, [Scope::Tenant], "{key}");
+            assert_eq!(d.exposure, Exposure::Admin, "{key}");
+            assert!(d.guard, "{key} is a guard setting");
+            assert!(d.local, "{key} is local");
+            assert!(!d.protected, "{key} is written by a tenant user");
+            assert_eq!(crate::definitions::local_problem(d), None, "{key}");
+            assert_eq!(crate::definitions::tenant_credential_problem(d), None, "{key}");
+        }
+        // Only the six are local.
+        let local: Vec<&str> = defs.iter().filter(|d| d.local).map(|d| d.key.as_str()).collect();
+        assert_eq!(local, CONNECTION);
+        let mut widened = find(&defs, "config.git.branch").unwrap().clone();
+        widened.allowed_scopes = vec![Scope::Platform, Scope::Tenant];
+        assert!(crate::definitions::local_problem(&widened).is_some());
+        let mut credential = find(&defs, "config.git.credential").unwrap().clone();
+        credential.allowed_scopes = vec![Scope::Tenant, Scope::Profile];
+        assert!(crate::definitions::tenant_credential_problem(&credential).is_some());
+    }
+
+    /// Spec p3/15 C1: choosing the credential and allowing a public destination are vault
+    /// decisions; the other four are the application's.
+    #[test]
+    fn config_git_credential_needs_manage_credentials() {
+        let defs = embedded();
+        for key in CONNECTION {
+            let d = find(&defs, key).unwrap();
+            let want = if matches!(key, "config.git.credential" | "config.git.allow-public-repository") {
+                "MANAGE_CREDENTIALS"
+            } else {
+                "CUSTOMIZE_APPLICATION"
+            };
+            assert_eq!(d.write_permission, want, "{key}");
+        }
+        let credential = find(&defs, "config.git.credential").unwrap();
+        assert_eq!(
+            crate::service::tenant_credential_types(&credential.schema),
+            Some(vec!["github-token".to_owned()])
+        );
+        assert_eq!(credential.schema["x-kn-ref"]["onDelete"], "restrict");
+        assert!(violations(credential, Value::Null).is_empty());
+    }
+
+    /// Spec p3/15 C1: branch and prefix values are names git accepts.
+    #[test]
+    fn branch_grammar_vectors() {
+        let defs = embedded();
+        let branch = find(&defs, "config.git.branch").unwrap();
+        for good in ["", "main", "release/2026.11", "a-b_c/d.e", &["p"; 10].join("/")] {
+            assert!(violations(branch, Value::from(good)).is_empty(), "{good:?}");
+        }
+        for bad in [
+            "a..b",
+            "a.",
+            ".a",
+            "x.lock",
+            "x.lock/y",
+            "y/x.lock",
+            "a//b",
+            "/a",
+            "a/",
+            "a b",
+            "a~b",
+            &["p"; 11].join("/"),
+            &"x".repeat(201),
+        ] {
+            assert!(!violations(branch, Value::from(bad)).is_empty(), "{bad:?}");
+        }
+        let prefix = find(&defs, "config.git.branch-prefix").unwrap();
+        for good in ["kelta/save/", "save/", "a/b/c/d/e/"] {
+            assert!(violations(prefix, Value::from(good)).is_empty(), "{good:?}");
+        }
+        for bad in ["kelta/save", "", "/", "x.lock/", "a..b/", "a/b/c/d/e/f/", ".a/"] {
+            assert!(!violations(prefix, Value::from(bad)).is_empty(), "{bad:?}");
+        }
+        let environment = find(&defs, "config.git.environment").unwrap();
+        assert!(violations(environment, Value::from("staging")).is_empty());
+        assert!(!violations(environment, Value::from("Staging")).is_empty());
+        let path = find(&defs, "config.git.path").unwrap();
+        for good in [".", "tenants/acme", ".config", "..x"] {
+            assert!(violations(path, Value::from(good)).is_empty(), "{good:?}");
+        }
+        for bad in ["", "..", "a/../b", "/abs", "a/", "a//b", "./a"] {
+            assert!(!violations(path, Value::from(bad)).is_empty(), "{bad:?}");
+        }
+    }
+
+    /// Spec p3/15 C16: the connector's limits are platform settings with the spec's bounds.
+    #[test]
+    fn config_git_limits_have_bounds() {
+        const BOUNDS: [(&str, u64, u64); 8] = [
+            ("config.git.call-timeout-ms", 1_000, 60_000),
+            ("config.git.deadline-seconds", 30, 900),
+            ("config.git.max-response-bytes", 1_048_576, 268_435_456),
+            ("config.git.max-request-bytes", 1_048_576, 67_108_864),
+            ("config.git.max-tree-entries", 100, 100_000),
+            ("config.git.push.max-attempts", 1, 10),
+            ("config.git.push.backoff-seconds", 1, 3_600),
+            ("config.git.pushes.keep", 1, 1_000),
+        ];
+        let defs = embedded();
+        for (key, min, max) in BOUNDS {
+            let d = find(&defs, key).unwrap();
+            assert_eq!(d.allowed_scopes, [Scope::Platform], "{key}");
+            assert_eq!(d.exposure, Exposure::Platform, "{key}");
+            assert!(!d.local, "{key}");
+            assert_eq!(d.schema["minimum"], min, "{key}");
+            assert_eq!(d.schema["maximum"], max, "{key}");
+            assert!(violations(d, Value::from(min)).is_empty(), "{key}");
+            assert!(violations(d, Value::from(max)).is_empty(), "{key}");
+            assert_eq!(violations(d, Value::from(min - 1)), ["minValue"], "{key}");
+            assert_eq!(violations(d, Value::from(max + 1)), ["maxValue"], "{key}");
         }
     }
 }

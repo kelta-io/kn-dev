@@ -47,6 +47,7 @@ audit fields first, R2). How they are defined, checked and installed:
 | [`credential-types`](#credential-types) | `credential_type` | core package | `config` |
 | [`credentials`](#credentials) | `credential` | core package | `config` |
 | [`credential-tests`](#credential-tests) | `credential_test` | core package | `log` |
+| [`config-git-pushes`](#config-git-pushes) | `config_git_push` | core package | `log` |
 | [`message-templates`](#message-templates) | `message_template` | kn-notify package | `config` |
 
 ## `tenants`
@@ -1001,6 +1002,41 @@ Credential tests · table `credential_test` · core package · kind `log` · ten
 | `testedAt` | `DATETIME` | `tested_at` | required | When the test ran. |
 | `testedBy` | `LOOKUP` → `users` | `tested_by_id` |  | The user who ran it. |
 
+## `config-git-pushes`
+
+One save of the tenant's configuration to git (spec p3/15 C3-C8): written by POST /api/config-git-pushes and its queue job, never edited. The row also keeps, unexposed, the connection copied at the request. Only the newest config.git.pushes.keep rows of a tenant are kept. Not config: in no tree, export or bundle.
+
+Saves to git · table `config_git_push` · core package · kind `log` · tenancy `tenant` · read-only
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `title` | `STRING` | `title` | ≤ 200 chars, pattern `^[^\r\n]+$` | The commit subject and the pull request title; empty: the ui-messages entry core.configGit.commitTitle. |
+| `status` | `STRING` | `status` | required, one of QUEUED, RUNNING, SUCCEEDED, FAILED | QUEUED, RUNNING, SUCCEEDED or FAILED. |
+| `outcome` | `STRING` | `outcome` | one of COMMITTED, NO_CHANGES | On SUCCEEDED: COMMITTED or NO_CHANGES. |
+| `errorCode` | `STRING` | `error_code` | one of CREDENTIAL_UNAVAILABLE, DESTINATION_BLOCKED, UNREACHABLE, TIMEOUT, TLS_FAILED, GIT_RATE_LIMITED, REJECTED, INSUFFICIENT_ACCESS, GIT_REPOSITORY_NOT_FOUND, GIT_REPOSITORY_EMPTY, GIT_REPOSITORY_PUBLIC, GIT_BRANCH_NOT_FOUND, GIT_BRANCH_CONFLICT, GIT_BRANCH_MOVED, GIT_TREE_UNSUPPORTED, GIT_TREE_TOO_LARGE, GIT_SERVER_ERROR, UNEXPECTED_ANSWER, NOT_PERMITTED, CONFIG_GIT_CONNECTION_CHANGED, EXPORT_LIMIT_EXCEEDED, EXPORT_REFERENCE_UNRESOLVED, EXPORT_PATH_UNREPRESENTABLE, EXPORT_INCOMPLETE_VISIBILITY, DEADLINE_EXCEEDED, ABANDONED, INTERNAL_ERROR | On FAILED: why (spec p3/15 C11). |
+| `environment` | `STRING` | `environment` | required, ≤ 63 chars, pattern `^[a-z][a-z0-9-]{0,62}$` | The copied config.git.environment. |
+| `credential` | `STRING` | `credential_name` | required, ≤ 100 chars | The copied credential's name, never its secret. |
+| `repository` | `STRING` | `repository` | required, ≤ 201 chars | The credential's repository binding, owner/name. |
+| `baseBranch` | `STRING` | `base_branch` | ≤ 200 chars | The base branch, once known. |
+| `baseCommit` | `STRING` | `base_commit` | pattern `^[0-9a-f]{40}$` | The base branch's head, once read. |
+| `branch` | `STRING` | `branch` | ≤ 163 chars | The save branch, <branch-prefix><environment>. |
+| `commit` | `STRING` | `commit_sha` | pattern `^[0-9a-f]{40}$` | The commit the save branch was moved to. |
+| `pullRequestNumber` | `INTEGER` | `pull_request_number` |  | The open pull request kept or created; on NO_CHANGES, the one closed, if any. |
+| `pullRequestUrl` | `STRING` | `pull_request_url` | ≤ 2000 chars | <web origin>/<owner>/<name>/pull/<number>, derived, never read from GitHub (spec p3/15 C13). |
+| `written` | `INTEGER` | `written` |  | Files written. |
+| `removed` | `INTEGER` | `removed` |  | Files removed. |
+| `unchanged` | `INTEGER` | `unchanged` |  | Files unchanged. |
+| `attempts` | `INTEGER` | `attempts` | required | Attempts started. |
+| `queuedAt` | `DATETIME` | `queued_at` | required | When the save was asked. |
+| `startedAt` | `DATETIME` | `started_at` |  | The start of the latest attempt. |
+| `contentSentAt` | `DATETIME` | `content_sent_at` |  | When file content first left for GitHub (audited config-git.content-sent). |
+| `finishedAt` | `DATETIME` | `finished_at` |  | When the push ended. |
+| `requestedBy` | `LOOKUP` → `users` | `requested_by_id` |  | The user who asked. |
+
 ## `message-templates`
 
 Tenant email templates; packaged defaults may be overridden with version history.
@@ -1042,6 +1078,7 @@ setting-definitions · table `setting_definition` · platform resource · kind `
 | `userEditable` | `BOOLEAN` | `user_editable` | default `false` |  |
 | `protected` | `BOOLEAN` | `protected` | default `false` |  |
 | `guard` | `BOOLEAN` | `guard` | default `false` |  |
+| `local` | `BOOLEAN` | `local` | default `false` |  |
 | `secret` | `BOOLEAN` | `secret` | default `false` |  |
 | `restartRequired` | `BOOLEAN` | `restart_required` | default `false` |  |
 | `quota` | `JSON` | `quota` |  |  |

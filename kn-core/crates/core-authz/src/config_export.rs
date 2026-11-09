@@ -15,7 +15,9 @@ use axum::extract::{Path, State};
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::Response;
 use core_api::body::{Target, resource_object};
+use core_config_git::drift::DriftExport;
 use core_config_tree::{Closure, ItemRef, Limits, Selection, Tree, TreeError, TreeFile};
+use core_identity_data::me::Principal;
 use core_metadata::config::{ConfigTypes, PlatformRows};
 use core_metadata::export::{self, Bounds, ExportError};
 use core_metadata::graph::NodeId;
@@ -23,7 +25,7 @@ use core_metadata::store::{Record, Tx};
 use core_model::kernel::FIELDS;
 use core_settings::api::RequestHead;
 use core_settings::authz::VIEW_SETUP;
-use kn_db::{ExportPreparingRead, TenantTx};
+use kn_db::{ExportPreparingRead, TenantScope, TenantTx};
 use kn_jsonapi::Policy;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
@@ -90,7 +92,7 @@ pub(crate) const LIMITS: &str = "SELECT d.key, COALESCE(v.value, d.default_value
 pub(crate) const DEFINITION_BYTES: &str =
     "SELECT COALESCE(sum(octet_length(key) + octet_length(schema::text)), 0)::bigint FROM setting_definition";
 pub(crate) const DEFINITIONS: &str =
-    "SELECT key, schema, exposure, protected, guard, write_permission FROM setting_definition ORDER BY key";
+    "SELECT key, schema, exposure, protected, guard, local, write_permission FROM setting_definition ORDER BY key";
 pub(crate) const PACKAGE_STATE: &str =
     "SELECT package_key, version, package_hash FROM package_state ORDER BY package_key";
 const PACKAGE_INSTALL: &str =
@@ -166,6 +168,8 @@ pub(crate) struct Definition {
     pub(crate) exposure: String,
     pub(crate) protected: bool,
     pub(crate) guard: bool,
+    /// Spec p3/15 C2: the values stay in their environment, like a platform-managed one.
+    pub(crate) local: bool,
     pub(crate) write_permission: String,
 }
 
@@ -192,7 +196,7 @@ impl PlatformRows for Frozen {
         kind == kn_settings::SETTING_VALUES
             && self
                 .definition_of(record)
-                .is_some_and(|d| d.protected || d.exposure == PLATFORM_EXPOSURE)
+                .is_some_and(|d| d.protected || d.local || d.exposure == PLATFORM_EXPOSURE)
     }
 
     fn guard_setting(&self, kind: &str, record: &Record) -> bool {
@@ -295,12 +299,13 @@ macro_rules! read_facts {
                 $crate::config_export::MAX_PLATFORM_DEFINITION_BYTES,
             ));
         }
-        let rows: Vec<(String, Value, String, bool, bool, String)> = sqlx::query_as($crate::config_export::DEFINITIONS)
-            .fetch_all(prepared.conn())
-            .await?;
+        let rows: Vec<(String, Value, String, bool, bool, bool, String)> =
+            sqlx::query_as($crate::config_export::DEFINITIONS)
+                .fetch_all(prepared.conn())
+                .await?;
         let definitions = rows
             .into_iter()
-            .map(|(key, schema, exposure, protected, guard, write_permission)| {
+            .map(|(key, schema, exposure, protected, guard, local, write_permission)| {
                 (
                     key,
                     $crate::config_export::Definition {
@@ -308,6 +313,7 @@ macro_rules! read_facts {
                         exposure,
                         protected,
                         guard,
+                        local,
                         write_permission,
                     },
                 )
@@ -391,27 +397,66 @@ pub(crate) fn sees_all(inputs: &Inputs, types: &ConfigTypes, kind: &str) -> bool
         .is_some_and(|collection| reads_all(inputs, kind, collection.fields.iter().map(|f| f.name())))
 }
 
+/// Who an export runs for.
+#[derive(Clone, Copy, Debug)]
+enum Exporter {
+    /// A user, admitted again in the narrowed snapshot (spec p2/20 R8): the request's caller, or
+    /// a queued push's requester (spec p3/15 C4).
+    User(Uuid),
+    /// The drift job's platform writer `jobs.core.config-git.drift` (spec p3/15 C10): every
+    /// in-tree item, with no user's admission or read authority.
+    Drift,
+}
+
+/// The export admission of spec p2/20 R8: active, not a portal user, and `API_ACCESS`,
+/// `VIEW_SETUP` and `CUSTOMIZE_APPLICATION`.
+fn admits(principal: &Principal) -> bool {
+    principal.status == "ACTIVE"
+        && principal.user_type != "PORTAL"
+        && [API_ACCESS, VIEW_SETUP, CUSTOMIZE_APPLICATION]
+            .iter()
+            .all(|permission| principal.has(permission))
+}
+
+/// The caller of a save to git (spec p3/15 C4), admitted to export as an export's caller is
+/// (spec p2/20 R8): `403` for one who may not, on a session or a PAT.
+pub async fn export_caller(state: &AuthzState, head: &RequestHead) -> Result<Caller, ApiError> {
+    let caller = state.auth.signed_in(head).await?;
+    if !admits(&caller.principal) {
+        return Err(ApiError::forbidden(EXPORT_REQUIRED));
+    }
+    Ok(caller)
+}
+
+/// Whether `user` may export now, read in `tx` (spec p3/15 C4: a queued push's requester, at
+/// each attempt's start and before its first write). A missing user may not.
+pub async fn may_export(tx: &mut TenantTx<'_>, user: Uuid) -> Result<bool, sqlx::Error> {
+    Ok(principal::read(tx, user, false).await?.is_some_and(|p| admits(&p)))
+}
+
 /// Steps 5 to 7 of the annex, in the narrowed transaction.
 async fn build(
     state: &AuthzState,
     tx: &mut TenantTx<'_>,
-    caller: &Caller,
+    exporter: Exporter,
     frozen: &Frozen,
     types: &ConfigTypes,
     request: Request,
     deadline: tokio::time::Instant,
 ) -> Result<Tree, ApiError> {
-    let principal = principal::read(tx, caller.principal.user_id, frozen.platform_admin)
-        .await?
-        .filter(|p| p.status == "ACTIVE")
-        .ok_or_else(ApiError::unauthorized)?;
-    if principal.user_type == "PORTAL"
-        || ![API_ACCESS, VIEW_SETUP, CUSTOMIZE_APPLICATION]
-            .iter()
-            .all(|permission| principal.has(permission))
-    {
-        return Err(ApiError::forbidden(EXPORT_REQUIRED));
-    }
+    let principal = match exporter {
+        Exporter::User(user) => {
+            let principal = principal::read(tx, user, frozen.platform_admin)
+                .await?
+                .filter(|p| p.status == "ACTIVE")
+                .ok_or_else(ApiError::unauthorized)?;
+            if !admits(&principal) {
+                return Err(ApiError::forbidden(EXPORT_REQUIRED));
+            }
+            Some(principal)
+        }
+        Exporter::Drift => None,
+    };
     check_packages(state, tx, frozen).await?;
     let unknown = |kind: &str| ApiError::invalid(format!("'{kind}' is not a config type"));
     if let Some(kind) = request.excludes.iter().find(|kind| types.get(kind).is_none()) {
@@ -419,21 +464,25 @@ async fn build(
     }
     // Spec p2/24 D3: a definition removed from the caller's view is a denied item, and an export
     // is whole or refused.
-    if let Some(authorization) = &state.authorization {
+    if let (Some(principal), Some(authorization)) = (&principal, &state.authorization) {
         let view = authorization
-            .settled_definition_view(&caller.principal, FIELDS, deadline)
+            .settled_definition_view(principal, FIELDS, deadline)
             .await
             .ok_or_else(|| ApiError::busy(&"authorization snapshot unavailable"))?;
         if !view.complete && !view.removed_rows.is_empty() {
             return Err(incomplete(format!("The caller cannot read all of {FIELDS}")));
         }
     }
-    let inputs = access::load(tx, state.pipeline.registry(), &principal).await?;
+    let inputs = match &principal {
+        Some(principal) => Some(access::load(tx, state.pipeline.registry(), principal).await?),
+        None => None,
+    };
+    let hidden = |kind: &str| inputs.as_ref().is_some_and(|inputs| !sees_all(inputs, types, kind));
     for root in request.roots.iter().flatten() {
         if types.get(&root.kind).is_none() {
             return Err(unknown(&root.kind));
         }
-        if !sees_all(&inputs, types, &root.kind) {
+        if hidden(&root.kind) {
             return Err(incomplete(format!("The caller cannot read all of {}", root.kind)));
         }
     }
@@ -461,7 +510,7 @@ async fn build(
         .chain(external.iter().map(|item| item.kind.as_str()))
         .filter(|kind| types.get(kind).is_some())
         .collect::<BTreeSet<_>>();
-    if let Some(kind) = kinds.into_iter().find(|kind| !sees_all(&inputs, types, kind)) {
+    if let Some(kind) = kinds.into_iter().find(|kind| hidden(kind)) {
         return Err(incomplete(format!("The caller cannot read all of {kind}")));
     }
     let (table, items) = export::inputs(types, frozen, &snapshot, &selected, bounds)?;
@@ -533,6 +582,58 @@ fn respond(tree: &Tree, capacity: usize) -> Result<Response, ApiError> {
     Ok(response)
 }
 
+/// One export in its own snapshot (the annex's steps 1 to 8): the tree, and the frozen facts the
+/// answer's cap is read from. `user` reads the platform-admin fact (`None`: the drift writer's,
+/// which holds none).
+async fn snapshot(
+    state: &AuthzState,
+    scope: &TenantScope,
+    exporter: Exporter,
+    request: Request,
+) -> Result<(Tree, Frozen), ApiError> {
+    let (authority, budget) = state
+        .export
+        .as_ref()
+        .ok_or_else(|| ApiError::busy(&"the export snapshot is unavailable"))?;
+    let budget: Duration = budget.get();
+    let deadline = tokio::time::Instant::now() + budget;
+    let types = state.config_types.get(state);
+    let mut prepared = authority.begin(scope, deadline).await?;
+    let user = match exporter {
+        Exporter::User(user) => user,
+        Exporter::Drift => Uuid::nil(),
+    };
+    let frozen = platform_facts(&mut prepared, scope.id().as_uuid(), scope.data_schema().as_str(), user).await?;
+    prepared.security_metadata_shared().await?;
+    let mut tx = prepared.narrow().await?;
+    let built = build(state, &mut tx, exporter, &frozen, &types, request, deadline).await;
+    let tree = match built {
+        Ok(tree) => tree,
+        Err(error) => {
+            tx.rollback().await?;
+            return Err(error);
+        }
+    };
+    if tokio::time::Instant::now() >= deadline {
+        tx.rollback().await?;
+        return Err(ApiError::busy(&"the export passed its deadline"));
+    }
+    tx.commit().await?;
+    Ok((tree, frozen))
+}
+
+/// The whole tree of `environment`: what a push and a drift run compare (spec p3/15 C5).
+fn whole(environment: &str) -> Result<Request, ApiError> {
+    core_config_tree::path::environment(environment)
+        .map_err(|_| ApiError::invalid("The environment is not a label"))?;
+    Ok(Request {
+        environment: environment.to_owned(),
+        roots: None,
+        closure: Closure::default(),
+        excludes: BTreeSet::new(),
+    })
+}
+
 /// `POST /api/admin/config/exports`.
 pub(crate) async fn export(
     State(state): State<AuthzState>,
@@ -542,39 +643,39 @@ pub(crate) async fn export(
 ) -> Result<Response, ApiError> {
     let caller = state.auth.signed_in(&head).await?;
     let request = parse(&bytes)?;
-    let (authority, budget) = state
-        .export
-        .as_ref()
-        .ok_or_else(|| ApiError::busy(&"the export snapshot is unavailable"))?;
-    let budget: Duration = budget.get();
-    let deadline = tokio::time::Instant::now() + budget;
     let scope = caller.tenant.scope();
-    let types = state.config_types.get(&state);
-    let mut prepared = authority.begin(&scope, deadline).await?;
-    let frozen = platform_facts(
-        &mut prepared,
-        scope.id().as_uuid(),
-        scope.data_schema().as_str(),
-        caller.principal.user_id,
-    )
-    .await?;
-    prepared.security_metadata_shared().await?;
-    let mut tx = prepared.narrow().await?;
-    let built = build(&state, &mut tx, &caller, &frozen, &types, request, deadline).await;
-    let tree = match built {
-        Ok(tree) => tree,
-        Err(error) => {
-            tx.rollback().await?;
-            return Err(error);
-        }
-    };
-    let capacity = frozen.limit(MAX_RESPONSE_BYTES)?;
-    if tokio::time::Instant::now() >= deadline {
-        tx.rollback().await?;
-        return Err(ApiError::busy(&"the export passed its deadline"));
-    }
-    tx.commit().await?;
-    respond(&tree, capacity)
+    let (tree, frozen) = snapshot(&state, &scope, Exporter::User(caller.principal.user_id), request).await?;
+    respond(&tree, frozen.limit(MAX_RESPONSE_BYTES)?)
+}
+
+/// A queued push's export (spec p3/15 C4, C5): the whole tree of `environment`, as `user`, who
+/// is admitted again in the snapshot exactly as a request's caller is. A refusal is the
+/// export's own error, and nothing else ran.
+pub async fn export_as(
+    state: &AuthzState,
+    scope: &TenantScope,
+    user: Uuid,
+    environment: &str,
+) -> Result<Tree, ApiError> {
+    let (tree, _) = snapshot(state, scope, Exporter::User(user), whole(environment)?).await?;
+    Ok(tree)
+}
+
+/// The drift run's export (spec p3/15 C10): the whole tree of `environment` as the platform
+/// writer `jobs.core.config-git.drift`. Only `core_config_git::drift` makes a
+/// [`DriftExport`], so no other code reaches this entry point:
+///
+/// ```compile_fail
+/// let token = core_config_git::drift::DriftExport { _seal: () };
+/// ```
+pub async fn export_for_drift(
+    state: &AuthzState,
+    scope: &TenantScope,
+    _token: DriftExport,
+    environment: &str,
+) -> Result<Tree, ApiError> {
+    let (tree, _) = snapshot(state, scope, Exporter::Drift, whole(environment)?).await?;
+    Ok(tree)
 }
 
 #[cfg(test)]

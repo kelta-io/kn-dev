@@ -15,8 +15,11 @@ auto_number_counter
 collection
 component
 config_apply
+config_git_push
+config_git_save_branch
 config_plan_approval
 credential
+credential_read_window
 credential_secret
 credential_state
 credential_test

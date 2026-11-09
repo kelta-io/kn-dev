@@ -235,6 +235,68 @@ pub fn platform_credential_types(schema: &Value) -> Option<Vec<String>> {
     )
 }
 
+/// The reference type of a tenant's credentials (spec p3/05; spec p3/15 C1).
+pub const TENANT_CREDENTIALS: &str = "credentials";
+
+/// The `credentialTypes` of a definition whose value names one of the tenant's credentials (spec
+/// p3/15 C1: `x-kn-ref` of type `credentials`; empty: any type), else `None`.
+pub fn tenant_credential_types(schema: &Value) -> Option<Vec<String>> {
+    let reference = schema.get("x-kn-ref")?;
+    if reference.get("type").and_then(Value::as_str) != Some(TENANT_CREDENTIALS) {
+        return None;
+    }
+    Some(
+        reference
+            .get("credentialTypes")
+            .and_then(Value::as_array)
+            .map(|types| types.iter().filter_map(Value::as_str).map(str::to_owned).collect())
+            .unwrap_or_default(),
+    )
+}
+
+/// G1 of a tenant value that names a tenant credential (spec p3/15 C1): the credential exists in
+/// the write's tenant and has one of `types`, read `FOR SHARE` in the write's `TenantTx` so a
+/// concurrent delete waits for this write (and then sees the value: `409 IN_USE`). The value
+/// validator runs it, so every path that writes a tenant value does.
+pub(crate) async fn check_tenant_credential(
+    tx: &mut TenantTx<'_>,
+    name: &str,
+    types: &[String],
+) -> Result<(), SettingsFailure> {
+    let found: Option<String> =
+        sqlx::query_scalar("SELECT credential_type FROM credential WHERE tenant_id = $1 AND name = $2 FOR SHARE")
+            .bind(tx.tenant().as_uuid())
+            .bind(name)
+            .fetch_optional(tx.conn())
+            .await
+            .map_err(|e| SettingsFailure::Unavailable(e.to_string()))?;
+    reference_verdict(found, types, "credential")
+}
+
+/// The `reference` field error of a credential that is missing or of another type.
+fn reference_verdict(found: Option<String>, types: &[String], what: &str) -> Result<(), SettingsFailure> {
+    let accepted = || {
+        if types.is_empty() {
+            "any type".to_owned()
+        } else {
+            types.join(", ")
+        }
+    };
+    match found {
+        Some(kind) if types.is_empty() || types.contains(&kind) => Ok(()),
+        Some(_) => Err(SettingsFailure::Refused(vec![FieldError::new(
+            "value",
+            "reference",
+            format!("The {what} is of another type; accepted: {}", accepted()),
+        )])),
+        None => Err(SettingsFailure::Refused(vec![FieldError::new(
+            "value",
+            "reference",
+            format!("No {what} has this name; accepted types: {}", accepted()),
+        )])),
+    }
+}
+
 /// G1 of a platform value that names a platform credential (spec p3/05 C12): the credential
 /// exists and has one of `types`, read `FOR SHARE` so a concurrent delete waits for this write
 /// (and then sees the value: `409 IN_USE`).
@@ -249,26 +311,7 @@ async fn check_platform_credential(
             .fetch_optional(tx.conn())
             .await
             .map_err(|e| SettingsFailure::Unavailable(e.to_string()))?;
-    let accepted = || {
-        if types.is_empty() {
-            "any type".to_owned()
-        } else {
-            types.join(", ")
-        }
-    };
-    match found {
-        Some(kind) if types.is_empty() || types.contains(&kind) => Ok(()),
-        Some(_) => Err(SettingsFailure::Refused(vec![FieldError::new(
-            "value",
-            "reference",
-            format!("The platform credential is of another type; accepted: {}", accepted()),
-        )])),
-        None => Err(SettingsFailure::Refused(vec![FieldError::new(
-            "value",
-            "reference",
-            format!("No platform credential has this name; accepted types: {}", accepted()),
-        )])),
-    }
+    reference_verdict(found, types, "platform credential")
 }
 
 /// The settings service of core: reads through [`Settings`], writes as the module docs say.

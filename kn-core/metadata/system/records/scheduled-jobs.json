@@ -24,6 +24,17 @@
       "missedRuns": "once"
     },
     {
+      "name": "config-git-drift",
+      "description": "Daily drift between this environment and its git base branch (spec p3/15 C9).",
+      "jobType": "core.config-git.drift",
+      "parameters": {},
+      "cron": "41 4 * * *",
+      "timeZone": "UTC",
+      "active": true,
+      "overlap": "skip",
+      "missedRuns": "once"
+    },
+    {
       "name": "history-retention",
       "description": "Bounds config and record history (spec p3/04 C11).",
       "jobType": "core.history.retention",

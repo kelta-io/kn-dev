@@ -37,6 +37,7 @@ pub struct CoreState {
     admission: AdmissionState,
     search: SearchState<RecordGate>,
     vault: VaultState,
+    config_git: crate::config_git::ConfigGit,
 }
 
 impl std::fmt::Debug for CoreState {
@@ -61,6 +62,7 @@ impl CoreState {
         admission: AdmissionState,
         search: SearchState<RecordGate>,
         vault: VaultState,
+        config_git: crate::config_git::ConfigGit,
     ) -> Self {
         Self {
             layers,
@@ -75,7 +77,14 @@ impl CoreState {
             admission,
             search,
             vault,
+            config_git,
         }
+    }
+}
+
+impl FromRef<CoreState> for crate::config_git::ConfigGit {
+    fn from_ref(state: &CoreState) -> Self {
+        state.config_git.clone()
     }
 }
 
@@ -165,6 +174,7 @@ fn table(routes: Routes<CoreState>) -> Routes<CoreState> {
     let routes = CoreRealtime::add(routes);
     let routes = core_search::api::add::<CoreState, RecordGate>(routes);
     let routes = crate::vault::add(routes);
+    let routes = crate::config_git::add(routes);
     let routes = crate::flow_runs::add(routes);
     core_api::routes::add::<CoreState, RecordGate>(routes)
 }

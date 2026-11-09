@@ -16,6 +16,7 @@ pub mod cli;
 pub mod collections;
 mod concurrency;
 pub mod config;
+pub mod config_git;
 pub mod edge;
 pub mod flow_events;
 pub mod flow_runs;
@@ -299,25 +300,6 @@ pub(crate) fn service_observed(
         )),
         settings::work(&settings),
     ));
-    let job_workers = core_jobs::engine::workers_with(
-        db.clone(),
-        tenants.clone(),
-        settings.clone(),
-        job_queue,
-        core_jobs::engine::Engines {
-            audit_queue: audit_queue.clone(),
-            monthly_quotas: core_settings::quota::monthly_keys(),
-            modules: core_jobs::module_port::ModulePort::new(
-                internal_token.clone(),
-                outbound
-                    .notify_internal_url
-                    .clone()
-                    .map(|url| (NOTIFY_MODULE.to_owned(), url)),
-            ),
-            types: vec![(core_flow_runs::JOB_TYPE, Arc::new(flow_run_job))],
-            handlers: vec![(core_flow_runs::STEP_KIND, Arc::new(flow_engine))],
-        },
-    );
     let collections = core_storage::UserCollections::new(db.clone(), Arc::new(collections::Scopes(tenants.clone())));
     let auth = Authenticator::new(verifier, tenants.clone(), db.clone())
         .with_authorization(authorization.clone())
@@ -375,6 +357,54 @@ pub(crate) fn service_observed(
     .with_security_preparation(preparation.clone())
     .with_export_snapshot(export.clone(), settings::request_deadline(&settings))
     .with_records(records.clone());
+    // Spec p3/15: the git connector, its queue kind and its drift job type.
+    let config_git = config_git::ConfigGit::new(config_git::ConfigGitParts {
+        db: db.clone(),
+        settings: settings.clone(),
+        emitter: vault_emitter.clone(),
+        authz: authz_state.clone(),
+        records: records.clone(),
+        capability: vault::config_git::Capability::new(
+            db.clone(),
+            vault_emitter.clone(),
+            settings.clone(),
+            field_keys.clone(),
+        ),
+        transport: Arc::new(config_git::transport::EgressTransport::new(
+            Arc::new(
+                kn_egress::Egress::new(&outbound.egress_roots)
+                    .map_err(|e| format!("core's outbound TLS roots: {e}"))?,
+            ),
+            settings.clone(),
+        )),
+        clock: Arc::new(core_config_git::client::SystemClock),
+    });
+    let job_workers = core_jobs::engine::workers_with(
+        db.clone(),
+        tenants.clone(),
+        settings.clone(),
+        job_queue,
+        core_jobs::engine::Engines {
+            audit_queue: audit_queue.clone(),
+            monthly_quotas: core_settings::quota::monthly_keys(),
+            modules: core_jobs::module_port::ModulePort::new(
+                internal_token.clone(),
+                outbound
+                    .notify_internal_url
+                    .clone()
+                    .map(|url| (NOTIFY_MODULE.to_owned(), url)),
+            ),
+            types: vec![
+                (core_flow_runs::JOB_TYPE, Arc::new(flow_run_job)),
+                (config_git::DRIFT_TYPE, config_git.drift_handler()),
+            ],
+            handlers: vec![
+                (core_flow_runs::STEP_KIND, Arc::new(flow_engine)),
+                (config_git::PUSH_KIND, config_git.push_handler()),
+            ],
+        },
+    );
+    let git_windows = (db.clone(), vault_emitter.clone(), tenants.clone());
     // Spec p3/05 stage C: tests, platform credentials and the read capability.
     let vault_state = vault::VaultState::new(vault::VaultParts {
         records: records.clone(),
@@ -432,6 +462,7 @@ pub(crate) fn service_observed(
             search_indexer,
         ),
         vault_state,
+        config_git,
     );
     let package_hash = registry.package().hash.clone();
     let body_limit = settings::body_limit(&settings, &tenants);
@@ -543,6 +574,14 @@ pub(crate) fn service_observed(
             let (db, emitter, settings) = vault_closer.clone();
             async move {
                 vault::capability::close_windows(db, emitter, settings, cancel).await;
+                Ok(())
+            }
+        }))
+        // Spec p3/15 C12: the same for the tenant credentials `config.git` reads.
+        .background_task(BackgroundTask::restartable(vault::config_git::CLOSER, move |cancel| {
+            let (db, emitter, tenants) = git_windows.clone();
+            async move {
+                vault::config_git::close_windows(db, emitter, tenants, cancel).await;
                 Ok(())
             }
         }))

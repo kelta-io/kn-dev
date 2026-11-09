@@ -57,7 +57,8 @@ fn built_from_embedded_package_without_db() {
             "flow-signals",
             "credential-types",
             "credentials",
-            "credential-tests"
+            "credential-tests",
+            "config-git-pushes"
         ]
     );
     assert_eq!(registry.package().key(), "core");

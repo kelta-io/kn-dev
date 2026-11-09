@@ -20,6 +20,7 @@ cedar-policy.workspace = true
 core-api.workspace = true
 core-catalogs.workspace = true
 core-config.workspace = true
+core-config-git.workspace = true
 core-config-tree.workspace = true
 core-events.workspace = true
 core-formula.workspace = true

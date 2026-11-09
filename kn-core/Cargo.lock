@@ -624,6 +624,7 @@ dependencies = [
  "core-api",
  "core-catalogs",
  "core-config",
+ "core-config-git",
  "core-config-tree",
  "core-events",
  "core-formula",
@@ -694,6 +695,24 @@ dependencies = [
  "sha2 0.11.1",
  "thiserror",
  "tracing",
+ "uuid",
+]
+
+[[package]]
+name = "core-config-git"
+version = "0.42.0"
+dependencies = [
+ "aws-lc-rs",
+ "bytes",
+ "core-config-tree",
+ "futures",
+ "http",
+ "jiff",
+ "kn-config",
+ "serde",
+ "serde_json",
+ "tokio",
+ "url",
  "uuid",
 ]
 
@@ -2533,6 +2552,7 @@ dependencies = [
  "core-authz",
  "core-catalogs",
  "core-config",
+ "core-config-git",
  "core-config-tree",
  "core-events",
  "core-flow-runs",
@@ -2550,6 +2570,7 @@ dependencies = [
  "core-tenancy",
  "core-vault",
  "futures",
+ "http",
  "http-body",
  "insta",
  "jiff",

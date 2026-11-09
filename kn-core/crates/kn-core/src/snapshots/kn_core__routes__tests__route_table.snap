@@ -138,6 +138,8 @@ DELETE /{slug}/api/admin/platform-credentials/{id}
 GET /{slug}/api/admin/platform-credential-tests
 POST /{slug}/api/admin/platform-credential-tests
 GET /{slug}/api/admin/platform-credential-tests/{id}
+GET /{slug}/api/config-git-pushes
+POST /{slug}/api/config-git-pushes
 GET /{slug}/api/flow-runs
 POST /{slug}/api/flow-runs
 GET /{slug}/api/flow-runs/{id}/steps

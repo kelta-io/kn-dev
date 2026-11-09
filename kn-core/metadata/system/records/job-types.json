@@ -104,6 +104,92 @@
       "since": "p3/04"
     },
     {
+      "key": "core.config-git.drift",
+      "displayName": "Git drift",
+      "description": "Compares the tenant's export with the git connection's base branch head and records what a save would change, as counts (kn-dev spec p3/15 C9). Without a connection it does nothing; it never writes to git.",
+      "owner": "core",
+      "scopes": [
+        "tenant"
+      ],
+      "runsAs": "system",
+      "parametersSchema": {
+        "type": "object",
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "required": [
+          "configured"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "configured": {
+            "type": "boolean",
+            "description": "`config.git.credential` names a credential."
+          },
+          "inSync": {
+            "type": "boolean"
+          },
+          "environment": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,62}$"
+          },
+          "repository": {
+            "type": "string",
+            "maxLength": 201
+          },
+          "baseBranch": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "commit": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{40}$"
+          },
+          "written": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "removed": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "unchanged": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "if": {
+          "properties": {
+            "configured": {
+              "const": true
+            }
+          }
+        },
+        "then": {
+          "required": [
+            "inSync",
+            "environment",
+            "repository",
+            "baseBranch",
+            "commit",
+            "written",
+            "removed",
+            "unchanged"
+          ]
+        },
+        "else": {
+          "maxProperties": 1
+        }
+      },
+      "timeoutSeconds": 300,
+      "retry": {
+        "maxAttempts": 2,
+        "backoffSeconds": 300
+      },
+      "since": "p3/15"
+    },
+    {
       "key": "core.history.retention",
       "displayName": "History retention",
       "description": "Deletes config and record versions older than history.retention.max-age-days, and beyond history.retention.max-versions-per-record when set; a record's newest version stays. Dry-run counts only (history.retention.dry-run).",

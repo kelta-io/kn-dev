@@ -28,6 +28,8 @@
 //!   `requestsPerMinute`, a normalized prefix, and no method in two rules of one surface and
 //!   prefix ([`kn_rate::policy::rule_problems`]). Codes `maxValue`, `format`, `unique`, at the first
 //!   rule that breaks one; it fails the whole write.
+//! - `"git-ref-name"`: a string none of whose `/`-separated parts ends in `.lock`, which git refuses
+//!   in a ref name and the schema subset cannot say without `not` (spec p3/15 C1). Code `format`.
 //! - `{"name": "window-of", "sibling": "<last segment>", "atLeast": <n>}`: an integer at most the
 //!   effective value of the sibling key (the key with its last segment replaced), and at least
 //!   `atLeast`, or the sibling's value when that is smaller. Codes `maxValue`, `minValue`.
@@ -42,7 +44,7 @@ use serde_json::Value;
 use crate::schema::{self, CHECK_ANNOTATION, Violation};
 
 /// The check names [`check_annotation`] accepts.
-pub const CHECKS: [&str; 11] = [
+pub const CHECKS: [&str; 12] = [
     "tier-code",
     "map-image-url",
     "time-zone",
@@ -53,6 +55,7 @@ pub const CHECKS: [&str; 11] = [
     "oidc-clients",
     "at-most-inherited",
     "rate-limit-rules",
+    "git-ref-name",
     "window-of",
 ];
 
@@ -345,6 +348,11 @@ fn annotated(definition: &Definition, value: &Value, scope: Scope, view: &View) 
                     .map(|e| Violation::new("", "format", format!("not a log filter: {e}")))
             }
             "rate-limit-rules" => rate_limit_rules(value),
+            "git-ref-name" => value
+                .as_str()?
+                .split('/')
+                .any(|part| part.ends_with(".lock"))
+                .then(|| Violation::new("", "format", "no part of a git ref name may end in .lock")),
             "at-most-inherited" => {
                 let v = value.as_f64()?;
                 let (limit, from) = inherited(definition, scope, view)?;

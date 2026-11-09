@@ -39,10 +39,10 @@ pub struct Engines {
     /// The modules a `module:<id>` type runs in (spec p3/04 C15).
     pub modules: ModulePort,
     /// Job types of crates above this one: `job-types` keys and their engines (spec p3/03:
-    /// `flow.run`).
+    /// `flow.run`; spec p3/15: `core.config-git.drift`).
     pub types: Vec<(&'static str, Arc<dyn TypeHandler>)>,
     /// Queue job kinds of crates above this one and their handlers (spec p3/03: the flow
-    /// engine's `core.flow-step`).
+    /// engine's `core.flow-step`; spec p3/15: `core.config-git.push`).
     pub handlers: Vec<(&'static str, Arc<dyn Handler>)>,
 }
 

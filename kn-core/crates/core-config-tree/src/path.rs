@@ -18,6 +18,11 @@ pub const MAX_PATH_BYTES: usize = 8192;
 /// The most bytes of a type or environment label.
 pub const MAX_NAME_BYTES: usize = 63;
 
+/// The manifest's path: an export carries it, a checkout never holds it (spec p2/37 R1).
+pub const TREE_MANIFEST: &str = crate::tree::MANIFEST_PATH;
+/// The directory of every environment overlay, with its `/`.
+pub const ENVIRONMENTS_DIR: &str = "environments/";
+
 const ITEM_LEAF: &str = "item.json";
 const KEY_PREFIX: &str = "k~";
 const ENVIRONMENTS: &str = "environments";
@@ -180,6 +185,14 @@ pub fn sidecar(kind: &str, key: &str, pointer: &str, extension: &str) -> Result<
 pub fn sidecar_extension(path: &str) -> Option<&str> {
     let name = path.strip_prefix(SIDECARS)?.strip_prefix("/s~")?;
     name.rsplit_once('.').map(|(_, extension)| extension)
+}
+
+/// Whether a checkout path below the tree's directory is one a writer of the checkout owns (spec
+/// p2/37 R2, p3/15 C5): an item file, a sidecar, or `overlay`, the selected environment's overlay.
+/// Every other file, other environments' overlays included, belongs to the repository. `kn config
+/// pull` and the git connector both decide with this one function.
+pub fn managed(relative: &str, overlay: &str) -> bool {
+    relative == overlay || parse_item(relative).is_ok() || sidecar_extension(relative).is_some()
 }
 
 /// Checks a relative path of a received file set: portable ASCII, at most [`MAX_PATH_BYTES`],

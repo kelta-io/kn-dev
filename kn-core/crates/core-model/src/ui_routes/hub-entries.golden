@@ -3,6 +3,7 @@
 core.collections dataModel
 core.components userInterface
 core.config-dictionary dataModel
+core.config-git dataModel
 core.credentials administration
 core.flow-runs automation
 core.flows automation

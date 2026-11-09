@@ -146,6 +146,8 @@ pub fn check_definition(definition: &Definition, namespaces: &[String]) -> Vec<S
     }
     problems.extend(unit_problem(definition));
     problems.extend(platform_credential_problem(definition));
+    problems.extend(tenant_credential_problem(definition));
+    problems.extend(local_problem(definition));
     problems
 }
 
@@ -172,6 +174,24 @@ pub fn platform_credential_problem(definition: &Definition) -> Option<String> {
              platform credential allows the scope platform alone (spec p3/05 C12)"
         )
     })
+}
+
+/// Spec p3/15 C1: a tenant credential is named only by its own tenant, so a definition whose
+/// schema references one (`x-kn-ref` of type `credentials`) allows the scope tenant alone.
+pub fn tenant_credential_problem(definition: &Definition) -> Option<String> {
+    let reference = crate::service::tenant_credential_types(&definition.schema);
+    (reference.is_some() && definition.allowed_scopes != [Scope::Tenant]).then(|| {
+        format!(
+            "a definition that names a tenant credential ({}) allows the scope tenant alone (spec p3/15 C1)",
+            crate::service::TENANT_CREDENTIALS
+        )
+    })
+}
+
+/// Spec p3/15 C2: a local definition allows the scope tenant alone.
+pub fn local_problem(definition: &Definition) -> Option<String> {
+    (definition.local && definition.allowed_scopes != [Scope::Tenant])
+        .then(|| "a local definition allows the scope tenant alone (spec p3/15 C2)".to_owned())
 }
 
 /// C15: a key ending in a unit holds an integer; a duration key ends in a unit.
@@ -581,7 +601,7 @@ impl core_metadata::config::PlatformRows for DefinitionRows {
                 .get("key")
                 .and_then(serde_json::Value::as_str)
                 .and_then(|key| registry.definition(key))
-                .is_some_and(|d| d.protected || d.exposure == kn_settings::Exposure::Platform)
+                .is_some_and(|d| d.protected || d.local || d.exposure == kn_settings::Exposure::Platform)
     }
 
     fn guard_setting(&self, kind: &str, record: &core_metadata::store::Record) -> bool {

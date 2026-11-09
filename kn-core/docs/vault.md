@@ -83,7 +83,7 @@ list `platform` in its `scopes`. Deleting a credential a platform setting names
 
 A capability is the only way a stored secret is opened for use, and the only answer that holds
 one. It is code, not data: it names its consumer, picks the credential from its own source and
-checks it. The one capability is `notify.smtp`:
+checks it. The platform's capability is `notify.smtp`:
 
 `POST /internal/vault/capabilities/notify.smtp/reads` (internal token; kn-notify only) answers the
 platform credential `notify.smtp.credential` names: `credential`, `credentialType`, `properties`
@@ -98,6 +98,28 @@ and `secret`, with `Cache-Control: no-store`. It refuses with `422`:
 No handler or layer logs a request or answer body. A read sets `lastUsedAt` at most once a minute
 and counts `kn_vault_reads_total{capability, outcome}`.
 
+### `config.git` (spec p3/15 C12)
+
+The second capability is in process: its one consumer is kn-core's git connector
+(`kn_core::config_git`, [`config-git.md`](config-git.md)), so it has no internal route.
+`kn_core::vault::config_git::Capability::open` opens a tenant's `github-token`:
+
+- for a push, the credential the push copied when it was queued (`Which::Copied`, by id), read by
+  the push's requester (`Reader::User`);
+- for drift, the credential `config.git.credential` names (`Which::Named`: the tenant setting,
+  never a caller's choice), read by the drift writer (`Reader::Drift`).
+
+It refuses another type, an inactive credential, a missing secret and an envelope that does not
+open, all `CREDENTIAL_UNAVAILABLE`. Its destination check is the credential's own binding: it
+answers the normalized `apiBaseUrl` and `repository` beside the token (a `Secret<String>`), and
+the connector builds its one client from them, which forms every URL as
+`<apiBaseUrl>/repos/<owner>/<name>/<path>` with each segment percent-encoded. Nothing else in
+kn-core receives the token, which lives for one push attempt or one drift run.
+
+A tenant setting may name a tenant credential (`x-kn-ref` of type `credentials`): the write checks
+it exists and has an accepted type, read `FOR SHARE` in the write's `TenantTx`, and deleting a
+credential a tenant value names is `409 IN_USE` (the `vault-connected` delete guard).
+
 ## Audit of reads (C19)
 
 Reads are audited through a coalescing window (spec p2/11) per credential, capability and consumer
@@ -105,6 +127,12 @@ over `vault.read-audit-window-seconds` (`platform_credential_read_window`). The 
 `platform-credential.read` entry with `coalescing.phase: first`. The window closes with a second
 entry, `phase: closed`, carrying `repeats` (the reads after the first, `0` included). The read that
 finds a window past its end closes it, and the background task `vault read windows` closes the rest.
+
+A tenant credential's reads (`config.git`) use the same windows in the tenant's
+`credential_read_window`, one per credential, capability, consumer and principal, audited
+`vault-credential.read` in the tenant's audit stream with the acting principal (the push's
+requester, or the drift writer). The background task `vault tenant read windows` closes them, one
+`TenantTx` per tenant.
 
 ## Keys and rotation (C6)
 

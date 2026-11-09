@@ -15957,6 +15957,25 @@
         {
           "area": "setup",
           "chrome": "setup",
+          "description": "Connect a repository, save the configuration to git and see drift",
+          "enabled": true,
+          "icon": "history",
+          "name": "core.config-git",
+          "path": "/config-git",
+          "permissions": [
+            "CUSTOMIZE_APPLICATION"
+          ],
+          "setupCategory": "dataModel",
+          "sortOrder": 45,
+          "target": {
+            "kind": "view",
+            "ref": "core.config-git"
+          },
+          "title": "Git"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
           "enabled": true,
           "name": "core.resources.records",
           "path": "/resources/:collection",
@@ -25756,6 +25775,33 @@
               {
                 "componentVersion": "1.0.0",
                 "events": {},
+                "id": "config-git",
+                "kind": "component",
+                "props": {
+                  "scheduledJobRoute": "core.resources.record"
+                },
+                "slots": {},
+                "type": "kn.config-git"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "The git connection, Save to git, the saves and, for MANAGE_WORKFLOWS readers, the latest drift run (spec p3/15 C15).",
+          "displayName": "Git",
+          "name": "core.config-git",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
                 "id": "header",
                 "kind": "component",
                 "props": {
@@ -27007,6 +27053,92 @@
           "timeoutSeconds": 600
         },
         {
+          "description": "Compares the tenant's export with the git connection's base branch head and records what a save would change, as counts (kn-dev spec p3/15 C9). Without a connection it does nothing; it never writes to git.",
+          "displayName": "Git drift",
+          "key": "core.config-git.drift",
+          "outputSchema": {
+            "additionalProperties": false,
+            "else": {
+              "maxProperties": 1
+            },
+            "if": {
+              "properties": {
+                "configured": {
+                  "const": true
+                }
+              }
+            },
+            "properties": {
+              "baseBranch": {
+                "maxLength": 200,
+                "type": "string"
+              },
+              "commit": {
+                "pattern": "^[0-9a-f]{40}$",
+                "type": "string"
+              },
+              "configured": {
+                "description": "`config.git.credential` names a credential.",
+                "type": "boolean"
+              },
+              "environment": {
+                "pattern": "^[a-z][a-z0-9-]{0,62}$",
+                "type": "string"
+              },
+              "inSync": {
+                "type": "boolean"
+              },
+              "removed": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "repository": {
+                "maxLength": 201,
+                "type": "string"
+              },
+              "unchanged": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "written": {
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "configured"
+            ],
+            "then": {
+              "required": [
+                "inSync",
+                "environment",
+                "repository",
+                "baseBranch",
+                "commit",
+                "written",
+                "removed",
+                "unchanged"
+              ]
+            },
+            "type": "object"
+          },
+          "owner": "core",
+          "parametersSchema": {
+            "additionalProperties": false,
+            "type": "object"
+          },
+          "retry": {
+            "backoffSeconds": 300,
+            "maxAttempts": 2
+          },
+          "runsAs": "system",
+          "scopes": [
+            "tenant"
+          ],
+          "since": "p3/15",
+          "timeoutSeconds": 300
+        },
+        {
           "description": "Deletes config and record versions older than history.retention.max-age-days, and beyond history.retention.max-versions-per-record when set; a record's newest version stays. Dry-run counts only (history.retention.dry-run).",
           "displayName": "History retention",
           "key": "core.history.retention",
@@ -27427,6 +27559,17 @@
           "jobType": "core.flow-runs.retention",
           "missedRuns": "once",
           "name": "flow-runs-retention",
+          "overlap": "skip",
+          "parameters": {},
+          "timeZone": "UTC"
+        },
+        {
+          "active": true,
+          "cron": "41 4 * * *",
+          "description": "Daily drift between this environment and its git base branch (spec p3/15 C9).",
+          "jobType": "core.config-git.drift",
+          "missedRuns": "once",
+          "name": "config-git-drift",
           "overlap": "skip",
           "parameters": {},
           "timeZone": "UTC"
@@ -28845,6 +28988,225 @@
         "MANAGE_CREDENTIALS"
       ],
       "table": "credential_test"
+    },
+    {
+      "description": "One save of the tenant's configuration to git (spec p3/15 C3-C8): written by POST /api/config-git-pushes and its queue job, never edited. The row also keeps, unexposed, the connection copied at the request. Only the newest config.git.pushes.keep rows of a tenant are kept. Not config: in no tree, export or bundle.",
+      "displayName": "Saves to git",
+      "fieldGrants": false,
+      "fields": [
+        {
+          "description": "The commit subject and the pull request title; empty: the ui-messages entry core.configGit.commitTitle.",
+          "name": "title",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 200,
+            "pattern": "^[^\\r\\n]+$"
+          }
+        },
+        {
+          "description": "QUEUED, RUNNING, SUCCEEDED or FAILED.",
+          "enum": [
+            "QUEUED",
+            "RUNNING",
+            "SUCCEEDED",
+            "FAILED"
+          ],
+          "name": "status",
+          "required": true,
+          "type": "STRING"
+        },
+        {
+          "description": "On SUCCEEDED: COMMITTED or NO_CHANGES.",
+          "enum": [
+            "COMMITTED",
+            "NO_CHANGES"
+          ],
+          "name": "outcome",
+          "type": "STRING"
+        },
+        {
+          "description": "On FAILED: why (spec p3/15 C11).",
+          "enum": [
+            "CREDENTIAL_UNAVAILABLE",
+            "DESTINATION_BLOCKED",
+            "UNREACHABLE",
+            "TIMEOUT",
+            "TLS_FAILED",
+            "GIT_RATE_LIMITED",
+            "REJECTED",
+            "INSUFFICIENT_ACCESS",
+            "GIT_REPOSITORY_NOT_FOUND",
+            "GIT_REPOSITORY_EMPTY",
+            "GIT_REPOSITORY_PUBLIC",
+            "GIT_BRANCH_NOT_FOUND",
+            "GIT_BRANCH_CONFLICT",
+            "GIT_BRANCH_MOVED",
+            "GIT_TREE_UNSUPPORTED",
+            "GIT_TREE_TOO_LARGE",
+            "GIT_SERVER_ERROR",
+            "UNEXPECTED_ANSWER",
+            "NOT_PERMITTED",
+            "CONFIG_GIT_CONNECTION_CHANGED",
+            "EXPORT_LIMIT_EXCEEDED",
+            "EXPORT_REFERENCE_UNRESOLVED",
+            "EXPORT_PATH_UNREPRESENTABLE",
+            "EXPORT_INCOMPLETE_VISIBILITY",
+            "DEADLINE_EXCEEDED",
+            "ABANDONED",
+            "INTERNAL_ERROR"
+          ],
+          "name": "errorCode",
+          "type": "STRING"
+        },
+        {
+          "description": "The copied config.git.environment.",
+          "name": "environment",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 63,
+            "pattern": "^[a-z][a-z0-9-]{0,62}$"
+          }
+        },
+        {
+          "column": "credential_name",
+          "description": "The copied credential's name, never its secret.",
+          "name": "credential",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100
+          }
+        },
+        {
+          "description": "The credential's repository binding, owner/name.",
+          "name": "repository",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 201
+          }
+        },
+        {
+          "description": "The base branch, once known.",
+          "name": "baseBranch",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 200
+          }
+        },
+        {
+          "description": "The base branch's head, once read.",
+          "name": "baseCommit",
+          "type": "STRING",
+          "validation": {
+            "pattern": "^[0-9a-f]{40}$"
+          }
+        },
+        {
+          "description": "The save branch, <branch-prefix><environment>.",
+          "name": "branch",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 163
+          }
+        },
+        {
+          "column": "commit_sha",
+          "description": "The commit the save branch was moved to.",
+          "name": "commit",
+          "type": "STRING",
+          "validation": {
+            "pattern": "^[0-9a-f]{40}$"
+          }
+        },
+        {
+          "description": "The open pull request kept or created; on NO_CHANGES, the one closed, if any.",
+          "name": "pullRequestNumber",
+          "type": "INTEGER",
+          "validation": {
+            "minValue": 1.0
+          }
+        },
+        {
+          "description": "<web origin>/<owner>/<name>/pull/<number>, derived, never read from GitHub (spec p3/15 C13).",
+          "name": "pullRequestUrl",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 2000
+          }
+        },
+        {
+          "description": "Files written.",
+          "name": "written",
+          "type": "INTEGER",
+          "validation": {
+            "minValue": 0.0
+          }
+        },
+        {
+          "description": "Files removed.",
+          "name": "removed",
+          "type": "INTEGER",
+          "validation": {
+            "minValue": 0.0
+          }
+        },
+        {
+          "description": "Files unchanged.",
+          "name": "unchanged",
+          "type": "INTEGER",
+          "validation": {
+            "minValue": 0.0
+          }
+        },
+        {
+          "description": "Attempts started.",
+          "name": "attempts",
+          "required": true,
+          "type": "INTEGER",
+          "validation": {
+            "minValue": 0.0
+          }
+        },
+        {
+          "description": "When the save was asked.",
+          "name": "queuedAt",
+          "required": true,
+          "type": "DATETIME"
+        },
+        {
+          "description": "The start of the latest attempt.",
+          "name": "startedAt",
+          "type": "DATETIME"
+        },
+        {
+          "description": "When file content first left for GitHub (audited config-git.content-sent).",
+          "name": "contentSentAt",
+          "type": "DATETIME"
+        },
+        {
+          "description": "When the push ended.",
+          "name": "finishedAt",
+          "type": "DATETIME"
+        },
+        {
+          "column": "requested_by_id",
+          "description": "The user who asked.",
+          "name": "requestedBy",
+          "reference": {
+            "collection": "users"
+          },
+          "type": "LOOKUP"
+        }
+      ],
+      "kind": "log",
+      "name": "config-git-pushes",
+      "readOnly": true,
+      "readPermission": [
+        "VIEW_SETUP"
+      ],
+      "table": "config_git_push"
     },
     {
       "apply": "seed",
@@ -31545,6 +31907,260 @@
             "type": "string"
           },
           "writePermission": "CUSTOMIZE_APPLICATION"
+        },
+        {
+          "allowedScopes": [
+            "tenant"
+          ],
+          "category": "config.git",
+          "default": null,
+          "description": "P3/15 C1: the name of the tenant's `github-token` credential (`/api/credentials`) that saves to git and drift use; its binding properties `apiBaseUrl` and `repository` are the destination. Null: not connected. Choosing it is a vault decision (`MANAGE_CREDENTIALS`), and the credential cannot be deleted while this names it (`409 IN_USE`). Local and a guard setting: never in a tree, and a personal access token cannot change it.",
+          "exposure": "admin",
+          "guard": true,
+          "key": "config.git.credential",
+          "label": "Git credential",
+          "local": true,
+          "schema": {
+            "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-kn-ref": {
+              "by": "key",
+              "credentialTypes": [
+                "github-token"
+              ],
+              "onDelete": "restrict",
+              "scope": "tenant",
+              "type": "credentials"
+            }
+          },
+          "writePermission": "MANAGE_CREDENTIALS"
+        },
+        {
+          "allowedScopes": [
+            "tenant"
+          ],
+          "category": "config.git",
+          "default": "",
+          "description": "P3/15 C1: the branch pull requests target and drift compares with; empty for the repository's default branch. 1 to 10 parts joined by `/`; a part is letters, digits, `_`, `-` and inner single dots, and never ends in `.lock`. Local and a guard setting.",
+          "exposure": "admin",
+          "guard": true,
+          "key": "config.git.branch",
+          "label": "Git base branch",
+          "local": true,
+          "schema": {
+            "maxLength": 200,
+            "pattern": "^([A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+)*(/[A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+)*){0,9})?$",
+            "type": "string",
+            "x-kn-check": "git-ref-name"
+          },
+          "writePermission": "CUSTOMIZE_APPLICATION"
+        },
+        {
+          "allowedScopes": [
+            "tenant"
+          ],
+          "category": "config.git",
+          "default": ".",
+          "description": "P3/15 C1: the directory in the repository that holds the tree, the value `kn config pull --path` takes: `.` for the repository's root, else a relative path by the tree's path rules (spec p2/20). Local and a guard setting.",
+          "exposure": "admin",
+          "guard": true,
+          "key": "config.git.path",
+          "label": "Git tree path",
+          "local": true,
+          "schema": {
+            "maxLength": 1024,
+            "minLength": 1,
+            "pattern": "^(\\.|([A-Za-z0-9_%~-][A-Za-z0-9_%~.-]*|\\.[A-Za-z0-9_%~-][A-Za-z0-9_%~.-]*|\\.\\.[A-Za-z0-9_%~.-]+)(/([A-Za-z0-9_%~-][A-Za-z0-9_%~.-]*|\\.[A-Za-z0-9_%~-][A-Za-z0-9_%~.-]*|\\.\\.[A-Za-z0-9_%~.-]+))*)$",
+            "type": "string"
+          },
+          "writePermission": "CUSTOMIZE_APPLICATION"
+        },
+        {
+          "allowedScopes": [
+            "tenant"
+          ],
+          "category": "config.git",
+          "default": "default",
+          "description": "P3/15 C1: this environment's overlay label: a save writes `environments/e~<label>.json` and keeps every other overlay; the save branch ends in it. Local and a guard setting.",
+          "exposure": "admin",
+          "guard": true,
+          "key": "config.git.environment",
+          "label": "Git environment",
+          "local": true,
+          "schema": {
+            "maxLength": 63,
+            "pattern": "^[a-z][a-z0-9-]{0,62}$",
+            "type": "string"
+          },
+          "writePermission": "CUSTOMIZE_APPLICATION"
+        },
+        {
+          "allowedScopes": [
+            "tenant"
+          ],
+          "category": "config.git",
+          "default": "kelta/save/",
+          "description": "P3/15 C1, C7: the save branch is this prefix and the environment label. 1 to 5 parts, each followed by `/`; a part never ends in `.lock`. Local and a guard setting.",
+          "exposure": "admin",
+          "guard": true,
+          "key": "config.git.branch-prefix",
+          "label": "Git save branch prefix",
+          "local": true,
+          "schema": {
+            "maxLength": 100,
+            "pattern": "^([A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+)*/){1,5}$",
+            "type": "string",
+            "x-kn-check": "git-ref-name"
+          },
+          "writePermission": "CUSTOMIZE_APPLICATION"
+        },
+        {
+          "allowedScopes": [
+            "tenant"
+          ],
+          "category": "config.git",
+          "default": false,
+          "description": "P3/15 C5: a save to a repository GitHub reports as public fails `GIT_REPOSITORY_PUBLIC` unless this is true, since it would publish the tenant's whole configuration. A vault decision (`MANAGE_CREDENTIALS`). Local and a guard setting.",
+          "exposure": "admin",
+          "guard": true,
+          "key": "config.git.allow-public-repository",
+          "label": "Allow a public git repository",
+          "local": true,
+          "schema": {
+            "type": "boolean"
+          },
+          "writePermission": "MANAGE_CREDENTIALS"
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "config.git",
+          "default": 15000,
+          "description": "P3/15 C13: the bound on one GitHub call (connect and answer); past it the call is `TIMEOUT`.",
+          "exposure": "platform",
+          "key": "config.git.call-timeout-ms",
+          "label": "Git call timeout",
+          "schema": {
+            "maximum": 60000,
+            "minimum": 1000,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "config.git",
+          "default": 180,
+          "description": "P3/15 C8, C9: the bound on one push attempt (`DEADLINE_EXCEEDED`) and on a drift run, with the run's own timeout.",
+          "exposure": "platform",
+          "key": "config.git.deadline-seconds",
+          "label": "Git attempt deadline",
+          "schema": {
+            "maximum": 900,
+            "minimum": 30,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "config.git",
+          "default": 33554432,
+          "description": "P3/15 C5, C13: the most bytes one GitHub answer may have; a larger tree listing is `GIT_TREE_TOO_LARGE`, any other answer `UNEXPECTED_ANSWER`.",
+          "exposure": "platform",
+          "key": "config.git.max-response-bytes",
+          "label": "Git answer size limit",
+          "schema": {
+            "maximum": 268435456,
+            "minimum": 1048576,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "config.git",
+          "default": 16777216,
+          "description": "P3/15 C6: the most bytes one tree call carries; a larger change set is sent as several tree calls, each based on the previous tree.",
+          "exposure": "platform",
+          "key": "config.git.max-request-bytes",
+          "label": "Git request size limit",
+          "schema": {
+            "maximum": 67108864,
+            "minimum": 1048576,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "config.git",
+          "default": 20000,
+          "description": "P3/15 C5: the most entries the listing under the tree path may have; more is `GIT_TREE_TOO_LARGE`.",
+          "exposure": "platform",
+          "key": "config.git.max-tree-entries",
+          "label": "Git tree entry limit",
+          "schema": {
+            "maximum": 100000,
+            "minimum": 100,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "config.git",
+          "default": 3,
+          "description": "P3/15 C8: the attempts of one push's queue job; only `UNREACHABLE`, `TIMEOUT` and `GIT_SERVER_ERROR` are retried.",
+          "exposure": "platform",
+          "key": "config.git.push.max-attempts",
+          "label": "Git push attempts",
+          "schema": {
+            "maximum": 10,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "config.git",
+          "default": 30,
+          "description": "P3/15 C8: the wait before a push's second attempt, doubled for each later one.",
+          "exposure": "platform",
+          "key": "config.git.push.backoff-seconds",
+          "label": "Git push backoff",
+          "schema": {
+            "maximum": 3600,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "config.git",
+          "default": 100,
+          "description": "P3/15 C3: the newest `config-git-pushes` rows a tenant keeps; older ones are deleted when a push is requested.",
+          "exposure": "platform",
+          "key": "config.git.pushes.keep",
+          "label": "Git pushes kept",
+          "schema": {
+            "maximum": 1000,
+            "minimum": 1,
+            "type": "integer"
+          }
         },
         {
           "allowedScopes": [

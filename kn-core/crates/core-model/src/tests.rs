@@ -46,6 +46,7 @@ fn every_collection_is_served_at_api_name() {
             "credential-types",
             "credentials",
             "credential-tests",
+            "config-git-pushes",
             "permissions",
             "trigger-types",
             "flow-tools",

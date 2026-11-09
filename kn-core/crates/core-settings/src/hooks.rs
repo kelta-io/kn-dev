@@ -308,11 +308,19 @@ impl ValidatorHook for ValueValidator {
             let value = after.get("value").cloned().unwrap_or(Value::Null);
             let checked = service::definition(&view, key)
                 .and_then(|d| service::scope_allowed(d, scope).map(|()| d))
-                .and_then(|d| service::value_ok(d, &value, scope, &view));
-            Ok(match checked {
-                Ok(()) => Vec::new(),
-                Err(failure) => field_errors(&failure),
-            })
+                .and_then(|d| service::value_ok(d, &value, scope, &view).map(|()| d));
+            let types = match checked {
+                Ok(definition) => service::tenant_credential_types(&definition.schema),
+                Err(failure) => return Ok(field_errors(&failure)),
+            };
+            // Spec p3/15 C1: a value naming a tenant credential names one of this tenant's, of an
+            // accepted type, locked in this write's transaction, whichever route writes it.
+            if let (Some(types), Value::String(name), Tx::Tenant(tenant)) = (types, &value, &mut *tx)
+                && let Err(failure) = service::check_tenant_credential(tenant, name, &types).await
+            {
+                return Ok(field_errors(&failure));
+            }
+            Ok(Vec::new())
         })
     }
 

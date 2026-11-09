@@ -513,6 +513,120 @@ pub(crate) async fn next_deadline(tx: &mut PlatformTx<'_>) -> Result<Option<i64>
     .await
 }
 
+/// The columns of a tenant window: a [`WindowRow`] and its principal.
+macro_rules! tenant_window_columns {
+    () => {
+        "id, credential_id, credential_name, capability, consumer, \
+         (EXTRACT(EPOCH FROM ends_at) * 1000000)::bigint, first_event_id, repeats, principal"
+    };
+}
+
+type TenantWindowRow = (Uuid, Uuid, String, String, String, i64, Uuid, i64, String);
+
+fn tenant_window(row: TenantWindowRow) -> (Window, String) {
+    let (id, credential, name, capability, consumer, ends_at, first_event, repeats, principal) = row;
+    (
+        window((
+            id,
+            credential,
+            name,
+            capability,
+            consumer,
+            ends_at,
+            first_event,
+            repeats,
+        )),
+        principal,
+    )
+}
+
+/// [`read_window`] for a tenant credential (spec p3/15 C12): one window per credential,
+/// capability, consumer and `principal` (`user:<id>` or `system`), in the reading `TenantTx`.
+pub(crate) async fn tenant_read_window(
+    tx: &mut TenantTx<'_>,
+    credential: Uuid,
+    name: &str,
+    capability: &str,
+    consumer: &str,
+    principal: &str,
+    seconds: u64,
+) -> Result<(Option<Window>, Read), sqlx::Error> {
+    let tenant = tx.tenant().as_uuid();
+    let found: Option<(Uuid, bool)> = sqlx::query_as(
+        "SELECT id, ends_at > clock_timestamp() FROM credential_read_window \
+         WHERE tenant_id = $1 AND credential_id = $2 AND capability = $3 AND consumer = $4 AND principal = $5 \
+         FOR UPDATE",
+    )
+    .bind(tenant)
+    .bind(credential)
+    .bind(capability)
+    .bind(consumer)
+    .bind(principal)
+    .fetch_optional(tx.conn())
+    .await?;
+    let mut closed = None;
+    if let Some((id, open)) = found {
+        if open {
+            sqlx::query("UPDATE credential_read_window SET repeats = repeats + 1 WHERE tenant_id = $1 AND id = $2")
+                .bind(tenant)
+                .bind(id)
+                .execute(tx.conn())
+                .await?;
+            return Ok((None, Read::Repeated));
+        }
+        let row: TenantWindowRow = sqlx::query_as(concat!(
+            "DELETE FROM credential_read_window WHERE tenant_id = $1 AND id = $2 RETURNING ",
+            tenant_window_columns!()
+        ))
+        .bind(tenant)
+        .bind(id)
+        .fetch_one(tx.conn())
+        .await?;
+        closed = Some(tenant_window(row).0);
+    }
+    #[allow(clippy::cast_precision_loss)] // at most 86400
+    let seconds = seconds as f64;
+    let opened: TenantWindowRow = sqlx::query_as(concat!(
+        "INSERT INTO credential_read_window (id, tenant_id, credential_id, credential_name, capability, consumer, \
+             principal, opened_at, ends_at, first_event_id, repeats) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, clock_timestamp(), clock_timestamp() + make_interval(secs => $8), $9, 0) \
+         RETURNING ",
+        tenant_window_columns!()
+    ))
+    .bind(Uuid::now_v7())
+    .bind(tenant)
+    .bind(credential)
+    .bind(name)
+    .bind(capability)
+    .bind(consumer)
+    .bind(principal)
+    .bind(seconds)
+    .bind(Uuid::now_v7())
+    .fetch_one(tx.conn())
+    .await?;
+    Ok((closed, Read::Opened(tenant_window(opened).0)))
+}
+
+/// Takes up to `limit` of the transaction's tenant's windows past their deadline out of the
+/// table, each with its principal, skipping a window another closer holds.
+pub(crate) async fn tenant_due_windows(
+    tx: &mut TenantTx<'_>,
+    limit: i64,
+) -> Result<Vec<(Window, String)>, sqlx::Error> {
+    let rows: Vec<TenantWindowRow> = sqlx::query_as(concat!(
+        "DELETE FROM credential_read_window WHERE tenant_id = $1 AND id IN \
+             (SELECT id FROM credential_read_window WHERE tenant_id = $1 AND ends_at <= clock_timestamp() \
+              ORDER BY ends_at LIMIT $2 FOR UPDATE SKIP LOCKED) \
+         RETURNING ",
+        tenant_window_columns!()
+    ))
+    .bind(tx.tenant().as_uuid())
+    .bind(limit)
+    .fetch_all(tx.conn())
+    .await?;
+    Ok(rows.into_iter().map(tenant_window).collect())
+}
+
 /// One sealed vault row, for `kn-core protection`: its credential, type, properties and envelope.
 #[derive(Clone)]
 pub(crate) struct SealedRow {

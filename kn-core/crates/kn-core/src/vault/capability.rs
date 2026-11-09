@@ -97,7 +97,7 @@ impl Metrics {
         }
     }
 
-    fn count(&self, capability: &str, outcome: &str) {
+    pub(crate) fn count(&self, capability: &str, outcome: &str) {
         self.reads.add(
             1,
             &[

@@ -184,7 +184,7 @@ fn hex(text: &str) -> String {
 }
 
 /// Every table of every schema whose rows hold `canary`, as text or as the bytes of a `bytea`.
-async fn tables_holding(h: &Harness, canary: &str) -> Vec<String> {
+pub(super) async fn tables_holding(h: &Harness, canary: &str) -> Vec<String> {
     let mut admin = h.tdb.admin().await;
     let tables: Vec<(String, String)> = sqlx::query_as(
         "SELECT table_schema::text, table_name::text FROM information_schema.tables \
@@ -210,7 +210,7 @@ async fn tables_holding(h: &Harness, canary: &str) -> Vec<String> {
 }
 
 /// Every JetStream message (every stream) whose subject, headers or payload holds `canary`.
-async fn messages_holding(h: &Harness, canary: &str) -> Vec<String> {
+pub(super) async fn messages_holding(h: &Harness, canary: &str) -> Vec<String> {
     let jetstream = h.nats.jetstream();
     let names: Vec<String> = jetstream.stream_names().try_collect().await.unwrap();
     let mut holding = Vec::new();

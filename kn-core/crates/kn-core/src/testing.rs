@@ -221,12 +221,9 @@ pub(crate) fn outbound(notify: Option<url::Url>) -> crate::config::Outbound {
     }
 }
 
-/// A local HTTPS server on `127.0.0.1` with the test-only `localhost` certificate (kn-egress's
-/// approach): every connection gets `answer`, a whole HTTP/1.1 answer. Returns its port and the
-/// request heads it read.
-pub(crate) async fn https_server(answer: String) -> (u16, Arc<std::sync::Mutex<Vec<String>>>) {
+/// A TLS acceptor with the test-only `localhost` certificate (kn-egress's approach).
+fn localhost_acceptor() -> tokio_rustls::TlsAcceptor {
     use rustls_pki_types::pem::PemObject;
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
     let certs: Vec<rustls_pki_types::CertificateDer<'static>> =
         rustls_pki_types::CertificateDer::pem_slice_iter(include_bytes!("../tests/fixtures/localhost.test-only.pem"))
             .collect::<Result<_, _>>()
@@ -242,7 +239,15 @@ pub(crate) async fn https_server(answer: String) -> (u16, Arc<std::sync::Mutex<V
         .with_no_client_auth()
         .with_single_cert(certs, key)
         .unwrap_or_else(|e| panic!("the server config: {e}"));
-    let acceptor = tokio_rustls::TlsAcceptor::from(Arc::new(config));
+    tokio_rustls::TlsAcceptor::from(Arc::new(config))
+}
+
+/// A local HTTPS server on `127.0.0.1` with the test-only `localhost` certificate (kn-egress's
+/// approach): every connection gets `answer`, a whole HTTP/1.1 answer. Returns its port and the
+/// request heads it read.
+pub(crate) async fn https_server(answer: String) -> (u16, Arc<std::sync::Mutex<Vec<String>>>) {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let acceptor = localhost_acceptor();
     let listener = TcpListener::bind("127.0.0.1:0")
         .await
         .unwrap_or_else(|e| panic!("bind: {e}"));
@@ -276,6 +281,106 @@ pub(crate) async fn https_server(answer: String) -> (u16, Arc<std::sync::Mutex<V
         }
     });
     (port, heads)
+}
+
+/// The in-memory GitHub of `core_config_git::testing` behind a local HTTPS server (the test-only
+/// `localhost` certificate), so a push goes through core's real egress (spec p3/15 §6: "a local
+/// stand-in"). One request per connection, answered with `connection: close`. Returns its port
+/// and the fake, whose API base is `https://localhost:<port>`.
+pub(crate) async fn https_github() -> (u16, Arc<core_config_git::testing::FakeGitHub>) {
+    use core_config_git::transport::{HttpRequest, Transport as _};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let acceptor = localhost_acceptor();
+    let listener = TcpListener::bind("127.0.0.1:0")
+        .await
+        .unwrap_or_else(|e| panic!("bind: {e}"));
+    let port = listener.local_addr().unwrap_or_else(|e| panic!("addr: {e}")).port();
+    let base = url::Url::parse(&format!("https://localhost:{port}")).unwrap_or_else(|e| panic!("the base: {e}"));
+    let fake = core_config_git::testing::FakeGitHub::new(&base, Arc::new(core_config_git::client::SystemClock));
+    let serving = fake.clone();
+    tokio::spawn(async move {
+        loop {
+            let Ok((tcp, _)) = listener.accept().await else {
+                return;
+            };
+            let (acceptor, fake, base) = (acceptor.clone(), serving.clone(), base.clone());
+            tokio::spawn(async move {
+                let Ok(mut tls) = acceptor.accept(tcp).await else {
+                    return;
+                };
+                let mut read = Vec::new();
+                let mut buf = [0u8; 16 * 1024];
+                let end = loop {
+                    if let Some(at) = read.windows(4).position(|w| w == b"\r\n\r\n") {
+                        break at + 4;
+                    }
+                    match tls.read(&mut buf).await {
+                        Ok(0) | Err(_) => return,
+                        Ok(n) => read.extend_from_slice(&buf[..n]),
+                    }
+                };
+                let head = String::from_utf8_lossy(&read[..end]).into_owned();
+                let mut lines = head.split("\r\n");
+                let mut start = lines.next().unwrap_or_default().split(' ');
+                let (Some(method), Some(target)) = (start.next(), start.next()) else {
+                    return;
+                };
+                let mut headers = http::HeaderMap::new();
+                for line in lines.filter(|line| !line.is_empty()) {
+                    if let Some((name, value)) = line.split_once(':')
+                        && let (Ok(name), Ok(value)) = (
+                            http::HeaderName::from_bytes(name.trim().as_bytes()),
+                            http::HeaderValue::from_str(value.trim()),
+                        )
+                    {
+                        headers.append(name, value);
+                    }
+                }
+                let length = headers
+                    .get(http::header::CONTENT_LENGTH)
+                    .and_then(|v| v.to_str().ok())
+                    .and_then(|v| v.parse::<usize>().ok())
+                    .unwrap_or(0);
+                let mut body = read[end..].to_vec();
+                while body.len() < length {
+                    match tls.read(&mut buf).await {
+                        Ok(0) | Err(_) => return,
+                        Ok(n) => body.extend_from_slice(&buf[..n]),
+                    }
+                }
+                let (Ok(method), Ok(url)) = (http::Method::from_bytes(method.as_bytes()), base.join(target)) else {
+                    return;
+                };
+                let request = HttpRequest {
+                    method,
+                    url,
+                    headers,
+                    body: (length > 0).then(|| bytes::Bytes::from(body)),
+                };
+                let Ok(answer) = fake.send(request, usize::MAX, Duration::from_secs(60)).await else {
+                    return;
+                };
+                let mut out = format!(
+                    "HTTP/1.1 {} {}\r\n",
+                    answer.status.as_u16(),
+                    answer.status.canonical_reason().unwrap_or("")
+                );
+                for (name, value) in &answer.headers {
+                    if name != http::header::CONTENT_LENGTH && name != http::header::CONNECTION {
+                        out.push_str(&format!("{}: {}\r\n", name, value.to_str().unwrap_or("")));
+                    }
+                }
+                out.push_str(&format!(
+                    "content-length: {}\r\nconnection: close\r\n\r\n",
+                    answer.body.len()
+                ));
+                let _ = tls.write_all(out.as_bytes()).await;
+                let _ = tls.write_all(&answer.body).await;
+                let _ = tls.shutdown().await;
+            });
+        }
+    });
+    (port, fake)
 }
 
 pub(crate) const INTERNAL_TOKEN: &str = "test-internal-token-0123456789abcdef";

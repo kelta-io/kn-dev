@@ -2925,6 +2925,7 @@ mod page_links;
 mod runtime_faults;
 
 mod config_export;
+mod config_git;
 mod config_plan;
 mod lifecycle_builds;
 mod message_templates;

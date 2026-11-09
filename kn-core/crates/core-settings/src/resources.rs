@@ -45,6 +45,8 @@ pub fn platform_resources() -> Vec<PlatformResource> {
                 defaulted("userEditable", "BOOLEAN", json!(false)),
                 defaulted("protected", "BOOLEAN", json!(false)),
                 defaulted("guard", "BOOLEAN", json!(false)),
+                // Spec p3/15 C2: the values stay in their environment.
+                defaulted("local", "BOOLEAN", json!(false)),
                 defaulted("secret", "BOOLEAN", json!(false)),
                 defaulted("restartRequired", "BOOLEAN", json!(false)),
                 // Spec p2/06: how a quota's usage is counted; absent on every other setting.
