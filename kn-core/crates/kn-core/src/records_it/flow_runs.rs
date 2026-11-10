@@ -691,4 +691,154 @@ async fn crash_after_a_record_write_writes_once(pool: PgPoolOptions, connect: Pg
     h.stop().await;
 }
 
+/// Records each call's `(step id, call id)`; fails its first `fail_first` calls with
+/// `Test.Fail`; with `hang_first`, its first call never returns.
+#[derive(Default)]
+struct Visits {
+    calls: Mutex<Vec<(Uuid, Uuid)>>,
+    fail_first: usize,
+    hang_first: bool,
+}
+
+impl Visits {
+    fn calls(&self) -> Vec<(Uuid, Uuid)> {
+        self.calls.lock().unwrap().clone()
+    }
+}
+
+impl Tool for Visits {
+    fn call<'a>(&'a self, call: ToolCall<'a>) -> BoxFuture<'a, Result<Value, FlowError>> {
+        async move {
+            let made = {
+                let mut calls = self.calls.lock().unwrap();
+                calls.push((call.step_id, call.call_id));
+                calls.len()
+            };
+            if made == 1 && self.hang_first {
+                futures::future::pending::<()>().await;
+            }
+            if made <= self.fail_first {
+                return Err(FlowError::new("Test.Fail", "the test tool failed"));
+            }
+            Ok(json!({"calls": made}))
+        }
+        .boxed()
+    }
+}
+
+/// Makes every waiting step job due now, as if its backoff had passed; a run's deadline stays.
+async fn due_now(h: &Harness) {
+    let mut admin = h.tdb.admin().await;
+    sqlx::query("UPDATE job_queue SET run_at = now() WHERE lease IS NULL AND kind = $1 AND payload ? 'token'")
+        .bind(core_flow_runs::STEP_KIND)
+        .execute(&mut admin)
+        .await
+        .unwrap();
+}
+
+/// Kn-dev spec p3/10 C3: a Retry is a new step of the same visit: a new step id, the same call
+/// id, so a port tool whose answer was lost repeats nothing.
+#[sqlx::test(migrations = false)]
+async fn a_retry_keeps_the_call_id(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    tool_row(&h, "test.visit").await;
+    let visits = Arc::new(Visits {
+        fail_first: 1,
+        ..Visits::default()
+    });
+    let workers = workers(&h, Tools::new().with("test.visit", visits.clone())).await;
+    let task = json!({"type": "task", "tool": "test.visit", "end": true,
+        "retry": [{"errorEquals": ["Test.Fail"], "intervalSeconds": 30, "maxRetries": 1}]});
+    let id = flow(&h, "retries", prepare_then(task), json!({})).await;
+    let run_id = launch(&h, &id, json!({})).await;
+
+    drain(&workers).await;
+    due_now(&h).await;
+    drain(&workers).await;
+    let ended = run(&h, &run_id).await;
+    assert_eq!(ended["status"], "SUCCEEDED", "{ended}");
+    let calls = visits.calls();
+    assert_eq!(calls.len(), 2, "{calls:?}");
+    assert_ne!(calls[0].0, calls[1].0, "a retry is a new step");
+    assert_eq!(calls[0].1, calls[1].1, "a retry keeps the visit's call id");
+    h.stop().await;
+}
+
+/// Kn-dev spec p3/10 C3: a step job that dies while its tool runs repeats the call with the
+/// same call id.
+#[sqlx::test(migrations = false)]
+async fn a_resume_after_a_crash_keeps_the_call_id(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    tool_row(&h, "test.visit").await;
+    let visits = Arc::new(Visits {
+        hang_first: true,
+        ..Visits::default()
+    });
+    let workers = workers(&h, Tools::new().with("test.visit", visits.clone())).await;
+    let definition = prepare_then(json!({"type": "task", "tool": "test.visit", "end": true}));
+    let id = flow(&h, "resumes", definition, json!({})).await;
+    let run_id = launch(&h, &id, json!({})).await;
+
+    assert!(!crash_after(&workers, Duration::from_secs(5)).await, "Prepare ran");
+    assert!(crash_after(&workers, Duration::from_millis(500)).await, "Work hung");
+    expire_leases(&h).await;
+    drain(&workers).await;
+    let ended = run(&h, &run_id).await;
+    assert_eq!(ended["status"], "SUCCEEDED", "{ended}");
+    let calls = visits.calls();
+    assert_eq!(calls.len(), 2, "{calls:?}");
+    assert_eq!(calls[0], calls[1], "the resume repeats the step and its call id");
+    h.stop().await;
+}
+
+/// Kn-dev spec p3/10 C3: a loop that enters a task state again makes a new call id: each visit
+/// is its own call.
+#[sqlx::test(migrations = false)]
+async fn reentering_a_state_makes_a_new_call_id(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    tool_row(&h, "test.visit").await;
+    let visits = Arc::new(Visits::default());
+    let workers = workers(&h, Tools::new().with("test.visit", visits.clone())).await;
+    let definition = json!({"startAt": "Work", "states": {
+        "Work": {"type": "task", "tool": "test.visit", "resultPath": "$.result", "next": "Again"},
+        "Again": {"type": "choice", "choices": [
+            {"variable": "$.result.calls", "operator": "lt", "value": 2, "next": "Work"}
+        ], "default": "Done"},
+        "Done": {"type": "pass", "end": true},
+    }});
+    let id = flow(&h, "loops", definition, json!({})).await;
+    let run_id = launch(&h, &id, json!({})).await;
+
+    drain(&workers).await;
+    let ended = run(&h, &run_id).await;
+    assert_eq!(ended["status"], "SUCCEEDED", "{ended}");
+    let calls = visits.calls();
+    assert_eq!(calls.len(), 2, "{calls:?}");
+    assert_ne!(calls[0].1, calls[1].1, "a second visit is a new call");
+    h.stop().await;
+}
+
+/// Kn-dev spec p3/10 C3: each map item is a child run with its own visit, so its own call id.
+#[sqlx::test(migrations = false)]
+async fn map_items_have_their_own_call_ids(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    tool_row(&h, "test.visit").await;
+    let visits = Arc::new(Visits::default());
+    let workers = workers(&h, Tools::new().with("test.visit", visits.clone())).await;
+    let definition = json!({"startAt": "Each", "states": {
+        "Each": {"type": "map", "itemsPath": "$.input.items", "end": true, "iterator": {
+            "startAt": "Work", "states": {"Work": {"type": "task", "tool": "test.visit", "end": true}}
+        }},
+    }});
+    let id = flow(&h, "maps", definition, json!({})).await;
+    let run_id = launch(&h, &id, json!({"items": [1, 2, 3]})).await;
+
+    drain(&workers).await;
+    let ended = run(&h, &run_id).await;
+    assert_eq!(ended["status"], "SUCCEEDED", "{ended}");
+    let calls: BTreeSet<Uuid> = visits.calls().into_iter().map(|(_, call)| call).collect();
+    assert_eq!(calls.len(), 3, "{calls:?}");
+    h.stop().await;
+}
+
 mod waits;

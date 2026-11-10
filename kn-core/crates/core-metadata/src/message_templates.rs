@@ -16,6 +16,10 @@ pub const COLLECTION: &str = "message-templates";
 pub const MAX_VARIABLE_SCHEMA_BYTES: usize = 262_144;
 /// Maximum variants in one internal response.
 pub const MAX_VARIANTS: usize = 3;
+/// The tenant's default locale: the first tag of a send without a locale (spec p2/07).
+pub const TENANT_LOCALE: &str = "users.locale.default";
+/// The notification module's default locale: the last tag of that lookup.
+pub const MODULE_LOCALE: &str = "notify.templates.default-locale";
 
 struct ByteCounter {
     size: usize,
@@ -85,7 +89,8 @@ impl Rules {
     }
 }
 
-fn secret(schema: &Value) -> bool {
+/// Whether a variables schema declares a secret variable at any depth (`x-kn-secret`).
+pub(crate) fn secret(schema: &Value) -> bool {
     schema.get("x-kn-secret") == Some(&Value::Bool(true))
         || schema
             .get("properties")

@@ -12,14 +12,14 @@ use crate::{FLOW_PARAMETERS_INVALID, Problem, escape};
 /// A pattern's backtracking budget, as the catalogs check their own schemas.
 const BACKTRACK_LIMIT: usize = 1_000_000;
 
-fn problem(at: &str, constraint: &str, message: impl Into<String>) -> Problem {
+pub(crate) fn problem(at: &str, constraint: &str, message: impl Into<String>) -> Problem {
     let mut problem = Problem::new(FLOW_PARAMETERS_INVALID, at, message);
     problem.meta.insert("constraint".into(), json!(constraint));
     problem
 }
 
 /// Whether a literal holds a dynamic member at any depth.
-fn holds_dynamic(value: &Value) -> bool {
+pub(crate) fn holds_dynamic(value: &Value) -> bool {
     match value {
         Value::Object(members) => members
             .iter()

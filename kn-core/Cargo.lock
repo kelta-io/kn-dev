@@ -775,15 +775,18 @@ dependencies = [
  "core-model",
  "futures",
  "jiff",
+ "kn-config",
  "kn-db",
  "kn-jobs",
  "kn-outbox",
  "kn-settings",
+ "reqwest",
  "serde_json",
  "sqlx",
  "thiserror",
  "tokio",
  "tracing",
+ "url",
  "uuid",
 ]
 

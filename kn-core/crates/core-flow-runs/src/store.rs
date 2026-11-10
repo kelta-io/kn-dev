@@ -111,6 +111,9 @@ pub(crate) struct Position<'a> {
     pub(crate) wake: Option<Uuid>,
     pub(crate) awaiting: Option<&'a Value>,
     pub(crate) step_id: Option<Uuid>,
+    /// The run moves to `current`: a new visit, whose first attempt makes a new call id
+    /// (kn-dev spec p3/10 C3). A Retry or a wait stays in the visit and keeps it.
+    pub(crate) new_visit: bool,
 }
 
 /// Moves `run` to `position`.
@@ -118,6 +121,7 @@ pub(crate) async fn advance(tx: &mut TenantTx<'_>, run: Uuid, position: Position
     sqlx::query(
         "UPDATE flow_run SET current_state = $3, state = $4, attempt = $5, wake = $6, awaiting = $7, step_id = $8, waiting = NULL, \
                 step_started_at = CASE WHEN $8::uuid IS NULL THEN NULL ELSE COALESCE(step_started_at, now()) END, \
+                call_id = CASE WHEN $9 THEN NULL ELSE call_id END, \
                 status = 'RUNNING', started_at = COALESCE(started_at, now()), updated_at = now() \
          WHERE tenant_id = $1 AND id = $2",
     )
@@ -129,6 +133,7 @@ pub(crate) async fn advance(tx: &mut TenantTx<'_>, run: Uuid, position: Position
     .bind(position.wake)
     .bind(position.awaiting)
     .bind(position.step_id)
+    .bind(position.new_visit)
     .execute(tx.conn())
     .await?;
     Ok(())
@@ -146,7 +151,7 @@ pub(crate) async fn place(
 ) -> Result<(), sqlx::Error> {
     sqlx::query(
         "UPDATE flow_run SET current_state = $3, state = $4, attempt = 1, wake = $5, awaiting = NULL, \
-                waiting = NULL, step_id = NULL, step_started_at = NULL, \
+                waiting = NULL, step_id = NULL, call_id = NULL, step_started_at = NULL, \
                 deadline_at = CASE WHEN $6::bigint IS NULL THEN deadline_at \
                                    ELSE now() + $6::bigint * interval '1 second' END, updated_at = now() \
          WHERE tenant_id = $1 AND id = $2",
@@ -163,18 +168,20 @@ pub(crate) async fn place(
 }
 
 /// Marks the attempt in flight on `run` before a tool runs outside the transaction: its step
-/// id (the tool's idempotency key) and start.
-pub(crate) async fn begin_attempt(tx: &mut TenantTx<'_>, run: Uuid, step_id: Uuid) -> Result<(), sqlx::Error> {
-    sqlx::query(
-        "UPDATE flow_run SET step_id = $3, step_started_at = now(), updated_at = now() \
-         WHERE tenant_id = $1 AND id = $2",
+/// id (a core tool's idempotency key) and start. Answers the visit's call id (kn-dev spec p3/10
+/// C3): the one the visit's first attempt made, else a new one.
+pub(crate) async fn begin_attempt(tx: &mut TenantTx<'_>, run: Uuid, step_id: Uuid) -> Result<Uuid, sqlx::Error> {
+    sqlx::query_scalar(
+        "UPDATE flow_run SET step_id = $3, call_id = COALESCE(call_id, $4), step_started_at = now(), \
+                updated_at = now() \
+         WHERE tenant_id = $1 AND id = $2 RETURNING call_id",
     )
     .bind(tx.tenant().as_uuid())
     .bind(run)
     .bind(step_id)
-    .execute(tx.conn())
-    .await?;
-    Ok(())
+    .bind(Uuid::now_v7())
+    .fetch_one(tx.conn())
+    .await
 }
 
 /// How a run ended.
@@ -192,8 +199,8 @@ pub(crate) async fn finish(tx: &mut TenantTx<'_>, run: Uuid, end: End<'_>) -> Re
     let ended = sqlx::query(
         "UPDATE flow_run SET status = $3, output = $4, error = $5, resume_state = $6, resume_at = $7, \
                 finished_at = now(), started_at = COALESCE(started_at, now()), state = NULL, current_state = NULL, \
-                wake = NULL, awaiting = NULL, waiting = NULL, step_id = NULL, step_started_at = NULL, \
-                updated_at = now() \
+                wake = NULL, awaiting = NULL, waiting = NULL, step_id = NULL, call_id = NULL, \
+                step_started_at = NULL, updated_at = now() \
          WHERE tenant_id = $1 AND id = $2 AND status NOT IN ('SUCCEEDED', 'FAILED', 'CANCELLED')",
     )
     .bind(tx.tenant().as_uuid())
@@ -215,7 +222,7 @@ pub(crate) async fn stop_cancelled(tx: &mut TenantTx<'_>, run: Uuid) -> Result<(
     sqlx::query(
         "UPDATE flow_run SET resume_state = state, resume_at = current_state, finished_at = now(), \
                 state = NULL, current_state = NULL, wake = NULL, awaiting = NULL, waiting = NULL, step_id = NULL, \
-                step_started_at = NULL \
+                call_id = NULL, step_started_at = NULL \
          WHERE tenant_id = $1 AND id = $2",
     )
     .bind(tx.tenant().as_uuid())
@@ -235,7 +242,7 @@ pub(crate) async fn cancel_below(tx: &mut TenantTx<'_>, run: Uuid) -> Result<u64
              SELECT r.id FROM flow_run r JOIN below b ON r.parent_run_id = b.id WHERE r.tenant_id = $1) \
          UPDATE flow_run SET status = 'CANCELLED', resume_state = state, resume_at = current_state, \
                 finished_at = now(), state = NULL, current_state = NULL, wake = NULL, awaiting = NULL, \
-                waiting = NULL, step_id = NULL, step_started_at = NULL, updated_at = now() \
+                waiting = NULL, step_id = NULL, call_id = NULL, step_started_at = NULL, updated_at = now() \
          WHERE tenant_id = $1 AND id IN (SELECT id FROM below) \
            AND status NOT IN ('SUCCEEDED', 'FAILED', 'CANCELLED') RETURNING id",
     )
@@ -252,7 +259,7 @@ pub(crate) async fn cancel_children(tx: &mut TenantTx<'_>, run: Uuid, wait: Uuid
     let children: Vec<Uuid> = sqlx::query_scalar(
         "UPDATE flow_run SET status = 'CANCELLED', resume_state = state, resume_at = current_state, \
                 finished_at = now(), state = NULL, current_state = NULL, wake = NULL, awaiting = NULL, \
-                waiting = NULL, step_id = NULL, step_started_at = NULL, updated_at = now() \
+                waiting = NULL, step_id = NULL, call_id = NULL, step_started_at = NULL, updated_at = now() \
          WHERE tenant_id = $1 AND parent_run_id = $2 AND parent_wait = $3 \
            AND status NOT IN ('SUCCEEDED', 'FAILED', 'CANCELLED') RETURNING id",
     )
@@ -701,7 +708,10 @@ pub(crate) async fn retry_source(tx: &mut TenantTx<'_>, id: Uuid) -> Result<Opti
 #[derive(Clone, Debug, sqlx::FromRow)]
 pub(crate) struct ToolRow {
     pub(crate) kind: String,
+    pub(crate) owner: Option<String>,
     pub(crate) input_schema: Option<Value>,
+    pub(crate) output_schema: Option<Value>,
+    pub(crate) errors: Option<Value>,
     pub(crate) timeout_seconds: Option<i32>,
     pub(crate) max_timeout_seconds: Option<i32>,
     pub(crate) retry: Option<Value>,
@@ -711,7 +721,8 @@ pub(crate) struct ToolRow {
 /// The tool `key`.
 pub(crate) async fn tool(tx: &mut TenantTx<'_>, key: &str) -> Result<Option<ToolRow>, sqlx::Error> {
     sqlx::query_as(
-        "SELECT kind, input_schema, timeout_seconds, max_timeout_seconds, retry, flow FROM flow_tool \
+        "SELECT kind, owner, input_schema, output_schema, errors, timeout_seconds, max_timeout_seconds, retry, flow \
+         FROM flow_tool \
          WHERE tenant_id = $1 AND key = $2",
     )
     .bind(tx.tenant().as_uuid())

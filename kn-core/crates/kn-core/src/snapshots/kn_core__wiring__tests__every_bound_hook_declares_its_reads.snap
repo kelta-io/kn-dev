@@ -677,6 +677,7 @@ flow-tools on AnyCreate: flow-tools.inputSchema
 flow-tools on AnyCreate: flow-tools.key
 flow-tools on AnyCreate: flow-tools.kind
 flow-tools on AnyCreate: flow-tools.outputSchema
+flow-tools on AnyCreate: flow-tools.owner
 flow-tools on AnyCreate: flows.inputSchema
 flow-tools on AnyCreate: flows.name
 flow-tools on AnyUpdate: components.key
@@ -686,6 +687,7 @@ flow-tools on AnyUpdate: flow-tools.inputSchema
 flow-tools on AnyUpdate: flow-tools.key
 flow-tools on AnyUpdate: flow-tools.kind
 flow-tools on AnyUpdate: flow-tools.outputSchema
+flow-tools on AnyUpdate: flow-tools.owner
 flow-tools on AnyUpdate: flow-tools.triggerTypes
 flow-tools on AnyUpdate: flows.inputSchema
 flow-tools on AnyUpdate: flows.name
@@ -723,6 +725,9 @@ flows on AnyCreate: flows.outputSchema
 flows on AnyCreate: flows.runAs
 flows on AnyCreate: flows.signals
 flows on AnyCreate: flows.trigger
+flows on AnyCreate: message-templates.key
+flows on AnyCreate: message-templates.locale
+flows on AnyCreate: message-templates.variables
 flows on AnyCreate: trigger-types.configSchema
 flows on AnyCreate: trigger-types.inputSchemaAllowed
 flows on AnyCreate: trigger-types.key
@@ -754,6 +759,9 @@ flows on AnyUpdate: flows.outputSchema
 flows on AnyUpdate: flows.runAs
 flows on AnyUpdate: flows.signals
 flows on AnyUpdate: flows.trigger
+flows on AnyUpdate: message-templates.key
+flows on AnyUpdate: message-templates.locale
+flows on AnyUpdate: message-templates.variables
 flows on AnyUpdate: trigger-types.configSchema
 flows on AnyUpdate: trigger-types.inputSchemaAllowed
 flows on AnyUpdate: trigger-types.key

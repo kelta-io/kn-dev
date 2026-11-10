@@ -71,6 +71,15 @@
       "description": "How it runs: core, a kn-core handler; port, a system module's port; flow, a tenant subflow. module, api-operation and script are reserved. A tenant writes only flow rows. Immutable."
     },
     {
+      "name": "owner",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 100,
+        "pattern": "^(core|module:[a-z][a-z0-9-]*)$"
+      },
+      "description": "Who runs it (kn-dev spec p3/10 C2): core for a core tool; module:<id> for a port tool, whose engine calls that module's flow tool port. A flow row has none."
+    },
+    {
       "name": "inputSchema",
       "type": "JSON",
       "description": "The JSON Schema (spec p1/04's subset) of a task's parameters. Not on a flow row: the flow's is the tool's.",

@@ -90,6 +90,10 @@ pub const MODULES: [SystemModule; 4] = [
                 include_str!("../../../metadata/system-modules/kn-notify/records/credential-types.json"),
             ),
             (
+                "records/flow-tools.json",
+                include_str!("../../../metadata/system-modules/kn-notify/records/flow-tools.json"),
+            ),
+            (
                 "records/job-types.json",
                 include_str!("../../../metadata/system-modules/kn-notify/records/job-types.json"),
             ),

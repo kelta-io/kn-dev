@@ -11,16 +11,21 @@
 //! `definition` checked by core-flows against the tenant's tools, the declared signals, the
 //! `flows.definition.*` limits and `flows.wait.max-seconds`: each problem one `422` error with
 //! its `FLOW_*` code at its member (C3), and an active flow that names a tool no engine runs yet is
-//! `422 FLOW_NOT_RUNNABLE`.
+//! `422 FLOW_NOT_RUNNABLE`. A definition that passes has its literal message templates checked
+//! (kn-dev spec p3/10 C7, C8, [`core_flows::templates`]) against the `message-templates` variants
+//! of each key it names and the variant the tenant's default locale chooses.
 //!
 //! `flow-tools` rows of kind `core` and `port` come from packages; a tenant writes only subflow
 //! tools (kind `flow`, C11), keyed `tenant.…`, naming a flow with an `inputSchema`. The reference
-//! guards check that the named flow exists and refuse its delete while a tool names it.
+//! guards check that the named flow exists and refuse its delete while a tool names it. A row's
+//! `owner` fits its kind (kn-dev spec p3/10 C2): `core` on a core tool, `module:<id>` on a port,
+//! none on a subflow tool.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, LazyLock};
 
 use core_catalogs::json_schema;
+use core_flows::templates::{self, Template, Variant};
 use core_flows::{Context, Limits, Problem, Tool};
 use core_model::Collection;
 use futures::FutureExt as _;
@@ -30,6 +35,7 @@ use serde_json::{Value, json};
 
 use crate::error::{FieldError, WriteError};
 use crate::hooks::{DeleteGuard, HookContext, HooksBuilder, StoredRead, Trigger, ValidatorHook};
+use crate::message_templates;
 use crate::store::{self, Record, Tx};
 
 /// The flows collection.
@@ -61,6 +67,13 @@ pub const EVENT_NOT_TRIGGERABLE: &str = "eventNotTriggerable";
 
 /// The annotation of a trigger config member that names a catalog row (spec p2/08).
 const REF: &str = "x-kn-ref";
+
+/// A tool `owner` that does not fit its `kind` (kn-dev spec p3/10 C2).
+pub const TOOL_OWNER_INVALID: &str = "toolOwnerInvalid";
+/// The `owner` of a `core` tool.
+pub const CORE_OWNER: &str = "core";
+/// The prefix of a port tool's `owner`, `module:<id>`: the module whose flow tool port runs it.
+pub const MODULE_OWNER_PREFIX: &str = "module:";
 
 /// The prefix of every tenant-created tool key.
 pub const TENANT_TOOL_PREFIX: &str = "tenant.";
@@ -433,6 +446,49 @@ impl Rules {
         Ok((errors, trigger_type, signals))
     }
 
+    /// Kn-dev spec p3/10 C7, C8: the problems of `definition`'s literal templates, read in the
+    /// save's transaction. A tenant without `message-templates` has no template to check.
+    async fn templates(
+        &self,
+        context: &HookContext<'_>,
+        tx: &mut Tx<'_, '_>,
+        definition: &Value,
+        tools: &BTreeMap<String, Tool>,
+    ) -> Result<Vec<Problem>, WriteError> {
+        let keys = templates::literal_keys(definition, tools);
+        let Some(catalog) = context.registry.get(message_templates::COLLECTION) else {
+            return Ok(Vec::new());
+        };
+        if keys.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut found = BTreeMap::new();
+        for key in keys {
+            let variants: Vec<Variant> = store::find_by(tx, catalog, "key", &json!(key))
+                .await?
+                .iter()
+                .map(|row| Variant {
+                    locale: text(row, "locale").unwrap_or_default().to_owned(),
+                    variables: row.get("variables").filter(|schema| !schema.is_null()).cloned(),
+                })
+                .collect();
+            let secret = variants
+                .iter()
+                .any(|variant| variant.variables.as_ref().is_some_and(message_templates::secret));
+            found.insert(key, Template { variants, secret });
+        }
+        let view = self
+            .0
+            .tenant(tenant_of(tx)?)
+            .await
+            .map_err(|e| WriteError::Internal(e.to_string()))?;
+        let order = templates::lookup_order(
+            &view.get_or(message_templates::TENANT_LOCALE, String::new()),
+            &view.get_or(message_templates::MODULE_LOCALE, String::new()),
+        );
+        Ok(templates::problems(definition, tools, &found, &order))
+    }
+
     /// The tools `definition` names that exist, a subflow tool with its flow's input schema.
     async fn tools(
         context: &HookContext<'_>,
@@ -497,6 +553,9 @@ impl ValidatorHook for Rules {
             flow.signals = signals;
             flow.tools = Self::tools(&context, tx, definition).await?;
             let mut problems = core_flows::validate(definition, &flow);
+            if problems.is_empty() {
+                problems = self.templates(&context, tx, definition, &flow.tools).await?;
+            }
             if problems.is_empty() && after.get("active").and_then(Value::as_bool) == Some(true) {
                 problems = core_flows::not_runnable(definition, &flow);
             }
@@ -555,6 +614,11 @@ impl ValidatorHook for Rules {
                     ],
                 ));
                 reads.extend(StoredRead::each(trigger, "users", &["email", "status"]));
+                reads.extend(StoredRead::each(
+                    trigger,
+                    message_templates::COLLECTION,
+                    &["key", "locale", "variables"],
+                ));
                 reads
             })
             .collect()
@@ -568,6 +632,23 @@ pub struct ToolRules;
 /// Whether `actor` may write a tool of `kind`: a package writer any, everyone else subflow tools.
 fn may_write(context: &HookContext<'_>, kind: Option<&str>) -> bool {
     matches!(context.actor, crate::actor::Actor::Platform(_)) || kind == Some(SUBFLOW)
+}
+
+/// C2: `owner` against `kind`: `core` on a core tool, `module:<id>` on a port, none on a subflow
+/// tool. A reserved kind is not checked: no engine runs it.
+fn owner_problem(kind: Option<&str>, owner: Option<&str>) -> Option<FieldError> {
+    let (fits, rule) = match kind {
+        Some("core") => (owner == Some(CORE_OWNER), "A core tool's owner is core"),
+        Some("port") => (
+            owner
+                .and_then(|owner| owner.strip_prefix(MODULE_OWNER_PREFIX))
+                .is_some_and(|module| !module.is_empty()),
+            "A port tool's owner is module:<id>, the module that runs it",
+        ),
+        Some(SUBFLOW) => (owner.is_none(), "A subflow tool has no owner"),
+        _ => (true, ""),
+    };
+    (!fits).then(|| FieldError::new("owner", TOOL_OWNER_INVALID, rule))
 }
 
 fn packaged_only() -> WriteError {
@@ -588,7 +669,7 @@ impl ValidatorHook for ToolRules {
                 return Err(packaged_only());
             }
             let limit = backtrack_limit(context.collection, "key");
-            let mut errors = Vec::new();
+            let mut errors: Vec<FieldError> = owner_problem(kind, text(after, "owner")).into_iter().collect();
             if kind != Some(SUBFLOW) {
                 for field in ["inputSchema", "outputSchema"] {
                     if !present(after, field) {
@@ -646,7 +727,7 @@ impl ValidatorHook for ToolRules {
                 let mut reads = StoredRead::each(
                     trigger,
                     FLOW_TOOLS,
-                    &["key", "kind", "inputSchema", "outputSchema", "flow"],
+                    &["key", "kind", "owner", "inputSchema", "outputSchema", "flow"],
                 );
                 reads.extend(StoredRead::each(trigger, FLOWS, &["name", "inputSchema"]));
                 reads
@@ -706,5 +787,25 @@ mod tests {
         assert!(input_schema_not_allowed(Some(&refused), &none).is_none());
         // An unknown trigger type is the reference error's to report.
         assert!(input_schema_not_allowed(None, &schema).is_none());
+    }
+
+    #[test]
+    fn owner_is_required_with_port_and_refused_otherwise() {
+        assert!(owner_problem(Some("core"), Some("core")).is_none());
+        assert!(owner_problem(Some("port"), Some("module:kn-notify")).is_none());
+        assert!(owner_problem(Some("flow"), None).is_none());
+        for (kind, owner) in [
+            ("core", None),
+            ("core", Some("module:kn-notify")),
+            ("port", None),
+            ("port", Some("core")),
+            ("port", Some("module:")),
+            ("flow", Some("core")),
+            ("flow", Some("module:kn-notify")),
+        ] {
+            let error = owner_problem(Some(kind), owner).unwrap_or_else(|| panic!("{kind} {owner:?}"));
+            assert_eq!(error.code.as_deref(), Some(TOOL_OWNER_INVALID));
+            assert_eq!(error.field.as_deref(), Some("owner"));
+        }
     }
 }

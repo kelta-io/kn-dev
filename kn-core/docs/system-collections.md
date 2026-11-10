@@ -810,6 +810,7 @@ Immutable: `key`, `kind`.
 | `description` | `STRING` | `description` | ≤ 1000 chars | What the tool does. |
 | `category` | `STRING` | `category` | ≤ 50 chars, pattern `^[a-z][a-z0-9-]*$` | The group the designer shows it under. |
 | `kind` | `STRING` | `kind` | required, one of core, port, flow, module, api-operation, script | How it runs: core, a kn-core handler; port, a system module's port; flow, a tenant subflow. module, api-operation and script are reserved. A tenant writes only flow rows. Immutable. |
+| `owner` | `STRING` | `owner` | ≤ 100 chars, pattern `^(core\|module:[a-z][a-z0-9-]*)$` | Who runs it (kn-dev spec p3/10 C2): core for a core tool; module:<id> for a port tool, whose engine calls that module's flow tool port. A flow row has none. |
 | `inputSchema` | `JSON` | `input_schema` |  | The JSON Schema (spec p1/04's subset) of a task's parameters. Not on a flow row: the flow's is the tool's. |
 | `outputSchema` | `JSON` | `output_schema` |  | The JSON Schema of the tool's result. Not on a flow row. |
 | `errors` | `JSON` | `errors` |  | The error names the tool raises, which a task's catch and retry may name. |

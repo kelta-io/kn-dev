@@ -19,12 +19,18 @@ core-model.workspace = true
 futures.workspace = true
 jiff.workspace = true
 thiserror.workspace = true
+kn-config.workspace = true
 kn-db.workspace = true
 kn-jobs.workspace = true
 kn-outbox.workspace = true
 kn-settings.workspace = true
+reqwest.workspace = true
 serde_json.workspace = true
 sqlx.workspace = true
 tokio = { workspace = true, features = ["time"] }
 tracing.workspace = true
+url.workspace = true
 uuid.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["io-util", "macros", "net", "rt", "test-util", "time"] }

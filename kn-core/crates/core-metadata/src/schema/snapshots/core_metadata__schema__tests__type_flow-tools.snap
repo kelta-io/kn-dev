@@ -1,6 +1,5 @@
 ---
 source: crates/core-metadata/src/schema/tests.rs
-assertion_line: 76
 expression: to_canonical_pretty(schema)
 ---
 {
@@ -1624,9 +1623,72 @@ expression: to_canonical_pretty(schema)
               "flow"
             ]
           }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "core"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "properties": {
+              "owner": {
+                "const": "core"
+              }
+            },
+            "required": [
+              "owner"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "port"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "properties": {
+              "owner": {
+                "pattern": "^module:"
+              }
+            },
+            "required": [
+              "owner"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "flow"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "not": {
+              "required": [
+                "owner"
+              ]
+            }
+          }
         }
       ],
-      "description": "One entry of the `flow-tools` catalog (kn-dev spec p3/02 C10, C11): what a `task` state can call. The validator checks each task against its tool and the designer renders it. Entries of kind `core` (a handler in kn-core) and `port` (an internal port of a system module) come from packages and join with the code that runs them; a tenant writes only rows of kind `flow`, a subflow tool that names one of its flows, whose `inputSchema` and `outputSchema` are the tool's. A tenant-created key starts `tenant.` (constraint `toolKeyReserved`), so a package upgrade never collides with it.",
+      "description": "One entry of the `flow-tools` catalog (kn-dev spec p3/02 C10, C11): what a `task` state can call. The validator checks each task against its tool and the designer renders it. Entries of kind `core` (a handler in kn-core) and `port` (a system module's tool, run through the module tool port, kn-dev spec p3/10 C2) come from packages and join with the code that runs them; a tenant writes only rows of kind `flow`, a subflow tool that names one of its flows, whose `inputSchema` and `outputSchema` are the tool's. A tenant-created key starts `tenant.` (constraint `toolKeyReserved`), so a package upgrade never collides with it.",
       "properties": {
         "category": {
           "description": "The group the designer shows it under.",
@@ -1708,6 +1770,12 @@ expression: to_canonical_pretty(schema)
           "$ref": "https://schemas.kelta.io/kn-protocol/schemas/settings/definition-schema.v1.schema.json",
           "description": "The JSON Schema of the tool's result. Not on a `flow` row: the flow's `outputSchema` is the tool's."
         },
+        "owner": {
+          "description": "Who runs it (kn-dev spec p3/10 C2), as `job-types` has (spec p3/04 C15): `core` for a `core` entry; `module:<id>` for a `port` entry, whose engine calls that module's `POST /internal/flow-tools/calls` (`schemas/internal/flow-tool-call.v1.schema.json`). Required with `core` and `port`; a `flow` row has none (constraint `toolOwnerInvalid`).",
+          "maxLength": 100,
+          "pattern": "^(core|module:[a-z][a-z0-9-]*)$",
+          "type": "string"
+        },
         "retry": {
           "description": "The retry policy a task gets when it has none.",
           "items": {
@@ -1771,7 +1839,7 @@ expression: to_canonical_pretty(schema)
       "title": "configEditor",
       "type": "string",
       "x-kn-field-type": "STRING",
-      "x-kn-order": 13,
+      "x-kn-order": 14,
       "x-kn-ref": {
         "by": "key",
         "onDelete": "restrict",
@@ -1801,7 +1869,7 @@ expression: to_canonical_pretty(schema)
       "description": "The error names the tool raises, which a task's catch and retry may name.",
       "title": "errors",
       "x-kn-field-type": "JSON",
-      "x-kn-order": 7
+      "x-kn-order": 8
     },
     "flow": {
       "description": "Kind flow only: the flow it runs, which must have an inputSchema. The flow cannot be deleted while a tool names it.",
@@ -1810,7 +1878,7 @@ expression: to_canonical_pretty(schema)
       "title": "flow",
       "type": "string",
       "x-kn-field-type": "STRING",
-      "x-kn-order": 14,
+      "x-kn-order": 15,
       "x-kn-ref": {
         "by": "key",
         "onDelete": "restrict",
@@ -1824,14 +1892,14 @@ expression: to_canonical_pretty(schema)
       "title": "idempotent",
       "type": "boolean",
       "x-kn-field-type": "BOOLEAN",
-      "x-kn-order": 12
+      "x-kn-order": 13
     },
     "inputSchema": {
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/catalogs/flow-tools.v1.schema.json#/properties/inputSchema",
       "description": "The JSON Schema (spec p1/04's subset) of a task's parameters. Not on a flow row: the flow's is the tool's.",
       "title": "inputSchema",
       "x-kn-field-type": "JSON",
-      "x-kn-order": 5
+      "x-kn-order": 6
     },
     "key": {
       "description": "The natural key a task's tool names. A tenant's key starts tenant. (toolKeyReserved). Immutable.",
@@ -1867,21 +1935,30 @@ expression: to_canonical_pretty(schema)
       "title": "maxTimeoutSeconds",
       "type": "integer",
       "x-kn-field-type": "INTEGER",
-      "x-kn-order": 10
+      "x-kn-order": 11
     },
     "outputSchema": {
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/catalogs/flow-tools.v1.schema.json#/properties/outputSchema",
       "description": "The JSON Schema of the tool's result. Not on a flow row.",
       "title": "outputSchema",
       "x-kn-field-type": "JSON",
-      "x-kn-order": 6
+      "x-kn-order": 7
+    },
+    "owner": {
+      "description": "Who runs it (kn-dev spec p3/10 C2): core for a core tool; module:<id> for a port tool, whose engine calls that module's flow tool port. A flow row has none.",
+      "maxLength": 100,
+      "pattern": "^(core|module:[a-z][a-z0-9-]*)$",
+      "title": "owner",
+      "type": "string",
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 5
     },
     "retry": {
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/catalogs/flow-tools.v1.schema.json#/properties/retry",
       "description": "The retry policy a task gets when it has none.",
       "title": "retry",
       "x-kn-field-type": "JSON",
-      "x-kn-order": 11
+      "x-kn-order": 12
     },
     "since": {
       "description": "The slice that added it (package entries).",
@@ -1890,7 +1967,7 @@ expression: to_canonical_pretty(schema)
       "title": "since",
       "type": "string",
       "x-kn-field-type": "STRING",
-      "x-kn-order": 15
+      "x-kn-order": 16
     },
     "timeoutSeconds": {
       "description": "A task's timeout when it sets none.",
@@ -1899,14 +1976,14 @@ expression: to_canonical_pretty(schema)
       "title": "timeoutSeconds",
       "type": "integer",
       "x-kn-field-type": "INTEGER",
-      "x-kn-order": 9
+      "x-kn-order": 10
     },
     "triggerTypes": {
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/catalogs/flow-tools.v1.schema.json#/properties/triggerTypes",
       "description": "The trigger types of the flows that may use it; empty: every flow.",
       "title": "triggerTypes",
       "x-kn-field-type": "JSON",
-      "x-kn-order": 8
+      "x-kn-order": 9
     }
   },
   "required": [

@@ -15,11 +15,14 @@
 //!   (`flow.invoke` and subflow tools are child runs).
 //! - `signals`: `flow-signals` (spec p3/08): a signal sent to a root run ends the first wait of
 //!   its tree for its name and key, or waits for one (C8–C14). Waits themselves are the engine's.
+//! - [`ports`]: the module tool port (kn-dev spec p3/10 C2): a `port` entry's call to its owner
+//!   module, with the task visit's call id (C3).
 
 pub mod engine;
 pub mod events;
 pub mod hooks;
 pub mod job;
+pub mod ports;
 mod signals;
 pub(crate) mod store;
 pub mod tools;
@@ -32,6 +35,7 @@ use kn_settings::Settings;
 pub use core_flows::errors::{self, FlowError};
 pub use engine::Engine;
 pub use job::FlowRunJob;
+pub use ports::Ports;
 pub use tools::{Prepared, StepAnswer, StepTool, Tool, ToolCall, Tools};
 pub use webhook::{Started, WebhookStart};
 

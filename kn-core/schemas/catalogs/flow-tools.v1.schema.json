@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/catalogs/flow-tools.v1.schema.json",
   "title": "Flow-tools catalog entry v1",
-  "description": "One entry of the `flow-tools` catalog (kn-dev spec p3/02 C10, C11): what a `task` state can call. The validator checks each task against its tool and the designer renders it. Entries of kind `core` (a handler in kn-core) and `port` (an internal port of a system module) come from packages and join with the code that runs them; a tenant writes only rows of kind `flow`, a subflow tool that names one of its flows, whose `inputSchema` and `outputSchema` are the tool's. A tenant-created key starts `tenant.` (constraint `toolKeyReserved`), so a package upgrade never collides with it.",
+  "description": "One entry of the `flow-tools` catalog (kn-dev spec p3/02 C10, C11): what a `task` state can call. The validator checks each task against its tool and the designer renders it. Entries of kind `core` (a handler in kn-core) and `port` (a system module's tool, run through the module tool port, kn-dev spec p3/10 C2) come from packages and join with the code that runs them; a tenant writes only rows of kind `flow`, a subflow tool that names one of its flows, whose `inputSchema` and `outputSchema` are the tool's. A tenant-created key starts `tenant.` (constraint `toolKeyReserved`), so a package upgrade never collides with it.",
   "type": "object",
   "required": ["key", "displayName", "kind"],
   "additionalProperties": false,
@@ -14,6 +14,12 @@
     "kind": {
       "enum": ["core", "port", "flow", "module", "api-operation", "script"],
       "description": "How it runs: `core` a kn-core handler, `port` a system module's internal port, `flow` a tenant subflow; `module`, `api-operation` and `script` are reserved for later phases."
+    },
+    "owner": {
+      "type": "string",
+      "pattern": "^(core|module:[a-z][a-z0-9-]*)$",
+      "maxLength": 100,
+      "description": "Who runs it (kn-dev spec p3/10 C2), as `job-types` has (spec p3/04 C15): `core` for a `core` entry; `module:<id>` for a `port` entry, whose engine calls that module's `POST /internal/flow-tools/calls` (`schemas/internal/flow-tool-call.v1.schema.json`). Required with `core` and `port`; a `flow` row has none (constraint `toolOwnerInvalid`)."
     },
     "inputSchema": {
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/settings/definition-schema.v1.schema.json",
@@ -66,6 +72,18 @@
       "if": { "required": ["kind"], "properties": { "kind": { "const": "flow" } } },
       "then": { "required": ["flow"], "not": { "anyOf": [{ "required": ["inputSchema"] }, { "required": ["outputSchema"] }] } },
       "else": { "required": ["inputSchema", "outputSchema"], "not": { "required": ["flow"] } }
+    },
+    {
+      "if": { "required": ["kind"], "properties": { "kind": { "const": "core" } } },
+      "then": { "required": ["owner"], "properties": { "owner": { "const": "core" } } }
+    },
+    {
+      "if": { "required": ["kind"], "properties": { "kind": { "const": "port" } } },
+      "then": { "required": ["owner"], "properties": { "owner": { "pattern": "^module:" } } }
+    },
+    {
+      "if": { "required": ["kind"], "properties": { "kind": { "const": "flow" } } },
+      "then": { "not": { "required": ["owner"] } }
     }
   ]
 }

@@ -31,12 +31,15 @@ use kn_settings::Settings;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
+use crate::ports;
 use crate::store::{self, Child, End, NewRun, Parked, Position, Run, Step};
 use crate::tools::{StepTool, Tool, ToolCall, Tools};
 use crate::{INVOKE, RunLimits, STEP_KIND};
 
 /// A task's timeout when neither it nor its tool sets one (rule 8: every call has one).
 const DEFAULT_TASK_TIMEOUT: u64 = 60;
+/// The tool kind whose owner module runs it through its flow tool port (kn-dev spec p3/10 C2).
+const PORT: &str = "port";
 /// The most definitions the engine keeps (flow versions never change, C3).
 const DEFINITIONS_KEPT: usize = 512;
 
@@ -200,16 +203,20 @@ struct StepCall {
     parameters: Value,
     written: Option<Value>,
     step_id: Uuid,
+    call_id: Uuid,
     timeout: Duration,
     token: Uuid,
     actor: Option<Uuid>,
     root: Uuid,
+    flow_id: Option<Uuid>,
+    record: Option<Value>,
 }
 
 struct InlineCall {
     tool: Arc<dyn Tool>,
     parameters: Value,
     step_id: Uuid,
+    call_id: Uuid,
     timeout: Duration,
     token: Uuid,
 }
@@ -639,6 +646,7 @@ impl Inner {
                     wake: Some(token),
                     awaiting: None,
                     step_id: None,
+                    new_visit: false,
                 };
                 store::advance(tx, ctx.run.id, position).await?;
                 let payload = json!({"runId": ctx.run.id, "token": token});
@@ -681,6 +689,7 @@ impl Inner {
             wake: Some(token),
             awaiting: None,
             step_id: None,
+            new_visit: true,
         };
         store::advance(tx, ctx.run.id, position).await?;
         let timeout = step_timeout(ctx.machine().and_then(|m| interpret::state(m, next)));
@@ -834,7 +843,24 @@ impl Inner {
             return Ok(Stepped::Done);
         }
         let step_tool = self.tools.get_step(key);
-        let engine = self.tools.get(key);
+        // Kn-dev spec p3/10 C2: a port entry is data; its owner module runs it.
+        let engine = if tool.kind == PORT {
+            Some(
+                self.tools.port(ports::Entry {
+                    key: key.to_owned(),
+                    owner: tool.owner.clone(),
+                    output_schema: tool.output_schema.clone(),
+                    errors: tool
+                        .errors
+                        .as_ref()
+                        .and_then(Value::as_array)
+                        .map(|names| names.iter().filter_map(Value::as_str).map(str::to_owned).collect())
+                        .unwrap_or_default(),
+                }),
+            )
+        } else {
+            self.tools.get(key)
+        };
         if step_tool.is_none() && engine.is_none() {
             let error = FlowError::new(errors::TASK_FAILED, format!("no engine runs the tool {key} yet"));
             self.route(tx, ctx, error).await?;
@@ -853,7 +879,7 @@ impl Inner {
         }
         let budget = job.policy.timeout.saturating_sub(Duration::from_secs(30));
         let timeout = Duration::from_secs(seconds.max(1)).min(budget.max(Duration::from_secs(1)));
-        store::begin_attempt(tx, ctx.run.id, ctx.step_id).await?;
+        let call_id = store::begin_attempt(tx, ctx.run.id, ctx.step_id).await?;
         let token = ctx.run.wake.unwrap_or_default();
         if let Some(tool) = step_tool {
             return Ok(Stepped::Step(StepCall {
@@ -861,10 +887,13 @@ impl Inner {
                 parameters,
                 written: ctx.state.get("parameters").cloned(),
                 step_id: ctx.step_id,
+                call_id,
                 timeout,
                 token,
                 actor: ctx.run.actor_id,
                 root: ctx.run.root(),
+                flow_id: ctx.run.flow_id,
+                record: ctx.raw.get("record").cloned(),
             }));
         }
         let Some(tool) = engine else { return Ok(Stepped::Done) };
@@ -872,6 +901,7 @@ impl Inner {
             tool,
             parameters,
             step_id: ctx.step_id,
+            call_id,
             timeout,
             token,
         }))
@@ -896,6 +926,10 @@ impl Inner {
             tenant: &job.tenant,
             run_id,
             step_id: call.step_id,
+            call_id: call.call_id,
+            flow_id: call.flow_id,
+            record: call.record.as_ref(),
+            deadline: until,
             root_run_id: call.root,
             actor: call.actor,
             parameters: &call.parameters,
@@ -1005,12 +1039,17 @@ impl Inner {
         let Some(run) = run else {
             return self.complete(job).await;
         };
-        let result = tokio::time::timeout(
-            call.timeout,
+        let until = tokio::time::Instant::now() + call.timeout;
+        let result = tokio::time::timeout_at(
+            until,
             call.tool.call(ToolCall {
                 tenant: &job.tenant,
                 run_id,
                 step_id: call.step_id,
+                call_id: call.call_id,
+                flow_id: run.flow_id,
+                record: run.state.as_ref().and_then(|state| state.get("record")),
+                deadline: until,
                 root_run_id: run.root(),
                 actor: run.actor_id,
                 parameters: &call.parameters,
@@ -1147,6 +1186,7 @@ impl Inner {
             wake: None,
             awaiting: Some(&awaiting),
             step_id: Some(ctx.step_id),
+            new_visit: false,
         };
         store::advance(tx, ctx.run.id, position).await?;
         self.log(tx, ctx, Logged::open("RUNNING")).await?;

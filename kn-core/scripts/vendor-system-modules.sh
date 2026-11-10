@@ -27,9 +27,12 @@ files=(
   kn-notify/collections/message-templates.json
   kn-notify/records/activity-sources.json
   kn-notify/records/credential-types.json
+  kn-notify/records/flow-tools.json
+  kn-notify/records/job-types.json
   kn-notify/records/message-templates.json
   kn-notify/records/permissions.json
   kn-notify/records/profile-system-permissions.json
+  kn-notify/records/scheduled-jobs.json
   kn-shell/package.json
   kn-shell/routes.json
 )

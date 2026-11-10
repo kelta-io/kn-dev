@@ -1,7 +1,8 @@
 //! Tools that run inside a step job (spec p3/03 C4, C8): the engine calls a [`Tool`] outside the
 //! step's transaction, under the task's timeout, with the step's id as its idempotency key, then
 //! commits the result in a second transaction, unless the run moved on meanwhile (a cancel).
-//! `flow.invoke` and subflow tools are child runs. Module ports register here as [`Tool`]s.
+//! `flow.invoke` and subflow tools are child runs. A `port` entry runs through [`Ports`], the
+//! module tool port (kn-dev spec p3/10 C2): its owner module's `POST /internal/flow-tools/calls`.
 //!
 //! A [`StepTool`] (kn-dev spec p3/06 C3, C7, C13: the record tools) works in the step's own
 //! transaction instead: [`StepTool::prepare`] runs before the transaction opens, so a step holds
@@ -20,14 +21,27 @@ use kn_outbox::PendingReceipt;
 use serde_json::Value;
 use uuid::Uuid;
 
+use crate::ports::{self, Ports};
+
 /// One call of a tool.
 pub struct ToolCall<'a> {
     /// The run's tenant.
     pub tenant: &'a TenantScope,
     /// The run.
     pub run_id: Uuid,
-    /// The step: the call's idempotency key. A repeated attempt after a crash has the same id.
+    /// The step: a core tool's idempotency key. A repeated attempt after a crash has the same id.
     pub step_id: Uuid,
+    /// The task visit (kn-dev spec p3/10 C3): made when the run moves to the state, kept across
+    /// the state's Retry attempts and a crash resume, new when the run enters it again. A port
+    /// tool's idempotency key; a core tool keeps [`Self::step_id`], its effect commits with the
+    /// step.
+    pub call_id: Uuid,
+    /// The run's flow.
+    pub flow_id: Option<Uuid>,
+    /// The run's `$.record`, when its state has one.
+    pub record: Option<&'a Value>,
+    /// When the engine stops waiting: the task's timeout from the call's start.
+    pub deadline: tokio::time::Instant,
     /// The root of the run's tree (the run itself for a root run): its events' correlation id.
     pub root_run_id: Uuid,
     /// The user the run acts as (C14).
@@ -71,11 +85,12 @@ pub struct StepAnswer {
     pub pending: Vec<PendingReceipt>,
 }
 
-/// The tools the engine runs in a step job, by key.
+/// The tools the engine runs in a step job, by key, and the module ports.
 #[derive(Clone, Default)]
 pub struct Tools {
     tools: HashMap<String, Arc<dyn Tool>>,
     step: HashMap<String, Arc<dyn StepTool>>,
+    ports: Ports,
 }
 
 impl Tools {
@@ -106,5 +121,17 @@ impl Tools {
     /// The step tool `key`.
     pub fn get_step(&self, key: &str) -> Option<Arc<dyn StepTool>> {
         self.step.get(key).cloned()
+    }
+
+    /// Runs every `port` entry through `ports` (kn-dev spec p3/10 C2).
+    #[must_use]
+    pub fn with_ports(mut self, ports: Ports) -> Self {
+        self.ports = ports;
+        self
+    }
+
+    /// The engine of the port entry `entry`.
+    pub fn port(&self, entry: ports::Entry) -> Arc<dyn Tool> {
+        self.ports.tool(entry)
     }
 }

@@ -495,18 +495,20 @@ async fn running_as_another_user_needs_their_rights(pool: PgPoolOptions, connect
         "canCreate": true, "canRead": true, "canEdit": true});
     let (status, body) = h.post(&h.a, admin, "profile-object-permissions", object).await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
-    // The flow checks read users' email, status and profile (spec p2/24 §1): a writer who cannot
-    // read users writes no flow.
-    let users = h.collection_id(&h.a, "users").await;
-    let (status, body) = h
-        .post(
-            &h.a,
-            admin,
-            "profile-object-permissions",
-            json!({"profileId": profile, "collectionId": users, "canRead": true}),
-        )
-        .await;
-    assert_eq!(status, StatusCode::CREATED, "{body}");
+    // The flow checks read users' email, status and profile, and the message templates a task
+    // names (spec p2/24 §1, kn-dev spec p3/10 C8): a writer who cannot read both writes no flow.
+    for readable in ["users", "message-templates"] {
+        let collection = h.collection_id(&h.a, readable).await;
+        let (status, body) = h
+            .post(
+                &h.a,
+                admin,
+                "profile-object-permissions",
+                json!({"profileId": profile, "collectionId": collection, "canRead": true}),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+    }
     let author = h.user(&h.a, "author@tenant-a.example.com", "Flow Author").await;
     h.user(&h.a, "peer@tenant-a.example.com", "Flow Author").await;
     let path = format!("/{}/api/flows", h.a.slug);

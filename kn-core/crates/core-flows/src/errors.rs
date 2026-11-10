@@ -33,6 +33,9 @@ pub const FLOW_FAILED: &str = "Flow.Failed";
 pub const DEPTH_EXCEEDED: &str = "Flow.DepthExceeded";
 /// A `fail` state without an `error`.
 pub const FAILED: &str = "States.Failed";
+/// A port tool's module refused or dropped the connection, or answered `502`, `503` or `504`
+/// (kn-dev spec p3/10 C2). Catchable; every port entry lists it and retries it.
+pub const PORT_UNAVAILABLE: &str = "Port.Unavailable";
 
 /// The run's `timeoutSeconds` passed (run-level).
 pub const RUN_TIMEOUT: &str = "States.RunTimeout";

@@ -10,7 +10,7 @@ The operator's side is
 | Type | Table | Who writes | What it is |
 |---|---|---|---|
 | `flows` | `flow` | `MANAGE_WORKFLOWS` | A flow: `name` (natural key), `displayName`, `description`, `active` (default `false`), `trigger`, `inputSchema`, `outputSchema`, `definition`, `runAs` (a user's email; an access attribute, spec p2/31 R21: a PAT sets or changes it only with the tenant's consent), `trigger` (an access attribute while the old or the new value is a `webhook`, spec p3/14 C1), `stepLogging` (`full`, `errors`, `none`), `timeoutSeconds`, `retentionDays` (1 to 3650), `signals` (`flow-signals.v1`: the signals its waits take, spec p3/08 C7), `layout` (the designer's canvas positions, kn-protocol `flows/flow-layout.v1`: a layout outside it is `400` at `/data/attributes/layout` with the schema's code; never read by the engine, spec p3/13 C5). |
-| `flow-tools` | `flow_tool` | packages; a tenant only kind `flow` | What a `task` state calls: `key`, `kind` (`core`, `port`, `flow`; `module`, `api-operation`, `script` reserved), `inputSchema`, `outputSchema`, `errors`, `triggerTypes`, `timeoutSeconds`, `maxTimeoutSeconds`, `retry`, `idempotent`, `configEditor` (a `components` key), `flow` (kind `flow`). |
+| `flow-tools` | `flow_tool` | packages; a tenant only kind `flow` | What a `task` state calls: `key`, `kind` (`core`, `port`, `flow`; `module`, `api-operation`, `script` reserved), `owner` (`core` on a `core` tool, `module:<id>` on a `port` tool, none on a `flow` tool; else `400 toolOwnerInvalid`, kn-dev spec p3/10 C2), `inputSchema`, `outputSchema`, `errors`, `triggerTypes`, `timeoutSeconds`, `maxTimeoutSeconds`, `retry`, `idempotent`, `configEditor` (a `components` key), `flow` (kind `flow`). |
 | `trigger-types` | `trigger_type` | packages only (read-only) | What starts a flow: `key`, `configSchema`, `requiresRunAs`, `inputSchemaAllowed` (whether a flow of the type may declare `inputSchema`, spec p3/13 C10), `runState`. The core package ships `manual` and `webhook` (spec p3/14), both `inputSchemaAllowed: true`, and `event` (`false`, spec p3/09). |
 | `flow-runs` | `flow_run` | `MANAGE_WORKFLOWS` (launch, retry, cancel); the engine | A run (log collection): `flow`, `flowName`, `flowVersion`, `status`, `test`, `trigger` (`flow-run-trigger.v1`), `input`, `output`, `error` (`flow-run-error.v1`), `actor`, `actorSource`, `queuedAt`, `startedAt`, `finishedAt`, `stepCount`, `waiting` (`{state, step, until, signal}` while `WAITING`, else `null`), `mode` and `retryOf` (a retry), `parentRun`, `jobRun`, `chainDepth` and `triggerEvent` (an event run, spec p3/09), `triggerDelivery` (a webhook run's verified `webhook-id`, unique per flow). |
 | `flow-run-steps` | `flow_run_step` | the engine only (read-only) | One attempt of one state: `run`, `sequence`, `stateName`, `stateType`, `tool`, `status` (`RUNNING`, `WAITING`, `SUCCEEDED`, `FAILED`, `CANCELLED`), `attempt`, `caught`, `retrying`, `input`, `output`, `truncated`, `error`, `startedAt`, `finishedAt`, `durationMs`. |
@@ -61,6 +61,21 @@ draft or publish step. kn-protocol owns the shapes: `flows/flow-definition.v1`,
    its `FLOW_*` code, its pointer under `/data/attributes/definition`, all at once, sorted by
    pointer. On an active flow, `core_flows::not_runnable` then refuses a task whose tool's kind has
    no engine yet (`FLOW_NOT_RUNNABLE`; `core`, `port` and `flow` run since p3/03).
+3. **Literal templates, `422 FLOW_PARAMETERS_INVALID`** (kn-dev spec p3/10 C7, C8,
+   `core_flows::templates`), only when the definition checks passed: a tool member marked
+   `x-kn-widget: template-key` names a `message-templates` key, and the member marked
+   `template-variables` with `x-kn-template-from` holds its variables (nothing names a tool). For
+   a literal key the save reads its variants in the same transaction and refuses a key no variant
+   has (`templateUnknown`) or whose variants declare a secret variable (`secretVariable`), both at
+   `…/parameters/<key member>`. Against the variant the tenant's default locale chooses
+   (`users.locale.default`, its language, then `notify.templates.default-locale`, as a send
+   without a locale), it refuses an undeclared variable (`undeclaredVariable` at
+   `…/variables/<name>`), a required one given neither as a literal nor as `<name>.$`
+   (`required` at `…/variables`) and a literal its schema refuses (its code). A dynamic key, a
+   `variables.$`, dynamic values and a key with no variant in that lookup are checked when the
+   step runs. A key is not a reference: deleting a template is never refused. Since every flow
+   save may read `message-templates` (a declared read, spec p2/24 §1), a profile that cannot read
+   it (`VIEW_SETUP`) writes no flow, as for `users`.
 
 `core_metadata::flows::ToolRules` runs on `flow-tools`: an API caller writes or deletes only kind
 `flow` (any other is `403 FORBIDDEN`); a tenant-created key starts `tenant.`
@@ -152,6 +167,21 @@ flight, with the same step id (a tool's idempotency key).
 - **Tasks**: a `core` or `port` tool runs in its step job, outside the step's transaction, under
   the task's `timeoutSeconds` (else the tool's, at most its `maxTimeoutSeconds`; 300 s by
   default); the result commits in a second transaction unless the run moved on (a cancel).
+- **Port tools** (kn-dev spec p3/10 C2, `core_flow_runs::ports`): a `port` entry is data; the
+  engine posts the call to its owner module's `POST /internal/flow-tools/calls` (kn-protocol
+  `internal/flow-tool-call.v1`: `callId`, `tenantId`, `tool`, `runId`, `flowId`, `actor`,
+  `record` as `{type, id}` or `null`, `parameters`, `timeoutMs`) at the module's internal address
+  (the job port's, `KN_NOTIFY_INTERNAL_URL` for kn-notify), with `KN_INTERNAL_TOKEN`, no redirect,
+  at most 64 KiB read, and a deadline of the task's remaining timeout. `200 {output}` is the
+  result once it passes the entry's `outputSchema`; `200 {error}` is that error when the entry
+  lists its name. A refused or dropped connection, `502`, `503` or `504` is `Port.Unavailable`;
+  the deadline is `States.Timeout`; another status, a malformed answer, an output outside the
+  schema or an unlisted name is `States.TaskFailed`, the status or name in its `cause`.
+- **The call id** (kn-dev spec p3/10 C3, `flow_run.call_id`, migration `0063_flow_ports.sql`):
+  one UUIDv7 per visit of a task state, made by the visit's first attempt, kept across its
+  Retry attempts and a crash resume, cleared when the run moves to a state or ends, so a loop, a
+  map item, a branch and a retried run each make their own. A port tool receives it as `callId`,
+  its idempotency key; a core tool keeps the step id, since its effect commits with the step.
   `flow.invoke` and a tool of kind `flow` start a child run of the named flow's newest version as
   the same actor (`parentRun`), at most `flows.run.max-depth` deep (`Flow.DepthExceeded`). A
   `parallel` runs each branch as a child run; a `map` runs each item as one, at most

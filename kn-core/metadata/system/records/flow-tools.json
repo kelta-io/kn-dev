@@ -7,6 +7,7 @@
       "category": "flows",
       "description": "Runs the current version of the flow named by flow with input as a child run of the same actor, waits for it without holding a worker, and returns its final run state. Its uncaught failure is Flow.Failed (its error's name in the cause); a child past flows.run.max-depth is Flow.DepthExceeded (spec p3/03 C11).",
       "kind": "core",
+      "owner": "core",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -41,6 +42,7 @@
       "category": "records",
       "description": "Creates one record as the run's actor through the record route POST /api/{collection}: authorization, field security, validation rules, quotas, history and the record event. Answers the record as the actor reads it (spec p3/06 C1).",
       "kind": "core",
+      "owner": "core",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -130,6 +132,7 @@
       "category": "records",
       "description": "Changes the named attributes and references of one record as the run's actor through PATCH /api/{collection}/{id}; the record's other fields stay. Answers the record as the actor reads it (spec p3/06 C1).",
       "kind": "core",
+      "owner": "core",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -225,6 +228,7 @@
       "category": "records",
       "description": "Deletes one record as the run's actor through DELETE /api/{collection}/{id}: delete guards, cascades, history and the record event (spec p3/06 C4).",
       "kind": "core",
+      "owner": "core",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -299,6 +303,7 @@
       "category": "records",
       "description": "Reads one page of records as the run's actor with the list API's filter, sort and sparse fieldset; hasMore says whether a later page has any, and no count runs (spec p3/06 C9).",
       "kind": "core",
+      "owner": "core",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -447,6 +452,7 @@
       "category": "records",
       "description": "Counts, sums, averages and takes the minimum and maximum over the filtered records, optionally by group, as the run's actor with the aggregate API's parameters (spec p3/06 C10).",
       "kind": "core",
+      "owner": "core",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -601,6 +607,7 @@
       "category": "approvals",
       "description": "Submits one record for approval as the run's actor through POST /api/approval-requests: the record's gate, one pending request, the process that applies (or the one named by `process`), the first step's approvers. Answers the created request as the actor reads it (kn-dev spec p3/11 C15).",
       "kind": "core",
+      "owner": "core",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,

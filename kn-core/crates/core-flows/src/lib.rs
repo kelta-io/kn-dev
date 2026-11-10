@@ -14,6 +14,7 @@ pub mod log;
 mod parameters;
 pub mod paths;
 pub mod state;
+pub mod templates;
 #[cfg(test)]
 mod wait;
 pub mod webhooks;

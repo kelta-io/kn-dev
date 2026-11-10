@@ -335,13 +335,20 @@ pub(crate) fn service_observed(
         Arc::new(webhooks::UrlExtension::new(settings.clone(), tenants.clone())),
     );
     // Kn-dev spec p3/06: the record tools run in their step's transaction, through the record
-    // entry the API uses, as the run's actor.
+    // entry the API uses, as the run's actor. Spec p3/10 C2: a `port` entry calls its owner
+    // module's flow tool port.
     let flow_engine = core_flow_runs::Engine::new(
         db.clone(),
         settings.clone(),
         job_queue.clone(),
         outbox.clone(),
-        record_tools::tools(records.clone()),
+        record_tools::tools(records.clone()).with_ports(core_flow_runs::Ports::new(
+            internal_token.clone(),
+            outbound
+                .notify_internal_url
+                .clone()
+                .map(|url| (NOTIFY_MODULE.to_owned(), url)),
+        )),
     );
     // Spec p3/09 C6: events of triggerable entries start event flows on the same queue.
     let flow_events = Arc::new(kn_nats::work::Work::new(
