@@ -22822,6 +22822,15 @@
           "type": "STRING"
         },
         {
+          "description": "Who runs it (kn-dev spec p3/10 C2): core for a core tool; module:<id> for a port tool, whose engine calls that module's flow tool port. A flow row has none.",
+          "name": "owner",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100,
+            "pattern": "^(core|module:[a-z][a-z0-9-]*)$"
+          }
+        },
+        {
           "description": "The JSON Schema (spec p1/04's subset) of a task's parameters. Not on a flow row: the flow's is the tool's.",
           "name": "inputSchema",
           "schema": "https://schemas.kelta.io/kn-protocol/schemas/catalogs/flow-tools.v1.schema.json#/properties/inputSchema",
@@ -23091,6 +23100,7 @@
           "outputSchema": {
             "type": "object"
           },
+          "owner": "core",
           "since": "p3/03"
         }
       ]
