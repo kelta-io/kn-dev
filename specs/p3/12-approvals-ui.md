@@ -2,7 +2,7 @@
 
 > **Status:** ✅ Built 2026-11-09: kelta-io/kn-protocol#175 and #177; kelta-io/kn-sdk-web#71 and #72
 > (v0.8.0, v0.8.1); kelta-io/kn-shell#95, #96, #97 and #98 (v0.9.0, v0.9.1); kelta-io/kn-core#204
-> and #208 (in the next kn-core release; the `kn` pin follows it).
+> and #208 (v0.48.0; `kn` is pinned with it and kn-shell v0.9.1 by kelta-io/kn-dev#481).
 > `acceptance/automation/tests/approvals-ui.spec.ts` passed 20/20 twice on a local all-in-one test
 > stack at `KN_PHASE=3`, built from kn-core `main` with #204 and #208 and kn-shell with #97 on
 > kn-sdk-web #72. Spec reviewed (Craig, 2026-11-09: "auto approve everything"); drafted 2026-11-09.
