@@ -409,18 +409,52 @@ export interface UserCollection {
   readonly fieldIds: Record<string, string>;
 }
 
+/**
+ * Posts as the admin, asking again for up to 15 s while the answer is `503`: the edge closes a
+ * tenant while its policy snapshot reloads after a grant edit, and core answers busy while the
+ * tenant converges (gate 42859896247, split). Says whether a retry was needed.
+ */
+async function postConverging(
+  request: APIRequestContext,
+  collection: string,
+  attributes: Record<string, unknown>,
+): Promise<{ result: ApiResult; retried: boolean }> {
+  const deadline = Date.now() + 15_000;
+  let result = await post(request, admin, collection, attributes);
+  let retried = false;
+  while (result.status === 503 && Date.now() < deadline) {
+    await sleep(250);
+    retried = true;
+    result = await post(request, admin, collection, attributes);
+  }
+  return { result, retried };
+}
+
+/** Whether `result` is the `400 unique` refusal of a duplicate name. */
+function unique(result: ApiResult): boolean {
+  const errors = Array.isArray(result.body.errors) ? result.body.errors : [];
+  return result.status === 400 && errors.some((error) => isRecord(error) && error.code === 'unique');
+}
+
 /** Creates a data collection with STRING `fields` as the admin, and waits until it is served. */
 export async function createCollection(
   request: APIRequestContext,
   fields: readonly string[],
   name = uniqueName(),
 ): Promise<UserCollection> {
-  const created = await post(request, admin, 'collections', { name, displayName: `Acc ${name}` });
-  expect(created.status, `create collection ${name}: ${show(created)}`).toBe(201);
-  const id = resourceOf(created).id;
+  const created = await postConverging(request, 'collections', { name, displayName: `Acc ${name}` });
+  // A 503 after the definition committed (kn-core#212, not in every pinned core) makes the retry a
+  // duplicate: the collection is there, so read it back by its unique name.
+  let id: string;
+  if (created.retried && unique(created.result)) {
+    id = await collectionId(request, name);
+  } else {
+    expect(created.result.status, `create collection ${name}: ${show(created.result)}`).toBe(201);
+    id = resourceOf(created.result).id;
+  }
   const fieldIds: Record<string, string> = {};
   for (const field of fields) {
-    const added = await post(request, admin, 'fields', { collectionId: id, name: field, displayName: field, fieldType: 'STRING' });
+    const added = (await postConverging(request, 'fields', { collectionId: id, name: field, displayName: field, fieldType: 'STRING' })).result;
     expect(added.status, `create field ${field}: ${show(added)}`).toBe(201);
     fieldIds[field] = resourceOf(added).id;
   }
