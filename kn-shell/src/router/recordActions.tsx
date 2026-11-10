@@ -23,6 +23,8 @@ export function WithRecordActions({
       recordActions={{ ...blocks.recordActions, ...actions }}
       fallbacks={blocks.fallbacks}
       settings={blocks.settings}
+      userId={blocks.userId}
+      realtime={blocks.realtime}
     >
       {children}
     </BlocksProvider>

@@ -213,14 +213,24 @@ export function registryKeys(source = readFileSync(join(root, 'src/router/regist
   return [...table.matchAll(/^\s*'([a-z][a-z0-9.-]*)':/gm)].map((match) => match[1]);
 }
 
+/** The keys of the shell's own record actions (`src/router/shellActions.ts`, kn-dev spec p3/12 C2). */
+export function shellActionKeys(source = readFileSync(join(root, 'src/router/shellActions.ts'), 'utf8')) {
+  const table = source.slice(source.indexOf('SHELL_RECORD_ACTIONS'));
+  return [...table.matchAll(/^\s*'([a-z][a-z0-9.-]*)':/gm)].map((match) => match[1]);
+}
+
 /**
- * S1: every registry key is a `route` entry; every exposed page or action is a `route` or
- * `record-action` entry; every placed entry without a code export is one of those keys.
+ * S1: every registry key is a `route` entry; every shell record action and every exposed action is
+ * a `record-action` entry; every exposed page a `route` entry; every placed entry without a code
+ * export is one of those keys.
  */
-export function placementProblems(catalog, registry, exposes) {
+export function placementProblems(catalog, registry, exposes, shellActions = []) {
   const problems = [];
   const byKey = new Map(catalog.records.map((entry) => [entry.key, entry]));
   const needs = new Map(registry.map((key) => [key, 'route']));
+  for (const key of shellActions) {
+    needs.set(key, 'record-action');
+  }
   for (const [key, expose] of Object.entries(exposes)) {
     const placement = PLACEMENT_OF_KIND[expose.kind];
     if (placement !== undefined) needs.set(key, placement);
@@ -256,7 +266,7 @@ export function checkCatalog({ list = sources(), written = readFileSync(CATALOG_
   const catalog = merge(list, problems);
   for (const entry of catalog.records) problems.push(...entryProblems(entry));
   problems.push(
-    ...placementProblems(catalog, registryKeys(), readJson(join(root, 'mfe/setup/exposes.json'))),
+    ...placementProblems(catalog, registryKeys(), readJson(join(root, 'mfe/setup/exposes.json')), shellActionKeys()),
     ...routeProblems(catalog, readJson(join(root, 'test/fixtures/ui-routes.json')).records),
   );
   if (written !== canonicalPretty(catalog)) {

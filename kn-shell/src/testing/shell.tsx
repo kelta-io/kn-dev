@@ -104,6 +104,9 @@ export const ALL_SEED_PERMISSIONS: Readonly<Record<string, boolean>> = Object.fr
 
 export const WORKSPACE = { slug: SLUG, name: 'Acme Co' };
 
+/** The signed-in principal's user id. */
+export const USER_ID = '00000000-0000-7000-8000-000000000001';
+
 export interface ApiRequest {
   readonly method: string;
   /** Under the workspace, without the query: `/api/collections`. */
@@ -326,6 +329,10 @@ export interface ShellOptions {
   readonly managedByGit?: 'off' | 'warn' | 'block';
   /** The manifest's `messagesVersion`. */
   readonly messagesVersion?: string | null;
+  /** The data catalog boot read (`GET /api/ui/messages`): the app's copy, such as the approval actions'. */
+  readonly messages?: Readonly<Record<string, string>>;
+  /** The principal's user id; null as for a principal without a user row. */
+  readonly userId?: string | null;
 }
 
 /** A `MediaQueryList` that never changes. */
@@ -356,11 +363,14 @@ export function testShell(options: ShellOptions = {}) {
   };
   const api = fakeApi(options.api, ownSettingValues(options.ownValues));
   const catalog = createMessageCatalog();
+  if (options.messages !== undefined) {
+    catalog.replace(options.messages);
+  }
   const shell: ShellValue = {
     config: CONFIG,
     workspace: WORKSPACE,
     principal: {
-      userId: '00000000-0000-7000-8000-000000000001',
+      userId: options.userId === undefined ? USER_ID : options.userId,
       email: 'admin@example.com',
       displayName: 'Ada Admin',
       profileId: null,
@@ -502,6 +512,7 @@ export function renderWithShell(
             recordActions={options.recordActions ?? {}}
             fallbacks={FALLBACKS}
             settings={harness.shell.settings}
+            userId={harness.shell.principal.userId}
           >
             {ui}
           </BlocksProvider>

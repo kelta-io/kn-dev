@@ -4,6 +4,8 @@
 // `GET /api/ui/manifest`, which holds only the routes the caller may open; the settings list
 // follows `links.next` under the client's link rule.
 import type { UiMenuItems } from '@kn/sdk';
+import type { Messages } from '@kn/ui';
+import { readMessageCatalog } from '../i18n/catalog.ts';
 import { toTheme, type UiTheme } from '../theme/apply.ts';
 import type { BootApi, ResourcePage } from './ports.ts';
 import { uiPaths } from './safeMode.ts';
@@ -91,6 +93,12 @@ export interface SignedInLoads {
   readonly theme: UiTheme | null;
   /** The hash of the caller's message catalog (kn-dev spec p2/41): it moves with any copy change. */
   readonly messagesVersion: string | null;
+  /**
+   * The caller's data catalog (`GET /api/ui/messages`, kn-dev spec p2/41 → Copy): the app's copy,
+   * such as kn-dev spec p3/12's approval actions. Null when the read failed: boot goes on, and a key
+   * with no message shows as the key.
+   */
+  readonly messages: Messages | null;
   /** The caller may enter safe mode (kn-dev spec p2/41 → Safe mode). */
   readonly safeModeAvailable: boolean;
   /** The tenant's `config.managed-by-git` (kn-dev spec p2/37 R18). */
@@ -335,26 +343,33 @@ export function readMe(document: unknown): {
 }
 
 /**
- * Every load of step 6; rejects with the first failure (the client's `ApiError`). In safe mode the
- * manifest is the package's (`/api/ui/safe/manifest`, kn-dev spec p2/41).
+ * Every load of step 6; rejects with the first failure (the client's `ApiError`), except the data
+ * catalog's, which only leaves `messages` null. In safe mode the manifest and the catalog are the
+ * package's (`/api/ui/safe/…`, kn-dev spec p2/41).
  */
 export async function loadSignedIn(api: BootApi, signal?: AbortSignal, safeMode = false): Promise<SignedInLoads> {
   const options = signal === undefined ? {} : { signal };
-  const [me, settings, manifest] = await Promise.all([
+  const paths = uiPaths(safeMode);
+  const [me, settings, manifest, messages] = await Promise.all([
     api.get<unknown>('/api/me', { ...options, query: { include: 'permissions' } }),
     allResources(api, '/api/me/settings', signal),
-    api.get<unknown>(uiPaths(safeMode).manifest, options),
+    api.get<unknown>(paths.manifest, options),
+    api.get<unknown>(paths.messages, options).then(
+      (response) => readMessageCatalog(response.data),
+      () => null,
+    ),
   ]);
   return {
     ...readMe(me.data),
     settings: toSettings(settings),
     ...readUiManifest(manifest.data),
+    messages,
     safeMode,
   };
 }
 
 /** What a changed manifest replaces in the signed-in loads. */
-export type ManifestChange = Omit<SignedInLoads, 'settings' | 'safeMode'>;
+export type ManifestChange = Omit<SignedInLoads, 'settings' | 'safeMode' | 'messages'>;
 
 /**
  * A later read of the manifest (spec p2/33 R27): null when its `version` is `known`, else the

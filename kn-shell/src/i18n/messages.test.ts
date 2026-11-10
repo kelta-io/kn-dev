@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { createTranslate, type PluralMessage, THEME_MODES } from '@kn/ui';
 import { describe, expect, it } from 'vitest';
 import { API_TOKEN_MESSAGES } from '../account/ApiTokens.tsx';
+import { APPROVAL_COPY_KEYS } from '../approvals/kinds.ts';
 import { LOGIN_ERROR_CODES, loginErrorMessageKey } from '../auth/login.ts';
 import type { BootErrorReason } from '../boot/machine.ts';
 import { DENSITIES } from '../theme/apply.ts';
@@ -75,8 +76,13 @@ describe('i18n/messages', () => {
     for (const code of LOGIN_ERROR_CODES) {
       used.add(loginErrorMessageKey(code));
     }
-    // The lazy pages' own catalogs join the app's when the page renders.
-    const known = { ...MESSAGES, ...API_TOKEN_MESSAGES };
+    // The lazy pages' own catalogs join the app's when the page renders. The approval actions' copy
+    // is data only: kn-core seeds it as `ui-messages` of area `app` (kn-dev spec p3/12 C12).
+    const known = {
+      ...MESSAGES,
+      ...API_TOKEN_MESSAGES,
+      ...Object.fromEntries(APPROVAL_COPY_KEYS.map((key) => [key, key])),
+    };
     const missing = [...used].filter((key) => !Object.hasOwn(known, key)).sort();
     expect(missing).toEqual([]);
   });

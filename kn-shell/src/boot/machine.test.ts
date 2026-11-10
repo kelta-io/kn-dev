@@ -84,6 +84,15 @@ const signedInRoutes = (): Record<string, Route> => ({
         },
       ],
     }),
+  // The caller's copy (kn-dev spec p2/41 → Copy): the app's data catalog.
+  '/api/ui/messages': () =>
+    ok({
+      data: {
+        type: 'ui-message-catalogs',
+        id: 'en',
+        attributes: { locale: 'en', messages: { 'core.approvals.submit': 'Submit for approval' } },
+      },
+    }),
   // The caller's routes and the categories they name, in relationship order (spec p2/09a C2).
   '/api/ui/manifest': () =>
     ok({
@@ -244,13 +253,14 @@ describe('boot', () => {
       profileId: 'p1',
     });
     expect(t.setTimeoutMs).toHaveBeenCalledWith(45_000);
+    expect(state.loads.messages).toEqual({ 'core.approvals.submit': 'Submit for approval' });
     // Only the signed-in loads carry the token.
     expect(
       t.calls
         .filter((c) => c.authorized)
         .map((c) => c.path)
         .sort(),
-    ).toEqual([ME, '/api/me/settings', '/api/ui/manifest'].sort());
+    ).toEqual([ME, '/api/me/settings', '/api/ui/manifest', '/api/ui/messages'].sort());
     expect(t.calls.find((c) => c.path === '/api/tenants')?.authorized).toBe(false);
     expect(listWorkspaces(t.localStorage)).toEqual([
       { slug: SLUG, name: 'Acme', users: [{ email: 'admin@example.com', name: 'Ada Admin' }], lastUsedAt: NOW },
@@ -264,6 +274,14 @@ describe('boot', () => {
     await expect(runBoot(t.deps)).resolves.toEqual({ kind: 'bootstrap-error', reason: 'busy', requestId: 'req-1' });
     expect(t.navigation.moves).toEqual([]);
     expect(readSession(t.localStorage, SLUG, ISSUER)).not.toBeNull();
+  });
+
+  it('a failed copy read leaves the catalog empty: boot goes on (kn-dev spec p3/12)', async () => {
+    const t = make({ routes: { ...signedInRoutes(), '/api/ui/messages': () => fail(503, 'UNAVAILABLE') } });
+    signIn(t.localStorage);
+    const state = await runBoot(t.deps);
+    expect(state.kind).toBe('ready');
+    expect(state.kind === 'ready' ? state.loads.messages : undefined).toBeNull();
   });
 
   it('a 403 on a boot load shows access denied with the ID token email, never sign-in', async () => {

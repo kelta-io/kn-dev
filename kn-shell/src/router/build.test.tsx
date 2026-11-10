@@ -8,6 +8,7 @@ import type { UiRouteRow } from '../boot/loads.ts';
 import { list, renderShell, SEED_ROUTES } from '../testing/shell.tsx';
 import { type BundleKeys, buildRoutes, bundleKeysOf, chromeOf, NO_BUNDLES, type PageRegistry } from './build.tsx';
 import { PAGE_REGISTRY } from './registry.ts';
+import { SHELL_RECORD_ACTIONS } from './shellActions.ts';
 import { createRouteTable } from './table.ts';
 
 /** A fake of the bundle loader: `values` by key, each load recorded; a key in `failing` fails. */
@@ -96,11 +97,17 @@ function SettingsPage() {
   return <h1>{String(settings['ui.map.style'])}</h1>;
 }
 
-/** Lists the labels of the record actions in reach. */
+/** Lists the labels of the record actions in reach, past the shell's own. */
 function ActionsPage() {
   const t = useT();
   const { recordActions } = useBlocks();
-  return <h1>{Object.values(recordActions).map((a) => t(a.labelKey))}</h1>;
+  return (
+    <h1>
+      {Object.values(recordActions)
+        .filter((a) => !Object.hasOwn(SHELL_RECORD_ACTIONS, a.key))
+        .map((a) => t(a.labelKey))}
+    </h1>
+  );
 }
 
 describe('router/build', () => {

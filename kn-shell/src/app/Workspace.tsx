@@ -71,6 +71,14 @@ export function Workspace({
   const { config, workspace, session } = state;
   const slug = workspace.slug;
   const [loads, setLoads] = useState(state.loads);
+  // The data catalog boot read joins the app's before the first page renders (kn-dev spec p2/41 →
+  // Copy): the app's copy, such as the approval actions' (kn-dev spec p3/12), is data.
+  useState(() => {
+    if (state.loads.messages !== null) {
+      catalog.replace(state.loads.messages);
+    }
+    return null;
+  });
 
   const tokenFeed = useMemo(() => createTokenChanges(slug, deps.window), [slug, deps.window]);
   const sessionDeps = useMemo<SignedInSessionDeps>(

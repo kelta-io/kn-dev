@@ -27,9 +27,15 @@ import { manifestProblem, satisfies } from '../src/boot/bundles.ts';
  * `main.tsx`, and the user menu's mode and density choices and the brand logo. Spec p2/28 raised it
  * to 866,693 plus 4%: `kn.record-list` 1.4.0's saved views and list modes from `@kn/blocks` (the
  * view selector, the filter builder, the column chooser, the mode picker and the board, calendar
- * and gallery renderers), which the `kn.record-list` page's chunk carries.
+ * and gallery renderers), which the `kn.record-list` page's chunk carries. Spec p3/12 raised it to
+ * 919,753 plus 4%: `@kn/blocks` 0.5.0 alone measured 909,164 (the record page's approval badge and
+ * timeline parts, the lists' `rowParams` and user filters, the realtime hold and the flow
+ * adapter's export); the shell adds the menu count badges (`chrome/MenuCount.tsx`), the refetch bound
+ * (`shell/refetch.ts`), the realtime frame listeners in `provider.tsx`, the approval actions'
+ * `visible` and the record page's approval events, and boot's read of the app copy. The approval
+ * dialog is a lazy chunk outside the walk.
  */
-export const END_USER_JS_BUDGET = 901_361;
+export const END_USER_JS_BUDGET = 956_543;
 
 /**
  * Facades no end-user page imports: the view runtime's is reached only by the setup bundle, on a

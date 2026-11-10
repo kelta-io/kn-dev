@@ -1,8 +1,13 @@
 // Reading a route row's resolved `params` (spec p1/11 → Router → Targets): route data is checked
 // where it is used, and a page whose params do not fit says so instead of rendering blank.
-import type { FieldControlOptions, FilterOption, FilterSpec, RecordListProps, RouteNames } from '@kn/blocks';
-
-type FixedFilter = NonNullable<RecordListProps['fixedFilters']>[number];
+import {
+  type FieldControlOptions,
+  type FilterOption,
+  type FilterSpec,
+  type FixedFilter,
+  isUserToken,
+  type RouteNames,
+} from '@kn/blocks';
 
 /** A page component's props: the route row's `params`, bindings resolved. */
 export type PageProps = Readonly<Record<string, unknown>>;
@@ -80,12 +85,14 @@ export function filterSpecs(value: unknown): FilterSpec[] | undefined {
   });
 }
 
+/** A fixed filter: a scalar, a string list, or `{"$user": "id"}`, the signed-in user's id (kn-dev spec p3/12 C11). */
 function isFixedFilter(value: unknown): value is FixedFilter {
   return (
     isObject(value) &&
     text(value.field) !== null &&
     text(value.op) !== null &&
     (scalar(value.value) !== undefined ||
+      isUserToken(value.value) ||
       (Array.isArray(value.value) && value.value.every((item) => typeof item === 'string')))
   );
 }
@@ -99,6 +106,24 @@ export function fixedFilters(value: unknown): FixedFilter[] | null | undefined {
     return undefined;
   }
   return Array.isArray(value) && value.every(isFixedFilter) ? value : null;
+}
+
+/**
+ * `rowParams`: a route parameter per row field (an attribute, or a to-one relationship's related id;
+ * kn-dev spec p3/12 C11). Entries whose name or field is not a non-empty string are left out.
+ */
+export function rowParams(value: unknown): Readonly<Record<string, string>> | undefined {
+  if (!isObject(value)) {
+    return undefined;
+  }
+  const params: Record<string, string> = {};
+  for (const [param, field] of Object.entries(value)) {
+    const name = text(field);
+    if (param !== '' && name !== null) {
+      params[param] = name;
+    }
+  }
+  return params;
 }
 
 export function rowActions(value: unknown): Array<'edit' | 'delete'> | undefined {

@@ -11,6 +11,7 @@ import {
   placementProblems,
   registryKeys,
   routeProblems,
+  shellActionKeys,
   sources,
 } from './catalog.mjs';
 
@@ -51,6 +52,23 @@ describe('catalog', () => {
       'kn.record-list',
       'shell.a',
     ]);
+  });
+
+  it('S1: every shell record action has a record-action descriptor (kn-dev spec p3/12 C2)', () => {
+    const catalog = catalogOf(
+      descriptor('core.approvals.submit', ['record-action']),
+      descriptor('core.a.b', ['route']),
+    );
+    assert.deepEqual(placementProblems(catalog, [], {}, ['core.approvals.submit', 'core.a.b', 'core.a.missing']), [
+      "S1: core.a.b's descriptor lacks the placement record-action",
+      'S1: core.a.missing has no descriptor',
+    ]);
+    assert.deepEqual(
+      shellActionKeys(
+        "export const SHELL_RECORD_ACTIONS: X = {\n  'core.approvals.submit': approvalAction('submit'),\n  'core.x.y': a,\n};",
+      ),
+      ['core.approvals.submit', 'core.x.y'],
+    );
   });
 
   it("test ids follow kn-protocol's shape", () => {

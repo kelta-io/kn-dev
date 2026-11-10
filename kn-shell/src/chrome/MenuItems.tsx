@@ -1,12 +1,13 @@
 // The one renderer of a menu's items (spec p2/22 → One renderer): links by route name, groups as
-// disclosure buttons. The chromes keep only their layout. Test ids: `nav-item-<key>`,
-// `nav-group-<key>`.
+// disclosure buttons, a link's count badge (kn-dev spec p3/12 C10). The chromes keep only their
+// layout. Test ids: `nav-item-<key>`, `nav-group-<key>`, `nav-count-<key>`.
 import type { UiMenuItems, UiMenuItemsItem } from '@kn/sdk';
 import type { MenuArea, MenuItemsProps, MenuRegion } from '@kn/shell-api';
 import { cn, Icon } from '@kn/ui';
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useRef, useState } from 'react';
 import { externalTarget, useCurrentPage, useShellNavigation } from '../router/navigation.ts';
 import { useShell } from '../shell/context.tsx';
+import { MenuCount, menuCountOf, useMenuCountSlots } from './MenuCount.tsx';
 import { regionItems } from './menus.ts';
 
 /** A region's items for the area. The `app` region takes the row `name`, else its first. */
@@ -27,12 +28,16 @@ const LINK = {
   sidebar: 'flex items-center gap-2 rounded-sm px-2.5 py-1.5 text-sm transition-colors hover:bg-muted',
 } as const;
 
+type Counted = (key: string) => boolean;
+
 function MenuLink({
   item,
   layout,
+  counted,
 }: {
   readonly item: UiMenuItemsItem;
   readonly layout: MenuItemsProps['layout'];
+  readonly counted: Counted;
 }): ReactNode {
   const navigation = useShellNavigation();
   const { routes } = useShell();
@@ -43,6 +48,7 @@ function MenuLink({
     page?.route === route && Object.entries(item.params ?? {}).every(([name, value]) => page.params[name] === value);
   const search = new URLSearchParams(item.query ?? {}).toString();
   const href = navigation.href(route, item.params);
+  const count = counted(item.key) ? menuCountOf(item) : null;
   return (
     <a
       data-testid={`nav-item-${item.key}`}
@@ -59,6 +65,7 @@ function MenuLink({
     >
       {item.icon === undefined ? null : <Icon name={item.icon} className="shrink-0" />}
       <span className="truncate">{item.label ?? item.key}</span>
+      {count === null ? null : <MenuCount itemKey={item.key} count={count} />}
     </a>
   );
 }
@@ -66,9 +73,11 @@ function MenuLink({
 function MenuGroup({
   item,
   layout,
+  counted,
 }: {
   readonly item: UiMenuItemsItem;
   readonly layout: MenuItemsProps['layout'];
+  readonly counted: Counted;
 }): ReactNode {
   const [open, setOpen] = useState(layout === 'sidebar');
   return (
@@ -91,7 +100,7 @@ function MenuGroup({
         >
           {(item.children ?? []).map((child) => (
             <li key={child.key}>
-              <MenuLink item={child} layout={layout} />
+              <MenuLink item={child} layout={layout} counted={counted} />
             </li>
           ))}
         </ul>
@@ -101,10 +110,13 @@ function MenuGroup({
 }
 
 export function MenuItems({ items, layout }: MenuItemsProps): ReactNode {
+  const list = useRef<HTMLUListElement>(null);
+  const counted = useMenuCountSlots(items, list);
   // The bar wraps: a tenant with many collections would otherwise run its links under the search
   // and user menu beside it, overlapped (axe target-size; kn-dev gate p2-b10).
   return (
     <ul
+      ref={list}
       data-testid={`nav-list-${layout}`}
       className={layout === 'bar' ? 'flex flex-wrap gap-1' : 'flex flex-col gap-1'}
     >
@@ -112,7 +124,7 @@ export function MenuItems({ items, layout }: MenuItemsProps): ReactNode {
         if (item.children !== undefined) {
           return [
             <li key={item.key}>
-              <MenuGroup item={item} layout={layout} />
+              <MenuGroup item={item} layout={layout} counted={counted} />
             </li>,
           ];
         }
@@ -120,7 +132,7 @@ export function MenuItems({ items, layout }: MenuItemsProps): ReactNode {
           ? []
           : [
               <li key={item.key}>
-                <MenuLink item={item} layout={layout} />
+                <MenuLink item={item} layout={layout} counted={counted} />
               </li>,
             ];
       })}

@@ -3,6 +3,236 @@
   "records": [
     {
       "a11y": {
+        "keyboard": [
+          {
+            "action": "Closes the dialog: nothing is sent.",
+            "keys": "Escape"
+          }
+        ],
+        "notes": "A WAI-ARIA dialog with a labelled comment; focus returns to the More actions menu.",
+        "pattern": "dialog"
+      },
+      "category": "actions",
+      "codeExport": null,
+      "description": "A record action: the caller approves their pending step of the record's approval, with an optional comment.",
+      "displayName": "Approve",
+      "events": [],
+      "icon": "check",
+      "key": "core.approvals.approve",
+      "placements": [
+        "record-action"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "slots": [],
+      "testIds": {
+        "parts": [
+          {
+            "description": "The optional comment.",
+            "id": "approval-comment"
+          },
+          {
+            "description": "Sends the write.",
+            "id": "approval-confirm"
+          },
+          {
+            "description": "The server's refusal, with the comment kept.",
+            "id": "approval-error"
+          }
+        ],
+        "root": "approval-dialog"
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "keyboard": [
+          {
+            "action": "Cancels: nothing is sent.",
+            "keys": "Escape"
+          }
+        ],
+        "notes": "A WAI-ARIA alert dialog: focus starts on Cancel and returns to the More actions menu.",
+        "pattern": "alertdialog"
+      },
+      "category": "actions",
+      "codeExport": null,
+      "description": "A record action: an approvals admin cancels the record's pending approval after confirming.",
+      "displayName": "Cancel approval",
+      "events": [],
+      "icon": "circle-alert",
+      "key": "core.approvals.cancel",
+      "placements": [
+        "record-action"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "slots": [],
+      "testIds": {
+        "parts": [
+          {
+            "description": "The optional comment.",
+            "id": "approval-comment"
+          },
+          {
+            "description": "Confirms and sends the write.",
+            "id": "approval-confirm"
+          },
+          {
+            "description": "The server's refusal, with the comment kept.",
+            "id": "approval-error"
+          }
+        ],
+        "root": "approval-dialog"
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "keyboard": [
+          {
+            "action": "Cancels: nothing is sent.",
+            "keys": "Escape"
+          }
+        ],
+        "notes": "A WAI-ARIA alert dialog: focus starts on Cancel and returns to the More actions menu.",
+        "pattern": "alertdialog"
+      },
+      "category": "actions",
+      "codeExport": null,
+      "description": "A record action: the submitter, or an approvals admin, withdraws the record's pending approval after confirming.",
+      "displayName": "Recall",
+      "events": [],
+      "icon": "arrow-left",
+      "key": "core.approvals.recall",
+      "placements": [
+        "record-action"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "slots": [],
+      "testIds": {
+        "parts": [
+          {
+            "description": "The optional comment.",
+            "id": "approval-comment"
+          },
+          {
+            "description": "Confirms and sends the write.",
+            "id": "approval-confirm"
+          },
+          {
+            "description": "The server's refusal, with the comment kept.",
+            "id": "approval-error"
+          }
+        ],
+        "root": "approval-dialog"
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "keyboard": [
+          {
+            "action": "Closes the dialog: nothing is sent.",
+            "keys": "Escape"
+          }
+        ],
+        "notes": "A WAI-ARIA dialog with a labelled comment; focus returns to the More actions menu.",
+        "pattern": "dialog"
+      },
+      "category": "actions",
+      "codeExport": null,
+      "description": "A record action: the caller rejects their pending step of the record's approval, with an optional comment.",
+      "displayName": "Reject",
+      "events": [],
+      "icon": "x",
+      "key": "core.approvals.reject",
+      "placements": [
+        "record-action"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "slots": [],
+      "testIds": {
+        "parts": [
+          {
+            "description": "The optional comment.",
+            "id": "approval-comment"
+          },
+          {
+            "description": "Sends the write.",
+            "id": "approval-confirm"
+          },
+          {
+            "description": "The server's refusal, with the comment kept.",
+            "id": "approval-error"
+          }
+        ],
+        "root": "approval-dialog"
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "keyboard": [
+          {
+            "action": "Closes the dialog: nothing is sent.",
+            "keys": "Escape"
+          }
+        ],
+        "notes": "A WAI-ARIA dialog with a labelled comment; focus returns to the More actions menu.",
+        "pattern": "dialog"
+      },
+      "category": "actions",
+      "codeExport": null,
+      "description": "A record action: submits the record to the first approval process that applies, with an optional comment.",
+      "displayName": "Submit for approval",
+      "events": [],
+      "icon": "arrow-up",
+      "key": "core.approvals.submit",
+      "placements": [
+        "record-action"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "slots": [],
+      "testIds": {
+        "parts": [
+          {
+            "description": "The optional comment.",
+            "id": "approval-comment"
+          },
+          {
+            "description": "Sends the write.",
+            "id": "approval-confirm"
+          },
+          {
+            "description": "The server's refusal, with the comment kept.",
+            "id": "approval-error"
+          }
+        ],
+        "root": "approval-dialog"
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
         "keyboard": [],
         "notes": "No surface of its own: kn.wizard shows its outcome.",
         "pattern": "none"
@@ -5561,11 +5791,11 @@
             "id": "confirm-dialog-confirm"
           },
           {
-            "description": "The Delete item of the More actions menu.",
+            "description": "The Delete item of the More actions menu; left out while an approval locks deletes.",
             "id": "delete-button"
           },
           {
-            "description": "Opens the edit route; hidden when the caller may not edit.",
+            "description": "Opens the edit route; hidden when the caller may not edit or an approval locks updates.",
             "id": "edit-button"
           },
           {
@@ -5583,6 +5813,10 @@
           {
             "description": "The record's activity timeline, in the rail.",
             "id": "record-activity"
+          },
+          {
+            "description": "Pending approval, with a lock icon while the approval locks updates.",
+            "id": "record-approval-badge"
           },
           {
             "description": "The column of rail items.",
@@ -5607,7 +5841,7 @@
         ],
         "root": "record-detail"
       },
-      "version": "1.3.0"
+      "version": "1.4.0"
     },
     {
       "a11y": {
@@ -6070,7 +6304,7 @@
                   "type": "string"
                 },
                 "value": {
-                  "description": "A scalar, or a list of strings for a list operator."
+                  "description": "A scalar, a list of strings for a list operator, or `{\"$user\": \"id\"}`: the signed-in user's id (with nobody signed in, the list reads nothing)."
                 }
               },
               "required": [
@@ -6148,7 +6382,7 @@
             "additionalProperties": {
               "type": "string"
             },
-            "description": "More link parameters: a route parameter's name to the field that fills it.",
+            "description": "More link parameters: a route parameter's name to the field that fills it, an attribute or a to-one relationship (its related id). It may fill `collection` and `id`, for rows that point at another record.",
             "title": "Row parameters",
             "type": "object",
             "x-kn-order": 8
@@ -6160,9 +6394,10 @@
             "x-kn-order": 8
           },
           "title": {
-            "description": "The page's heading; default the collection's name.",
+            "description": "The page's heading; default the collection's name. A view may bind it to `$message`.",
             "title": "Title",
             "type": "string",
+            "x-kn-bindable": true,
             "x-kn-order": 7
           },
           "view": {
@@ -6413,7 +6648,7 @@
         ],
         "root": "record-list"
       },
-      "version": "1.4.0"
+      "version": "1.5.0"
     },
     {
       "a11y": {

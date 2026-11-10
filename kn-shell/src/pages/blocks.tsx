@@ -1,8 +1,10 @@
 // The record blocks as route pages (`kn.record-list`, `kn.record-detail`, `kn.record-form`;
 // spec p1/11 → Page components): each reads its route row's `params` and renders the block. The
-// detail also remembers the record for the app home's "Recent Items".
+// detail also remembers the record for the app home's "Recent Items" and follows its approval
+// events (kn-dev spec p3/12 C4).
 import { RecordDetail, RecordForm, RecordList, RecordPageProvider } from '@kn/blocks';
 import { type ReactNode, useEffect } from 'react';
+import { ApprovalEvents } from '../approvals/events.tsx';
 import { recordVisit } from '../home/recent.ts';
 import { useRealtimeCollection } from '../realtime/provider.tsx';
 import { useCurrentRow } from '../router/navigation.ts';
@@ -13,6 +15,7 @@ import {
   type PageProps,
   routeNames,
   rowActions,
+  rowParams,
   text,
   textList,
 } from '../router/params.ts';
@@ -43,6 +46,7 @@ export function RecordListPage(props: PageProps): ReactNode {
         columns={textList(props.columns)}
         filters={filterSpecs(props.filters)}
         rowActions={rowActions(props.rowActions)}
+        rowParams={rowParams(props.rowParams)}
         defaultSort={text(props.defaultSort) ?? undefined}
         fixedFilters={fixed}
         views={props.views === true}
@@ -83,6 +87,7 @@ export function RecordDetailPage(props: PageProps): ReactNode {
       rail={slots.rail}
     >
       {view === null ? standard : <AssignedView name={view.name} area={view.area} notFound={standard} />}
+      <ApprovalEvents collection={collection} id={id} />
     </RecordPageProvider>
   );
 }

@@ -23,6 +23,7 @@ import { WithRecordActions } from '../router/recordActions.tsx';
 import type { ViewBlockLoader, ViewTargetProps } from '../router/targets.ts';
 import { useShell } from '../shell/context.tsx';
 import { ViewRouteSlots } from '../slots/slots.tsx';
+import { VIEW_ADAPTERS } from '../views/adapters.ts';
 import { BundleUnavailable } from './status.tsx';
 import { useViewBlocks } from './viewBlocks.ts';
 import { readUiView } from './viewReads.ts';
@@ -127,6 +128,7 @@ function ViewHost({
           principalKey={principalKey}
           setupRoute={setupRoute && state.view.area === 'setup'}
           message={messageText}
+          adapters={VIEW_ADAPTERS}
           {...(registry === undefined ? {} : { registry })}
           {...(state.view.area === 'setup'
             ? {

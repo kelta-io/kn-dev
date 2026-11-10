@@ -14,7 +14,6 @@
 // - Safe mode reads the package's catalog and view, with no watch.
 import { type AdmittedView, ViewError, ViewLoading, type ViewRegistry, ViewRuntime } from '@kn/blocks/view-runtime';
 import { useApi } from '@kn/sdk/react';
-import type { Messages } from '@kn/ui';
 import {
   type ReactNode,
   useCallback,
@@ -31,10 +30,12 @@ import { BareChromeFrame } from '../chrome/parts.tsx';
 import { SetupFallbackFrame } from '../chrome/SetupFallbackFrame.tsx';
 import { SafeModeLink } from '../chrome/safeMode.tsx';
 import { createOutletRegistry, OutletRegistryContext } from '../chrome/setupOutlet.tsx';
+import { readMessageCatalog } from '../i18n/catalog.ts';
 import { useViewWatch } from '../realtime/provider.tsx';
 import { recheckMs, ViewGate, type ViewGateState } from '../realtime/viewGate.ts';
 import { BundleKeysContext } from '../router/build.tsx';
 import { useShell } from '../shell/context.tsx';
+import { VIEW_ADAPTERS } from '../views/adapters.ts';
 import { NotFound } from './status.tsx';
 import { useViewBlocks } from './viewBlocks.ts';
 import { readUiView } from './viewReads.ts';
@@ -43,37 +44,6 @@ import { readUiView } from './viewReads.ts';
 export const SETUP_CHROME_VIEW = 'core.chrome.setup';
 
 const RECHECK_SETTING = 'ui.manifest.recheck-seconds';
-
-const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
-
-/** A message's text: a string, or a plural map with `other`, every form a string. */
-function isMessage(value: unknown): value is Messages[string] {
-  return (
-    typeof value === 'string' ||
-    (isRecord(value) &&
-      typeof value.other === 'string' &&
-      Object.values(value).every((form) => typeof form === 'string'))
-  );
-}
-
-/**
- * The `ui-message-catalogs` document's messages; null when the document is not one. A malformed
- * entry is dropped alone, so one bad row never stops the catalog.
- */
-export function readMessageCatalog(document: unknown): Messages | null {
-  const data = isRecord(document) ? document.data : undefined;
-  if (!isRecord(data) || data.type !== 'ui-message-catalogs' || !isRecord(data.attributes)) {
-    return null;
-  }
-  const { messages } = data.attributes;
-  if (!isRecord(messages)) {
-    return null;
-  }
-  return Object.fromEntries(
-    Object.entries(messages).filter((entry): entry is [string, Messages[string]] => isMessage(entry[1])),
-  );
-}
 
 type CatalogState = 'loading' | 'ready' | 'failed';
 
@@ -218,6 +188,7 @@ function MountedChrome({
         setupRoute
         message={resolve}
         registry={registry}
+        adapters={VIEW_ADAPTERS}
       />
     </OutletRegistryContext.Provider>
   );

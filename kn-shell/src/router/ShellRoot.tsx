@@ -1,29 +1,34 @@
 // The root of the route tree: what every page gets from the shell (the blocks' navigation,
-// permissions, record actions and fallbacks), the route announcer, and the error page of a
-// failed lazy page (C16).
+// permissions, record actions, fallbacks, the signed-in user and the realtime registry; the menus'
+// count slots), the route announcer, and the error page of a failed lazy page (C16).
 import { type BlocksFallbacks, BlocksProvider, type RecordAction } from '@kn/blocks';
 import { ErrorMessage, LiveRegion, Page, useT } from '@kn/ui';
-import { type ReactNode, useEffect } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 import { Outlet, useRouteError } from 'react-router';
 import { NewVersionError, reloadForNewVersion } from '../boot/chunk.ts';
+import { MenuCountContext, MenuCountSlots, maxMenuCounts } from '../chrome/MenuCount.tsx';
 import { AccessDeniedRoute } from '../pages/AccessDenied.tsx';
 import { BarePage, NewVersion, NotFound } from '../pages/status.tsx';
+import { useRealtimeRegistry } from '../realtime/provider.tsx';
 import { useShell } from '../shell/context.tsx';
 import { useRouteEffects } from './effects.ts';
 import { useManifestWatcher } from './manifest.ts';
 import { useCurrentRow, useShellNavigation } from './navigation.ts';
+import { SHELL_RECORD_ACTIONS } from './shellActions.ts';
 
 const FALLBACKS: BlocksFallbacks = { Forbidden: AccessDeniedRoute, NotFound };
 
-/** The shell's own record actions: none; a bundle's come with the route that names them (spec p2/09a). */
-const NO_ACTIONS: Readonly<Record<string, RecordAction>> = {};
-
+/** The shell's own record actions by default; a bundle's come with the route that names them (spec p2/09a). */
 export function ShellRoot({
-  recordActions = NO_ACTIONS,
+  recordActions = SHELL_RECORD_ACTIONS,
 }: {
   readonly recordActions?: Readonly<Record<string, RecordAction>>;
 }): ReactNode {
-  const { permissions, settings } = useShell();
+  const { permissions, settings, principal } = useShell();
+  const realtime = useRealtimeRegistry();
+  // One allocation of count badges across the menus on screen (kn-dev spec p3/12 C10).
+  const [countSlots] = useState(() => new MenuCountSlots(maxMenuCounts(settings)));
+  useEffect(() => countSlots.setMax(maxMenuCounts(settings)), [countSlots, settings]);
   const navigation = useShellNavigation();
   const announcement = useRouteEffects();
   // The setup host re-reads the manifest on the timer even with a healthy socket (spec p2/33 R27).
@@ -37,8 +42,12 @@ export function ShellRoot({
       recordActions={recordActions}
       fallbacks={FALLBACKS}
       settings={settings}
+      userId={principal.userId}
+      realtime={realtime}
     >
-      <Outlet />
+      <MenuCountContext.Provider value={countSlots}>
+        <Outlet />
+      </MenuCountContext.Provider>
       <LiveRegion message={announcement} testId="route-announcer" />
     </BlocksProvider>
   );
