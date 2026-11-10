@@ -2072,6 +2072,8 @@
     custom responses and the per-flow `AUTOLAUNCHED` switch are not ported; the mail and SES
     callbacks are their own modules' routes.
     planned: slice p3/14
+    built: slice p3/14 (kn-core `webhook` trigger type, `webhook-secret` credential type, verify-only `flows.webhook` vault capability, the receiver `POST /{slug}/hooks/{flow}` on the public route `flows.webhook`; kn-protocol `openapi/core/webhooks.yaml`). One identical `401` for every failure before authentication, one run per delivery id.
+    cut: `GET /api/flows/{flowId}/webhook-url` (spec p3/14 C14: the URL is the flow's computed `webhookUrl`).
 
 - id: core.flows.nats-triggers
   name: "Event-topic (NATS) triggered flows"
