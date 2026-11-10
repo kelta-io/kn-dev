@@ -564,7 +564,14 @@ export async function claimUser(
   userId: string,
   tenantId?: string,
 ): Promise<{ password: string; status: number }> {
-  const minted = await mintClaimLink(request, minter, userId, tenantId);
+  // Identity answers 503 while core's admission of the minter is busy (the tenant converges after
+  // a grant edit: gate 42859896247). A new mint supersedes any earlier link, so ask again for 15 s.
+  const deadline = Date.now() + 15_000;
+  let minted = await mintClaimLink(request, minter, userId, tenantId);
+  while (minted.status === 503 && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    minted = await mintClaimLink(request, minter, userId, tenantId);
+  }
   expect(minted.status, `mint a claim link: ${minted.status === 201 ? '' : JSON.stringify(minted.body)}`).toBe(201);
   const data = isRecord(minted.body.data) ? minted.body.data : {};
   const url = new URL(String(isRecord(data.attributes) ? data.attributes.url : ''));
