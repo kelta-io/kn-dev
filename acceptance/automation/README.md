@@ -5,7 +5,7 @@ jobs, flows, approvals, the vault and the git connector. Kelta Next only. Every 
 with `forSlice('p3/NN')` (`support/slices.ts`, the same file as every suite's), so it is tagged
 `@p3-NN` and skips until the stack under test has built that slice.
 
-**Status (2026-11-09):** written with specs p3/01–15. Slices p3/01 to p3/05, p3/08, p3/09 and p3/13
+**Status (2026-11-09):** written with specs p3/01–15. Slices p3/01 to p3/06, p3/08, p3/09 and p3/13
 are built. p3/01's 16 cases (`tests/scheduled-jobs.spec.ts`) passed with `KN_PHASE=3` on a local
 all-in-one stack. p3/05's 23 cases (`tests/credentials.spec.ts`) passed twice on a local all-in-one
 test stack (`compose.yaml`, `compose.test.yaml`, `compose.p2.yaml`; fixtures from
@@ -25,6 +25,10 @@ built from the slice's kn-core and kn-shell branches, with the `UI_*` variables 
 p3/09's 10 cases (`tests/event-triggers.spec.ts`) passed with `KN_PHASE=3` on a local all-in-one
 test stack (with `compose.p3.test.yaml`) of the `kn` pin on kn-core v0.43.0, run with `--grep @p3-09`;
 `acceptance/platform/tests/streams.spec.ts` passed beside them with `KELTA_EVENTS` due.
+p3/06's 17 cases (`tests/record-tools.spec.ts`) passed with `KN_PHASE=3` on a local all-in-one
+test stack (with `compose.p3.test.yaml`) of the `kn` pin on kn-core v0.45.0, run with `KN_SLICES`
+naming p3/01 to p3/03 and p3/06, and again in a run of the whole suite with `KN_SLICES` naming p3/01
+to p3/06, p3/08 and p3/09: 138 passed, none failed.
 The other slices' cases have not run. The suite is in no gate list yet: the Phase 1 and Phase 2
 gates leave later-phase cases out by rule, and this suite is new, so their `cases:` counts are
 unchanged. Slice p3/16 adds it to `acceptance/gate/p3.yaml`.
