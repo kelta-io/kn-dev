@@ -362,6 +362,29 @@ files fail rather than running a Phase1 stack. Discovery includes every selected
 image and infrastructure image, and the runner receives every exported image variable.
 A Phase2 candidate/list is still unavailable until all required services and suites are ready.
 
+From phase 3 (spec p3/16 C4) each phase m adds, in order, `compose.p<m>.yaml`, then its test
+overlay (`compose.p<m>.test.yaml` on all-in-one; `compose.split.p<m>.yaml` and
+`compose.split.p<m>.test.yaml` on split), then `compose.p<m>.gate.yaml`. Each is optional, and
+each one present must declare `x-kn-phase: m`. Phase 3 all-in-one is `compose.yaml`,
+`compose.test.yaml`, `compose.gate.yaml`, `compose.p2.yaml`, `compose.p2.gate.yaml`,
+`compose.p3.test.yaml`, `compose.p3.gate.yaml`; split is `compose.split.yaml`,
+`compose.split.test.yaml`, `compose.split.gate.yaml`, `compose.p2.yaml`, `compose.split.p2.yaml`,
+`compose.p2.gate.yaml`, `compose.split.p3.yaml`, `compose.split.p3.test.yaml`,
+`compose.p3.gate.yaml`. The test overlays bring the GitHub stand-in
+(`compose/github-stand-in.yaml`, `x-kn-phase: 3`, so Phase 3 infrastructure), which no dev stack
+runs. `compose.p3.gate.yaml`, one file for both topologies, resets the stand-in's published port
+and replaces the CA config core trusts (`github-stand-in-ca`) with the content of
+`KN_GATE_GITHUB_STAND_IN_CA`: from phase 3 `gate.sh` reads `github-stand-in/certs/ca.test-only.pem`
+into it and passes it to compose and the runner container, as it passes the role init script and
+the edge key.
+
+`distribution.py pin --phase <n>` (spec p3/16 C5) pins a released file for a phase: it writes
+`phase: n` and `name: phase-<n>`, and takes the services (one per `KN_<NAME>_IMAGE` variable that
+phase n's compose files read) and the infrastructure from those files. A Phase 3 pin lists
+kn-notify, the clock provider as `postgres`, Mailpit and the stand-in, each by digest. Without
+`--phase`, `pin` keeps the file's phase. `check` and `get phase` read a phase-3 released file like
+any released file.
+
 Before pulling or starting a stack, the runner requires successful, nonempty image-pin
 production. It never substitutes inherited images on exporter failure or pulls a partial
 list. Failed container enumeration/inspection prevents a provenance receipt. Phase2 runners

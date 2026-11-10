@@ -12,17 +12,8 @@ from candidate_node import verify as verify_node
 
 def service_set(root: Path, phase: int = 2) -> dict[str, dict]:
     """Discover every platform image variable from the actual stack definitions."""
-    names = set()
-    for services in d.compose_services(root, phase).values():
-        for service in services.values():
-            for variable in d.IMAGE_VAR.findall(str(service.get('image', ''))):
-                if not variable.startswith('KN_') or not variable.endswith('_IMAGE'):
-                    raise d.Problem(f'candidate stack has an unknown image variable: {variable}')
-                names.add(variable.removesuffix('_IMAGE').lower().replace('_', '-'))
-    if not names:
-        raise d.Problem('candidate stack declares no platform image variables')
     return {name: {'repo': d.SELF_REPO, 'path': 'kn'} if name == 'kn'
-            else {'repo': f'{d.OWNER}/{name}'} for name in sorted(names)}
+            else {'repo': f'{d.OWNER}/{name}'} for name in d.platform_service_names(root, phase)}
 
 
 def runtime(service: dict, sources) -> str:

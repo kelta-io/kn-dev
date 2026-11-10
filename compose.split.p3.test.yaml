@@ -25,6 +25,7 @@ services:
         mode: 0444
 
 configs:
-  # A config, not a bind mount, so a gate overlay can hand it over by content (slice p3/16).
+  # A config, not a bind mount, so the gate overlay hands it over by content (compose.p3.gate.yaml,
+  # spec p3/16 C4).
   github-stand-in-ca:
     file: ./github-stand-in/certs/ca.test-only.pem

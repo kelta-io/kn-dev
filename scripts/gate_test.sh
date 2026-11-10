@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2016,SC2086 # the stubs' '$…' are theirs; STUB_ENV and EXTRA split on purpose
 # Tests of scripts/gate.sh (spec p1/12 → Test map: R3, R8, R12, R21, R22, R23; spec
-# ops/acceptance-in-kn-dev → Test map) against stubs
+# ops/acceptance-in-kn-dev → Test map; spec p3/16 → Test map: C4) against stubs
 # of docker, timeout, curl, npm and node on PATH; distribution.py runs for real (`check` stubbed),
 # so this needs the Python of scripts/requirements-distribution.txt (KN_GATE_TEST_PYTHON, else
 # python3). No Docker, no network.
@@ -34,7 +34,8 @@ i=$((i + 1))
 STUB_UNDER_TIMEOUT=1 exec "${args[@]:$i}"
 EOF
 # docker: records each call ("docker[timeout]" or "docker[bare]") and plays a stack of one
-# kn-core container whose image is KN_CORE_IMAGE's (STUB_BAD_DIGEST: another digest).
+# kn-core container whose image is KN_CORE_IMAGE's (STUB_BAD_DIGEST: another digest). `compose up`
+# and `run` also record the KN_GATE_GITHUB_STAND_IN_CA they receive (<unset> when none).
 cat >"$T/bin/docker" <<'EOF'
 #!/usr/bin/env bash
 printf 'docker[%s] %s\n' "$([[ -n "${STUB_UNDER_TIMEOUT:-}" ]] && echo timeout || echo bare)" "$*" >>"$STUB_LOG"
@@ -46,7 +47,9 @@ case "$1" in
       *" config "*)
         jq -n --arg image "$KN_CORE_IMAGE" '{services: {"kn-core": {image: $image}}, networks: {default: {name: "stub_default"}}}' ;;
       *" ps "*) echo c1 ;;
-      *" up "*) exit "${STUB_UP:-0}" ;;
+      *" up "*)
+        printf '%s' "${KN_GATE_GITHUB_STAND_IN_CA-<unset>}" >"$STUB_LOG.ca-up"
+        exit "${STUB_UP:-0}" ;;
       *" down "*)
         if [[ -n "${STUB_CLEANUP_FAIL:-}" ]]; then
           n=$(($(cat "$STUB_LOG.down-count" 2>/dev/null || echo 0) + 1))
@@ -61,7 +64,9 @@ case "$1" in
     [[ -n "${STUB_BAD_DIGEST:-}" ]] && digest="sha256:$(printf 'b%.0s' {1..64})"
     printf '["ghcr.io/kelta-io/kn-core@%s"]\n' "$digest" ;;
   logs) echo "loopback: listening on 127.0.0.1:8080, forwarding to kn-edge:8080" ;;
-  run) echo runner-id ;;
+  run)
+    printf '%s' "${KN_GATE_GITHUB_STAND_IN_CA-<unset>}" >"$STUB_LOG.ca-run"
+    echo runner-id ;;
   exec)
     case "$all" in
       *" test -f "*) [[ -z "${STUB_NO_SECRETS:-}" ]] || exit 1 ;;
@@ -119,7 +124,7 @@ EOF
 # gate <args…>: runs gate.sh with the stubs; sets CODE, and LOG to the calls.
 gate() {
   : >"$T/log"
-  rm -f "$T/log.down-count"
+  rm -f "$T/log.down-count" "$T/log.ca-up" "$T/log.ca-run"
   CODE=0
   env -i PATH="$T/bin:$PATH" HOME="$HOME" STUB_LOG="$T/log" STUB_PLAN="$T/plan.json" \
     ${STUB_ENV:-} \
@@ -330,9 +335,50 @@ check "  split phase overlay is selected" has "-f $phase_root/compose.split.p2.y
 check "  phase gate overlay is last" has "-f $phase_root/compose.p2.gate.yaml"
 check "  new platform images reach the runner without a hardcoded allowlist" has "-e KN_NOTIFY_IMAGE"
 check "  phase two mail suites receive the disposable sink endpoint" has "-e MAILPIT_URL=http://mailpit:8025"
+check "  the stand-in CA stays out of a phase two run" bash -c \
+  '! grep -qF KN_GATE_GITHUB_STAND_IN_CA <<<"$0" && [[ $(cat "$1.ca-run") == "<unset>" ]]' "$LOG" "$T/log"
 cp "$T/distribution.p1.yaml" "$T/distribution.yaml"
 EXTRA='KN_GATE_PHASE=2' gate preflight
 check "a phase one distribution cannot pass phase two preflight" code_is 2
+
+# Phase 3 (spec p3/16 C4): each topology's test overlay joins before the phase's gate overlay, and
+# the GitHub stand-in's CA reaches compose and the runner container by content.
+for file in compose.p3.test.yaml compose.split.p3.test.yaml compose.p3.gate.yaml; do
+  printf 'x-kn-phase: 3\nservices: {}\n' > "$phase_root/$file"
+done
+STAND_IN_CA="github-stand-in/certs/ca.test-only.pem"
+mkdir -p "$phase_root/${STAND_IN_CA%/*}"
+cp "$ROOT/$STAND_IN_CA" "$phase_root/$STAND_IN_CA"
+"$REAL_PY" - "$ROOT/acceptance/gate/p1.yaml" "$phase_root/acceptance/gate/p3.yaml" <<'PY'
+import sys, yaml
+doc = yaml.safe_load(open(sys.argv[1]))
+doc["phase"] = 3
+doc["env"]["KN_PHASE"] = "3"
+with open(sys.argv[2], "w") as f:
+    yaml.safe_dump(doc, f)
+PY
+"$REAL_PY" - "$T/distribution.p1.yaml" "$T/distribution.yaml" <<'PYTHON'
+import sys, yaml
+from pathlib import Path
+data = yaml.safe_load(Path(sys.argv[1]).read_text())
+data['phase'] = 3
+data['services']['kn-notify'] = {'repo': 'kelta-io/kn-notify', 'commit': 'a'*40,
+                                'image': 'ghcr.io/kelta-io/kn-notify@sha256:' + 'c'*64}
+Path(sys.argv[2]).write_text(yaml.safe_dump(data))
+PYTHON
+same_ca() { [[ "$(cat "$ROOT/$STAND_IN_CA")" == "$(cat "$T/log.ca-$1")" ]]; }
+EXTRA='KN_GATE_PHASE=3' gate run split 1
+check "phase three split run passes" code_is 0
+check "  the split test overlay comes before the phase three gate overlay" \
+  has "-f $phase_root/compose.p2.gate.yaml -f $phase_root/compose.split.p3.test.yaml -f $phase_root/compose.p3.gate.yaml up"
+check "the stand-in CA reaches the runner by content" has "-e KN_GATE_GITHUB_STAND_IN_CA"
+check "  the runner receives the CA file's content" same_ca run
+check "  and so does the host's compose" same_ca up
+EXTRA='KN_GATE_PHASE=3' gate run all-in-one 1
+check "phase three all-in-one: the test overlay comes before the gate overlay" \
+  has "-f $phase_root/compose.p2.gate.yaml -f $phase_root/compose.p3.test.yaml -f $phase_root/compose.p3.gate.yaml up"
+check "  the runner receives the CA by content" same_ca run
+cp "$T/distribution.p1.yaml" "$T/distribution.yaml"
 GATE="$original_gate"
 
 rm -rf "$T/out"

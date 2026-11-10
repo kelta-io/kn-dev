@@ -99,6 +99,62 @@ class ComposePhaseTest(unittest.TestCase):
         with self.assertRaisesRegex(d.Problem, 'must declare'):
             d.gate_stack_files(self.root, 'split', 2)
 
+    def phase_three_overlays(self):
+        for name in ('compose.p3.test.yaml', 'compose.split.p3.yaml', 'compose.split.p3.test.yaml',
+                     'compose.p3.gate.yaml'):
+            (self.root / name).write_text('x-kn-phase: 3\nservices: {}\n')
+
+    def test_phase_3_stack_files_layer_the_test_overlay_before_the_gate_overlay(self):
+        # Spec p3/16 C4: a later phase's overlays are each optional (no compose.p3.yaml here).
+        self.phase_three_overlays()
+        self.assertEqual(d.gate_stack_files(self.root, 'all-in-one', 3)[5:],
+                         ['compose.p3.test.yaml', 'compose.p3.gate.yaml'])
+        self.assertEqual(d.gate_stack_files(self.root, 'split', 3)[6:],
+                         ['compose.split.p3.yaml', 'compose.split.p3.test.yaml', 'compose.p3.gate.yaml'])
+        (self.root / 'compose.p3.yaml').write_text('x-kn-phase: 3\nservices: {}\n')
+        self.assertEqual(d.gate_stack_files(self.root, 'all-in-one', 3)[5:],
+                         ['compose.p3.yaml', 'compose.p3.test.yaml', 'compose.p3.gate.yaml'])
+        self.assertEqual(d.gate_stack_files(self.root, 'split', 3)[6:],
+                         ['compose.p3.yaml', 'compose.split.p3.yaml', 'compose.split.p3.test.yaml',
+                          'compose.p3.gate.yaml'])
+        # Phase 2's stack is unchanged by phase 3's files.
+        self.assertEqual(d.gate_stack_files(self.root, 'split', 2)[3:],
+                         ['compose.p2.yaml', 'compose.split.p2.yaml', 'compose.p2.gate.yaml'])
+
+    def test_this_checkouts_phase_3_stacks_are_the_specs(self):
+        self.assertEqual(d.gate_stack_files(d.ROOT, 'all-in-one', 3), [
+            'compose.yaml', 'compose.test.yaml', 'compose.gate.yaml', 'compose.p2.yaml',
+            'compose.p2.gate.yaml', 'compose.p3.test.yaml', 'compose.p3.gate.yaml'])
+        self.assertEqual(d.gate_stack_files(d.ROOT, 'split', 3), [
+            'compose.split.yaml', 'compose.split.test.yaml', 'compose.split.gate.yaml',
+            'compose.p2.yaml', 'compose.split.p2.yaml', 'compose.p2.gate.yaml',
+            'compose.split.p3.yaml', 'compose.split.p3.test.yaml', 'compose.p3.gate.yaml'])
+
+    def test_a_phase_overlay_without_its_marker_is_refused(self):
+        self.phase_three_overlays()
+        for name in ('compose.p3.test.yaml', 'compose.split.p3.test.yaml', 'compose.p3.gate.yaml'):
+            topology = 'split' if '.split.' in name else 'all-in-one'
+            for text in ('services: {}\n', 'x-kn-phase: 2\nservices: {}\n'):
+                with self.subTest(name=name, text=text):
+                    (self.root / name).write_text(text)
+                    with self.assertRaisesRegex(d.Problem, f'{name}: phase overlay must declare x-kn-phase: 3'):
+                        d.gate_stack_files(self.root, topology, 3)
+                    (self.root / name).write_text('x-kn-phase: 3\nservices: {}\n')
+
+    def test_the_stand_in_is_phase_3_infrastructure(self):
+        (self.root / 'compose').mkdir()
+        (self.root / 'compose' / 'stand-in.yaml').write_text(
+            'x-kn-phase: 3\nservices:\n  stand-in:\n    image: stand-in@sha256:' + 'd' * 64 + '\n')
+        for phase in (1, 2):
+            self.assertNotIn('stand-in', d.compose_infrastructure(self.root, phase)[0])
+        self.assertEqual(d.compose_infrastructure(self.root, 3)[0]['stand-in'], 'stand-in@sha256:' + 'd' * 64)
+        # This checkout's compose/github-stand-in.yaml, by its marker.
+        for phase in (1, 2):
+            self.assertNotIn('github-stand-in', d.compose_infrastructure(d.ROOT, phase)[0])
+        infra, problems = d.compose_infrastructure(d.ROOT, 3)
+        self.assertEqual(problems, [])
+        self.assertRegex(infra['github-stand-in'], r'^ghcr\.io/kelta-io/kn-github-stand-in:[0-9a-f]{40}@sha256:[0-9a-f]{64}$')
+
     def test_get_phase_preserves_legacy_default_and_candidate_default(self):
         self.assertEqual(d.get({}, 'phase'), 1)
         self.assertEqual(d.get({'mode': 'source-candidate'}, 'phase'), 2)

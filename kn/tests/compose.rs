@@ -5,7 +5,8 @@
 //! its own `*.localhost` origin (split). The test stacks' admin gets first access by claim link,
 //! the dev stacks' by its dev password (spec p1/09b Q9, X10). The gate overrides run only
 //! `distribution.yaml`'s images and publish no port. Only the Phase 3 test overlays run the GitHub
-//! stand-in and trust its test-only CA (spec p3/15 C18). No database needed.
+//! stand-in and trust its test-only CA (spec p3/15 C18); the Phase 3 gate overlay closes its port
+//! and hands the CA over by content (spec p3/16 C4). No database needed.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, missing_docs)]
 
@@ -36,6 +37,10 @@ const PHASE_THREE_TEST_OVERLAYS: [(&str, &str); 2] = [
     ("compose.p3.test.yaml", "kn"),
     ("compose.split.p3.test.yaml", "kn-core"),
 ];
+/// The Phase 3 gate overlay, which both topologies' gate stacks layer last (spec p3/16 C4), and
+/// the variable `scripts/gate.sh` hands the stand-in's CA over in, by content.
+const PHASE_THREE_GATE_OVERLAY: &str = "compose.p3.gate.yaml";
+const STAND_IN_CA_CONTENT: &str = "KN_GATE_GITHUB_STAND_IN_CA";
 
 /// Every compose file of the stacks: the all-in-one stack, its test and gate overrides, the
 /// infrastructure both topologies include, and the split stack with its overrides (spec p1/12).
@@ -930,7 +935,8 @@ fn phase_three_test_overlays_run_the_stand_in_and_core_trusts_its_ca() {
 /// Spec p3/15 C18: a dev stack used with a real token never trusts a test CA. No compose file but
 /// the Phase 3 test overlays sets `KN_TLS_EXTRA_CA_FILE`, names the stand-in's CA (a config, a
 /// volume or a secret), includes the stand-in or defines it: not `compose.yaml`,
-/// `compose.split.yaml`, the Phase 1 and 2 test overlays, nor any gate or phase overlay.
+/// `compose.split.yaml`, the Phase 1 and 2 test overlays, nor any gate or phase overlay (the
+/// Phase 3 gate overlay only closes the stand-in's port, spec p3/16 C4).
 #[test]
 fn only_the_phase_three_test_overlays_trust_the_stand_ins_ca() {
     let files = compose_files();
@@ -964,13 +970,105 @@ fn only_the_phase_three_test_overlays_trust_the_stand_ins_ca() {
                     !included,
                     "{name} includes {STAND_IN_FILE}: only test overlays run the stand-in"
                 );
-                if name != STAND_IN_FILE {
+                if name == PHASE_THREE_GATE_OVERLAY {
+                    // It only closes the stand-in's port (spec p3/16 C4).
+                    assert_eq!(
+                        file["services"]["github-stand-in"],
+                        serde_json::json!({ "ports": [] }),
+                        "{name} changes only the stand-in's ports"
+                    );
+                } else if name != STAND_IN_FILE {
                     assert!(
                         file["services"].get("github-stand-in").is_none(),
                         "{name} defines the stand-in: {STAND_IN_FILE} is its one definition"
                     );
                 }
             }
+        }
+    }
+}
+
+/// The compose config a Phase 3 test overlay mounts on `core` at the file `KN_TLS_EXTRA_CA_FILE`
+/// names.
+fn stand_in_ca_config(overlay: &str, file: &Value, core: &str) -> String {
+    let target = env(file, core, EXTRA_CA_FILE);
+    file["services"][core]["configs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["target"].as_str() == Some(target))
+        .and_then(|m| m["source"].as_str())
+        .unwrap_or_else(|| panic!("{overlay}: {core} mounts no config at {target}"))
+        .to_owned()
+}
+
+/// Spec p3/16 C4: the Phase 3 gate overlay, which both topologies' gate stacks layer after the
+/// phase's test overlay, publishes no port of what the test overlays add (the stand-in's admin
+/// API) and hands the CA core trusts over by content, from `KN_GATE_GITHUB_STAND_IN_CA`, as
+/// `compose.gate.yaml` hands over the role script: a CI runner's daemon cannot see the checkout.
+/// It changes nothing else, so one file serves both topologies. Only test and gate stacks run the
+/// stand-in.
+#[test]
+fn the_phase_three_gate_overlay_publishes_nothing_and_passes_the_ca_by_content() {
+    let gate = load(PHASE_THREE_GATE_OVERLAY);
+    assert_eq!(gate["x-kn-phase"], serde_json::json!(3), "{PHASE_THREE_GATE_OVERLAY}");
+    assert!(
+        includes(&gate).is_empty(),
+        "{PHASE_THREE_GATE_OVERLAY} includes nothing"
+    );
+
+    let mut added = vec![load(STAND_IN_FILE)];
+    added.extend(PHASE_THREE_TEST_OVERLAYS.iter().map(|(overlay, _)| load(overlay)));
+    let mut published = Vec::new();
+    for file in &added {
+        for service in services(file) {
+            if file["services"][&service].get("ports").is_some() {
+                assert_eq!(
+                    gate["services"][&service]["ports"],
+                    Value::Array(Vec::new()),
+                    "{PHASE_THREE_GATE_OVERLAY} does not reset {service}'s ports"
+                );
+                published.push(service);
+            }
+        }
+    }
+    assert_eq!(
+        published,
+        ["github-stand-in"],
+        "the stand-in's admin API is the one port the Phase 3 test overlays publish"
+    );
+    assert_eq!(
+        gate["services"],
+        serde_json::json!({ "github-stand-in": { "ports": [] } }),
+        "{PHASE_THREE_GATE_OVERLAY} changes only the stand-in's ports"
+    );
+
+    for (overlay, core) in PHASE_THREE_TEST_OVERLAYS {
+        let source = stand_in_ca_config(overlay, &load(overlay), core);
+        assert_eq!(
+            gate["configs"][&source],
+            serde_json::json!({ "environment": STAND_IN_CA_CONTENT }),
+            "{PHASE_THREE_GATE_OVERLAY}: the CA {overlay} gives {core} comes by content"
+        );
+    }
+    assert_eq!(
+        gate["configs"].as_object().map(serde_json::Map::len),
+        Some(1),
+        "{PHASE_THREE_GATE_OVERLAY} hands over the stand-in's CA alone"
+    );
+    for key in ["secrets", "volumes", "networks"] {
+        assert!(gate.get(key).is_none(), "{PHASE_THREE_GATE_OVERLAY} has {key}");
+    }
+
+    for name in compose_files() {
+        let file = load(&name);
+        let runs =
+            includes(&file).contains(&STAND_IN_FILE.to_owned()) || file["services"].get("github-stand-in").is_some();
+        if runs && name != STAND_IN_FILE {
+            assert!(
+                name.ends_with(".test.yaml") || name.ends_with(".gate.yaml"),
+                "{name} runs the stand-in: only test and gate stacks do"
+            );
         }
     }
 }
