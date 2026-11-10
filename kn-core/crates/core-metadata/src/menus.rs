@@ -4,6 +4,12 @@
 //! per item (R9), so `source.pointer` names the item and a bad tree writes nothing. A link's
 //! `route` is a config reference: G1 reports a route that does not exist, and G2 keeps a route a
 //! shared menu names. A region's row is the chrome's only menu, so it may not lose the way out.
+//!
+//! Kn-dev spec p3/12 C10: a link may carry a `count` badge. These rules check its shape (`enum`
+//! for an operator other than `eq`, `invalidToken` for a value object other than
+//! `{"$user": "id"}`) and the setting `ui.menus.max-counts` (`maxItems` at `items`). Its
+//! `collection` is a config reference (G1, G2), and core-authz's count hook checks the collection
+//! and fields under the author's read scope.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -36,6 +42,10 @@ pub const MAX_ITEMS_DEFAULT: u64 = 100;
 pub const MAX_FAVORITES_SETTING: &str = "ui.favorites.max";
 /// Its default.
 pub const MAX_FAVORITES_DEFAULT: u64 = 25;
+/// Count badges in one menu (kn-dev spec p3/12 C14).
+pub const MAX_COUNTS_SETTING: &str = "ui.menus.max-counts";
+/// Its default.
+pub const MAX_COUNTS_DEFAULT: u64 = 5;
 
 /// The item code of every shape error.
 const ITEM: &str = "menuItem";
@@ -61,7 +71,15 @@ const CATEGORIES_SOURCE: &str = "setup-categories";
 /// Members every kind may carry, and the members of each kind beyond those.
 const COMMON: [&str; 1] = ["key"];
 const DECORATION: [&str; 3] = ["label", "icon", "areas"];
-const LINK: [&str; 3] = ["route", "params", "query"];
+const LINK: [&str; 4] = ["route", "params", "query", "count"];
+const COUNT: [&str; 2] = ["collection", "filters"];
+const FILTER: [&str; 3] = ["field", "op", "value"];
+/// The code of a count filter's operator other than `eq`.
+const ENUM: &str = "enum";
+/// The code of a count filter's value object other than `{"$user": "id"}`.
+const INVALID_TOKEN: &str = "invalidToken";
+const MAX_COUNT_FILTERS: usize = 3;
+const MAX_NAME: usize = 100;
 const GROUP: [&str; 1] = ["children"];
 const SOURCE: [&str; 1] = ["source"];
 const ACTION: [&str; 1] = ["action"];
@@ -247,6 +265,9 @@ impl Checker<'_> {
                 self.params(item, at, route);
             }
             self.query(item, at);
+            if let Some(count) = item.get("count") {
+                self.count(count, &format!("{at}/count"));
+            }
         } else if item.contains_key("children") {
             self.group(item, at, level);
         } else {
@@ -264,6 +285,78 @@ impl Checker<'_> {
                     format!("action is one of {}", ACTIONS.join(", ")),
                 );
             }
+        }
+    }
+
+    /// A link's `count` (kn-dev spec p3/12 C10): its shape; the collection and fields are the
+    /// reference guard's and the author's read scope's.
+    fn count(&mut self, count: &Value, at: &str) {
+        let Some(count) = count.as_object() else {
+            self.error(at, "count is an object of a collection and its filters");
+            return;
+        };
+        for member in count.keys().filter(|m| !COUNT.contains(&m.as_str())) {
+            self.error(
+                &format!("{at}/{member}"),
+                format!("{member} does not belong on a count"),
+            );
+        }
+        let named = count
+            .get("collection")
+            .and_then(Value::as_str)
+            .is_some_and(|c| !c.is_empty() && !too_long(c, MAX_NAME));
+        if !named {
+            self.error(&format!("{at}/collection"), "collection names a collection");
+        }
+        let filters = count
+            .get("filters")
+            .and_then(Value::as_array)
+            .filter(|f| (1..=MAX_COUNT_FILTERS).contains(&f.len()));
+        let Some(filters) = filters else {
+            self.error(&format!("{at}/filters"), "filters holds one to three filters");
+            return;
+        };
+        for (index, filter) in filters.iter().enumerate() {
+            self.count_filter(filter, &format!("{at}/filters/{index}"));
+        }
+    }
+
+    fn count_filter(&mut self, filter: &Value, at: &str) {
+        let Some(filter) = filter.as_object() else {
+            self.error(at, "A filter is an object of field, op and value");
+            return;
+        };
+        for member in filter.keys().filter(|m| !FILTER.contains(&m.as_str())) {
+            self.error(
+                &format!("{at}/{member}"),
+                format!("{member} does not belong on a filter"),
+            );
+        }
+        let field = filter
+            .get("field")
+            .and_then(Value::as_str)
+            .is_some_and(|f| !f.is_empty() && !too_long(f, MAX_NAME));
+        if !field {
+            self.error(&format!("{at}/field"), "field names an attribute");
+        }
+        if filter.get("op").and_then(Value::as_str) != Some("eq") {
+            self.errors
+                .push(FieldError::new(&format!("{at}/op"), ENUM, "Value must be one of: eq"));
+        }
+        let pointer = format!("{at}/value");
+        match filter.get("value") {
+            Some(Value::String(text)) if !too_long(text, MAX_QUERY_VALUE) => {}
+            Some(Value::Number(_) | Value::Bool(_)) => {}
+            Some(value @ Value::Object(_)) if is_user_token(value) => {}
+            Some(Value::Object(_)) => self.errors.push(FieldError::new(
+                &pointer,
+                INVALID_TOKEN,
+                "A value object is exactly {\"$user\": \"id\"}",
+            )),
+            _ => self.error(
+                &pointer,
+                "value is text of at most 500 characters, a number, a boolean or {\"$user\": \"id\"}",
+            ),
         }
     }
 
@@ -317,6 +410,27 @@ pub fn check_items(items: &Value, tree: &Tree<'_>) -> Vec<FieldError> {
         checker.item(item, &format!("items/{index}"), Level::Top);
     }
     checker.errors
+}
+
+/// Whether `value` is the closed token `{"$user": "id"}` (kn-dev spec p3/12 D4).
+pub fn is_user_token(value: &Value) -> bool {
+    value
+        .as_object()
+        .is_some_and(|members| members.len() == 1 && members.get("$user").and_then(Value::as_str) == Some("id"))
+}
+
+/// The links of `items` that carry a `count`, children included.
+pub fn counts(items: &Value) -> u64 {
+    fn walk(items: &[Value]) -> u64 {
+        items
+            .iter()
+            .map(|item| {
+                u64::from(item.get("route").is_some() && item.get("count").is_some())
+                    + item.get("children").and_then(Value::as_array).map_or(0, |c| walk(c))
+            })
+            .sum()
+    }
+    items.as_array().map_or(0, |items| walk(items))
 }
 
 /// Links and groups, children included.
@@ -417,17 +531,18 @@ impl Rules {
             .delete_guard(UI_MENUS, NAME, rules)
     }
 
-    async fn limit(&self, tx: &Tx<'_, '_>, personal: bool) -> Result<u64, WriteError> {
+    async fn limit(&self, tx: &Tx<'_, '_>, personal: bool) -> Result<(u64, u64), WriteError> {
         let view = self
             .0
             .tenant(tenant_of(tx)?)
             .await
             .map_err(|e| WriteError::Internal(e.to_string()))?;
-        Ok(if personal {
+        let items = if personal {
             view.u64_or(MAX_FAVORITES_SETTING, MAX_FAVORITES_DEFAULT)
         } else {
             view.u64_or(MAX_ITEMS_SETTING, MAX_ITEMS_DEFAULT)
-        })
+        };
+        Ok((items, view.u64_or(MAX_COUNTS_SETTING, MAX_COUNTS_DEFAULT)))
     }
 
     /// One writer at a time per scope, so the checks below answer `409` and no write reaches the
@@ -550,12 +665,22 @@ impl ValidatorHook for Rules {
                 } else {
                     counted(list)
                 };
-                let limit = self.limit(tx, personal).await?;
+                let (limit, max_counts) = self.limit(tx, personal).await?;
                 if count > limit {
                     errors.push(FieldError::new(
                         "items",
                         "maxItems",
                         format!("A menu holds at most {limit} items"),
+                    ));
+                }
+                // C10: a lowered setting refuses no saved menu, only a write that adds counts.
+                let after_counts = counts(items);
+                let before_counts = before.and_then(|b| b.get("items")).map_or(0, counts);
+                if after_counts > max_counts && after_counts > before_counts {
+                    errors.push(FieldError::new(
+                        "items",
+                        "maxItems",
+                        format!("A menu holds at most {max_counts} count badges"),
                     ));
                 }
             }

@@ -301,6 +301,9 @@ mod tests {
             false,
         ),
         ("ui.menus.max-items", r#"100"#, "P T N", "admin", false),
+        // Kn-dev spec p3/12 C14.
+        ("ui.menus.max-counts", r#"5"#, "P T N", "client", false),
+        ("ui.realtime.min-refetch-ms", r#"10000"#, "P T N", "client", false),
         ("ui.favorites.max", r#"25"#, "P N", "client", false),
         ("ui.nav.menu", r#"null"#, "N R U", "client", false),
         // Spec p2/23 → User settings.

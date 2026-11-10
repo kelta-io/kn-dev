@@ -189,6 +189,8 @@ fn bind_authorization(
     let builder = references.bind_delete_guards(SystemDefinitionGuard::bind(builder), registry);
     let builder = core_settings::hooks::bind(builder, settings);
     let modules: Vec<&'static str> = crate::system_modules::MODULES.iter().map(|module| module.id).collect();
+    // Kn-dev spec p3/12 C13: a flow.launch's author limit answers before the view's checks.
+    let builder = core_authz::author::flow_launch_hooks(builder);
     let builder = core_authz::views::hooks(builder, &modules);
     let builder = core_authz::slots::hooks(builder);
     let builder = core_authz::routes::hooks(builder);
@@ -209,6 +211,11 @@ fn bind_authorization(
     let builder = core_metadata::rollups::bind(builder, crate::settings::ddl_lock_timeout(settings));
     let builder = core_metadata::auto_number::bind(builder);
     let builder = core_metadata::menus::Rules::bind(builder, settings);
+    // Kn-dev spec p3/12 C10: a count's collection and fields under the author's read scope.
+    let builder = match authorization {
+        Some(authorization) => core_authz::menu_counts::MenuCounts::bind(builder, authorization),
+        None => builder,
+    };
     let builder = core_metadata::theme::Rules::bind(builder);
     let builder = core_authz::list_views::Rules::bind(builder, settings);
     let builder = core_metadata::flows::Rules::bind(builder, settings);

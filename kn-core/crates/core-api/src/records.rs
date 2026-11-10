@@ -188,6 +188,13 @@ pub trait Gate: Send + Sync + 'static {
         Ok(())
     }
 
+    /// A list's or an aggregate's query parameters that `collection`'s own read rules refuse
+    /// before any read (kn-dev spec p3/11 C13, p3/12 C5: a record path needs both its filters). A
+    /// gate with no such rule refuses nothing.
+    fn query_refused(&self, _collection: &str, _params: &[(String, String)]) -> Result<(), ApiError> {
+        Ok(())
+    }
+
     /// Whether this request is a guest's: admitted by [`Self::preflight`], with no user.
     fn is_guest(&self, _identity: &Self::Identity) -> bool {
         false
@@ -396,6 +403,7 @@ pub struct RecordsState<G> {
     dispatcher: ConfigDispatcher,
     metrics: Metrics,
     extensions: Arc<BTreeMap<String, Arc<dyn RecordExtension>>>,
+    metas: Arc<Vec<Arc<dyn crate::record_meta::RecordMeta>>>,
 }
 
 impl<G> Clone for RecordsState<G> {
@@ -408,6 +416,7 @@ impl<G> Clone for RecordsState<G> {
             dispatcher: self.dispatcher.clone(),
             metrics: self.metrics.clone(),
             extensions: self.extensions.clone(),
+            metas: self.metas.clone(),
         }
     }
 }
@@ -440,7 +449,18 @@ impl<G: Gate> RecordsState<G> {
                     .build(),
             },
             extensions: Arc::new(BTreeMap::new()),
+            metas: Arc::new(Vec::new()),
         }
+    }
+
+    /// The same state with `meta` computing a member of a single-record read's `meta` (kn-dev
+    /// spec p3/12 C1). Wired once, in `main()`.
+    #[must_use]
+    pub fn with_meta(mut self, meta: Arc<dyn crate::record_meta::RecordMeta>) -> Self {
+        let mut metas = (*self.metas).clone();
+        metas.push(meta);
+        self.metas = Arc::new(metas);
+        self
     }
 
     /// The same state with `extension` serving the collection `collection` (spec p3/05 C3, C5):
@@ -1387,6 +1407,67 @@ fn redacted(error: EngineError, entry: Option<&core_metadata::WriteAdmission>) -
     }
 }
 
+/// Kn-dev spec p3/12 C1: each registered member of a single-record read's `meta`, for a signed-in
+/// user only (never a guest or a platform caller).
+async fn record_metas<G: Gate>(
+    call: &Call<'_, G>,
+    tx: &mut TenantTx<'_>,
+    collection: &Collection,
+    caller: &G::Caller,
+    id: Uuid,
+    data: &mut Value,
+) -> Result<(), Failure> {
+    let state = call.state;
+    if state.metas.is_empty() || state.gate.is_guest(call.identity) {
+        return Ok(());
+    }
+    let Some(Actor::User { user_id, .. }) = state.gate.actor(caller) else {
+        return Ok(());
+    };
+    let mut prepared = Vec::new();
+    for meta in state.metas.iter() {
+        if let Some(value) = meta.prepare(tx, collection.name(), id).await? {
+            prepared.push((meta, value));
+        }
+    }
+    if prepared.is_empty() {
+        return Ok(());
+    }
+    // The update gate as a write would run it: the collection's `edit` decision, then its row
+    // scope over this record. A refusal is no error here: it is `may_update: false`.
+    let may_update = match state.gate.access(caller, tx, collection, Operation::Update).await {
+        Ok(scope) => state.engine.readable(tx, collection, &scope, id).await?,
+        Err(_) => false,
+    };
+    let owner = state
+        .gate
+        .admissions(caller, collection, Operation::Update)
+        .ok()
+        .and_then(|admissions| admissions.entry(collection.name()).map(|entry| entry.owner()));
+    let gate = state.gate.clone();
+    let holds = move |permission: &str| gate.permission_result(caller, permission).unwrap_or(false);
+    let facts = crate::record_meta::MetaCaller {
+        user: user_id,
+        holds: &holds,
+        may_update,
+        edit_exempt: owner.is_some_and(|owner| owner.edit_exempt),
+        delete_exempt: owner.is_some_and(|owner| owner.delete_exempt),
+    };
+    let mut members = serde_json::Map::new();
+    for (meta, value) in prepared {
+        members.insert(meta.member().to_owned(), meta.finish(tx, value, &facts).await?);
+    }
+    if let Some(resource) = data.as_object_mut() {
+        let slot = resource
+            .entry("meta")
+            .or_insert_with(|| Value::Object(serde_json::Map::new()));
+        if let Some(meta) = slot.as_object_mut() {
+            meta.extend(members);
+        }
+    }
+    Ok(())
+}
+
 async fn perform<G: Gate>(
     call: &Call<'_, G>,
     tx: &mut TenantTx<'_>,
@@ -1463,6 +1544,7 @@ async fn perform<G: Gate>(
             // 9.
             let in_max = usize::try_from(view.u64_or(IN_MAX_VALUES, 200)).unwrap_or(usize::MAX);
             // Spec p2/03: the include paths, resolved before any query runs.
+            state.gate.query_refused(collection.name(), params)?;
             let included = scanned(call, tx, collection, caller, scope, params, &["sort"]).await?;
             let mut query = grammar::parse(params, collection, in_max).map_err(ApiError::from)?;
             // The read decision's scope narrows the list (spec p2/02).
@@ -1547,6 +1629,12 @@ async fn perform<G: Gate>(
             if fields.is_none() {
                 computed_into(state, tx, collection, std::slice::from_mut(&mut data)).await?;
             }
+            if matches!(call.origin, Origin::Http)
+                && collection.origin == core_model::Origin::User
+                && let Ok(id) = Uuid::parse_str(id)
+            {
+                record_metas(call, tx, collection, caller, id, &mut data).await?;
+            }
             let mut document = json!({ "data": data });
             if let Some(included) = included {
                 included
@@ -1565,6 +1653,7 @@ async fn perform<G: Gate>(
                 max_group_by: usize::try_from(view.u64_or(aggregate::MAX_GROUP_BY, 3)).unwrap_or(usize::MAX),
             };
             let naming = aggregate::naming_parameters();
+            state.gate.query_refused(collection.name(), params)?;
             if state.gate.is_guest(identity) {
                 let names = grammar::guest_names(params, collection, scope, &naming);
                 if let Some(refused) = ApiError::all(names.into_iter().map(ApiError::from).collect()) {

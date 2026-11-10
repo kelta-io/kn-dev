@@ -94,6 +94,9 @@ pub trait Catalog {
     /// Whether a registered adapter (`module`, `service` or `flow`) offers `operation`. Slice 29
     /// registers none: their owning slices install them (Q2).
     fn adapter(&self, adapter: &str, operation: &str) -> bool;
+    /// Whether a flow named `name` exists, for the `flow` adapter's `flow.launch` (kn-dev spec
+    /// p3/12 C13). A caller that may not learn flow names answers true.
+    fn flow(&self, name: &str) -> bool;
     /// The formula type of `collection.field`, when the caller knows it.
     fn field_type(&self, collection: &str, field: &str) -> Option<ValueType>;
     /// The fields of `collection`, for the record blocks (spec p2/34 R6, R11). `None`: no such

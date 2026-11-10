@@ -697,15 +697,25 @@ fn inverse_names_unique_per_target() {
     );
 }
 
-/// The `ui-messages` records `scripts/vendor-ui-messages.sh` writes from `copy`: one row per key,
-/// in key order, locale `en`, area `setup`, each on its own line (spec p2/41 → Copy).
-fn vendored_ui_messages(copy: &str) -> String {
-    let messages: Map<String, Value> = serde_json::from_str(copy).unwrap();
+/// The `ui-messages` records `scripts/vendor-ui-messages.sh` writes from `copy` (area `setup`)
+/// and `app` (area `app`, kn-dev spec p3/12): one row per key, in key order, locale `en`, each on
+/// its own line (spec p2/41 → Copy).
+fn vendored_ui_messages(copy: &str, app: &str) -> String {
+    let setup: Map<String, Value> = serde_json::from_str(copy).unwrap();
+    let app: Map<String, Value> = serde_json::from_str(app).unwrap();
+    let duplicated: Vec<&String> = app.keys().filter(|key| setup.contains_key(*key)).collect();
+    assert!(duplicated.is_empty(), "keys in both copies: {duplicated:?}");
+    let mut messages: Vec<(&String, &str, &Value)> = setup
+        .iter()
+        .map(|(key, text)| (key, "setup", text))
+        .chain(app.iter().map(|(key, text)| (key, "app", text)))
+        .collect();
+    messages.sort_by(|a, b| a.0.cmp(b.0));
     let rows: Vec<String> = messages
         .iter()
-        .map(|(key, text)| {
+        .map(|(key, area, text)| {
             format!(
-                "    {{\"key\":{},\"locale\":\"en\",\"area\":\"setup\",\"text\":{}}}",
+                "    {{\"key\":{},\"locale\":\"en\",\"area\":\"{area}\",\"text\":{}}}",
                 serde_json::to_string(key).unwrap(),
                 serde_json::to_string(text).unwrap()
             )
@@ -718,19 +728,27 @@ fn vendored_ui_messages(copy: &str) -> String {
 }
 
 /// Spec p2/41 → Source of the seed: the seed is exactly what the vendor script makes from the
-/// committed copy of kn-shell's `en.json`, and that copy is in the canonical form (sorted keys,
-/// two-space indent, final newline) kn-dev's byte-for-byte comparison relies on.
+/// committed copy of kn-shell's `en.json` and kn-core's own app copy, and both are in the
+/// canonical form (sorted keys, two-space indent, final newline) kn-dev's byte-for-byte
+/// comparison relies on.
 #[test]
 fn ui_messages_seed_is_the_vendored_copy() {
     let copy = include_str!("../../../../metadata/ui-messages.en.json");
+    let app = include_str!("../../../../metadata/ui-messages.app.en.json");
     let records = include_str!("../../../../metadata/system/records/ui-messages.json");
-    assert_eq!(records, vendored_ui_messages(copy), "run scripts/vendor-ui-messages.sh");
-    let parsed: Value = serde_json::from_str(copy).unwrap();
     assert_eq!(
-        format!("{}\n", serde_json::to_string_pretty(&parsed).unwrap()),
-        copy,
-        "metadata/ui-messages.en.json is not in canonical form"
+        records,
+        vendored_ui_messages(copy, app),
+        "run scripts/vendor-ui-messages.sh"
     );
+    for (name, text) in [("ui-messages.en.json", copy), ("ui-messages.app.en.json", app)] {
+        let parsed: Value = serde_json::from_str(text).unwrap();
+        assert_eq!(
+            format!("{}\n", serde_json::to_string_pretty(&parsed).unwrap()),
+            text,
+            "metadata/{name} is not in canonical form"
+        );
+    }
     let in_package = CORE_FILES
         .iter()
         .find(|(path, _)| *path == "records/ui-messages.json")
@@ -844,4 +862,250 @@ fn contract_manager_has_no_manage_approvals() {
         .filter_map(|r| r["profileId"].as_str())
         .collect();
     assert_eq!(held, ["System Administrator"]);
+}
+
+/// The core package with `path` replaced by `text`.
+fn with_core_file(path: &str, text: &str) -> Result<SystemCollectionRegistry, Vec<String>> {
+    let mut files: Vec<(&str, &str)> = CORE_FILES
+        .iter()
+        .filter(|(p, _)| !p.starts_with("platform/") && *p != path)
+        .copied()
+        .collect();
+    files.push((path, text));
+    let package = Package::parse(&files, &crate::kernel::collections(), "0.0.0")?;
+    SystemCollectionRegistry::build(package, Vec::new(), &["me".to_owned()], DEFAULT_REGEX_BACKTRACK_LIMIT)
+}
+
+/// Kn-dev spec p3/12 C9: the timeline's approval and run sources are four `entries` rows of the
+/// package, after record history, each titled by a message and loaded by the package checks.
+#[test]
+fn activity_sources_rows_load() {
+    with_core(&[]).unwrap();
+    let rows = core_records("records/activity-sources.json");
+    let names: Vec<&str> = rows.iter().map(|row| row["name"].as_str().unwrap()).collect();
+    assert_eq!(
+        names,
+        [
+            "record-versions",
+            "approval-submissions",
+            "approval-decisions",
+            "approval-endings",
+            "flow-runs"
+        ]
+    );
+    let row = |name: &str| rows.iter().find(|row| row["name"] == name).unwrap().clone();
+    let pair = json!({"filter[collection][eq]": "{collection}", "filter[record][eq]": "{id}"});
+    for (name, path, time, actor, title, variant, detail) in [
+        (
+            "approval-submissions",
+            "/api/approval-requests",
+            "submittedAt",
+            "submittedBy",
+            "core.activity.approvalSubmitted",
+            None,
+            Some("comment"),
+        ),
+        (
+            "approval-decisions",
+            "/api/approval-assignments",
+            "decidedAt",
+            "approver",
+            "core.activity.approvalDecision",
+            Some("status"),
+            Some("comment"),
+        ),
+        (
+            "approval-endings",
+            "/api/approval-requests",
+            "completedAt",
+            "completedBy",
+            "core.activity.approvalEnded",
+            Some("status"),
+            Some("completionComment"),
+        ),
+        (
+            "flow-runs",
+            "/api/flow-runs",
+            "queuedAt",
+            "actor",
+            "core.activity.flowRun",
+            Some("status"),
+            None,
+        ),
+    ] {
+        let row = row(name);
+        assert_eq!(
+            (
+                &row["kind"],
+                &row["path"],
+                &row["timeField"],
+                &row["actorField"],
+                &row["titleMessage"]
+            ),
+            (
+                &json!("entries"),
+                &json!(path),
+                &json!(time),
+                &json!(actor),
+                &json!(title)
+            ),
+            "{name}"
+        );
+        assert_eq!(row.get("titleVariant"), variant.map(|v| json!(v)).as_ref(), "{name}");
+        assert_eq!(row.get("detailField"), detail.map(|v| json!(v)).as_ref(), "{name}");
+        assert!(row.get("titleField").is_none(), "{name}");
+        if name != "flow-runs" {
+            for (key, value) in pair.as_object().unwrap() {
+                assert_eq!(&row["params"][key], value, "{name}");
+            }
+        }
+    }
+    assert_eq!(
+        row("approval-decisions")["params"]["filter[status][in]"],
+        "APPROVED,REJECTED"
+    );
+    assert_eq!(
+        row("approval-endings")["params"]["filter[status][in]"],
+        "RECALLED,CANCELLED"
+    );
+    assert_eq!(
+        row("flow-runs")["params"],
+        json!({"filter[collection]": "{collection}", "filter[record]": "{id}", "sort": "-queuedAt"}),
+        "the run record scope takes the plain filters (C6)"
+    );
+}
+
+/// Kn-dev spec p3/12 C9: every source's title has its `app` message and one per value its
+/// variant can serve, with the spec's `en` copy; a missing variant message fails the load.
+#[test]
+fn every_activity_message_has_its_variants() {
+    let app: Map<String, Value> =
+        serde_json::from_str(include_str!("../../../../metadata/ui-messages.app.en.json")).unwrap();
+    for (key, text) in [
+        ("core.activity.approvalSubmitted", "Submitted for approval"),
+        ("core.activity.approvalDecision.APPROVED", "Approved at {step}"),
+        ("core.activity.approvalDecision.REJECTED", "Rejected at {step}"),
+        ("core.activity.approvalEnded.RECALLED", "Recalled"),
+        ("core.activity.approvalEnded.CANCELLED", "Approval cancelled"),
+        ("core.activity.flowRun.QUEUED", "{flowDisplayName} queued"),
+        ("core.activity.flowRun.RUNNING", "{flowDisplayName} running"),
+        ("core.activity.flowRun.WAITING", "{flowDisplayName} waiting"),
+        ("core.activity.flowRun.SUCCEEDED", "{flowDisplayName} succeeded"),
+        ("core.activity.flowRun.FAILED", "{flowDisplayName} failed"),
+        ("core.activity.flowRun.CANCELLED", "{flowDisplayName} cancelled"),
+    ] {
+        assert_eq!(app.get(key), Some(&json!(text)), "{key}");
+    }
+    let seeded = core_records("records/ui-messages.json");
+    for key in app.keys() {
+        assert!(
+            seeded.iter().any(|row| row["key"] == *key && row["area"] == "app"),
+            "{key} is an app message of the seed"
+        );
+    }
+
+    // Drop one variant's message: the package no longer loads, naming the row.
+    let without: Vec<Value> = seeded
+        .iter()
+        .filter(|row| row["key"] != "core.activity.flowRun.WAITING")
+        .cloned()
+        .collect();
+    let text = serde_json::to_string(&json!({"collection": "ui-messages", "records": without})).unwrap();
+    let problems = with_core_file("records/ui-messages.json", &text).unwrap_err();
+    assert!(
+        problems
+            .iter()
+            .any(|p| p.contains("flow-runs") && p.contains("core.activity.flowRun.WAITING")),
+        "{problems:?}"
+    );
+}
+
+/// Kn-dev spec p3/12 C12: the inbox view, its route and the default menu's counted link.
+#[test]
+fn approvals_inbox_view_route_and_link() {
+    let views = core_records("records/ui-views.json");
+    let view = views.iter().find(|v| v["name"] == "core.approvals.inbox").unwrap();
+    assert_eq!(
+        (&view["area"], &view["active"], &view["published"]),
+        (&json!("app"), &json!(true), &json!(true)),
+        "{view}"
+    );
+    let definition = &view["definition"];
+    let text = definition.to_string();
+    for needle in [
+        "\"kn.page-header\"",
+        "\"core.approvals.inbox.title\"",
+        "\"core.approvals.inbox.waiting\"",
+        "\"core.approvals.inbox.submitted\"",
+        "\"approval-assignments\"",
+        "\"approval-requests\"",
+    ] {
+        assert!(text.contains(needle), "{needle} in {text}");
+    }
+    let routes = core_records("records/ui-routes.json");
+    let route = routes.iter().find(|r| r["name"] == "core.app.approvals").unwrap();
+    assert_eq!(
+        (&route["path"], &route["area"], &route["chrome"], &route["target"]),
+        (
+            &json!("/app/approvals"),
+            &json!("app"),
+            &json!("app"),
+            &json!({"kind": "view", "ref": "core.approvals.inbox"})
+        ),
+        "{route}"
+    );
+    assert!(
+        route
+            .get("permissions")
+            .is_none_or(|p| p.as_array().is_some_and(Vec::is_empty)),
+        "{route}"
+    );
+    let menus = core_records("records/ui-menus.json");
+    let default = menus.iter().find(|m| m["name"] == "default").unwrap();
+    let link = default["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["key"] == "approvals")
+        .unwrap();
+    assert_eq!(
+        link,
+        &json!({"key": "approvals", "route": "core.app.approvals", "icon": "inbox", "count": {
+            "collection": "approval-assignments",
+            "filters": [
+                {"field": "approver", "op": "eq", "value": {"$user": "id"}},
+                {"field": "status", "op": "eq", "value": "PENDING"},
+            ],
+        }})
+    );
+}
+
+/// Kn-dev spec p3/12 C2, C3: the record route lists the five approval actions, and each is a
+/// catalog entry of placement `record-action` with no bundle.
+#[test]
+fn record_route_lists_the_approval_actions() {
+    let keys = [
+        "core.approvals.submit",
+        "core.approvals.approve",
+        "core.approvals.reject",
+        "core.approvals.recall",
+        "core.approvals.cancel",
+    ];
+    let routes = core_records("records/ui-routes.json");
+    let route = routes.iter().find(|r| r["name"] == "core.app.record").unwrap();
+    let actions: Vec<&str> = route["target"]["params"]["actions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    for key in keys {
+        assert!(actions.contains(&key), "{key} in {actions:?}");
+    }
+    let components = core_records("records/components.json");
+    for key in keys {
+        let entry = components.iter().find(|c| c["key"] == key).unwrap();
+        assert_eq!(entry["placements"], json!(["record-action"]), "{key}");
+        assert!(entry.get("bundle").is_none_or(Value::is_null), "{key}");
+    }
 }

@@ -311,3 +311,104 @@ async fn every_ui_type_reverts(pool: PgPoolOptions, connect: PgConnectOptions) {
     assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
     assert_eq!(pointer(&body, "categoryBlank"), "/data/attributes/displayName");
 }
+
+/// A published view whose `run` action launches `flow` (spec p3/12 C13).
+fn launching(name: &str, flow: Value) -> Value {
+    let mut definition = definition(json!([header("title")]));
+    definition["actions"] =
+        json!({"run": {"kind": "invoke", "adapter": "flow", "operation": "flow.launch", "input": {"flow": flow}}});
+    json!({"name": name, "displayName": "Launch", "published": true, "definition": definition})
+}
+
+/// A manual flow `name` of `a`, written by its admin.
+async fn manual_flow(h: &Harness, name: &str) -> String {
+    let flow = json!({"name": name, "displayName": "Escalate", "trigger": {"type": "manual", "config": {}},
+        "definition": {"startAt": "Done", "states": {"Done": {"type": "succeed"}}}});
+    let (status, body) = h.post(&h.a, h.a.admin, "flows", flow).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    resource_id(&body)
+}
+
+/// Kn-dev spec p3/12 C13: adding or changing a `flow.launch` needs `MANAGE_WORKFLOWS` now,
+/// checked before the save checks, so an author without it learns no flow name; removing one is
+/// free. With it, an unknown flow is `VIEW_ACTION_UNRESOLVED` and a bound one `VIEW_ACTION_INVALID`.
+#[sqlx::test(migrations = false)]
+async fn flow_launch_needs_manage_workflows_before_its_checks(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    manual_flow(&h, "escalate").await;
+    let author = h.user(&h.a, "author@a.example.com", "Solution Manager").await;
+    for flow in [json!("escalate"), json!("no-such-flow"), json!({"$route": "flow"})] {
+        let (status, body) = h.post(&h.a, author, "ui-views", launching("tenant.launch", flow)).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+        assert_eq!(
+            pointer(&body, "VIEW_AUTHOR_NOT_PERMITTED"),
+            "/data/attributes/definition/actions/run"
+        );
+        assert_eq!(body["errors"].as_array().unwrap().len(), 1, "{body}");
+    }
+
+    let (status, body) = h
+        .post(
+            &h.a,
+            h.a.admin,
+            "ui-views",
+            launching("tenant.missing", json!("no-such-flow")),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert!(body.to_string().contains("VIEW_ACTION_UNRESOLVED"), "{body}");
+    let (status, body) = h
+        .post(
+            &h.a,
+            h.a.admin,
+            "ui-views",
+            launching("tenant.bound", json!({"$route": "flow"})),
+        )
+        .await;
+    assert!(status.is_client_error(), "{body}");
+    assert!(body.to_string().contains("VIEW_ACTION_INVALID"), "{body}");
+
+    let (status, body) = h
+        .post(
+            &h.a,
+            h.a.admin,
+            "ui-views",
+            launching("tenant.launch", json!("escalate")),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let id = resource_id(&body);
+    // The author may still edit the rest of the view, and remove the launch.
+    let (status, body) = h
+        .patch(&h.a, author, "ui-views", &id, json!({"displayName": "Renamed"}))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (status, body) = h
+        .patch(
+            &h.a,
+            author,
+            "ui-views",
+            &id,
+            json!({"definition": definition(json!([header("title")]))}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+}
+
+/// Kn-dev spec p3/12 C13: a literal launched flow is a graph edge, so deleting it is `IN_USE`.
+#[sqlx::test(migrations = false)]
+async fn flow_launch_is_a_graph_edge(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let flow = manual_flow(&h, "escalate").await;
+    let (status, body) = h
+        .post(
+            &h.a,
+            h.a.admin,
+            "ui-views",
+            launching("tenant.launch", json!("escalate")),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let (status, body) = h.delete(&h.a, h.a.admin, "flows", &flow).await;
+    assert_eq!((status, code(&body)), (StatusCode::CONFLICT, "IN_USE"), "{body}");
+}

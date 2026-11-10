@@ -11,6 +11,10 @@
 //!   such a prop through `{"$route": …}` included);
 //! - such a prop given by a binding needs `MODIFY_ALL_DATA`.
 //!
+//! Kn-dev spec p3/12 C13: adding or changing a view `actions` entry that is a `flow.launch` needs
+//! `MANAGE_WORKFLOWS` now. That check is its own hook, bound before the view's save checks, so an
+//! author without it learns no flow name and makes no graph edge.
+//!
 //! The refusal is `403 VIEW_AUTHOR_NOT_PERMITTED` with a pointer at what was placed, and nothing
 //! is written. Removing a node is free. Packages, resets and every other trusted actor are exempt:
 //! packaged content is trusted. The check is data: the catalog's `authorPermission`, the props
@@ -307,18 +311,97 @@ async fn held(tx: &mut Tx<'_, '_>, actor: &Actor) -> Result<Option<BTreeSet<Stri
     let Actor::User { tenant_id, user_id } = actor else {
         return Ok(None);
     };
-    if tx.tenant() != Some(*tenant_id) {
-        return Ok(Some(BTreeSet::new()));
+    held_by(tx, *tenant_id, *user_id).await.map(Some)
+}
+
+/// The permissions `user` holds now, read in `tx`; none outside the user's own tenant.
+async fn held_by(
+    tx: &mut Tx<'_, '_>,
+    tenant: kn_db::TenantId,
+    user: uuid::Uuid,
+) -> Result<BTreeSet<String>, WriteError> {
+    if tx.tenant() != Some(tenant) {
+        return Ok(BTreeSet::new());
     }
-    let query = sqlx::query_scalar::<_, String>(HELD)
-        .bind(tenant_id.as_uuid())
-        .bind(user_id);
+    let query = sqlx::query_scalar::<_, String>(HELD).bind(tenant.as_uuid()).bind(user);
     let names = match tx {
         Tx::Tenant(t) => query.fetch_all(t.conn()).await,
         Tx::PlatformFor(t, _) | Tx::Platform(t) => query.fetch_all(t.conn()).await,
     }
     .map_err(WriteError::Database)?;
-    Ok(Some(names.into_iter().collect()))
+    Ok(names.into_iter().collect())
+}
+
+/// Whether `user` holds `permission` now (kn-dev spec p3/12 C13).
+pub(crate) async fn holds_now(
+    tx: &mut Tx<'_, '_>,
+    tenant: kn_db::TenantId,
+    user: uuid::Uuid,
+    permission: &str,
+) -> Result<bool, WriteError> {
+    Ok(held_by(tx, tenant, user).await?.contains(permission))
+}
+
+/// The `flow.launch` actions of `after` added or changed over `before` (C13).
+pub(crate) fn flow_launch_asks(before: Option<&Value>, after: &Value) -> Vec<Ask> {
+    let previous = before.and_then(|b| b.get("actions")).and_then(Value::as_object);
+    core_views::flow_launches(after)
+        .into_iter()
+        .filter(|(name, _)| {
+            let now = after.pointer(&format!("/actions/{name}"));
+            previous.and_then(|p| p.get(*name)) != now
+        })
+        .map(|(name, _)| Ask {
+            field: child("definition/actions", name),
+            need: Need::Permission(crate::views::MANAGE_WORKFLOWS.to_owned()),
+        })
+        .collect()
+}
+
+/// C13: a view's added or changed `flow.launch` needs `MANAGE_WORKFLOWS`, before the save checks.
+#[derive(Debug, Default)]
+pub struct FlowLaunchAuthor;
+
+impl ValidatorHook for FlowLaunchAuthor {
+    fn validate<'a>(
+        &'a self,
+        context: HookContext<'a>,
+        tx: &'a mut Tx<'_, '_>,
+        before: Option<&'a Record>,
+        after: &'a Record,
+    ) -> BoxFuture<'a, Result<Vec<FieldError>, WriteError>> {
+        async move {
+            let null = Value::Null;
+            let new = after.get("definition").unwrap_or(&null);
+            let asks = flow_launch_asks(before.and_then(|row| row.get("definition")), new);
+            if asks.is_empty() {
+                return Ok(Vec::new());
+            }
+            // Packages, resets and the other trusted actors are exempt.
+            let Some(held) = held(tx, context.actor).await? else {
+                return Ok(Vec::new());
+            };
+            let errors: Vec<FieldError> = asks
+                .iter()
+                .filter(|ask| !passes(ask, &held, context.registry))
+                .map(refusal)
+                .collect();
+            if errors.is_empty() {
+                return Ok(Vec::new());
+            }
+            Err(WriteError::View { status: 403, errors })
+        }
+        .boxed()
+    }
+
+    fn reads(&self, _collection: &Collection) -> Vec<StoredRead> {
+        StoredRead::each(&Trigger::AnyUpdate, UI_VIEWS, &["definition"])
+    }
+}
+
+/// C13's hook, bound before `views::hooks` so it answers before the view's save checks.
+pub fn flow_launch_hooks(builder: HooksBuilder) -> HooksBuilder {
+    builder.validator(UI_VIEWS, "flow-launch-author", Arc::new(FlowLaunchAuthor))
 }
 
 async fn catalog(context: &HookContext<'_>, tx: &mut Tx<'_, '_>) -> Result<BTreeMap<String, Descriptor>, WriteError> {

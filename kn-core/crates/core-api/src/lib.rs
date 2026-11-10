@@ -10,6 +10,7 @@ pub mod etag;
 pub mod extension;
 pub mod field_gate;
 pub mod jsonapi;
+pub mod record_meta;
 pub mod records;
 pub mod routes;
 pub mod ui_manifest;

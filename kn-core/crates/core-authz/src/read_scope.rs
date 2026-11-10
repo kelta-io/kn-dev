@@ -111,6 +111,11 @@ pub fn cedar_access(
     if !decided.allowed {
         return Err(denied());
     }
+    // Kn-dev spec p3/12 C5 (amends p3/11 C13): a guest is never among those involved, so its one
+    // way in would be the record path, which no guest takes: `403` on every path of both.
+    if decided.approvals.is_some() && matches!(subject, crate::compiler::Subject::Guest) {
+        return Err(ApiError::forbidden(operation.action(), collection.name()));
+    }
     let personal = matches!(operation, Operation::Read)
         .then(|| personal_rows(collection))
         .flatten();

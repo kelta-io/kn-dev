@@ -2921,6 +2921,119 @@
           }
         ]
       }
+    },
+    {
+      "name": "core.approvals.inbox",
+      "displayName": "Approvals",
+      "description": "What waits on the caller's decision and what they submitted (kn-dev spec p3/12 C12).",
+      "active": true,
+      "published": true,
+      "area": "app",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "header",
+            "type": "kn.page-header",
+            "componentVersion": "1.0.0",
+            "props": {
+              "title": {
+                "$message": "core.approvals.inbox.title"
+              }
+            },
+            "slots": {},
+            "events": {}
+          },
+          {
+            "kind": "component",
+            "id": "waiting",
+            "type": "kn.record-list",
+            "componentVersion": "1.0.0",
+            "props": {
+              "collection": "approval-assignments",
+              "title": {
+                "$message": "core.approvals.inbox.waiting"
+              },
+              "fixedFilters": [
+                {
+                  "field": "approver",
+                  "op": "eq",
+                  "value": {
+                    "$user": "id"
+                  }
+                },
+                {
+                  "field": "status",
+                  "op": "eq",
+                  "value": "PENDING"
+                }
+              ],
+              "columns": [
+                "collection",
+                "step",
+                "submittedBy",
+                "createdAt"
+              ],
+              "defaultSort": "createdAt",
+              "rowActions": [],
+              "routes": {
+                "list": "core.app.approvals",
+                "detail": "core.app.record"
+              },
+              "rowParams": {
+                "collection": "collection",
+                "id": "record"
+              }
+            },
+            "slots": {},
+            "events": {}
+          },
+          {
+            "kind": "component",
+            "id": "submitted",
+            "type": "kn.record-list",
+            "componentVersion": "1.0.0",
+            "props": {
+              "collection": "approval-requests",
+              "title": {
+                "$message": "core.approvals.inbox.submitted"
+              },
+              "fixedFilters": [
+                {
+                  "field": "submittedBy",
+                  "op": "eq",
+                  "value": {
+                    "$user": "id"
+                  }
+                }
+              ],
+              "columns": [
+                "collection",
+                "status",
+                "currentStep",
+                "submittedAt",
+                "completedAt"
+              ],
+              "defaultSort": "-submittedAt",
+              "rowActions": [],
+              "routes": {
+                "list": "core.app.approvals",
+                "detail": "core.app.record"
+              },
+              "rowParams": {
+                "collection": "collection",
+                "id": "record"
+              }
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
     }
   ]
 }

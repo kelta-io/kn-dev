@@ -13,6 +13,28 @@
           "route": "core.app.home"
         },
         {
+          "key": "approvals",
+          "route": "core.app.approvals",
+          "icon": "inbox",
+          "count": {
+            "collection": "approval-assignments",
+            "filters": [
+              {
+                "field": "approver",
+                "op": "eq",
+                "value": {
+                  "$user": "id"
+                }
+              },
+              {
+                "field": "status",
+                "op": "eq",
+                "value": "PENDING"
+              }
+            ]
+          }
+        },
+        {
           "key": "collections",
           "source": "collections"
         }

@@ -47,6 +47,7 @@ pub mod hooks;
 pub mod internal;
 pub mod list_views;
 pub mod loader;
+pub mod menu_counts;
 pub mod pats;
 pub mod personal;
 pub mod principal;

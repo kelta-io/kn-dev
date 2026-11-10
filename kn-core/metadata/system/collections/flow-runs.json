@@ -47,6 +47,14 @@
     {
       "name": "status",
       "type": "STRING",
+      "enum": [
+        "QUEUED",
+        "RUNNING",
+        "WAITING",
+        "SUCCEEDED",
+        "FAILED",
+        "CANCELLED"
+      ],
       "validation": {
         "maxLength": 10,
         "pattern": "^(QUEUED|RUNNING|WAITING|SUCCEEDED|FAILED|CANCELLED)$"

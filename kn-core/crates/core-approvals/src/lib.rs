@@ -7,6 +7,7 @@
 //!   cancel (C8).
 //! - `approval-assignments`: [`decide`] is the approver's update (C6, C7).
 //! - [`lock::Lock`] is the write pipeline's record lock (C11).
+//! - [`meta::ApprovalMeta`] is a record read's `meta.approval` (spec p3/12 C1).
 //!
 //! Every action runs in one `TenantTx` and locks rows in one order, the record first, then the
 //! request (C7). Every row the engine writes goes through the pipeline as
@@ -16,6 +17,7 @@
 
 pub mod decide;
 pub mod lock;
+pub mod meta;
 pub mod pinned;
 pub mod process;
 pub mod steps;

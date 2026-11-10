@@ -212,6 +212,11 @@ const COMPONENTS: &str = "SELECT jsonb_build_object('key', key, 'version', versi
      'bundle', bundle, 'propsSchema', props_schema, 'events', events, 'slots', slots) \
      FROM component WHERE tenant_id = $1 ORDER BY key LIMIT $2";
 const ROUTES: &str = "SELECT name FROM ui_route WHERE tenant_id = $1";
+/// What placing or changing a `flow.launch` needs (kn-dev spec p3/12 C13), and what a caller of
+/// the validation route needs to learn whether a flow name exists.
+pub(crate) const MANAGE_WORKFLOWS: &str = "MANAGE_WORKFLOWS";
+/// The flows a definition's `flow.launch` actions name (kn-dev spec p3/12 C13).
+const FLOWS: &str = "SELECT name FROM flow WHERE tenant_id = $1 AND name = ANY($2)";
 
 /// The setup-grade names: the embedded catalog's permissions marked `setupGrade` (spec p2/41 →
 /// Setup-grade permissions), sorted. Read from the binary, never from a row, so neither an author
@@ -682,7 +687,12 @@ impl Views {
         if to_canonical_string(definition).len() as u64 > bounds.limits.max_bytes {
             return Err(too_large());
         }
-        let catalog = TenantCatalog::load(&mut Tx::Tenant(&mut tx), registry, &bounds, definition)
+        // C13: a caller without MANAGE_WORKFLOWS learns no flow name here.
+        let flows_known =
+            crate::author::holds_now(&mut Tx::Tenant(&mut tx), subject.tenant, subject.user, MANAGE_WORKFLOWS)
+                .await
+                .map_err(ApiError::from)?;
+        let catalog = TenantCatalog::load(&mut Tx::Tenant(&mut tx), registry, &bounds, definition, flows_known)
             .await
             .map_err(ApiError::from)?;
         let report = core_views::validate(&Input {
@@ -815,6 +825,9 @@ struct TenantCatalog<'a> {
     components: BTreeMap<String, Descriptor>,
     routes: BTreeSet<String>,
     collections: BTreeMap<String, Vec<CollectionField>>,
+    /// The flows the definition names that exist; `None` when the caller may not learn flow
+    /// names, so every name answers as found (C13: no name oracle).
+    flows: Option<BTreeSet<String>>,
     registry: &'a SystemCollectionRegistry,
 }
 
@@ -824,6 +837,7 @@ impl<'a> TenantCatalog<'a> {
         registry: &'a SystemCollectionRegistry,
         bounds: &Effective,
         definition: &Value,
+        flows_known: bool,
     ) -> Result<Self, WriteError> {
         let tenant = tx
             .tenant()
@@ -855,10 +869,26 @@ impl<'a> TenantCatalog<'a> {
                 collections.insert(name, collection_fields(&schema));
             }
         }
+        let named: Vec<String> = core_views::flow_launches(definition)
+            .into_iter()
+            .filter_map(|(_, flow)| flow.map(str::to_owned))
+            .collect();
+        let flows = if !flows_known {
+            None
+        } else if named.is_empty() {
+            Some(BTreeSet::new())
+        } else {
+            let query = sqlx::query_scalar::<_, String>(FLOWS)
+                .bind(tenant.as_uuid())
+                .bind(named);
+            let found = on_conn!(tx, |conn| query.fetch_all(conn).await).map_err(WriteError::Database)?;
+            Some(found.into_iter().collect())
+        };
         Ok(Self {
             components,
             routes: routes.into_iter().collect(),
             collections,
+            flows,
             registry,
         })
     }
@@ -893,9 +923,14 @@ impl Catalog for TenantCatalog<'_> {
         self.routes.contains(name)
     }
 
-    /// No adapter is installed in this slice (spec p2/29 → Adapter capabilities).
-    fn adapter(&self, _adapter: &str, _operation: &str) -> bool {
-        false
+    /// The shell registers one adapter operation, `flow.launch` (kn-dev spec p3/12 C13); the
+    /// `module` and `service` adapters come with their owning slices (spec p2/29 Q2).
+    fn adapter(&self, adapter: &str, operation: &str) -> bool {
+        adapter == core_views::FLOW_ADAPTER && operation == core_views::FLOW_LAUNCH
+    }
+
+    fn flow(&self, name: &str) -> bool {
+        self.flows.as_ref().is_none_or(|flows| flows.contains(name))
     }
 
     fn field_type(&self, collection: &str, field: &str) -> Option<ValueType> {
@@ -988,7 +1023,8 @@ impl ValidatorHook for ViewDefinition {
                     )],
                 });
             }
-            let catalog = TenantCatalog::load(tx, context.registry, &bounds, definition).await?;
+            // A write that adds or changes a flow.launch passed the author limit first (C13).
+            let catalog = TenantCatalog::load(tx, context.registry, &bounds, definition, true).await?;
             let published = after.get("published").and_then(Value::as_bool).unwrap_or(false);
             let area = area_of(after.get("area").and_then(Value::as_str).unwrap_or("app"));
             let report = core_views::validate(&Input {

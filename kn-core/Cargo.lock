@@ -620,6 +620,7 @@ dependencies = [
 name = "core-approvals"
 version = "0.47.0"
 dependencies = [
+ "core-api",
  "core-authz",
  "core-metadata",
  "core-model",

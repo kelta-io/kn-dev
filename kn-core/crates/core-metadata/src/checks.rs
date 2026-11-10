@@ -373,6 +373,17 @@ pub fn platform_package_problems(registry: &SystemCollectionRegistry, package: &
     }
     problems.extend(registry.platform_problems(package));
     problems.extend(core_model::activity_sources::check(package));
+    // Kn-dev spec p3/12 C9: a module's rows name enum attributes and messages it or core seeds.
+    let mut messages = core_model::activity_sources::message_keys(registry.package());
+    messages.extend(core_model::activity_sources::message_keys(package));
+    problems.extend(core_model::activity_sources::copy_problems(
+        package,
+        &|collection, attribute| {
+            let collection = registry.get(collection)?;
+            Some(core_model::activity_sources::enum_values(collection, attribute))
+        },
+        &messages,
+    ));
     platform_record_problems(registry, package, &mut problems);
     problems
 }

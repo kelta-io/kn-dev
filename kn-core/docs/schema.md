@@ -299,6 +299,10 @@ delete. A deleted process leaves its final requests (`ON DELETE SET NULL (proces
 delete guard waits for the pending ones. `data_record_version` gains `approval_request_id` (the
 request an approval's write went through, C10), and its `change_source` CHECK adds `APPROVAL`.
 
+Migration 0064 (kn-dev spec p3/12 C9) adds `title_message`, `title_variant` and `detail_field` to
+`activity_source`: an `entries` source's title from copy, picked by an enum attribute, and its
+second line.
+
 ### Security audit (migration 0021, spec p2/11)
 
 | Table | Holds |

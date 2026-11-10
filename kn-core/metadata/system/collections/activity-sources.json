@@ -78,6 +78,30 @@
         "maxLength": 100
       },
       "description": "The attribute of a result that holds its title (`entries`)."
+    },
+    {
+      "name": "titleMessage",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 200
+      },
+      "description": "A `ui-messages` key of area `app` that titles an entry (`entries`): `<titleMessage>.<titleVariant's value>` when that message exists, else `<titleMessage>`; its `{name}` placeholders take the result's attribute values."
+    },
+    {
+      "name": "titleVariant",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 100
+      },
+      "description": "An enum attribute of the result whose value picks the message `<titleMessage>.<value>`; needs `titleMessage`."
+    },
+    {
+      "name": "detailField",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 100
+      },
+      "description": "The attribute of a result shown as a second line of text (`entries`)."
     }
   ]
 }

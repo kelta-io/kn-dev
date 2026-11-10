@@ -11,6 +11,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+core-api.workspace = true
 core-authz.workspace = true
 core-metadata.workspace = true
 core-model.workspace = true

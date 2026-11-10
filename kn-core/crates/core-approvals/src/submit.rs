@@ -235,7 +235,7 @@ impl RequestHooks {
             None => return Err(required("status", "a recall or a cancel sets status")),
             Some("RECALLED") => {
                 let pinned = Pinned::of_request(stored)?;
-                if !writer.admin() && !pinned.allow_recall {
+                if !crate::meta::may_recall(writer.admin(), submitter, pinned.allow_recall) {
                     return Err(WriteError::Forbidden("This process does not allow recall".into()));
                 }
             }

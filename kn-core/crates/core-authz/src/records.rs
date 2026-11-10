@@ -533,6 +533,13 @@ impl Gate for RecordGate {
         }
     }
 
+    fn query_refused(&self, collection: &str, params: &[(String, String)]) -> Result<(), ApiError> {
+        if crate::approvals::is_scoped(collection) {
+            crate::approvals::record_path(params)?;
+        }
+        Ok(())
+    }
+
     fn is_guest(&self, identity: &Identity) -> bool {
         identity.guest
     }

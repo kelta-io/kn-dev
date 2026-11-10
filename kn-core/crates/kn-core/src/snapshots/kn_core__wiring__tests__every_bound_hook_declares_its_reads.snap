@@ -42,6 +42,8 @@ collections on write name: approval-processes.collection
 collections on write name: approval-processes.name
 collections on write name: collections.name
 collections on write name: collections.systemCollection
+collections on write name: ui-menus.items
+collections on write name: ui-menus.name
 collections on write name: ui-slot-assignments.collection
 collections on write name: ui-slot-assignments.name
 collections on write ownerField: fields.active
@@ -91,6 +93,8 @@ collections on Delete: list-views.name
 collections on Delete: list-views.sort
 collections on Delete: profile-field-permissions.fieldId
 collections on Delete: profile-object-permissions.collectionId
+collections on Delete: ui-menus.items
+collections on Delete: ui-menus.name
 collections on Delete: ui-slot-assignments.collection
 collections on Delete: ui-slot-assignments.name
 collections on Delete: validation-rules.collectionId
@@ -471,8 +475,10 @@ ui-views on Delete: ui-routes.target
 ui-views on Delete: ui-slot-assignments.name
 ui-views on Delete: ui-slot-assignments.target
 ui-views on Delete: ui-views.name
+ui-menus on write items: collections.name
 ui-menus on write items: ui-routes.name
 ui-menus on write name: ui-menus.name
+ui-menus on AnyUpdate: collections.name
 ui-menus on AnyUpdate: ui-menus.items
 ui-menus on AnyUpdate: ui-menus.name
 ui-menus on AnyUpdate: ui-menus.ownerId

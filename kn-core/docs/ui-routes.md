@@ -152,7 +152,11 @@ rules: the tree's shape, `ui.menus.max-items`, one row per single region, and th
 `user` row keeps `shell.sign-out`, the `setup` row keeps `core.setup` or a `setup-categories`
 source). `GET /api/ui/manifest` carries the caller's
 `menus` and `favorites`, filtered by the routes the caller may open, with sources expanded and
-labels filled in (`core_api::ui_manifest`). The `collections` source lists readable, non-system
+labels filled in (`core_api::ui_manifest`). A link may carry a `count` (spec p3/12 C10):
+`{collection, filters}` with `eq` filters whose value is a scalar or `{"$user": "id"}`. The shell
+asks `GET /api/{collection}/_aggregate` and shows the badge. A save checks the count's shape, at
+most `ui.menus.max-counts` per menu (`core_metadata::menus`), and the author's read scope
+(`core_authz::menu_counts`). The collection is a graph edge. The `collections` source lists readable, non-system
 collections. A menu is presentation: a route's guards still decide.
 
 ## Themes (spec p2/23)

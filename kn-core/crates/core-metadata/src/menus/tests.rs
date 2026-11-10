@@ -123,3 +123,68 @@ fn links_and_groups_count_toward_the_limit() {
     ]);
     assert_eq!(counted(items.as_array().unwrap()), 3);
 }
+
+fn coded(items: &Value) -> Vec<(String, String)> {
+    check_items(
+        items,
+        &Tree {
+            routes: &routes(),
+            personal: false,
+        },
+    )
+    .into_iter()
+    .map(|e| (e.field.unwrap(), e.code.unwrap()))
+    .collect()
+}
+
+/// Kn-dev spec p3/12 C10: a link's count, its operator (`enum`) and its value token
+/// (`invalidToken`), each at its pointer; the collection and fields are the reference guard's and
+/// the author's read scope's (`kn-core` `authz_it::menus`).
+#[test]
+fn count_checks() {
+    let count = |filters: Value| json!([{ "key": "a", "route": "core.app.home", "count": { "collection": "tasks", "filters": filters } }]);
+    let user = json!({ "$user": "id" });
+    let good = count(
+        json!([{ "field": "owner", "op": "eq", "value": user }, { "field": "open", "op": "eq", "value": true }, { "field": "n", "op": "eq", "value": 3 }]),
+    );
+    assert_eq!(coded(&good), vec![]);
+    let at = "items/0/count";
+    assert_eq!(
+        coded(&count(json!([{ "field": "owner", "op": "gt", "value": "x" }]))),
+        vec![(format!("{at}/filters/0/op"), "enum".to_owned())]
+    );
+    for token in [
+        json!({ "$route": "id" }),
+        json!({ "$user": "email" }),
+        json!({ "$user": "id", "x": 1 }),
+    ] {
+        assert_eq!(
+            coded(&count(json!([{ "field": "owner", "op": "eq", "value": token }]))),
+            vec![(format!("{at}/filters/0/value"), "invalidToken".to_owned())]
+        );
+    }
+    assert_eq!(
+        coded(&count(json!([]))),
+        vec![(format!("{at}/filters"), "menuItem".to_owned())]
+    );
+    let four = Value::Array(vec![json!({ "field": "a", "op": "eq", "value": 1 }); 4]);
+    assert_eq!(
+        coded(&count(four)),
+        vec![(format!("{at}/filters"), "menuItem".to_owned())]
+    );
+    let group =
+        json!([{ "key": "g", "label": "G", "children": [{ "key": "c", "route": "core.app.home" }], "count": {} }]);
+    assert_eq!(coded(&group), vec![("items/0/count".to_owned(), "menuItem".to_owned())]);
+}
+
+/// C10, C14: every link that carries a count is counted, children included.
+#[test]
+fn counts_are_counted_per_menu() {
+    let count = json!({ "collection": "tasks", "filters": [{ "field": "a", "op": "eq", "value": 1 }] });
+    let items = json!([
+        { "key": "a", "route": "core.app.home", "count": count },
+        { "key": "g", "label": "G", "children": [{ "key": "b", "route": "core.app.home", "count": count }, { "key": "c", "route": "core.app.home" }] },
+        { "key": "s", "source": "collections" },
+    ]);
+    assert_eq!(counts(&items), 2);
+}

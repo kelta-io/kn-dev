@@ -475,6 +475,9 @@ Immutable: `name`.
 | `timeField` | `STRING` | `time_field` | ≤ 100 chars | The attribute of a result that holds its time (`entries`). |
 | `actorField` | `STRING` | `actor_field` | ≤ 100 chars | The attribute of a result that holds its author (`entries`). |
 | `titleField` | `STRING` | `title_field` | ≤ 100 chars | The attribute of a result that holds its title (`entries`). |
+| `titleMessage` | `STRING` | `title_message` | ≤ 200 chars | A `ui-messages` key of area `app` that titles an entry (`entries`): `<titleMessage>.<titleVariant's value>` when that message exists, else `<titleMessage>`; its `{name}` placeholders take the result's attribute values. |
+| `titleVariant` | `STRING` | `title_variant` | ≤ 100 chars | An enum attribute of the result whose value picks the message `<titleMessage>.<value>`; needs `titleMessage`. |
+| `detailField` | `STRING` | `detail_field` | ≤ 100 chars | The attribute of a result shown as a second line of text (`entries`). |
 
 ## `ui-setup-categories`
 
@@ -869,7 +872,7 @@ Immutable: `flow`, `input`, `test`, `mode`, `retryOf`, `collection`, `record`.
 | `flow` | `LOOKUP` → `flows` | `flow_id` |  | The flow it runs; null once the flow is deleted (its name and version stay). A launch names it. |
 | `flowName` | `STRING` | `flow_name` | system-maintained, ≤ 63 chars | The flow's name when the run started. |
 | `flowVersion` | `INTEGER` | `flow_version` | system-maintained | The flow's metadata history version the run pinned (C3). |
-| `status` | `STRING` | `status` | ≤ 10 chars, pattern `^(QUEUED\|RUNNING\|WAITING\|SUCCEEDED\|FAILED\|CANCELLED)$` | QUEUED, RUNNING, WAITING, SUCCEEDED, FAILED or CANCELLED. A PATCH sets only CANCELLED (C12). |
+| `status` | `STRING` | `status` | one of QUEUED, RUNNING, WAITING, SUCCEEDED, FAILED, CANCELLED, ≤ 10 chars, pattern `^(QUEUED\|RUNNING\|WAITING\|SUCCEEDED\|FAILED\|CANCELLED)$` | QUEUED, RUNNING, WAITING, SUCCEEDED, FAILED or CANCELLED. A PATCH sets only CANCELLED (C12). |
 | `test` | `BOOLEAN` | `test` | default `false` | A test run (C18): runs an inactive flow's current version as its caller; listed only with filter[test]=true. |
 | `trigger` | `JSON` | `trigger` | system-maintained | How the run started (kn-protocol flow-run-trigger.v1): launch, schedule, retry, subflow, branch, item, webhook, event or record. |
 | `input` | `JSON` | `input` |  | The launch's input, at $.input of the run state, checked against the flow's inputSchema (C2). |

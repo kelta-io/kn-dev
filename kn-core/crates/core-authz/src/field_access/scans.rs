@@ -241,6 +241,10 @@ fn raw_sql_reads_are_the_checked_list() {
             // Kn-dev spec p3/11: the pending request of a record, a request's assignments and a
             // process's pending count; `/api` serves the rows only through the three collections.
             "core-approvals/src/store.rs",
+            // Kn-dev spec p3/12 C1: a record read's `meta.approval` serves the pending request's
+            // id, submitter and step (which the record's readers read anyway, p3/11 C13) and the
+            // caller's own assignment id; nothing else of either row.
+            "core-approvals/src/meta.rs",
             "core-authz/src/access.rs",
             "core-authz/src/api.rs",
             "core-authz/src/audit_log.rs",

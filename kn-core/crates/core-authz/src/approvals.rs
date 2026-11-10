@@ -25,6 +25,33 @@ pub fn is_scoped(collection: &str) -> bool {
     collection == REQUESTS || collection == ASSIGNMENTS
 }
 
+/// Whether `params` filter by `field` (`filter[<field>]` or any of its operators).
+fn filters_by(params: &[(String, String)], field: &str) -> bool {
+    let plain = format!("filter[{field}]");
+    params.iter().any(|(name, _)| {
+        name == &plain
+            || name
+                .strip_prefix(plain.as_str())
+                .is_some_and(|rest| rest.starts_with('['))
+    })
+}
+
+/// C13 (kn-dev spec p3/12 C5): the record path `filter[collection]` and `filter[record]` takes
+/// both or neither, `400 required` at the missing one, before any read.
+pub fn record_path(params: &[(String, String)]) -> Result<(), core_api::ApiError> {
+    match (filters_by(params, "collection"), filters_by(params, "record")) {
+        (true, false) => Err(core_api::ApiError::required_parameter(
+            "filter[record]",
+            "filter[collection] needs filter[record]",
+        )),
+        (false, true) => Err(core_api::ApiError::required_parameter(
+            "filter[collection]",
+            "filter[record] needs filter[collection]",
+        )),
+        _ => Ok(()),
+    }
+}
+
 /// What the bundle says of one caller for the two collections.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ApprovalReach {
@@ -394,5 +421,39 @@ mod tests {
         };
         assert_eq!(condition(&loaded, &record(a)), Some(true));
         assert_eq!(condition(&loaded, &record(b)), Some(false));
+    }
+
+    /// Kn-dev spec p3/12 C5: `filter[collection]` and `filter[record]` take both or neither, in
+    /// any operator form, `400 required` at the missing one; other filters are free.
+    #[test]
+    fn record_path_needs_both_filters() {
+        let params = |names: &[&str]| -> Vec<(String, String)> {
+            names.iter().map(|name| ((*name).to_owned(), "x".to_owned())).collect()
+        };
+        let refused = |names: &[&str]| {
+            let error = record_path(&params(names)).unwrap_err();
+            (
+                error.status().as_u16(),
+                error.code().to_owned(),
+                error.errors()[0]["source"]["parameter"].clone(),
+            )
+        };
+        assert!(record_path(&params(&[])).is_ok());
+        assert!(record_path(&params(&["filter[approver][eq]", "filter[status]", "sort"])).is_ok());
+        assert!(record_path(&params(&["filter[collection][eq]", "filter[record][eq]"])).is_ok());
+        assert!(record_path(&params(&["filter[collection]", "filter[record]"])).is_ok());
+        assert_eq!(
+            refused(&["filter[collection][eq]"]),
+            (400, "required".to_owned(), serde_json::json!("filter[record]"))
+        );
+        assert_eq!(
+            refused(&["filter[record]", "filter[status]"]),
+            (400, "required".to_owned(), serde_json::json!("filter[collection]"))
+        );
+        // A field whose name only starts with `record` is another filter.
+        assert_eq!(
+            refused(&["filter[collection]", "filter[recordType]"]).2,
+            serde_json::json!("filter[record]")
+        );
     }
 }

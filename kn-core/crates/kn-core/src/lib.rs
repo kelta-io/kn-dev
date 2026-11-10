@@ -334,7 +334,9 @@ pub(crate) fn service_observed(
     .with_extension(
         webhooks::FLOWS,
         Arc::new(webhooks::UrlExtension::new(settings.clone(), tenants.clone())),
-    );
+    )
+    // Kn-dev spec p3/12 C1: a single-record read serves the caller's approval state.
+    .with_meta(Arc::new(core_approvals::meta::ApprovalMeta));
     // Kn-dev spec p3/06: the record tools run in their step's transaction, through the record
     // entry the API uses, as the run's actor. Spec p3/10 C2: a `port` entry calls its owner
     // module's flow tool port.

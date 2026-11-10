@@ -702,3 +702,378 @@ async fn submit_errors_have_flow_names(pool: PgPoolOptions, connect: PgConnectOp
     tx.rollback().await.unwrap();
     assert_eq!(error.name, record_tools::CONFLICT);
 }
+
+/// `GET widgets/{id}` as `user`: the resource's `meta.approval`, `Null` when absent.
+async fn approval_of(h: &Harness, user: Uuid, record: &str) -> Value {
+    let (status, body) = h.get(&api_path(&h.b, &format!("widgets/{record}")), &h.b, user).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    body["data"]["meta"]["approval"].clone()
+}
+
+/// The editors' profile: `API_ACCESS`, read and edit on `widgets`, never owner-exempt.
+const EDITOR: &str = "Widget Editor";
+
+/// Kn-dev spec p3/12 C1: absent without a process; then each reader's state, from the server's
+/// rules: the submitter's recall per the pin, the approver's own assignment, the approvals
+/// admin's recall and cancel, and the `ADMIN_ONLY` lock per owner exemption.
+#[sqlx::test(migrations = false)]
+async fn approval_meta_serves_each_readers_state(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let first = world(&h).await;
+    profile(&h, EDITOR, &["API_ACCESS"], json!({"canRead": true, "canEdit": true})).await;
+    let editor = h.user(&h.b, SECOND, EDITOR).await;
+    converged(&h, editor, |access| {
+        access["objectPermissions"]["widgets"]["canEdit"] == true
+    })
+    .await;
+    let record = widget(&h, json!({"title": "w"})).await;
+    assert_eq!(
+        approval_of(&h, editor, &record).await,
+        Value::Null,
+        "no process, nothing pending"
+    );
+
+    process(
+        &h,
+        "review",
+        json!([step("review", json!([{"user": FIRST}]))]),
+        json!({"recordEditability": "ADMIN_ONLY", "allowRecall": true}),
+    )
+    .await;
+    assert_eq!(
+        approval_of(&h, editor, &record).await,
+        json!({"submittable": true, "pending": null})
+    );
+    assert_eq!(
+        approval_of(&h, first, &record).await,
+        json!({"submittable": false, "pending": null}),
+        "the approver may not update the record"
+    );
+
+    let (status, body) = submit(&h, editor, &record, None).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let request = resource_id(&body);
+    let assignment = assignments(&h, &request).await[0].0.clone();
+    let pending = |assignment: Option<&str>, recallable: bool, cancellable: bool, locked: bool| {
+        let mut pending = json!({"request": request, "submittedBy": editor, "currentStep": "review",
+            "recallable": recallable, "cancellable": cancellable,
+            "locked": {"update": locked, "delete": locked}});
+        if let Some(assignment) = assignment {
+            pending["assignment"] = json!(assignment);
+        }
+        json!({"submittable": false, "pending": pending})
+    };
+    assert_eq!(approval_of(&h, editor, &record).await, pending(None, true, false, true));
+    assert_eq!(
+        approval_of(&h, first, &record).await,
+        pending(Some(&assignment), false, false, true),
+        "a reader who cannot update still sees the lock"
+    );
+    assert_eq!(
+        approval_of(&h, h.b.admin, &record).await,
+        pending(None, true, true, false),
+        "the admin is owner-exempt under ADMIN_ONLY"
+    );
+
+    // A pin without recall: the submitter no longer recalls; the admin still does.
+    let (status, body) = h
+        .patch(
+            &h.b,
+            editor,
+            "approval-requests",
+            &request,
+            json!({"status": "RECALLED"}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let locked = process(
+        &h,
+        "locked",
+        json!([step("locked", json!([{"user": FIRST}]))]),
+        json!({"allowRecall": false}),
+    )
+    .await;
+    let (status, body) = submit(&h, editor, &record, Some(&locked)).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let approval = approval_of(&h, editor, &record).await;
+    assert_eq!(approval["pending"]["recallable"], json!(false), "{approval}");
+    assert_eq!(
+        approval["pending"]["locked"],
+        json!({"update": true, "delete": true}),
+        "{approval}"
+    );
+    let approval = approval_of(&h, h.b.admin, &record).await;
+    assert_eq!(
+        (
+            &approval["pending"]["recallable"],
+            &approval["pending"]["locked"]["update"]
+        ),
+        (&json!(true), &json!(true)),
+        "LOCKED refuses even the admin: {approval}"
+    );
+}
+
+/// Kn-dev spec p3/12 C1: never on a list, an `include` or a write's answer.
+#[sqlx::test(migrations = false)]
+async fn approval_meta_never_on_lists_includes_or_writes(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    world(&h).await;
+    process(
+        &h,
+        "review",
+        json!([step("review", json!([{"user": FIRST}]))]),
+        json!({}),
+    )
+    .await;
+    let created = json!({"data": {"type": "widgets", "attributes": {"title": "w"}}});
+    let (status, body) = h
+        .call(
+            Method::POST,
+            &api_path(&h.b, "widgets"),
+            &h.b,
+            Some(h.b.admin),
+            Some(created),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    assert!(body["data"]["meta"].get("approval").is_none(), "create: {body}");
+    let widget_id = resource_id(&body);
+    let (status, body) = h
+        .patch(&h.b, h.b.admin, "widgets", &widget_id, json!({"title": "v"}))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(body["data"]["meta"].get("approval").is_none(), "update: {body}");
+    assert!(approval_of(&h, h.b.admin, &widget_id).await.is_object());
+
+    let (status, body) = h.get(&api_path(&h.b, "widgets"), &h.b, h.b.admin).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(body["data"][0]["meta"].get("approval").is_none(), "list: {body}");
+
+    // An `include` of a pending record carries no state either.
+    let fields = json!([
+        {"name": "title", "type": "STRING"},
+        {"name": "widget", "type": "MASTER_DETAIL", "reference": {"collection": "widgets"}},
+    ]);
+    let path = definitions_path(&h.b, None);
+    let (status, body) = h
+        .call(
+            Method::POST,
+            &path,
+            &h.b,
+            Some(h.b.admin),
+            Some(definition("parts", fields)),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let part = record(
+        &h,
+        "parts",
+        json!({"title": "p"}),
+        json!({"widget": ["widgets", widget_id]}),
+    )
+    .await;
+    submitted(&h, &widget_id, None).await;
+    assert!(approval_of(&h, h.b.admin, &widget_id).await["pending"].is_object());
+    let path = api_path(&h.b, &format!("parts/{part}?include=widget"));
+    let (status, body) = h.get(&path, &h.b, h.b.admin).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["included"][0]["id"], json!(widget_id), "{body}");
+    assert!(body["included"][0]["meta"].get("approval").is_none(), "include: {body}");
+}
+
+/// Grants Guest read on `widgets` and waits until an anonymous read reaches it.
+async fn open_widgets_to_guests(h: &Harness) {
+    let guest = h.profile(&h.b, "Guest").await;
+    let grant = json!({"profileId": guest, "collectionId": h.collection_id(&h.b, "widgets").await, "canRead": true});
+    let (status, body) = h.post(&h.b, h.b.admin, "profile-object-permissions", grant).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    for _ in 0..200 {
+        let (status, _) = h.call(Method::GET, &api_path(&h.b, "widgets"), &h.b, None, None).await;
+        if status == StatusCode::OK {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    panic!("the guest grant never reached the bundle");
+}
+
+/// Kn-dev spec p3/12 C1, C5: a guest reads a pending record with no `meta.approval`, and is
+/// refused the requests' and assignments' record path.
+#[sqlx::test(migrations = false)]
+async fn approval_meta_never_for_a_guest(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    world(&h).await;
+    process(
+        &h,
+        "review",
+        json!([step("review", json!([{"user": FIRST}]))]),
+        json!({}),
+    )
+    .await;
+    let record = widget(&h, json!({"title": "w"})).await;
+    submitted(&h, &record, None).await;
+    open_widgets_to_guests(&h).await;
+    let path = api_path(&h.b, &format!("widgets/{record}"));
+    let (status, body) = h.call(Method::GET, &path, &h.b, None, None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(
+        body["data"]
+            .get("meta")
+            .is_none_or(|meta| meta.get("approval").is_none()),
+        "{body}"
+    );
+}
+
+/// Kn-dev spec p3/12 C5 (amends p3/11 C13): no guest reads requests or assignments, the record
+/// path included: Guest cannot be granted either collection (a system collection), so the
+/// preflight refuses every path with the guest's one answer, and the access stage refuses a guest
+/// on both even if it were reached (`read_scope::cedar_access`).
+#[sqlx::test(migrations = false)]
+async fn record_path_refuses_guests(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    world(&h).await;
+    process(
+        &h,
+        "review",
+        json!([step("review", json!([{"user": FIRST}]))]),
+        json!({}),
+    )
+    .await;
+    let record = widget(&h, json!({"title": "w"})).await;
+    submitted(&h, &record, None).await;
+    let guest = h.profile(&h.b, "Guest").await;
+    for collection in ["approval-requests", "approval-assignments"] {
+        let grant =
+            json!({"profileId": guest, "collectionId": h.collection_id(&h.b, collection).await, "canRead": true});
+        let (status, body) = h.post(&h.b, h.b.admin, "profile-object-permissions", grant).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{collection}: {body}");
+    }
+    open_widgets_to_guests(&h).await;
+    for collection in ["approval-requests", "approval-assignments"] {
+        let query = format!("{collection}?filter[collection][eq]=widgets&filter[record][eq]={record}");
+        for path in [query, collection.to_owned(), format!("{collection}/_aggregate")] {
+            let (status, body) = h.call(Method::GET, &api_path(&h.b, &path), &h.b, None, None).await;
+            assert_eq!(status, StatusCode::UNAUTHORIZED, "{path}: {body}");
+        }
+    }
+}
+
+/// Kn-dev spec p3/12 C1: an approver who lost `API_ACCESS` is no longer available (spec p3/11
+/// C6), so the read serves no assignment.
+#[sqlx::test(migrations = false)]
+async fn approval_meta_unavailable_approver_has_no_assignment(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let first = world(&h).await;
+    process(
+        &h,
+        "review",
+        json!([step("review", json!([{"user": FIRST}]))]),
+        json!({}),
+    )
+    .await;
+    let record = widget(&h, json!({"title": "w"})).await;
+    submitted(&h, &record, None).await;
+    assert!(approval_of(&h, first, &record).await["pending"]["assignment"].is_string());
+
+    let profile = h.profile(&h.b, APPROVER).await;
+    let query =
+        format!("profile-system-permissions?filter[profileId][eq]={profile}&filter[permissionName][eq]=API_ACCESS");
+    let (status, body) = h.get(&api_path(&h.b, &query), &h.b, h.b.admin).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let grant = body["data"][0]["id"].as_str().unwrap().to_owned();
+    let (status, body) = h.delete(&h.b, h.b.admin, "profile-system-permissions", &grant).await;
+    assert!(status.is_success(), "{body}");
+    converged(&h, first, |access| access["systemPermissions"]["API_ACCESS"] != true).await;
+    let approval = approval_of(&h, first, &record).await;
+    assert!(approval["pending"].is_object(), "{approval}");
+    assert!(approval["pending"].get("assignment").is_none(), "{approval}");
+}
+
+/// Kn-dev spec p3/12 C5: an assignment carries its request's collection, record and submitter,
+/// copied when its step started, and `createdAt`.
+#[sqlx::test(migrations = false)]
+async fn assignment_copies_collection_record_and_submitter(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let first = world(&h).await;
+    process(
+        &h,
+        "review",
+        json!([step("review", json!([{"user": FIRST}]))]),
+        json!({}),
+    )
+    .await;
+    let record = widget(&h, json!({"title": "w"})).await;
+    submitted(&h, &record, None).await;
+    let query = format!("approval-assignments?filter[approver][eq]={first}&filter[status][eq]=PENDING");
+    let (status, body) = h.get(&api_path(&h.b, &query), &h.b, first).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let assignment = &body["data"][0];
+    assert_eq!(assignment["attributes"]["collection"], "widgets", "{body}");
+    assert!(assignment["attributes"]["createdAt"].is_string(), "{body}");
+    assert_eq!(
+        assignment["relationships"]["record"]["data"],
+        json!({"type": "widgets", "id": record}),
+        "{body}"
+    );
+    assert_eq!(
+        assignment["relationships"]["submittedBy"]["data"],
+        json!({"type": "users", "id": h.b.admin}),
+        "{body}"
+    );
+}
+
+/// Kn-dev spec p3/12 C5: the inbox's filters and sorts answer; `filter[collection]` or
+/// `filter[record]` alone is `400 required` on both collections.
+#[sqlx::test(migrations = false)]
+async fn assignment_filters_and_sorts(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let first = world(&h).await;
+    process(
+        &h,
+        "review",
+        json!([step("review", json!([{"user": FIRST}]))]),
+        json!({}),
+    )
+    .await;
+    let record = widget(&h, json!({"title": "w"})).await;
+    submitted(&h, &record, None).await;
+    let admin = h.b.admin;
+    for (user, query) in [
+        (
+            first,
+            format!("approval-assignments?filter[approver][eq]={first}&filter[status][eq]=PENDING&sort=createdAt"),
+        ),
+        (first, "approval-assignments?sort=-decidedAt".to_owned()),
+        (admin, format!("approval-assignments?filter[submittedBy][eq]={admin}")),
+        (
+            admin,
+            "approval-assignments?filter[collection][eq]=widgets&filter[record][eq]=".to_owned() + &record,
+        ),
+        (
+            admin,
+            format!("approval-assignments/_aggregate?filter[approver][eq]={first}&filter[status][eq]=PENDING"),
+        ),
+    ] {
+        let (status, body) = h.get(&api_path(&h.b, &query), &h.b, user).await;
+        assert_eq!(status, StatusCode::OK, "{query}: {body}");
+        if !query.contains("_aggregate") {
+            assert_eq!(body["data"].as_array().map(Vec::len), Some(1), "{query}: {body}");
+        }
+    }
+    for collection in ["approval-requests", "approval-assignments"] {
+        for (query, missing) in [
+            ("filter[collection][eq]=widgets".to_owned(), "filter[record]"),
+            (format!("filter[record][eq]={record}"), "filter[collection]"),
+        ] {
+            for path in [collection.to_owned(), format!("{collection}/_aggregate")] {
+                let (status, body) = h.get(&api_path(&h.b, &format!("{path}?{query}")), &h.b, first).await;
+                assert_eq!(
+                    (status, code(&body)),
+                    (StatusCode::BAD_REQUEST, "required"),
+                    "{path}?{query}: {body}"
+                );
+                assert_eq!(body["errors"][0]["source"]["parameter"], missing, "{body}");
+            }
+        }
+    }
+}

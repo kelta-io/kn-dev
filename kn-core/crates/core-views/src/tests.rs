@@ -22,8 +22,11 @@ impl Catalog for Fixture {
     fn route(&self, name: &str) -> bool {
         name == "core.app.home"
     }
-    fn adapter(&self, _adapter: &str, _operation: &str) -> bool {
-        false
+    fn adapter(&self, adapter: &str, operation: &str) -> bool {
+        adapter == "flow" && operation == "flow.launch"
+    }
+    fn flow(&self, name: &str) -> bool {
+        name == "escalate"
     }
     fn field_type(&self, collection: &str, field: &str) -> Option<ValueType> {
         (collection == "collections" && field == "name").then_some(ValueType::Text)
@@ -511,8 +514,11 @@ fn seeded_views_are_valid() {
         fn route(&self, name: &str) -> bool {
             self.routes.iter().any(|route| route == name)
         }
-        fn adapter(&self, _adapter: &str, _operation: &str) -> bool {
-            false
+        fn adapter(&self, adapter: &str, operation: &str) -> bool {
+            adapter == "flow" && operation == "flow.launch"
+        }
+        fn flow(&self, _name: &str) -> bool {
+            true
         }
         fn field_type(&self, _collection: &str, _field: &str) -> Option<ValueType> {
             None
@@ -762,4 +768,105 @@ fn reserved_view_names() {
     for name in ["tenant.page", "corel.x", "kn.page", "notifyx.y", "my.core.x", "core"] {
         assert!(!crate::is_reserved_view_name(name, &modules), "{name}");
     }
+}
+
+/// Kn-dev spec p3/12 D4: `{"$user": "id"}` is a literal in a prop, judged by the prop's schema
+/// (an untyped value admits it, a string prop refuses it); any other `$user` object is an unknown
+/// binding.
+#[test]
+fn the_user_token_is_a_literal_its_prop_schema_judges() {
+    let corpus: Value = serde_json::from_str(CORPUS).unwrap();
+    let mut catalog = fixture(&corpus);
+    let record = json!({"key": "kn.filtered", "version": "1.0.0", "placements": ["view"], "events": [], "slots": [],
+        "propsSchema": {"type": "object", "additionalProperties": false, "properties": {
+            "filters": {"type": "array", "items": {"type": "object", "properties": {"value": {}}}},
+            "label": {"type": "string"}}}});
+    catalog
+        .components
+        .insert("kn.filtered".to_owned(), Descriptor::from_record(&record).unwrap());
+    let view = |props: Value| page(node("list", "kn.filtered", props, json!({})));
+    let token = json!({"$user": "id"});
+    let fine = view(json!({"filters": [{"value": token}]}));
+    assert!(codes(&run(&fine, &catalog, true, Area::App, Limits::default())).is_empty());
+    let text = view(json!({"label": token}));
+    assert_eq!(
+        codes(&run(&text, &catalog, true, Area::App, Limits::default())),
+        ["VIEW_PROP_INVALID"]
+    );
+    let other = view(json!({"filters": [{"value": {"$user": "email"}}]}));
+    assert_eq!(
+        codes(&run(&other, &catalog, true, Area::App, Limits::default())),
+        ["VIEW_BINDING_UNKNOWN"]
+    );
+}
+
+fn launch(input: Value) -> Value {
+    let mut view = definition(json!([]));
+    view["actions"] = json!({"run": {"kind": "invoke", "adapter": "flow", "operation": "flow.launch", "input": input}});
+    view
+}
+
+fn diagnostics(view: &Value, published: bool) -> Vec<(&'static str, String, Severity)> {
+    let corpus: Value = serde_json::from_str(CORPUS).unwrap();
+    let catalog = fixture(&corpus);
+    run(view, &catalog, published, Area::App, Limits::default())
+        .diagnostics
+        .into_iter()
+        .map(|item| (item.code, item.pointer, item.severity))
+        .collect()
+}
+
+/// Kn-dev spec p3/12 C13: a literal `flow` that names no flow is `VIEW_ACTION_UNRESOLVED` at
+/// `/actions/<id>/input/flow`, a draft's warning and a published view's error; a known flow and a
+/// record by `$route` pass.
+#[test]
+fn flow_launch_unresolved_is_a_draft_warning_and_a_publish_error() {
+    let known = launch(json!({"flow": "escalate", "collection": {"$route": "collection"}, "id": {"$route": "id"}}));
+    assert_eq!(diagnostics(&known, true), vec![]);
+    let unknown = launch(json!({"flow": "absent"}));
+    let at = "/actions/run/input/flow".to_owned();
+    assert_eq!(
+        diagnostics(&unknown, false),
+        vec![("VIEW_ACTION_UNRESOLVED", at.clone(), Severity::Warning)]
+    );
+    assert_eq!(
+        diagnostics(&unknown, true),
+        vec![("VIEW_ACTION_UNRESOLVED", at, Severity::Error)]
+    );
+}
+
+/// C13: a bound `flow` is `VIEW_ACTION_INVALID`, on a draft too; so are a record named by half,
+/// an unknown input member and a launch with no input.
+#[test]
+fn flow_launch_bound_flow_is_invalid() {
+    let bound = launch(json!({"flow": {"$route": "flow"}}));
+    let found = diagnostics(&bound, false);
+    assert!(
+        found.contains(&(
+            "VIEW_ACTION_INVALID",
+            "/actions/run/input/flow".to_owned(),
+            Severity::Error
+        )),
+        "{found:?}"
+    );
+    let half = launch(json!({"flow": "escalate", "collection": "tasks"}));
+    assert_eq!(
+        diagnostics(&half, false),
+        vec![("VIEW_ACTION_INVALID", "/actions/run/input".to_owned(), Severity::Error)]
+    );
+    let extra = launch(json!({"flow": "escalate", "other": 1}));
+    assert_eq!(
+        diagnostics(&extra, false),
+        vec![(
+            "VIEW_ACTION_INVALID",
+            "/actions/run/input/other".to_owned(),
+            Severity::Error
+        )]
+    );
+    let mut bare = definition(json!([]));
+    bare["actions"] = json!({"run": {"kind": "invoke", "adapter": "flow", "operation": "flow.launch"}});
+    assert_eq!(
+        diagnostics(&bare, false),
+        vec![("VIEW_ACTION_INVALID", "/actions/run/input".to_owned(), Severity::Error)]
+    );
 }

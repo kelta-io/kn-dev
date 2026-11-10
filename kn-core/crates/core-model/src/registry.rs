@@ -761,6 +761,15 @@ impl SystemCollectionRegistry {
         problems.extend(crate::ui_routes::check(&package));
         problems.extend(crate::components::check(&package, &[]));
         problems.extend(crate::activity_sources::check(&package));
+        // Kn-dev spec p3/12 C9: titles name enum attributes and messages the package seeds.
+        problems.extend(crate::activity_sources::copy_problems(
+            &package,
+            &|collection, attribute| {
+                let collection = collections.get(*index.get(collection)?)?;
+                Some(crate::activity_sources::enum_values(collection, attribute))
+            },
+            &crate::activity_sources::message_keys(&package),
+        ));
 
         if problems.is_empty() {
             Ok(Self {

@@ -1,6 +1,10 @@
 {
   "collection": "activity-sources",
   "records": [
-    {"name":"record-versions","order":10,"kind":"versions","path":"/api/{collection}/{id}/_history"}
+    {"name":"record-versions","order":10,"kind":"versions","path":"/api/{collection}/{id}/_history"},
+    {"name":"approval-submissions","order":20,"kind":"entries","path":"/api/approval-requests","params":{"filter[collection][eq]":"{collection}","filter[record][eq]":"{id}","sort":"-submittedAt"},"timeField":"submittedAt","actorField":"submittedBy","titleMessage":"core.activity.approvalSubmitted","detailField":"comment"},
+    {"name":"approval-decisions","order":30,"kind":"entries","path":"/api/approval-assignments","params":{"filter[collection][eq]":"{collection}","filter[record][eq]":"{id}","filter[status][in]":"APPROVED,REJECTED","sort":"-decidedAt"},"timeField":"decidedAt","actorField":"approver","titleMessage":"core.activity.approvalDecision","titleVariant":"status","detailField":"comment"},
+    {"name":"approval-endings","order":40,"kind":"entries","path":"/api/approval-requests","params":{"filter[collection][eq]":"{collection}","filter[record][eq]":"{id}","filter[status][in]":"RECALLED,CANCELLED","sort":"-completedAt"},"timeField":"completedAt","actorField":"completedBy","titleMessage":"core.activity.approvalEnded","titleVariant":"status","detailField":"completionComment"},
+    {"name":"flow-runs","order":50,"kind":"entries","path":"/api/flow-runs","params":{"filter[collection]":"{collection}","filter[record]":"{id}","sort":"-queuedAt"},"timeField":"queuedAt","actorField":"actor","titleMessage":"core.activity.flowRun","titleVariant":"status"}
   ]
 }

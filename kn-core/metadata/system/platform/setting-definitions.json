@@ -656,6 +656,42 @@
       "exposure": "admin"
     },
     {
+      "key": "ui.menus.max-counts",
+      "label": "Count badges per menu",
+      "description": "The most count badges (a link's `count`) one menu may hold, and the most the shell renders across the menus on screen (spec p3/12 C10). A lowered value refuses no saved menu.",
+      "category": "ui",
+      "schema": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 20
+      },
+      "default": 5,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "client"
+    },
+    {
+      "key": "ui.realtime.min-refetch-ms",
+      "label": "Least time between event refetches",
+      "description": "How long, in milliseconds, the shell waits between two reads it makes because a realtime frame that names no changed row arrived: a menu count, a record page with nothing pending (spec p3/12 C4, C10). The first frame reads at once when the last read is older; later ones fold into one at the interval's end.",
+      "category": "ui",
+      "schema": {
+        "type": "integer",
+        "minimum": 1000,
+        "maximum": 600000
+      },
+      "default": 10000,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "client"
+    },
+    {
       "key": "ui.favorites.max",
       "label": "Favorites per user",
       "description": "Items one user's personal menu may hold (spec p2/22).",

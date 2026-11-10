@@ -1,6 +1,5 @@
 ---
 source: crates/kn-core/src/wiring.rs
-assertion_line: 325
 expression: "hooks.bindings().join(\"\\n\")"
 ---
 * access collection-permission
@@ -164,6 +163,7 @@ ui-slot-assignments delete-guard reference-guard
 ui-themes validator ui-theme-rules
 ui-themes validator reference-guard
 ui-themes delete-guard reference-guard
+ui-views validator flow-launch-author
 ui-views validator view-name
 ui-views validator view-definition
 ui-views validator assigned-view

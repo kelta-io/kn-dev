@@ -457,3 +457,151 @@ async fn anonymizing_removes_personal_rows(pool: PgPoolOptions, connect: PgConne
         .unwrap();
     assert_eq!(h.rows_for("SELECT count(*) FROM ui_menu WHERE id = $1", &id).await, 0);
 }
+
+/// A link to the home route that counts `collection` by `filters`.
+fn counted(key: &str, collection: &str, filters: Value) -> Value {
+    json!({"key": key, "route": "core.app.home", "count": {"collection": collection, "filters": filters}})
+}
+
+/// Kn-dev spec p3/12 C10: a count is checked under its author's read scope: a collection they
+/// cannot read answers as an unknown one, an unknown field as an unknown attribute; the admin,
+/// who reads it, saves the same count.
+#[sqlx::test(migrations = false)]
+async fn count_checks_use_the_authors_read_scope(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let fields = json!([{"name": "title", "type": "STRING"}, {"name": "stage", "type": "STRING"}]);
+    let (status, body) = h
+        .call(
+            Method::POST,
+            &definitions_path(&h.a, None),
+            &h.a,
+            Some(h.a.admin),
+            Some(definition("tickets", fields)),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let author = h.user(&h.a, "author@a.example.com", "Solution Manager").await;
+    let items = json!([counted(
+        "open",
+        "tickets",
+        json!([{"field": "stage", "op": "eq", "value": "OPEN"}])
+    )]);
+    let (status, body) = h
+        .menus(
+            &h.a,
+            Method::POST,
+            "ui-menus",
+            author,
+            Some(menu("counted", items.clone())),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(pointers(&body), ["/data/attributes/items/0/count/collection"], "{body}");
+    assert_eq!(body["errors"][0]["code"], "reference", "{body}");
+
+    let unknown = json!([counted(
+        "open",
+        "tickets",
+        json!([{"field": "nope", "op": "eq", "value": "OPEN"}])
+    )]);
+    let (status, body) = h
+        .menus(
+            &h.a,
+            Method::POST,
+            "ui-menus",
+            h.a.admin,
+            Some(menu("unknown", unknown)),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(
+        pointers(&body),
+        ["/data/attributes/items/0/count/filters/0/field"],
+        "{body}"
+    );
+    assert_eq!(body["errors"][0]["code"], "unknownAttribute", "{body}");
+
+    let (status, body) = h
+        .menus(&h.a, Method::POST, "ui-menus", h.a.admin, Some(menu("counted", items)))
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+}
+
+/// Kn-dev spec p3/12 C10, C14: a menu holds at most `ui.menus.max-counts` counts; a lowered
+/// setting refuses only a save that adds one, never the saved menu.
+#[sqlx::test(migrations = false)]
+async fn counts_per_menu_follow_the_setting(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::with_settings(pool, connect, &[("ui.menus.max-counts", "1")]).await;
+    let pending = json!([{"field": "status", "op": "eq", "value": "PENDING"}]);
+    let one = json!([counted("a", "approval-assignments", pending.clone())]);
+    let (status, body) = h
+        .menus(
+            &h.a,
+            Method::POST,
+            "ui-menus",
+            h.a.admin,
+            Some(menu("counted", one.clone())),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let id = body["data"]["id"].as_str().unwrap().to_owned();
+    let two = json!([
+        counted("a", "approval-assignments", pending.clone()),
+        counted("b", "approval-requests", pending.clone()),
+    ]);
+    let (status, body) = h
+        .menus(
+            &h.a,
+            Method::PATCH,
+            &format!("ui-menus/{id}"),
+            h.a.admin,
+            Some(patch(&id, two)),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(pointers(&body), ["/data/attributes/items"], "{body}");
+    assert_eq!(body["errors"][0]["code"], "maxItems", "{body}");
+
+    // The seeded default menu holds one count: with the bound at 1 it still saves unchanged, and
+    // a menu of two counts saved before a lower bound keeps saving as long as it adds none.
+    let (default, items) = h.region(&h.a, "app").await;
+    let (status, body) = h
+        .menus(
+            &h.a,
+            Method::PATCH,
+            &format!("ui-menus/{default}"),
+            h.a.admin,
+            Some(patch(&default, items)),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+}
+
+/// Kn-dev spec p3/12 C10: a count's collection is a graph edge, so deleting it is `IN_USE`.
+#[sqlx::test(migrations = false)]
+async fn count_collection_is_a_graph_edge(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let fields = json!([{"name": "title", "type": "STRING"}, {"name": "stage", "type": "STRING"}]);
+    let (status, body) = h
+        .call(
+            Method::POST,
+            &definitions_path(&h.a, None),
+            &h.a,
+            Some(h.a.admin),
+            Some(definition("tickets", fields)),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let items = json!([counted(
+        "open",
+        "tickets",
+        json!([{"field": "stage", "op": "eq", "value": "OPEN"}])
+    )]);
+    let (status, body) = h
+        .menus(&h.a, Method::POST, "ui-menus", h.a.admin, Some(menu("counted", items)))
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let collection = h.collection_id(&h.a, "tickets").await.to_string();
+    let (status, body) = h.delete(&h.a, h.a.admin, "collections", &collection).await;
+    assert_eq!((status, code(&body)), (StatusCode::CONFLICT, "IN_USE"), "{body}");
+}

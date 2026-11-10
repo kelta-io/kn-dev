@@ -136,7 +136,8 @@ pub fn edges_of_item(
 /// The components a view places (spec p2/08 D5, p2/41): one edge per component node of the item's
 /// `definition`, at any slot depth. The definition is a JSON field, opaque to the schema walker,
 /// so its node `type`s are read here. Whether each component exists and may be placed is the view
-/// validator's (`VIEW_INVALID`); the graph adds restrict-delete and the dependants answer.
+/// validator's (`VIEW_INVALID`); the graph adds restrict-delete and the dependants answer. A
+/// `flow.launch` action's literal `flow` is an edge to `flows` too (kn-dev spec p3/12 C13).
 pub fn view_edges(from: &NodeId, item: &serde_json::Map<String, serde_json::Value>) -> Vec<Edge> {
     fn nodes(list: &serde_json::Value, path: &str, out: &mut Vec<(String, String)>) {
         let Some(list) = list.as_array() else { return };
@@ -162,11 +163,31 @@ pub fn view_edges(from: &NodeId, item: &serde_json::Map<String, serde_json::Valu
     if let Some(list) = item.get("definition").and_then(|d| d.get("nodes")) {
         nodes(list, "/definition/nodes", &mut found);
     }
-    let mut edges: Vec<Edge> = found
-        .into_iter()
-        .map(|(path, kind)| Edge {
+    let mut flows = Vec::new();
+    // Kn-dev spec p3/12 C13: a `flow.launch` action's literal flow, so deleting it is `409 IN_USE`.
+    if let Some(actions) = item
+        .get("definition")
+        .and_then(|d| d.get("actions"))
+        .and_then(serde_json::Value::as_object)
+    {
+        for (name, action) in actions {
+            let launch = action.get("kind").and_then(serde_json::Value::as_str) == Some("invoke")
+                && action.get("adapter").and_then(serde_json::Value::as_str) == Some("flow");
+            if let Some(flow) = action.pointer("/input/flow").and_then(serde_json::Value::as_str)
+                && launch
+            {
+                let path = format!("/definition/actions/{}/input/flow", pointer_token(name));
+                flows.push((path, flow.to_owned()));
+            }
+        }
+    }
+    let components = found.into_iter().map(|(path, key)| (path, "components", key));
+    let flows = flows.into_iter().map(|(path, key)| (path, "flows", key));
+    let mut edges: Vec<Edge> = components
+        .chain(flows)
+        .map(|(path, kind, key)| Edge {
             from: from.clone(),
-            to: NodeId::new("components", &kind),
+            to: NodeId::new(kind, &key),
             platform: false,
             path,
             on_delete: OnDelete::Restrict,

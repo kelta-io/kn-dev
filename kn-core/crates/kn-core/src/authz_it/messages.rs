@@ -111,8 +111,12 @@ async fn the_catalog_is_by_locale_and_setup_access(pool: PgPoolOptions, connect:
         "every tenant is seeded"
     );
 
-    // A member holds no setup copy; an `app` row reaches everyone.
-    assert!(messages(&h.catalog(&h.a, member).await).is_empty());
+    // A member holds no setup copy, only the seeded `app` rows (kn-dev spec p3/12's copy); an
+    // `app` row reaches everyone.
+    let app: serde_json::Map<String, Value> =
+        serde_json::from_str(include_str!("../../../../metadata/ui-messages.app.en.json")).unwrap();
+    let seeded = h.catalog(&h.a, member).await;
+    assert_eq!(messages(&seeded), &app, "a member's catalog is the app copy alone");
     let (status, body) = h
         .post(
             &h.a,
@@ -122,10 +126,9 @@ async fn the_catalog_is_by_locale_and_setup_access(pool: PgPoolOptions, connect:
         )
         .await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
-    assert_eq!(
-        Value::Object(messages(&h.catalog(&h.a, member).await).clone()),
-        json!({"tenant.hello": "Hello"})
-    );
+    let mut expected = app.clone();
+    expected.insert("tenant.hello".to_owned(), json!("Hello"));
+    assert_eq!(messages(&h.catalog(&h.a, member).await), &expected);
 
     // Locale, then language, then `en`, per key.
     for (key, locale, text) in [

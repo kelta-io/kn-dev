@@ -60,6 +60,20 @@
       "sortOrder": 0
     },
     {
+      "name": "core.app.approvals",
+      "path": "/app/approvals",
+      "area": "app",
+      "chrome": "app",
+      "target": {
+        "kind": "view",
+        "ref": "core.approvals.inbox"
+      },
+      "title": "Approvals",
+      "icon": "inbox",
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
       "name": "core.app.records",
       "path": "/app/o/:collection",
       "area": "app",
@@ -135,7 +149,14 @@
             "new": "core.app.record-new",
             "edit": "core.app.record-edit"
           },
-          "slots": true
+          "slots": true,
+          "actions": [
+            "core.approvals.submit",
+            "core.approvals.approve",
+            "core.approvals.reject",
+            "core.approvals.recall",
+            "core.approvals.cancel"
+          ]
         }
       },
       "title": "Record",

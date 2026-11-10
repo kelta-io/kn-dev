@@ -470,7 +470,8 @@ fn check_props(descriptor: &Descriptor, props: Option<&Value>, at: &str, walk: &
             value,
             &prop_at,
             &mut |schema, value, pointer| {
-                if !is_binding(value) {
+                // Kn-dev spec p3/12 D4: `{"$user": "id"}` is a literal the prop's schema judges.
+                if binding::is_user_token(value) || !is_binding(value) {
                     return false;
                 }
                 bindings.push((schema.clone(), value.clone(), pointer.to_owned()));
@@ -689,6 +690,59 @@ fn toast(members: &Map<String, Value>, at: &str, walk: &mut Walk<'_>) {
     }
 }
 
+/// The `flow` adapter and its one operation (kn-dev spec p3/12 C13).
+pub const FLOW_ADAPTER: &str = "flow";
+/// Launches one flow by name.
+pub const FLOW_LAUNCH: &str = "flow.launch";
+const FLOW_LAUNCH_MEMBERS: [&str; 4] = ["flow", "collection", "id", "input"];
+
+/// The `flow.launch` actions of `definition`, by action name, with their literal flow name when
+/// they have one (kn-dev spec p3/12 C13): the config graph's edges and the author limit's asks.
+pub fn flow_launches(definition: &Value) -> Vec<(&str, Option<&str>)> {
+    let Some(actions) = definition.get("actions").and_then(Value::as_object) else {
+        return Vec::new();
+    };
+    actions
+        .iter()
+        .filter(|(_, action)| {
+            action.get("kind").and_then(Value::as_str) == Some("invoke")
+                && action.get("adapter").and_then(Value::as_str) == Some(FLOW_ADAPTER)
+        })
+        .map(|(name, action)| {
+            let flow = action.pointer("/input/flow").and_then(Value::as_str);
+            (name.as_str(), flow)
+        })
+        .collect()
+}
+
+/// C13: `flow` is a literal flow name (a binding is `VIEW_ACTION_INVALID`; a name that is no flow
+/// `VIEW_ACTION_UNRESOLVED`, a draft's warning and a published view's error), `collection` and
+/// `id` come together, and nothing else.
+fn flow_launch(input: &Map<String, Value>, at: &str, walk: &mut Walk<'_>) {
+    const CODE: &str = "VIEW_ACTION_INVALID";
+    for member in input.keys().filter(|m| !FLOW_LAUNCH_MEMBERS.contains(&m.as_str())) {
+        walk.report.error(
+            CODE,
+            child(at, member),
+            "flow.launch takes flow, collection, id and input",
+        );
+    }
+    if input.contains_key("collection") != input.contains_key("id") {
+        walk.report
+            .error(CODE, at, "flow.launch names a record by collection and id together");
+    }
+    let flow_at = child(at, "flow");
+    match input.get("flow") {
+        Some(Value::String(name)) if !name.is_empty() => {
+            if !walk.input.catalog.flow(name) {
+                walk.reference("VIEW_ACTION_UNRESOLVED", &flow_at, "No flow has this name");
+            }
+        }
+        Some(_) => walk.report.error(CODE, flow_at, "flow is a flow's name, as a literal"),
+        None => walk.report.error(CODE, flow_at, "flow.launch names its flow"),
+    }
+}
+
 fn invoke(members: &Map<String, Value>, at: &str, walk: &mut Walk<'_>) {
     let adapter = members["adapter"].as_str().unwrap_or_default();
     if !matches!(adapter, "module" | "service" | "flow") {
@@ -707,12 +761,21 @@ fn invoke(members: &Map<String, Value>, at: &str, walk: &mut Walk<'_>) {
             "That capability is not installed",
         );
     }
-    let Some(input) = members.get("input") else { return };
+    let Some(input) = members.get("input") else {
+        if adapter == FLOW_ADAPTER && operation == FLOW_LAUNCH {
+            walk.report
+                .error("VIEW_ACTION_INVALID", child(at, "input"), "flow.launch names its flow");
+        }
+        return;
+    };
     let Some(input) = input.as_object() else {
         walk.report
             .error("VIEW_ACTION_INVALID", child(at, "input"), "Input maps names to values");
         return;
     };
+    if adapter == FLOW_ADAPTER && operation == FLOW_LAUNCH {
+        flow_launch(input, &child(at, "input"), walk);
+    }
     for (name, value) in input {
         if is_binding(value) {
             binding::check(

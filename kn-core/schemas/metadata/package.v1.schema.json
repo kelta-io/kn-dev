@@ -1187,6 +1187,236 @@
       "records": [
         {
           "a11y": {
+            "keyboard": [
+              {
+                "action": "Closes the dialog: nothing is sent.",
+                "keys": "Escape"
+              }
+            ],
+            "notes": "A WAI-ARIA dialog with a labelled comment; focus returns to the More actions menu.",
+            "pattern": "dialog"
+          },
+          "category": "actions",
+          "codeExport": null,
+          "description": "A record action: the caller approves their pending step of the record's approval, with an optional comment.",
+          "displayName": "Approve",
+          "events": [],
+          "icon": "check",
+          "key": "core.approvals.approve",
+          "placements": [
+            "record-action"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {},
+            "type": "object"
+          },
+          "slots": [],
+          "testIds": {
+            "parts": [
+              {
+                "description": "The optional comment.",
+                "id": "approval-comment"
+              },
+              {
+                "description": "Sends the write.",
+                "id": "approval-confirm"
+              },
+              {
+                "description": "The server's refusal, with the comment kept.",
+                "id": "approval-error"
+              }
+            ],
+            "root": "approval-dialog"
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
+            "keyboard": [
+              {
+                "action": "Cancels: nothing is sent.",
+                "keys": "Escape"
+              }
+            ],
+            "notes": "A WAI-ARIA alert dialog: focus starts on Cancel and returns to the More actions menu.",
+            "pattern": "alertdialog"
+          },
+          "category": "actions",
+          "codeExport": null,
+          "description": "A record action: an approvals admin cancels the record's pending approval after confirming.",
+          "displayName": "Cancel approval",
+          "events": [],
+          "icon": "circle-alert",
+          "key": "core.approvals.cancel",
+          "placements": [
+            "record-action"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {},
+            "type": "object"
+          },
+          "slots": [],
+          "testIds": {
+            "parts": [
+              {
+                "description": "The optional comment.",
+                "id": "approval-comment"
+              },
+              {
+                "description": "Confirms and sends the write.",
+                "id": "approval-confirm"
+              },
+              {
+                "description": "The server's refusal, with the comment kept.",
+                "id": "approval-error"
+              }
+            ],
+            "root": "approval-dialog"
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
+            "keyboard": [
+              {
+                "action": "Cancels: nothing is sent.",
+                "keys": "Escape"
+              }
+            ],
+            "notes": "A WAI-ARIA alert dialog: focus starts on Cancel and returns to the More actions menu.",
+            "pattern": "alertdialog"
+          },
+          "category": "actions",
+          "codeExport": null,
+          "description": "A record action: the submitter, or an approvals admin, withdraws the record's pending approval after confirming.",
+          "displayName": "Recall",
+          "events": [],
+          "icon": "arrow-left",
+          "key": "core.approvals.recall",
+          "placements": [
+            "record-action"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {},
+            "type": "object"
+          },
+          "slots": [],
+          "testIds": {
+            "parts": [
+              {
+                "description": "The optional comment.",
+                "id": "approval-comment"
+              },
+              {
+                "description": "Confirms and sends the write.",
+                "id": "approval-confirm"
+              },
+              {
+                "description": "The server's refusal, with the comment kept.",
+                "id": "approval-error"
+              }
+            ],
+            "root": "approval-dialog"
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
+            "keyboard": [
+              {
+                "action": "Closes the dialog: nothing is sent.",
+                "keys": "Escape"
+              }
+            ],
+            "notes": "A WAI-ARIA dialog with a labelled comment; focus returns to the More actions menu.",
+            "pattern": "dialog"
+          },
+          "category": "actions",
+          "codeExport": null,
+          "description": "A record action: the caller rejects their pending step of the record's approval, with an optional comment.",
+          "displayName": "Reject",
+          "events": [],
+          "icon": "x",
+          "key": "core.approvals.reject",
+          "placements": [
+            "record-action"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {},
+            "type": "object"
+          },
+          "slots": [],
+          "testIds": {
+            "parts": [
+              {
+                "description": "The optional comment.",
+                "id": "approval-comment"
+              },
+              {
+                "description": "Sends the write.",
+                "id": "approval-confirm"
+              },
+              {
+                "description": "The server's refusal, with the comment kept.",
+                "id": "approval-error"
+              }
+            ],
+            "root": "approval-dialog"
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
+            "keyboard": [
+              {
+                "action": "Closes the dialog: nothing is sent.",
+                "keys": "Escape"
+              }
+            ],
+            "notes": "A WAI-ARIA dialog with a labelled comment; focus returns to the More actions menu.",
+            "pattern": "dialog"
+          },
+          "category": "actions",
+          "codeExport": null,
+          "description": "A record action: submits the record to the first approval process that applies, with an optional comment.",
+          "displayName": "Submit for approval",
+          "events": [],
+          "icon": "arrow-up",
+          "key": "core.approvals.submit",
+          "placements": [
+            "record-action"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {},
+            "type": "object"
+          },
+          "slots": [],
+          "testIds": {
+            "parts": [
+              {
+                "description": "The optional comment.",
+                "id": "approval-comment"
+              },
+              {
+                "description": "Sends the write.",
+                "id": "approval-confirm"
+              },
+              {
+                "description": "The server's refusal, with the comment kept.",
+                "id": "approval-error"
+              }
+            ],
+            "root": "approval-dialog"
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
             "keyboard": [],
             "notes": "No surface of its own: kn.wizard shows its outcome.",
             "pattern": "none"
@@ -6745,11 +6975,11 @@
                 "id": "confirm-dialog-confirm"
               },
               {
-                "description": "The Delete item of the More actions menu.",
+                "description": "The Delete item of the More actions menu; left out while an approval locks deletes.",
                 "id": "delete-button"
               },
               {
-                "description": "Opens the edit route; hidden when the caller may not edit.",
+                "description": "Opens the edit route; hidden when the caller may not edit or an approval locks updates.",
                 "id": "edit-button"
               },
               {
@@ -6767,6 +6997,10 @@
               {
                 "description": "The record's activity timeline, in the rail.",
                 "id": "record-activity"
+              },
+              {
+                "description": "Pending approval, with a lock icon while the approval locks updates.",
+                "id": "record-approval-badge"
               },
               {
                 "description": "The column of rail items.",
@@ -6791,7 +7025,7 @@
             ],
             "root": "record-detail"
           },
-          "version": "1.3.0"
+          "version": "1.4.0"
         },
         {
           "a11y": {
@@ -7254,7 +7488,7 @@
                       "type": "string"
                     },
                     "value": {
-                      "description": "A scalar, or a list of strings for a list operator."
+                      "description": "A scalar, a list of strings for a list operator, or `{\"$user\": \"id\"}`: the signed-in user's id (with nobody signed in, the list reads nothing)."
                     }
                   },
                   "required": [
@@ -7332,7 +7566,7 @@
                 "additionalProperties": {
                   "type": "string"
                 },
-                "description": "More link parameters: a route parameter's name to the field that fills it.",
+                "description": "More link parameters: a route parameter's name to the field that fills it, an attribute or a to-one relationship (its related id). It may fill `collection` and `id`, for rows that point at another record.",
                 "title": "Row parameters",
                 "type": "object",
                 "x-kn-order": 8
@@ -7344,9 +7578,10 @@
                 "x-kn-order": 8
               },
               "title": {
-                "description": "The page's heading; default the collection's name.",
+                "description": "The page's heading; default the collection's name. A view may bind it to `$message`.",
                 "title": "Title",
                 "type": "string",
+                "x-kn-bindable": true,
                 "x-kn-order": 7
               },
               "view": {
@@ -7597,7 +7832,7 @@
             ],
             "root": "record-list"
           },
-          "version": "1.4.0"
+          "version": "1.5.0"
         },
         {
           "a11y": {
@@ -15349,6 +15584,30 @@
           "validation": {
             "maxLength": 100
           }
+        },
+        {
+          "description": "A `ui-messages` key of area `app` that titles an entry (`entries`): `<titleMessage>.<titleVariant's value>` when that message exists, else `<titleMessage>`; its `{name}` placeholders take the result's attribute values.",
+          "name": "titleMessage",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 200
+          }
+        },
+        {
+          "description": "An enum attribute of the result whose value picks the message `<titleMessage>.<value>`; needs `titleMessage`.",
+          "name": "titleVariant",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100
+          }
+        },
+        {
+          "description": "The attribute of a result shown as a second line of text (`entries`).",
+          "name": "detailField",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100
+          }
         }
       ],
       "immutableFields": [
@@ -15369,6 +15628,70 @@
           "name": "record-versions",
           "order": 10,
           "path": "/api/{collection}/{id}/_history"
+        },
+        {
+          "actorField": "submittedBy",
+          "detailField": "comment",
+          "kind": "entries",
+          "name": "approval-submissions",
+          "order": 20,
+          "params": {
+            "filter[collection][eq]": "{collection}",
+            "filter[record][eq]": "{id}",
+            "sort": "-submittedAt"
+          },
+          "path": "/api/approval-requests",
+          "timeField": "submittedAt",
+          "titleMessage": "core.activity.approvalSubmitted"
+        },
+        {
+          "actorField": "approver",
+          "detailField": "comment",
+          "kind": "entries",
+          "name": "approval-decisions",
+          "order": 30,
+          "params": {
+            "filter[collection][eq]": "{collection}",
+            "filter[record][eq]": "{id}",
+            "filter[status][in]": "APPROVED,REJECTED",
+            "sort": "-decidedAt"
+          },
+          "path": "/api/approval-assignments",
+          "timeField": "decidedAt",
+          "titleMessage": "core.activity.approvalDecision",
+          "titleVariant": "status"
+        },
+        {
+          "actorField": "completedBy",
+          "detailField": "completionComment",
+          "kind": "entries",
+          "name": "approval-endings",
+          "order": 40,
+          "params": {
+            "filter[collection][eq]": "{collection}",
+            "filter[record][eq]": "{id}",
+            "filter[status][in]": "RECALLED,CANCELLED",
+            "sort": "-completedAt"
+          },
+          "path": "/api/approval-requests",
+          "timeField": "completedAt",
+          "titleMessage": "core.activity.approvalEnded",
+          "titleVariant": "status"
+        },
+        {
+          "actorField": "actor",
+          "kind": "entries",
+          "name": "flow-runs",
+          "order": 50,
+          "params": {
+            "filter[collection]": "{collection}",
+            "filter[record]": "{id}",
+            "sort": "-queuedAt"
+          },
+          "path": "/api/flow-runs",
+          "timeField": "queuedAt",
+          "titleMessage": "core.activity.flowRun",
+          "titleVariant": "status"
         }
       ]
     },
@@ -15661,6 +15984,20 @@
           "area": "app",
           "chrome": "app",
           "enabled": true,
+          "icon": "inbox",
+          "name": "core.app.approvals",
+          "path": "/app/approvals",
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "ref": "core.approvals.inbox"
+          },
+          "title": "Approvals"
+        },
+        {
+          "area": "app",
+          "chrome": "app",
+          "enabled": true,
           "name": "core.app.records",
           "path": "/app/o/:collection",
           "sortOrder": 0,
@@ -15722,6 +16059,13 @@
           "target": {
             "kind": "component",
             "params": {
+              "actions": [
+                "core.approvals.submit",
+                "core.approvals.approve",
+                "core.approvals.reject",
+                "core.approvals.recall",
+                "core.approvals.cancel"
+              ],
               "collection": {
                 "$route": "collection"
               },
@@ -17161,6 +17505,28 @@
               "route": "core.app.home"
             },
             {
+              "count": {
+                "collection": "approval-assignments",
+                "filters": [
+                  {
+                    "field": "approver",
+                    "op": "eq",
+                    "value": {
+                      "$user": "id"
+                    }
+                  },
+                  {
+                    "field": "status",
+                    "op": "eq",
+                    "value": "PENDING"
+                  }
+                ]
+              },
+              "icon": "inbox",
+              "key": "approvals",
+              "route": "core.app.approvals"
+            },
+            {
               "key": "collections",
               "source": "collections"
             }
@@ -17524,6 +17890,72 @@
       "collection": "ui-messages",
       "records": [
         {
+          "area": "app",
+          "key": "core.activity.approvalDecision.APPROVED",
+          "locale": "en",
+          "text": "Approved at {step}"
+        },
+        {
+          "area": "app",
+          "key": "core.activity.approvalDecision.REJECTED",
+          "locale": "en",
+          "text": "Rejected at {step}"
+        },
+        {
+          "area": "app",
+          "key": "core.activity.approvalEnded.CANCELLED",
+          "locale": "en",
+          "text": "Approval cancelled"
+        },
+        {
+          "area": "app",
+          "key": "core.activity.approvalEnded.RECALLED",
+          "locale": "en",
+          "text": "Recalled"
+        },
+        {
+          "area": "app",
+          "key": "core.activity.approvalSubmitted",
+          "locale": "en",
+          "text": "Submitted for approval"
+        },
+        {
+          "area": "app",
+          "key": "core.activity.flowRun.CANCELLED",
+          "locale": "en",
+          "text": "{flowDisplayName} cancelled"
+        },
+        {
+          "area": "app",
+          "key": "core.activity.flowRun.FAILED",
+          "locale": "en",
+          "text": "{flowDisplayName} failed"
+        },
+        {
+          "area": "app",
+          "key": "core.activity.flowRun.QUEUED",
+          "locale": "en",
+          "text": "{flowDisplayName} queued"
+        },
+        {
+          "area": "app",
+          "key": "core.activity.flowRun.RUNNING",
+          "locale": "en",
+          "text": "{flowDisplayName} running"
+        },
+        {
+          "area": "app",
+          "key": "core.activity.flowRun.SUCCEEDED",
+          "locale": "en",
+          "text": "{flowDisplayName} succeeded"
+        },
+        {
+          "area": "app",
+          "key": "core.activity.flowRun.WAITING",
+          "locale": "en",
+          "text": "{flowDisplayName} waiting"
+        },
+        {
           "area": "setup",
           "key": "core.apiTokens.action",
           "locale": "en",
@@ -17705,6 +18137,132 @@
           "key": "core.apiTokens.token",
           "locale": "en",
           "text": "Token"
+        },
+        {
+          "area": "app",
+          "key": "core.approvals.approve",
+          "locale": "en",
+          "text": "Approve"
+        },
+        {
+          "area": "app",
+          "key": "core.approvals.badge",
+          "locale": "en",
+          "text": "Pending approval"
+        },
+        {
+          "area": "app",
+          "key": "core.approvals.cancel",
+          "locale": "en",
+          "text": "Cancel approval"
+        },
+        {
+          "area": "app",
+          "key": "core.approvals.cancelQuestion",
+          "locale": "en",
+          "text": "Cancel this approval request?"
+        },
+        {
+          "area": "app",
+          "key": "core.approvals.comment",
+          "locale": "en",
+          "text": "Comment"
+        },
+        {
+          "area": "app",
+          "key": "core.approvals.done.approve",
+          "locale": "en",
+          "text": "Approved"
+        },
+        {
+          "area": "app",
+          "key": "core.approvals.done.cancel",
+          "locale": "en",
+          "text": "Approval cancelled"
+        },
+        {
+          "area": "app",
+          "key": "core.approvals.done.recall",
+          "locale": "en",
+          "text": "Recalled"
+        },
+        {
+          "area": "app",
+          "key": "core.approvals.done.reject",
+          "locale": "en",
+          "text": "Rejected"
+        },
+        {
+          "area": "app",
+          "key": "core.approvals.done.submit",
+          "locale": "en",
+          "text": "Submitted for approval"
+        },
+        {
+          "area": "app",
+          "key": "core.approvals.error.approverUnavailable",
+          "locale": "en",
+          "text": "No approver is available for step {step}."
+        },
+        {
+          "area": "app",
+          "key": "core.approvals.error.changed",
+          "locale": "en",
+          "text": "This approval changed. Reload to see it."
+        },
+        {
+          "area": "app",
+          "key": "core.approvals.error.notApplicable",
+          "locale": "en",
+          "text": "No approval process applies to this record."
+        },
+        {
+          "area": "app",
+          "key": "core.approvals.error.outcomeRefused",
+          "locale": "en",
+          "text": "The record's rules refused this outcome."
+        },
+        {
+          "area": "app",
+          "key": "core.approvals.inbox.submitted",
+          "locale": "en",
+          "text": "My submissions"
+        },
+        {
+          "area": "app",
+          "key": "core.approvals.inbox.title",
+          "locale": "en",
+          "text": "Approvals"
+        },
+        {
+          "area": "app",
+          "key": "core.approvals.inbox.waiting",
+          "locale": "en",
+          "text": "Waiting on me"
+        },
+        {
+          "area": "app",
+          "key": "core.approvals.recall",
+          "locale": "en",
+          "text": "Recall"
+        },
+        {
+          "area": "app",
+          "key": "core.approvals.recallQuestion",
+          "locale": "en",
+          "text": "Withdraw this record from approval?"
+        },
+        {
+          "area": "app",
+          "key": "core.approvals.reject",
+          "locale": "en",
+          "text": "Reject"
+        },
+        {
+          "area": "app",
+          "key": "core.approvals.submit",
+          "locale": "en",
+          "text": "Submit for approval"
         },
         {
           "area": "setup",
@@ -20756,6 +21314,24 @@
           "key": "core.flows.lastStatus",
           "locale": "en",
           "text": "Last: {status}"
+        },
+        {
+          "area": "app",
+          "key": "core.flows.launch.cancel",
+          "locale": "en",
+          "text": "Cancel"
+        },
+        {
+          "area": "app",
+          "key": "core.flows.launch.run",
+          "locale": "en",
+          "text": "Run"
+        },
+        {
+          "area": "app",
+          "key": "core.flows.launch.title",
+          "locale": "en",
+          "text": "Run this flow?"
         },
         {
           "area": "setup",
@@ -26928,6 +27504,119 @@
           "displayName": "Approval process",
           "name": "core.approvals.detail",
           "published": true
+        },
+        {
+          "active": true,
+          "area": "app",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "header",
+                "kind": "component",
+                "props": {
+                  "title": {
+                    "$message": "core.approvals.inbox.title"
+                  }
+                },
+                "slots": {},
+                "type": "kn.page-header"
+              },
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "waiting",
+                "kind": "component",
+                "props": {
+                  "collection": "approval-assignments",
+                  "columns": [
+                    "collection",
+                    "step",
+                    "submittedBy",
+                    "createdAt"
+                  ],
+                  "defaultSort": "createdAt",
+                  "fixedFilters": [
+                    {
+                      "field": "approver",
+                      "op": "eq",
+                      "value": {
+                        "$user": "id"
+                      }
+                    },
+                    {
+                      "field": "status",
+                      "op": "eq",
+                      "value": "PENDING"
+                    }
+                  ],
+                  "routes": {
+                    "detail": "core.app.record",
+                    "list": "core.app.approvals"
+                  },
+                  "rowActions": [],
+                  "rowParams": {
+                    "collection": "collection",
+                    "id": "record"
+                  },
+                  "title": {
+                    "$message": "core.approvals.inbox.waiting"
+                  }
+                },
+                "slots": {},
+                "type": "kn.record-list"
+              },
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "submitted",
+                "kind": "component",
+                "props": {
+                  "collection": "approval-requests",
+                  "columns": [
+                    "collection",
+                    "status",
+                    "currentStep",
+                    "submittedAt",
+                    "completedAt"
+                  ],
+                  "defaultSort": "-submittedAt",
+                  "fixedFilters": [
+                    {
+                      "field": "submittedBy",
+                      "op": "eq",
+                      "value": {
+                        "$user": "id"
+                      }
+                    }
+                  ],
+                  "routes": {
+                    "detail": "core.app.record",
+                    "list": "core.app.approvals"
+                  },
+                  "rowActions": [],
+                  "rowParams": {
+                    "collection": "collection",
+                    "id": "record"
+                  },
+                  "title": {
+                    "$message": "core.approvals.inbox.submitted"
+                  }
+                },
+                "slots": {},
+                "type": "kn.record-list"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "What waits on the caller's decision and what they submitted (kn-dev spec p3/12 C12).",
+          "displayName": "Approvals",
+          "name": "core.approvals.inbox",
+          "published": true
         }
       ]
     },
@@ -29384,6 +30073,14 @@
         },
         {
           "description": "QUEUED, RUNNING, WAITING, SUCCEEDED, FAILED or CANCELLED. A PATCH sets only CANCELLED (C12).",
+          "enum": [
+            "QUEUED",
+            "RUNNING",
+            "WAITING",
+            "SUCCEEDED",
+            "FAILED",
+            "CANCELLED"
+          ],
           "name": "status",
           "type": "STRING",
           "validation": {
@@ -31432,6 +32129,42 @@
           "schema": {
             "maximum": 500,
             "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "ui",
+          "default": 5,
+          "description": "The most count badges (a link's `count`) one menu may hold, and the most the shell renders across the menus on screen (spec p3/12 C10). A lowered value refuses no saved menu.",
+          "exposure": "client",
+          "key": "ui.menus.max-counts",
+          "label": "Count badges per menu",
+          "schema": {
+            "maximum": 20,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "ui",
+          "default": 10000,
+          "description": "How long, in milliseconds, the shell waits between two reads it makes because a realtime frame that names no changed row arrived: a menu count, a record page with nothing pending (spec p3/12 C4, C10). The first frame reads at once when the last read is older; later ones fold into one at the interval's end.",
+          "exposure": "client",
+          "key": "ui.realtime.min-refetch-ms",
+          "label": "Least time between event refetches",
+          "schema": {
+            "maximum": 600000,
+            "minimum": 1000,
             "type": "integer"
           }
         },

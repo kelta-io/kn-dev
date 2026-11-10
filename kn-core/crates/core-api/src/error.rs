@@ -269,6 +269,14 @@ impl ApiError {
         Self::worded(StatusCode::UNAUTHORIZED, "UNAUTHORIZED", &[])
     }
 
+    /// `400 required` at query parameter `parameter`: another parameter needs it.
+    pub fn required_parameter(parameter: &str, detail: impl Into<String>) -> Self {
+        Self::of(
+            ErrorObject::new(StatusCode::BAD_REQUEST, "required", detail)
+                .with_source(Source::Parameter(parameter.into())),
+        )
+    }
+
     /// `401 UNAUTHORIZED` of a request with no credential: the edge's answer, word for word (spec
     /// p2/25 C11), so a subject-less caller cannot tell which of the two refused it.
     pub fn no_credential() -> Self {
