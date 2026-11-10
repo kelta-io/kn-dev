@@ -226,13 +226,20 @@ impl LaunchOrRetry {
         if let Some(kept) = Self::launch_record(&context, &flow.trigger, record)? {
             record.insert("recordState".into(), json!({"record": kept}));
         }
-        let Some((version, _)) = store::newest_version(tx, flow.id)
+        let Some((version, snapshot)) = store::newest_version(tx, flow.id)
             .await
             .map_err(internal("flow version"))?
         else {
             return Err(WriteError::Internal(format!("the flow {} has no version", flow.name)));
         };
+        // Kn-dev spec p3/12 C7: the pinned version's displayName, else the flow's name.
+        let display_name = snapshot
+            .get("displayName")
+            .and_then(Value::as_str)
+            .unwrap_or(&flow.name)
+            .to_owned();
         record.insert("flowName".into(), json!(flow.name));
+        record.insert("flowDisplayName".into(), json!(display_name));
         record.insert("flowVersion".into(), json!(version));
         record.insert("input".into(), input);
         record.insert("test".into(), json!(test));
@@ -324,6 +331,7 @@ impl LaunchOrRetry {
         record.insert("mode".into(), json!(mode));
         record.insert("flow".into(), json!(flow.to_string()));
         record.insert("flowName".into(), json!(source.flow_name));
+        record.insert("flowDisplayName".into(), json!(source.flow_display_name));
         record.insert("flowVersion".into(), json!(source.flow_version));
         record.insert("input".into(), source.input);
         record.insert("test".into(), json!(source.test));
@@ -371,7 +379,7 @@ impl DefaultsHook for LaunchOrRetry {
         let mut reads = StoredRead::each(
             &Trigger::AnyCreate,
             FLOWS,
-            &["name", "active", "inputSchema", "trigger"],
+            &["name", "displayName", "active", "inputSchema", "trigger"],
         );
         reads.extend(StoredRead::each(
             &Trigger::AnyCreate,
@@ -386,6 +394,7 @@ impl DefaultsHook for LaunchOrRetry {
                 "parentRun",
                 "flow",
                 "flowName",
+                "flowDisplayName",
                 "flowVersion",
                 "input",
                 "test",

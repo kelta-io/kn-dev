@@ -10,7 +10,7 @@
 //! core-authz's `read_scope` module. Tests build one with the `testing` feature.
 
 use std::borrow::Cow;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use core_model::{AuthorizationVersion, Collection};
 use uuid::Uuid;
@@ -30,6 +30,10 @@ pub struct ReadScope {
     identities: Option<BTreeSet<Uuid>>,
     /// The governance tier: complete definitions, and nothing more (spec p2/24 §1).
     governance: bool,
+    /// Served `JSON` fields reduced to some of their members (kn-dev spec p3/12 C6): each serves
+    /// only the named members of its object, and no request may name it in a filter, a sort, a
+    /// `groupBy` or a measure, since its stored value holds more than is served.
+    reduced: BTreeMap<String, BTreeSet<String>>,
 }
 
 /// Whether locked row `stored` is inside a write's `conditions` (spec p2/25 → Writes). Undecidable
@@ -54,6 +58,7 @@ impl ReadScope {
             stamp,
             identities: None,
             governance: false,
+            reduced: BTreeMap::new(),
         }
     }
 
@@ -66,6 +71,18 @@ impl ReadScope {
         self
     }
 
+    /// The same scope with `field` reduced to `members` (kn-dev spec p3/12 C6): the access
+    /// stage's only.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn with_reduced(mut self, field: &str, members: &[&str]) -> Self {
+        self.reduced.insert(
+            field.to_owned(),
+            members.iter().map(|member| (*member).to_owned()).collect(),
+        );
+        self
+    }
+
     /// Every row and every served field, for tests.
     #[cfg(any(test, feature = "testing"))]
     pub fn testing_all() -> Self {
@@ -75,6 +92,7 @@ impl ReadScope {
             stamp: None,
             identities: None,
             governance: true,
+            reduced: BTreeMap::new(),
         }
     }
 
@@ -87,6 +105,7 @@ impl ReadScope {
             stamp: None,
             identities: None,
             governance: true,
+            reduced: BTreeMap::new(),
         }
     }
 
@@ -138,26 +157,52 @@ impl ReadScope {
         self.stamp
     }
 
+    /// The members a reduced field serves (kn-dev spec p3/12 C6); `None` for a field served whole.
+    pub fn reduced(&self, name: &str) -> Option<&BTreeSet<String>> {
+        self.reduced.get(name)
+    }
+
+    /// Every reduced field and the members it serves.
+    pub fn reductions(&self) -> impl Iterator<Item = (&str, &BTreeSet<String>)> {
+        self.reduced.iter().map(|(name, members)| (name.as_str(), members))
+    }
+
     /// Whether `name` is a served field or to-many relationship of `collection` this scope hides
-    /// (spec p2/24 §7 step 3). A server-only name is not: it is never reported as a visibility,
-    /// and an unknown one stays the grammar's `400`.
+    /// (spec p2/24 §7 step 3), or a reduced field, which no request names either (kn-dev spec
+    /// p3/12 C6). A server-only name is not: it is never reported as a visibility, and an unknown
+    /// one stays the grammar's `400`.
     pub fn hides(&self, collection: &Collection, name: &str) -> bool {
         let served = crate::grammar::served_field(collection, name) || collection.to_many(name).is_some();
-        served && !self.admits_field(name)
+        served && (!self.admits_field(name) || self.reduced.contains_key(name))
     }
 
     /// `collection` as this scope may select it: a field outside the field set is treated like a
-    /// server-only one, so no statement selects its column and no lookup matches on it.
+    /// server-only one, so no statement selects its column and no lookup matches on it. The type
+    /// field of an admitted polymorphic reference stays selected (kn-dev spec p3/11 C3, p3/12 C6):
+    /// the reference's linkage names its type, so a reader of the reference reads the type with it;
+    /// the field itself is served as an attribute only when the set admits it.
     pub fn view<'c>(&self, collection: &'c Collection) -> Cow<'c, Collection> {
-        let hidden = |name: &str| !self.admits_field(name);
+        let typed: BTreeSet<&str> = collection
+            .fields
+            .iter()
+            .filter(|field| self.admits_field(field.name()))
+            .filter_map(|field| field.type_field())
+            .collect();
+        let hidden = |name: &str| !self.admits_field(name) && !typed.contains(name);
         if !collection.fields.iter().any(|field| hidden(field.name())) {
             return Cow::Borrowed(collection);
         }
+        let hidden: BTreeSet<String> = collection
+            .fields
+            .iter()
+            .map(|field| field.name().to_owned())
+            .filter(|name| hidden(name))
+            .collect();
         let mut view = collection.clone();
         for field in view
             .fields
             .iter_mut()
-            .filter(|field| !self.admits_field(field.spec.name.as_str()))
+            .filter(|field| hidden.contains(field.spec.name.as_str()))
         {
             field.spec.server_only = true;
         }

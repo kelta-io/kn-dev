@@ -387,6 +387,8 @@ impl Rules {
                         if let Some(record) = crate::record_triggers::RecordTrigger::of(&trigger) {
                             errors.extend(crate::record_triggers::checks(context, tx, &self.0, &record).await?);
                         }
+                        // Kn-dev spec p3/12 C8.
+                        errors.extend(crate::record_triggers::manual_checks(context, tx, &trigger).await?);
                     }
                     errors.extend(config_errors);
                 }

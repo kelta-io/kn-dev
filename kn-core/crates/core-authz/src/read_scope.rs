@@ -155,6 +155,48 @@ pub fn cedar_access(
     )
 }
 
+/// **The record scope of flow runs** (kn-dev spec p3/12 C6): what a signed-in reader of one
+/// record, whom the access stage refused the run list, reads of that record's runs: the rows and
+/// the projection of [`crate::run_scope`], stamped with the run collection's bundle. The record
+/// path ran the record's read gate as the caller first (`through.record`); without a readable
+/// record the scope reads no row. A guest or an anonymous caller is refused as the list was.
+///
+/// # Errors
+/// The list's refusal for a caller who is no signed-in user; `500` on a database error.
+pub async fn run_record_scope(
+    caller: &RecordCaller,
+    tx: &mut kn_db::TenantTx<'_>,
+    runs: &Collection,
+    through: &core_api::record_scope::Through<'_>,
+) -> Result<ReadScope, ApiError> {
+    let denied = || ApiError::forbidden(Operation::Read.action(), runs.name());
+    match caller {
+        RecordCaller::User(_) => {}
+        RecordCaller::Guest { .. } | RecordCaller::Anonymous => return Err(ApiError::no_credential()),
+    }
+    if runs.name() != crate::run_scope::FLOW_RUNS {
+        return Err(denied());
+    }
+    let rows = match &through.record {
+        None => vec![Condition::Nothing],
+        Some(record) => {
+            let pinned = crate::run_scope::pinned(tx, record.collection.name(), record.id)
+                .await
+                .map_err(|e| ApiError::internal(&e))?;
+            let excluded: Vec<_> = pinned
+                .into_iter()
+                .filter(|pinned| crate::run_scope::reveals(pinned, record.collection, record.scope))
+                .collect();
+            crate::run_scope::rows(runs, record.collection.name(), record.id, &excluded).ok_or_else(denied)?
+        }
+    };
+    let (reduced, members) = crate::run_scope::TRIGGER;
+    Ok(
+        ReadScope::from_access_stage(Some(rows), Some(crate::run_scope::fields()), runs.authorization_version)
+            .with_reduced(reduced, &members),
+    )
+}
+
 /// The Cedar subject of `caller`. No subject is the `401` of a request with no credential.
 fn subject(caller: &RecordCaller) -> Result<(kn_db::TenantId, crate::compiler::Subject<'_>), ApiError> {
     match caller {

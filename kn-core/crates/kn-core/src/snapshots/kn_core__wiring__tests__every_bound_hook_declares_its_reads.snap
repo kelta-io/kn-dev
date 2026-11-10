@@ -791,6 +791,7 @@ flow-runs on AnyCreate: event-types.name
 flow-runs on AnyCreate: flow-runs.actor
 flow-runs on AnyCreate: flow-runs.collection
 flow-runs on AnyCreate: flow-runs.flow
+flow-runs on AnyCreate: flow-runs.flowDisplayName
 flow-runs on AnyCreate: flow-runs.flowName
 flow-runs on AnyCreate: flow-runs.flowVersion
 flow-runs on AnyCreate: flow-runs.input
@@ -799,6 +800,7 @@ flow-runs on AnyCreate: flow-runs.record
 flow-runs on AnyCreate: flow-runs.status
 flow-runs on AnyCreate: flow-runs.test
 flow-runs on AnyCreate: flows.active
+flow-runs on AnyCreate: flows.displayName
 flow-runs on AnyCreate: flows.inputSchema
 flow-runs on AnyCreate: flows.name
 flow-runs on AnyCreate: flows.trigger

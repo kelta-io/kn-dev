@@ -11,6 +11,7 @@ pub mod extension;
 pub mod field_gate;
 pub mod jsonapi;
 pub mod record_meta;
+pub mod record_scope;
 pub mod records;
 pub mod routes;
 pub mod ui_manifest;

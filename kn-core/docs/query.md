@@ -188,6 +188,20 @@ list, the get, each include level, the aggregate and the realtime socket. Denied
 anonymous caller, else `403 FORBIDDEN`, on a primary read; on an include level it drops that
 level (below). Test gates build scopes with the `testing` feature's constructors.
 
+A scope may serve a `JSON` field **reduced** to some of its members (`ReadScope::with_reduced`,
+kn-dev spec p3/12 C6: a run's `trigger` as `{"type"}`): the projection keeps only those members,
+and naming the field in `filter`, `sort`, `groupBy` or a measure is the hidden-name `403`. A scope
+that admits a polymorphic reference keeps its type field selected, so the linkage names its type,
+and serves the type field as an attribute only when its field set admits it.
+
+**The record scope** (kn-dev spec p3/12 C6): when the access stage refuses a list or an aggregate
+and the gate names a record pair for the collection (`Gate::record_scope_of`: `flow-runs`'
+`collection` and `record`), a request naming one record by exactly one `eq` value of each is read
+through `Gate::record_scope` instead (`core_api::record_scope`): another operator, a repeat or a
+list is `400 INVALID_QUERY` at the parameter; the record's read gate runs first; the two filters
+leave the parsed parameters (the scope holds them) and stay in the page links and the aggregate's
+`links.self`. See `docs/flows.md`.
+
 ## Including related resources (`include`)
 
 `include` names relationship paths of the primary collection, comma-separated, each a

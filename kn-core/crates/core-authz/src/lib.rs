@@ -58,6 +58,7 @@ pub mod routes;
 pub mod run_as;
 #[cfg(test)]
 mod run_identity;
+pub mod run_scope;
 pub mod runtime;
 pub mod safe_mode;
 pub mod slots;

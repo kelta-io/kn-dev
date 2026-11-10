@@ -489,17 +489,31 @@ pub(crate) struct NewRun<'a> {
     pub(crate) record: Option<RunRecord<'a>>,
 }
 
+/// The `flow_display_name` a new run takes (kn-dev spec p3/12 C7): the `displayName` of the
+/// version it pins (`$3` the flow, `$5` the version), else its flow name (`$4`).
+macro_rules! display_name {
+    () => {
+        "COALESCE((SELECT v.snapshot->>'displayName' FROM record_version v \
+                   JOIN collection c ON c.tenant_id = v.tenant_id AND c.id = v.collection_id \
+                   WHERE v.tenant_id = $2 AND c.name = 'flows' AND v.record_id = $3 \
+                     AND v.version_number = $5), $4)"
+    };
+}
+
 /// Inserts a `QUEUED` run (the engine's own: a child run or a scheduled run).
 pub(crate) async fn insert(tx: &mut TenantTx<'_>, run: NewRun<'_>) -> Result<(), sqlx::Error> {
-    sqlx::query(
+    sqlx::query(concat!(
         "INSERT INTO flow_run (id, tenant_id, flow_id, flow_name, flow_version, status, test, trigger, input, \
                                actor_id, actor_source, parent_run_id, root_run_id, job_run_id, depth, machine, \
                                step_logging, parent_wait, child_index, chain_depth, trigger_event, \
-                               record_collection, record_id, record_state, queued_at, updated_at) \
+                               record_collection, record_id, record_state, flow_display_name, queued_at, \
+                               updated_at) \
          VALUES ($1, $2, $3, $4, $5, 'QUEUED', $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, \
                  COALESCE($19, (SELECT p.chain_depth FROM flow_run p WHERE p.tenant_id = $2 AND p.id = $11), 0), \
-                 $20, $21, $22, $23, now(), now())",
-    )
+                 $20, $21, $22, $23, ",
+        display_name!(),
+        ", now(), now())"
+    ))
     .bind(run.id)
     .bind(tx.tenant().as_uuid())
     .bind(run.flow_id)
@@ -548,12 +562,14 @@ pub(crate) struct RefusedRun<'a> {
 
 /// Inserts a [`RefusedRun`].
 pub(crate) async fn insert_refused(tx: &mut TenantTx<'_>, run: RefusedRun<'_>) -> Result<(), sqlx::Error> {
-    sqlx::query(
+    sqlx::query(concat!(
         "INSERT INTO flow_run (id, tenant_id, flow_id, flow_name, flow_version, status, test, trigger, input, error, \
                                actor_source, root_run_id, chain_depth, trigger_event, record_collection, \
-                               record_id, queued_at, finished_at, updated_at) \
-         VALUES ($1, $2, $3, $4, $5, 'FAILED', false, $6, '{}', $7, $10, $1, $8, $9, $11, $12, now(), now(), now())",
-    )
+                               record_id, flow_display_name, queued_at, finished_at, updated_at) \
+         VALUES ($1, $2, $3, $4, $5, 'FAILED', false, $6, '{}', $7, $10, $1, $8, $9, $11, $12, ",
+        display_name!(),
+        ", now(), now(), now())"
+    ))
     .bind(run.id)
     .bind(tx.tenant().as_uuid())
     .bind(run.flow_id)
@@ -705,6 +721,7 @@ pub(crate) struct RetrySource {
     pub(crate) parent_run_id: Option<Uuid>,
     pub(crate) flow_id: Option<Uuid>,
     pub(crate) flow_name: String,
+    pub(crate) flow_display_name: String,
     pub(crate) flow_version: i32,
     pub(crate) input: Value,
     pub(crate) test: bool,
@@ -720,8 +737,8 @@ pub(crate) struct RetrySource {
 /// The run `id` as a retry reads it.
 pub(crate) async fn retry_source(tx: &mut TenantTx<'_>, id: Uuid) -> Result<Option<RetrySource>, sqlx::Error> {
     sqlx::query_as(
-        "SELECT status, parent_run_id, flow_id, flow_name, flow_version, input, test, actor_id, resume_state, \
-                resume_at, chain_depth, record_collection, record_id, record_state \
+        "SELECT status, parent_run_id, flow_id, flow_name, flow_display_name, flow_version, input, test, actor_id, \
+                resume_state, resume_at, chain_depth, record_collection, record_id, record_state \
          FROM flow_run WHERE tenant_id = $1 AND id = $2",
     )
     .bind(tx.tenant().as_uuid())
@@ -890,15 +907,17 @@ pub(crate) async fn insert_delivered(
     run: NewRun<'_>,
     delivery: &str,
 ) -> Result<bool, sqlx::Error> {
-    let done = sqlx::query(
+    let done = sqlx::query(concat!(
         "INSERT INTO flow_run (id, tenant_id, flow_id, flow_name, flow_version, status, test, trigger, input, \
                                actor_id, actor_source, parent_run_id, root_run_id, job_run_id, depth, machine, \
-                               step_logging, parent_wait, child_index, trigger_delivery, chain_depth, queued_at, \
-                               updated_at) \
+                               step_logging, parent_wait, child_index, trigger_delivery, chain_depth, \
+                               flow_display_name, queued_at, updated_at) \
          VALUES ($1, $2, $3, $4, $5, 'QUEUED', $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, \
-                 COALESCE($20, 0), now(), now()) \
-         ON CONFLICT (tenant_id, flow_id, trigger_delivery) WHERE trigger_delivery IS NOT NULL DO NOTHING",
-    )
+                 COALESCE($20, 0), ",
+        display_name!(),
+        ", now(), now()) \
+         ON CONFLICT (tenant_id, flow_id, trigger_delivery) WHERE trigger_delivery IS NOT NULL DO NOTHING"
+    ))
     .bind(run.id)
     .bind(tx.tenant().as_uuid())
     .bind(run.flow_id)

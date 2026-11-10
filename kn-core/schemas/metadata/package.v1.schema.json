@@ -28742,10 +28742,22 @@
         {
           "configSchema": {
             "additionalProperties": false,
-            "properties": {},
+            "properties": {
+              "collection": {
+                "description": "The collection whose records a launch may name (kn-dev spec p3/12 C8). Optional.",
+                "maxLength": 100,
+                "type": "string",
+                "x-kn-ref": {
+                  "by": "key",
+                  "onDelete": "restrict",
+                  "scope": "tenant",
+                  "type": "collections"
+                }
+              }
+            },
             "type": "object"
           },
-          "description": "Started by the launch API or by a scheduled job of the flow.run job type. The run acts as its caller or the job's runAs.",
+          "description": "Started by the launch API or by a scheduled job of the flow.run job type. The run acts as its caller or the job's runAs. A flow that declares its collection may be launched against a record of it; $.record then holds the record as the caller reads it.",
           "displayName": "Manual",
           "inputSchemaAllowed": true,
           "key": "manual",
@@ -28753,6 +28765,27 @@
           "runState": {
             "properties": {
               "input": {
+                "type": "object"
+              },
+              "record": {
+                "properties": {
+                  "attributes": {
+                    "type": "object"
+                  },
+                  "id": {
+                    "type": "string"
+                  },
+                  "references": {
+                    "type": "object"
+                  },
+                  "type": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type",
+                  "id"
+                ],
                 "type": "object"
               },
               "trigger": {
@@ -30063,6 +30096,15 @@
           "type": "STRING",
           "validation": {
             "maxLength": 63
+          }
+        },
+        {
+          "description": "The displayName of the flow version the run pinned, else its flowName (kn-dev spec p3/12 C7).",
+          "name": "flowDisplayName",
+          "systemMaintained": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100
           }
         },
         {

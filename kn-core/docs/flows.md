@@ -12,7 +12,7 @@ The operator's side is
 | `flows` | `flow` | `MANAGE_WORKFLOWS` | A flow: `name` (natural key), `displayName`, `description`, `active` (default `false`), `trigger`, `inputSchema`, `outputSchema`, `definition`, `runAs` (a user's email; an access attribute, spec p2/31 R21: a PAT sets or changes it only with the tenant's consent), `trigger` (an access attribute while the old or the new value is a `webhook`, spec p3/14 C1), `stepLogging` (`full`, `errors`, `none`), `timeoutSeconds`, `retentionDays` (1 to 3650), `signals` (`flow-signals.v1`: the signals its waits take, spec p3/08 C7), `layout` (the designer's canvas positions, kn-protocol `flows/flow-layout.v1`: a layout outside it is `400` at `/data/attributes/layout` with the schema's code; never read by the engine, spec p3/13 C5). |
 | `flow-tools` | `flow_tool` | packages; a tenant only kind `flow` | What a `task` state calls: `key`, `kind` (`core`, `port`, `flow`; `module`, `api-operation`, `script` reserved), `owner` (`core` on a `core` tool, `module:<id>` on a `port` tool, none on a `flow` tool; else `400 toolOwnerInvalid`, kn-dev spec p3/10 C2), `inputSchema`, `outputSchema`, `errors`, `triggerTypes`, `timeoutSeconds`, `maxTimeoutSeconds`, `retry`, `idempotent`, `configEditor` (a `components` key), `flow` (kind `flow`). |
 | `trigger-types` | `trigger_type` | packages only (read-only) | What starts a flow: `key`, `configSchema`, `requiresRunAs`, `inputSchemaAllowed` (whether a flow of the type may declare `inputSchema`, spec p3/13 C10), `runState`. The core package ships `manual` and `webhook` (spec p3/14), both `inputSchemaAllowed: true`, and `event` and `record` (`false`, specs p3/09, p3/07). |
-| `flow-runs` | `flow_run` | `MANAGE_WORKFLOWS` (launch, retry, cancel); the engine | A run (log collection): `flow`, `flowName`, `flowVersion`, `status`, `test`, `trigger` (`flow-run-trigger.v1`), `input`, `output`, `error` (`flow-run-error.v1`), `actor`, `actorSource`, `queuedAt`, `startedAt`, `finishedAt`, `stepCount`, `waiting` (`{state, step, until, signal}` while `WAITING`, else `null`), `mode` and `retryOf` (a retry), `parentRun`, `jobRun`, `chainDepth` and `triggerEvent` (an event or record run, spec p3/09, p3/07), `triggerDelivery` (a webhook run's verified `webhook-id`, unique per flow), `collection` and `record` (the run's record: a polymorphic reference whose type is `collection`, spec p3/07). |
+| `flow-runs` | `flow_run` | `MANAGE_WORKFLOWS` (launch, retry, cancel); the engine; a record's readers read its runs through the record scope (below) | A run (log collection): `flow`, `flowName`, `flowDisplayName` (the pinned version's `displayName`, else `flowName`, written once at creation: kn-dev spec p3/12 C7), `flowVersion`, `status`, `test`, `trigger` (`flow-run-trigger.v1`), `input`, `output`, `error` (`flow-run-error.v1`), `actor`, `actorSource`, `queuedAt`, `startedAt`, `finishedAt`, `stepCount`, `waiting` (`{state, step, until, signal}` while `WAITING`, else `null`), `mode` and `retryOf` (a retry), `parentRun`, `jobRun`, `chainDepth` and `triggerEvent` (an event or record run, spec p3/09, p3/07), `triggerDelivery` (a webhook run's verified `webhook-id`, unique per flow), `collection` and `record` (the run's record: a polymorphic reference whose type is `collection`, spec p3/07). |
 | `flow-run-steps` | `flow_run_step` | the engine only (read-only) | One attempt of one state: `run`, `sequence`, `stateName`, `stateType`, `tool`, `status` (`RUNNING`, `WAITING`, `SUCCEEDED`, `FAILED`, `CANCELLED`), `attempt`, `caught`, `retrying`, `input`, `output`, `truncated`, `error`, `startedAt`, `finishedAt`, `durationMs`. |
 | `flow-signals` | `flow_signal` | `MANAGE_WORKFLOWS` creates; the engine (log collection) | A signal sent to a root run (spec p3/08 C8–C14): `run`, `name`, `key`, `payload`, `status` (`PENDING`, `DELIVERED`, `DISCARDED`), `deliveredTo` (the wait's step), `deliveredAt`, `sentBy`. Never updated or deleted by a client; deleted with its run. |
 
@@ -466,9 +466,36 @@ is a BOOLEAN formula over the collection.
   created `FAILED` with `Flow.ChainDepthExceeded` and nothing further starts.
 - **A launch with a record** (C9): `POST /{slug}/api/flow-runs` with the relationship `record`
   (`{"type": <collection>, "id": …}`) runs a `record` flow, or a `manual` flow whose config names
-  a `collection`, on that record as the caller reads it: the route reads it through the record
+  a `collection` (kn-dev spec p3/12 C8: the `manual` entry's optional `configSchema.collection` is
+  an `x-kn-ref` graph edge, so deleting the collection is `409 IN_USE`, and a collection whose
+  flow access is `none` is `400 noFlowAccess` at save, as for a record trigger), on that record as
+  the caller reads it: the route reads it through the record
   entry (an unknown or unreadable record is `404`), the run's `$.record` is that resource,
   `$.trigger` stays `{"type": "launch"}` and `$.input` is the launch's `input`. A record of another collection is `400 reference` at
   `/data/relationships/record`; a flow with no collection, or a retry, is `400
-  recordNotAllowed`. `filter[collection]` and `filter[record]` on the run list come together, else
-  `400 required` for the missing one.
+  recordNotAllowed`. `filter[collection]` and `filter[record]` on the admin's run list come
+  together, else `400 required` for the missing one (checked after the access stage, so a member
+  naming one is refused as the list is).
+
+### The record scope of runs (kn-dev spec p3/12 C6)
+
+A signed-in user without `MANAGE_WORKFLOWS` reads one record's runs, projected, through
+`GET /{slug}/api/flow-runs` or `/_aggregate` with exactly one `filter[collection]` (or `[eq]`) and
+exactly one `filter[record]` (or `[eq]`), each one value. Another operator, a repeat or a list is
+`400 INVALID_QUERY` at that parameter before any read; a query without both stays `403`, and a
+guest gets the uniform `401` (spec p2/25). core-api's `record_scope` reads the request
+(`Gate::record_scope_of` names the pair), runs the record's read gate as the caller (an unknown
+collection, an id that is none or a record they cannot read is an empty page), then core-authz
+`read_scope::run_record_scope` makes the scope (`run_scope.rs` holds its parts):
+
+- **Rows**: the record's runs that are not `test` and have no `parentRun`, less each run whose
+  pinned version's `record` trigger names, in `fields` or its condition's closure
+  (`record_triggers::reads`), a field the reader does not read. A pinned version whose snapshot is
+  gone (pruned history, or a deleted flow whose name matches no snapshot) is left out too.
+- **Fields**: `status`, `flowName`, `flowDisplayName`, `trigger` reduced to `{"type"}`,
+  `queuedAt`, `startedAt`, `finishedAt`, `actor` and `record` (data only); every other name is a
+  p2/24 hidden field (dropped from `fields`, `403` in `filter`, `sort`, `groupBy`, a measure or
+  `include`, so `filter[test]` too). `trigger` is also `403` to name: its stored value holds more.
+- The route's `filter[test]=false` default is the admin's: the record scope reads the request's own
+  parameters, and its page links keep the two filters.
+- `GET /flow-runs/{id}`, its steps and a realtime subscription stay `MANAGE_WORKFLOWS`-only.

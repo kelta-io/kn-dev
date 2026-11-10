@@ -28,6 +28,9 @@ use crate::store::{Record, Tx};
 /// The trigger type of a record flow.
 pub const TRIGGER_TYPE: &str = "record";
 
+/// The trigger type of a launched flow, which may declare its collection (kn-dev spec p3/12 C8).
+pub const MANUAL: &str = "manual";
+
 /// A record flow's collection whose flow access is `none` (C2).
 pub const NO_FLOW_ACCESS: &str = "noFlowAccess";
 
@@ -93,6 +96,20 @@ pub fn compile(
         .iter()
         .any(|name| collection.field(name).is_some_and(|f| f.spec.encrypted));
     if reads_protected { Err(protected()) } else { Ok(program) }
+}
+
+/// The fields of `collection` a record trigger's `fields` and `condition` name (kn-dev spec p3/12
+/// C6): its `fields`, and every field its condition reads, directly or through a formula (spec
+/// p2/16). `None` when the condition no longer compiles against the collection, which a reader
+/// of the run's facts is never told it may see.
+pub fn reads(collection: &Collection, trigger: &RecordTrigger) -> Option<BTreeSet<String>> {
+    let mut names: BTreeSet<String> = trigger.fields.iter().cloned().collect();
+    if let Some(expression) = &trigger.condition {
+        let formulas = CollectionFormulas::compile(collection, rules::stored_limits()).ok()?;
+        let program = rules::compile(&formulas, expression, rules::stored_limits()).ok()?;
+        names.extend(formulas.closure(&program));
+    }
+    Some(names)
 }
 
 /// A record trigger's compiled condition (C4).
@@ -177,12 +194,8 @@ pub(crate) async fn checks(
     let Some(collection) = resolved(context, tx, &config.collection).await? else {
         return Ok(errors);
     };
-    if collection.spec.flow_access == core_model::FlowAccess::None {
-        errors.push(FieldError::new(
-            "trigger/config/collection",
-            NO_FLOW_ACCESS,
-            format!("Flows may not read {}", config.collection),
-        ));
+    if let Some(error) = no_flow_access(&collection, &config.collection) {
+        errors.push(error);
         return Ok(errors);
     }
     if let Some(expression) = &config.condition {
@@ -198,6 +211,38 @@ pub(crate) async fn checks(
         }
     }
     Ok(errors)
+}
+
+/// The save check of a `manual` trigger that declares its collection (kn-dev spec p3/12 C8): a
+/// launch puts the named record in the run state, so a collection whose flow access is `none` is
+/// refused as a record trigger's is (`noFlowAccess`). A collection the tenant lacks answers
+/// nothing here: the reference guard refuses it.
+pub(crate) async fn manual_checks(
+    context: &HookContext<'_>,
+    tx: &mut Tx<'_, '_>,
+    trigger: &Value,
+) -> Result<Vec<FieldError>, WriteError> {
+    if trigger.get("type").and_then(Value::as_str) != Some(MANUAL) {
+        return Ok(Vec::new());
+    }
+    let Some(name) = trigger.pointer("/config/collection").and_then(Value::as_str) else {
+        return Ok(Vec::new());
+    };
+    let Some(collection) = resolved(context, tx, name).await? else {
+        return Ok(Vec::new());
+    };
+    Ok(no_flow_access(&collection, name).into_iter().collect())
+}
+
+/// `noFlowAccess` at `trigger/config/collection` when flows may not read `collection` (C2).
+fn no_flow_access(collection: &Collection, name: &str) -> Option<FieldError> {
+    (collection.spec.flow_access == core_model::FlowAccess::None).then(|| {
+        FieldError::new(
+            "trigger/config/collection",
+            NO_FLOW_ACCESS,
+            format!("Flows may not read {name}"),
+        )
+    })
 }
 
 /// The collection `name` of the transaction's tenant: a system collection of the registry, else

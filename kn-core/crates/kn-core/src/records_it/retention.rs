@@ -739,9 +739,9 @@ async fn a_run(h: &Harness, flow: Option<Uuid>, parent: Option<Uuid>, status: &s
     };
     h.tdb
         .run_as_platform(&format!(
-            "INSERT INTO flow_run (id, tenant_id, flow_id, flow_name, flow_version, status, trigger, actor_source, \
-             queued_at, finished_at, parent_run_id, root_run_id) \
-             VALUES ('{id}', '{tenant}', {flow_id}, 'f', 1, '{status}', '{{\"type\": \"manual\"}}', 'CALLER', \
+            "INSERT INTO flow_run (id, tenant_id, flow_id, flow_name, flow_display_name, flow_version, status, trigger, \
+             actor_source, queued_at, finished_at, parent_run_id, root_run_id) \
+             VALUES ('{id}', '{tenant}', {flow_id}, 'f', 'f', 1, '{status}', '{{\"type\": \"manual\"}}', 'CALLER', \
              now() - make_interval(days => {days}), {finished}, {parent_id}, {root})"
         ))
         .await;

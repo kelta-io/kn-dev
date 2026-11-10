@@ -326,6 +326,7 @@ impl<'a> Projection<'a> {
                 .or_else(|| record.get(name).cloned())
         })
         .map_err(|_| ApiError::internal(&"formula resource construction failed"))?;
+        reduce(&mut resource, scope);
         let mut meta = Map::new();
         if !results.errors.is_empty() {
             meta.insert("formulaErrors".to_owned(), json!(results.errors));
@@ -342,6 +343,25 @@ impl<'a> Projection<'a> {
             object.insert("meta".to_owned(), Value::Object(meta));
         }
         Ok(resource)
+    }
+}
+
+/// Serves each reduced field's admitted members only (kn-dev spec p3/12 C6): a value that is
+/// not an object serves none of them.
+fn reduce(resource: &mut Value, scope: &ReadScope) {
+    let Some(attributes) = resource.get_mut("attributes").and_then(Value::as_object_mut) else {
+        return;
+    };
+    for (name, members) in scope.reductions() {
+        if let Some(value) = attributes.get_mut(name) {
+            *value = match value.take() {
+                Value::Object(mut object) => {
+                    object.retain(|member, _| members.contains(member));
+                    Value::Object(object)
+                }
+                _ => Value::Null,
+            };
+        }
     }
 }
 

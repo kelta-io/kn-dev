@@ -612,6 +612,21 @@ impl Gate for RecordGate {
         })
     }
 
+    fn record_scope_of(&self, name: &str) -> Option<core_api::record_scope::RecordPair> {
+        (name == crate::run_scope::FLOW_RUNS).then_some(crate::run_scope::PAIR)
+    }
+
+    fn record_scope<'a>(
+        &'a self,
+        caller: &'a RecordCaller,
+        tx: &'a mut TenantTx<'_>,
+        collection: &'a Collection,
+        through: &'a core_api::record_scope::Through<'a>,
+    ) -> BoxFuture<'a, Result<ReadScope, ApiError>> {
+        // Kn-dev spec p3/12 C6: the access stage's record scope of flow runs.
+        Box::pin(crate::read_scope::run_record_scope(caller, tx, collection, through))
+    }
+
     fn admissions(
         &self,
         caller: &RecordCaller,

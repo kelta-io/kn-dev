@@ -871,6 +871,7 @@ Immutable: `flow`, `input`, `test`, `mode`, `retryOf`, `collection`, `record`.
 | `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
 | `flow` | `LOOKUP` → `flows` | `flow_id` |  | The flow it runs; null once the flow is deleted (its name and version stay). A launch names it. |
 | `flowName` | `STRING` | `flow_name` | system-maintained, ≤ 63 chars | The flow's name when the run started. |
+| `flowDisplayName` | `STRING` | `flow_display_name` | system-maintained, ≤ 100 chars | The displayName of the flow version the run pinned, else its flowName (kn-dev spec p3/12 C7). |
 | `flowVersion` | `INTEGER` | `flow_version` | system-maintained | The flow's metadata history version the run pinned (C3). |
 | `status` | `STRING` | `status` | one of QUEUED, RUNNING, WAITING, SUCCEEDED, FAILED, CANCELLED, ≤ 10 chars, pattern `^(QUEUED\|RUNNING\|WAITING\|SUCCEEDED\|FAILED\|CANCELLED)$` | QUEUED, RUNNING, WAITING, SUCCEEDED, FAILED or CANCELLED. A PATCH sets only CANCELLED (C12). |
 | `test` | `BOOLEAN` | `test` | default `false` | A test run (C18): runs an inactive flow's current version as its caller; listed only with filter[test]=true. |

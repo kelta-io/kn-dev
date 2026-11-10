@@ -179,7 +179,7 @@ expression: to_canonical_pretty(schema)
     "trigger-types.v1": {
       "$id": "https://schemas.kelta.io/kn-protocol/schemas/catalogs/trigger-types.v1.schema.json",
       "additionalProperties": false,
-      "description": "One entry of the `trigger-types` catalog (kn-dev spec p3/02 C14): what can start a flow. Entries come from packages and join with the engine that fires them (slice p3/02 ships `manual`; slices p3/07 `record`, p3/09 `event`, p3/14 `webhook`); a tenant reads them and cannot write them. A flow's `trigger.type` names one by `key` and its `trigger.config` must satisfy `configSchema`.",
+      "description": "One entry of the `trigger-types` catalog (kn-dev spec p3/02 C14): what can start a flow. Entries come from packages and join with the engine that fires them (slice p3/02 ships `manual`, whose optional `collection` (kn-dev spec p3/12 C8) lets a launch name a record of it; slices p3/07 `record`, p3/09 `event`, p3/14 `webhook`); a tenant reads them and cannot write them. A flow's `trigger.type` names one by `key` and its `trigger.config` must satisfy `configSchema`.",
       "properties": {
         "configSchema": {
           "$ref": "https://schemas.kelta.io/kn-protocol/schemas/settings/definition-schema.v1.schema.json",
@@ -209,7 +209,7 @@ expression: to_canonical_pretty(schema)
         },
         "runState": {
           "$ref": "https://schemas.kelta.io/kn-protocol/schemas/settings/definition-schema.v1.schema.json",
-          "description": "The JSON Schema of what this trigger puts in the run state (`trigger`, `input`, `record`; spec p3/03)."
+          "description": "The JSON Schema of what this trigger puts in the run state (`trigger`, `input`, `record`; spec p3/03). A trigger whose `configSchema` has a `collection` lists `record`: a `record` trigger's run always has it, a `manual` one's only when its launch named a record (kn-dev spec p3/12 C8)."
         },
         "since": {
           "description": "The slice that added it.",

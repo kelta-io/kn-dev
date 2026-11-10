@@ -235,8 +235,9 @@ column follows its parent, and a computed field is hidden with any field of its 
   the uniform `403`. `/api/me/permissions` reports derived restrictions as `READ_ONLY`, so a caller
   without VIEW_SETUP sees `fields.picklist` as read-only. A caller with MODIFY_ALL_DATA and no
   READ pays this cost and can add READ.
-- **Reads.** `ReadScope` carries the field set and the row conditions. Hidden columns are not
-  selected. Naming a hidden field in `filter`, `sort`, a group, a measure or `include` is
+- **Reads.** `ReadScope` carries the field set and the row conditions (and, for the run record
+  scope of kn-dev spec p3/12 C6, a field reduced to its `type`: `read_scope::run_record_scope`,
+  `docs/flows.md`). Hidden columns are not selected. Naming a hidden field in `filter`, `sort`, a group, a measure or `include` is
   `403`, before the grammar runs; `fields[...]` intersects. `_history`, `_diff` and `_version`
   project by field identity (`record_version.field_ids`), and write responses are projected reads,
   or a receipt for a caller without READ. A user collection's history (`data_record_version`,

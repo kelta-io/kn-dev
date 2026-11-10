@@ -1509,3 +1509,18 @@ async fn a_ui_config_refresh_closes_view_watches_and_sends_the_manifest_frame(
     );
     assert_eq!(next_within(&mut foreign, Duration::from_millis(200)).await, None);
 }
+
+/// Kn-dev spec p3/12 C6: the record scope of flow runs is a list's, never a subscription's: a
+/// member's subscribe to `flow-runs` is refused as their unfiltered list is, the admin's is not.
+#[sqlx::test(migrations = false)]
+async fn run_realtime_stays_admin_only(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let member = h.reader_user(&h.a, "member@acme.example.test").await;
+    let mut ws = h.socket(&h.running, &h.a, member).await;
+    subscribed(&mut ws, "gadgets").await;
+    let answer = subscribe_answer(&mut ws, "flow-runs").await;
+    assert_eq!(answer["type"], "error", "{answer}");
+    assert_eq!(answer["code"], "FORBIDDEN", "{answer}");
+    let mut admin = h.socket(&h.running, &h.a, h.a.admin).await;
+    subscribed(&mut admin, "flow-runs").await;
+}

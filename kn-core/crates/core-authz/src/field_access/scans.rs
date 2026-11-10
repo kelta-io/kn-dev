@@ -261,6 +261,9 @@ fn raw_sql_reads_are_the_checked_list() {
             "core-authz/src/principal.rs",
             "core-authz/src/profiles.rs",
             "core-authz/src/records.rs",
+            // Kn-dev spec p3/12 C6: the flow versions a record's runs pinned, whose triggers decide
+            // which runs its reader may see; it serves no field.
+            "core-authz/src/run_scope.rs",
             "core-authz/src/runtime.rs",
             // Spec p2/41: the message catalog, served whole to the caller its area admits.
             "core-authz/src/ui_messages.rs",

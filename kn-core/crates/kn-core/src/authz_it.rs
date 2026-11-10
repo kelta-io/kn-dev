@@ -3009,6 +3009,7 @@ mod recovery;
 mod routes;
 mod run_as;
 mod run_identity;
+mod run_record_scope;
 mod setup_audit;
 mod slots;
 mod themes;

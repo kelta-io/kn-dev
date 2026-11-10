@@ -39,6 +39,15 @@
       "description": "The flow's name when the run started."
     },
     {
+      "name": "flowDisplayName",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 100
+      },
+      "systemMaintained": true,
+      "description": "The displayName of the flow version the run pinned, else its flowName (kn-dev spec p3/12 C7)."
+    },
+    {
       "name": "flowVersion",
       "type": "INTEGER",
       "systemMaintained": true,

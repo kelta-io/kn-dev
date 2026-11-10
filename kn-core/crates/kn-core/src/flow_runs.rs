@@ -25,13 +25,12 @@ use axum::body::Bytes;
 use axum::extract::{FromRef, Path, State};
 use axum::http::{StatusCode, header};
 use axum::response::Response;
-use core_api::{ApiError, RecordsState};
+use core_api::RecordsState;
 use core_authz::RecordGate;
 use core_flow_runs::hooks::LAUNCH_RECORD;
 use core_metadata::InputOnly;
 use core_settings::api::RequestHead;
 use kn_config::Secret;
-use kn_jsonapi::Source;
 use kn_service::{RequestId, Routes};
 use serde_json::Value;
 
@@ -41,9 +40,6 @@ pub const RUNS_PATH: &str = "/{slug}/api/flow-runs";
 pub const STEPS_PATH: &str = "/{slug}/api/flow-runs/{id}/steps";
 /// A run's signals (spec p3/08 C13).
 pub const SIGNALS_PATH: &str = "/{slug}/api/flow-runs/{id}/signals";
-
-/// The record filters, which come together (spec p3/07 C8).
-const RECORD_FILTERS: [&str; 2] = ["filter[collection]", "filter[record]"];
 
 /// The most bytes of a launch's record read the route keeps.
 const RECORD_READ_LIMIT: usize = 16 << 20;
@@ -76,21 +72,10 @@ fn with_param(mut params: Vec<(String, String)>, key: &str, value: &str, replace
     params
 }
 
-/// The record filter `params` lack while naming the other (spec p3/07 C8).
-fn unpaired(params: &[(String, String)]) -> Option<&'static str> {
-    let named = |filter: &str| {
-        params
-            .iter()
-            .any(|(key, _)| key == filter || key.strip_prefix(filter).is_some_and(|rest| rest.starts_with('[')))
-    };
-    match RECORD_FILTERS.map(named) {
-        [true, false] => Some(RECORD_FILTERS[1]),
-        [false, true] => Some(RECORD_FILTERS[0]),
-        _ => None,
-    }
-}
-
-/// `GET /{slug}/api/flow-runs`: test runs only with `filter[test]` (C18).
+/// `GET /{slug}/api/flow-runs`: test runs only with `filter[test]` (C18). The record filters
+/// come together (spec p3/07 C8), and a record's reader reads its runs through them (kn-dev spec
+/// p3/12 C6): the records route checks both against the request's own parameters, which never
+/// hold this default.
 async fn list(
     State(state): State<RecordsState<RecordGate>>,
     request_id: RequestId,
@@ -98,16 +83,6 @@ async fn list(
     Path(_): Path<String>,
 ) -> Response {
     let given = core_api::records::query_params(&head);
-    if let Some(missing) = unpaired(&given) {
-        let ctx = core_api::records::context(request_id, &head, state.settings());
-        let error = ApiError::new(
-            StatusCode::BAD_REQUEST,
-            "required",
-            "filter[collection] and filter[record] list one record's runs together",
-        )
-        .with_source(Source::Parameter(missing.to_owned()));
-        return ctx.error(error);
-    }
     let params = with_param(given, "filter[test]", "false", false);
     core_api::records::list_with(State(state), request_id, head, core_flow_runs::FLOW_RUNS, &params).await
 }
@@ -261,29 +236,6 @@ mod tests {
         assert_eq!(with_op, pairs(&[("filter[test][eq]", "true")]));
         let other = with_param(pairs(&[("filter[tests]", "x")]), "filter[test]", "false", false);
         assert_eq!(other, pairs(&[("filter[tests]", "x"), ("filter[test]", "false")]));
-    }
-
-    /// Spec p3/07 C8: the record filters come together, with or without an operator.
-    #[test]
-    fn the_record_filters_come_together() {
-        assert_eq!(
-            unpaired(&pairs(&[("filter[collection]", "invoices")])),
-            Some("filter[record]")
-        );
-        assert_eq!(
-            unpaired(&pairs(&[("filter[record][eq]", "r1")])),
-            Some("filter[collection]")
-        );
-        assert_eq!(
-            unpaired(&pairs(&[("filter[collection]", "invoices"), ("filter[record]", "r1")])),
-            None
-        );
-        assert_eq!(
-            unpaired(&pairs(&[("filter[collectionName]", "x")])),
-            None,
-            "another field"
-        );
-        assert_eq!(unpaired(&pairs(&[("sort", "-queuedAt")])), None);
     }
 
     /// Spec p3/07 C9: a launch's record is read; a retry's is the hook's to refuse.

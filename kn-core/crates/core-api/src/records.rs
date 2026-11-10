@@ -53,6 +53,7 @@ use uuid::Uuid;
 use crate::body::Target;
 use crate::error::{ApiError, Context};
 use crate::extension::{self as record_extension, RecordExtension};
+use crate::record_scope::{self, Scoped};
 use crate::{body, etag, field_gate, jsonapi};
 
 /// `query.page-size.default`.
@@ -229,6 +230,27 @@ pub trait Gate: Send + Sync + 'static {
         collection: &'a Collection,
         operation: Operation,
     ) -> BoxFuture<'a, Result<ReadScope, ApiError>>;
+
+    /// The fields that name one record of another collection when the list of the collection
+    /// `name` may be read through that record (kn-dev spec p3/12 C6): `None`, the default, for a
+    /// collection with no record scope.
+    fn record_scope_of(&self, _name: &str) -> Option<crate::record_scope::RecordPair> {
+        None
+    }
+
+    /// The record scope of `collection` for `caller` (kn-dev spec p3/12 C6), reading in `tx`:
+    /// asked only after [`Self::access`] refused the list and the request named one record by
+    /// [`Self::record_scope_of`]'s pair, whose read gate the caller ran as `through.record`. The
+    /// default refuses, as the access stage did.
+    fn record_scope<'a>(
+        &'a self,
+        _caller: &'a Self::Caller,
+        _tx: &'a mut TenantTx<'_>,
+        collection: &'a Collection,
+        _through: &'a crate::record_scope::Through<'a>,
+    ) -> BoxFuture<'a, Result<ReadScope, ApiError>> {
+        Box::pin(async move { Err(ApiError::forbidden(Operation::Read.action(), collection.name())) })
+    }
 
     /// The caller's write admissions for `collection` (spec p2/24 → Where admission runs), from
     /// the bundle of the access stage. Required: a write has no default allow.
@@ -767,6 +789,19 @@ struct Admitted<C> {
     caller: C,
     resolved: Resolved,
     scope: ReadScope,
+    /// The record scope's parameters, when the list was admitted through one record (kn-dev spec
+    /// p3/12 C6).
+    scoped: Option<Scoped>,
+}
+
+/// A list or an aggregate of the record API (never a record tool's, never the realtime
+/// subscribe), which a record scope may admit (kn-dev spec p3/12 C6).
+#[derive(Clone, Copy)]
+struct Listing<'a> {
+    /// The request's own parameters, without a route's defaults.
+    request: &'a [(String, String)],
+    /// A list, not an aggregate.
+    list: bool,
 }
 
 /// Steps 4 to 7 in `tx`: the caller, then [`admit_collection`]. The list path runs it inside its
@@ -783,6 +818,7 @@ async fn admit<G: Gate>(
     fresh: Fresh,
     operation: Operation,
     origin: Origin<'_>,
+    listing: Option<Listing<'_>>,
 ) -> Result<Admitted<G::Caller>, Failure> {
     // 4.
     let caller = gate.caller(identity, tx).await?;
@@ -790,12 +826,98 @@ async fn admit<G: Gate>(
         return Err(ApiError::unauthorized().into());
     }
     let tool = matches!(origin, Origin::Tool(_));
-    let (resolved, scope) = admit_collection(gate, engine, tx, &caller, name, fresh, operation, tool).await?;
+    let admitted = admit_collection(gate, engine, tx, &caller, name, fresh, operation, tool).await;
+    let pair = listing.and_then(|listing| Some((listing, gate.record_scope_of(name)?)));
+    let (resolved, scope) = match (admitted, pair) {
+        (Ok(admitted), Some((listing, pair))) => {
+            // Kn-dev spec p3/07 C8: the admin's list names the record by both filters or neither.
+            if listing.list
+                && let Some(missing) = record_scope::unpaired(listing.request, pair)
+            {
+                return Err(ApiError::new(
+                    StatusCode::BAD_REQUEST,
+                    "required",
+                    format!(
+                        "filter[{}] and filter[{}] list one record's rows together",
+                        pair.collection, pair.record
+                    ),
+                )
+                .with_source(kn_jsonapi::Source::Parameter(missing))
+                .into());
+            }
+            admitted
+        }
+        (Err(Failure::Api(refused)), Some((listing, pair))) if refused.status() == StatusCode::FORBIDDEN => {
+            // Kn-dev spec p3/12 C6: refused, unless the request names one record by the pair.
+            let Some(scoped) = record_scope::scoped(listing.request, pair) else {
+                return Err(refused.into());
+            };
+            let scoped = scoped?;
+            let (resolved, scope) = through(gate, engine, tx, &caller, name, fresh, &scoped).await?;
+            return Ok(Admitted {
+                caller,
+                resolved,
+                scope,
+                scoped: Some(scoped),
+            });
+        }
+        (admitted, _) => admitted?,
+    };
     Ok(Admitted {
         caller,
         resolved,
         scope,
+        scoped: None,
     })
+}
+
+/// The record scope of `name` (kn-dev spec p3/12 C6) for `caller`, whom the access stage refused
+/// its list: the record's read gate first, as the caller (an unknown collection, an id that is
+/// none, a refused read or a record outside their scope reads no row), then the access stage's
+/// record scope.
+#[allow(clippy::too_many_arguments)]
+async fn through<G: Gate>(
+    gate: &G,
+    engine: &Engine,
+    tx: &mut TenantTx<'_>,
+    caller: &G::Caller,
+    name: &str,
+    fresh: Fresh,
+    scoped: &Scoped,
+) -> Result<(Resolved, ReadScope), Failure> {
+    let resolved = engine.resolve(tx, name, fresh).await?;
+    let (target, id) = scoped.named();
+    let target = match engine.resolve(tx, target, fresh).await {
+        Ok(target) => Some(target),
+        Err(EngineError::CollectionNotFound(_)) => None,
+        Err(error) => return Err(error.into()),
+    };
+    let mut readable = None;
+    if let (Some(target), Ok(uuid)) = (&target, Uuid::try_parse(id)) {
+        match gate.access(caller, tx, &target.collection, Operation::Read).await {
+            Ok(scope) => {
+                if engine.readable(tx, &target.collection, &scope, uuid).await? {
+                    readable = Some((scope, uuid));
+                }
+            }
+            Err(error) if error.is_denial() => {}
+            Err(error) => return Err(error.into()),
+        }
+    }
+    let through = record_scope::Through {
+        collection: scoped.named().0,
+        id,
+        record: target
+            .as_ref()
+            .zip(readable.as_ref())
+            .map(|(target, (scope, id))| record_scope::ThroughRecord {
+                collection: &target.collection,
+                scope,
+                id: *id,
+            }),
+    };
+    let scope = gate.record_scope(caller, tx, &resolved.collection, &through).await?;
+    Ok((resolved, scope))
 }
 
 /// Steps 5 to 7 in `tx` for `caller`: the collection, read-only on a write, a record tool's flow
@@ -1169,6 +1291,14 @@ async fn within<G: Gate>(
     if guest {
         state.gate.guest_head(identity, tx).await?;
     }
+    // Kn-dev spec p3/12 C6: a list or an aggregate of the record API may be record-scoped, by the
+    // request's own parameters.
+    let listed = matches!((op, call.origin), (Op::List | Op::Aggregate, Origin::Http));
+    let request = if listed { query_params(call.head) } else { Vec::new() };
+    let listing = listed.then_some(Listing {
+        request: &request,
+        list: matches!(op, Op::List),
+    });
     let admitted = admit(
         &*state.gate,
         &state.engine,
@@ -1178,12 +1308,14 @@ async fn within<G: Gate>(
         fresh,
         operation,
         call.origin,
+        listing,
     )
     .await;
     let Admitted {
         caller,
         resolved,
         scope,
+        scoped,
     } = match admitted {
         // The bundle moved since the preflight: the same answer, never the collection's own.
         Err(Failure::Api(error)) if guest && error.status().is_client_error() => {
@@ -1254,6 +1386,7 @@ async fn within<G: Gate>(
         actor.as_ref(),
         admissions.as_ref(),
         &scope,
+        scoped.as_ref(),
     )
     .await
     {
@@ -1468,6 +1601,7 @@ async fn record_metas<G: Gate>(
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn perform<G: Gate>(
     call: &Call<'_, G>,
     tx: &mut TenantTx<'_>,
@@ -1476,6 +1610,7 @@ async fn perform<G: Gate>(
     actor: Option<&Actor>,
     admissions: Option<&Admissions>,
     scope: &ReadScope,
+    scoped: Option<&Scoped>,
 ) -> Result<Done, Failure> {
     let Call {
         state,
@@ -1487,6 +1622,12 @@ async fn perform<G: Gate>(
         params,
         ..
     } = *call;
+    // Kn-dev spec p3/12 C6: a record-scoped read parses the request's own parameters without the
+    // two filters its scope already holds; its links keep them.
+    let (params, link_params) = match scoped {
+        Some(scoped) => (scoped.rest.as_slice(), scoped.request.as_slice()),
+        None => (params, params),
+    };
     let agent = head
         .headers
         .get(axum::http::header::USER_AGENT)
@@ -1606,7 +1747,8 @@ async fn perform<G: Gate>(
             if query.fields.is_none() {
                 computed_into(state, tx, collection, &mut resources).await?;
             }
-            let mut document = jsonapi::list_resources(collection, resources, listed.total, &page, &ctx.links, params);
+            let mut document =
+                jsonapi::list_resources(collection, resources, listed.total, &page, &ctx.links, link_params);
             if let Some(included) = included {
                 included
                     .compound(call, tx, collection, &listed.records, &mut document)
@@ -1664,7 +1806,11 @@ async fn perform<G: Gate>(
             if let Some(refused) = ApiError::all(hidden.into_iter().map(ApiError::from).collect()) {
                 return Err(refused.into());
             }
-            let query = aggregate::parse(params, collection, scope, limits)?;
+            let mut query = aggregate::parse(params, collection, scope, limits)?;
+            if let Some(scoped) = scoped {
+                query.canonical.extend(scoped.consumed.iter().cloned());
+                query.canonical.sort_by(|a, b| a.0.cmp(&b.0));
+            }
             let max_groups = view.u64_or(aggregate::MAX_GROUPS, 1000);
             let avg_scale = u32::try_from(view.u64_or(aggregate::AVG_SCALE, 6)).unwrap_or(6);
             let groups = state
