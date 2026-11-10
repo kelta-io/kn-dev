@@ -65,7 +65,9 @@ SEP = " › "
 ID_PREFIX = "kn-acc:"
 STATES = ["green", "red", "untested", "untestable"]
 DEFERRED_RE = re.compile(r"^deferred:\s*(?P<what>.+?)\s+—\s+(?P<when>Phase \d+|slice p\d+/\w+)\s+\((?P<ref>[^()]+)\)\s*$")
-SECTION3_RE = re.compile(r"^##\s+3\.")
+# The template's "## 3. Deliberate changes" (a spec may number it otherwise); a slice's annexes
+# (contracts, reviews) have none, so their own "## 3." sections are not read.
+SECTION3_RE = re.compile(r"^##\s+\d+\.\s+Deliberate changes\b")
 HEADING_RE = re.compile(r"^#{1,2}\s")
 
 

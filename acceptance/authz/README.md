@@ -56,6 +56,9 @@ the end (Kelta Next has no user delete); profiles and collections are deleted.
 | `tests/permission-catalog.spec.ts` | `core.authz.permission-catalog` |
 | `tests/me-permissions.spec.ts` | `core.authz.profiles`, `core.identity-data.me` |
 | `tests/record-authorization.spec.ts` | `core.authz.record-authz` |
+| `tests/record-authorization.spec.ts` › P2.14 record authorization › grant and revoke affect the existing token and do not widen another profile | `core.authz.policy-sync` |
+| `tests/record-authorization.spec.ts` › P2.14 record authorization › revoked API_ACCESS closes an existing token with its principal cache warm | `core.authz.policy-sync` |
+| `tests/record-authorization.spec.ts` › P2.14 record authorization › profile reassignment replaces an existing token binding without retaining the old grants | `core.authz.policy-sync` |
 | `tests/runtime-faults.spec.ts` | `core.authz.record-authz`, `core.events.record-change-events` |
 | `tests/field-security.spec.ts` | `core.authz.field-level-security`, `core.authz.system-maintained-fields` |
 | `tests/search-access.spec.ts` | `core.search.full-text`, `core.search.search-settings` |

@@ -397,9 +397,15 @@ class ParityTest(unittest.TestCase):
         self.assertEqual(rc, 2)
         self.assertIn("no verdict", err)
 
+    def test_an_annex_without_deliberate_changes_adds_none(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            spec = Path(tmp) / "01-a-slice-contract.md"
+            spec.write_text("# Annex\n\n## 3. Bounded reader\n\n| Setting | Default |\n|---|---|\n| a | 1 |\n", encoding="utf-8")
+            self.assertEqual(parity.visible_changes(spec), [])
+
     def test_the_real_specs_parse(self) -> None:
         root = Path(__file__).resolve().parents[2]
-        for spec in sorted((root / "specs/p1").glob("[0-9]*.md")):
+        for spec in sorted(s for n in (1, 2) for s in (root / f"specs/p{n}").glob("[0-9]*.md")):
             with self.subTest(spec=spec.name):
                 parity.visible_changes(spec)
 

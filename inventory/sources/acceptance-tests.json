@@ -349,7 +349,7 @@
   {
     "id": "kn-dev:acceptance/authz/tests/caller-context.spec.ts",
     "file": "acceptance/authz/README.md",
-    "line": 64,
+    "line": 67,
     "suite": "acceptance/authz",
     "rows": [
       "core.authz.caller-context"
@@ -359,7 +359,7 @@
   {
     "id": "kn-dev:acceptance/authz/tests/field-protection.spec.ts",
     "file": "acceptance/authz/README.md",
-    "line": 62,
+    "line": 65,
     "suite": "acceptance/authz",
     "rows": [
       "core.authz.field-encryption"
@@ -369,7 +369,7 @@
   {
     "id": "kn-dev:acceptance/authz/tests/field-security.spec.ts",
     "file": "acceptance/authz/README.md",
-    "line": 60,
+    "line": 63,
     "suite": "acceptance/authz",
     "rows": [
       "core.authz.field-level-security",
@@ -380,7 +380,7 @@
   {
     "id": "kn-dev:acceptance/authz/tests/guest-access.spec.ts",
     "file": "acceptance/authz/README.md",
-    "line": 65,
+    "line": 68,
     "suite": "acceptance/authz",
     "rows": [
       "core.authz.guest-access"
@@ -401,7 +401,7 @@
   {
     "id": "kn-dev:acceptance/authz/tests/owner-scope.spec.ts",
     "file": "acceptance/authz/README.md",
-    "line": 63,
+    "line": 66,
     "suite": "acceptance/authz",
     "rows": [
       "core.authz.owner-scope"
@@ -439,9 +439,39 @@
     "tags": []
   },
   {
+    "id": "kn-dev:acceptance/authz/tests/record-authorization.spec.ts › P2.14 record authorization › grant and revoke affect the existing token and do not widen another profile",
+    "file": "acceptance/authz/README.md",
+    "line": 59,
+    "suite": "acceptance/authz",
+    "rows": [
+      "core.authz.policy-sync"
+    ],
+    "tags": []
+  },
+  {
+    "id": "kn-dev:acceptance/authz/tests/record-authorization.spec.ts › P2.14 record authorization › profile reassignment replaces an existing token binding without retaining the old grants",
+    "file": "acceptance/authz/README.md",
+    "line": 61,
+    "suite": "acceptance/authz",
+    "rows": [
+      "core.authz.policy-sync"
+    ],
+    "tags": []
+  },
+  {
+    "id": "kn-dev:acceptance/authz/tests/record-authorization.spec.ts › P2.14 record authorization › revoked API_ACCESS closes an existing token with its principal cache warm",
+    "file": "acceptance/authz/README.md",
+    "line": 60,
+    "suite": "acceptance/authz",
+    "rows": [
+      "core.authz.policy-sync"
+    ],
+    "tags": []
+  },
+  {
     "id": "kn-dev:acceptance/authz/tests/record-history.spec.ts",
     "file": "acceptance/authz/README.md",
-    "line": 66,
+    "line": 69,
     "suite": "acceptance/authz",
     "rows": [
       "core.audit.record-versions"
@@ -451,7 +481,7 @@
   {
     "id": "kn-dev:acceptance/authz/tests/runtime-faults.spec.ts",
     "file": "acceptance/authz/README.md",
-    "line": 59,
+    "line": 62,
     "suite": "acceptance/authz",
     "rows": [
       "core.authz.record-authz",
@@ -462,7 +492,7 @@
   {
     "id": "kn-dev:acceptance/authz/tests/search-access.spec.ts",
     "file": "acceptance/authz/README.md",
-    "line": 61,
+    "line": 64,
     "suite": "acceptance/authz",
     "rows": [
       "core.search.full-text",
@@ -815,7 +845,8 @@
     "line": 72,
     "suite": "acceptance/identity",
     "rows": [
-      "core.identity-data.invites-resets"
+      "core.identity-data.invites-resets",
+      "notify.internal-email"
     ],
     "tags": []
   },
@@ -865,7 +896,8 @@
     "line": 75,
     "suite": "acceptance/identity",
     "rows": [
-      "core.identity-data.invites-resets"
+      "core.identity-data.invites-resets",
+      "notify.internal-email"
     ],
     "tags": []
   },
