@@ -27,6 +27,7 @@ import { credentialText, generatedPassword, credentialRequest } from '../../supp
  *                     registries (default 5000; spec p2/04 → `/api/me/permissions`).
  */
 import { expect, test, type APIRequestContext, type PlaywrightWorkerArgs } from '@playwright/test';
+import { sliceBuilt } from './slices';
 
 function optional(name: string): string | null {
   const value = process.env[name];
@@ -314,8 +315,15 @@ export const BUILT_IN: Readonly<Record<string, readonly string[]>> = {
   'Read Only': ['VIEW_ALL_DATA'],
   'Marketing User': ['API_ACCESS', 'MANAGE_LISTVIEWS'],
   'Contract Manager': ['API_ACCESS', 'MANAGE_APPROVALS', 'MANAGE_LISTVIEWS'],
-  // Spec p3/06 C17 (b): MANAGE_WORKFLOWS is admin-grade, held by the System Administrator only.
-  'Solution Manager': ['API_ACCESS', 'CUSTOMIZE_APPLICATION', 'MANAGE_LISTVIEWS', 'VIEW_SETUP'],
+  // Spec p3/06 C17 (b): from that slice MANAGE_WORKFLOWS is admin-grade, held by the System
+  // Administrator only. A Phase 2 stack (the Phase 2 gate, spec p2/39) still seeds it here.
+  'Solution Manager': [
+    'API_ACCESS',
+    'CUSTOMIZE_APPLICATION',
+    'MANAGE_LISTVIEWS',
+    ...(sliceBuilt('p3/06') ? [] : ['MANAGE_WORKFLOWS']),
+    'VIEW_SETUP',
+  ],
   'Minimum Access': [],
   'Portal User': ['API_ACCESS'],
   Guest: ['API_ACCESS'],

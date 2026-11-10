@@ -194,6 +194,17 @@ repository CI, candidate publication and full-gate evidence remain separate mile
   only for identical phase/candidate/tests/list identity. A failed pair always starts again at1.
 - **D5. Completion before release**, source-candidate reports close feature/gate completion;
   new release-image digests are separately validated before rollout.
+- **D6. The gate's platform is the recorded Phase 2 candidate** (design call, 2026-11-09). Phase 3
+  releases (kn-core v0.41–v0.47 and their consumers) landed before the Phase 2 gate passed. The
+  gate still runs on `candidates/implemented-platform-cohort-p2-b13.yaml`, the last Phase 2
+  composition (kn-core v0.35.1), not on a fresh pin. Phase 3 code is newer application code,
+  which needs a new candidate (§1); it is the Phase 3 gate's (spec p3/16), whose list holds every
+  Phase 2 entry and runs on its own pin, so Phase 3's digests get their own validation (R19). A
+  fresh pin would make Phase 2's exit wait on Phase 3 work and repeat p3/16. The tests are the
+  kn-dev `main` commit the gate runs from (R10). A Phase 2 case whose expectation a Phase 3
+  slice changed keeps the Phase 2 value through `sliceBuilt`, so one set of suites serves both
+  gates: `acceptance/authz` `BUILT_IN` gives Solution Manager `MANAGE_WORKFLOWS` until p3/06
+  (C17 b).
 
 ## 6. Test map
 
