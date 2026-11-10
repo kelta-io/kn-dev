@@ -3,7 +3,7 @@
 > **Status:** 🟡 Spec reviewed (Craig, 2026-11-09: "auto approve everything"); drafted 2026-11-09.
 > Implementation in progress (2026-11-10): the list, the runner and workflow changes and parity
 > (C1–C3, C6, the C7 tooling), the automation suite's secrets (C2, kelta-io/kn-dev#478), the
-> stand-in overlays and `pin --phase` (C4, C5). Not yet: the Phase 3 pin, the gate runs and the exit (→ §9).
+> stand-in overlays and `pin --phase` (C4, C5), the Phase 3 pin. Not yet: the gate runs and the exit (→ §9).
 > Not a security slice: no path of CLAUDE.md rule 10 changes. Its exit ends the Phase 3 security
 > auto-merge exception.
 > **Repos:** kn-dev (`acceptance/gate/`, `scripts/gate.sh`, `scripts/distribution.py`,
@@ -188,3 +188,13 @@ pairs passing, merged into `reports/p3-gate.json`. Its tooling has these tests.
 - **The plan job validates the selection.** `gate.yml`'s former "Validate gate selection" step of
   the topology job moved into `plan`, which runs before any credential (`test_gate_workflow.py ›
   the plan job holds no credential`) and also reads `timeouts.run`.
+- **A dependency by commit is its tag (C5).** kn-shell v0.9.1 names kn-sdk-web by the commit
+  `6ceff13…`, which is kn-sdk-web v0.8.1 (kn-shell has named it by commit since v0.7.0), and the
+  released `discover` refused any dependency not named by tag. It now reads a full commit as the
+  one tag of the repo that peels to it and records that tag; a commit no tag names, or two tags
+  name, still fails (`test_distribution.py › test_a_commit_one_tag_names_is_that_tag` and its two
+  negatives). A short commit still reads as a tag name and fails as "not a tag of it".
+- **The Phase 3 pin.** `distribution.yaml` `phase-3`: kn `fd83d84` (kelta-io/kn-dev#481), kn-core
+  v0.48.0, kn-identity v0.6.18, kn-edge v0.6.10, kn-notify v0.4.7, kn-shell v0.9.1, kn-sdk-rust
+  v0.27.1, kn-sdk-web v0.8.1, pingora 0.9.0-kn.4; the clock provider as `postgres`, Mailpit and
+  the stand-in by digest.

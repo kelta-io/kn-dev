@@ -458,6 +458,7 @@ def compose_build_refs(root: Path, phase: int = 1) -> dict[str, str]:
 
 class Sources(Protocol):
     def peel(self, repo: str, tag: str) -> str | None: ...
+    def tags_at(self, repo: str, commit: str) -> list[str]: ...
     def branch(self, repo: str, branch: str) -> str | None: ...
     def files(self, repo: str, commit: str) -> list[str]: ...
     def read(self, repo: str, commit: str, path: str) -> str | None: ...
@@ -481,6 +482,22 @@ def parse_ls_remote(text: str, tag: str) -> str | None:
     return peeled or direct
 
 
+def parse_tags(text: str) -> dict[str, str]:
+    """`git ls-remote --tags` as `{tag: commit}`: each annotated tag's peeled commit, else its own."""
+    direct: dict[str, str] = {}
+    peeled: dict[str, str] = {}
+    for line in text.splitlines():
+        sha, _, ref = line.partition("\t")
+        if not ref.startswith("refs/tags/"):
+            continue
+        name = ref.removeprefix("refs/tags/")
+        if name.endswith("^{}"):
+            peeled[name.removesuffix("^{}")] = sha
+        else:
+            direct[name] = sha
+    return {name: peeled.get(name, sha) for name, sha in direct.items()}
+
+
 def _run(args: list[str], cwd: Path | None = None, check: bool = True) -> subprocess.CompletedProcess[str]:
     try:
         return subprocess.run(args, cwd=cwd, check=check, capture_output=True, text=True, timeout=GIT_TIMEOUT)
@@ -500,6 +517,7 @@ class LiveSources:
         self.cache = cache
         self.root = root
         self._peeled: dict[tuple[str, str], str | None] = {}
+        self._tags: dict[str, dict[str, str]] = {}
         self._token_read = False
         self._token: str | None = None
         self._candidate_metadata: dict[tuple[str, str, str], str] = {}
@@ -513,6 +531,11 @@ class LiveSources:
             out = _run(["git", "ls-remote", self.url(repo), f"refs/tags/{tag}", f"refs/tags/{tag}^{{}}"]).stdout
             self._peeled[(repo, tag)] = parse_ls_remote(out, tag)
         return self._peeled[(repo, tag)]
+
+    def tags_at(self, repo: str, commit: str) -> list[str]:
+        if repo not in self._tags:
+            self._tags[repo] = parse_tags(_run(["git", "ls-remote", "--tags", self.url(repo)]).stdout)
+        return sorted(tag for tag, at in self._tags[repo].items() if at == commit)
 
     def branch(self, repo: str, branch: str) -> str | None:
         out = _run(["git", "ls-remote", self.url(repo), f"refs/heads/{branch}"]).stdout.split()
@@ -772,6 +795,17 @@ def discover(services: dict[str, dict[str, Any]], sources: Sources, *, source_ca
         for dep in manifest_deps(sources, repo, commit, ref, prefix):
             if dep.repo == repo:
                 continue
+            if dep.kind == "rev" and SHA.fullmatch(dep.ref):
+                # A full commit is a tag when exactly one tag of the repo peels to it (kn-shell
+                # names kn-sdk-web by the commit of a release): the distribution records the tag.
+                at = sources.tags_at(dep.repo, dep.ref)
+                if len(at) != 1:
+                    found.problems.append(
+                        f"{dep.where} names {dep.repo} by rev {dep.ref!r}, which "
+                        + (f"{len(at)} tags name: {', '.join(at)}" if at else "no tag names")
+                    )
+                    continue
+                dep = Dep(dep.repo, "tag", at[0], dep.where, dep.url)
             if dep.kind != "tag":
                 found.problems.append(f"{dep.where} names {dep.repo} by {dep.kind} {dep.ref!r}, not a tag")
                 continue
