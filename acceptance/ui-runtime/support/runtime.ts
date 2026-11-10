@@ -31,7 +31,9 @@ export async function api(request: APIRequestContext, method: 'GET' | 'POST' | '
   const reply = await credentialRequest(url, () => request.fetch(url, {
     method, headers: { Accept: 'application/vnd.api+json', Authorization: `Bearer ${token}`,
       ...(body === undefined ? {} : { 'Content-Type': 'application/vnd.api+json' }), ...options.headers },
-    data: body === undefined ? undefined : JSON.stringify(body), failOnStatusCode: false, timeout: options.timeout ?? 5000,
+    // 30 s by default, as the suite's slow calls pass: a 5 s budget failed a DELETE during a
+    // 6.7 s database stall (gate 42808228438, split).
+    data: body === undefined ? undefined : JSON.stringify(body), failOnStatusCode: false, timeout: options.timeout ?? 30_000,
   }), method);
   const text = await credentialText(reply);
   let parsed: unknown = {};
