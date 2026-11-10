@@ -47,6 +47,7 @@ import {
   runNow,
   runSteps,
 } from '../support/flows';
+import { registerSecret } from '../support/run-secrets';
 import { forSlice } from '../support/slices';
 
 const TOOLS = ['record.create', 'record.update', 'record.delete', 'record.query', 'record.aggregate'] as const;
@@ -413,7 +414,8 @@ test.describe('P3.06 record tools', forSlice('p3/06'), () => {
       { name: 'title', type: 'STRING' },
       { name: 'note', type: 'STRING', encrypted: true },
     ]);
-    const canary = uniqueName('canary');
+    // An encrypted field's value: in the run's secret inventory, so a leak into the output is found.
+    const canary = registerSecret(uniqueName('canary'));
     const title = uniqueName('sealed');
     await postRecord(request, admin, target, { title, note: canary });
     const created = await createFlow(request, admin, {

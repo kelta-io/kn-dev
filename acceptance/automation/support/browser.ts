@@ -7,10 +7,29 @@
  *   UI_USERNAME     tenant A's admin (the API_TOKEN user), signing in through the shell's real
  *   UI_PASSWORD     OIDC form. The password is registered as a run secret.
  *   UI_SECURE_ORIGINS  as in acceptance/ui-runtime (playwright.config.ts).
+ *
+ * The browser cases take `test` from here: its `context` registers every authentication secret
+ * the browser sends or receives (the authorization code, the access, ID and refresh tokens, the
+ * session cookies) with the run's secret inventory, as acceptance/ui-runtime's does
+ * (../../identity/support/auth-secret-capture.ts). A case that uses only `request` opens no
+ * browser.
  */
-import { expect, type Page } from '@playwright/test';
+import { test as base, expect, type Page } from '@playwright/test';
 
-import { registerRunSecret } from '../../support/run-secrets.mjs';
+import { captureAuthSecrets } from '../../identity/support/auth-secret-capture';
+import { registerSecret } from './run-secrets';
+
+/** `test` whose browser context captures its authentication secrets until the case ends. */
+export const test = base.extend({
+  context: async ({ context }, use) => {
+    const capture = await captureAuthSecrets(context);
+    try {
+      await use(context);
+    } finally {
+      await capture.finish();
+    }
+  },
+});
 
 function required(name: string): string {
   const value = process.env[name];
@@ -33,8 +52,7 @@ export function uiPath(route: string): string {
 /** Signs tenant A's admin in through the shell, as acceptance/ui-runtime's signIn does. */
 export async function signIn(page: Page): Promise<void> {
   const username = adminLogin();
-  const password = required('UI_PASSWORD');
-  registerRunSecret(password);
+  const password = registerSecret(required('UI_PASSWORD'));
   await page.goto(uiPath('/login'));
   const input = page.locator('#username');
   const start = page.getByTestId('login-page').locator('button[type="button"]').first();

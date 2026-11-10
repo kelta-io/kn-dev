@@ -9,6 +9,7 @@
 import { expect, type APIRequestContext } from '@playwright/test';
 
 import { call, create, resourceOf, show, uniqueName, type ApiResult, type Client, type Resource } from './api';
+import { registerSecret } from './run-secrets';
 
 /** The tenant credential type slice p3/05 ships (spec p3 → Decisions, Q5). */
 export const GITHUB_TOKEN = 'github-token';
@@ -17,10 +18,11 @@ export const SMTP_LOGIN = 'smtp-login';
 
 /**
  * A recognisable secret value. Every case greps whole answers for it, so a leak anywhere in a
- * document (an attribute, `meta`, an error's detail) fails the case.
+ * document (an attribute, `meta`, an error's detail) fails the case. It is registered with the
+ * run's secret inventory (./run-secrets.ts), so a leak into the retained output fails the scan.
  */
 export function canary(): string {
-  return `kn-canary-${uniqueName('secret').replace(/_/g, '-')}`;
+  return registerSecret(`kn-canary-${uniqueName('secret').replace(/_/g, '-')}`);
 }
 
 /** The raw text of an answer, for leak checks. */

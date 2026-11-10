@@ -61,6 +61,7 @@ import {
   type Connection,
 } from '../support/git';
 import { writeTenantSetting } from '../support/retention';
+import { registerSecret } from '../support/run-secrets';
 import { forSlice } from '../support/slices';
 import { expectNoLeak, rawOf } from '../support/vault';
 
@@ -375,7 +376,7 @@ test.describe('P3.15 git connector', forSlice('p3/15'), () => {
   test('a rejected token fails REJECTED and appears in no answer', async ({ request }) => {
     const git = need(gitAdmin, GIT_ENV);
     const repo = await createRepo(request);
-    const wrong = `github_pat_${uniqueName('wrong').replace(/_/g, '')}`;
+    const wrong = registerSecret(`github_pat_${uniqueName('wrong').replace(/_/g, '')}`);
     connection = await connect(request, git, repo, { token: wrong });
     const posted = await postPush(request, git);
     expect(posted.status, show(posted)).toBe(201);
