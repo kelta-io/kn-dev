@@ -1377,7 +1377,7 @@
       "method": "GET",
       "path": "/api/flow-runs",
       "operationId": "listFlowRuns",
-      "caller": "admin",
+      "caller": "member",
       "body": false,
       "families": [
         "fields",
@@ -1414,6 +1414,29 @@
       "familyParameters": [],
       "parameters": [],
       "success": 201,
+      "file": "openapi/core/flow-runs.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/flow-runs/_aggregate",
+      "operationId": "aggregateFlowRuns",
+      "caller": "member",
+      "body": false,
+      "families": [
+        "filter"
+      ],
+      "familyParameters": [
+        "filter[collection]",
+        "filter[record]"
+      ],
+      "parameters": [
+        {
+          "name": "groupBy",
+          "required": false
+        }
+      ],
+      "success": 200,
       "file": "openapi/core/flow-runs.yaml"
     },
     {

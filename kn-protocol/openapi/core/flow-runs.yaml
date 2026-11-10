@@ -7,7 +7,8 @@ info:
   description: 'Flow runs and their step logs (kn-dev spec p3/03). `flow-runs` and `flow-run-steps` are system collections
     served by the generic record routes (`openapi/core/records.yaml`): list grammar, sparse fieldsets and `include` as for
     any collection. Both are read with `MANAGE_WORKFLOWS` only (C15): a run''s input, output and snapshots may hold values
-    the reader''s field security hides. Launch and retry are creates, cancel is an update; a step is never written by a client.
+    the reader''s field security hides. A record''s readers read its runs'' status only, through the record scope below
+    (kn-dev spec p3/12 C6). Launch and retry are creates, cancel is an update; a step is never written by a client.
 
 
     A run executes one state per queue job, its run state saved between steps (C4). Its `trigger` is `schemas/flows/flow-run-trigger.v1.schema.json`,
@@ -51,7 +52,26 @@ info:
     it at its due time, on its signal or at its timeout (C4). A wait in a parallel branch or a map item makes that child run
     `WAITING`; the parent stays `RUNNING` (C12). Signals (`flow-signals`) are sent to a root run with `POST /api/flow-signals`:
     the oldest wait in the run tree waiting for that name and key takes it at once, else it is `PENDING` until a wait starts
-    (C9). When a run becomes final, its `PENDING` signals become `DISCARDED` (C13).'
+    (C9). When a run becomes final, its `PENDING` signals become `DISCARDED` (C13).
+
+
+    A run serves `flowDisplayName`, its pinned version''s `displayName`, or its `flowName` when the version has none
+    (kn-dev spec p3/12 C7).
+
+
+    A record''s readers read its runs, projected (kn-dev spec p3/12 C6): for a signed-in user without `MANAGE_WORKFLOWS`,
+    `GET /api/flow-runs` and `GET /api/flow-runs/_aggregate` are the record scope when, and only when, the query has
+    exactly one `filter[collection]` (or `filter[collection][eq]`) and exactly one `filter[record]` (or `filter[record][eq]`),
+    each a single value. The scope runs the record''s read gate as the caller first: an unknown collection or a record the
+    caller cannot read answers an empty page. The page holds that record''s runs that are not `test` and have no `parentRun`,
+    less a run whose pinned version has a `record` trigger with `fields` or a `condition` naming a field the caller cannot
+    read (the condition''s field references, its formula fields'' included). Each run serves only `status`, `flowName`,
+    `flowDisplayName`, `trigger` reduced to `{"type"}`, `queuedAt`, `startedAt` and `finishedAt`, the relationships
+    `actor` and `record` with `data` only, and `links.self`; no `meta`. Every other attribute and relationship is a hidden
+    field of the read (kn-dev spec p2/24): dropped from `fields[flow-runs]`, `403 FORBIDDEN` with `source.parameter` in
+    `filter`, `sort`, `groupBy`, a measure or `include`; so is `trigger`, whose stored value holds more than its `type`.
+    `include=actor` and `include=record` follow each target''s own read scope. `GET /api/flow-runs/{id}`, its steps and
+    signals, and a realtime subscription to `flow-runs` stay `MANAGE_WORKFLOWS`-only.'
 servers:
 - url: /{tenantSlug}
   variables:
@@ -63,12 +83,21 @@ paths:
   /api/flow-runs:
     get:
       operationId: listFlowRuns
-      x-kn-caller: admin
-      summary: Flow runs (`MANAGE_WORKFLOWS`).
-      description: 'Test runs (`test: true`) are listed only with `filter[test]=true`: without a `filter[test]` the list has
-        `filter[test]=false` (C18). Child runs have `parentRun`; a scheduled run has `jobRun`. `filter[status]=WAITING` lists
-        the runs at a wait (spec p3/08 C5). `filter[collection]` and `filter[record]` come together and list the runs of
-        one record (kn-dev spec p3/07 C8): either alone is `400 required` at the other.'
+      x-kn-caller: member
+      summary: Flow runs (`MANAGE_WORKFLOWS`), or one record's runs, projected, for the record's readers (kn-dev spec p3/12
+        C6).
+      description: 'With `MANAGE_WORKFLOWS`: test runs (`test: true`) are listed only with `filter[test]`, with or without
+        an operator: without one the list has `filter[test]=false` (C18). Child runs have `parentRun`; a scheduled run has
+        `jobRun`. `filter[status]=WAITING` lists the runs at a wait (spec p3/08 C5). `filter[collection]` and `filter[record]`
+        come together and list the runs of one record (kn-dev spec p3/07 C8): either alone is `400 required` at the other.
+
+
+        Without `MANAGE_WORKFLOWS`, a signed-in user reads the record scope (kn-dev spec p3/12 C6, `info`): exactly one
+        `filter[collection]` or `filter[collection][eq]` and exactly one `filter[record]` or `filter[record][eq]`, each a
+        single value. Another operator on either (`neq`, `in`, `isnull`, `contains`, `ieq`, …), a repeat or a value list is
+        `400 INVALID_QUERY` with `source.parameter` before any read; a query without both is `403 FORBIDDEN`. The scope
+        leaves out test runs itself and adds no `filter[test]`: `filter[test]` names a hidden field (`403`). A guest is refused
+        on every `flow-runs` path.'
       parameters:
       - name: filter[flow]
         in: query
@@ -103,13 +132,15 @@ paths:
       - name: filter[collection]
         in: query
         required: false
-        description: A collection's name; only with `filter[record]` (spec p3/07 C8).
+        description: A collection's name; only with `filter[record]` (spec p3/07 C8). The record scope takes it with `eq`
+          only, one value (kn-dev spec p3/12 C6).
         schema:
           type: string
       - name: filter[record]
         in: query
         required: false
-        description: A record's id; only with `filter[collection]` (spec p3/07 C8).
+        description: A record's id; only with `filter[collection]` (spec p3/07 C8). The record scope takes it with `eq` only,
+          one value (kn-dev spec p3/12 C6).
         schema:
           type: string
       - $ref: ../common/jsonapi.yaml#/components/parameters/fieldsByType
@@ -159,11 +190,13 @@ paths:
         user, the caller''s profile must give every grant the actor''s profile gives, else `403 RUN_AS_NOT_PERMITTED`.
 
 
-        A launch of a flow whose trigger config names a `collection` (a record flow, kn-dev spec p3/07 C9) may also name
-        `record`, a record of that collection read as the caller: `404` when it is unknown or the caller cannot read it,
-        `400 reference` at `/data/relationships/record` for a record of another collection. The run''s `$.record` is that
-        record as the caller reads it, `$.trigger` stays `{"type": "launch"}`. `record` in a launch of any other flow, or in
-        a retry, is `400 recordNotAllowed` at `/data/relationships/record`.'
+        A launch of a flow whose trigger config names a `collection` (a record flow, kn-dev spec p3/07 C9, or a manual flow
+        that declares one, kn-dev spec p3/12 C8) may also name `record`, a record of that collection read as the caller, once
+        the launch''s own checks pass: `404` when it is unknown or the caller cannot read it, one answer for both; `400
+        reference` at `/data/relationships/record` for a record of another collection, an unknown collection''s name
+        included. The run''s `$.record` is that record as the caller reads it at the launch, `$.trigger` stays `{"type":
+        "launch"}`, and a retry keeps both. `record` in a launch of any other flow, or in a retry, is `400 recordNotAllowed`
+        at `/data/relationships/record`. A launch without `record` stays allowed (`$.record` absent).'
       requestBody:
         required: true
         content:
@@ -198,6 +231,58 @@ paths:
         '409':
           $ref: ../common/jsonapi.yaml#/components/responses/Error
         '415':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '406':
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        '503':
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+  /api/flow-runs/_aggregate:
+    get:
+      operationId: aggregateFlowRuns
+      x-kn-caller: member
+      summary: Counts and measures per group over the runs a list would return (spec p2/03 → Aggregate contract), or over one
+        record's runs for its readers (kn-dev spec p3/12 C6).
+      description: 'The generic aggregate (`openapi/core/records.yaml`) of `flow-runs`. With `MANAGE_WORKFLOWS` it reads every
+        run; it adds no `filter[test]`. Without it, a signed-in user reads the record scope of `GET /api/flow-runs` (same
+        filters, same `400` and `403` answers): a hidden field in `filter`, `groupBy` or a measure is `403 FORBIDDEN` with
+        `source.parameter` (kn-dev spec p2/24), so a reader groups by `status`, `flowName`, `flowDisplayName`, `queuedAt`,
+        `startedAt`, `finishedAt`, `actor` or `record` only.'
+      parameters:
+      - name: filter[collection]
+        in: query
+        required: false
+        description: As on `GET /api/flow-runs`.
+        schema:
+          type: string
+      - name: filter[record]
+        in: query
+        required: false
+        description: As on `GET /api/flow-runs`.
+        schema:
+          type: string
+      - name: groupBy
+        in: query
+        required: false
+        description: Comma-separated field names (spec p2/03).
+        schema:
+          type: string
+      responses:
+        '200':
+          description: One `record-aggregates` resource.
+          headers:
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                - $ref: ../../schemas/core/record-aggregate.v1.schema.json#/$defs/document
+        '400':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '401':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '403':
           $ref: ../common/jsonapi.yaml#/components/responses/Error
         '406':
           $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
@@ -671,7 +756,8 @@ components:
                   type: object
                   required:
                   - data
-                  description: The record a launch runs against (spec p3/07 C9).
+                  description: The record a launch runs against (spec p3/07 C9), for a flow whose trigger config names a
+                    `collection` (a `record` trigger, or a `manual` one that declares it, kn-dev spec p3/12 C8).
                   properties:
                     data:
                       type: object

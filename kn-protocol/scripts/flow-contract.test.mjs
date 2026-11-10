@@ -554,3 +554,67 @@ test('the slice p3/07 constraints, filters and launch relationship are published
   assert.deepEqual(relationships.properties.record.properties.data.required, ['type', 'id'])
   assert.match(runs.info.description, /`WRITER`/)
 })
+
+// Approvals in the app (kn-dev spec p3/12): a record's readers read its runs, projected (C6), a run's
+// flowDisplayName (C7), and a manual flow that declares its collection (C8).
+
+const manualTriggerType = {
+  key: 'manual',
+  displayName: 'Manual',
+  description: 'Started by the launch API or by a scheduled job of the flow.run job type.',
+  configSchema: {
+    type: 'object',
+    additionalProperties: false,
+    properties: {
+      collection: { type: 'string', maxLength: 100, 'x-kn-ref': { type: 'collections', by: 'key', scope: 'tenant', onDelete: 'restrict' } },
+    },
+  },
+  requiresRunAs: false,
+  inputSchemaAllowed: true,
+  runState: { type: 'object', properties: { input: { type: 'object' }, trigger: { type: 'object' }, record: { type: 'object' } }, required: ['trigger', 'input'] },
+  since: 'p3/02',
+}
+
+test('a manual flow may declare its collection, a graph edge as the record trigger names one (C8)', () => {
+  assert.ok(checkTriggerType(manualTriggerType), JSON.stringify(checkTriggerType.errors))
+  const meta = read('schemas/config/config-type-schema.v1.schema.json')
+  const checkRef = ajv.compile({ $defs: meta.$defs, $ref: '#/$defs/ref' })
+  assert.ok(checkRef(manualTriggerType.configSchema.properties.collection['x-kn-ref']))
+  assert.deepEqual(manualTriggerType.configSchema.properties.collection['x-kn-ref'], recordTriggerType.configSchema.properties.collection['x-kn-ref'])
+  assert.ok(checkTrigger({ type: 'manual', config: { collection: 'invoices' } }))
+  assert.ok(checkTrigger({ type: 'manual', config: {} }), 'the collection is optional')
+  assert.match(triggerTypes.description, /p3\/12 C8/)
+  assert.ok(checkRunTrigger({ type: 'launch' }), "a launch's trigger stays launch")
+})
+
+test('a launch names a record of its flow collection, after its own checks (C8)', () => {
+  const runs = YAML.parse(readFileSync(new URL('../openapi/core/flow-runs.yaml', import.meta.url), 'utf8'))
+  const launch = runs.paths['/api/flow-runs'].post.description
+  for (const phrase of [/manual flow\s+that declares one/, /one answer for both/, /unknown collection''?s name\s+included/, /retry keeps both/, /without `record` stays allowed/]) {
+    assert.match(launch, phrase)
+  }
+  assert.match(runs.components.schemas.create.properties.data.properties.relationships.properties.record.description, /p3\/12 C8/)
+})
+
+test("a record's readers read its runs projected, on the list and its aggregate (C6, C7)", () => {
+  const runs = YAML.parse(readFileSync(new URL('../openapi/core/flow-runs.yaml', import.meta.url), 'utf8'))
+  const list = runs.paths['/api/flow-runs'].get
+  const aggregate = runs.paths['/api/flow-runs/_aggregate']?.get
+  assert.ok(aggregate, 'the aggregate is declared')
+  for (const op of [list, aggregate]) {
+    assert.equal(op['x-kn-caller'], 'member')
+    const names = op.parameters.map((p) => p.name).filter(Boolean)
+    for (const name of ['filter[collection]', 'filter[record]']) assert.ok(names.includes(name), name)
+    assert.ok(op.responses['400'] && op.responses['403'])
+  }
+  assert.match(list.description, /`400 INVALID_QUERY`/)
+  assert.match(list.description, /without both is `403 FORBIDDEN`/)
+  assert.match(list.description, /`filter\[test\]` names a hidden field/)
+  const info = runs.info.description
+  for (const name of ['status', 'flowName', 'flowDisplayName', 'queuedAt', 'startedAt', 'finishedAt']) assert.match(info, new RegExp(`\`${name}\``))
+  assert.match(info, /`trigger` reduced to `\{"type"\}`/)
+  assert.match(info, /`actor` and `record` with `data` only/)
+  assert.match(info, /no `meta`/)
+  assert.match(info, /`flowDisplayName`, its pinned version''?s `displayName`/)
+  for (const path of ['/api/flow-runs/{id}', '/api/flow-runs/{id}/steps']) assert.equal(runs.paths[path].get['x-kn-caller'], 'admin', path)
+})
