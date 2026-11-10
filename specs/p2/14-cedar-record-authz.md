@@ -137,10 +137,10 @@ users never bypass read-only, protected-record or other metadata guards.
   published snapshot. On expiry it answers `503 SERVICE_UNAVAILABLE` with `Retry-After: 1`
   (spec p1/10 → "A 503 means retry"), never `403` and never an allow. The wait is not a grace
   period and not a request-side fill: it fetches nothing, serves no old snapshot, and the
-  decision is made only on a snapshot that is current by the rules above. Unknown tenant,
-  transport disconnected, missing entry and a usable snapshot keep their existing answers
-  (`403` on deny, instantly). A real deny on a current snapshot is still
-  `403`. The wait ends early when the transport disconnects. Milestone p2-b5: one failed reload of one
+  decision is made only on a snapshot that is current by the rules above. A usable snapshot
+  keeps its existing answer (`403` on deny, instantly); transport disconnected, a missing entry
+  and a wait of `0` answer `503` at once (amendment 2026-11-10 below). A real deny on a current
+  snapshot is still `403`. The wait ends early when the transport disconnects. Milestone p2-b5: one failed reload of one
   tenant recreates the consumer and reloads every tenant, so a tenant creation closed all admission
   for about four seconds; that is why the wait covers a resynchronization and defaults to the settle
   budget. The default stays below the 5 s settle
@@ -197,8 +197,8 @@ users never bypass read-only, protected-record or other metadata guards.
   so both the wait and the re-check after a deny see it. The request window is the convergence
   window above, unchanged in length, setting and answers: a request waits for the publication,
   then the unchanged check runs both sets; on expiry `503 SERVICE_UNAVAILABLE` with
-  `Retry-After: 1`. A wait of `0` and a disconnected transport keep their immediate `403`, as in
-  that window. No path allows on the old set: **the old platform set is not served during the
+  `Retry-After: 1`. A wait of `0` and a disconnected transport answer `503` at once, as in that
+  window (amendment 2026-11-10 below). No path allows on the old set: **the old platform set is not served during the
   reload** (C5: a `forbid` being installed must not lose to the set it replaces). What stays open
   is each tenant's own current snapshot, so the cost is one fetch, whatever the tenant count. Any
   failure of that load (the fetch fails, the set is refused, the reply is older than the event's
@@ -218,9 +218,46 @@ users never bypass read-only, protected-record or other metadata guards.
   `pipeline::tests::route_policy_event_leaves_tenant_snapshots_and_caches_open`,
   `::route_policy_event_waits_and_decides_on_the_new_set_never_the_old`,
   `::route_policy_event_failed_fetch_closes_every_tenant_until_reloaded` (fetch, refused, older),
-  `::route_policy_event_without_a_wait_denies_at_once`,
+  `::route_policy_event_without_a_wait_is_503_at_once`,
   `::route_policy_event_and_backstop_overlap_cannot_strand_admission`,
   `::reloaded_still_closes_every_tenant_before_it_reloads`.
+- **A snapshot that cannot decide is `503`, never `403` (2026-11-10, gate 42808228438).** The
+  rules above still answered `403 Access denied` whenever the edge's snapshot could not decide
+  and no wait applied: a disconnected transport, a tenant entry or document not loaded yet (a
+  tenant created through another replica and routable by slug before its lifecycle event), a
+  wait of `0`, a closed platform set. A snapshot that published while the check read it was
+  worse: the pipeline saw nothing pending, so the deny taken on the closed snapshot stood. Gate
+  42808228438 (split) logged about 411 such denials in one run;
+  `acceptance/identity/tests/refresh.spec.ts` got `403` for a new tenant's admin. A client
+  takes a `403` as a real denial, while core answers busy `503` with `Retry-After` in the same
+  situation. Amended rule:
+  - Only a usable, current snapshot (both sets) decides. Its refusals stay `403 FORBIDDEN`: a
+    missing grant, a policy deny, a Cedar diagnostic (above), an inactive principal, or a
+    profile the snapshot does not hold.
+  - Every other state answers `503 SERVICE_UNAVAILABLE` with `Retry-After: 1` (kn-edge
+    `EdgeError::PolicyUnavailable`). These states are transport disconnected, follower
+    resynchronizing, entry or document missing, snapshot closed or below its minimum, and the
+    platform set closed. It is never an allow and never an `access.denied` event (p2/11). Fail
+    closed is unchanged.
+  - An undecided answer is never kept as a deny. With a refresh pending, the edge waits for the
+    publication as above and decides again. With nothing pending, it checks once more on the
+    snapshot installed now, which covers a publication during the check. A second undecided
+    answer, a wait of `0` and expiry answer `503`. Confirm-before-deny still runs only on a real
+    deny.
+  - The guest gate is unchanged (p2/25): `503` for a closed tenant that had guests, else `401`.
+  - Test map: Edge `tenant_policies::tests::a_disconnected_transport_is_503_not_403`,
+    `::a_resynchronizing_follower_is_503_not_403`,
+    `::a_closed_behind_or_failed_snapshot_is_503_not_403`,
+    `::a_tenant_not_loaded_here_is_503_not_403`, `::a_closed_platform_set_is_503_not_403`,
+    `::only_a_usable_snapshot_answers_403`;
+    `pipeline::tests::a_snapshot_published_during_the_check_is_decided_again`,
+    `::an_undecided_check_with_nothing_pending_is_503_after_one_more_check`,
+    `::a_snapshot_closed_at_the_check_is_waited_for_then_decided`,
+    `::a_closed_tenant_snapshot_without_a_wait_is_503_at_once`,
+    `::a_new_tenant_before_its_policy_load_is_503_then_decided`;
+    `errors::tests::an_undecided_route_check_is_503_with_retry_after` (kelta-io/kn-edge#61).
+    The acceptance cases of observed loss (`acceptance/authz/tests/runtime-faults.spec.ts`,
+    `acceptance/platform/tests/lost-event.spec.ts`) already accept `403` or `503`.
 
 ### Read/write integration and partial evaluation
 
@@ -388,7 +425,7 @@ callbacks, and only a fresh denied generation on both controllers. See Core
 
 | Fault/race rows above | Concrete fixture |
 |---|---|
-| Convergence window | Edge `tenant_policies::tests::request_waits_for_pending_refresh_then_checks_the_published_snapshot`, `::wait_expiry_is_503_retry_after_never_403_or_allow`, `::revoke_published_during_wait_denies`, `::zero_wait_keeps_the_immediate_answer`, `::follower_loss_ends_the_wait`. Dev `acceptance/authz` setup calls after a config write no longer see `403`. |
+| Convergence window | Edge `tenant_policies::tests::request_waits_for_pending_refresh_then_checks_the_published_snapshot`, `::wait_expiry_is_503_retry_after_never_403_or_allow`, `::revoke_published_during_wait_denies`, `::zero_wait_keeps_the_immediate_answer` (an undecided `503`, amendment 2026-11-10), `::follower_loss_ends_the_wait`. Dev `acceptance/authz` setup calls after a config write no longer see `403`. |
 | Transaction serialization/rollback | Core `authz_it/revisions.rs`: `revision_is_transactional_and_bumps_once_per_transaction`, `revision_serializes_concurrent_writers_in_commit_order`, and package/input/exhaustion cases |
 | Repeatable input snapshot and obsolete build | Core `authz_it/lifecycle_builds.rs`: `actual_replica_dispatchers_ignore_pending_duplicates_and_discard_revoked_snapshot_builds`; real broker/config handlers, paused SQL readers and locked relay partitions |
 | Loss before remote revoke | Core `authz_it/runtime_faults.rs`: `two_core_replicas_close_on_observed_loss_and_recover_to_committed_revoke`; two production HTTP processes and an actual broker restart |
