@@ -284,6 +284,21 @@ All have the forced `tenant_isolation` policy. A worker's claim is one `Platform
 `job-claim` across tenants (as the outbox relay), under an advisory lock of class `0x6b6a6f62`;
 everything a job does runs in its tenant's `TenantTx`.
 
+### Approvals (migration 0061, kn-dev spec p3/11)
+
+| Table | Holds |
+|---|---|
+| `approval_process` | the `approval-processes` config rows: the collection (by name), `order`, the entry `condition`, `record_editability`, `submitter_field`, `allow_recall`, `allow_self_approval`, and the JSON `steps` and `field_updates` |
+| `approval_request` | one submission of one record, keyed by `collection_name` (a collection's name is immutable) and `record_id`: status, comments, the current step, who submitted and completed it, `record_editability`, and `pinned`, the process as submitted (never served) |
+| `approval_assignment` | one approver of one started step: `request_id` (`ON DELETE CASCADE`), `approver_id`, status, `step`, `step_index`, the request's `collection_name`, `record_id` and `submitted_by` copied in, the comment and `decided_at` |
+
+All three have the forced `tenant_isolation` policy. The partial unique index
+`approval_request_pending (tenant_id, collection_name, record_id) WHERE status = 'PENDING'` holds
+one pending request per record and is what the record lock probes (C11) on every update and
+delete. A deleted process leaves its final requests (`ON DELETE SET NULL (process_id)`); its
+delete guard waits for the pending ones. `data_record_version` gains `approval_request_id` (the
+request an approval's write went through, C10), and its `change_source` CHECK adds `APPROVAL`.
+
 ### Security audit (migration 0021, spec p2/11)
 
 | Table | Holds |

@@ -1,5 +1,6 @@
 # The seeded setup hub entries (spec p2/41 C6): every area-setup row of core's package with a
 # setupCategory, as '<route name> <category>', by name. ui_routes::tests::seeded_hub_entries_match_the_golden.
+core.approvals automation
 core.collections dataModel
 core.components userInterface
 core.config-dictionary dataModel

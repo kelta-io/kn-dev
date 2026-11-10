@@ -110,6 +110,9 @@ mod tests {
         // Spec p1/03's tenant tables get the same one policy; its platform tables none.
         let expected: Vec<(String, String)> = [
             "activity_source",
+            "approval_assignment",
+            "approval_process",
+            "approval_request",
             "audit_event",
             "audit_intake_key",
             "audit_pending",
@@ -243,8 +246,12 @@ mod tests {
         // `ui_route` and `ui_setup_category` are tenant tables. Spec p2/06's `quota_usage` is a
         // tenant table. Spec p2/09's `component` is a tenant table too, and so are spec p3/01's
         // `job_*` tables and `scheduled_job` (a worker's claim reads the queue in a `PlatformTx`).
+        // Kn-dev spec p3/11's `approval_*` tables are tenant tables.
         let tables = [
             "activity_source",
+            "approval_assignment",
+            "approval_process",
+            "approval_request",
             "audit_event",
             "audit_intake_key",
             "audit_pending",

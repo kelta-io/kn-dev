@@ -247,8 +247,8 @@ disabled and keeps the package's hash, so it reads as modified and an upgrade ke
 ## Setup-grade permissions and author limits (spec p2/41)
 
 - **Setup-grade.** The embedded permission catalog states `setupGrade` on every row (a package
-  check); all but `API_ACCESS`, `MANAGE_LISTVIEWS`, `VIEW_CREDENTIALS` and `MANAGE_APPROVALS`
-  are setup-grade, and no seeded ordinary member's profile (`API_ACCESS` without `VIEW_SETUP`)
+  check); all but `API_ACCESS`, `MANAGE_LISTVIEWS` and `VIEW_CREDENTIALS` are setup-grade
+  (`MANAGE_APPROVALS` is admin-grade since kn-dev spec p3/11 C17), and no seeded ordinary member's profile (`API_ACCESS` without `VIEW_SETUP`)
   holds one (`no_ordinary_profile_holds_a_setup_grade_permission`). Code reads the flag from the
   binary's catalog (`core_model::registry::setup_grade_permissions`), never from a row: a setup
   row must list at least one and only those on a write (`routeSetupPermission`); on a manifest

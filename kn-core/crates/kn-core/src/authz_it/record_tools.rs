@@ -68,7 +68,7 @@ async fn author(h: &Harness, crud: Value) -> (String, String, String, Uuid) {
 
 /// Waits until `user`'s `/me/permissions` attributes pass `check`: the profile's bundle reached
 /// the process.
-async fn converged(h: &Harness, user: Uuid, check: impl Fn(&Value) -> bool) {
+pub(super) async fn converged(h: &Harness, user: Uuid, check: impl Fn(&Value) -> bool) {
     let path = format!("/{}/api/me/permissions", h.b.slug);
     for _ in 0..200 {
         let (status, body) = h.get(&path, &h.b, user).await;

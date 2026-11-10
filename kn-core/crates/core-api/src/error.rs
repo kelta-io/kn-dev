@@ -436,6 +436,7 @@ impl From<WriteError> for ApiError {
                 "READ_ONLY_COLLECTION",
                 &[("collection", &collection)],
             ),
+            WriteError::MethodNotAllowed(method) => Self::method_not_allowed(method),
             WriteError::ConfirmationRequired { detail, meta } => {
                 Self::new(status, "CONFIRMATION_REQUIRED", detail).with_meta(meta)
             }

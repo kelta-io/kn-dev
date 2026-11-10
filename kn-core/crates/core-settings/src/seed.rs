@@ -358,6 +358,11 @@ mod tests {
         ("flows.run.max-state-bytes", r#"262144"#, "P T", "admin", false),
         ("flows.map.max-items", r#"1000"#, "P T", "admin", false),
         ("flows.map.max-concurrency", r#"10"#, "P T", "admin", false),
+        // Kn-dev spec p3/11 C1.
+        ("approvals.max-steps", r#"20"#, "P T", "admin", false),
+        ("approvals.max-approvers-per-step", r#"10"#, "P T", "admin", false),
+        ("approvals.max-field-updates", r#"50"#, "P T", "admin", false),
+        ("approvals.comment-max-length", r#"2000"#, "P T", "admin", false),
         ("flows.step-log.max-snapshot-bytes", r#"65536"#, "P T", "admin", false),
         // Kn-dev spec p3/06 C9.
         ("flows.record-query.page-size", r#"200"#, "P T N", "admin", false),

@@ -79,6 +79,13 @@ pub fn version(
             Relationship::to_one(Some(Identifier::new("flow-runs", run.to_string()))),
         );
     }
+    // Kn-dev spec p3/11 C10: an approval outcome's write names its request.
+    if let Some(request) = version.approval_request {
+        resource = resource.relationship(
+            "approvalRequest",
+            Relationship::to_one(Some(Identifier::new("approval-requests", request.to_string()))),
+        );
+    }
     resource.build()
 }
 

@@ -48,6 +48,9 @@ audit fields first, R2). How they are defined, checked and installed:
 | [`credentials`](#credentials) | `credential` | core package | `config` |
 | [`credential-tests`](#credential-tests) | `credential_test` | core package | `log` |
 | [`config-git-pushes`](#config-git-pushes) | `config_git_push` | core package | `log` |
+| [`approval-processes`](#approval-processes) | `approval_process` | core package | `config` |
+| [`approval-requests`](#approval-requests) | `approval_request` | core package | `log` |
+| [`approval-assignments`](#approval-assignments) | `approval_assignment` | core package | `log` |
 | [`message-templates`](#message-templates) | `message_template` | kn-notify package | `config` |
 
 ## `tenants`
@@ -1036,6 +1039,85 @@ Saves to git · table `config_git_push` · core package · kind `log` · tenancy
 | `contentSentAt` | `DATETIME` | `content_sent_at` |  | When file content first left for GitHub (audited config-git.content-sent). |
 | `finishedAt` | `DATETIME` | `finished_at` |  | When the push ended. |
 | `requestedBy` | `LOOKUP` → `users` | `requested_by_id` |  | The user who asked. |
+
+## `approval-processes`
+
+How a user collection's records are approved (kn-dev spec p3/11 C1, C2, C9): which records a process applies to, its ordered steps and their approvers, and the field updates each outcome writes. One document, saved and versioned at once. A save checks every field update as its writer (C12). Written with MANAGE_APPROVALS; read by approvals admins and by every definer of collections (CUSTOMIZE_APPLICATION, MODIFY_ALL_DATA), whose definitions a process names (B15).
+
+Approval processes · table `approval_process` · core package · kind `config` · tenancy `tenant` · natural key `name`
+
+Immutable: `name`, `collection`.
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `name` | `STRING` | `name` | required, unique, ≤ 100 chars, pattern `^[a-z0-9][a-z0-9._-]{0,99}$` | The natural key, unique per tenant; what a flow's approval.submit names. Immutable. |
+| `displayName` | `STRING` | `display_name` | required, ≤ 100 chars |  |
+| `description` | `STRING` | `description` | ≤ 1000 chars |  |
+| `collection` | `STRING` | `collection` | required, ≤ 63 chars | The user collection whose records it routes, by name. Immutable after create; the collection cannot be deleted while a process names it. |
+| `active` | `BOOLEAN` | `active` | required, default `true` | An inactive process never applies. Deactivating changes no pending request (C4). |
+| `order` | `INTEGER` | `order` | required, default `0` | Without a named process, submit takes the collection's first active process that applies, by order, then name (C3). |
+| `condition` | `TEXT` | `condition` | ≤ 4000 chars | A BOOLEAN formula over the collection: the process applies only to a record for which it is true. Absent: every record. |
+| `recordEditability` | `STRING` | `record_editability` | required, default `"LOCKED"`, one of LOCKED, ADMIN_ONLY | While a request is pending: LOCKED, nobody but a platform writer updates or deletes the record; ADMIN_ONLY, a writer whose profile is owner-exempt for the action may (C11, D2). |
+| `submitterField` | `STRING` | `submitter_field` | ≤ 63 chars | A single-valued LOOKUP to users on the collection: when set, only the user it names may submit. |
+| `allowRecall` | `BOOLEAN` | `allow_recall` | required, default `true` | The submitter may recall a pending request. An approvals admin may whatever it says (C8). |
+| `allowSelfApproval` | `BOOLEAN` | `allow_self_approval` | required, default `false` | False: the submitter is never one of their request's approvers (C5, D4). |
+| `fieldUpdates` | `JSON` | `field_updates` |  | What each outcome (submit, approve, reject, recall) writes on the record, through the write pipeline with the acting user's attribution (C9, C10). |
+| `steps` | `JSON` | `steps` | required | The ordered steps: a name, an optional BOOLEAN condition, the approvers (a user by email, a LOOKUP field to users, or the submitter's manager) and requireAll (C2). |
+
+## `approval-requests`
+
+One submission of one record (kn-dev spec p3/11 C3, C4, C8): submitted by POST naming the record, recalled or cancelled by PATCH status; the approvals engine writes the rest. Read by its submitter, its approvers, approvals admins and its record's readers (C13). It pins a copy of its process, which is not served.
+
+Approval requests · table `approval_request` · core package · kind `log` · tenancy `tenant`
+
+Immutable: `collection`, `record`, `process`, `comment`.
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `collection` | `STRING` | `collection_name` | required, ≤ 63 chars | The record's collection, by name: the type of the record relationship. |
+| `record` | `LOOKUP` | `record_id` | required | The submitted record: polymorphic, its type is collection. |
+| `process` | `LOOKUP` → `approval-processes` | `process_id` |  | The process it started from: the one named at submit, else the collection's first active process that applies. |
+| `status` | `STRING` | `status` | required, default `"PENDING"`, one of PENDING, APPROVED, REJECTED, RECALLED, CANCELLED | PENDING until the last approval (APPROVED), a rejection (REJECTED), a recall (RECALLED) or an approvals admin's cancel (CANCELLED). A PATCH sets RECALLED or CANCELLED. |
+| `comment` | `STRING` | `comment` | ≤ 10000 chars | The submit comment; immutable. |
+| `completionComment` | `STRING` | `completion_comment` | ≤ 10000 chars | A recall's or cancel's comment. |
+| `currentStep` | `STRING` | `current_step` | system-maintained, ≤ 100 chars | The started step's name while PENDING; null when final. |
+| `submittedAt` | `DATETIME` | `submitted_at` | system-maintained | When it was submitted. |
+| `completedAt` | `DATETIME` | `completed_at` | system-maintained | When it became final. |
+| `submittedBy` | `LOOKUP` → `users` | `submitted_by` | system-maintained | The submitter. |
+| `completedBy` | `LOOKUP` → `users` | `completed_by` | system-maintained | The recalling or cancelling user, the last approver or the rejecter. |
+| `pinned` | `JSON` | `pinned` | server-only, system-maintained | The process as submitted (C4). Never served: it holds field-update values a reader may not see. |
+| `recordEditability` | `STRING` | `record_editability` | system-maintained, one of LOCKED, ADMIN_ONLY | The pinned process's editability, which the record lock reads (C11). |
+
+## `approval-assignments`
+
+One approver of one started step of a request (kn-dev spec p3/11 C5, C6; spec p3/12 C5). The approvals engine writes it when its step starts; its approver approves or rejects it by PATCH status. Read by its approver, its request's submitter, approvals admins and its record's readers (C13).
+
+Approval assignments · table `approval_assignment` · core package · kind `log` · tenancy `tenant`
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `request` | `LOOKUP` → `approval-requests` | `request_id` | required, system-maintained | The request. |
+| `approver` | `LOOKUP` → `users` | `approver_id` | required, system-maintained | The one user who may decide it. |
+| `status` | `STRING` | `status` | required, default `"PENDING"`, one of PENDING, APPROVED, REJECTED, CANCELLED | PENDING until its approver decides (APPROVED, REJECTED); CANCELLED when its step completed without it, its request ended or the record was deleted. |
+| `step` | `STRING` | `step` | required, system-maintained, ≤ 100 chars | The step's name. |
+| `stepIndex` | `INTEGER` | `step_index` | required, system-maintained | The step's position in the pinned process. |
+| `collection` | `STRING` | `collection_name` | required, system-maintained, ≤ 63 chars | The request's collection, by name. |
+| `record` | `LOOKUP` | `record_id` | required, system-maintained | The request's record: polymorphic, its type is collection. |
+| `submittedBy` | `LOOKUP` → `users` | `submitted_by` | required, system-maintained | The request's submitter. |
+| `comment` | `STRING` | `comment` | ≤ 10000 chars | The decision's comment. |
+| `decidedAt` | `DATETIME` | `decided_at` | system-maintained | When its approver decided. |
 
 ## `message-templates`
 

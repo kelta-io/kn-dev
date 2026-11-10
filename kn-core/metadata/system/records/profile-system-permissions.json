@@ -23,7 +23,6 @@
     {"profileId": "Marketing User", "permissionName": "API_ACCESS"},
     {"profileId": "Marketing User", "permissionName": "MANAGE_LISTVIEWS"},
     {"profileId": "Contract Manager", "permissionName": "API_ACCESS"},
-    {"profileId": "Contract Manager", "permissionName": "MANAGE_APPROVALS"},
     {"profileId": "Contract Manager", "permissionName": "MANAGE_LISTVIEWS"},
     {"profileId": "Solution Manager", "permissionName": "API_ACCESS"},
     {"profileId": "Solution Manager", "permissionName": "CUSTOMIZE_APPLICATION"},

@@ -76,6 +76,78 @@ pub fn compile(formulas: &CollectionFormulas, expression: &str, limits: Limits) 
     }
 }
 
+/// Kn-dev spec p3/11 C12: whether `expression` checks as a BOOLEAN condition over `collection`,
+/// as a rule's does: it compiles under `options`'s limits, returns a boolean and reads no protected
+/// field (a condition runs on the stored plain record). The diagnostic of the first problem.
+pub fn check_condition(collection: &Collection, expression: &str, limits: Limits) -> Result<(), Diagnostic> {
+    let formulas = CollectionFormulas::compile(collection, stored_limits())
+        .map_err(|_| diagnostic("DEFINITION_INVALID", "The collection's formulas do not compile"))?;
+    let program = compile(&formulas, expression, limits)?;
+    let protected = formulas
+        .closure(&program)
+        .iter()
+        .any(|name| collection.field(name).is_some_and(|f| f.spec.encrypted));
+    if protected {
+        return Err(diagnostic(
+            "PROTECTED_FIELD",
+            "A condition cannot read a protected field",
+        ));
+    }
+    Ok(())
+}
+
+/// Kn-dev spec p3/11 C3, C5: each of `expressions`, a BOOLEAN condition over `collection`, for
+/// `record`: `Some(true)` when it is true, `Some(false)` when false or blank, `None` when it does
+/// not compile or evaluate. The caller decides what a failed condition means.
+pub async fn evaluate_conditions(
+    settings: &Settings,
+    tenant: Option<TenantId>,
+    collection: &Collection,
+    record: &Record,
+    expressions: &[&str],
+) -> Result<Vec<Option<bool>>, WriteError> {
+    if expressions.is_empty() {
+        return Ok(Vec::new());
+    }
+    let limits = stored_limits();
+    let formulas = CollectionFormulas::compile(collection, limits)
+        .map_err(|problems| WriteError::Internal(format!("{} formula problem(s)", problems.len())))?;
+    let mut roots = Vec::new();
+    let mut named = Vec::new();
+    for (index, expression) in expressions.iter().enumerate() {
+        let Ok(program) = compile(&formulas, expression, limits) else {
+            named.push(None);
+            continue;
+        };
+        let mut root = format!("_kn_condition_{index}");
+        while formulas.schema().contains_key(&root) {
+            root.push('_');
+        }
+        roots.push((root.clone(), program));
+        named.push(Some(root));
+    }
+    let options = FormulaOptions::resolve(settings, tenant).await?;
+    let environment = Environment::new(&jiff::Timestamp::now().to_string(), &options.time_zone)
+        .map_err(|_| WriteError::Internal("invalid formula request environment".to_owned()))?;
+    let requested: BTreeSet<String> = named.iter().flatten().cloned().collect();
+    let formulas = formulas.with_roots(roots);
+    let results = formulas.evaluate(record, Some(&requested), |_| true, &environment, options.limits);
+    Ok(named
+        .into_iter()
+        .map(|root| {
+            let root = root?;
+            if results.errors.contains_key(&root) {
+                return None;
+            }
+            match results.values.get(&root) {
+                Some(Value::Bool(value)) => Some(*value),
+                Some(Value::Null) | None => Some(false),
+                Some(_) => None,
+            }
+        })
+        .collect())
+}
+
 /// The fields `expression` reads directly, from its syntax tree; `None` when it does not parse.
 pub fn field_refs(expression: &str) -> Option<BTreeSet<String>> {
     Engine::default()
@@ -268,7 +340,7 @@ pub fn bind(builder: HooksBuilder, settings: &Settings) -> HooksBuilder {
 }
 
 /// `FORMULA_INVALID` at `field`, with its diagnostics (spec p2/16).
-pub(crate) fn invalid(field: &str, detail: &str, diagnostics: &[Diagnostic]) -> FieldError {
+pub fn invalid(field: &str, detail: &str, diagnostics: &[Diagnostic]) -> FieldError {
     FieldError::new(field, FORMULA_INVALID, detail)
         .with_meta(Map::from_iter([("diagnostics".to_owned(), json!(diagnostics))]))
 }

@@ -730,6 +730,13 @@
             "null"
           ]
         },
+        "typeField": {
+          "description": "A polymorphic reference (kn-dev spec p3/11 C3: an approval request's `record`): the name of\nthe sibling `STRING` field holding the target collection's name, in place of `collection`.\nA `LOOKUP` of a system collection only. It is served as a relationship of that type and set\nby a linkage of any type, which writes the sibling too; no foreign key, guard or include\nfollows it: the collection's hooks resolve the target.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "within": {
           "anyOf": [
             {
@@ -14103,6 +14110,7 @@
       "id": "core",
       "settingNamespaces": [
         "api",
+        "approvals",
         "audit",
         "bundle",
         "cache",
@@ -14773,11 +14781,11 @@
         {
           "category": "Automation & Workflows",
           "dataActions": [],
-          "description": "Configure approval processes and chains",
+          "description": "Define approval processes and free stuck requests. Admin-grade: a process writes fields on submitted records within its author's rights, and its approvers read records owner scope would hide.",
           "displayName": "Manage Approvals",
           "name": "MANAGE_APPROVALS",
           "platformOnly": false,
-          "setupGrade": false,
+          "setupGrade": true,
           "sortOrder": 20
         },
         {
@@ -15058,10 +15066,6 @@
         },
         {
           "permissionName": "API_ACCESS",
-          "profileId": "Contract Manager"
-        },
-        {
-          "permissionName": "MANAGE_APPROVALS",
           "profileId": "Contract Manager"
         },
         {
@@ -16851,6 +16855,57 @@
             "ref": "core.scheduled-jobs.detail"
           },
           "title": "Scheduled job"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "description": "Who approves which records, in what steps, and what each outcome writes",
+          "enabled": true,
+          "icon": "check",
+          "name": "core.approvals",
+          "path": "/approvals",
+          "permissions": [
+            "MANAGE_APPROVALS"
+          ],
+          "setupCategory": "automation",
+          "sortOrder": 40,
+          "target": {
+            "kind": "view",
+            "ref": "core.approvals"
+          },
+          "title": "Approval processes"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.approvals.new",
+          "path": "/approvals/new",
+          "permissions": [
+            "MANAGE_APPROVALS"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "ref": "core.approvals.new"
+          },
+          "title": "New approval process"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.approvals.detail",
+          "path": "/approvals/:id",
+          "permissions": [
+            "MANAGE_APPROVALS"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "ref": "core.approvals.detail"
+          },
+          "title": "Approval process"
         }
       ]
     },
@@ -26726,6 +26781,109 @@
           "displayName": "Scheduled job",
           "name": "core.scheduled-jobs.detail",
           "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "record-list",
+                "kind": "component",
+                "props": {
+                  "collection": "approval-processes",
+                  "columns": [
+                    "displayName",
+                    "name",
+                    "collection",
+                    "active",
+                    "order"
+                  ],
+                  "routes": {
+                    "detail": "core.approvals.detail",
+                    "list": "core.approvals",
+                    "new": "core.approvals.new"
+                  }
+                },
+                "slots": {},
+                "type": "kn.record-list"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "Every approval process: its collection, whether active, and its order among the collection's processes.",
+          "displayName": "Approval processes",
+          "name": "core.approvals",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "editor",
+                "kind": "component",
+                "props": {
+                  "configType": "approval-processes",
+                  "listRoute": "core.approvals",
+                  "mode": "new",
+                  "newRoute": "core.approvals.new",
+                  "recordRoute": "core.approvals.detail"
+                },
+                "slots": {},
+                "type": "kn.config-editor"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "The approval process form: collection, condition, steps and their approvers, and each outcome's field updates.",
+          "displayName": "New approval process",
+          "name": "core.approvals.new",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "editor",
+                "kind": "component",
+                "props": {
+                  "configType": "approval-processes",
+                  "id": {
+                    "$route": "id"
+                  },
+                  "listRoute": "core.approvals",
+                  "newRoute": "core.approvals.new",
+                  "recordRoute": "core.approvals.detail"
+                },
+                "slots": {},
+                "type": "kn.config-editor"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "One approval process: its form and history.",
+          "displayName": "Approval process",
+          "name": "core.approvals.detail",
+          "published": true
         }
       ]
     },
@@ -28832,6 +28990,104 @@
           ],
           "since": "p3/06",
           "timeoutSeconds": 30
+        },
+        {
+          "category": "approvals",
+          "description": "Submits one record for approval as the run's actor through POST /api/approval-requests: the record's gate, one pending request, the process that applies (or the one named by `process`), the first step's approvers. Answers the created request as the actor reads it (kn-dev spec p3/11 C15).",
+          "displayName": "Submit for approval",
+          "errors": [
+            "Approval.NotApplicable",
+            "Approval.OutcomeRefused",
+            "Record.NotFound",
+            "Record.Forbidden",
+            "Record.Invalid",
+            "Record.Conflict",
+            "Record.Busy",
+            "Record.ActorUnavailable"
+          ],
+          "idempotent": true,
+          "inputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "collection": {
+                "description": "The record's collection. A literal is a reference of the flow (`x-kn-ref`): it must name a collection with flow access `write`, or the save answers `400 reference` (no such collection) or `422 FLOW_PARAMETERS_INVALID` (no flow access); the collection cannot be deleted while a flow names it (`409 IN_USE`). A dynamic `collection.$` is checked when the step runs.",
+                "maxLength": 63,
+                "pattern": "^[a-z][a-z0-9_-]*$",
+                "type": "string",
+                "x-kn-ref": {
+                  "by": "key",
+                  "onDelete": "restrict",
+                  "scope": "tenant",
+                  "type": "collections"
+                }
+              },
+              "comment": {
+                "description": "The submit comment (at most `approvals.comment-max-length`).",
+                "maxLength": 2000,
+                "type": "string"
+              },
+              "id": {
+                "description": "The record's id. An id the actor cannot see is `Record.NotFound`.",
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              "process": {
+                "description": "An `approval-processes` row by its natural key `name`; absent takes the collection's first active process that applies. A literal is a reference of the flow (`400 reference` on save, `409 IN_USE` on the process's delete).",
+                "maxLength": 100,
+                "type": "string",
+                "x-kn-ref": {
+                  "by": "key",
+                  "onDelete": "restrict",
+                  "scope": "tenant",
+                  "type": "approval-processes"
+                }
+              }
+            },
+            "required": [
+              "collection",
+              "id"
+            ],
+            "type": "object"
+          },
+          "key": "approval.submit",
+          "kind": "core",
+          "maxTimeoutSeconds": 60,
+          "outputSchema": {
+            "additionalProperties": false,
+            "description": "The created request as the actor reads it (`approval-requests.v1` `$defs/attributes`), with its to-one references as resource identifiers.",
+            "properties": {
+              "attributes": {
+                "type": "object"
+              },
+              "id": {
+                "type": "string"
+              },
+              "references": {
+                "description": "`record`, `process`, `submittedBy` and `completedBy`, each the target's resource identifier `{type, id}`, or `null`.",
+                "type": "object"
+              },
+              "type": {
+                "const": "approval-requests"
+              }
+            },
+            "required": [
+              "type",
+              "id",
+              "attributes"
+            ],
+            "type": "object"
+          },
+          "retry": [
+            {
+              "errorEquals": [
+                "Record.Busy"
+              ],
+              "maxRetries": 2
+            }
+          ],
+          "since": "p3/11",
+          "timeoutSeconds": 30
         }
       ]
     },
@@ -29767,6 +30023,392 @@
         "VIEW_SETUP"
       ],
       "table": "config_git_push"
+    },
+    {
+      "description": "How a user collection's records are approved (kn-dev spec p3/11 C1, C2, C9): which records a process applies to, its ordered steps and their approvers, and the field updates each outcome writes. One document, saved and versioned at once. A save checks every field update as its writer (C12). Written with MANAGE_APPROVALS; read by approvals admins and by every definer of collections (CUSTOMIZE_APPLICATION, MODIFY_ALL_DATA), whose definitions a process names (B15).",
+      "displayField": "displayName",
+      "displayName": "Approval processes",
+      "fields": [
+        {
+          "description": "The natural key, unique per tenant; what a flow's approval.submit names. Immutable.",
+          "name": "name",
+          "required": true,
+          "type": "STRING",
+          "unique": true,
+          "validation": {
+            "maxLength": 100,
+            "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$"
+          }
+        },
+        {
+          "name": "displayName",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100,
+            "minLength": 1
+          }
+        },
+        {
+          "name": "description",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 1000
+          }
+        },
+        {
+          "description": "The user collection whose records it routes, by name. Immutable after create; the collection cannot be deleted while a process names it.",
+          "name": "collection",
+          "reference": {
+            "collection": "collections"
+          },
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 63
+          }
+        },
+        {
+          "default": true,
+          "description": "An inactive process never applies. Deactivating changes no pending request (C4).",
+          "name": "active",
+          "required": true,
+          "type": "BOOLEAN"
+        },
+        {
+          "default": 0,
+          "description": "Without a named process, submit takes the collection's first active process that applies, by order, then name (C3).",
+          "name": "order",
+          "required": true,
+          "type": "INTEGER"
+        },
+        {
+          "description": "A BOOLEAN formula over the collection: the process applies only to a record for which it is true. Absent: every record.",
+          "name": "condition",
+          "type": "TEXT",
+          "validation": {
+            "maxLength": 4000
+          },
+          "widget": "formula.boolean"
+        },
+        {
+          "access": true,
+          "default": "LOCKED",
+          "description": "While a request is pending: LOCKED, nobody but a platform writer updates or deletes the record; ADMIN_ONLY, a writer whose profile is owner-exempt for the action may (C11, D2).",
+          "enum": [
+            "LOCKED",
+            "ADMIN_ONLY"
+          ],
+          "name": "recordEditability",
+          "required": true,
+          "type": "STRING"
+        },
+        {
+          "access": true,
+          "description": "A single-valued LOOKUP to users on the collection: when set, only the user it names may submit.",
+          "name": "submitterField",
+          "reference": {
+            "collection": "fields",
+            "within": {
+              "attribute": "collection"
+            }
+          },
+          "type": "STRING",
+          "validation": {
+            "maxLength": 63
+          }
+        },
+        {
+          "default": true,
+          "description": "The submitter may recall a pending request. An approvals admin may whatever it says (C8).",
+          "name": "allowRecall",
+          "required": true,
+          "type": "BOOLEAN"
+        },
+        {
+          "access": true,
+          "default": false,
+          "description": "False: the submitter is never one of their request's approvers (C5, D4).",
+          "name": "allowSelfApproval",
+          "required": true,
+          "type": "BOOLEAN"
+        },
+        {
+          "access": true,
+          "description": "What each outcome (submit, approve, reject, recall) writes on the record, through the write pipeline with the acting user's attribution (C9, C10).",
+          "name": "fieldUpdates",
+          "schema": "https://schemas.kelta.io/kn-protocol/schemas/approvals/approval-process.v1.schema.json#/$defs/fieldUpdates",
+          "type": "JSON"
+        },
+        {
+          "access": true,
+          "description": "The ordered steps: a name, an optional BOOLEAN condition, the approvers (a user by email, a LOOKUP field to users, or the submitter's manager) and requireAll (C2).",
+          "name": "steps",
+          "required": true,
+          "schema": "https://schemas.kelta.io/kn-protocol/schemas/approvals/approval-process.v1.schema.json#/properties/steps",
+          "type": "JSON"
+        }
+      ],
+      "immutableFields": [
+        "name",
+        "collection"
+      ],
+      "name": "approval-processes",
+      "naturalKey": [
+        "name"
+      ],
+      "readPermission": [
+        "MANAGE_APPROVALS",
+        "CUSTOMIZE_APPLICATION",
+        "MODIFY_ALL_DATA"
+      ],
+      "table": "approval_process",
+      "writePermission": [
+        "MANAGE_APPROVALS"
+      ]
+    },
+    {
+      "description": "One submission of one record (kn-dev spec p3/11 C3, C4, C8): submitted by POST naming the record, recalled or cancelled by PATCH status; the approvals engine writes the rest. Read by its submitter, its approvers, approvals admins and its record's readers (C13). It pins a copy of its process, which is not served.",
+      "displayName": "Approval requests",
+      "fieldGrants": false,
+      "fields": [
+        {
+          "column": "collection_name",
+          "description": "The record's collection, by name: the type of the record relationship.",
+          "name": "collection",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 63
+          }
+        },
+        {
+          "column": "record_id",
+          "description": "The submitted record: polymorphic, its type is collection.",
+          "name": "record",
+          "reference": {
+            "typeField": "collection"
+          },
+          "required": true,
+          "type": "LOOKUP"
+        },
+        {
+          "column": "process_id",
+          "description": "The process it started from: the one named at submit, else the collection's first active process that applies.",
+          "name": "process",
+          "reference": {
+            "collection": "approval-processes"
+          },
+          "type": "LOOKUP"
+        },
+        {
+          "default": "PENDING",
+          "description": "PENDING until the last approval (APPROVED), a rejection (REJECTED), a recall (RECALLED) or an approvals admin's cancel (CANCELLED). A PATCH sets RECALLED or CANCELLED.",
+          "enum": [
+            "PENDING",
+            "APPROVED",
+            "REJECTED",
+            "RECALLED",
+            "CANCELLED"
+          ],
+          "name": "status",
+          "required": true,
+          "type": "STRING"
+        },
+        {
+          "description": "The submit comment; immutable.",
+          "name": "comment",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 10000
+          }
+        },
+        {
+          "description": "A recall's or cancel's comment.",
+          "name": "completionComment",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 10000
+          }
+        },
+        {
+          "description": "The started step's name while PENDING; null when final.",
+          "name": "currentStep",
+          "systemMaintained": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100
+          }
+        },
+        {
+          "description": "When it was submitted.",
+          "name": "submittedAt",
+          "systemMaintained": true,
+          "type": "DATETIME"
+        },
+        {
+          "description": "When it became final.",
+          "name": "completedAt",
+          "systemMaintained": true,
+          "type": "DATETIME"
+        },
+        {
+          "column": "submitted_by",
+          "description": "The submitter.",
+          "name": "submittedBy",
+          "reference": {
+            "collection": "users"
+          },
+          "systemMaintained": true,
+          "type": "LOOKUP"
+        },
+        {
+          "column": "completed_by",
+          "description": "The recalling or cancelling user, the last approver or the rejecter.",
+          "name": "completedBy",
+          "reference": {
+            "collection": "users"
+          },
+          "systemMaintained": true,
+          "type": "LOOKUP"
+        },
+        {
+          "description": "The process as submitted (C4). Never served: it holds field-update values a reader may not see.",
+          "name": "pinned",
+          "serverOnly": true,
+          "systemMaintained": true,
+          "type": "JSON"
+        },
+        {
+          "description": "The pinned process's editability, which the record lock reads (C11).",
+          "enum": [
+            "LOCKED",
+            "ADMIN_ONLY"
+          ],
+          "name": "recordEditability",
+          "systemMaintained": true,
+          "type": "STRING"
+        }
+      ],
+      "flowAccess": "write",
+      "immutableFields": [
+        "collection",
+        "record",
+        "process",
+        "comment"
+      ],
+      "kind": "log",
+      "name": "approval-requests",
+      "table": "approval_request"
+    },
+    {
+      "description": "One approver of one started step of a request (kn-dev spec p3/11 C5, C6; spec p3/12 C5). The approvals engine writes it when its step starts; its approver approves or rejects it by PATCH status. Read by its approver, its request's submitter, approvals admins and its record's readers (C13).",
+      "displayName": "Approval assignments",
+      "fieldGrants": false,
+      "fields": [
+        {
+          "column": "request_id",
+          "description": "The request.",
+          "name": "request",
+          "reference": {
+            "collection": "approval-requests"
+          },
+          "required": true,
+          "systemMaintained": true,
+          "type": "LOOKUP"
+        },
+        {
+          "column": "approver_id",
+          "description": "The one user who may decide it.",
+          "name": "approver",
+          "reference": {
+            "collection": "users"
+          },
+          "required": true,
+          "systemMaintained": true,
+          "type": "LOOKUP"
+        },
+        {
+          "default": "PENDING",
+          "description": "PENDING until its approver decides (APPROVED, REJECTED); CANCELLED when its step completed without it, its request ended or the record was deleted.",
+          "enum": [
+            "PENDING",
+            "APPROVED",
+            "REJECTED",
+            "CANCELLED"
+          ],
+          "name": "status",
+          "required": true,
+          "type": "STRING"
+        },
+        {
+          "description": "The step's name.",
+          "name": "step",
+          "required": true,
+          "systemMaintained": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100
+          }
+        },
+        {
+          "description": "The step's position in the pinned process.",
+          "name": "stepIndex",
+          "required": true,
+          "systemMaintained": true,
+          "type": "INTEGER"
+        },
+        {
+          "column": "collection_name",
+          "description": "The request's collection, by name.",
+          "name": "collection",
+          "required": true,
+          "systemMaintained": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 63
+          }
+        },
+        {
+          "column": "record_id",
+          "description": "The request's record: polymorphic, its type is collection.",
+          "name": "record",
+          "reference": {
+            "typeField": "collection"
+          },
+          "required": true,
+          "systemMaintained": true,
+          "type": "LOOKUP"
+        },
+        {
+          "column": "submitted_by",
+          "description": "The request's submitter.",
+          "name": "submittedBy",
+          "reference": {
+            "collection": "users"
+          },
+          "required": true,
+          "systemMaintained": true,
+          "type": "LOOKUP"
+        },
+        {
+          "description": "The decision's comment.",
+          "name": "comment",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 10000
+          }
+        },
+        {
+          "description": "When its approver decided.",
+          "name": "decidedAt",
+          "systemMaintained": true,
+          "type": "DATETIME"
+        }
+      ],
+      "kind": "log",
+      "name": "approval-assignments",
+      "table": "approval_assignment"
     },
     {
       "apply": "seed",
@@ -33662,6 +34304,74 @@
           "label": "Map concurrency",
           "schema": {
             "maximum": 100,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier"
+          ],
+          "category": "approvals",
+          "default": 20,
+          "description": "The most steps one approval process may hold (kn-dev spec p3/11 C1).",
+          "exposure": "admin",
+          "key": "approvals.max-steps",
+          "label": "Approval steps",
+          "schema": {
+            "maximum": 100,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier"
+          ],
+          "category": "approvals",
+          "default": 10,
+          "description": "The most approver entries one step of an approval process may hold (kn-dev spec p3/11 C1).",
+          "exposure": "admin",
+          "key": "approvals.max-approvers-per-step",
+          "label": "Approvers per step",
+          "schema": {
+            "maximum": 100,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier"
+          ],
+          "category": "approvals",
+          "default": 50,
+          "description": "The most field updates one approval process may hold, across its four outcomes (kn-dev spec p3/11 C1).",
+          "exposure": "admin",
+          "key": "approvals.max-field-updates",
+          "label": "Approval field updates",
+          "schema": {
+            "maximum": 500,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier"
+          ],
+          "category": "approvals",
+          "default": 2000,
+          "description": "The longest submit, decision, recall or cancel comment, in characters (kn-dev spec p3/11 C1).",
+          "exposure": "admin",
+          "key": "approvals.comment-max-length",
+          "label": "Approval comment length",
+          "schema": {
+            "maximum": 10000,
             "minimum": 1,
             "type": "integer"
           }

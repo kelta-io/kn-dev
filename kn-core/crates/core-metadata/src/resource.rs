@@ -39,12 +39,17 @@ pub fn resource_with(
         .filter(|f| !f.spec.server_only && keep(f.name()))
     {
         let value = value_of(field.name()).unwrap_or(Value::Null);
-        match field.target() {
+        // Kn-dev spec p3/11 C3: a polymorphic reference's type is its sibling's value.
+        let polymorphic = field.type_field().and_then(|sibling| match value_of(sibling) {
+            Some(Value::String(target)) => Some(target),
+            _ => None,
+        });
+        match field.target().map(str::to_owned).or(polymorphic) {
             Some(target) => {
                 let data = match &value {
                     Value::Null => None,
-                    Value::String(id) => Some(Identifier::new(target, id.clone())),
-                    other => Some(Identifier::new(target, other.to_string())),
+                    Value::String(id) => Some(Identifier::new(&target, id.clone())),
+                    other => Some(Identifier::new(&target, other.to_string())),
                 };
                 resource = resource.relationship(field.name(), Relationship::to_one(data));
             }

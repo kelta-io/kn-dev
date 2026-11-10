@@ -176,6 +176,10 @@ pub struct Compiled {
     config: BTreeSet<Uuid>,
     /// The profiles holding a catalog permission with `create` in `dataActions` (spec p2/25 R2).
     create_exempt: BTreeSet<Uuid>,
+    /// Those with `edit` and with `delete`: what an `ADMIN_ONLY` record lock defers to (kn-dev spec
+    /// p3/11 C11, D2).
+    edit_exempt: BTreeSet<Uuid>,
+    delete_exempt: BTreeSet<Uuid>,
     /// The tenant's Guest profile.
     guest: Option<Uuid>,
     guest_grants: bool,
@@ -838,6 +842,18 @@ impl Compiled {
                 .filter(|(_, profile)| owner_exempt(profile, &input.catalog, Action::Create))
                 .map(|(id, _)| *id)
                 .collect(),
+            edit_exempt: input
+                .profiles
+                .iter()
+                .filter(|(_, profile)| owner_exempt(profile, &input.catalog, Action::Edit))
+                .map(|(id, _)| *id)
+                .collect(),
+            delete_exempt: input
+                .profiles
+                .iter()
+                .filter(|(_, profile)| owner_exempt(profile, &input.catalog, Action::Delete))
+                .map(|(id, _)| *id)
+                .collect(),
             guest: input.guest_profile,
             guest_grants: input
                 .guest_profile
@@ -1095,6 +1111,21 @@ impl Compiled {
             }
             _ => Err(refuse("nonconstant record policy")),
         }
+    }
+
+    /// Whether `subject`'s profile is owner-exempt for `action` (spec p2/25 R2): a catalog
+    /// permission with that data action. A guest never is.
+    pub fn owner_exempt(&self, subject: Subject<'_>, action: Action) -> bool {
+        let Subject::User(principal) = subject else {
+            return false;
+        };
+        let exempt = match action {
+            Action::Create => &self.create_exempt,
+            Action::Edit => &self.edit_exempt,
+            Action::Delete => &self.delete_exempt,
+            Action::Read => return false,
+        };
+        principal.profile_id.is_some_and(|id| exempt.contains(&id))
     }
 
     /// Whether the partial run definitely satisfied this action's record or guest permit.

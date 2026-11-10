@@ -58,7 +58,10 @@ fn built_from_embedded_package_without_db() {
             "credential-types",
             "credentials",
             "credential-tests",
-            "config-git-pushes"
+            "config-git-pushes",
+            "approval-processes",
+            "approval-requests",
+            "approval-assignments"
         ]
     );
     assert_eq!(registry.package().key(), "core");

@@ -1,0 +1,134 @@
+{
+  "name": "approval-requests",
+  "displayName": "Approval requests",
+  "description": "One submission of one record (kn-dev spec p3/11 C3, C4, C8): submitted by POST naming the record, recalled or cancelled by PATCH status; the approvals engine writes the rest. Read by its submitter, its approvers, approvals admins and its record's readers (C13). It pins a copy of its process, which is not served.",
+  "table": "approval_request",
+  "kind": "log",
+  "fieldGrants": false,
+  "flowAccess": "write",
+  "immutableFields": [
+    "collection",
+    "record",
+    "process",
+    "comment"
+  ],
+  "fields": [
+    {
+      "name": "collection",
+      "type": "STRING",
+      "column": "collection_name",
+      "required": true,
+      "validation": {
+        "maxLength": 63
+      },
+      "description": "The record's collection, by name: the type of the record relationship."
+    },
+    {
+      "name": "record",
+      "type": "LOOKUP",
+      "column": "record_id",
+      "required": true,
+      "reference": {
+        "typeField": "collection"
+      },
+      "description": "The submitted record: polymorphic, its type is collection."
+    },
+    {
+      "name": "process",
+      "type": "LOOKUP",
+      "column": "process_id",
+      "reference": {
+        "collection": "approval-processes"
+      },
+      "description": "The process it started from: the one named at submit, else the collection's first active process that applies."
+    },
+    {
+      "name": "status",
+      "type": "STRING",
+      "required": true,
+      "default": "PENDING",
+      "enum": [
+        "PENDING",
+        "APPROVED",
+        "REJECTED",
+        "RECALLED",
+        "CANCELLED"
+      ],
+      "description": "PENDING until the last approval (APPROVED), a rejection (REJECTED), a recall (RECALLED) or an approvals admin's cancel (CANCELLED). A PATCH sets RECALLED or CANCELLED."
+    },
+    {
+      "name": "comment",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 10000
+      },
+      "description": "The submit comment; immutable."
+    },
+    {
+      "name": "completionComment",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 10000
+      },
+      "description": "A recall's or cancel's comment."
+    },
+    {
+      "name": "currentStep",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 100
+      },
+      "systemMaintained": true,
+      "description": "The started step's name while PENDING; null when final."
+    },
+    {
+      "name": "submittedAt",
+      "type": "DATETIME",
+      "systemMaintained": true,
+      "description": "When it was submitted."
+    },
+    {
+      "name": "completedAt",
+      "type": "DATETIME",
+      "systemMaintained": true,
+      "description": "When it became final."
+    },
+    {
+      "name": "submittedBy",
+      "type": "LOOKUP",
+      "column": "submitted_by",
+      "reference": {
+        "collection": "users"
+      },
+      "systemMaintained": true,
+      "description": "The submitter."
+    },
+    {
+      "name": "completedBy",
+      "type": "LOOKUP",
+      "column": "completed_by",
+      "reference": {
+        "collection": "users"
+      },
+      "systemMaintained": true,
+      "description": "The recalling or cancelling user, the last approver or the rejecter."
+    },
+    {
+      "name": "pinned",
+      "type": "JSON",
+      "systemMaintained": true,
+      "serverOnly": true,
+      "description": "The process as submitted (C4). Never served: it holds field-update values a reader may not see."
+    },
+    {
+      "name": "recordEditability",
+      "type": "STRING",
+      "systemMaintained": true,
+      "enum": [
+        "LOCKED",
+        "ADMIN_ONLY"
+      ],
+      "description": "The pinned process's editability, which the record lock reads (C11)."
+    }
+  ]
+}

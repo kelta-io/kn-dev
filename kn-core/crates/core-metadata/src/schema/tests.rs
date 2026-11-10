@@ -42,6 +42,7 @@ fn phase1_types_snapshot() {
         names,
         [
             "activity-sources",
+            "approval-processes",
             "collections",
             "components",
             "credential-types",

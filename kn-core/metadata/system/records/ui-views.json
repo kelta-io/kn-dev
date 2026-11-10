@@ -2818,6 +2818,109 @@
           }
         ]
       }
+    },
+    {
+      "name": "core.approvals",
+      "displayName": "Approval processes",
+      "description": "Every approval process: its collection, whether active, and its order among the collection's processes.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "record-list",
+            "type": "kn.record-list",
+            "componentVersion": "1.0.0",
+            "props": {
+              "collection": "approval-processes",
+              "routes": {
+                "list": "core.approvals",
+                "detail": "core.approvals.detail",
+                "new": "core.approvals.new"
+              },
+              "columns": [
+                "displayName",
+                "name",
+                "collection",
+                "active",
+                "order"
+              ]
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.approvals.new",
+      "displayName": "New approval process",
+      "description": "The approval process form: collection, condition, steps and their approvers, and each outcome's field updates.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "editor",
+            "type": "kn.config-editor",
+            "componentVersion": "1.0.0",
+            "props": {
+              "configType": "approval-processes",
+              "mode": "new",
+              "listRoute": "core.approvals",
+              "recordRoute": "core.approvals.detail",
+              "newRoute": "core.approvals.new"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.approvals.detail",
+      "displayName": "Approval process",
+      "description": "One approval process: its form and history.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "editor",
+            "type": "kn.config-editor",
+            "componentVersion": "1.0.0",
+            "props": {
+              "configType": "approval-processes",
+              "id": {
+                "$route": "id"
+              },
+              "listRoute": "core.approvals",
+              "recordRoute": "core.approvals.detail",
+              "newRoute": "core.approvals.new"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
     }
   ]
 }

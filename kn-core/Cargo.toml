@@ -43,6 +43,7 @@ core-config = { path = "crates/core-config" }
 core-formula = { path = "crates/core-formula" }
 core-views = { path = "crates/core-views" }
 core-flows = { path = "crates/core-flows" }
+core-approvals = { path = "crates/core-approvals" }
 core-flow-runs = { path = "crates/core-flow-runs" }
 core-catalogs = { path = "crates/core-catalogs" }
 core-events = { path = "crates/core-events" }

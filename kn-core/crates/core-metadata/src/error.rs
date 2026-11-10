@@ -57,6 +57,10 @@ pub enum WriteError {
     /// `403` `FORBIDDEN` (C23).
     #[error("{0}")]
     Forbidden(String),
+    /// `405` `METHOD_NOT_ALLOWED`: the collection takes no such write from this writer (kn-dev
+    /// spec p3/11 C13: no `DELETE` of an approval row, no `POST` of an assignment). The method.
+    #[error("{0} is not allowed")]
+    MethodNotAllowed(&'static str),
     /// `403` with its own code (spec p2/31 R49: `DESTRUCTIVE_NEEDS_SESSION`).
     #[error("{detail}")]
     Refused {
@@ -150,6 +154,7 @@ impl WriteError {
         match self {
             WriteError::ReadOnly(_) | WriteError::Forbidden(_) | WriteError::Refused { .. } => 403,
             WriteError::Validation(_) => 400,
+            WriteError::MethodNotAllowed(_) => 405,
             WriteError::View { status, .. } => *status,
             WriteError::Rule(_) | WriteError::RollupOverflow(_) => 422,
             WriteError::NotFound => 404,
@@ -180,6 +185,7 @@ impl WriteError {
         match self {
             WriteError::ReadOnly(_) => "READ_ONLY_COLLECTION",
             WriteError::Forbidden(_) => "FORBIDDEN",
+            WriteError::MethodNotAllowed(_) => "METHOD_NOT_ALLOWED",
             WriteError::Validation(_) => "VALIDATION_FAILED",
             WriteError::View { .. } => "VIEW_INVALID",
             WriteError::Rule(_) => crate::rules::VALIDATION_RULE_FAILED,

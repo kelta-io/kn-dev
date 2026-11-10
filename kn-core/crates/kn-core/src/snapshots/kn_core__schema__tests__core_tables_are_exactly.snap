@@ -5,6 +5,9 @@ expression: "tables.join(\"\\n\")"
 ---
 _kn_migrations_core
 activity_source
+approval_assignment
+approval_process
+approval_request
 audit_event
 audit_intake_key
 audit_pending

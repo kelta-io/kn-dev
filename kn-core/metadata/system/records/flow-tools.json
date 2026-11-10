@@ -594,6 +594,104 @@
       ],
       "idempotent": true,
       "since": "p3/06"
+    },
+    {
+      "key": "approval.submit",
+      "displayName": "Submit for approval",
+      "category": "approvals",
+      "description": "Submits one record for approval as the run's actor through POST /api/approval-requests: the record's gate, one pending request, the process that applies (or the one named by `process`), the first step's approvers. Answers the created request as the actor reads it (kn-dev spec p3/11 C15).",
+      "kind": "core",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "collection",
+          "id"
+        ],
+        "properties": {
+          "collection": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_-]*$",
+            "maxLength": 63,
+            "description": "The record's collection. A literal is a reference of the flow (`x-kn-ref`): it must name a collection with flow access `write`, or the save answers `400 reference` (no such collection) or `422 FLOW_PARAMETERS_INVALID` (no flow access); the collection cannot be deleted while a flow names it (`409 IN_USE`). A dynamic `collection.$` is checked when the step runs.",
+            "x-kn-ref": {
+              "type": "collections",
+              "by": "key",
+              "scope": "tenant",
+              "onDelete": "restrict"
+            }
+          },
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "The record's id. An id the actor cannot see is `Record.NotFound`."
+          },
+          "process": {
+            "type": "string",
+            "maxLength": 100,
+            "description": "An `approval-processes` row by its natural key `name`; absent takes the collection's first active process that applies. A literal is a reference of the flow (`400 reference` on save, `409 IN_USE` on the process's delete).",
+            "x-kn-ref": {
+              "type": "approval-processes",
+              "by": "key",
+              "scope": "tenant",
+              "onDelete": "restrict"
+            }
+          },
+          "comment": {
+            "type": "string",
+            "maxLength": 2000,
+            "description": "The submit comment (at most `approvals.comment-max-length`)."
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "required": [
+          "type",
+          "id",
+          "attributes"
+        ],
+        "additionalProperties": false,
+        "description": "The created request as the actor reads it (`approval-requests.v1` `$defs/attributes`), with its to-one references as resource identifiers.",
+        "properties": {
+          "type": {
+            "const": "approval-requests"
+          },
+          "id": {
+            "type": "string"
+          },
+          "attributes": {
+            "type": "object"
+          },
+          "references": {
+            "type": "object",
+            "description": "`record`, `process`, `submittedBy` and `completedBy`, each the target's resource identifier `{type, id}`, or `null`."
+          }
+        }
+      },
+      "errors": [
+        "Approval.NotApplicable",
+        "Approval.OutcomeRefused",
+        "Record.NotFound",
+        "Record.Forbidden",
+        "Record.Invalid",
+        "Record.Conflict",
+        "Record.Busy",
+        "Record.ActorUnavailable"
+      ],
+      "timeoutSeconds": 30,
+      "maxTimeoutSeconds": 60,
+      "retry": [
+        {
+          "errorEquals": [
+            "Record.Busy"
+          ],
+          "maxRetries": 2
+        }
+      ],
+      "idempotent": true,
+      "since": "p3/11"
     }
   ]
 }

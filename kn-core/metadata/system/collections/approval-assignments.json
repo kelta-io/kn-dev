@@ -1,0 +1,109 @@
+{
+  "name": "approval-assignments",
+  "displayName": "Approval assignments",
+  "description": "One approver of one started step of a request (kn-dev spec p3/11 C5, C6; spec p3/12 C5). The approvals engine writes it when its step starts; its approver approves or rejects it by PATCH status. Read by its approver, its request's submitter, approvals admins and its record's readers (C13).",
+  "table": "approval_assignment",
+  "kind": "log",
+  "fieldGrants": false,
+  "fields": [
+    {
+      "name": "request",
+      "type": "LOOKUP",
+      "column": "request_id",
+      "required": true,
+      "reference": {
+        "collection": "approval-requests"
+      },
+      "systemMaintained": true,
+      "description": "The request."
+    },
+    {
+      "name": "approver",
+      "type": "LOOKUP",
+      "column": "approver_id",
+      "required": true,
+      "reference": {
+        "collection": "users"
+      },
+      "systemMaintained": true,
+      "description": "The one user who may decide it."
+    },
+    {
+      "name": "status",
+      "type": "STRING",
+      "required": true,
+      "default": "PENDING",
+      "enum": [
+        "PENDING",
+        "APPROVED",
+        "REJECTED",
+        "CANCELLED"
+      ],
+      "description": "PENDING until its approver decides (APPROVED, REJECTED); CANCELLED when its step completed without it, its request ended or the record was deleted."
+    },
+    {
+      "name": "step",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "maxLength": 100
+      },
+      "systemMaintained": true,
+      "description": "The step's name."
+    },
+    {
+      "name": "stepIndex",
+      "type": "INTEGER",
+      "required": true,
+      "systemMaintained": true,
+      "description": "The step's position in the pinned process."
+    },
+    {
+      "name": "collection",
+      "type": "STRING",
+      "column": "collection_name",
+      "required": true,
+      "validation": {
+        "maxLength": 63
+      },
+      "systemMaintained": true,
+      "description": "The request's collection, by name."
+    },
+    {
+      "name": "record",
+      "type": "LOOKUP",
+      "column": "record_id",
+      "required": true,
+      "reference": {
+        "typeField": "collection"
+      },
+      "systemMaintained": true,
+      "description": "The request's record: polymorphic, its type is collection."
+    },
+    {
+      "name": "submittedBy",
+      "type": "LOOKUP",
+      "column": "submitted_by",
+      "required": true,
+      "reference": {
+        "collection": "users"
+      },
+      "systemMaintained": true,
+      "description": "The request's submitter."
+    },
+    {
+      "name": "comment",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 10000
+      },
+      "description": "The decision's comment."
+    },
+    {
+      "name": "decidedAt",
+      "type": "DATETIME",
+      "systemMaintained": true,
+      "description": "When its approver decided."
+    }
+  ]
+}

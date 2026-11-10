@@ -616,6 +616,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "core-approvals"
+version = "0.44.0"
+dependencies = [
+ "core-authz",
+ "core-metadata",
+ "core-model",
+ "core-storage",
+ "futures",
+ "jiff",
+ "kn-db",
+ "kn-outbox",
+ "kn-settings",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "uuid",
+]
+
+[[package]]
 name = "core-authz"
 version = "0.45.0"
 dependencies = [
@@ -2549,6 +2568,7 @@ dependencies = [
  "bytes",
  "clap",
  "core-api",
+ "core-approvals",
  "core-authz",
  "core-catalogs",
  "core-config",

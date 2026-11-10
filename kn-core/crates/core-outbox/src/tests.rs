@@ -43,6 +43,7 @@ fn write<'a>(change: RecordChange<'a>, withheld: &'a [String]) -> RecordWrite<'a
         contains_masked_fields: false,
         owner_scoped: false,
         flow_run: None,
+        approval_request: None,
     }
 }
 
@@ -413,4 +414,33 @@ async fn non_record_event_over_limit_fails_write(pool: PgPoolOptions, connect: P
     drop(fits);
     tx.rollback().await.unwrap();
     assert_eq!(t.depth().await, (0, 0));
+}
+
+/// Kn-dev spec p3/11 C10: an approval outcome's write names its request after `flowRun`, also in the
+/// slim form, and its envelope carries the acting user; no other write has the member.
+#[test]
+fn record_event_names_the_approval_request() {
+    let row = record(json!({"id": RECORD}));
+    let request = Uuid::now_v7();
+    let approver = Uuid::now_v7();
+    let written = RecordWrite {
+        approval_request: Some(request),
+        ..write(RecordChange::Created { record: &row }, &[])
+    };
+    let context = EventContext {
+        correlation_id: None,
+        user_id: Some(approver),
+    };
+    let event = json_of(&written.event(tenant(), &context));
+    assert_eq!(event["payload"]["approvalRequest"], json!(request.to_string()));
+    assert_eq!(event["userId"], json!(approver.to_string()));
+    let text = serde_json::to_string(&written.payload()).unwrap();
+    assert!(
+        text.contains(&format!(r#""ownerScoped":false,"approvalRequest":"{request}""#)),
+        "{text}"
+    );
+    let slim = json_of(&written.payload().slim());
+    assert_eq!(slim["approvalRequest"], json!(request.to_string()));
+    let api = json_of(&write(RecordChange::Created { record: &row }, &[]).payload());
+    assert!(api.get("approvalRequest").is_none());
 }

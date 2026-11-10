@@ -33,6 +33,7 @@ core-query.workspace = true
 core-realtime.workspace = true
 core-search.workspace = true
 core-identity-data.workspace = true
+core-approvals.workspace = true
 core-flow-runs.workspace = true
 core-flows.workspace = true
 core-jobs.workspace = true

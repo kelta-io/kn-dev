@@ -304,8 +304,8 @@ carries the budgets (C23), so no production route admits a guest yet.
 ## Setup grade and author limits (spec p2/41)
 
 - **Setup grade.** Every row of the permissions catalog states `setupGrade` (the package check
-  refuses a row without it). All are setup grade except `API_ACCESS`, `MANAGE_LISTVIEWS`,
-  `VIEW_CREDENTIALS` and `MANAGE_APPROVALS`; kn-notify's `SEND_EMAIL` is not, `VIEW_EMAIL_LOG` is.
+  refuses a row without it). All are setup grade except `API_ACCESS`, `MANAGE_LISTVIEWS` and
+  `VIEW_CREDENTIALS` (`MANAGE_APPROVALS` is admin-grade, kn-dev spec p3/11 C17); kn-notify's `SEND_EMAIL` is not, `VIEW_EMAIL_LOG` is.
   `core_model::registry::setup_grade_permissions` reads the set from the embedded catalog;
   `no_ordinary_profile_holds_a_setup_grade_permission` keeps every seeded profile but the
   administrator's off it. A setup route (`area: setup`) lists at least one permission and only

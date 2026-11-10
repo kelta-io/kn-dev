@@ -1248,6 +1248,50 @@ impl core_query::cascade::CascadeAuthority for BundleCascadeAuthority {
     }
 }
 
+/// The user principal of a hook's write and the bundle stamp its gate evidence names, read like
+/// [`CedarPermission`] reads it: the pinned principal under an apply, else the user as `tx` has it
+/// (kn-dev spec p3/11: the approvals hooks). `None` for a platform writer; a guest, a platform
+/// administrator and missing or mismatched evidence are `403`.
+pub(crate) async fn writer_of(
+    context: &HookContext<'_>,
+    tx: &mut TenantTx<'_>,
+) -> Result<Option<(Principal, core_model::AuthorizationVersion)>, WriteError> {
+    let forbidden = || WriteError::Forbidden(forbidden_detail("write", context.collection.name()));
+    let (tenant_id, user) = match context.actor {
+        Actor::Platform(_) => return Ok(None),
+        Actor::User { tenant_id, user_id } => (*tenant_id, *user_id),
+        Actor::Guest { .. } | Actor::PlatformAdmin { .. } => return Err(forbidden()),
+    };
+    let evidence = context
+        .user_authorization
+        .and_then(trusted_evidence)
+        .ok_or_else(forbidden)?;
+    if evidence.tenant != tenant_id
+        || evidence.user != core_metadata::AuthSubject::User(user)
+        || tx.tenant() != tenant_id
+    {
+        return Err(forbidden());
+    }
+    if context.pipeline.apply().is_some() {
+        let pinned = evidence.pinned.as_ref().ok_or_else(forbidden)?;
+        return Ok(Some((pinned.principal.clone(), evidence.version)));
+    }
+    let principal = principal::read(tx, user, evidence.platform_admin)
+        .await
+        .map_err(WriteError::Database)?
+        .ok_or_else(forbidden)?;
+    Ok(Some((principal, evidence.version)))
+}
+
+/// [`in_owner_scope`], for the approvals authority.
+pub(crate) fn owner_scoped(
+    collection: &Collection,
+    stored: Option<&Record>,
+    condition: &crate::compiler::OwnerCondition,
+) -> bool {
+    in_owner_scope(collection, stored, condition)
+}
+
 /// Whether a narrowed write reaches `stored`: the guard of a write that reached `Pipeline` without
 /// the engine's early check, as a cascade's does (spec p2/25 → Writes). One rule, `in_scope`.
 fn in_owner_scope(

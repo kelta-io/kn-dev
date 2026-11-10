@@ -146,6 +146,29 @@ pub fn sent(bytes: &[u8], target: Target<'_>, collection: &Collection) -> Result
         None => {}
         Some(Value::Object(relationships)) => {
             for (name, relationship) in relationships {
+                // Kn-dev spec p3/11 C3: a polymorphic reference takes a linkage of any type, and
+                // its type is the sibling field's value.
+                if let Some(sibling) = collection.own_field(&name).and_then(|f| f.type_field()) {
+                    let pointer = format!("/data/relationships/{name}/data");
+                    let linkage = || {
+                        ApiError::worded(StatusCode::BAD_REQUEST, "INVALID_PAYLOAD.linkage", &[("type", "")])
+                            .with_source(Source::Pointer(pointer.clone()))
+                    };
+                    let (kind, id) = match relationship.get("data") {
+                        Some(Value::Null) => (Value::Null, Value::Null),
+                        Some(Value::Object(identifier)) => match (identifier.get("type"), identifier.get("id")) {
+                            (Some(Value::String(kind)), Some(Value::String(id))) => {
+                                (Value::String(kind.clone()), Value::String(id.clone()))
+                            }
+                            _ => return Err(linkage()),
+                        },
+                        _ => return Err(linkage()),
+                    };
+                    attributes.insert(sibling.to_owned(), kind);
+                    attributes.insert(name.clone(), id);
+                    sent.insert(name);
+                    continue;
+                }
                 // A relationship the collection does not define is ignored, as an unknown
                 // attribute is (spec p1/03 R17).
                 let Some(expected) = target_of(&name) else {

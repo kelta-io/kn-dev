@@ -56,6 +56,9 @@ pub enum ChangeSource {
     Import,
     /// A configuration apply (spec p2/31 R34).
     Apply,
+    /// An approval's outcome (kn-dev spec p3/11 C10): a field update of a submit, a decision or a
+    /// recall, attributed to the acting user.
+    Approval,
 }
 
 impl ChangeSource {
@@ -67,6 +70,7 @@ impl ChangeSource {
             ChangeSource::System => "SYSTEM",
             ChangeSource::Import => "IMPORT",
             ChangeSource::Apply => "APPLY",
+            ChangeSource::Approval => "APPROVAL",
         }
     }
 }
@@ -223,13 +227,16 @@ pub struct Version {
     pub version_number: i64,
     /// `CREATED`, `UPDATED`, `DELETED`.
     pub change_type: String,
-    /// `API`, `WORKFLOW`, `SYSTEM`, `IMPORT`, `APPLY`.
+    /// `API`, `WORKFLOW`, `SYSTEM`, `IMPORT`, `APPLY`, `APPROVAL`.
     pub change_source: String,
     /// The apply that wrote the version (spec p2/31 R34).
     pub apply_id: Option<Uuid>,
     /// The flow run whose record tool wrote the version (kn-dev spec p3/06 C11).
     #[serde(skip)]
     pub flow_run: Option<Uuid>,
+    /// The approval request whose outcome wrote the version (kn-dev spec p3/11 C10).
+    #[serde(skip)]
+    pub approval_request: Option<Uuid>,
     /// The principal, or `null`.
     pub changed_by: Option<Uuid>,
     /// See [`NewVersion::changed_fields`].
@@ -291,6 +298,7 @@ type VersionRow = (
     Option<String>,
     Option<Uuid>,
     Option<Uuid>,
+    Option<Uuid>,
 );
 
 fn to_version(row: VersionRow) -> Result<Version, WriteError> {
@@ -308,6 +316,7 @@ fn to_version(row: VersionRow) -> Result<Version, WriteError> {
         field_ids,
         apply_id,
         flow_run,
+        approval_request,
     ) = row;
     Ok(Version {
         id,
@@ -318,6 +327,7 @@ fn to_version(row: VersionRow) -> Result<Version, WriteError> {
         change_source,
         apply_id,
         flow_run,
+        approval_request,
         changed_by,
         changed_fields: serde_json::from_str(&changed).map_err(|e| WriteError::Internal(e.to_string()))?,
         snapshot: serde_json::from_str(&snapshot).map_err(|e| WriteError::Internal(e.to_string()))?,
@@ -344,7 +354,7 @@ async fn versions(
     let query = sqlx::query_as::<_, VersionRow>(
         "SELECT v.id, v.collection_id, v.record_id, v.version_number::bigint, v.change_type, v.change_source, \
                 v.changed_by, v.changed_fields::text, v.snapshot::text, \
-                to_char(v.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'), v.field_ids::text, v.apply_id, v.flow_run \
+                to_char(v.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'), v.field_ids::text, v.apply_id, v.flow_run, NULL::uuid \
          FROM record_version v JOIN collection c ON c.tenant_id = v.tenant_id AND c.id = v.collection_id \
          WHERE v.tenant_id = $1 AND c.name = $2 AND v.record_id = $3 \
            AND ($4::bigint IS NULL OR v.version_number = $4) \

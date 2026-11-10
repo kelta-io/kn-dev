@@ -3876,6 +3876,74 @@
       "exposure": "admin"
     },
     {
+      "key": "approvals.max-steps",
+      "label": "Approval steps",
+      "description": "The most steps one approval process may hold (kn-dev spec p3/11 C1).",
+      "category": "approvals",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 100
+      },
+      "default": 20,
+      "allowedScopes": [
+        "platform",
+        "tier"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "approvals.max-approvers-per-step",
+      "label": "Approvers per step",
+      "description": "The most approver entries one step of an approval process may hold (kn-dev spec p3/11 C1).",
+      "category": "approvals",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 100
+      },
+      "default": 10,
+      "allowedScopes": [
+        "platform",
+        "tier"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "approvals.max-field-updates",
+      "label": "Approval field updates",
+      "description": "The most field updates one approval process may hold, across its four outcomes (kn-dev spec p3/11 C1).",
+      "category": "approvals",
+      "schema": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 500
+      },
+      "default": 50,
+      "allowedScopes": [
+        "platform",
+        "tier"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "approvals.comment-max-length",
+      "label": "Approval comment length",
+      "description": "The longest submit, decision, recall or cancel comment, in characters (kn-dev spec p3/11 C1).",
+      "category": "approvals",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 10000
+      },
+      "default": 2000,
+      "allowedScopes": [
+        "platform",
+        "tier"
+      ],
+      "exposure": "admin"
+    },
+    {
       "key": "flows.step-log.max-snapshot-bytes",
       "label": "Step snapshot size",
       "description": "The largest input or output snapshot a step keeps; a larger one is replaced by its size and marked truncated (spec p3/03 R6).",

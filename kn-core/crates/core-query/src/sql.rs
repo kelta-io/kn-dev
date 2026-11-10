@@ -176,6 +176,18 @@ fn lower(expr: Expr) -> Expr {
 fn condition(condition: &Condition) -> Expr {
     match condition {
         Condition::Nothing => Expr::val(false),
+        Condition::Any(conditions) => conditions
+            .iter()
+            .map(self::condition)
+            .reduce(|any, next| any.or(next))
+            .unwrap_or_else(|| Expr::val(false)),
+        Condition::PendingApprover {
+            tenant,
+            collection,
+            approver,
+            ..
+        } => pending_approver(*tenant, collection, *approver),
+        Condition::Assigned { tenant, approver } => assigned(*tenant, *approver),
         Condition::Array { field, op, values } => {
             let column = column_of(&field.column);
             let values = Expr::val(values.clone());
@@ -217,6 +229,49 @@ fn condition(condition: &Condition) -> Expr {
             }
         }
     }
+}
+
+/// `EXISTS (SELECT 1 FROM approval_assignment a JOIN approval_request r ON r.tenant_id =
+/// a.tenant_id AND r.id = a.request_id WHERE r.tenant_id = $tenant AND r.collection_name =
+/// $collection AND r.record_id = "t"."id" AND r.status = 'PENDING' AND a.approver_id = $approver
+/// AND a.status = 'PENDING')` (kn-dev spec p3/11 C14).
+fn pending_approver(tenant: Uuid, collection: &str, approver: Uuid) -> Expr {
+    let a = |column: &str| Expr::col((Alias::new("a"), Alias::new(column)));
+    let r = |column: &str| Expr::col((Alias::new("r"), Alias::new(column)));
+    let mut exists = Query::select();
+    exists
+        .expr(Expr::val(1))
+        .from_as(Alias::new("approval_assignment"), Alias::new("a"))
+        .inner_join(
+            TableRef::Table(
+                TableName(None, Alias::new("approval_request").into_iden()),
+                Some(Alias::new("r").into_iden()),
+            ),
+            r("tenant_id")
+                .equals((Alias::new("a"), Alias::new("tenant_id")))
+                .and(r("id").equals((Alias::new("a"), Alias::new("request_id")))),
+        )
+        .and_where(r("tenant_id").eq(tenant))
+        .and_where(r("collection_name").eq(collection))
+        .and_where(r("record_id").equals((Alias::new(T), Alias::new("id"))))
+        .and_where(r("status").eq("PENDING"))
+        .and_where(a("approver_id").eq(approver))
+        .and_where(a("status").eq("PENDING"));
+    Expr::exists(exists)
+}
+
+/// `EXISTS (SELECT 1 FROM approval_assignment a WHERE a.tenant_id = $tenant AND a.request_id =
+/// "t"."id" AND a.approver_id = $approver)` (kn-dev spec p3/11 C13).
+fn assigned(tenant: Uuid, approver: Uuid) -> Expr {
+    let a = |column: &str| Expr::col((Alias::new("a"), Alias::new(column)));
+    let mut exists = Query::select();
+    exists
+        .expr(Expr::val(1))
+        .from_as(Alias::new("approval_assignment"), Alias::new("a"))
+        .and_where(a("tenant_id").eq(tenant))
+        .and_where(a("request_id").equals((Alias::new(T), Alias::new("id"))))
+        .and_where(a("approver_id").eq(approver));
+    Expr::exists(exists)
 }
 
 /// The order: the sort keys then `id` (C9), or `createdAt` then `id` (R11).

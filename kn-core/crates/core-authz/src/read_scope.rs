@@ -122,8 +122,22 @@ pub fn cedar_access(
         (personal, removed) => personal.or(removed),
     };
     if let Some(condition) = decided.decision.condition() {
-        rows.get_or_insert_with(Vec::new)
-            .push(owner_condition(collection, condition).ok_or_else(denied)?);
+        let owner = owner_condition(collection, condition).ok_or_else(denied)?;
+        // Kn-dev spec p3/11 C14: a read admits a record its caller is a pending approver of.
+        let row = match (operation, subject) {
+            (Operation::Read, crate::compiler::Subject::User(principal)) => {
+                crate::approvals::pending_approver(collection, tenant.as_uuid(), principal.user_id, owner)
+            }
+            _ => owner,
+        };
+        rows.get_or_insert_with(Vec::new).push(row);
+    }
+    // Kn-dev spec p3/11 C13: an approval row is read by those involved and its record's readers;
+    // a write reaches no other row either, so an outsider's write is `404`.
+    if let (Some(reach), crate::compiler::Subject::User(principal)) = (&decided.approvals, subject)
+        && let Some(condition) = crate::approvals::participants(collection, tenant.as_uuid(), principal.user_id, reach)
+    {
+        rows.get_or_insert_with(Vec::new).push(condition);
     }
     if matches!(operation, Operation::Read) && collection.spec.read_through.is_some() {
         let readable = decided.readable_collections.as_deref().unwrap_or_default();

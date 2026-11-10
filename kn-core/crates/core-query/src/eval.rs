@@ -42,6 +42,24 @@ pub fn matches(conditions: &[Condition], image: &Image) -> Option<bool> {
 pub fn condition(condition: &Condition, image: &Image) -> Option<bool> {
     match condition {
         Condition::Nothing => Some(false),
+        Condition::Any(conditions) => {
+            let mut decided = true;
+            for c in conditions {
+                match self::condition(c, image) {
+                    Some(true) => return Some(true),
+                    Some(false) => {}
+                    None => decided = false,
+                }
+            }
+            decided.then_some(false)
+        }
+        Condition::PendingApprover { pending, .. } => {
+            let pending = pending.as_ref()?;
+            let id = image.get("id")?.as_str()?;
+            Some(Uuid::parse_str(id).is_ok_and(|id| pending.contains(&id)))
+        }
+        // The request's assignments are no part of its image.
+        Condition::Assigned { .. } => None,
         Condition::Array { field, op, values } => {
             let stored = value_of(field, image)?;
             if stored.is_null() {

@@ -2450,8 +2450,9 @@ impl Harness {
 }
 
 /// C1, R17: the catalog holds 18 core/module entries, `MANAGE_TENANTS` the only platform-only one,
-/// and the API cannot write it. C2: built-in profiles hold rows only for what they hold (32:
-/// spec p3/06 C17 took Solution Manager's `MANAGE_WORKFLOWS`).
+/// and the API cannot write it. C2: built-in profiles hold rows only for what they hold (31:
+/// spec p3/06 C17 took Solution Manager's `MANAGE_WORKFLOWS`, kn-dev spec p3/11 C17 Contract
+/// Manager's `MANAGE_APPROVALS`).
 #[sqlx::test(migrations = false)]
 async fn the_catalog_and_the_held_rows(pool: PgPoolOptions, connect: PgConnectOptions) {
     let h = Harness::new(pool, connect).await;
@@ -2482,7 +2483,7 @@ async fn the_catalog_and_the_held_rows(pool: PgPoolOptions, connect: PgConnectOp
             &h.b
         )
         .await,
-        32
+        31
     );
 }
 
@@ -2719,11 +2720,13 @@ async fn me_reports_the_access_model(pool: PgPoolOptions, connect: PgConnectOpti
             // Closure-derived (spec p2/24 §1): the checks read `global-picklists`, `ui-views`,
             // `ui-menus`, `ui-slot-assignments` and `scheduled-jobs`, which need VIEW_SETUP; a
             // `trigger-types` key is named by `flows`, which need MANAGE_WORKFLOWS.
-            "collections": {"name": "READ_ONLY"},
+            // Kn-dev spec p3/11 B15: `approval-processes` name fields and collections by key and
+            // are read by approvals admins and definers, which this reader is not.
+            "collections": {"name": "READ_ONLY", "ownerField": "READ_ONLY"},
             "components": {"key": "READ_ONLY"},
             // Spec p3/05: the `credentials` reference check reads the catalog's key.
             "credential-types": {"key": "READ_ONLY"},
-            "fields": {"picklist": "READ_ONLY"},
+            "fields": {"collectionId": "READ_ONLY", "name": "READ_ONLY", "picklist": "READ_ONLY"},
             "job-types": {"key": "READ_ONLY"},
             "permissions": {"name": "READ_ONLY"},
             "profiles": {"name": "READ_ONLY"},
@@ -2975,6 +2978,7 @@ mod revisions;
 mod tenant_documents;
 
 mod apply_prereqs;
+mod approvals;
 mod request_evidence;
 
 mod event_triggers;

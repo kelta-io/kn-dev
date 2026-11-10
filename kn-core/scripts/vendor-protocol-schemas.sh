@@ -51,6 +51,10 @@ files=(
   flows/tools/record.delete.v1.schema.json
   flows/tools/record.query.v1.schema.json
   flows/tools/record.aggregate.v1.schema.json
+  flows/tools/approval.submit.v1.schema.json
+  approvals/approval-process.v1.schema.json
+  approvals/approval-request.v1.schema.json
+  approvals/approval-assignment.v1.schema.json
   flows/flow-layout.v1.schema.json
   flows/flow-signals.v1.schema.json
   catalogs/trigger-types.v1.schema.json

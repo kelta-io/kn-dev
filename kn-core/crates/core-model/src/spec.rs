@@ -218,6 +218,13 @@ pub struct ReferenceSpec {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(length(min = 1))]
     pub credential_types: Option<Vec<String>>,
+    /// A polymorphic reference (kn-dev spec p3/11 C3: an approval request's `record`): the name of
+    /// the sibling `STRING` field holding the target collection's name, in place of `collection`.
+    /// A `LOOKUP` of a system collection only. It is served as a relationship of that type and set
+    /// by a linkage of any type, which writes the sibling too; no foreign key, guard or include
+    /// follows it: the collection's hooks resolve the target.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub type_field: Option<String>,
 }
 
 impl ReferenceSpec {
@@ -231,6 +238,7 @@ impl ReferenceSpec {
             on_delete: None,
             within: None,
             credential_types: None,
+            type_field: None,
         }
     }
 

@@ -7,6 +7,8 @@ expression: "hooks.bindings().join(\"\\n\")"
 * rules validation-rules
 activity-sources validator reference-guard
 activity-sources delete-guard reference-guard
+approval-processes validator reference-guard
+approval-processes delete-guard reference-guard
 collections access ddl-lock-first
 collections normalize user-definitions
 collections validator system-definition-guard

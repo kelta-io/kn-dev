@@ -20,6 +20,7 @@ fn phase1_types() {
         names,
         [
             "activity-sources",
+            "approval-processes",
             "collections",
             "components",
             "credential-types",

@@ -38,6 +38,8 @@ collections on write displayFieldId: collections.systemCollection
 collections on write displayFieldId: fields.classification
 collections on write displayFieldId: fields.collectionId
 collections on write displayFieldId: fields.encrypted
+collections on write name: approval-processes.collection
+collections on write name: approval-processes.name
 collections on write name: collections.name
 collections on write name: collections.systemCollection
 collections on write name: ui-slot-assignments.collection
@@ -66,6 +68,11 @@ collections on AnyUpdate: collections.systemCollection
 collections on AnyUpdate: collections.uniqueConstraints
 collections on AnyUpdate: fields.collectionId
 collections on AnyUpdate: fields.name
+collections on Delete: approval-processes.collection
+collections on Delete: approval-processes.fieldUpdates
+collections on Delete: approval-processes.name
+collections on Delete: approval-processes.steps
+collections on Delete: approval-processes.submitterField
 collections on Delete: collections.displayFieldId
 collections on Delete: collections.name
 collections on Delete: collections.systemCollection
@@ -88,6 +95,10 @@ collections on Delete: ui-slot-assignments.collection
 collections on Delete: ui-slot-assignments.name
 collections on Delete: validation-rules.collectionId
 fields on write cascadeDelete: fields.cascadeDelete
+fields on write collectionId: approval-processes.fieldUpdates
+fields on write collectionId: approval-processes.name
+fields on write collectionId: approval-processes.steps
+fields on write collectionId: approval-processes.submitterField
 fields on write collectionId: collections.name
 fields on write collectionId: collections.systemCollection
 fields on write collectionId: collections.uniqueConstraints
@@ -119,6 +130,10 @@ fields on write inverseName: fields.inverseName
 fields on write inverseName: fields.name
 fields on write inverseName: fields.referenceCollectionId
 fields on write inverseName: fields.relationshipType
+fields on write name: approval-processes.fieldUpdates
+fields on write name: approval-processes.name
+fields on write name: approval-processes.steps
+fields on write name: approval-processes.submitterField
 fields on write name: collections.name
 fields on write name: collections.uniqueConstraints
 fields on write name: fields.collectionId
@@ -212,6 +227,10 @@ fields on AnyUpdate: fields.uniqueConstraint
 fields on AnyUpdate: global-picklists.name
 fields on AnyUpdate: global-picklists.restricted
 fields on AnyUpdate: global-picklists.values
+fields on Delete: approval-processes.fieldUpdates
+fields on Delete: approval-processes.name
+fields on Delete: approval-processes.steps
+fields on Delete: approval-processes.submitterField
 fields on Delete: collections.displayFieldId
 fields on Delete: collections.name
 fields on Delete: collections.ownerField
@@ -784,6 +803,25 @@ credentials on AnyUpdate: credentials.credentialType
 credentials on AnyUpdate: credentials.properties
 credentials on Delete: credentials.credentialType
 credentials on Delete: credentials.name
+approval-processes on write collection: collections.name
+approval-processes on write fieldUpdates: collections.name
+approval-processes on write fieldUpdates: fields.collectionId
+approval-processes on write fieldUpdates: fields.name
+approval-processes on write name: approval-processes.name
+approval-processes on write steps: collections.name
+approval-processes on write steps: fields.collectionId
+approval-processes on write steps: fields.name
+approval-processes on write submitterField: collections.name
+approval-processes on write submitterField: fields.collectionId
+approval-processes on write submitterField: fields.name
+approval-processes on AnyUpdate: approval-processes.collection
+approval-processes on AnyUpdate: approval-processes.fieldUpdates
+approval-processes on AnyUpdate: approval-processes.steps
+approval-processes on AnyUpdate: approval-processes.submitterField
+approval-processes on AnyUpdate: collections.name
+approval-processes on AnyUpdate: fields.collectionId
+approval-processes on AnyUpdate: fields.name
+approval-processes on Delete: approval-processes.name
 message-templates on write key: message-templates.key
 message-templates on write key: message-templates.locale
 message-templates on write locale: message-templates.key

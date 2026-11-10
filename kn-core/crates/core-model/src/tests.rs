@@ -53,6 +53,8 @@ fn every_collection_is_served_at_api_name() {
             "flow-runs",
             "flow-run-steps",
             "flow-signals",
+            "approval-requests",
+            "approval-assignments",
         ]
         .contains(&collection.name())
         {

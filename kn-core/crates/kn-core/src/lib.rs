@@ -227,7 +227,8 @@ pub(crate) fn service_observed(
     authorization.bind_hooks(hooks.clone());
     let pipeline = Pipeline::new(registry.clone(), hooks, emitter.clone())
         .with_quota(Arc::new(quotas.clone()))
-        .with_field_keys(field_keys.clone());
+        .with_field_keys(field_keys.clone())
+        .with_record_lock(core_approvals::record_lock());
     let provisioner = Provisioner::new(
         pipeline.clone(),
         Loader::new(registry.clone(), emitter),

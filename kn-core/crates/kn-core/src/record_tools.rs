@@ -9,6 +9,11 @@
 //! nothing. A refusal is the flow error its record answer names (C6), with `details` and a cause
 //! of codes and pointers, never a value. This module is the only caller of `run_identity`
 //! (`core_authz::run_identity::only_the_record_tools_build_it`).
+//!
+//! `approval.submit` (kn-dev spec p3/11 C15) is a record tool too: a `POST /api/approval-requests`
+//! naming the record, as the run's actor, after the record's collection's flow access (`write`)
+//! and its process, named by `name`, resolved in the step's transaction. Its approval refusals
+//! are `Approval.NotApplicable` and `Approval.OutcomeRefused`.
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -45,6 +50,10 @@ pub const DELETE: &str = "record.delete";
 pub const QUERY: &str = "record.query";
 /// `record.aggregate`.
 pub const AGGREGATE: &str = "record.aggregate";
+/// Submits a record for approval (kn-dev spec p3/11 C15).
+pub const SUBMIT: &str = "approval.submit";
+/// The submit's collection.
+const REQUESTS: &str = "approval-requests";
 
 /// `404`: a missing collection or record, one outside the actor's owner scope, another tenant's.
 pub const NOT_FOUND: &str = "Record.NotFound";
@@ -66,6 +75,10 @@ pub const QUERY_INVALID: &str = "Record.QueryInvalid";
 pub const BUSY: &str = "Record.Busy";
 /// The run's actor is no `ACTIVE` user of a routable tenant with `API_ACCESS` (C2).
 pub const ACTOR_UNAVAILABLE: &str = "Record.ActorUnavailable";
+/// No process applies, the record has a pending request, or a step has no approver (C15).
+pub const NOT_APPLICABLE: &str = "Approval.NotApplicable";
+/// The record refused the submit's field updates (C15).
+pub const OUTCOME_REFUSED: &str = "Approval.OutcomeRefused";
 
 /// Every name a record tool raises besides the engine's (`States.Timeout`, `States.TaskFailed`).
 pub const NAMES: [&str; 10] = [
@@ -90,6 +103,7 @@ pub fn tools(records: RecordsState<RecordGate>) -> Tools {
         (DELETE, Kind::Delete),
         (QUERY, Kind::Query),
         (AGGREGATE, Kind::Aggregate),
+        (SUBMIT, Kind::Submit),
     ]
     .into_iter()
     .fold(Tools::new(), |tools, (key, kind)| {
@@ -108,6 +122,7 @@ enum Kind {
     Delete,
     Query,
     Aggregate,
+    Submit,
 }
 
 struct RecordTool {
@@ -126,6 +141,7 @@ struct Ready<'a> {
     run: Uuid,
     root: Uuid,
     literal: BTreeSet<String>,
+    parameters: Value,
 }
 
 impl StepTool for RecordTool {
@@ -152,6 +168,7 @@ impl StepTool for RecordTool {
                 run: call.run_id,
                 root: call.root_run_id,
                 literal,
+                parameters: call.parameters.clone(),
             });
             Ok(prepared)
         }
@@ -165,17 +182,24 @@ impl Prepared for Ready<'_> {
         Self: 't,
     {
         async move {
+            let operation = match self.kind {
+                Kind::Submit => submission(self.records, tx, &self.parameters).await?,
+                _ => self.operation.clone(),
+            };
             let call = entry::ToolCall {
                 slug: self.identity.slug(),
                 collection: &self.collection,
-                operation: self.operation.clone(),
+                operation,
                 run: self.run,
                 correlation_id: self.root,
                 literal: &self.literal,
             };
             let answer = entry::tool_call(self.records, &self.identity, &self.ready, tx, &call)
                 .await
-                .map_err(|error| refusal(&error))?;
+                .map_err(|error| match self.kind {
+                    Kind::Submit => submit_refusal(&error),
+                    _ => refusal(&error),
+                })?;
             let output = output(self.kind, &self.collection, &call, answer.document.as_ref())?;
             Ok(StepAnswer {
                 output,
@@ -234,8 +258,73 @@ fn operation(kind: Kind, parameters: &Value) -> Result<(String, ToolOperation), 
         Kind::Delete => ToolOperation::Delete(id()?),
         Kind::Query => ToolOperation::List(query_params(&collection, parameters)?),
         Kind::Aggregate => ToolOperation::Aggregate(aggregate_params(parameters)?),
+        // Built in the step's transaction ([`submission`]): its process is named by key.
+        Kind::Submit => return Ok((REQUESTS.to_owned(), ToolOperation::Create(Bytes::new()))),
     };
     Ok((collection, operation))
+}
+
+/// The submit's `POST /api/approval-requests` (kn-dev spec p3/11 C15), in the step's transaction:
+/// the record's collection needs flow access `write` (`Record.Forbidden`), and the process its
+/// name resolves to (`Approval.NotApplicable` when none has it).
+async fn submission(
+    records: &RecordsState<RecordGate>,
+    tx: &mut TenantTx<'_>,
+    parameters: &Value,
+) -> Result<ToolOperation, FlowError> {
+    let text = |key: &str| parameters.get(key).and_then(Value::as_str);
+    let collection = text("collection").ok_or_else(|| invalid_parameters("collection"))?;
+    let id = text("id").ok_or_else(|| invalid_parameters("id"))?;
+    match records
+        .engine()
+        .resolve(tx, collection, core_query::Fresh::Registry)
+        .await
+    {
+        Ok(resolved) if resolved.collection.spec.flow_access.writes() => {}
+        Ok(_) => {
+            return Err(FlowError::new(
+                FORBIDDEN,
+                format!("Flows may not submit {collection} records"),
+            ));
+        }
+        Err(error) => return Err(refusal(&ApiError::from(error))),
+    }
+    let mut relationships = Map::new();
+    relationships.insert("record".into(), json!({"data": {"type": collection, "id": id}}));
+    if let Some(name) = text("process") {
+        let process: Option<Uuid> =
+            sqlx::query_scalar("SELECT id FROM approval_process WHERE tenant_id = $1 AND name = $2")
+                .bind(tx.tenant().as_uuid())
+                .bind(name)
+                .fetch_optional(tx.conn())
+                .await
+                .map_err(|_| FlowError::new(BUSY, "the process could not be read"))?;
+        let process = process.ok_or_else(|| FlowError::new(NOT_APPLICABLE, "no approval process has that name"))?;
+        relationships.insert(
+            "process".into(),
+            json!({"data": {"type": "approval-processes", "id": process.to_string()}}),
+        );
+    }
+    let mut data = Map::new();
+    data.insert("type".into(), json!(REQUESTS));
+    if let Some(comment) = parameters.get("comment") {
+        data.insert("attributes".into(), json!({ "comment": comment }));
+    }
+    data.insert("relationships".into(), Value::Object(relationships));
+    Ok(ToolOperation::Create(Bytes::from(json!({ "data": data }).to_string())))
+}
+
+/// A submit's refusal (C15): the approval codes by their tool names, the rest as a record tool's.
+fn submit_refusal(error: &ApiError) -> FlowError {
+    let mut refused = refusal(error);
+    match error.code() {
+        "APPROVAL_NOT_APPLICABLE" | "APPROVAL_PENDING" | "APPROVER_UNAVAILABLE" => {
+            NOT_APPLICABLE.clone_into(&mut refused.name)
+        }
+        "APPROVAL_OUTCOME_REFUSED" => OUTCOME_REFUSED.clone_into(&mut refused.name),
+        _ => {}
+    }
+    refused
 }
 
 fn invalid_parameters(member: &str) -> FlowError {
@@ -427,7 +516,9 @@ fn output(
             };
             Ok(json!({"type": collection, "id": id, "deleted": true}))
         }
-        Kind::Create | Kind::Update => Ok(resource(document.and_then(|d| d.get("data")).ok_or_else(defect)?)),
+        Kind::Create | Kind::Update | Kind::Submit => {
+            Ok(resource(document.and_then(|d| d.get("data")).ok_or_else(defect)?))
+        }
         Kind::Query => {
             let document = document.ok_or_else(defect)?;
             let records = document

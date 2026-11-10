@@ -104,6 +104,12 @@ fn platform_writers_are_used_only_by_their_owners() {
             &["core-metadata/src/actor.rs"],
         ),
         (concat!("PlatformWriter::", "UI_RESET"), &["core-metadata/src/reset.rs"]),
+        // Kn-dev spec p3/11 C9: the approvals engine's outcome writes; the pipeline names it for
+        // the maintained fields it may set.
+        (
+            concat!("PlatformWriter::", "APPROVALS"),
+            &["core-approvals/src/lib.rs", "core-metadata/src/pipeline.rs"],
+        ),
     ] {
         assert_eq!(users_of(&[writer]), set(owners), "{writer}");
     }
@@ -118,6 +124,15 @@ fn a_platform_writer_has_no_deserialize() {
         .unwrap();
     let code = actor.lines().filter(|line| !line.trim_start().starts_with("//"));
     assert!(!code.into_iter().any(|line| line.contains("Deserialize")));
+}
+
+/// Kn-dev spec p3/11 C9: only the approvals engine builds an outcome write.
+#[test]
+fn approvals_writer_is_used_only_by_its_owner() {
+    assert_eq!(
+        users_of(&[concat!("Request::", "approval_outcome(")]),
+        set(&["core-approvals/src/lib.rs"])
+    );
 }
 
 #[test]
@@ -160,7 +175,15 @@ fn direct_store_reads_are_the_checked_list() {
         users_of(&reads),
         set(&[
             "core-api/src/formula_checks.rs",
+            // Kn-dev spec p3/11: the approvals engine reads the record it locks and decides on,
+            // its process's users and the references a pin holds; it serves none of them (§2).
+            "core-approvals/src/decide.rs",
+            "core-approvals/src/process.rs",
+            "core-approvals/src/steps.rs",
+            "core-approvals/src/submit.rs",
             "core-authz/src/api.rs",
+            // Kn-dev spec p3/11: the submit gate reads the record its submitter must update.
+            "core-authz/src/approvals.rs",
             "core-authz/src/author.rs",
             "core-authz/src/collections.rs",
             "core-authz/src/profiles.rs",
@@ -211,6 +234,9 @@ fn raw_sql_reads_are_the_checked_list() {
     assert_eq!(
         users_of(&raw),
         set(&[
+            // Kn-dev spec p3/11: the pending request of a record, a request's assignments and a
+            // process's pending count; `/api` serves the rows only through the three collections.
+            "core-approvals/src/store.rs",
             "core-authz/src/access.rs",
             "core-authz/src/api.rs",
             "core-authz/src/audit_log.rs",
@@ -304,6 +330,9 @@ fn raw_sql_reads_are_the_checked_list() {
             "kn-core/src/edge/internal.rs",
             "kn-core/src/protection.rs",
             "kn-core/src/quota.rs",
+            // Kn-dev spec p3/11 C15: `approval.submit` resolves a process name to its id; the
+            // answer is only the id the request names.
+            "kn-core/src/record_tools.rs",
             "kn-core/src/startup.rs",
             // Spec p3/15 C1: the `vault-connected` delete guard reads the tenant's setting values.
             "kn-core/src/vault.rs",

@@ -52,6 +52,7 @@ use crate::error::{FieldError, WriteError};
 use crate::history::{self, ChangeType, NewVersion, RecordAccess};
 use crate::hooks::{Access, EffectHook, HookContext, Hooks, RuleWarning};
 use crate::input::InputOnly;
+use crate::lock::{Editability, RecordLock};
 use crate::messages::render;
 use crate::personal;
 use crate::protection::{self, Protected};
@@ -90,6 +91,21 @@ pub struct Request<'a> {
     skips_rules: bool,
     /// A record tool's write (kn-dev spec p3/06 C5, C11): set only by [`Request::workflow`].
     workflow: Option<Workflow<'a>>,
+    /// An approval outcome's write (kn-dev spec p3/11 C9, C10): set only by
+    /// [`Request::approval_outcome`].
+    approval: Option<Approval>,
+}
+
+/// What [`Request::approval_outcome`] adds to the `APPROVALS` writer: the request it acts for and
+/// the user whose action it is, the attribution its stamp returns.
+#[derive(Clone, Copy, Debug)]
+struct Approval {
+    /// The approval request.
+    request: Uuid,
+    /// The acting user's tenant.
+    tenant: kn_db::TenantId,
+    /// The acting user: the submitter, the deciding approver or the recalling user.
+    user: Uuid,
 }
 
 /// What [`Request::workflow`] adds to a caller's write.
@@ -129,6 +145,7 @@ impl<'a> Request<'a> {
             skips_rules: false,
             in_cascade: false,
             workflow: None,
+            approval: None,
         }
     }
 
@@ -158,12 +175,53 @@ impl<'a> Request<'a> {
                 collection,
                 literal,
             }),
+            approval: None,
         }
     }
 
     /// The run that writes, on a record tool's write (kn-dev spec p3/06 C11).
     pub fn flow_run(&self) -> Option<Uuid> {
         self.workflow.map(|workflow| workflow.run)
+    }
+
+    /// An approval's write for request `request`, acted by `user` of `tenant` (kn-dev spec p3/11 C9,
+    /// C10, C18): the `APPROVALS` writer, with no field admission, no Cedar gate and no owner scope,
+    /// and every storage stage, the validation rules included. Its stamp is `user` in `tenant`
+    /// alone, its history source `APPROVAL` naming the request; stage 4 takes a system-maintained
+    /// field of a user collection that the tenant set and no computed kind writes. Scan-pinned to
+    /// core-approvals (`approvals_writer_is_used_only_by_its_owner`).
+    pub fn approval_outcome(
+        request: Uuid,
+        tenant: kn_db::TenantId,
+        user: Uuid,
+        correlation_id: Option<&'a str>,
+    ) -> Self {
+        Self {
+            actor: PlatformWriter::APPROVALS.actor(),
+            admissions: None,
+            correlation_id,
+            client: None,
+            skips_rules: false,
+            in_cascade: false,
+            workflow: None,
+            approval: Some(Approval { request, tenant, user }),
+        }
+    }
+
+    /// The approval request an approval's write acts for (kn-dev spec p3/11 C10).
+    pub fn approval_request(&self) -> Option<Uuid> {
+        self.approval.map(|approval| approval.request)
+    }
+
+    /// The user id stamped into `createdBy`, `updatedBy` and `changed_by`, and the envelope's
+    /// `userId`: the actor's ([`Actor::stamp`]), or an approval's acting user when the write's
+    /// tenant is that user's (kn-dev spec p3/11 C10). Nobody else is ever stamped.
+    pub fn stamp(&self, tenant: kn_db::TenantId) -> Option<Uuid> {
+        match self.approval {
+            Some(approval) if approval.tenant == tenant => Some(approval.user),
+            Some(_) => None,
+            None => self.actor.stamp(tenant),
+        }
     }
 
     /// Whether stage 4 takes a value of `field`, a system-maintained field of `collection`: a
@@ -173,6 +231,19 @@ impl<'a> Request<'a> {
     fn may_maintain(&self, collection: &Collection, field: &core_model::Field) -> bool {
         if self.actor.may_maintain(collection.name(), field.name()) {
             return true;
+        }
+        // Kn-dev spec p3/11 C9: an approval's field updates, on a user collection.
+        let settable = || {
+            collection.origin == core_model::Origin::User
+                && !field.audit
+                && field.companion_of.is_none()
+                && !field.entry.is_platform_derived()
+                && field.spec.formula.is_none()
+                && field.spec.rollup.is_none()
+                && field.spec.auto_number.is_none()
+        };
+        if self.approval.is_some() {
+            return settable();
         }
         self.workflow.is_some_and(|workflow| {
             collection.origin == core_model::Origin::User
@@ -190,9 +261,10 @@ impl<'a> Request<'a> {
     /// A record version's `change_source`: `WORKFLOW` for a record tool's write, else the actor's
     /// (spec p2/30 C6).
     fn data_change_source(&self) -> history::ChangeSource {
-        match self.workflow {
-            Some(_) => history::ChangeSource::Workflow,
-            None => self.actor.data_change_source(),
+        match (self.workflow, self.approval) {
+            (Some(_), _) => history::ChangeSource::Workflow,
+            (None, Some(_)) => history::ChangeSource::Approval,
+            (None, None) => self.actor.data_change_source(),
         }
     }
 
@@ -219,6 +291,7 @@ impl<'a> Request<'a> {
             skips_rules: false,
             in_cascade: false,
             workflow: None,
+            approval: None,
         }
     }
 
@@ -238,6 +311,7 @@ impl<'a> Request<'a> {
             skips_rules: false,
             in_cascade: false,
             workflow: None,
+            approval: None,
         }
     }
 
@@ -287,6 +361,7 @@ impl<'a> Request<'a> {
             skips_rules: false,
             in_cascade: false,
             workflow: None,
+            approval: None,
         }
     }
 }
@@ -350,6 +425,7 @@ pub struct Pipeline {
     field_keys: Option<Arc<FieldKeys>>,
     apply: Option<Arc<ApplyContext>>,
     input_only: Option<Arc<InputOnly>>,
+    record_lock: Option<Arc<dyn RecordLock>>,
 }
 
 impl std::fmt::Debug for Pipeline {
@@ -501,7 +577,53 @@ impl Pipeline {
             field_keys: None,
             apply: None,
             input_only: None,
+            record_lock: None,
         }
+    }
+
+    /// Checks every update and delete of a user collection's record against `lock` (kn-dev spec
+    /// p3/11 C11); wired once, in `main()`.
+    #[must_use]
+    pub fn with_record_lock(mut self, lock: Arc<dyn RecordLock>) -> Self {
+        self.record_lock = Some(lock);
+        self
+    }
+
+    /// The record lock (kn-dev spec p3/11 C11), run while the write holds the row lock of record
+    /// `id`: `409 RECORD_LOCKED` when it has a pending approval request, for every actor but a
+    /// platform writer, unless the request is `ADMIN_ONLY` and the caller's profile is owner-exempt
+    /// for this action. Whether the record is locked, for a delete's cancel.
+    async fn lock_check(
+        &self,
+        tx: &mut Tx<'_, '_>,
+        request: &Request<'_>,
+        collection: &Collection,
+        id: Uuid,
+        access: Access,
+    ) -> Result<bool, WriteError> {
+        let Some(lock) = &self.record_lock else {
+            return Ok(false);
+        };
+        if collection.origin != core_model::Origin::User {
+            return Ok(false);
+        }
+        let Some(editability) = lock.probe(tx, collection.name(), id).await? else {
+            return Ok(false);
+        };
+        if matches!(request.actor, Actor::Platform(_)) {
+            return Ok(true);
+        }
+        let exempt = request
+            .admissions
+            .and_then(|admissions| admissions.entry(collection.name()))
+            .is_some_and(|entry| match access {
+                Access::Delete => entry.owner().delete_exempt,
+                _ => entry.owner().edit_exempt,
+            });
+        if editability == Editability::AdminOnly && exempt {
+            return Ok(true);
+        }
+        Err(crate::lock::locked())
     }
 
     /// Seals protected fields with `keys` (spec p2/21 Annex A); wired once, in `main()`.
@@ -624,7 +746,9 @@ impl Pipeline {
         before: Option<&Record>,
         body: &Record,
     ) -> Result<Vec<RuleWarning>, WriteError> {
-        if collection.rules.is_empty() || request.skips_rules || matches!(request.actor, Actor::Platform(_)) {
+        // Kn-dev spec p3/11 C9: the approvals writer's field updates are edits; the rules judge them.
+        let platform = matches!(request.actor, Actor::Platform(writer) if *writer != PlatformWriter::APPROVALS);
+        if collection.rules.is_empty() || request.skips_rules || platform {
             return Ok(Vec::new());
         }
         let mut after = before.cloned().unwrap_or_default();
@@ -1221,7 +1345,7 @@ impl Pipeline {
         // 9.
         let tenant = tx.tenant();
         let actor_id = tenant
-            .and_then(|t| request.actor.stamp(t))
+            .and_then(|t| request.stamp(t))
             .map_or(Value::Null, |u| Value::String(u.to_string()));
         // A self-scoped record is its tenant: its id is the transaction's tenant (spec p1/06,
         // provisioning writes the new tenant's row in a PlatformTx for that tenant).
@@ -1342,7 +1466,12 @@ impl Pipeline {
             .ok_or(WriteError::NotFound)?;
         check_pre_locked(&before, &pre_locked)?;
         personal::check_reach(collection, &before, self.personal_owner)?;
-        precondition(&before)?;
+        // Kn-dev spec p3/11 C11: after the owner scope's `404`, before the stale write.
+        let checked = precondition(&before);
+        if !matches!(checked, Err(WriteError::NotFound)) {
+            self.lock_check(tx, request, collection, id, Access::Update).await?;
+        }
+        checked?;
         self.admit(request, collection, Some(Write::Update))?;
         // 1a.
         self.access(tx, request, collection, Access::Update, Some(&before), body)
@@ -1391,7 +1520,7 @@ impl Pipeline {
         if collection.field("updatedAt").is_some() {
             let tenant = tx.tenant();
             let actor_id = tenant
-                .and_then(|t| request.actor.stamp(t))
+                .and_then(|t| request.stamp(t))
                 .map_or(Value::Null, |u| Value::String(u.to_string()));
             body.insert("updatedAt".into(), next_updated_at(before.get("updatedAt")));
             body.insert("updatedBy".into(), actor_id);
@@ -1492,7 +1621,12 @@ impl Pipeline {
             .ok_or(WriteError::NotFound)?;
         check_pre_locked(&before, &pre_locked)?;
         personal::check_reach(collection, &before, self.personal_owner)?;
-        precondition(&before)?;
+        let checked = precondition(&before);
+        let locked = match checked {
+            Err(WriteError::NotFound) => false,
+            _ => self.lock_check(tx, request, collection, id, Access::Delete).await?,
+        };
+        checked?;
         self.admit(request, collection, None)?;
         // 1a.
         self.access(tx, request, collection, Access::Delete, Some(&before), None)
@@ -1517,6 +1651,11 @@ impl Pipeline {
         for (_, effect) in &hooks.delete_effects {
             let context = self.context(collection, request);
             effect.after_delete(context, tx, &deleted).await?;
+        }
+        // Kn-dev spec p3/11 C11: a deleted record's pending request is cancelled with it.
+        if let (true, Some(lock)) = (locked, &self.record_lock) {
+            let context = self.context(collection, request);
+            prepared.extend(lock.deleted(context, tx, id).await?);
         }
         // 10c.
         prepared.extend(self.rollups(tx, request, collection, Some(&deleted), None).await?);
@@ -1587,7 +1726,7 @@ impl Pipeline {
         let tenant = tx
             .tenant()
             .ok_or_else(|| WriteError::Internal("a system collection write needs a tenant".into()))?;
-        let actor_id = request.actor.stamp(tenant);
+        let actor_id = request.stamp(tenant);
         let (change_type, record, config_change) = match change {
             Change::Created { record, .. } => (ChangeType::Created, record, ConfigChange::Created),
             Change::Updated { after, .. } => (ChangeType::Updated, after, ConfigChange::Updated),
@@ -1645,6 +1784,7 @@ impl Pipeline {
                     changed_by: actor_id,
                     source: request.data_change_source(),
                     flow_run: request.flow_run(),
+                    approval_request: request.approval_request(),
                 };
                 Some(history::write_data_version(tx, collection, version).await?)
             }
@@ -1690,10 +1830,7 @@ impl Pipeline {
             .map_err(|e| WriteError::Internal(e.to_string()))?;
             pending.extend(revision);
         }
-        pending.push(
-            self.emit_record(tx, &context, collection, id, change, request.flow_run())
-                .await?,
-        );
+        pending.push(self.emit_record(tx, &context, collection, id, change, request).await?);
         Ok((version, pending))
     }
 
@@ -1715,7 +1852,7 @@ impl Pipeline {
             .ok_or_else(|| WriteError::Internal("a rollup write needs a tenant".into()))?;
         let context = EventContext {
             correlation_id: request.correlation_id.map(str::to_owned),
-            user_id: request.actor.stamp(tenant),
+            user_id: request.stamp(tenant),
         };
         let change = Change::Updated {
             before,
@@ -1723,8 +1860,7 @@ impl Pipeline {
             written,
             written_protected: &[],
         };
-        self.emit_record(tx, &context, parent, id, change, request.flow_run())
-            .await
+        self.emit_record(tx, &context, parent, id, change, request).await
     }
 
     /// The `record.*` event of `change`.
@@ -1735,7 +1871,7 @@ impl Pipeline {
         collection: &Collection,
         id: Uuid,
         change: Change<'_>,
-        flow_run: Option<Uuid>,
+        request: &Request<'_>,
     ) -> Result<PendingReceipt, WriteError> {
         let withheld = collection.withheld();
         let written_protected = match change {
@@ -1756,7 +1892,8 @@ impl Pipeline {
             written_protected,
             contains_masked_fields: false,
             owner_scoped: collection.spec.owner.is_some(),
-            flow_run,
+            flow_run: request.flow_run(),
+            approval_request: request.approval_request(),
         };
         Ok(match tx {
             Tx::Tenant(tx) => self.emitter.emit_record_changed(tx, context, write).await?,

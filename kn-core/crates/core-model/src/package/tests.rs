@@ -510,19 +510,20 @@ fn grant_records_name_grantable_catalog_entries() {
 }
 
 /// Spec p2/41 R6, C7: every catalog entry states `setupGrade`, the seeded catalog marks all but
-/// the four ordinary-member permissions, and no ordinary member's profile holds a setup-grade one.
+/// the three ordinary-member permissions, and no ordinary member's profile holds a setup-grade
+/// one. `MANAGE_APPROVALS` is admin-grade (kn-dev spec p3/11 C17).
 #[test]
 fn no_ordinary_profile_holds_a_setup_grade_permission() {
     let core = crate::package::core().unwrap();
     let grade = crate::registry::setup_grade_permissions(&core);
     let known = crate::registry::known_permissions(&core);
-    let ordinary: BTreeSet<String> = ["API_ACCESS", "MANAGE_LISTVIEWS", "VIEW_CREDENTIALS", "MANAGE_APPROVALS"]
+    let ordinary: BTreeSet<String> = ["API_ACCESS", "MANAGE_LISTVIEWS", "VIEW_CREDENTIALS"]
         .map(str::to_owned)
         .into();
     assert_eq!(
         grade,
         &known - &ordinary,
-        "every catalog entry but the four is setup-grade"
+        "every catalog entry but the three is setup-grade"
     );
     assert!(crate::registry::no_ordinary_profile_holds_a_setup_grade_permission(&core).is_empty());
 
@@ -797,4 +798,47 @@ fn flow_access_defaults() {
     assert!(field.spec.access, "raising it lets flows write: a plan asks consent");
     assert_eq!(FlowAccess::parse("write"), FlowAccess::Write);
     assert_eq!(FlowAccess::parse("bogus"), FlowAccess::None);
+}
+
+/// Kn-dev spec p3/11 C17: `MANAGE_APPROVALS` is setup-grade and says what it grants.
+#[test]
+fn manage_approvals_is_setup_grade() {
+    let core = crate::package::core().unwrap();
+    assert!(crate::registry::setup_grade_permissions(&core).contains("MANAGE_APPROVALS"));
+    let catalog: serde_json::Value = serde_json::from_str(
+        CORE_FILES
+            .iter()
+            .find(|(p, _)| *p == "records/permissions.json")
+            .unwrap()
+            .1,
+    )
+    .unwrap();
+    let entry = catalog["records"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["name"] == "MANAGE_APPROVALS")
+        .unwrap();
+    assert!(entry["description"].as_str().unwrap().contains("Admin-grade"));
+}
+
+/// Kn-dev spec p3/11 C17 (b): the package no longer grants `MANAGE_APPROVALS` to Contract Manager.
+#[test]
+fn contract_manager_has_no_manage_approvals() {
+    let grants: serde_json::Value = serde_json::from_str(
+        CORE_FILES
+            .iter()
+            .find(|(p, _)| *p == "records/profile-system-permissions.json")
+            .unwrap()
+            .1,
+    )
+    .unwrap();
+    let held: Vec<&str> = grants["records"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|r| r["permissionName"] == "MANAGE_APPROVALS")
+        .filter_map(|r| r["profileId"].as_str())
+        .collect();
+    assert_eq!(held, ["System Administrator"]);
 }

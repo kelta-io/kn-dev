@@ -31,6 +31,12 @@ pub struct OwnerAdmission {
     pub create: CreateScope,
     /// The `edit` decision is narrowed to the caller's own rows.
     pub edit_narrowed: bool,
+    /// The caller's profile is owner-exempt for `edit` (spec p2/25 R2): an `ADMIN_ONLY` record
+    /// lock lets its update through (kn-dev spec p3/11 C11, D2).
+    pub edit_exempt: bool,
+    /// The caller's profile is owner-exempt for `delete`: an `ADMIN_ONLY` lock lets its delete
+    /// through.
+    pub delete_exempt: bool,
 }
 
 /// How one caller may write one collection.

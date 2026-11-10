@@ -295,6 +295,14 @@ of spec p3/03.
   attributes.
 - **Reads open no value** (C8): a tool's projection is `Projection::withholding`: each encrypted
   value, and each served formula over one, is left out and named in `meta.protectedFields`.
+- **`approval.submit`** (kn-dev spec p3/11 C15, category `approvals`): one more step tool of
+  `record_tools`. It needs `write` flow access to the record's collection (else
+  `Record.Forbidden`), resolves the optional `process` name to its id (none:
+  `Approval.NotApplicable`) and posts the `approval-requests` create document through the same
+  entry, as the actor. A submit that applies to nothing, finds the record pending or meets an
+  unavailable approver is `Approval.NotApplicable`; a refused `submit` field update is
+  `Approval.OutcomeRefused`; the rest map as below. A locked record's update or delete by a
+  record tool is `Record.Conflict` (`RECORD_LOCKED`).
 - **Named errors** (C6): `record_tools::refusal` maps the route's answer to `Record.NotFound`,
   `.Forbidden`, `.Invalid`, `.RuleFailed`, `.Conflict`, `.QuotaExceeded`, `.QueryInvalid`,
   `.Busy` or `.ActorUnavailable`, a statement timeout to `States.Timeout`. The cause lists codes

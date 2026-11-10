@@ -75,6 +75,7 @@ enum Purpose {
     PackageInstall,
     Converter,
     UiReset,
+    Approvals,
     #[cfg(any(test, feature = "testing"))]
     Testing,
 }
@@ -97,6 +98,29 @@ const DEFINITION_FIELDS: &[(&str, &str)] = &[
     ("collections", "path"),
     ("collections", "currentVersion"),
     ("collections", "systemCollection"),
+];
+
+/// The approvals writer's maintained fields of its own collections (kn-dev spec p3/11 C18): what
+/// submit, a decision, a recall and a cancel write onto a request and its assignments.
+const APPROVAL_FIELDS: &[(&str, &str)] = &[
+    ("approval-requests", "collection"),
+    ("approval-requests", "record"),
+    ("approval-requests", "process"),
+    ("approval-requests", "submittedBy"),
+    ("approval-requests", "completedBy"),
+    ("approval-requests", "currentStep"),
+    ("approval-requests", "submittedAt"),
+    ("approval-requests", "completedAt"),
+    ("approval-requests", "pinned"),
+    ("approval-requests", "recordEditability"),
+    ("approval-assignments", "request"),
+    ("approval-assignments", "approver"),
+    ("approval-assignments", "step"),
+    ("approval-assignments", "stepIndex"),
+    ("approval-assignments", "collection"),
+    ("approval-assignments", "record"),
+    ("approval-assignments", "submittedBy"),
+    ("approval-assignments", "decidedAt"),
 ];
 
 /// A package's maintained fields: the definition fields and `profiles.isSystem`.
@@ -124,6 +148,10 @@ impl PlatformWriter {
     pub const CONVERTER: Self = Self(Purpose::Converter);
     /// `kn ui reset`: a package row back to its packaged content (spec p2/41 R22, core-metadata).
     pub const UI_RESET: Self = Self(Purpose::UiReset);
+    /// Approval requests, their assignments and the field updates of their outcomes, with the
+    /// acting user's attribution (kn-dev spec p3/11 C9, C18; core-approvals). Its record writes take
+    /// [`crate::Request::approval_outcome`].
+    pub const APPROVALS: Self = Self(Purpose::Approvals);
     /// A test's platform writes.
     #[cfg(any(test, feature = "testing"))]
     pub const TESTING: Self = Self(Purpose::Testing);
@@ -138,6 +166,7 @@ impl PlatformWriter {
             Purpose::PackageInstall => "package-install",
             Purpose::Converter => "converter",
             Purpose::UiReset => "ui-reset",
+            Purpose::Approvals => "approvals",
             #[cfg(any(test, feature = "testing"))]
             Purpose::Testing => "testing",
         }
@@ -153,6 +182,7 @@ impl PlatformWriter {
             Purpose::PackageInstall => &Actor::Platform(Self::PACKAGE_INSTALL),
             Purpose::Converter => &Actor::Platform(Self::CONVERTER),
             Purpose::UiReset => &Actor::Platform(Self::UI_RESET),
+            Purpose::Approvals => &Actor::Platform(Self::APPROVALS),
             #[cfg(any(test, feature = "testing"))]
             Purpose::Testing => &Actor::Platform(Self::TESTING),
         }
@@ -164,6 +194,8 @@ impl PlatformWriter {
             Purpose::Definitions => DEFINITION_FIELDS,
             Purpose::Migrate | Purpose::PackageInstall => PACKAGE_FIELDS,
             Purpose::GrantCleanup | Purpose::Bootstrap | Purpose::UiReset => &[],
+            // A user collection's fields are `Request::approval_outcome`'s (C9).
+            Purpose::Approvals => APPROVAL_FIELDS,
             // The converter's own validated set lands with it (Phase 7).
             Purpose::Converter => &[],
             #[cfg(any(test, feature = "testing"))]

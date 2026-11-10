@@ -200,6 +200,15 @@ fn bind_authorization(
     };
     // Spec p3/05: the vault's hooks on `credentials`, after the permission and consent hooks.
     let builder = crate::vault::bind(builder, settings);
+    // Kn-dev spec p3/11: submit, decide, recall and cancel, the process checks and the pins'
+    // guards. The process check goes before the reference validator.
+    let builder = match authorization {
+        Some(authorization) => {
+            let authority = core_authz::approvals::Authority::new(authorization.clone());
+            core_approvals::bind(builder, &core_approvals::Approvals::new(authority, settings.clone()))
+        }
+        None => builder,
+    };
     references.bind_validators(builder, registry)
 }
 

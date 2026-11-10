@@ -29,6 +29,7 @@
 
 pub mod access;
 pub mod api;
+pub mod approvals;
 pub mod audit_log;
 pub mod author;
 pub mod caller;

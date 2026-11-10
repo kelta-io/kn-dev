@@ -1,0 +1,28 @@
+[package]
+name = "core-approvals"
+description = "Approvals (kn-dev spec p3/11): approval processes, requests and assignments, submit, decide, recall and cancel, the outcomes' field updates and the record lock."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+core-authz.workspace = true
+core-metadata.workspace = true
+core-model.workspace = true
+core-storage.workspace = true
+futures.workspace = true
+jiff.workspace = true
+kn-db.workspace = true
+kn-outbox.workspace = true
+kn-settings.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sqlx.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]

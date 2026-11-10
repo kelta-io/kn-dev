@@ -3,6 +3,7 @@
   "id": "core",
   "settingNamespaces": [
     "api",
+    "approvals",
     "audit",
     "bundle",
     "cache",

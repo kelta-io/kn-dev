@@ -1301,6 +1301,57 @@
       ],
       "enabled": true,
       "sortOrder": 0
+    },
+    {
+      "name": "core.approvals",
+      "path": "/approvals",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.approvals"
+      },
+      "title": "Approval processes",
+      "description": "Who approves which records, in what steps, and what each outcome writes",
+      "icon": "check",
+      "setupCategory": "automation",
+      "sortOrder": 40,
+      "permissions": [
+        "MANAGE_APPROVALS"
+      ],
+      "enabled": true
+    },
+    {
+      "name": "core.approvals.new",
+      "path": "/approvals/new",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.approvals.new"
+      },
+      "title": "New approval process",
+      "permissions": [
+        "MANAGE_APPROVALS"
+      ],
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.approvals.detail",
+      "path": "/approvals/:id",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.approvals.detail"
+      },
+      "title": "Approval process",
+      "permissions": [
+        "MANAGE_APPROVALS"
+      ],
+      "enabled": true,
+      "sortOrder": 0
     }
   ]
 }

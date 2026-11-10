@@ -185,6 +185,13 @@ impl Field {
         self.spec.reference.as_ref().and_then(|r| r.collection.as_deref())
     }
 
+    /// A polymorphic reference's type field (kn-dev spec p3/11 C3): the sibling field holding the
+    /// target collection's name.
+    pub fn type_field(&self) -> Option<&str> {
+        self.relationship()?;
+        self.spec.reference.as_ref().and_then(|r| r.type_field.as_deref())
+    }
+
     /// The reference of a `STRING` field, which stores the target's natural key (spec p2/08).
     pub fn key_reference(&self) -> Option<&crate::spec::ReferenceSpec> {
         if self.relationship().is_some() {
@@ -1157,6 +1164,14 @@ fn resolve(
                     report(format!(
                         "field {fname}: a reference names one collection or one platform resource"
                     ));
+                }
+            }
+            // A polymorphic reference: its target is the sibling field's value.
+            (Some(Relationship::Lookup), Some(reference))
+                if reference.type_field.is_some() && reference.collection.is_none() && reference.resource.is_none() =>
+            {
+                if origin == Origin::User {
+                    report(format!("field {fname}: typeField is for a system collection's field"));
                 }
             }
             (Some(_), Some(reference)) if reference.collection.is_none() || reference.resource.is_some() => report(

@@ -105,3 +105,26 @@ fn the_shape_is_checked_with_one_pointer_per_problem() {
         .is_empty()
     );
 }
+
+#[test]
+fn a_fragment_is_checked_against_its_own_document() {
+    // Kn-dev spec p3/11 C1: a process's `steps` is `#/properties/steps`, whose items `$ref` the
+    // document's `$defs`.
+    let id = "https://schemas.kelta.io/kn-protocol/schemas/approvals/approval-process.v1.schema.json";
+    let codes = |value: Value| -> Vec<(Option<String>, String)> {
+        shape("steps", &format!("{id}#/properties/steps"), &value)
+            .into_iter()
+            .map(|e| (e.field.clone(), e.code().to_owned()))
+            .collect()
+    };
+    assert_eq!(codes(json!([])), [(Some("steps".to_owned()), "minItems".to_owned())]);
+    assert_eq!(
+        codes(json!([{"name": "Review", "approvers": []}])),
+        [(Some("steps/0/approvers".to_owned()), "minItems".to_owned())]
+    );
+    assert!(codes(json!([{"name": "Review", "approvers": [{"user": "a@example.com"}]}])).is_empty());
+    assert_eq!(
+        shape("steps", &format!("{id}#/missing"), &json!([]))[0].code(),
+        "schema"
+    );
+}

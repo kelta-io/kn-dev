@@ -532,16 +532,25 @@ impl ReferenceGuard {
             } else {
                 value.clone()
             };
+            // A tenant target that is no config type but has a natural key (`users` by email,
+            // kn-dev spec p3/11 C2) is no node of the graph: it is read by key, in an apply too.
+            let keyed = || {
+                registry
+                    .get(&reference.target)
+                    .filter(|target| !target.natural_key().is_empty())
+            };
             let exists = if reference.platform {
                 self.rows(&context).row(&reference.target, &target_key).is_some()
-            } else if let Some(apply) = context.pipeline.apply() {
+            } else if let Some(apply) = context.pipeline.apply()
+                && types.collection(&reference.target).is_some()
+            {
                 // The apply's key map: no read per reference (spec p2/31 R33).
                 (reference.target == kind && key.as_deref() == Some(target_key.as_str()))
                     || apply.id_of(&NodeId::new(&reference.target, &target_key)).is_some()
             } else if reference.target == kind && key.as_deref() == Some(target_key.as_str()) {
                 true
             } else {
-                match types.collection(&reference.target) {
+                match types.collection(&reference.target).or_else(keyed) {
                     Some(target) => cache.find_by_key(tx, registry, target, &target_key).await?.is_some(),
                     None => false,
                 }

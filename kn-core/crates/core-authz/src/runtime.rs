@@ -71,6 +71,10 @@ pub struct FieldDecision {
     /// For a collection with `readThrough` (spec p2/28 C13): the ids of the collections the
     /// caller may read, by the same bundle. `None` on every other collection.
     pub readable_collections: Option<Vec<Uuid>>,
+    /// For `approval-requests` and `approval-assignments` (kn-dev spec p3/11 C13): whether the
+    /// caller is an approvals admin, and the user collections it reads every row of. `None` on
+    /// every other collection.
+    pub approvals: Option<crate::approvals::ApprovalReach>,
 }
 
 /// What a caller's definition reads leave out (spec p2/24 §6).
@@ -93,12 +97,20 @@ pub struct CallerDefinitions {
 struct BundleAdmissions {
     table: Arc<FieldTable>,
     profile: Option<Uuid>,
+    /// The profile's owner exemptions, which hold on every collection (spec p2/25 R2): a
+    /// cascade's delete of an `ADMIN_ONLY` locked child is the exempt caller's (kn-dev spec p3/11
+    /// C11). No other owner decision carries into a child.
+    exempt: core_metadata::OwnerAdmission,
 }
 
 impl core_metadata::AdmissionSource for BundleAdmissions {
     fn entry(&self, collection: &str) -> Option<core_metadata::WriteAdmission> {
         let fields = self.table.profile(self.profile?)?;
-        Some(fields.access(collection).admission(fields.reads(collection)))
+        Some(
+            fields
+                .access(collection)
+                .owned_admission(fields.reads(collection), self.exempt),
+        )
     }
 }
 
@@ -586,6 +598,13 @@ impl TenantAuthorization {
             .map(|decided| decided.decision)
     }
 
+    /// Whether `subject`'s profile is owner-exempt for `action` in the tenant's usable bundle
+    /// (spec p2/25 R2); `None` while no bundle is usable.
+    pub fn owner_exempt(&self, tenant: TenantId, subject: Subject<'_>, action: Action) -> Option<bool> {
+        self.snapshots
+            .with_usable(tenant, |bundle, _| bundle.compiled.owner_exempt(subject, action))
+    }
+
     /// Whether the tenant's usable bundle has an enabled Guest entry.
     pub fn guest_enabled(&self, tenant: TenantId) -> bool {
         self.snapshots
@@ -697,17 +716,28 @@ impl TenantAuthorization {
         let decided = self.subject_decision(tenant, subject, stamp, collection, Action::Read)?;
         let create = self.row_decision(tenant, subject, stamp, collection, Action::Create)?;
         let edit = self.row_decision(tenant, subject, stamp, collection, Action::Edit)?;
+        let exempt = |action| {
+            self.snapshots
+                .with_usable(tenant, |bundle, _| bundle.compiled.owner_exempt(subject, action))
+        };
         let owner = core_metadata::OwnerAdmission {
             create: match create {
                 Decision::All(scope) => scope,
                 Decision::Deny | Decision::Conditions(_) => CreateScope::Free,
             },
             edit_narrowed: edit.condition().is_some(),
+            edit_exempt: exempt(Action::Edit)?,
+            delete_exempt: exempt(Action::Delete)?,
         };
         let entry = decided.access.owned_admission(decided.allowed, owner);
         let table = self.table(tenant)?;
         let profile = self.subject_profile(tenant, subject)?;
-        let source = Arc::new(BundleAdmissions { table, profile });
+        let exempt = core_metadata::OwnerAdmission {
+            edit_exempt: owner.edit_exempt,
+            delete_exempt: owner.delete_exempt,
+            ..core_metadata::OwnerAdmission::default()
+        };
+        let source = Arc::new(BundleAdmissions { table, profile, exempt });
         Some(core_metadata::Admissions::from_access_stage(Some(stamp), Some(source)).with(collection.name(), entry))
     }
 
@@ -730,9 +760,11 @@ impl TenantAuthorization {
         collections: &[&core_model::Collection],
     ) -> Option<core_metadata::Admissions> {
         let table = self.table(principal.tenant_id)?;
+        // Definition writes reach system collections only, which no approval locks.
         let source = Arc::new(BundleAdmissions {
             table,
             profile: principal.profile_id,
+            exempt: core_metadata::OwnerAdmission::default(),
         });
         let mut admissions = core_metadata::Admissions::from_access_stage(Some(stamp), Some(source));
         for collection in collections {
@@ -855,6 +887,7 @@ impl TenantAuthorization {
             governance: false,
             readable_identities: Default::default(),
             readable_collections: None,
+            approvals: None,
         };
         let Some(generation) = i64::try_from(stamp.generation).ok().and_then(Generation::new) else {
             return Some(denied);
@@ -918,6 +951,28 @@ impl TenantAuthorization {
                         .map(|other| other.id)
                         .collect()
                 });
+                let approvals = crate::approvals::is_scoped(collection.name()).then(|| {
+                    let admin = match subject {
+                        Subject::User(_) => profile
+                            .and_then(|id| bundle.input.profiles.get(&id))
+                            .is_some_and(|p| p.permissions.contains(crate::approvals::MANAGE_APPROVALS)),
+                        Subject::Guest => false,
+                    };
+                    let collections = bundle
+                        .input
+                        .collections
+                        .iter()
+                        .filter(|other| !other.access.system)
+                        .filter(|other| {
+                            matches!(
+                                settled(bundle.compiled.decide(subject, other.id, Action::Read)),
+                                Decision::All(_)
+                            )
+                        })
+                        .map(|other| other.access.name.clone())
+                        .collect();
+                    crate::approvals::ApprovalReach { admin, collections }
+                });
                 Some(FieldDecision {
                     allowed: decision.allows(),
                     decision,
@@ -927,6 +982,7 @@ impl TenantAuthorization {
                     governance,
                     readable_identities,
                     readable_collections,
+                    approvals,
                 })
             })
             .flatten()

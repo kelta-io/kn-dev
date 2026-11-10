@@ -145,15 +145,16 @@ pub fn check(tokens: &Value) -> Vec<FieldError> {
     errors
 }
 
-/// One error per failing keyword of `value` against the embedded schema `id`, at `field`. A
-/// missing member is reported at the object that lacks it, naming the member.
+/// One error per failing keyword of `value` against the embedded schema `id` (or one of its
+/// fragments, `…#/properties/steps`), at `field`. A missing member is reported at the object that
+/// lacks it, naming the member.
 pub fn shape(field: &str, id: &str, value: &Value) -> Vec<FieldError> {
-    let Some(schema) = core_model::protocol::schema(id) else {
+    let Some((schema, node)) = core_model::protocol::schema_node(id) else {
         return vec![FieldError::new(field, "schema", format!("{id} is not embedded"))];
     };
     let resources = core_catalogs::document_schema::Resources::new([&schema.document]);
     let mut errors: Vec<FieldError> = Vec::new();
-    for failure in core_catalogs::document_schema::validate(&resources, id, &schema.document, value) {
+    for failure in core_catalogs::document_schema::validate(&resources, &schema.id, node, value) {
         let (path, message) = if failure.keyword == "required" {
             let (parent, member) = failure.path.rsplit_once('/').unwrap_or(("", failure.path.as_str()));
             (parent.to_owned(), format!("{member} is required"))

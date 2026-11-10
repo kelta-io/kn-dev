@@ -310,8 +310,9 @@ async fn provisions_an_active_tenant_with_its_package_and_admin(pool: PgPoolOpti
         8,
         "every built-in profile but Minimum Access holds one: {profiles:?}"
     );
-    // 32: spec p3/06 C17 took Solution Manager's `MANAGE_WORKFLOWS`.
-    assert_eq!(grants.len(), 32, "the row is the grant (spec p2/04 R3): only held rows");
+    // 31: spec p3/06 C17 took Solution Manager's `MANAGE_WORKFLOWS`, kn-dev spec p3/11 C17
+    // Contract Manager's `MANAGE_APPROVALS`.
+    assert_eq!(grants.len(), 31, "the row is the grant (spec p2/04 R3): only held rows");
     let admin_grants = grants.iter().filter(|(p, _)| p == "System Administrator").count();
     assert_eq!(admin_grants, 17);
     assert!(

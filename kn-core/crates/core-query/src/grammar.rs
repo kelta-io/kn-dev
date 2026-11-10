@@ -137,6 +137,33 @@ pub enum Condition {
     /// Matches no row: `eq` with a value that is no id on `id` or a reference, or an `in` list
     /// left empty by dropping such values (R17, finding 5).
     Nothing,
+    /// Any of the conditions holds. The access stage's disjunctions only, never parsed from a
+    /// query: owner scope or a pending approver (kn-dev spec p3/11 C14), an approval row's
+    /// participants (C13). Never empty.
+    Any(Vec<Condition>),
+    /// The row is a record of `collection` (a user collection's name, its natural key) with a
+    /// `PENDING` approval request of `tenant` that has a `PENDING` assignment of `approver`
+    /// (kn-dev spec p3/11 C14). The access stage's only. In memory, `pending` decides it: the
+    /// approver's pending records of the collection, when loaded; without them no image can, and
+    /// the caller re-reads (realtime).
+    PendingApprover {
+        /// The tenant.
+        tenant: Uuid,
+        /// The collection's name.
+        collection: String,
+        /// The approver.
+        approver: Uuid,
+        /// The approver's pending records of `collection`, when loaded.
+        pending: Option<std::sync::Arc<BTreeSet<Uuid>>>,
+    },
+    /// The row is an `approval-requests` row of `tenant` with an assignment of `approver`, of any
+    /// step and status (kn-dev spec p3/11 C13). The access stage's only; no image decides it.
+    Assigned {
+        /// The tenant.
+        tenant: Uuid,
+        /// The approver.
+        approver: Uuid,
+    },
 }
 
 /// A sort key.

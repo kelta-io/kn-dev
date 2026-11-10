@@ -26,6 +26,7 @@ pub mod history;
 pub mod hooks;
 pub mod input;
 pub mod loader;
+pub mod lock;
 pub mod menus;
 pub mod message_templates;
 pub mod messages;
