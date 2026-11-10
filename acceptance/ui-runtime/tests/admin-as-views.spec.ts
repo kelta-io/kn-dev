@@ -326,7 +326,9 @@ test.describe('P2.41 admin as views', forSlice('p2/41'), () => {
         expect(((await row(request, 'ui-routes', tenantRoute)).attributes as Json).enabled).toBe(false);
         expect(((await row(request, 'ui-routes', 'core.components')).attributes as Json).path).toBe(seeded.path);
       } finally {
-        if (routeId !== undefined) await api(request, 'DELETE', `/api/ui-routes/${routeId}`);
+        // A route write can wait out a database stall longer than five seconds (gate 42808228438:
+        // COMMITs of 4-7 s); the DELETE is idempotent, so it gets the schema writes' 30 s.
+        if (routeId !== undefined) await api(request, 'DELETE', `/api/ui-routes/${routeId}`, undefined, { timeout: 30_000 });
         await dropView(request, view.id);
       }
     });

@@ -362,12 +362,14 @@ test('a tenant that leaves ACTIVE loses every grant', async ({ playwright, reque
     const second = await refreshOk(request, tenantClient.clientId, first.refreshToken as string, {}, issuer);
     const edgeBase = edgeChecks() ? edgeBaseFor(tenant.slug) : null;
     if (edgeBase !== null) {
-      // The edge answers 503 while its policy snapshot of the new tenant converges; then 200.
+      // The edge answers 503 while its policy snapshot of the new tenant converges, and can
+      // answer one 403 when that snapshot publishes during the route check (gate 42808228438:
+      // "tenant policy snapshot unusable"); then 200. A deny that stands still fails below.
       let status = 503;
       await eventually('the edge serves the new tenant', async () => {
         status = await edgeStatus(request, second.accessToken, edgeBase);
-        return status !== 503;
-      });
+        return status === 200;
+      }).catch(() => undefined);
       expect(status).toBe(200);
     }
     // The token endpoint, read while the tenant is ACTIVE: behind the edge (slice 10) discovery

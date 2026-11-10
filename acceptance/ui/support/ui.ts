@@ -196,17 +196,25 @@ export async function submitSignInForm(page: Page, who: Credentials): Promise<vo
   if (who.username === '' || who.password === '') {
     throw new Error('UI_USERNAME and UI_PASSWORD are required (see README.md)');
   }
-  // kn-identity answers the form 503 while it is busy; the refused attempt changed nothing, so
-  // sign-in starts again, as a person would. Two more tries; any other answer goes on.
+  // kn-identity answers the form, and its authorize page, 503 while it is busy; the refused
+  // attempt changed nothing, so sign-in starts again, as a person would. Two more tries; any
+  // other answer goes on.
   for (let attempt = 1; ; attempt++) {
+    let busy = authorizeBusy(page);
     await page.goto(tenantPath('/login'), { waitUntil: 'load' });
     const username = page.locator('#username');
     const button = page.getByTestId('login-page').locator('button[type="button"]').first();
-    await username.or(button).first().waitFor({ state: 'visible', timeout: 45_000 });
-    if (!(await username.isVisible())) {
+    let shown = await shownUnlessBusy(username.or(button).first(), busy);
+    if (shown && !(await username.isVisible())) {
+      busy = authorizeBusy(page);
       await button.click();
+      shown = await shownUnlessBusy(username, busy);
     }
-    await username.waitFor({ state: 'visible', timeout: 45_000 });
+    if (!shown) {
+      if (attempt === 3) throw new Error('kn-identity answered its authorize page 503 three times');
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      continue;
+    }
     await username.fill(who.username);
     await page.locator('#password').fill(who.password);
     const answered = page.waitForResponse(
@@ -217,6 +225,32 @@ export async function submitSignInForm(page: Page, who: Credentials): Promise<vo
     if ((await answered).status() !== 503 || attempt === 3) break;
     await new Promise((resolve) => setTimeout(resolve, 1000));
   }
+}
+
+/**
+ * Settles when a navigation to kn-identity's authorize endpoint answers 503 (gate 42808228438:
+ * its session store missed the 1 s deadline while NATS stalled). It never rejects.
+ */
+function authorizeBusy(page: Page): Promise<void> {
+  return page
+    .waitForResponse(
+      (reply) =>
+        reply.status() === 503 &&
+        reply.request().isNavigationRequest() &&
+        new URL(reply.url()).pathname.endsWith('/oauth2/authorize'),
+      { timeout: 120_000 },
+    )
+    .then(
+      () => undefined,
+      () => new Promise<void>(() => {}),
+    );
+}
+
+/** `true` once `target` is visible, `false` if `busy` settles first; the 45 s wait still fails. */
+async function shownUnlessBusy(target: Locator, busy: Promise<void>): Promise<boolean> {
+  const shown = target.waitFor({ state: 'visible', timeout: 45_000 }).then(() => true);
+  shown.catch(() => undefined);
+  return Promise.race([shown, busy.then(() => false)]);
 }
 
 /** On a workspace page that is neither the login page nor the callback, with the user menu. */
