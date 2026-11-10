@@ -749,6 +749,9 @@ components:
               uniqueItems: true
               items: { type: string }
               description: Present only when an encrypted value the caller is served could not be opened (spec p2/21 C11). Each named attribute is null, a formula reading it is suppressed, and the response stays 200.
+            approval:
+              $ref: '../../schemas/approvals/approval-state.v1.schema.json'
+              description: The caller's approval state (kn-dev spec p3/12 C1). Only on `GET /api/{collection}/{id}` for a signed-in user, when the collection has an active approval process or the record has a `PENDING` request; never on a list, an `include`, a write's answer or a guest's read.
           additionalProperties: true
           description: Formula runtime errors stay on their resource; failed values are null, never a top-level errors/data mixture. Both value and diagnostic are suppressed when any transitive source is unreadable.
         attributes:

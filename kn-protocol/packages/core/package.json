@@ -4,6 +4,7 @@
   "settingNamespaces": [
     "bundle",
     "config",
-    "export"
+    "export",
+    "ui"
   ]
 }

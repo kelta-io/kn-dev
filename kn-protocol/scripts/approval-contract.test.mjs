@@ -122,3 +122,59 @@ test('the slice p3/11 codes and constraints are published', () => {
   const meta = new Set(errors.meta.map((entry) => entry.key))
   for (const key of ['step', 'outcome', 'code']) assert.ok(meta.has(key), key)
 })
+
+// Kn-dev spec p3/12: the record's approval state, the menu count, the flow launch and settings.
+test('a record read serves the approval state (p3/12 C1)', () => {
+  const state = read('schemas/approvals/approval-state.v1.schema.json')
+  const check = new Ajv2020({ strict: false })
+  addFormats(check)
+  const valid = check.compile(state)
+  for (const example of state.examples) assert.ok(valid(example), JSON.stringify(valid.errors))
+  const pending = state.examples[1].pending
+  const { assignment: _, ...withoutAssignment } = pending
+  assert.ok(valid({ submittable: false, pending: withoutAssignment }), 'assignment is optional')
+  assert.ok(!valid({ submittable: true }), 'pending is always present, null when nothing is pending')
+  assert.ok(!valid({ submittable: false, pending: { ...pending, locked: { update: true } } }), 'locked names both writes')
+  const records = YAML.parse(readFileSync(new URL('../openapi/core/records.yaml', import.meta.url), 'utf8'))
+  const meta = records.components.schemas.resource.properties.meta.properties
+  assert.equal(meta.approval.$ref, '../../schemas/approvals/approval-state.v1.schema.json')
+})
+
+test('a menu link may carry a count (p3/12 C10)', () => {
+  const items = read('schemas/ui/ui-menu-items.v1.schema.json')
+  const valid = new Ajv2020({ strict: false }).compile(items)
+  for (const example of items.examples) assert.ok(valid(example), JSON.stringify(valid.errors))
+  const count = { collection: 'approval-assignments', filters: [{ field: 'approver', op: 'eq', value: { $user: 'id' } }] }
+  assert.ok(valid([{ key: 'a', route: 'core.app.home', count }]))
+  assert.ok(!valid([{ key: 'a', label: 'A', children: [{ key: 'b', route: 'core.app.home' }], count }]), 'a group has no count')
+  assert.ok(!valid([{ key: 'a', source: 'collections', count }]), 'a source has no count')
+  assert.ok(!valid([{ key: 'a', route: 'core.app.home', count: { ...count, filters: [] } }]), 'one to three filters')
+  const filter = count.filters[0]
+  assert.ok(!valid([{ key: 'a', route: 'core.app.home', count: { ...count, filters: [filter, filter, filter, filter] } }]))
+  assert.ok(!valid([{ key: 'a', route: 'core.app.home', count: { ...count, filters: [{ ...filter, op: 'neq' }] } }]), 'eq only')
+  assert.ok(!valid([{ key: 'a', route: 'core.app.home', count: { ...count, filters: [{ ...filter, value: { $user: 'email' } }] } }]), 'the closed token')
+  assert.deepEqual(items.$defs.count.properties.collection['x-kn-ref'], { by: 'key', onDelete: 'restrict', scope: 'tenant', type: 'collections' })
+})
+
+test('the flow adapter launches one flow by literal name (p3/12 C13)', () => {
+  const view = read('schemas/ui/view.v1.schema.json')
+  const check = new Ajv2020({ strict: false })
+  addFormats(check)
+  const valid = check.compile(view)
+  const definition = (action) => ({ schemaVersion: 1, state: {}, sources: {}, actions: { run: action }, nodes: [] })
+  const launch = { kind: 'invoke', adapter: 'flow', operation: 'flow.launch', input: { flow: 'escalate', collection: { $route: 'collection' }, id: { $route: 'id' } } }
+  assert.ok(valid(definition(launch)), JSON.stringify(valid.errors))
+  assert.ok(!valid(definition({ ...launch, operation: 'flow.run' })), 'one operation')
+  assert.ok(!valid(definition({ ...launch, input: { collection: 'expenses', id: 'x' } })), 'names its flow')
+  assert.ok(!valid(definition({ ...launch, input: { flow: 'escalate', collection: 'expenses' } })), 'collection and id together')
+  assert.ok(!valid(definition({ ...launch, input: { flow: 'escalate', other: 1 } })), 'a closed input')
+})
+
+test('the count and refetch settings reach the shell (p3/12 C14)', () => {
+  const rows = new Map(read('packages/core/platform/setting-definitions.json').records.map((r) => [r.key, r]))
+  const counts = rows.get('ui.menus.max-counts')
+  assert.deepEqual([counts.default, counts.schema.minimum, counts.schema.maximum, counts.exposure], [5, 0, 20, 'client'])
+  const refetch = rows.get('ui.realtime.min-refetch-ms')
+  assert.deepEqual([refetch.default, refetch.schema.minimum, refetch.schema.maximum, refetch.exposure], [10000, 1000, 600000, 'client'])
+  for (const row of [counts, refetch]) assert.deepEqual(row.allowedScopes, ['platform', 'tier', 'tenant'])
+})

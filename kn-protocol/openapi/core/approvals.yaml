@@ -19,7 +19,8 @@ info:
     (`MANAGE_APPROVALS`); an assignment by its approver, its request''s submitter and approvals admins. A record''s readers
     read its requests, or their assignments, with `filter[collection][eq]=<name>&filter[record][eq]=<id>`: each filter needs
     the other (`400 required` alone), the pair runs the record''s read gate as the caller first and answers an empty page
-    when it refuses; a guest is refused it (`403`, spec p3/12 C5). Anything outside the scope is `404`. The same scope
+    when it refuses. No guest reads either collection, the record path included (spec p3/12 C5): Guest is never granted
+    a system collection, so a guest gets the guest''s one refusal (`401`). Anything outside the scope is `404`. The same scope
     serves get, list, aggregate, realtime and `include`; `include=record` authorizes the record as its own collection
     does, and `include=process` needs the read of `approval-processes`.
 

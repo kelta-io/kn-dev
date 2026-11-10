@@ -250,6 +250,19 @@
       "default": "consumer",
       "description": "Read scheduling, never a permission. `consumer`: starts when an enabled node needs it. `control`: starts on admission, so visibility may depend on it."
     },
+    "flowLaunchInput": {
+      "type": "object",
+      "description": "The `flow` adapter's one operation, `flow.launch` (kn-dev spec p3/12 C13). On run the shell reads the flow (`GET /api/flows?filter[name][eq]=<flow>&fields[flows]=displayName`, which needs `MANAGE_WORKFLOWS`), confirms with its `displayName` (`flow-launch-dialog`), then launches it (`POST /api/flow-runs`) and resolves on the `201`; it does not wait for the run. Placing or changing one needs the author to hold `MANAGE_WORKFLOWS` (`403 VIEW_AUTHOR_NOT_PERMITTED`, before the save checks). Save checks: a literal `flow` naming no flow is `VIEW_ACTION_UNRESOLVED` at `/actions/<id>/input/flow` (a draft's warning, a published view's error); a bound `flow` is `VIEW_ACTION_INVALID` there. The literal is a config graph edge to `flows`, so deleting the flow is `409 IN_USE`.",
+      "required": ["flow"],
+      "dependentRequired": { "collection": ["id"], "id": ["collection"] },
+      "additionalProperties": false,
+      "properties": {
+        "flow": { "$ref": "#/$defs/literalOrBinding", "description": "A flow's `name`, as a literal string; a binding is `VIEW_ACTION_INVALID`." },
+        "collection": { "$ref": "#/$defs/literalOrBinding", "description": "With `id`, the record the run is about (a flow that declares that collection, spec p3/12 C8); both or neither." },
+        "id": { "$ref": "#/$defs/literalOrBinding", "description": "With `collection`, the record's id; both or neither." },
+        "input": { "$ref": "#/$defs/literalOrBinding", "description": "The run input, at most what spec p3/03 admits." }
+      }
+    },
     "literalOrBinding": {
       "description": "A JSON literal or a binding; an object with a `$` member is always read as a binding.",
       "oneOf": [
@@ -357,6 +370,11 @@
           "type": "object",
           "required": ["kind", "adapter", "operation"],
           "additionalProperties": false,
+          "if": { "properties": { "adapter": { "const": "flow" } } },
+          "then": {
+            "properties": { "operation": { "const": "flow.launch" }, "input": { "$ref": "#/$defs/flowLaunchInput" } },
+            "required": ["input"]
+          },
           "properties": {
             "kind": { "const": "invoke" },
             "adapter": { "enum": ["module", "service", "flow"] },
