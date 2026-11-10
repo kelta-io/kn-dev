@@ -327,8 +327,11 @@ async fn nothing_is_written_before_authentication(pool: PgPoolOptions, connect: 
     let good = Delivery::signed(&key, "msg_1", body);
     let mut cases = vec![
         ("another key", Delivery::signed(&wrong, "msg_1", body)),
-        ("stale", Delivery::signed_at(&key, "msg_1", now() - 301, body)),
-        ("ahead", Delivery::signed_at(&key, "msg_1", now() + 301, body)),
+        // Twice the 300 s tolerance either way: the cases are signed here and delivered in turn,
+        // so an edge value would drift into the window on a loaded runner. The edges themselves
+        // are `core_flows::webhooks::signature`'s fixed-clock test.
+        ("stale", Delivery::signed_at(&key, "msg_1", now() - 600, body)),
+        ("ahead", Delivery::signed_at(&key, "msg_1", now() + 600, body)),
         (
             "other body",
             Delivery {
