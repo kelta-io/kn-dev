@@ -2072,6 +2072,8 @@
     custom responses and the per-flow `AUTOLAUNCHED` switch are not ported; the mail and SES
     callbacks are their own modules' routes.
     planned: slice p3/14
+    built: slice p3/14 (kn-core `webhook` trigger type, `webhook-secret` credential type, verify-only `flows.webhook` vault capability, the receiver `POST /{slug}/hooks/{flow}` on the public route `flows.webhook`; kn-protocol `openapi/core/webhooks.yaml`). One identical `401` for every failure before authentication, one run per delivery id.
+    cut: `GET /api/flows/{flowId}/webhook-url` (spec p3/14 C14: the URL is the flow's computed `webhookUrl`).
 
 - id: core.flows.nats-triggers
   name: "Event-topic (NATS) triggered flows"
@@ -2181,7 +2183,7 @@
     - "kn-acc:platform/tests/flows.spec.ts › Flow runs › a record-triggered flow updates the record it fired on"
     - "kn-dev:acceptance/automation/tests/record-tools.spec.ts"
   notes: |
-    planned: slice p3/06
+    built: slice p3/06 (kn-core `record_tools`: `record.create`, `.update`, `.delete`, `.query` and `.aggregate` through the record routes' own stages as the run's actor; FIELD_UPDATE is `record.update`; system-maintained fields through the `WORKFLOW` lift).
 
 - id: core.flows.logic-actions
   name: "Logic actions: decision, log message, trigger flow"
@@ -2255,7 +2257,7 @@
     - "kn-dev:acceptance/automation/tests/record-tools.spec.ts"
   notes: |
     Registered whenever the worker runs (`IntegrationModule.java:136-139`); allows DML, DDL and schema-qualified names (spec p3 → Decisions, Q3).
-    planned: slice p3/06
+    built: slice p3/06 (no SQL tool: `record.query` and `record.aggregate` read through the query engine as the run's actor).
 
 - id: core.flows.retired-actions
   name: "Retired flow actions DELAY and CREATE_TASK"

@@ -90,7 +90,10 @@ guide and the code disagree, trust the code and fix this guide in the same PR.
    transactional outbox. A crash between commit and publish must not lose an event.
 9. **Contracts first.** A cross-repo interface is OpenAPI / JSON Schema in `kn-protocol` before
    code; Rust and TS types are generated from it.
-10. **Security repos** (`kn-identity`, `kn-edge`, `kn-core` authz and module-host paths,
+10. **Security repos** (`kn-identity`, `kn-edge`, `kn-core` authz and module-host paths, among
+    them a run's identity `RecordGate::run_identity` and the `WORKFLOW` change source
+    `Request::workflow` (`crates/core-metadata/src/pipeline.rs`), spec p3/06, and the record tools
+    that use them, `crates/kn-core/src/record_tools.rs` and `record_tools/`;
     `kn-files` presign; kn-shell `src/auth/**`, `src/boot/**`, `src/realtime/**`, `index.html`,
     `docker/entrypoint.sh`, `nginx.conf` and its runtime dependency manifests (`package.json`,
     `pnpm-lock.yaml`); kn-sdk-web `packages/sdk/src/http/**` and its dependency manifests, spec
@@ -100,7 +103,11 @@ guide and the code disagree, trust the code and fix this guide in the same PR.
     `crates/kn-core/src/vault/`), kn-sdk-rust's outbound guard `crates/kn-egress`, and kn-notify's
     SMTP authentication; the git connector, spec p3/15: the `config.git` capability and the GitHub
     client (kn-core `crates/kn-core/src/vault/config_git.rs`, `crates/core-config-git/`), and
-    kn-dev's `github-stand-in/certs/`, the CA the Phase 3 test stacks trust): CODEOWNERS +
+    kn-dev's `github-stand-in/certs/`, the CA the Phase 3 test stacks trust; inbound webhooks,
+    spec p3/14: the receiver (kn-core `crates/kn-core/src/webhooks.rs`,
+    `crates/core-flows/src/webhooks.rs` and its `signature.rs`) and the verify-only `flows.webhook`
+    capability (`crates/kn-core/src/vault/webhook.rs`, `crates/core-vault/src/capabilities.rs`)):
+    CODEOWNERS +
     required human review, never auto-merge,
     although other kn-dev PRs are. Auto-merge has appeared on security PRs unasked before:
     check the PR ~10 minutes after creating it.

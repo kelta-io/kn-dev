@@ -5,8 +5,8 @@ jobs, flows, approvals, the vault and the git connector. Kelta Next only. Every 
 with `forSlice('p3/NN')` (`support/slices.ts`, the same file as every suite's), so it is tagged
 `@p3-NN` and skips until the stack under test has built that slice.
 
-**Status (2026-11-09):** written with specs p3/01–15. Slices p3/01 to p3/05, p3/08, p3/09, p3/11 and
-p3/13 are built. p3/01's 16 cases (`tests/scheduled-jobs.spec.ts`) passed with `KN_PHASE=3` on a local
+**Status (2026-11-09):** written with specs p3/01–15. Slices p3/01 to p3/06, p3/08, p3/09, p3/11,
+p3/13 and p3/14 are built. p3/01's 16 cases (`tests/scheduled-jobs.spec.ts`) passed with `KN_PHASE=3` on a local
 all-in-one stack. p3/05's 23 cases (`tests/credentials.spec.ts`) passed twice on a local all-in-one
 test stack (`compose.yaml`, `compose.test.yaml`, `compose.p2.yaml`; fixtures from
 `../gate/fixtures.sh` with `KN_PHASE=2`, variables from `../gate/env.sh kn-api`, run with
@@ -24,10 +24,17 @@ branch, run with `KN_PHASE=3 KN_SLICES=p3/01,p3/02,p3/03,p3/08`, with `flow-defi
 built from the slice's kn-core and kn-shell branches, with the `UI_*` variables of tenant A's admin.
 p3/09's 10 cases (`tests/event-triggers.spec.ts`) passed with `KN_PHASE=3` on a local all-in-one
 test stack (with `compose.p3.test.yaml`) of the `kn` pin on kn-core v0.43.0, run with `--grep @p3-09`;
-`acceptance/platform/tests/streams.spec.ts` passed beside them with `KELTA_EVENTS` due. p3/11's 23
-cases (`tests/approvals.spec.ts`) passed twice with `KN_PHASE=3` on a local all-in-one test stack
-(`compose.yaml`, `compose.test.yaml`, `compose.p2.yaml`; fixtures with `KN_PHASE=3`) built from the
-slice's kn-core branch.
+`acceptance/platform/tests/streams.spec.ts` passed beside them with `KELTA_EVENTS` due.
+p3/06's 17 cases (`tests/record-tools.spec.ts`) passed with `KN_PHASE=3` on a local all-in-one
+test stack (with `compose.p3.test.yaml`) of the `kn` pin on kn-core v0.45.0, run with `KN_SLICES`
+naming p3/01 to p3/03 and p3/06, and again in a run of the whole suite with `KN_SLICES` naming p3/01
+to p3/06, p3/08 and p3/09: 138 passed, none failed.
+p3/11's 23 cases (`tests/approvals.spec.ts`) passed twice with `KN_PHASE=3` on a local all-in-one
+test stack (`compose.yaml`, `compose.test.yaml`, `compose.p2.yaml`; fixtures with `KN_PHASE=3`) built
+from the slice's kn-core branch.
+p3/14's 11 cases (`tests/webhooks.spec.ts`) passed twice with `KN_PHASE=3` on a local all-in-one
+test stack (`compose.yaml`, `compose.test.yaml`, `compose.p2.yaml`; fixtures and variables as for
+p3/05) whose `kn` was built with kn-core v0.46.0.
 The other slices' cases have not run. The suite is in no gate list yet: the Phase 1 and Phase 2
 gates leave later-phase cases out by rule, and this suite is new, so their `cases:` counts are
 unchanged. Slice p3/16 adds it to `acceptance/gate/p3.yaml`.
