@@ -914,7 +914,9 @@ listed by hand), the stacks' third-party images, and the gate's Playwright image
   writes `phase: n` and `name: phase-<n>` and takes the services and infrastructure from phase
   n's compose files (a phase 3 pin adds kn-notify, the clock provider as `postgres`, Mailpit and
   the stand-in, each by digest); without it the file keeps its phase. It
-  peels each tag (`<tag>^{}`: the repos mix annotated and lightweight tags), resolves each
+  peels each tag (`<tag>^{}`: the repos mix annotated and lightweight tags), reads a dependency
+  named by a full commit as the one tag that peels to it (kn-shell names kn-sdk-web by a
+  release's commit; no tag or two tags fail), resolves each
   `<image>:<commit>` on GHCR, takes `kn` as the newest `main` commit that has an image, and fails
   when two manifests pin different tags of one library or a service links another tag of a
   service (kn-identity links kn-core). A pin is a kn-dev PR.

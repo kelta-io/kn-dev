@@ -3,19 +3,23 @@
 # read by the stacks through `scripts/distribution.py env`. Never edit a digest by hand.
 
 schema: 1
-name: phase-1
+phase: 3
+name: phase-3
 services:                    # deployables: tag, commit, image by digest
-  kn:          { repo: kelta-io/kn-dev, commit: 80b4efc911d33ebd20f481c133c99aa7c43cad89, path: kn, image: ghcr.io/kelta-io/kn@sha256:9916f97c8a4c0db974f68ebb5751a6b7b2728c05f7ce904ff7b6c5164fc70c43 }
-  kn-core:     { repo: kelta-io/kn-core, tag: v0.24.0, commit: c7a17d8e0ceb4122d86768f9696f42c76160629d, image: ghcr.io/kelta-io/kn-core@sha256:8f59f435e6bd5fa3016f3b3b751b2a65ec15c98cfec1edf373d0b734845c9a71 }
-  kn-edge:     { repo: kelta-io/kn-edge, tag: v0.2.0, commit: 0f77010ef495800dc92749135f07ab24e8497e4e, image: ghcr.io/kelta-io/kn-edge@sha256:b53d06f05cf2477d6529b3c4e81e207f6abd1256c899e71af38c6f2f511749f1 }
-  kn-identity: { repo: kelta-io/kn-identity, tag: v0.5.2, commit: 1e1f357cea73a3a0b0aaf4ca59abcd921f4ebd30, image: ghcr.io/kelta-io/kn-identity@sha256:ecaae1286a8f60efa752e68e468fda55aae72bd037e8a53eb1161f27d0d85882 }
-  kn-shell:    { repo: kelta-io/kn-shell, tag: v0.4.0, commit: 2da96585f3307f3ca64f10d7639e2e6ac711aed2, image: ghcr.io/kelta-io/kn-shell@sha256:445bd3785394faf2cb9278073e1b17532444089bff3e891f30452d77f971c32a }
+  kn:          { repo: kelta-io/kn-dev, commit: fd83d8412ecb793a0dd39459989cd3c90a08af9f, path: kn, image: ghcr.io/kelta-io/kn@sha256:ad7f8fdcc40162994117ce171ead3078a951b3b4eb8770d48e9262ecc1352a3d }
+  kn-core:     { repo: kelta-io/kn-core, tag: v0.48.0, commit: b33b4926b6b83d3dc415d0a47066ee6ad9cdd251, image: ghcr.io/kelta-io/kn-core@sha256:8dd6c61c7bad76babf95c488d5a33a97c564e4b472daaefb7a515b00dd5e660d }
+  kn-edge:     { repo: kelta-io/kn-edge, tag: v0.6.10, commit: b3ec3518ddf62306921fc71aed3e112e04ace08c, image: ghcr.io/kelta-io/kn-edge@sha256:de3b3d07fc6cfb04ca4319ef750d771aedf17023378fceb5a1a9f2edd4b92e34 }
+  kn-identity: { repo: kelta-io/kn-identity, tag: v0.6.18, commit: 2aaba4f277bb252615844bde2ed838d7ee843acb, image: ghcr.io/kelta-io/kn-identity@sha256:a661a5a2ffc4e8a989afb67e0ae0af2186005543f2ec40460822c55344d82770 }
+  kn-notify:   { repo: kelta-io/kn-notify, tag: v0.4.7, commit: 845b74d0a5ea056981f8f4d745d9d3bdaa9bd5b9, image: ghcr.io/kelta-io/kn-notify@sha256:0d4f07a2f2d3ccb4e7b3721667d26e1bbc7fa2fb3d6d08cb5bed2f34e4722b0f }
+  kn-shell:    { repo: kelta-io/kn-shell, tag: v0.9.1, commit: ca8c075d464acf0045ee53b03f3dafcc9503e075, image: ghcr.io/kelta-io/kn-shell@sha256:bba0681ae4baa991cbb9795aeab95da00b543781bc0b4ae498b886d20616c830 }
 libraries:                   # every kelta-io git dependency of a service, discovered by `pin`
-  kn-sdk-rust: { repo: kelta-io/kn-sdk-rust, tag: v0.14.0, commit: 86e99970f0ece432d302ea4beba062ccc49905c5 }
-  kn-sdk-web:  { repo: kelta-io/kn-sdk-web, tag: v0.3.0, commit: 349d5bb02469145aa13fb2584cac85fd1405ce93 }
+  kn-sdk-rust: { repo: kelta-io/kn-sdk-rust, tag: v0.27.1, commit: 651d27d6bb1763b38a7d3d73a784b7e5ead5cda6 }
+  kn-sdk-web:  { repo: kelta-io/kn-sdk-web, tag: v0.8.1, commit: 6ceff13dd0e044dfd4b35ae17954a9784a19654f }
   pingora:     { repo: kelta-io/pingora, tag: 0.9.0-kn.4, commit: 4d4b4943eb51b1ec0f19ad93c280b8f22c83b9cf }
 infrastructure:              # third-party images of the stacks
-  nats:     nats:2.11.9-alpine@sha256:777787bbb4c7c4083ec2213b0b8b14151617610a3e0d85776bd995cd46599c73
-  postgres: postgres:15@sha256:baa22e6286bf832cb147b8bb5aa9d8bc999846d69c21d11bf63f58fbeed1fa48
+  github-stand-in: ghcr.io/kelta-io/kn-github-stand-in:b9cf0365b99b7f87f5252f8ea9a53eb7d6d1bc6c@sha256:df5ee38841180811fbe0a7d01f1f0fa25403181739f4fa10cd2982cd4460fc48
+  mailpit:         axllent/mailpit:v1.33.0@sha256:9b3a463be15354c0f0eba91697d80e3e0d8a5623ef0e627cacc836bc17fd5231
+  nats:            nats:2.11.9-alpine@sha256:777787bbb4c7c4083ec2213b0b8b14151617610a3e0d85776bd995cd46599c73
+  postgres:        ghcr.io/kelta-io/kn-postgres-clock:4bc6242ac7e597dd527fa1a4ecc8bc2dc2dcccb6@sha256:1b3989abe05d17d116c57859b5a5d5fd6f7116d42daaf40c02375714c4e0772b
 gate:                        # what the gate runs the platform with
   playwright: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f

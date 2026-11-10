@@ -67,6 +67,9 @@ class FakeSources:
     def peel(self, repo, tag):
         return self.tags.get((repo, tag))
 
+    def tags_at(self, repo, commit):
+        return sorted(t for (r, t), c in self.tags.items() if r == repo and c == commit)
+
     def branch(self, repo, branch):
         return (self.main.get(repo) or [None])[0]
 
@@ -300,6 +303,35 @@ class CheckTest(unittest.TestCase):
         self.sources.trees[("kelta-io/kn-core", C["j"])] = {"Cargo.toml": cargo()}
         self.sources.trees[("kelta-io/kn-identity", C["b"])]["Cargo.toml"] = cargo(("kn-db", "kn-sdk-rust", "v1"), ("kn-core", "kn-core", "v0.9.0"))
         self.assertProblem("names kelta-io/kn-core v0.9.0, but the service kn-core is v1.0.0")
+
+    def shell_names_sdk_by(self, ref: str) -> None:
+        self.sources.trees[("kelta-io/kn-shell", C["d"])]["package.json"] = (
+            '{"dependencies": {"@kn/sdk": "git+ssh://git@github.com/kelta-io/kn-sdk-web.git#' + ref + '&path:/packages/sdk"}}'
+        )
+
+    def test_a_commit_one_tag_names_is_that_tag(self) -> None:
+        self.shell_names_sdk_by(C["f"])
+        self.assertEqual(self.problems(), [])
+        found = d.discover(self.data["services"], self.sources)
+        self.assertEqual(found.libraries["kn-sdk-web"], {"repo": "kelta-io/kn-sdk-web", "tag": "v1", "commit": C["f"]})
+
+    def test_a_commit_no_tag_names_fails(self) -> None:
+        self.shell_names_sdk_by(C["j"])
+        self.assertProblem(f"names kelta-io/kn-sdk-web by rev {C['j']!r}, which no tag names")
+
+    def test_a_commit_two_tags_name_fails(self) -> None:
+        self.sources.tags[("kelta-io/kn-sdk-web", "v1-again")] = C["f"]
+        self.shell_names_sdk_by(C["f"])
+        self.assertProblem(f"names kelta-io/kn-sdk-web by rev {C['f']!r}, which 2 tags name: v1, v1-again")
+
+    def test_a_short_commit_fails(self) -> None:
+        # Only a full commit can be matched to a tag; a short one reads as a tag name.
+        self.shell_names_sdk_by(C["f"][:12])
+        self.assertProblem(f"names kelta-io/kn-sdk-web {C['f'][:12]}, which is not a tag of it")
+
+    def test_ls_remote_tags_peel_annotated_tags(self) -> None:
+        text = f"{C['a']}\trefs/tags/v1\n{C['b']}\trefs/tags/v2\n{C['c']}\trefs/tags/v2^{{}}\n{C['d']}\trefs/heads/main\n"
+        self.assertEqual(d.parse_tags(text), {"v1": C["a"], "v2": C["c"]})
 
     def test_a_dependency_by_branch_fails(self) -> None:
         self.sources.trees[("kelta-io/kn-shell", C["d"])]["package.json"] = (

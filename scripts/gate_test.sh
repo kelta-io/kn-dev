@@ -110,8 +110,17 @@ exec "$REAL_PY" "\$@"
 EOF
 chmod +x "$T/bin/"*
 
-# This checkout's distribution.yaml; the suites and the gate list are this checkout's acceptance/.
-cp "$ROOT/distribution.yaml" "$T/distribution.yaml"
+# This checkout's distribution.yaml, as a Phase 1 release whatever phase it pins (the phase
+# blocks below derive theirs from it); the suites and the gate list are this checkout's acceptance/.
+"$REAL_PY" - "$ROOT/distribution.yaml" "$T/distribution.yaml" <<'PYTHON'
+import sys, yaml
+from pathlib import Path
+data = yaml.safe_load(Path(sys.argv[1]).read_text())
+data.pop('phase', None)
+data['name'] = 'phase-1'
+data['services'].pop('kn-notify', None)
+Path(sys.argv[2]).write_text(yaml.safe_dump(data))
+PYTHON
 
 cat >"$T/plan.json" <<'EOF'
 [
