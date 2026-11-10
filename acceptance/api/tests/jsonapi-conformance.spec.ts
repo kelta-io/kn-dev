@@ -112,7 +112,34 @@ function callerOf(op: Operation): Client {
 // Requests
 // ---------------------------------------------------------------------------------------------
 
+/**
+ * A `503` is the platform refusing while it converges (a replica whose authorization snapshot has
+ * not caught up with a write on the other one: gate 42823995127, split); it is retried after its
+ * `Retry-After` for up to CONVERGE_MS from the first refusal, then returned. No case of this suite
+ * expects a `503`.
+ */
+const CONVERGE_MS = 15_000;
+
 async function send(
+  request: APIRequestContext,
+  client: Client,
+  method: string,
+  url: string,
+  headers: Record<string, string>,
+  body?: string,
+): Promise<Answer> {
+  let answer = await sendOnce(request, client, method, url, headers, body);
+  const deadline = Date.now() + CONVERGE_MS;
+  while (answer.status === 503 && Date.now() < deadline) {
+    const seconds = Number(answer.headers['retry-after']);
+    const delay = Number.isFinite(seconds) && seconds > 0 ? Math.min(seconds * 1000, 5_000) : 250;
+    await new Promise((resolve) => setTimeout(resolve, delay));
+    answer = await sendOnce(request, client, method, url, headers, body);
+  }
+  return answer;
+}
+
+async function sendOnce(
   request: APIRequestContext,
   client: Client,
   method: string,
