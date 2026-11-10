@@ -314,7 +314,8 @@ export const BUILT_IN: Readonly<Record<string, readonly string[]>> = {
   'Read Only': ['VIEW_ALL_DATA'],
   'Marketing User': ['API_ACCESS', 'MANAGE_LISTVIEWS'],
   'Contract Manager': ['API_ACCESS', 'MANAGE_APPROVALS', 'MANAGE_LISTVIEWS'],
-  'Solution Manager': ['API_ACCESS', 'CUSTOMIZE_APPLICATION', 'MANAGE_LISTVIEWS', 'MANAGE_WORKFLOWS', 'VIEW_SETUP'],
+  // Spec p3/06 C17 (b): MANAGE_WORKFLOWS is admin-grade, held by the System Administrator only.
+  'Solution Manager': ['API_ACCESS', 'CUSTOMIZE_APPLICATION', 'MANAGE_LISTVIEWS', 'VIEW_SETUP'],
   'Minimum Access': [],
   'Portal User': ['API_ACCESS'],
   Guest: ['API_ACCESS'],

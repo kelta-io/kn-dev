@@ -3,8 +3,8 @@
  * (spec: kn-dev/specs/p3/07-record-triggers.md, §6).
  *
  * Kelta Next only. Black-box through `/api/trigger-types`, `/api/flows`, `/api/flow-runs` and a
- * scratch collection's record API. Status (2026-11-09): written with the spec, not yet run; every case
- * skips until slice p3/07 is built. Environment: support/api.ts.
+ * scratch collection's record API. Status (2026-11-09): slice p3/07 is built; all 10 cases passed
+ * twice on a local all-in-one test stack (`KN_PHASE=3 KN_SLICES=p3/07`). Environment: support/api.ts.
  *
  * Each case makes its own scratch collection and finds its runs by `filter[collection]` and
  * `filter[record]`. A flow's output is its final state, so `$.record` and `$.trigger` are read
