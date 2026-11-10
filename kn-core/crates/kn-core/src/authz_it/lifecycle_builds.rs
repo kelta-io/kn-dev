@@ -309,8 +309,15 @@ async fn actual_replica_dispatchers_ignore_pending_duplicates_and_discard_revoke
         .await
         .unwrap();
     h.nats.wait_connected(Duration::from_secs(10)).await.unwrap();
+    // One restart may show the follower more than one loss: the `Disconnected` event, the
+    // consumer's stream error and the counted reconnect each close it, and each `reloaded`
+    // delivery after one reopens it. A readiness signal counts a completed resynchronization,
+    // not the last one, so a later loss of the same restart may close a replica again after it
+    // signalled. Wait for both: the signal, and the snapshot of a ready epoch.
     tokio::time::timeout(Duration::from_secs(10), async {
-        while readiness.iter().any(|ready| ready.load(Ordering::SeqCst) == 0) {
+        while readiness.iter().any(|ready| ready.load(Ordering::SeqCst) == 0)
+            || replicas.iter().any(|replica| replica.snapshot(h.b.id).is_none())
+        {
             tokio::task::yield_now().await;
         }
     })
