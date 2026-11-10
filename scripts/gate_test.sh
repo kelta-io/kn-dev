@@ -253,9 +253,9 @@ workflow_check() {
 import sys, yaml
 jobs = yaml.safe_load(open(sys.argv[1]))["jobs"]
 upload = [s for s in jobs["topology"]["steps"] if "upload-artifact" in str(s.get("uses", ""))][0]["with"]
-phase = "${{ inputs.phase || '1' }}"
+phase = "${{ needs.plan.outputs.phase }}"
 assert upload["name"] == "p" + phase + "-gate-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.topology }}", upload
-assert upload["path"] == "${{ inputs.phase == '2' && 'out/p2' || 'out' }}/${{ matrix.topology }}/", upload
+assert upload["path"] == "${{ needs.plan.outputs.out }}/${{ matrix.topology }}/", upload
 report = jobs["report"]
 assert report.get("permissions", {}).get("actions") == "read", report.get("permissions")
 download = [s for s in report["steps"] if "download-artifact" in str(s.get("uses", ""))][0]["with"]
@@ -374,6 +374,20 @@ check "  the split test overlay comes before the phase three gate overlay" \
 check "the stand-in CA reaches the runner by content" has "-e KN_GATE_GITHUB_STAND_IN_CA"
 check "  the runner receives the CA file's content" same_ca run
 check "  and so does the host's compose" same_ca up
+check "  the plan uses phase three" has "verdict.mjs plan --list acceptance/gate/p3.yaml"
+check "  verdict uses phase three" has "verdict.mjs verdict --list acceptance/gate/p3.yaml"
+check "  fixtures receive phase three" has "-e KN_PHASE=3"
+check "  compose projects are isolated by phase" has "kn-gate-p3-split"
+check "  the stand-in's address reaches the runner" has "-e GITHUB_STAND_IN_URL=http://github-stand-in:8080"
+# Spec p3/16 C3: no phase literal; an empty KN_GATE_OUT is the phase's default, out/p3.
+rm -rf "$phase_root/out"
+EXTRA='KN_GATE_PHASE=3 KN_GATE_OUT=' gate run split 1
+check "phase three runs go to out/p3 by default" test -f "$phase_root/out/p3/split/run-1/meta.json"
+rm -rf "$phase_root/out"
+EXTRA='KN_GATE_PHASE=3 KN_SLICES=p3/01' gate run split 1
+check "  a set KN_SLICES refuses phase three too (R8)" code_is 2
+EXTRA='KN_GATE_PHASE=2' gate preflight
+check "a phase three distribution cannot pass phase two preflight" code_is 2
 EXTRA='KN_GATE_PHASE=3' gate run all-in-one 1
 check "phase three all-in-one: the test overlay comes before the gate overlay" \
   has "-f $phase_root/compose.p2.gate.yaml -f $phase_root/compose.p3.test.yaml -f $phase_root/compose.p3.gate.yaml up"

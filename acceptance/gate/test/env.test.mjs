@@ -3,7 +3,7 @@
 // (test/fixtures/stub-bin/docker). Every suite and probe script of p1.yaml has a mapping.
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { chmodSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { after, before, describe, test } from "node:test";
 import { promisify } from "node:util";
@@ -116,8 +116,10 @@ describe("env.sh", () => {
     rmSync(path.dirname(allInOne), { recursive: true, force: true });
   });
 
-  test("every suite and probe script of p1.yaml and p2.yaml has a mapping", async () => {
-    const suites = ["p1.yaml", "p2.yaml"].flatMap((name) => loadList(path.join(GATE_DIR, name)).list.suites);
+  test("every suite and probe script of every committed list has a mapping", async () => {
+    const lists = readdirSync(GATE_DIR).filter((name) => /^p[1-9][0-9]*\.yaml$/.test(name));
+    assert.ok(lists.includes("p3.yaml"), lists.join(", "));
+    const suites = lists.flatMap((name) => loadList(path.join(GATE_DIR, name)).list.suites);
     for (const suite of suites) {
       for (const script of suite.probes ? Object.keys(suite.probes) : [null]) {
         const args = ["--known", suite.fixture ?? suite.id, ...(script ? [script] : [])];
@@ -164,6 +166,16 @@ describe("env.sh", () => {
     assert.equal(vars.MEMBER_USER_ID, FIXTURE_VALUES().MEMBER_USER_ID);
     assert.equal(vars.MEMBER_PROFILE_ID, FIXTURE_VALUES().MEMBER_PROFILE_ID);
     assert.equal(vars.PORTAL_TOKEN, "stub-pat-1");
+  });
+
+  test("kn-platform's Phase 2 variables hold from Phase 2 on, not only at 2 (spec p3/16 C3)", async () => {
+    const later = await envOf(split, ["kn-platform"], {KN_PHASE: "3", HOSTNAME: "localhost"});
+    assert.equal(later.code, 0, later.stderr);
+    assert.equal(later.vars.SEARCH_CHECK, "1");
+    assert.equal(later.vars.REALTIME_CLIENT_ID, "kn-gate-tokens");
+    const first = await envOf(split, ["kn-platform"], {KN_PHASE: "1", HOSTNAME: "localhost"});
+    assert.equal(first.code, 0, first.stderr);
+    assert.equal("SEARCH_CHECK" in first.vars, false);
   });
 
   test("metadata contract fixtures receive ordinary admin/member credentials without SQL controls", async () => {
@@ -299,7 +311,7 @@ describe("env.sh", () => {
     assert.equal(aioRun.vars.KILL_CMD, "docker kill kn-gate-test-kn-1");
   });
 
-  test("kn-automation: tenant A's accounts, the designer's sign-in, and the git tenant's session, PAT and stand-in", async () => {
+  test("kn-automation receives its variables and no other suite's", async () => {
     const gitDir = tempDir("kn-gate-env-");
     const git = fixturesFile(gitDir, FIXTURE_VALUES({
       TENANT_GIT: "gate-git",
@@ -334,8 +346,17 @@ describe("env.sh", () => {
       assert.equal(vars.GITHUB_STAND_IN_API, "https://github-stand-in");
       const minted = readFileSync(`${git}.minted`, "utf-8").split("\n");
       for (const token of [vars.GIT_TENANT_TOKEN, vars.GIT_TENANT_PAT]) assert.ok(minted.includes(token), "scan-secrets.sh searches for the git tenant's tokens");
+      // probe_common, as the spec's Environment lists it; MAILPIT_URL is gate.sh's (below).
+      assert.equal(vars.COMPOSE, values.COMPOSE);
+      assert.equal(vars.ISSUER_BASE, "http://auth.app.localhost:8080");
       assert.equal("KN_SLICES" in vars, false);
       assert.equal("GATE_GIT_PASSWORD" in vars, false);
+      // No other suite's: kn-platform's NATS, kn-identity's OIDC client, kn-config's tenant C, kn-ui-runtime's limited author.
+      for (const name of ["NATS_URL", "OIDC_ISSUER", "OIDC_CLIENT_ID", "TENANT_C_BASE_URL", "LIMITED_AUTHOR_TOKEN", "KN_CONFIG_EXPORT_BIN", "EDGE_URL"]) {
+        assert.equal(name in vars, false, name);
+      }
+      const mail = await envOf(git, ["kn-automation"], { MAILPIT_URL: "http://mailpit:8025" });
+      assert.equal(mail.vars.MAILPIT_URL, "http://mailpit:8025", "gate.sh's Mailpit in the runner");
       const moved = await envOf(git, ["kn-automation"], { KN_DEV_GITHUB_PORT: "18027" });
       assert.equal(moved.vars.GITHUB_STAND_IN_URL, "http://localhost:18027", "a local stack's KN_DEV_GITHUB_PORT");
       const runner = await envOf(git, ["kn-automation"], { GITHUB_STAND_IN_URL: "http://github-stand-in:8080" });

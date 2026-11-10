@@ -261,12 +261,12 @@ def gate_runs(gate: dict) -> dict[str, list[dict]]:
                     or any(r.get("distribution") != gate.get("distribution") or r.get("commits") != gate.get("commits") for r in runs)
                     or runs[0].get("workflow") != runs[1].get("workflow")
                     or runs[0].get("list") != runs[1].get("list")):
-                raise InputError("passing Phase 2 topology lacks two matching sealed passing runs")
+                raise InputError(f"passing Phase {gate['phase']} topology lacks two matching sealed passing runs")
     if gate.get("phase", 1) >= 2 and gate.get("passed"):
         if (set(out) != {"all-in-one", "split"}
                 or not all(result.get("passed") for result in gate["topologies"].values())
                 or len({r.get("list", {}).get("sha256") for selected in out.values() for r in selected}) != 1):
-            raise InputError("passing Phase 2 gate lacks both passing topologies")
+            raise InputError(f"passing Phase {gate['phase']} gate lacks both passing topologies")
     if not out:
         raise InputError("the gate result has no topology")
     return out

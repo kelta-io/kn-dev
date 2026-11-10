@@ -157,22 +157,52 @@ def row_line(report: str, row_id: str) -> str:
 
 class ParityTest(unittest.TestCase):
     def phase_two(self, **kwargs) -> Fixture:
+        return self.later_phase(2, **kwargs)
+
+    def later_phase(self, phase: int, **kwargs) -> Fixture:
+        """A fixture whose phase `phase` inputs are its own, with every earlier phase's spec folder."""
         f = self.fixture(self.both(), **kwargs)
         gate = json.loads((f.root / "reports/p1-gate.json").read_text())
-        gate["phase"] = 2
+        gate["phase"] = phase
         for result in [gate, *gate["runs"]]:
-            result["phase"] = 2
+            result["phase"] = phase
             result.get("commits", {}).pop("knAcceptance", None)
         for result in gate["runs"]:
             seal_for_test(result)
-        (f.root / "reports/p2-gate.json").write_text(json.dumps(gate))
-        (f.root / "reports/p2-acceptance-tests.json").write_text(json.dumps([
+        (f.root / f"reports/p{phase}-gate.json").write_text(json.dumps(gate))
+        (f.root / f"reports/p{phase}-acceptance-tests.json").write_text(json.dumps([
             {**test, "id": test["id"].replace("kn-acc:", "kn-dev:", 1)} for test in TESTS
         ]))
-        (f.root / "reports/p2-acceptance-meta.json").write_text(json.dumps({"refSha": DEV}))
-        (f.root / "specs/p2").mkdir()
-        (f.root / "specs/p2/01-next.md").write_text(SPEC.replace("P1.01", "P2.01"))
+        (f.root / f"reports/p{phase}-acceptance-meta.json").write_text(json.dumps({"refSha": DEV}))
+        for earlier in range(2, phase + 1):
+            (f.root / f"specs/p{earlier}").mkdir()
+            (f.root / f"specs/p{earlier}/01-next.md").write_text(SPEC.replace("P1.01", f"P{earlier}.01"))
         return f
+
+    def test_phase_3_reads_and_writes_its_own_files(self) -> None:
+        f = self.later_phase(3)
+        self.assertEqual(f.run("--phase", "3"), (0, ""))
+        report = (f.root / "reports/p3-parity.md").read_text()
+        self.assertIn("# Phase 3 parity report", report)
+        self.assertIn("`reports/p3-gate.json`", report)
+        self.assertIn("specs/p3/01-next.md", report)
+        self.assertIn("specs/p2/01-next.md", report)
+        self.assertFalse((f.root / "reports/p2-parity.md").exists(), "phase 3 writes only its own report")
+        self.assertEqual(f.run("--phase", "3", "--check"), (0, ""))
+        (f.root / "reports/p3-gate.json").unlink()
+        self.assertEqual(f.run("--phase", "3")[0], 2, "no fallback to another phase's gate")
+
+    def test_the_passing_pair_error_names_the_selected_phase(self) -> None:
+        f = self.later_phase(3)
+        path = f.root / "reports/p3-gate.json"
+        gate = json.loads(path.read_text())
+        result = gate["runs"][0]
+        result["execution"]["receipt"]["checks"]["cleanup"] = False
+        result["passed"] = False
+        path.write_text(json.dumps(gate))
+        err = f.run("--phase", "3")[1]
+        self.assertIn("passing Phase 3 topology lacks two matching sealed passing runs", err)
+        self.assertNotIn("Phase 2", err)
 
     def test_phase_two_rejects_absent_pending_and_tampered_execution(self):
         for change in (lambda r: r.pop("execution"),

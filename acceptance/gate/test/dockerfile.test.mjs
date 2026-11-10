@@ -1,11 +1,16 @@
 // The runner image (kn-dev spec p1/12 R22): Chromium only from the pinned Playwright image.
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, test } from "node:test";
 import { GATE_DIR, loadList, REPO_ROOT } from "../lib/list.mjs";
 
 const dockerfile = readFileSync(path.join(GATE_DIR, "Dockerfile"), "utf-8");
+// Every committed gate list's suites (spec p3/16 C2): a new phase's list needs no edit here.
+const committedSuites = () =>
+  readdirSync(GATE_DIR)
+    .filter((name) => /^p[1-9][0-9]*\.yaml$/.test(name))
+    .flatMap((name) => loadList(path.join(GATE_DIR, name)).list.suites);
 const code = dockerfile
   .split("\n")
   .filter((line) => !line.trim().startsWith("#"))
@@ -34,7 +39,7 @@ describe("the runner Dockerfile", () => {
 
   test("its Playwright version is the one of every suite's @playwright/test", () => {
     const version = code.match(/playwright:v(\d+\.\d+\.\d+)-noble/)[1];
-    const suites = ["p1.yaml", "p2.yaml"].flatMap((name) => loadList(path.join(GATE_DIR, name)).list.suites);
+    const suites = committedSuites();
     for (const dir of new Set(suites.filter((s) => !s.probes).map((s) => s.dir))) {
       const pkg = JSON.parse(readFileSync(path.join(REPO_ROOT, dir, "package.json"), "utf-8"));
       const wanted = pkg.devDependencies?.["@playwright/test"] ?? pkg.dependencies?.["@playwright/test"];
@@ -55,9 +60,10 @@ describe("the runner Dockerfile", () => {
     }
   });
 
-  test("installs every suite of the gate list", () => {
-    const suites = ["p1.yaml", "p2.yaml"].flatMap((name) => loadList(path.join(GATE_DIR, name)).list.suites);
+  test("the image installs every suite a list names", () => {
+    const suites = committedSuites();
     const installed = code.match(/^RUN for suite in ([^;]+); do/m)[1].trim().split(/\s+/);
+    assert.ok(suites.some((s) => s.dir === "acceptance/automation"), "p3.yaml's automation suite is read");
     for (const dir of new Set(suites.filter((s) => !s.probes).map((s) => s.dir))) assert.ok(installed.includes(dir), `${dir} is installed`);
     assert.ok(installed.includes("acceptance/gate"));
     for (const dir of installed) assert.match(code, new RegExp(`^COPY ${dir}/package\\.json ${dir}/package-lock\\.json ${dir}/$`, "m"));

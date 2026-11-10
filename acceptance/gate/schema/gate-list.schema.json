@@ -34,11 +34,16 @@
       "items": { "$ref": "#/$defs/exclusion" }
     },
     "timeouts": {
-      "description": "Step timeouts in seconds (spec 'Steps and timeouts'). A Playwright suite's own timeout is on its entry; each probe script gets `probe`.",
+      "description": "Step timeouts in seconds (spec 'Steps and timeouts'), and `run` in minutes. A Playwright suite's own timeout is on its entry; each probe script gets `probe`.",
       "type": "object",
       "additionalProperties": false,
       "required": ["job", "preflight", "pull", "build", "leftover", "up", "digests", "fixtures", "probe", "verdict", "teardown", "report"],
       "properties": {
+        "run": {
+          "description": "Minutes one run may take, every step included (spec p3/16 C6). gate.yml's plan job reads it: each Run step gets `run`, the topology job 2 × run + 45. Required in a gate list (verdict.mjs validate); a milestone's selection, which never runs in gate.yml, leaves it out.",
+          "type": "integer",
+          "minimum": 1
+        },
         "job": { "$ref": "#/$defs/seconds" },
         "preflight": { "$ref": "#/$defs/seconds" },
         "pull": { "$ref": "#/$defs/seconds" },

@@ -1,6 +1,9 @@
 # P3.16 — The Phase 3 gate: the cumulative list, the automation suite and its stack, parity v3
 
 > **Status:** 🟡 Spec reviewed (Craig, 2026-11-09: "auto approve everything"); drafted 2026-11-09.
+> Implementation in progress (2026-11-10): the list, the runner and workflow changes and parity
+> (C1–C3, C6, the C7 tooling), the automation suite's secrets (C2, kelta-io/kn-dev#478), the
+> stand-in overlays and `pin --phase` (C4, C5). Not yet: the Phase 3 pin, the gate runs and the exit (→ §9).
 > Not a security slice: no path of CLAUDE.md rule 10 changes. Its exit ends the Phase 3 security
 > auto-merge exception.
 > **Repos:** kn-dev (`acceptance/gate/`, `scripts/gate.sh`, `scripts/distribution.py`,
@@ -170,3 +173,18 @@ pairs passing, merged into `reports/p3-gate.json`. Its tooling has these tests.
 - `acceptance/automation/README.md`: the gate's values for its variables; `support/run-secrets.ts`.
 - [`README.md`](README.md) row 16 and status; ROADMAP's Phase 3 status at exit.
 - `inventory/README.md`: parity v3.
+
+## 9. Build record
+
+- **Budgets measured in CI (C6).** Gate runs happen only in CI: worker-01 allows at most two local
+  test stacks machine-wide, and one full gate run per topology is beyond it. So `p3.yaml`'s
+  `timeouts.run` and `kn-automation`'s `timeout` are first set to `270` (Phase 2's run budget) and
+  `3600`; the diagnostic Phase 3 runs before `reports/p2-gate.json` (§1) measure them, and the
+  values become the longer run plus 50 % and the suite's longest time plus 50 %, recorded here.
+- **`run` is required by `verdict.mjs validate`, not the schema.** The milestone list's `selection`
+  reuses `gate-list.schema.json` and never runs in `gate.yml`; a schema-required `run` would change
+  its frozen list. `loadList` refuses a gate list without it (`list.test.mjs › timeouts.run is
+  required and positive`). `p1.yaml` and `p2.yaml` get `run: 270`, the old literal.
+- **The plan job validates the selection.** `gate.yml`'s former "Validate gate selection" step of
+  the topology job moved into `plan`, which runs before any credential (`test_gate_workflow.py ›
+  the plan job holds no credential`) and also reads `timeouts.run`.

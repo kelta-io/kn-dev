@@ -9,7 +9,7 @@ changes with the tests, and the gate runs the suites of the same kn-dev commit (
 
 | File | What |
 |---|---|
-| [`p1.yaml`](p1.yaml) | the gate list: the suites in run order, the probe scripts with their `PASS` counts, the exclusions with their reasons, the step timeouts. Later-phase cases need no entry (→ Later-phase cases) |
+| [`p1.yaml`](p1.yaml), [`p2.yaml`](p2.yaml), [`p3.yaml`](p3.yaml) | each phase's gate list: the suites in run order, the probe scripts with their `PASS` counts, the exclusions with their reasons, the step timeouts and the run budget (`timeouts.run`, minutes). Later-phase cases need no entry (→ Later-phase cases) |
 | [`schema/gate-list.schema.json`](schema/gate-list.schema.json) | the list's JSON Schema |
 | [`schema/gate-result.schema.json`](schema/gate-result.schema.json) | `gate.json`'s JSON Schema; `#/$defs/run` is one run's `verdict.json`, `#/$defs/meta` the `meta.json` gate.sh writes, `#/$defs/image` an `images.json` entry |
 | [`verdict.mjs`](verdict.mjs) | validates the list, prints a topology's plan, resolves a run's gate cases, judges a run, merges the verdicts into `gate.json` |
@@ -330,9 +330,10 @@ every attempt is spec p1/12 §9 → Gate attempts.
 
 ### Source-candidate workflow selection (P2.39)
 
-The manual `gate` workflow accepts `phase` (1 or 2) and a tracked `distribution` path
-(`distribution.yaml` or `candidates/*.yaml`). Push-triggered runs retain Phase 1 defaults.
-The selected complete checked list must exist. [`p2.yaml`](p2.yaml) is Phase 2's cumulative
+The manual `gate` workflow accepts `phase` (any phase whose `p<n>.yaml` is committed; the plan job
+refuses another) and a tracked `distribution` path (`distribution.yaml` or `candidates/*.yaml`). A
+push that changes `distribution.yaml` runs the phase `distribution.py get phase` reports (spec
+p3/16 C5). The selected complete checked list must exist. [`p2.yaml`](p2.yaml) is Phase 2's cumulative
 list: every Phase 1 suite again plus `metadata-contract`, `authz` (and its runtime pass),
 `config`, `ui-runtime` and the installed Node probe, with `KN_PHASE=2`. Its Phase 2 fixtures:
 tenant C (`gate-c`, empty: the config round trip's `EMPTY_*`), a PAT of tenant A's admin
@@ -350,6 +351,24 @@ until Craig accepted them (#389). Selecting a phase does not create missing acce
 Artifacts use `p<n>-gate-*`, later-phase runs use `out/p<n>/`, and report downloads retain
 that phase across attempts. Candidate preflight uses Rust 1.99.1 for actual locked metadata,
 `KN_GATE_GH_TOKEN` for private source metadata, and the job's own token for registry reads.
+
+### The Phase 3 list and budgets (P3.16)
+
+[`p3.yaml`](p3.yaml) is Phase 3's cumulative list (spec p3/16 C1): every entry of `p2.yaml` in its
+order, counted at `KN_PHASE=3`, then `kn-automation` (`acceptance/automation`, every case). Its
+exclusions are `p2.yaml`'s without the "other kept streams" case, which runs once Phase 3's streams
+are built. A fix to `p2.yaml` is carried into `p3.yaml`. `kn-automation`'s variables (`env.sh`):
+tenant A's admin, member, tenant B and the platform admin; the shell sign-in `UI_*` with
+`UI_SECURE_ORIGINS=1`; the git tenant's `GIT_TENANT_BASE_URL`, `GIT_TENANT_TOKEN` and
+`GIT_TENANT_PAT`; `GITHUB_STAND_IN_URL=http://github-stand-in:8080` and `MAILPIT_URL` from
+`gate.sh`; and `probe_common`. The runner image installs every suite a committed list names.
+
+Budgets are list data (spec p3/16 C6, D4): `timeouts.run` is the minutes one run may take, every
+step included. `gate.yml`'s `plan` job reads the selected list and gives each Run step `run`
+minutes and the topology job `2 × run + 45` (preflight and prepare). `verdict.mjs validate`
+requires `run` in a gate list; a milestone's selection leaves it out. `p1.yaml` and `p2.yaml` keep
+the earlier fixed 270; `p3.yaml`'s value and `kn-automation`'s `timeout` are set from its
+diagnostic runs (→ spec p3/16 §9).
 
 ### Phase-aware stack resolution
 
@@ -397,7 +416,8 @@ which no other case writes, and `github-stand-in:443` in the platform value of
 `UI_*` sign-in, and the git tenant's `GIT_TENANT_BASE_URL`, `GIT_TENANT_TOKEN` (its admin's
 session), `GIT_TENANT_PAT` (that admin's PAT), `GITHUB_STAND_IN_URL` and `GITHUB_STAND_IN_API`.
 Phase 3 runners receive `GITHUB_STAND_IN_URL=http://github-stand-in:8080`; locally it defaults to
-`http://localhost:${KN_DEV_GITHUB_PORT:-8027}`. The Phase 3 list and gate overlay are slice p3/16's.
+`http://localhost:${KN_DEV_GITHUB_PORT:-8027}`. The Phase 3 list is [`p3.yaml`](p3.yaml) (→ The Phase 3
+list and budgets).
 
 ### Ordinary record fixtures on P2/14
 

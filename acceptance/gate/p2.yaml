@@ -86,7 +86,8 @@ exclude:
   - case: "acceptance/platform/tests/streams.spec.ts › the other kept streams keep their names, subjects and retention"
     why: "every stream it checks besides KELTA_RECORDS belongs to Phase 3 (triggers, events) or 6 (availability, video session), so it skips at KN_PHASE=2 (spec p1/05 R14)"
 
-timeouts:                              # seconds
+timeouts:                              # seconds, except run
+  run: 270                             # minutes per run, every step (gate.yml's plan job)
   job: 36000
   preflight: 300
   pull: 900

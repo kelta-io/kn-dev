@@ -683,8 +683,13 @@ docker compose -f compose.split.yaml -f compose.split.test.yaml -f compose.p2.ya
   admin's PAT), `GITHUB_STAND_IN_URL` (`http://localhost:${KN_DEV_GITHUB_PORT:-8027}`, unless the
   caller sets it: `gate.sh` gives a Phase 3 runner `http://github-stand-in:8080`) and
   `GITHUB_STAND_IN_API` (`https://github-stand-in`).
-- Slice p3/16 adds the overlays to `distribution.py stack-files`' Phase 3 order with a gate
-  overlay (no published port, the CA by content) and pins the stand-in in `candidates/`.
+- The gate (spec p3/16 C4): `distribution.py stack-files` layers, for each phase from 3,
+  `compose.p<m>.yaml`, the topology's test overlay (`compose.p<m>.test.yaml`, or
+  `compose.split.p<m>.yaml` and `compose.split.p<m>.test.yaml`), then `compose.p<m>.gate.yaml`,
+  each optional and each marked `x-kn-phase: m`. `compose.p3.gate.yaml` resets the stand-in's ports
+  and sources the config `github-stand-in-ca` from `KN_GATE_GITHUB_STAND_IN_CA`, which `gate.sh`
+  reads from `github-stand-in/certs/ca.test-only.pem` from phase 3 and forwards to compose and the
+  runner, as the role script and edge key are.
 
 ## Gate stacks (`compose.gate.yaml`, `compose.split.gate.yaml`)
 
@@ -712,8 +717,14 @@ Missing/unsafe phase inputs or mismatched list/suite `KN_PHASE` values fail befo
 Every host/container verdict command receives the selected list and fixtures receive the
 phase. Later phases use separate compose project/output defaults; Phase 1 keeps its paths.
 Phase 2's cumulative list is `acceptance/gate/p2.yaml` (acceptance/gate README → Source-candidate
-workflow selection). The manual workflow accepts a phase and a tracked
-`distribution.yaml` or `candidates/*.yaml`; push-triggered released checks retain Phase 1.
+workflow selection); Phase 3's is `acceptance/gate/p3.yaml` (every `p2.yaml` entry at `KN_PHASE=3`,
+then `kn-automation`; spec p3/16). No runner code names a phase: scripts test `KN_PHASE >= n`.
+`gate.yml`'s `plan` job takes the manual `phase` (any phase whose list is committed) or, on a push
+that changes `distribution.yaml`, the phase `distribution.py get phase` reports, with a tracked
+`distribution.yaml` or `candidates/*.yaml`; it outputs the run budget (the list's `timeouts.run`,
+minutes; required in a gate list) and the job budget `2 × run + 45`, the output path (`out/`,
+`out/p<n>/` from phase 2) and whether the Rust toolchain step runs (phase 2 on, or a candidate).
+`acceptance.yml` validates and counts every committed `acceptance/gate/p*.yaml` at its own phase.
 Workflow artifacts/output paths follow the phase, including reuse of topology pairs across
 attempts. Candidate preflight installs Rust 1.99.1 for actual locked Cargo metadata and uses
 `KN_GATE_GH_TOKEN` for private source Actions reads, separately from its own registry token.
@@ -762,11 +773,12 @@ scripts/gate.sh merge <gate.json> <verdict.json|gate.json>…
   gate pass. Its run id is `local-<time>`; `pair` gives both runs one (`KN_GATE_LOCAL_RUN_ID`), so
   `merge` reads them as one job. Python is the one `distribution.py` needs (`KN_GATE_PYTHON`).
 - **`gate.yml`**: `workflow_dispatch` and pushes to `main` that change `distribution.yaml` (D10);
-  `concurrency: kn-gate`. A matrix job per topology (420 min: preflight, prepare, run 1, run 2),
-  each uploading `p1-gate-<run id>-<attempt>-<topology>`; then `report` merges every verdict of
+  `concurrency: kn-gate`. `plan` (above), then a matrix job per topology (`2 × run + 45` minutes:
+  preflight, prepare, run 1, run 2, each run `timeouts.run`), each uploading
+  `p<n>-gate-<run id>-<attempt>-<topology>`; then `report` merges every verdict of
   the workflow run, earlier attempts included (D7: `download-artifact` with `run-id` and the job
   token, `actions: read`, lists every attempt's artifacts; without a token only the current
-  attempt's), and uploads `p1-gate-<run id>-<attempt>` (90 days); it fails unless the gate passed.
+  attempt's), and uploads `p<n>-gate-<run id>-<attempt>` (90 days); it fails unless the gate passed.
   Secrets: `KN_DEPLOY_KEYS` and `KN_GATE_DEPLOY_KEYS` (for `distribution.py check`); `report`
   needs none.
 - `scripts/gate_test.sh` runs gate.sh against stubs of `docker`, `timeout` and `curl` (the
@@ -898,7 +910,10 @@ listed by hand), the stacks' third-party images, and the gate's Playwright image
 
 - `python3 scripts/distribution.py pin` (Python 3.12, PyYAML, jsonschema). Service tags come from
   `kn/Cargo.toml` at the `kn` commit, the shell's from `compose.yaml`'s build context;
-  `--set kn-core=v0.19.4` or `--set kn=<commit>` override one. It
+  `--set kn-core=v0.19.4` or `--set kn=<commit>` override one. `--phase <n>` (spec p3/16 C5)
+  writes `phase: n` and `name: phase-<n>` and takes the services and infrastructure from phase
+  n's compose files (a phase 3 pin adds kn-notify, the clock provider as `postgres`, Mailpit and
+  the stand-in, each by digest); without it the file keeps its phase. It
   peels each tag (`<tag>^{}`: the repos mix annotated and lightweight tags), resolves each
   `<image>:<commit>` on GHCR, takes `kn` as the newest `main` commit that has an image, and fails
   when two manifests pin different tags of one library or a service links another tag of a
