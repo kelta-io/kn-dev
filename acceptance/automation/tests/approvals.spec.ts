@@ -4,8 +4,9 @@
  *
  * Kelta Next only. Black-box through `/api/approval-processes`, `/api/approval-requests`,
  * `/api/approval-assignments`, `/api/flows`, `/api/flow-runs` and the record routes of scratch
- * collections. Status (2026-11-08): written with the spec, not yet run; every case skips until
- * slice p3/11 is built. Environment: support/api.ts.
+ * collections. Status (2026-11-09): slice p3/11 is built (kelta-io/kn-core#197); the 23 cases
+ * passed twice with `KN_PHASE=3` on a local all-in-one test stack built from the slice's kn-core
+ * branch. Environment: support/api.ts.
  *
  * The admin (System Administrator: `MANAGE_APPROVALS`, `MODIFY_ALL_DATA`, `VIEW_ALL_DATA`) defines
  * processes and submits; the member (Standard User) approves, after the case grants their profile

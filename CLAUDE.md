@@ -90,7 +90,10 @@ guide and the code disagree, trust the code and fix this guide in the same PR.
    transactional outbox. A crash between commit and publish must not lose an event.
 9. **Contracts first.** A cross-repo interface is OpenAPI / JSON Schema in `kn-protocol` before
    code; Rust and TS types are generated from it.
-10. **Security repos** (`kn-identity`, `kn-edge`, `kn-core` authz and module-host paths,
+10. **Security repos** (`kn-identity`, `kn-edge`, `kn-core` authz and module-host paths, among
+    them a run's identity `RecordGate::run_identity` and the `WORKFLOW` change source
+    `Request::workflow` (`crates/core-metadata/src/pipeline.rs`), spec p3/06, and the record tools
+    that use them, `crates/kn-core/src/record_tools.rs` and `record_tools/`;
     `kn-files` presign; kn-shell `src/auth/**`, `src/boot/**`, `src/realtime/**`, `index.html`,
     `docker/entrypoint.sh`, `nginx.conf` and its runtime dependency manifests (`package.json`,
     `pnpm-lock.yaml`); kn-sdk-web `packages/sdk/src/http/**` and its dependency manifests, spec
@@ -100,7 +103,11 @@ guide and the code disagree, trust the code and fix this guide in the same PR.
     `crates/kn-core/src/vault/`), kn-sdk-rust's outbound guard `crates/kn-egress`, and kn-notify's
     SMTP authentication; the git connector, spec p3/15: the `config.git` capability and the GitHub
     client (kn-core `crates/kn-core/src/vault/config_git.rs`, `crates/core-config-git/`), and
-    kn-dev's `github-stand-in/certs/`, the CA the Phase 3 test stacks trust): CODEOWNERS +
+    kn-dev's `github-stand-in/certs/`, the CA the Phase 3 test stacks trust; inbound webhooks,
+    spec p3/14: the receiver (kn-core `crates/kn-core/src/webhooks.rs`,
+    `crates/core-flows/src/webhooks.rs` and its `signature.rs`) and the verify-only `flows.webhook`
+    capability (`crates/kn-core/src/vault/webhook.rs`, `crates/core-vault/src/capabilities.rs`)):
+    CODEOWNERS +
     required human review, never auto-merge,
     although other kn-dev PRs are. Auto-merge has appeared on security PRs unasked before:
     check the PR ~10 minutes after creating it.
@@ -180,7 +187,8 @@ unreleased cross-repo integration.
 ## CI
 
 Every Rust repo calls the org template [`.github/workflows/rust-ci.yml`](.github/workflows/rust-ci.yml)
-(spec p1/01) on `kn-runner`:
+(spec p1/01): its `Rust` job on `kn-rust-runner` (homelab-argo `arc/values/kn-rust.yaml`), every
+other job on `kn-runner`:
 
 ```yaml
 jobs:
@@ -198,11 +206,15 @@ jobs:
   `only` for a nightly caller, below), `postgres` (database tests, below), `nats` (tests that
   need NATS with JetStream, below), `sql-guard-allow` (the one crate directory that may hold raw
   SQL and the tenant binding: `crates/kn-db` in kn-sdk-rust, empty everywhere else), `image`,
-  `image-name` and `image-push` (the service image, below).
+  `image-name` and `image-push` (the service image, below), `tag-tests` (tag runs, below).
 - **Jobs:** `Changes`; `Rust` (fmt, clippy `-D warnings`, nextest, doc tests, `cargo deny check`,
-  semver); `Wiring` (no `#[ctor]`, `linkme`, `inventory::submit!`, `distributed_slice`; no
-  `AssertSqlSafe`, `set_config`, `app.current_tenant_id` or `SET ROLE` in Rust outside
-  `sql-guard-allow`, spec p1/02 C6); `Image`; `Quality Gate`. Every job and run step has a timeout.
+  semver, and first the wiring checks: no `#[ctor]`, `linkme`, `inventory::submit!`,
+  `distributed_slice`; no `AssertSqlSafe`, `set_config`, `app.current_tenant_id` or `SET ROLE` in
+  Rust outside `sql-guard-allow`, spec p1/02 C6); `Image`; `Quality Gate`. Every job and run step
+  has a timeout.
+- **Tag runs:** a `v*` tag push of a commit already on `origin/main` skips `Rust` (its main push
+  ran it) and runs only `Changes`, `Image` and `Quality Gate`. A tag off `main` still runs `Rust`;
+  `tag-tests: true` always does.
 - **Test failure evidence:** nextest uses `--no-fail-fast` to report all failing cases in one
   run. Every failure fails the check; existing timeouts and ignored-test policy still apply.
 - **Image cache integrity:** `kn/Dockerfile` locks the shared target cache for its entire
@@ -367,7 +379,11 @@ event starts the active record flows it matches, spec p3/07), and retries, reind
 coverage walks as the task `search reindex`; its startup
 task `search database settings` warns, without gating readiness, when PostgreSQL's
 `log_parameter_max_length` is not `0` (`compose/infra.yaml` sets it) or `ts_match_vq` /
-`ts_match_qv` is LEAKPROOF. Identity's step creates its four buckets `KN_IDENTITY_PENDING`, `KN_IDENTITY_CODES`,
+`ts_match_qv` is LEAKPROOF. It also creates the stream `KELTA_EVENTS` (`kelta.event.<tenantId>.<eventType>`,
+24 h) and the flow events consumer's durable `kn-core-flow-events` at "new" (spec p3/09 C4;
+`KELTA_TRIGGERS` is never provisioned): the audit writer copies each stored event of a
+triggerable `event-types` entry there through core's outbox, and `serve` runs the consumer as the
+critical task `flow event triggers`, which starts the tenant's active event flows. Identity's step creates its four buckets `KN_IDENTITY_PENDING`, `KN_IDENTITY_CODES`,
 `KN_IDENTITY_SESSIONS` and `KN_IDENTITY_TICKETS` and, idempotently, `KN_REVOCATIONS` too.
 
 kn-identity has its own transactional outbox in schema `identity` (its migration

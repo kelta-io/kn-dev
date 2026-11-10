@@ -1,6 +1,12 @@
 # P3.14 — Inbound webhooks (security): flows started by signed deliveries
 
-> **Status:** 🟡 Spec reviewed (Craig, 2026-11-09: "auto approve everything"); drafted 2026-11-09; the reviewer bot's findings are in §9. Field errors follow the platform: `400` at the field's
+> **Status:** ✅ Built 2026-11-09. Merged and released: kelta-io/kn-protocol#168 (the contracts);
+> kelta-io/kn-core#184 (v0.46.0: the trigger and credential types, the verify-only `flows.webhook`
+> capability, the receiver, the route). Every internal test of §6 passes in kn-core (at the paths
+> below), and the 11 black-box cases passed twice with `KN_PHASE=3` on a local all-in-one test
+> stack whose `kn` was built with that kn-core. `kn`'s pin moves with the Phase 3 pin chain. Open:
+> the split topology run and the Phase 3 gate (slice p3/16); no gate run is implied. Build notes:
+> §10. Spec reviewed (Craig, 2026-11-09: "auto approve everything"); drafted 2026-11-09; the reviewer bot's findings are in §9. Field errors follow the platform: `400` at the field's
 > pointer with a camelCase constraint code from `errors.yaml` → `constraints` (spec p2/08); `422`
 > stays for checks inside `definition` and for action refusals (spec p3/02 D3, D4).
 > **Repos:** kn-core (the `webhook` trigger type, the `webhook-secret` credential type and the
@@ -8,7 +14,7 @@
 > `webhookUrl`; the `hooks` reserved segment; spec p3/05 C13's verify-only kind), kn-protocol (as
 > spec text until Craig approves), kn-dev (`acceptance/automation/`). kn-edge serves the new route
 > from the registry and needs no code change · **Extractor session:**
-> the Phase 3 planner session, 2026-11-09 · **Implementer session:** —
+> the Phase 3 planner session, 2026-11-09 · **Implementer session:** a p3/14 implementer, 2026-11-09
 > **Reference:** `kelta-io/kelta` at `f0d4278` — trust the code at that SHA over any doc. It shows
 > the jobs, not the shapes: Java compatibility is dropped (Craig, 2026-11-02).
 
@@ -201,28 +207,34 @@ Each case makes its own secret and signs in the test (`support/webhooks.ts`).
 
 ### Internal
 
+As built (kn-core #184). The receiver's, the vault's and the C1/C3/C4 database tests share one module,
+`kn_core::authz_it::webhooks`, because each needs a database, core's settings and the vault.
+
 | Rule | Test | Where |
 |---|---|---|
-| C8 | `core_flows::webhooks::signature::standard_webhooks_vectors` (the specification's published vectors), `…::compares_in_constant_time`, `…::ignores_other_versions`, `…::refuses_malformed_headers` (a repeated or comma-joined header, an id outside its grammar, a timestamp with a sign, leading `+`, 13 digits or past `i64`, a `v1` entry that is not 32 bytes, 17 entries) | kn-core |
-| C8 | `core_flows::webhooks::nothing_is_written_before_authentication`, `…::an_unknown_name_reads_no_database`, `…::the_registry_changes_only_on_config_changed`, `…::verifications_over_the_cap_answer_503_before_any_lookup` | kn-core |
-| C5 | `core_vault::capabilities::flows_webhook_verifies_only_with_the_flows_own_bound_secret`, `…::a_refused_verification_leaves_last_used_the_audit_and_the_ok_count_unchanged`, `…::the_key_never_leaves_the_vault` (no public function returns it) | kn-core |
-| C4 | `kn_core::authz_it::vault::setting_a_webhook_secret_needs_to_cover_the_flows_run_as`, `…::changing_its_flow_needs_to_cover_the_new_flows_run_as`, `kn_core::authz_it::flows::activating_a_webhook_flow_needs_the_secret_setter_to_cover_run_as` | kn-core |
-| C1 | `kn_core::authz_it::flows::a_pat_changing_a_trigger_to_or_from_webhook_needs_consent` | kn-core |
-| C3 | `kn_core::authz_it::vault::a_credential_under_an_active_webhook_flow_keeps_its_secret_and_flow` (clear and rebind; deactivation is black-box) | kn-core |
-| C7 | `core_flows::webhooks::a_compressed_body_is_415`, `…::the_cap_is_the_smaller_of_the_setting_and_the_state_room` | kn-core |
-| C9, D5 | `core_flows::webhooks::an_inactive_run_as_answers_503_and_starts_nothing`, `…::a_full_queue_answers_503_and_writes_nothing`, `…::a_body_that_is_not_i_json_is_400` | kn-core |
-| C10 | `core_flows::webhooks::concurrent_deliveries_of_one_id_start_one_run`, `core_flows::runs::a_retry_does_not_copy_trigger_delivery` | kn-core |
-| C11 | `core_flows::webhooks::answers_are_identical_per_status` (status, headers but `Date` and `X-Request-Id`, body) | kn-core |
-| C13 | `core_flows::webhooks::no_span_or_log_holds_the_body_signature_or_key`, `…::secret_unavailable_warns_once_a_minute` | kn-core |
-| C6 | the route-table snapshot (`flows.webhook`: `public`, `POST`, 1048576); `core_metadata::routes::hooks_is_a_reserved_segment` | kn-core |
-| C14 | `core_flows::flows::webhook_url_is_null_without_a_public_base_url` | kn-core |
+| C8 | `core_flows::webhooks::signature::tests::standard_webhooks_vectors` (the specification's published vectors), `…::compares_in_constant_time`, `…::ignores_other_versions`, `…::refuses_malformed_headers` (a repeated or comma-joined header, an id outside its grammar, a timestamp with a sign, leading `+`, 13 digits or past `i64`, a `v1` entry that is not 32 bytes, 17 entries) | kn-core |
+| C8 | `kn_core::authz_it::webhooks::nothing_is_written_before_authentication`, `…::an_unknown_name_reads_no_database`, `…::the_registry_changes_only_on_config_changed`, `…::verifications_over_the_cap_answer_503_before_any_lookup`, `…::a_path_that_does_not_decode_is_the_same_401` | kn-core |
+| C5 | `core_vault::capabilities::tests::flows_webhook_verifies_only_with_the_flows_own_bound_secret`, `…::the_key_never_leaves_the_vault` (no public function returns it); `kn_core::authz_it::webhooks::a_refused_verification_leaves_last_used_and_the_audit_unchanged` (the counter is a global meter, so the test does not read it); `kn_core::authz_it::webhooks::concurrent_first_reads_share_one_read_window` | kn-core |
+| C4 | `kn_core::authz_it::webhooks::setting_a_webhook_secret_needs_to_cover_the_flows_run_as`, `…::changing_its_flow_needs_to_cover_the_new_flows_run_as`, `…::activating_a_webhook_flow_needs_the_secret_setter_to_cover_run_as`, `…::a_registry_behind_a_rebound_secret_starts_nothing` | kn-core |
+| C1 | `kn_core::authz_it::webhooks::a_pat_changing_a_trigger_to_or_from_webhook_needs_consent` | kn-core |
+| C2 | `core_vault::capabilities::tests::webhook_keys_decode_to_24_to_64_bytes`, `kn_core::authz_it::webhooks::a_signing_secret_decodes_to_24_to_64_bytes` | kn-core |
+| C3 | `kn_core::authz_it::webhooks::a_credential_under_an_active_webhook_flow_keeps_its_secret_and_flow` (clear and rebind; deactivation is black-box), `…::a_webhook_flow_needs_an_active_secret_bound_to_it` | kn-core |
+| C7 | `core_flows::webhooks::tests::a_compressed_body_is_415`, `…::the_cap_is_the_smaller_of_the_setting_and_the_state_room`; `kn_core::webhooks::tests::the_layers_413_on_a_hook_path_is_the_receivers` | kn-core |
+| C9, D5 | `kn_core::authz_it::webhooks::an_inactive_run_as_answers_503_and_starts_nothing`, `…::a_full_queue_answers_503_and_writes_nothing`; `core_flows::webhooks::tests::a_body_that_is_not_i_json_is_400` | kn-core |
+| C10 | `kn_core::authz_it::webhooks::concurrent_deliveries_of_one_id_start_one_run`, `…::a_retry_does_not_copy_trigger_delivery` | kn-core |
+| C11 | `kn_core::authz_it::webhooks::answers_are_identical_per_status` (status, headers but `Date` and `X-Request-Id`, body); `kn_core::webhooks::tests::problem_documents_hold_only_type_title_and_status`, `…::outcomes_are_the_counters_labels` | kn-core |
+| C13 | `kn_core::authz_it::webhooks::no_span_or_log_holds_the_body_signature_or_key` (its last step is the once-a-minute `secret_unavailable` warning) | kn-core |
+| C6 | the route-table snapshot (`flows.webhook`: `public`, `POST`, 1048576); `kn_core::edge::tests::declared_routes_pass_the_validator`; `core_model::ui_routes::tests::hooks_is_a_reserved_segment` | kn-core |
+| C12 | `kn_core::authz_it::webhooks::a_verified_delivery_starts_one_run_as_the_run_as_user` | kn-core |
+| C14 | `core_flows::webhooks::tests::webhook_url_is_null_without_a_public_base_url`, `kn_core::authz_it::webhooks::a_webhook_flow_answers_its_url` | kn-core |
 
 ## 7. Contracts touched
 
 kn-protocol (spec text until Craig approves):
 
 - `trigger-types` entry `webhook` (C1); `credential-types` entry `webhook-secret` (C2).
-- `schemas/resources/flow-runs.v1.schema.json`: `trigger` for `webhook` (`{type, webhookId, sentAt,
+- `schemas/flows/flow-run-trigger.v1.schema.json` (as built; the spec first named a
+  `schemas/resources/flow-runs.v1.schema.json` that does not exist): `trigger` for `webhook` (`{type, webhookId, sentAt,
   receivedAt}`), `triggerDelivery`; `flows`: the computed `webhookUrl` (C14), `trigger`'s
   conditional `x-kn-access` (C1).
 - Core's package `routes`: `flows.webhook` (C6); spec p1/11's reserved first segments gain `hooks`.
@@ -264,3 +276,62 @@ accepted; the table says where each landed.
 | m4 CORS behaviour, the `hooks` segment, the tenant source, query in spans | C6: the edge's CORS behaviour stated, `hooks` reserved after a slug, tenant from `tid` only; C13: the claim limited to the receiver's own spans, which read no query |
 | m5 retry copies `triggerDelivery`; `chainDepth`; blank base URL; `Retry-After`; C10 contradiction; C13 departure | C10, C9, C14, D5, C11 and C5 respectively |
 | m6 missing tests | black-box: a replaced secret, timestamps just past the tolerance both ways, a body at the cap, `WWW-Authenticate`; internal: the rows above. The inactive run-as `503` stays internal: deactivating a shared stack user in the suite would disturb parallel cases |
+
+## 10. Build notes
+
+Design calls the build made where the spec left a question open, and the security review's fixes
+(kn-core #184, reviewed before merge under the Phase 3 exception).
+
+- **B1. Conditional access.** `trigger`'s `x-kn-access` is `{when: {pointer: "/type", in:
+  ["webhook"]}}` (kn-protocol #168, `config-type-schema.v1`): a PAT needs consent for a change whose
+  old or new value matches. Other attributes' `Always(true)` access is unchanged.
+- **B2. No x-kn-access on `active`.** Activating a webhook flow exposes it, but the activation already
+  passes C4's coverage check of the secret's setter (`FlowSecret`) and needs write access to
+  `flows`; C1 lists `trigger` only. A PAT may activate a flow whose secret a covering user set.
+- **B3. The secret's reference.** The trigger config's `secret` is an `x-kn-ref` to `credentials`
+  by `name` (credentials' natural key), as p3/09's `event` reference is to `event-types`; since
+  p3/09 the generic reference guard follows trigger config references. C3's `IN_USE` and the
+  `webhook-secret` type and flow binding stay explicit hooks in `kn_core::vault::webhook`.
+- **B4. Order after authentication.** The replay check (C10) runs before `inputSchema`, the run-as
+  check and the queue bound, so a redelivery answers `202` even when the flow has since changed.
+- **B5. The queue bound is not a reservation.** Up to `flows.webhook.max-concurrent-verifications`
+  deliveries may pass it at once, so the queue may exceed `max-queued-runs` by that many.
+- **B6. The verification cap is per replica.** C8 (b)'s cap is held in each process; N replicas
+  admit N times the setting. The setting's description, kn-core `docs/flows.md` and
+  `docs/runbooks/flows.md` say so. The slot is taken before the body is read, so a slow upload
+  holds one; a streamed body without `Content-Length` over the cap is therefore refused at C8's
+  checks (`401` or `503`) before its `413`. A declared `Content-Length` over the cap is still `413`
+  first (C7).
+- **B7. The tenant.** The receiver's tenant is the edge assertion's `tid` alone
+  (`Authenticator::asserted_tenant`); an unknown or unroutable tenant is the same `401`. The route is
+  the wildcard `/{slug}/hooks/{*flow}`, so every sub-path, and a path that does not decode, gets
+  the receiver's `401`, not the API's `404` or a plain-text `400`.
+- **B8. The verifying credential is rechecked.** The receiver verifies with the credential its
+  registry names. The run starts only while the flow's row, read `FOR SHARE` in the run's
+  `TenantTx`, still names that credential and is an active webhook flow; otherwise `401`. A pod
+  whose registry is behind a rebound secret cannot start a run as a run-as user the new secret's
+  setter was checked against (C4).
+- **B9. C4 under concurrency.** The coverage checks lock the rows they read (`FOR SHARE`: the bound
+  flow, the credential and its secret row), so a secret change and a run-as change at once cannot
+  each pass against the other's old row. A deadlock between them answers `503 DATABASE_BUSY`.
+  A missing `secretUpdatedBy` never covers.
+- **B10. The read window.** A verified read coalesces in spec p3/15's tenant `credential_read_window`
+  (migration 0059) with the principal `system`; p3/15's background task `vault tenant read windows`
+  closes a window past its deadline, or the next read does. The window opens by upsert, so concurrent
+  first verifications share one window (a fix that covers `config.git` too).
+- **B11. Key handling.** Signature parsing and the HMAC are pure code in
+  `core_flows::webhooks::signature`, which borrows the key. The key is opened by
+  `FieldKeys::vault_open_zeroizing` into a `Secret<Zeroizing<Vec<u8>>>` owned by `core-vault` and
+  zeroized on drop; the `webhook-secret` key's 24–64 byte decode is checked on save (`format` at
+  `/secret/key`) and again at verification.
+- **B12. The counter.** `kn.flow.webhook.deliveries`, exported as
+  `kn_flow_webhook_deliveries_total{outcome}`. A webhook run's `chainDepth` is 0 (spec p3/09 C10: a
+  delivery no run caused starts a chain).
+- **B13. `trigger_delivery`.** Migration `0060_flow_webhooks.sql` adds `flow_run.trigger_delivery`
+  with a partial unique index on `(tenant_id, flow_id, trigger_delivery)`; its length is a
+  `char_length` check, since PostgreSQL bounds a regex quantifier at 255.
+- **B14. A third run writer.** Spec p3/06 C2 scan-pins every writer of `flow-runs`' actor columns
+  (`core_authz::run_identity::actor_columns_are_written_only_by_the_engine`). A delivery's run is
+  one: `core-flow-runs/src/webhook.rs` builds its `NewRun` with the flow's `runAs`, read under the
+  flow row's lock after the C4 recheck, and the scan lists it beside the engine, the job and an
+  event's run.
