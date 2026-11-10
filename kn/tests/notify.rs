@@ -869,3 +869,125 @@ async fn core_runs_notify_jobs_through_the_loopback_listener(pool: PgPoolOptions
     assert_eq!(kept, 2, "a dry run deletes nothing");
     serve.stop();
 }
+
+/// Spec p3/10 C2, C12: a flow's `notify.email` step runs through kn-notify's flow tool port on
+/// the loopback listener; the mail reaches the SMTP sink and the log names the run.
+#[sqlx::test(migrations = false)]
+async fn a_flow_email_step_reaches_the_smtp_sink_through_the_loopback_listener(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let tdb = TestDatabase::provision(pool, connect).await;
+    let url = database_url(&tdb);
+    let nats = NatsServer::start();
+    assert!(migrate(&url, &nats).status.success());
+    let port = free_port();
+    let token = common::bootstrap_with_claim_link(&url, port);
+    let mut sink = SmtpSink::start().await;
+    let serve = Serve::ready(&url, &nats, port);
+    let client = Client::new(port);
+    client.claim(&token).await;
+    let (access, _) = client.sign_in().await;
+    let http = reqwest::Client::builder()
+        .timeout(Duration::from_secs(10))
+        .build()
+        .unwrap();
+    let base = format!("{}/{}", common::origin(port), common::SLUG);
+    for (key, value) in [
+        ("notify.smtp.host", json!("127.0.0.1")),
+        ("notify.smtp.port", json!(sink.port)),
+        ("notify.smtp.tls", json!("none")),
+        ("notify.from.address", json!("sender@example.com")),
+    ] {
+        create_metadata(
+            &http,
+            &base,
+            &access,
+            "/api/admin/setting-values",
+            json!({"data":{"type":"setting-values","attributes":{"scope":"platform","key":key,"value":value}}}),
+        )
+        .await;
+    }
+    // A fresh startup loads the accepted settings, as in the send test above.
+    serve.stop();
+    let serve = Serve::start(&url, &nats, port, "info");
+    wait_for("Notify startup", Duration::from_secs(90), || {
+        status(port, "/actuator/health/readiness") == Some(200)
+    });
+    // A new client: the stopped process closed every pooled connection.
+    let http = reqwest::Client::builder()
+        .timeout(Duration::from_secs(10))
+        .build()
+        .unwrap();
+    create_metadata(&http, &base, &access, "/api/message-templates", json!({"data":{"type":"message-templates","attributes":{
+        "key":"integration.flow_step","locale":"en","name":"Flow step integration","subject":"Flow step for {{ name }}",
+        "html":"<p>Hello {{ name }}</p>","text":"Hello {{ name }}",
+        "variables":{"type":"object","properties":{"name":{"type":"string"}},"required":["name"]}
+    }}})).await;
+    let flow = create_metadata(
+        &http,
+        &base,
+        &access,
+        "/api/flows",
+        json!({"data":{"type":"flows","attributes":{
+            "name":"integration-mail","displayName":"Integration mail","active":true,
+            "trigger":{"type":"manual","config":{}},
+            "definition":{"startAt":"Mail","states":{"Mail":{"type":"task","tool":"notify.email","end":true,
+                "parameters":{"to":"recipient@example.com","templateKey":"integration.flow_step",
+                    "variables":{"name.$":"$.input.name"}}}}}
+        }}}),
+    )
+    .await;
+    let launched = create_metadata(
+        &http,
+        &base,
+        &access,
+        "/api/flow-runs",
+        json!({"data":{"type":"flow-runs",
+        "attributes":{"input":{"name":"Ada"}},
+        "relationships":{"flow":{"data":{"type":"flows","id":flow["data"]["id"]}}}}}),
+    )
+    .await;
+    let run = launched["data"]["id"].as_str().unwrap().to_owned();
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
+    let attributes = loop {
+        let read = client
+            .get_as(&access, &format!("/{}/api/flow-runs/{run}", common::SLUG))
+            .await;
+        assert_eq!(read.status, 200, "{}", read.body);
+        let read: Value = serde_json::from_str(&read.body).unwrap();
+        let attributes = read["data"]["attributes"].clone();
+        if ["SUCCEEDED", "FAILED", "CANCELLED"].contains(&attributes["status"].as_str().unwrap_or("")) {
+            break attributes;
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "the run did not finish: {attributes}"
+        );
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    };
+    assert_eq!(attributes["status"], "SUCCEEDED", "{attributes}");
+    let message = attributes["output"]["id"].as_str().unwrap().to_owned();
+    let body = tokio::time::timeout(Duration::from_secs(30), &mut sink.body)
+        .await
+        .expect("the mail reaches the sink")
+        .unwrap();
+    for part in ["Flow step for Ada", "Hello Ada", "recipient@example.com"] {
+        assert!(body.contains(part), "missing rendered MIME part {part}");
+    }
+    let log = client
+        .get_as(
+            &access,
+            &format!("/{}/api/notify/email-messages/{message}", common::SLUG),
+        )
+        .await;
+    assert_eq!(log.status, 200, "{}", log.body);
+    let log: Value = serde_json::from_str(&log.body).unwrap();
+    assert_eq!(log["data"]["attributes"]["source"], "flow", "{log}");
+    assert_eq!(
+        log["data"]["relationships"]["flowRun"]["data"]["id"],
+        json!(run),
+        "{log}"
+    );
+    serve.stop();
+}
