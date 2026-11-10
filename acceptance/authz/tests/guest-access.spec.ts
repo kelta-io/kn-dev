@@ -18,6 +18,19 @@ function expectSignIn(result: ApiResult): void {
   expect(error).toMatchObject({ code: 'UNAUTHORIZED', detail: MISSING_CREDENTIAL });
 }
 
+/**
+ * An anonymous GET once the edge that answers is open. Each `kn` replica runs its own edge, and a
+ * grant or budget edit closes the tenant on each for a moment (`503`), so one replica can answer
+ * while the other is still closed (gate 42823995127, all-in-one: a 401, then a 503). No case of
+ * this file expects an anonymous `503`.
+ */
+function anonymousGet(request: APIRequestContext, path: string): Promise<ApiResult> {
+  return eventually(`${path} answers an anonymous caller`, async () => {
+    const result = await call(request, anonymous, 'GET', path);
+    return result.status === 503 ? null : result;
+  });
+}
+
 async function withGrant(
   request: APIRequestContext,
   collection: UserCollection,
@@ -42,13 +55,13 @@ test.describe('guest budgets', forSlice('p2/18'), () => {
       // A grant edit closes the tenant's snapshot for a moment, and a closed tenant answers `503`.
       await eventually('the grant is seen', async () =>
         (await call(request, anonymous, 'GET', `/api/${open.name}`)).status === 401);
-      expectSignIn(await call(request, anonymous, 'GET', `/api/${open.name}`));
+      expectSignIn(await anonymousGet(request, `/api/${open.name}`));
       await setGuestBudget(request, GUEST_CALLS, 100_000);
       // A budget write reloads the tenant's view: an anonymous request on the miss answers `503
       // RATE_LIMIT_UNAVAILABLE` and never waits (spec p2/18 → Guests, step 2).
       await eventually('the budget is seen', async () =>
         (await call(request, anonymous, 'GET', `/api/${open.name}`)).status !== 503);
-      expectSignIn(await call(request, anonymous, 'GET', `/api/${open.name}`));
+      expectSignIn(await anonymousGet(request, `/api/${open.name}`));
       await setGuestBudgets(request);
       await eventually('both budgets open guests', async () =>
         (await call(request, anonymous, 'GET', `/api/${open.name}`)).status === 200);
@@ -93,7 +106,7 @@ test.describe('guest budgets', forSlice('p2/18'), () => {
 
 test.describe('guest access draft', forSlice('p2/25'), () => {
   test('a tenant with no guest grant answers 401 to an anonymous caller', async ({ request }) => {
-    expectSignIn(await call(request, anonymous, 'GET', '/api/collections'));
+    expectSignIn(await anonymousGet(request, '/api/collections'));
   });
 
   test('a guest gets exactly the Guest grants', async ({ request }) => {
@@ -105,7 +118,7 @@ test.describe('guest access draft', forSlice('p2/25'), () => {
       await withGrant(request, open, READ, async () => {
         const rows = await call(request, anonymous, 'GET', `/api/${open.name}`);
         expect(resourcesOf(rows).map((r) => r.id)).toEqual([resourceOf(row).id]);
-        expectSignIn(await call(request, anonymous, 'GET', `/api/${closed.name}`));
+        expectSignIn(await anonymousGet(request, `/api/${closed.name}`));
         expectSignIn(await post(request, anonymous, open.name, { title: 'anonymous' }));
       });
     } finally { await cleanUp(request, { collections: [open, closed] }); }
@@ -161,7 +174,7 @@ test.describe('guest access draft', forSlice('p2/25'), () => {
       ];
       try {
         await eventually('reads-open grant reaches the edge', async () => (await call(request, anonymous, 'GET', `/api/${open.name}`)).status === 200);
-        expectSignIn(await call(request, anonymous, 'GET', `/api/${scoped.name}`));
+        expectSignIn(await anonymousGet(request, `/api/${scoped.name}`));
       } finally {
         for (const grant of grants) await remove(request, admin, 'profile-object-permissions', grant);
       }
@@ -174,7 +187,7 @@ test.describe('guest access draft', forSlice('p2/25'), () => {
     try {
       await withGrant(request, open, READ, async () => {
         for (const url of [`/api/${closed.name}`, `/api/${uniqueName('acc_none')}`, '/api/users', '/api/profiles', '/api/me', '/api/admin/settings']) {
-          expectSignIn(await call(request, anonymous, 'GET', url));
+          expectSignIn(await anonymousGet(request, url));
         }
       });
     } finally { await cleanUp(request, { collections: [open, closed] }); }
@@ -201,7 +214,7 @@ test.describe('guest access draft', forSlice('p2/25'), () => {
         const stored = await call(request, admin, 'GET', `/api/${form.name}/${resourceOf(created!).id}`);
         expect(resourceOf(stored).attributes).toMatchObject({ title: 'from a form' });
         expect(resourceOf(stored).attributes.createdBy ?? null).toBeNull();
-        expectSignIn(await call(request, anonymous, 'GET', `/api/${form.name}`));
+        expectSignIn(await anonymousGet(request, `/api/${form.name}`));
       });
     } finally { await cleanUp(request, { collections: [form] }); }
   });
