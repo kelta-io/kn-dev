@@ -536,7 +536,7 @@ in the agent).
   loopback listener, and the edge's startup tasks done (its settings, tenants, route table,
   policies, JWKS and revocation view). `stop_grace_period` covers the 30 s shutdown deadline.
 - **`kn-shell`** (spec p1/11): the shell's nginx image, built from the private git context
-  `https://github.com/kelta-io/kn-shell.git#${KN_DEV_SHELL_REF:-v0.8.1}` with the same
+  `https://github.com/kelta-io/kn-shell.git#${KN_DEV_SHELL_REF:-v0.9.1}` with the same
   `GH_TOKEN` (BuildKit secret `GIT_AUTH_TOKEN` for the context, `github_token` for its `@kn/*`
   git dependencies). Its entrypoint writes `/ui/shell/config.json` from the stack's
   `KELTA_AUTH_ISSUER_URI`; it holds no secret and is not published: the edge in `kn` routes `/`,
