@@ -189,6 +189,8 @@ pub(crate) struct Running {
     /// Signs the assertions it accepts.
     pub(crate) signer: TestSigner,
     /// Its record and metadata authorization follower, to observe (full builds), never to drive.
+    /// One exception: its build seam ([`core_authz::runtime::TenantAuthorization::on_build`])
+    /// may overtake a build, as a newer event would, to close the bundle at a chosen point.
     pub(crate) authorization: Arc<core_authz::runtime::TenantAuthorization>,
     stop: SignalSender,
     task: JoinHandle<Exit>,

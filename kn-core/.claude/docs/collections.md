@@ -81,7 +81,12 @@ Both routes serve one `collection-definitions` resource (spec p2/40): `id` the c
 `core_metadata::resource::resource` (references are relationships only, spec p2/40 D6); the `GET`
 includes them on `include=collection,fieldRecords`. Errors go through `core_authz::ApiError`:
 a field error's code is its constraint (spec p1/03 R10, title `Validation Error`), and
-`SCHEMA_BUSY` is a `503` with `Retry-After`.
+`SCHEMA_BUSY` is a `503` with `Retry-After`. The `POST` runs again on a `503` within
+`api.authz-refresh-wait-ms` only before its commit: it reads the caller's `collections` and
+`fields` scopes for the answer inside the transaction, because the commit closes the bundle
+until its rebuild. Once the commit ran, the definition is answered `201` and never written
+again (a rerun answered `400 unique` for a create that succeeded;
+`a_define_whose_bundle_closes_at_the_commit_answers_once`).
 
 ## The registry
 

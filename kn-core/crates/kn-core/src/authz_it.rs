@@ -1728,6 +1728,91 @@ async fn define_answers_the_collection_and_its_fields(pool: PgPoolOptions, conne
     assert_eq!(detail(&body), "Collection not found: projects");
 }
 
+/// A define whose bundle closes as it commits answers `201` once and writes one collection. The
+/// commit bumps the revision; here every rebuild of the define's own echo is overtaken, as a
+/// newer event would, so the bundle stays closed after the commit (as the lost echo of kn-dev gate
+/// 42808228438 left it) and opens again shortly after. A rerun of the attempt after the commit
+/// waited for the bundle, then answered `400 unique` for the create that succeeded.
+#[sqlx::test(migrations = false)]
+async fn a_define_whose_bundle_closes_at_the_commit_answers_once(pool: PgPoolOptions, connect: PgConnectOptions) {
+    use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+    let h = Harness::new(pool, connect).await;
+    let follower = Arc::clone(&h.running.authorization);
+    let scope = h.scope(&h.b).await;
+    let tenant = scope.id();
+    assert!(
+        follower.settled(tenant, Duration::from_secs(10)).await,
+        "the bundle is open before the write"
+    );
+    let armed = Arc::new(AtomicBool::new(true));
+    let closed = Arc::new(AtomicU64::new(0));
+    {
+        let (weak, armed, closed) = (Arc::downgrade(&follower), Arc::clone(&armed), Arc::clone(&closed));
+        follower.on_build(move |built| {
+            if built == tenant
+                && armed.load(Ordering::SeqCst)
+                && let Some(follower) = weak.upgrade()
+            {
+                follower.invalidate(tenant, core_authz::snapshot::Generation::default());
+                closed.fetch_add(1, Ordering::SeqCst);
+            }
+        });
+    }
+    // Opens the bundle again once its closing builds have stopped for a while.
+    let reopen = {
+        let (follower, armed, closed, scope) = (
+            Arc::clone(&follower),
+            Arc::clone(&armed),
+            Arc::clone(&closed),
+            scope.clone(),
+        );
+        tokio::spawn(async move {
+            loop {
+                let seen = closed.load(Ordering::SeqCst);
+                tokio::time::sleep(Duration::from_millis(250)).await;
+                if seen > 0 && closed.load(Ordering::SeqCst) == seen {
+                    break;
+                }
+            }
+            armed.store(false, Ordering::SeqCst);
+            follower.rebuild(&scope).await.unwrap()
+        })
+    };
+    let fields = json!([{"name": "title", "type": "STRING"}]);
+    let (status, body) = h
+        .call(
+            Method::POST,
+            &definitions_path(&h.b, None),
+            &h.b,
+            Some(h.b.admin),
+            Some(definition("once", fields)),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    assert_eq!(body["data"]["id"], json!("once"));
+    let included = body["included"].as_array().unwrap();
+    assert_eq!(
+        included.iter().filter(|r| r["type"] == json!("fields")).count(),
+        5,
+        "the answer carries the defined fields, audit fields first: {body}"
+    );
+    assert!(closed.load(Ordering::SeqCst) > 0, "the commit closed the bundle");
+    let reopened = tokio::time::timeout(Duration::from_secs(30), reopen)
+        .await
+        .expect("the bundle opens again")
+        .unwrap();
+    assert!(reopened, "the rebuild publishes the bundle");
+    let rows = h
+        .count(
+            "SELECT count(*) FROM collection WHERE tenant_id = $1 AND name = 'once'",
+            &h.b,
+        )
+        .await;
+    assert_eq!(rows, 1, "the definition is written once");
+    let (status, body) = h.get(&definitions_path(&h.b, Some("once")), &h.b, h.b.admin).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+}
+
 /// Spec p2/10 K1, K3, K5, K6 through the router: `GET /api/collection-definitions` lists every
 /// active collection once, sorted by name, each with `schema` (a config type's is its config
 /// type schema) and `schemaHash` (the SHA-256 of its canonical form); `filter[name]`, `sort`,

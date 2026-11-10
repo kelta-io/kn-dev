@@ -9,7 +9,9 @@
 //!   same rule again in stage 1a ([`crate::records::CollectionPermission`]). The body's
 //!   `data.type` must be `collection-definitions` (`409`) without an id (`403`). Answers `201`
 //!   with `Location` `/{slug}/api/collection-definitions/<name>`, `data` the definition and,
-//!   included by default, its `collections` record and `fields` records.
+//!   included by default, its `collections` record and `fields` records. A `503` before the
+//!   commit (a replica converging) runs the attempt again; once the commit ran, the definition
+//!   is answered and never written again.
 //! - `GET /api/collection-definitions/{name}` (Schema endpoint contract, R23): the same
 //!   resource for any signed-in caller (metadata reads need no permission), `included` only
 //!   with `include`; `404` `COLLECTION_NOT_FOUND` when no active collection has that name.
@@ -172,13 +174,23 @@ pub(crate) async fn define(
     Path(slug): Path<String>,
     bytes: Bytes,
 ) -> Result<Response, ApiError> {
+    // Only a refusal before the commit runs the attempt again: that attempt rolled back. Once
+    // the commit ran, its answer is final, so a busy read after it never writes the definition
+    // a second time (which answered `400 unique` for a create that succeeded).
     converging(&state.settings, || {
         define_once(state.clone(), head.clone(), slug.clone(), bytes.clone())
     })
-    .await
+    .await?
 }
 
-async fn define_once(state: AuthzState, head: RequestHead, slug: String, bytes: Bytes) -> Result<Response, ApiError> {
+/// One attempt of [`define`]. `Err` is a refusal before the commit: nothing was written, and a
+/// `503` is retried. `Ok` is the answer of an attempt whose commit ran, which is never retried.
+async fn define_once(
+    state: AuthzState,
+    head: RequestHead,
+    slug: String,
+    bytes: Bytes,
+) -> Result<Result<Response, ApiError>, ApiError> {
     let caller = state.auth.signed_in(&head).await?;
     let state = state.for_caller(&caller)?;
     let Some(collections) = state.pipeline.registry().get(COLLECTIONS) else {
@@ -260,31 +272,73 @@ async fn define_once(state: AuthzState, head: RequestHead, slug: String, bytes: 
                 return Err(error.into());
             }
         };
-    let receipts = state
-        .pipeline
-        .emitter()
-        .outbox()
-        .commit(tx, defined.pending)
-        .await
-        .map_err(|e| ApiError::internal(&e))?;
+    // R11: the response is projected through the caller's `collections` and `fields` scopes,
+    // read before the commit. The commit bumps the revision and closes the bundle until the
+    // rebuild, so a read after it can find none; and only these two scopes are read, which do
+    // not depend on the new collection the pre-commit bundle does not know yet.
+    let scopes = match caller_view(&state, &caller, &name) {
+        Ok(view) => Scopes::of(view),
+        Err(error) => {
+            tx.rollback().await?;
+            return Err(error);
+        }
+    };
+    let receipts = match state.pipeline.emitter().outbox().commit(tx, defined.pending).await {
+        Ok(receipts) => receipts,
+        // Whether it committed is unknown: answered, never retried.
+        Err(error) => return Ok(Err(ApiError::internal(&error))),
+    };
     // The writing pod serves the new definition at once; other pods apply the broadcast.
     state.echo(&receipts).await;
+    Ok(defined_answer(
+        &state,
+        &slug,
+        schema,
+        &defined.collection,
+        &defined.fields,
+        &scopes,
+    ))
+}
 
+/// What a caller reads of the `collections` and `fields` rows: `None` for every served field
+/// (the governance tier's, or no bundle).
+#[derive(Default)]
+struct Scopes {
+    collections: Option<BTreeSet<String>>,
+    fields: Option<BTreeSet<String>>,
+}
+
+impl Scopes {
+    fn of(view: Option<CallerDefinitions>) -> Self {
+        view.map(|view| Self {
+            collections: view.collections,
+            fields: view.fields,
+        })
+        .unwrap_or_default()
+    }
+}
+
+/// The `201` of a committed definition, its rows projected through `scopes`. It reads nothing
+/// that can be busy: the write is done, and answering anything else would report it as failed.
+fn defined_answer(
+    state: &AuthzState,
+    slug: &str,
+    schema: Value,
+    collection: &core_metadata::store::Record,
+    fields: &[core_metadata::store::Record],
+    scopes: &Scopes,
+) -> Result<Response, ApiError> {
     let registry = state.pipeline.registry();
-    let (Some(collections), Some(fields)) = (registry.get(COLLECTIONS), registry.get(FIELDS)) else {
+    let (Some(collections_type), Some(fields_type)) = (registry.get(COLLECTIONS), registry.get(FIELDS)) else {
         return Err(ApiError::internal(&"the collections or fields collection is missing"));
     };
-    let links = LinkBuilder::new(&slug);
+    let links = LinkBuilder::new(slug);
     let internal = |e: kn_jsonapi::DocumentError| ApiError::internal(&e);
-    // R11: the response is projected through the caller's `collections` and `fields` scopes.
-    let view = caller_view(&state, &caller, &name)?;
-    let collection_scope = view.as_ref().and_then(|view| view.collections.as_ref());
-    let field_scope = view.as_ref().and_then(|view| view.fields.as_ref());
-    let collection = row_resource(collections, &defined.collection, collection_scope, &links).map_err(internal)?;
-    let included = defined
-        .fields
+    let collection =
+        row_resource(collections_type, collection, scopes.collections.as_ref(), &links).map_err(internal)?;
+    let included = fields
         .iter()
-        .map(|f| row_resource(fields, f, field_scope, &links))
+        .map(|f| row_resource(fields_type, f, scopes.fields.as_ref(), &links))
         .collect::<Result<Vec<_>, _>>()
         .map_err(internal)?;
     let field_ids: Vec<String> = included.iter().map(id_of).collect();
