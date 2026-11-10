@@ -134,8 +134,17 @@ on_exit remove_collections
 # collection's id. It runs in this shell, not in a command substitution, so its FAIL line is
 # printed and counted and `finish` ends the script.
 define() {
-  local status
+  local status name
   status="$(api POST /api/collection-definitions "{\"data\":{\"type\":\"collection-definitions\",\"attributes\":$2}}")"
+  # kn-core retries a create that met a busy authorization snapshot after its commit, and the retry
+  # answers 400 `unique` for the name the first try created (gate 42808228438, all-in-one). The
+  # names here are random, so that answer means this call created it: read it back.
+  name="$(jq -r '.name' <<<"$2")"
+  if [[ "$status" == 400 ]] && jq -e '.errors[0].code == "unique" and .errors[0].source.pointer == "/data/attributes/name"' \
+      "$WORK/reply.json" >/dev/null 2>&1; then
+    status="$(api GET "/api/collection-definitions/$name")"
+    [[ "$status" == 200 ]] && status=201
+  fi
   if [[ "$status" != 201 ]]; then
     fail "fixtures" "POST /api/collection-definitions answered $status: $(one_line "$(cat "$WORK/reply.json")")"
     finish
