@@ -428,14 +428,14 @@ test.describe('P3.12 approvals in the app', forSlice('p3/12'), () => {
     const asMember = need(member, 'MEMBER_TOKEN is not set');
     const target = await scratch(request);
     await grantMember(request, target, {});
-    const field = await call(request, admin, 'GET', `/api/fields?filter[collection][eq]=${target.id}&filter[name][eq]=amount`);
+    const field = await call(request, admin, 'GET', `/api/fields?filter[collectionId][eq]=${target.id}&filter[name][eq]=amount`);
     expect(field.status, show(field)).toBe(200);
-    const hiding = await config(request, 'profile-field-permissions', {
-      profileId: await profileId(request, 'Standard User'),
-      fieldId: resourcesOf(field)[0]?.id,
-      visibility: 'HIDDEN',
+    const hiding = await create(request, admin, '/api/profile-field-permissions', 'profile-field-permissions', { visibility: 'HIDDEN' }, {
+      profileId: { data: { type: 'profiles', id: await profileId(request, 'Standard User') } },
+      fieldId: { data: { type: 'fields', id: resourcesOf(field)[0]?.id } },
     });
     expect(hiding.status, show(hiding)).toBe(201);
+    configs.push({ type: 'profile-field-permissions', id: resourceOf(hiding).id });
     const onFields = (fields: string[]): Json => ({ type: 'record', config: { collection: target.name, changeTypes: ['UPDATED'], fields } });
     const byAmount = await flow(request, { trigger: onFields(['amount']) });
     const byCondition = await flow(request, {
@@ -645,7 +645,8 @@ test.describe('P3.12 approvals in the app', forSlice('p3/12'), () => {
     await submitted(request, asMember, target, record.id);
     await expect(rowOf).toHaveCount(1, { timeout: 15_000 });
     await expect(rowOf).toContainText('Review');
-    await rowOf.click();
+    // A plain cell: the row opens its record; the submitter's cell links the user instead.
+    await rowOf.getByRole('cell', { name: 'Review' }).click();
     await expect(page).toHaveURL(new RegExp(`/app/o/${target.name}/${record.id}$`));
     await expect(page.getByTestId('record-approval-badge')).toBeVisible();
   });

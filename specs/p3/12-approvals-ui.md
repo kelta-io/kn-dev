@@ -1,6 +1,11 @@
 # P3.12 — Approvals in the app: the inbox, record-page actions, the timeline and flow launches
 
-> **Status:** 🟡 Spec reviewed (Craig, 2026-11-09: "auto approve everything"); drafted 2026-11-09.
+> **Status:** ✅ Built 2026-11-09: kelta-io/kn-protocol#175 and #177; kelta-io/kn-sdk-web#71 and #72
+> (v0.8.0, v0.8.1); kelta-io/kn-shell#95, #96, #97 and #98 (v0.9.0, v0.9.1); kelta-io/kn-core#204
+> and #208 (in the next kn-core release; the `kn` pin follows it).
+> `acceptance/automation/tests/approvals-ui.spec.ts` passed 20/20 twice on a local all-in-one test
+> stack at `KN_PHASE=3`, built from kn-core `main` with #204 and #208 and kn-shell with #97 on
+> kn-sdk-web #72. Spec reviewed (Craig, 2026-11-09: "auto approve everything"); drafted 2026-11-09.
 > Security slice for its kn-core read paths: a record read serves the caller's approval state, and
 > record readers get a projected read of the record's flow runs, which spec p3/03 C15 keeps
 > admin-only (CLAUDE.md rule 10, kn-core authz paths). The rest is UI on existing authorization.
@@ -16,7 +21,7 @@
 > kn-shell (the five approval record actions, the menu count badge, the record page's approval
 > events, the adapter's registration), kn-protocol (as spec text until Craig approves), kn-dev
 > (`acceptance/automation/`) · **Extractor session:** the Phase 3 planner session, 2026-11-09 ·
-> **Implementer session:** —
+> **Implementer session:** the p3/12 implementer session, 2026-11-09
 > **Reference:** `kelta-io/kelta` at `f0d4278` — trust the code at that SHA over any doc. It shows
 > the jobs, not the shapes: Java compatibility is dropped (Craig, 2026-11-02).
 
@@ -218,6 +223,65 @@ None for Craig. Design calls open to review:
   `$.record` suggestions already follow any trigger config that names a collection (spec p3/13
   C9, C15).
 
+Decided while building (the implementer):
+
+- **D9. `meta.approval` is one indexed statement per single-record read, with no process registry.**
+  The statement finds the collection's active process and the record's pending request in the
+  read's `TenantTx`; nothing is cached, so nothing needs a `ConfigChanged` refresh (rule 3). It
+  replaces C1's "the process registry answers from memory".
+- **D10. A guest gets `401`, not `403`.** A guest cannot be granted a system collection, so the
+  guest check answers first with spec p2/25's uniform `401` on the approvals record path (C5) and
+  on every `flow-runs` path (C6); the access stage also refuses a guest there, as a backstop.
+- **D11. C1's facts.** `assignment` is served while its approver holds `API_ACCESS` (the read
+  already shows the user active and a reader of the record); it is absent, not `null`, when the
+  caller has none. `locked` follows the pipeline's lock rule with the caller's owner exemptions; a
+  refused update gate is `submittable: false`, not an error. Recall shares one rule with
+  spec p3/11's `RECALLED` check (`core_approvals::submit`).
+- **D12. C5's record path.** The assignment's `collection`, `record` and `submittedBy` were already
+  stored by slice p3/11; this slice adds `400 required` for either filter alone, on lists and
+  `_aggregate`. The read scope stays spec p3/11's.
+- **D13. C9's variants.** A package row needs a message for each value its source can serve;
+  `flow-runs.status` gains an enum so `titleVariant` can name it.
+- **D14. C10's checks.** A lowered `ui.menus.max-counts` refuses only a save that adds a count;
+  the author checks run on new or changed counts; a collection the author cannot read answers
+  `reference`, as an unknown one.
+- **D15. C13's validation endpoint.** `POST /api/ui-view-validations` reports every literal flow
+  as found to an author without `MANAGE_WORKFLOWS`, so the endpoint names no flow; the save
+  always checks.
+- **D16. `{"$user":"id"}` is a literal value, never a binding.** kn-sdk-web's `check.ts` and
+  kn-core's view validator agree: the prop's schema decides where it may stand
+  (`kn.record-list`'s `fixedFilters[].value` is untyped, since the props dialect refuses `$user`
+  as a property name); in a string prop it is `VIEW_PROP_INVALID`, outside props
+  `VIEW_BINDING_UNKNOWN`. With no signed-in user a list shows its header and `empty-state` and
+  reads no records.
+- **D17. C6's scope is made after the access stage refuses.** A member's list or `_aggregate` of
+  `flow-runs` that the access stage refuses is read through the record scope when it names one
+  record; the route's `filter[test]=false` default (spec p3/03 D11) is the admin's only. The
+  admin's unpaired-filter `400 required` runs after the access stage, so a member sending one of
+  the two filters gets `403`. `trigger` is hidden for naming (`filter`, `sort`, `groupBy`), since
+  its stored value holds more than `type`. A run whose pinned snapshot is gone, or whose trigger
+  no longer compiles, is left out. `include=record` is `400` for every caller, since no
+  polymorphic include exists yet.
+- **D18. C7 is stored.** `flow_run.flow_display_name` (migration `0065`, backfilled) is written at
+  launch, by the engine's inserts and by a retry.
+- **D19. C8's reference is `by: key`**, as the `record` trigger's (the meta-schema allows `id` or
+  `key`), and a manual collection flows may not read is `400 noFlowAccess`, as for a record
+  trigger.
+- **D20. The shell's choices.** App copy loads at boot beside the manifest (`GET /api/ui/messages`,
+  after sign-in; a failed read leaves keys unlabelled and boot goes on). A blank comment is not
+  sent; the comment box takes at most `approvals.comment-max-length` when the client's settings
+  carry it, else 2000. The dialog's test id is `approval-dialog`; recall and cancel confirm in an
+  alert dialog with the comment inside. A resync of either approval collection reloads the record
+  within the refetch interval, and window focus is bounded by it too. Count badges are given out
+  in document order of the menus, then item order. The end-user bundle budget (kn-shell B5) is
+  956,543 bytes.
+- **D21. Two fixes the acceptance run found.** The inbox's two lists each named their pagination
+  `Pagination`, two landmarks with one name (axe `landmark-unique`): a list's pagination is now
+  `Pagination, <the list's heading>` (kn-sdk-web#72). The shell's `recordRoute` answered a record
+  route without the record's `id`, so every reference cell in a block linked `#`, among them the
+  inbox's `submittedBy` (kn-shell#97). The inbox case opens its record from a plain cell, since the
+  submitter's cell links the user.
+
 ## 6. Test map
 
 ### Black-box (`acceptance/automation/tests/approvals-ui.spec.ts`, `forSlice('p3/12')`)
@@ -254,22 +318,24 @@ click on `flow.launch`, the author limit and the guest rules are internal tests 
 
 | Rule | Test | Repo |
 |---|---|---|
-| C1 | `core_api::records::approval_meta::absent_without_process_or_request`, `…::submittable_needs_update_and_nothing_pending`, `…::pending_serves_only_the_callers_assignment`, `…::recallable_follows_the_pinned_process_and_admins`, `…::locked_follows_admin_only_exemptions`, `…::locked_is_true_for_a_reader_who_cannot_update`, `…::never_on_lists_includes_or_writes`, `…::never_for_a_guest`, `…::unavailable_approver_has_no_assignment` | kn-core |
-| C5 | `core_approvals::assignment_copies_collection_record_and_submitter`, `…::assignment_filters_and_sorts`, `…::record_path_needs_both_filters`; `core_approvals::read::record_path_refuses_guests` (spec p3/11 C13) | kn-core |
-| C6 | `core_authz::read_scope::run_record_scope_projects_runs` (attributes, relationships with `data` only, `links.self`, no `meta`; tests and child runs left out), `…::run_record_scope_takes_one_eq_each` (other operators, repeats and lists `400` before any read), `…::run_record_scope_leaves_out_runs_whose_trigger_reads_hidden_fields`, `…::run_record_scope_follows_p2_24_answers` (`fields` dropped; `filter`, `sort`, `groupBy`, `include` `403`), `…::run_record_scope_unknown_or_unreadable_is_empty`, `…::run_record_scope_refuses_guests`, `…::run_aggregate_takes_the_record_scope`, `…::run_realtime_stays_admin_only`, `…::runs_without_both_filters_stay_admin_only` | kn-core |
-| C7, C8 | `core_flows::launch::manual_collection_admits_a_record`, `…::unknown_or_unreadable_record_is_404`, `…::other_collection_is_reference`, `…::no_collection_is_record_not_allowed`, `…::retry_keeps_the_record`; `core_flows::triggers::manual_collection_is_a_graph_edge` | kn-core |
-| C9 | `core_model::activity_sources::variant_needs_a_message`, `…::entries_take_title_field_or_message`, `…::variant_names_an_enum_attribute`, `kn_core::package::activity_sources_rows_load`, `…::every_activity_message_has_its_variants` | kn-core |
-| C10, C14 | `core_ui::menus::count_checks` (reference, field, op, token), `…::count_checks_use_the_authors_read_scope`, `…::counts_per_menu_follow_the_setting`, `…::count_collection_is_a_graph_edge` | kn-core |
-| C12 | `kn_core::package::approvals_inbox_view_route_and_link`, `…::record_route_lists_the_approval_actions` | kn-core |
-| C13 | `core_ui::views::flow_launch_needs_manage_workflows_before_its_checks`, `…::flow_launch_unresolved_is_a_draft_warning_and_a_publish_error`, `…::flow_launch_bound_flow_is_invalid`, `…::flow_launch_is_a_graph_edge` | kn-core |
+| C1 | `core_approvals::meta::tests::absent_without_process_or_request`, `…::submittable_needs_update_and_nothing_pending`, `…::pending_serves_only_the_callers_assignment`, `…::recallable_follows_the_pinned_process_and_admins`, `…::locked_follows_admin_only_exemptions`, `…::locked_is_true_for_a_reader_who_cannot_update`, `…::unavailable_approver_has_no_assignment`; `kn_core::authz_it::approvals::approval_meta_serves_each_readers_state`, `…::approval_meta_never_on_lists_includes_or_writes`, `…::approval_meta_never_for_a_guest`, `…::approval_meta_unavailable_approver_has_no_assignment` | kn-core |
+| C5 | `kn_core::authz_it::approvals::assignment_copies_collection_record_and_submitter`, `…::assignment_filters_and_sorts`, `…::record_path_refuses_guests` (spec p3/11 C13); `core_authz::approvals::tests::record_path_needs_both_filters` | kn-core |
+| C6 | `kn_core::authz_it::run_record_scope::run_record_scope_projects_runs` (attributes, relationships with `data` only, `links.self`, no `meta`; tests and child runs left out), `…::run_record_scope_takes_one_eq_each` (other operators, repeats and lists `400` before any read), `…::run_record_scope_leaves_out_runs_whose_trigger_reads_hidden_fields`, `…::run_record_scope_follows_p2_24_answers` (`fields` dropped; `filter`, `sort`, `groupBy`, `include` `403`), `…::run_record_scope_unknown_or_unreadable_is_empty`, `…::run_record_scope_refuses_guests`, `…::run_aggregate_takes_the_record_scope`, `…::runs_without_both_filters_stay_admin_only`; `kn_core::realtime::it::run_realtime_stays_admin_only` | kn-core |
+| C7, C8 | `kn_core::authz_it::run_record_scope::manual_collection_admits_a_record`, `…::unknown_or_unreadable_record_is_404`, `…::other_collection_is_reference`, `…::no_collection_is_record_not_allowed`, `…::retry_keeps_the_record`, `…::manual_collection_is_a_graph_edge` | kn-core |
+| C9 | `core_model::activity_sources::tests::variant_needs_a_message`, `…::entries_take_title_field_or_message`, `…::variant_names_an_enum_attribute`; `core_model::package::tests::activity_sources_rows_load`, `…::every_activity_message_has_its_variants` | kn-core |
+| C10, C14 | `core_metadata::menus::tests::count_checks` (reference, field, op, token); `kn_core::authz_it::menus::count_checks_use_the_authors_read_scope`, `…::counts_per_menu_follow_the_setting`, `…::count_collection_is_a_graph_edge` | kn-core |
+| C12 | `core_model::package::tests::approvals_inbox_view_route_and_link`, `…::record_route_lists_the_approval_actions` | kn-core |
+| C13 | `kn_core::authz_it::admin_views::flow_launch_needs_manage_workflows_before_its_checks`, `…::flow_launch_is_a_graph_edge`; `core_views::tests::flow_launch_unresolved_is_a_draft_warning_and_a_publish_error`, `…::flow_launch_bound_flow_is_invalid` | kn-core |
 | C3 | `RecordDetail.test.tsx › shows the approval badge and hides edit and delete when locked` | kn-sdk-web |
 | C9 | `activity.test.ts › titles from a message and its variant, then titleField`, `…› a detail line from detailField` | kn-sdk-web |
 | C11 | `RecordList.test.tsx › $user fills a fixed filter`, `…› rowParams take a relationship id`, `…› title is a bound message`, `…› a list in a view follows its collection's events` | kn-sdk-web |
+| C12 | `RecordList.test.tsx › names its pagination by the list's heading, so two lists are two landmarks` (the inbox's two lists, axe `landmark-unique`) | kn-sdk-web |
 | C13 | `view-runtime/check.test.ts › flow.launch needs a literal flow`, `ViewRuntime.test.tsx › flow.launch reads the flow, confirms with its display name and launches with the record`, `…› flow.launch stops at a refused read with no dialog and no launch`, `…› cancel ends the action list with no launch`, `…› a refused launch fails the action and is never resubmitted` | kn-sdk-web |
 | C2 | `src/approvals/actions.test.tsx › each action is visible from meta.approval`, `…› each dialog sends its document`, `…› each refusal shows its message and keeps the comment` | kn-shell |
 | C4 | `src/approvals/events.test.tsx › a frame naming the pending request or assignment reloads the record`, `…› with nothing pending a created request reloads at most once per interval, only while visible` | kn-shell |
 | C10 | `src/chrome/MenuCount.test.tsx › shows the count, 99+, nothing at 0`, `…› hides on 403 and 404; a 401 goes to the session`, `…› sends nothing without a signed-in user`, `…› refetches on frames at most once per interval, only while visible`, `…› renders at most max-counts badges across menus`, `…› refreshes on focus, and after resync with jitter` | kn-shell |
 | C13 | `src/views/adapters.test.ts › the flow adapter is registered` | kn-shell |
+| C12 | `src/router/build.test.tsx › the blocks' record route carries the record's id, so a reference link resolves` (the inbox's `submittedBy` cells) | kn-shell |
 
 ## 7. Contracts touched
 
