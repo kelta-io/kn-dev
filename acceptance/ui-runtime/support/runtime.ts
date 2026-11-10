@@ -89,10 +89,21 @@ export async function signIn(page: Page, member = false): Promise<void> {
   // kn-identity answers the form 503 while it is busy; the refused attempt changed nothing, so
   // sign-in starts again, as a person would. Two more tries; any other answer goes on.
   for (let attempt = 1; ; attempt++) {
+    // The login page's own start can meet the same busy 503 at the authorize endpoint (gate
+    // 42879191033, all-in-one); the browser then stays on that answer, so sign-in starts again too.
+    const busy = page.waitForResponse(reply => reply.request().isNavigationRequest() && reply.status() === 503 &&
+      new URL(reply.url()).pathname.endsWith('/oauth2/authorize'), { timeout: 45_000 })
+      .then(() => 'busy' as const, () => new Promise<never>(() => undefined));
     await page.goto(`/${required('UI_TENANT_SLUG')}/login`);
     const input = page.locator('#username');
     const start = page.getByTestId('login-page').locator('button[type="button"]').first();
-    await input.or(start).first().waitFor({ state: 'visible', timeout: 45_000 });
+    const shown = input.or(start).first().waitFor({ state: 'visible', timeout: 45_000 }).then(() => 'shown' as const);
+    if ((await Promise.race([shown, busy])) === 'busy' && attempt < 3) {
+      shown.catch(() => undefined);
+      await new Promise(resolve => setTimeout(resolve, 1000));
+      continue;
+    }
+    await shown;
     if (!(await input.isVisible())) await start.click();
     await input.fill(username);
     await page.locator('#password').fill(password);
