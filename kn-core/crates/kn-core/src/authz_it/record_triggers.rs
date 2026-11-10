@@ -134,13 +134,15 @@ struct Run {
     record_id: Option<Uuid>,
     record_state: Option<Value>,
     chain_depth: i32,
+    /// `now()` of the transaction that created the run.
+    queued_at: String,
 }
 
 async fn runs_of(h: &Harness, event: Uuid) -> Vec<Run> {
     let mut admin = h.tdb.admin().await;
     sqlx::query_as(
         "SELECT id, flow_id, status, error ->> 'name' AS error, actor_id, actor_source, trigger, input, \
-                record_collection, record_id, record_state, chain_depth \
+                record_collection, record_id, record_state, chain_depth, queued_at::text AS queued_at \
          FROM flow_run WHERE trigger_event = $1 ORDER BY flow_name",
     )
     .bind(event.to_string())
@@ -334,8 +336,18 @@ async fn one_transaction_starts_every_flow_of_the_event(pool: PgPoolOptions, con
     let runs = runs_of(&h, event).await;
     let flows: Vec<String> = runs.iter().map(|run| run.flow_id.unwrap().to_string()).collect();
     assert_eq!(flows, [first, second]);
+    // The job workers may have run them already, so their status is the load's: what C3 needs is
+    // that one transaction (one `now()`) wrote both, and that neither was refused.
+    assert!(
+        runs.iter().all(|run| run.queued_at == runs[0].queued_at),
+        "one transaction: {runs:?}"
+    );
     for run in &runs {
-        assert_eq!(run.status, "QUEUED", "{run:?}");
+        assert!(
+            ["QUEUED", "RUNNING", "SUCCEEDED"].contains(&run.status.as_str()),
+            "{run:?}"
+        );
+        assert_eq!(run.error, None, "{run:?}");
         assert_eq!((run.actor_id, run.actor_source.as_str()), (Some(h.b.admin), "WRITER"));
         assert_eq!(run.record_collection.as_deref(), Some("invoices"));
         assert_eq!(run.record_id.map(|id| id.to_string()), Some(id.clone()));
