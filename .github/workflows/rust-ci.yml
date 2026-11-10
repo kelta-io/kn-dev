@@ -15,10 +15,16 @@ name: Rust CI
 #         sql-guard-allow: crates/kn-db
 #         run-ignored: only         # a nightly caller: only the #[ignore]d tests
 #         image: true               # build ./Dockerfile; push to ghcr.io on a v* tag (spec p1/12)
+#         tag-tests: false          # true: rerun Rust on a v* tag of a commit already on main
 #       secrets: inherit
 #
 # The one required check is "ci / Quality Gate". It is green only if every job that ran
 # passed: a skipped job passes, a failed or cancelled one (change detection included) fails it.
+#
+# A v* tag push of a commit already on origin/main runs only Changes, Image and Quality Gate:
+# that commit passed Rust on its main push, and the tag run exists to push the image. A tag of a
+# commit not on main still runs Rust, and `tag-tests: true` always does.
+#
 # Jobs run on the homelab kn-runner pool, never on GitHub-hosted runners; there is no
 # type=gha cache for Rust there (Gate 0 9f review), so each run builds from a clean target.
 #
@@ -90,6 +96,12 @@ on:
           as ts-ci.yml) or main (on a push to main, :<commit sha>).
         type: string
         default: tags
+      tag-tests:
+        description: >-
+          Run the Rust job on a tag push of a commit already on origin/main. False: that run
+          skips Rust (the main push ran it) and only builds and pushes the image.
+        type: boolean
+        default: false
     secrets:
       KN_DEPLOY_KEYS:
         description: >-
@@ -118,6 +130,7 @@ jobs:
       contents: read
     outputs:
       rust: ${{ steps.diff.outputs.rust }}
+      tests: ${{ steps.tests.outputs.tests }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -141,11 +154,33 @@ jobs:
             echo "No path matches '$PATTERN'; the Rust jobs are skipped."
             echo "rust=false" >> "$GITHUB_OUTPUT"
           fi
+      - id: tests
+        name: Decide whether Rust runs
+        timeout-minutes: 2
+        env:
+          RUST: ${{ steps.diff.outputs.rust }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          TAG_TESTS: ${{ inputs.tag-tests }}
+        run: |
+          set -euo pipefail
+          tests=$RUST
+          if [ "$RUST" = true ] && [ "$REF_TYPE" = tag ] && [ "$TAG_TESTS" != true ]; then
+            # A tag of a commit main already checked: Rust ran on that main push. Anything
+            # else (a tag off main, or no origin/main in the checkout) runs Rust.
+            if git merge-base --is-ancestor HEAD refs/remotes/origin/main 2>/dev/null; then
+              echo "Tag $REF_NAME is on origin/main, which ran Rust; Rust is skipped (tag-tests: false)."
+              tests=false
+            else
+              echo "Tag $REF_NAME is not on origin/main; Rust runs."
+            fi
+          fi
+          echo "tests=$tests" >> "$GITHUB_OUTPUT"
 
   rust:
     name: Rust
     needs: changes
-    if: needs.changes.outputs.rust == 'true'
+    if: needs.changes.outputs.tests == 'true'
     runs-on: kn-runner
     timeout-minutes: 60
     permissions:
@@ -157,6 +192,42 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+      # Wiring checks (grep only, seconds): first in this job, not on a runner pod of their own.
+      - name: No self-registration (spec p1/01, C5)
+        timeout-minutes: 2
+        run: |
+          set -euo pipefail
+          pattern='#\[ctor|linkme|inventory::submit!|distributed_slice'
+          if grep -rnE --include='*.rs' --include='Cargo.toml' --exclude-dir=target "$pattern" .; then
+            echo "::error::Self-registration found. Wire services explicitly in main() (kn-dev CLAUDE.md, rule 6)."
+            exit 1
+          fi
+          echo "No self-registration."
+      - id: sql-guard
+        name: Tenant SQL stays in kn-db (spec p1/02, C6)
+        timeout-minutes: 2
+        env:
+          ALLOW: ${{ inputs.sql-guard-allow }}
+        run: |
+          set -euo pipefail
+          # Raw SQL strings, the tenant binding and role switches belong to one crate. Only
+          # tracked Rust files count: migrations (*.sql) carry the policies that read the binding.
+          pattern='AssertSqlSafe|set_config|app\.current_tenant_id|set[[:space:]]+(local[[:space:]]+)?role'
+          allow=${ALLOW%/}
+          found=0
+          while IFS= read -r file; do
+            if [ -n "$allow" ] && [[ "$file" == "$allow"/* ]]; then
+              continue
+            fi
+            if grep -HniE -- "$pattern" "$file"; then
+              found=1
+            fi
+          done < <(git ls-files -- '*.rs')
+          if [ "$found" = 1 ]; then
+            echo "::error::Tenant binding or raw SQL outside ${allow:-kn-db}. Use kn_db's TenantTx/PlatformTx (kn-dev CLAUDE.md, rule 4)."
+            exit 1
+          fi
+          echo "No tenant binding or raw SQL outside ${allow:-kn-db}."
       - name: Validate test budget
         timeout-minutes: 1
         env:
@@ -389,55 +460,6 @@ jobs:
           fi
           cargo semver-checks --workspace --baseline-rev "$tag"
 
-  wiring:
-    name: Wiring
-    needs: changes
-    if: needs.changes.outputs.rust == 'true'
-    runs-on: kn-runner
-    timeout-minutes: 5
-    permissions:
-      contents: read
-    defaults:
-      run:
-        working-directory: ${{ inputs.working-directory }}
-    steps:
-      - uses: actions/checkout@v7
-      - name: No self-registration (spec p1/01, C5)
-        timeout-minutes: 2
-        run: |
-          set -euo pipefail
-          pattern='#\[ctor|linkme|inventory::submit!|distributed_slice'
-          if grep -rnE --include='*.rs' --include='Cargo.toml' --exclude-dir=target "$pattern" .; then
-            echo "::error::Self-registration found. Wire services explicitly in main() (kn-dev CLAUDE.md, rule 6)."
-            exit 1
-          fi
-          echo "No self-registration."
-      - id: sql-guard
-        name: Tenant SQL stays in kn-db (spec p1/02, C6)
-        timeout-minutes: 2
-        env:
-          ALLOW: ${{ inputs.sql-guard-allow }}
-        run: |
-          set -euo pipefail
-          # Raw SQL strings, the tenant binding and role switches belong to one crate. Only
-          # tracked Rust files count: migrations (*.sql) carry the policies that read the binding.
-          pattern='AssertSqlSafe|set_config|app\.current_tenant_id|set[[:space:]]+(local[[:space:]]+)?role'
-          allow=${ALLOW%/}
-          found=0
-          while IFS= read -r file; do
-            if [ -n "$allow" ] && [[ "$file" == "$allow"/* ]]; then
-              continue
-            fi
-            if grep -HniE -- "$pattern" "$file"; then
-              found=1
-            fi
-          done < <(git ls-files -- '*.rs')
-          if [ "$found" = 1 ]; then
-            echo "::error::Tenant binding or raw SQL outside ${allow:-kn-db}. Use kn_db's TenantTx/PlatformTx (kn-dev CLAUDE.md, rule 4)."
-            exit 1
-          fi
-          echo "No tenant binding or raw SQL outside ${allow:-kn-db}."
-
   image:
     name: Image
     needs: changes
@@ -573,7 +595,7 @@ jobs:
 
   gate:
     name: Quality Gate
-    needs: [changes, rust, wiring, image]
+    needs: [changes, rust, image]
     if: always()
     runs-on: kn-runner
     timeout-minutes: 5

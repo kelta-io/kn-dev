@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Self-test of the Wiring job's tenant SQL guard in rust-ci.yml (spec p1/02, C6).
+# Self-test of the Rust job's tenant SQL guard in rust-ci.yml (spec p1/02, C6).
 # Extracts the step's script from the workflow and runs it against fixture repositories.
 # Usage: selftest-sql-guard.sh <yq command...>   (e.g. "docker run -i --rm mikefarah/yq:4.54.1")
 set -euo pipefail
@@ -9,7 +9,7 @@ workflow="$here/../workflows/rust-ci.yml"
 yq=("$@")
 [ ${#yq[@]} -gt 0 ] || yq=(yq)
 
-script=$("${yq[@]}" '.jobs.wiring.steps[] | select(.id == "sql-guard") | .run' < "$workflow")
+script=$("${yq[@]}" '.jobs.rust.steps[] | select(.id == "sql-guard") | .run' < "$workflow")
 [ -n "$script" ] || { echo "FAIL could not extract the sql-guard step"; exit 1; }
 
 work=$(mktemp -d)
