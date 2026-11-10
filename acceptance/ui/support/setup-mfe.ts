@@ -32,9 +32,11 @@ export function setupMfeBuilt(): boolean {
  * code between chunks; the builder is setup code). Spec p2/23 raised it to its measured 819,343
  * plus 4% (the theme provider, the first-paint cache and the user menu's mode and density). Spec
  * p2/28 raised it to its measured 866,693 plus 4% (the list views, filter builder, column chooser
- * and mode renderers in the record-list chunk).
+ * and mode renderers in the record-list chunk). Spec p3/12 raised it to its measured 919,753 plus
+ * 4% (the record page's approval badge and timeline parts, the lists' row parameters and user
+ * filters, the menu count badges and the app copy at boot; the approval dialog is a lazy chunk).
  */
-export const END_USER_JS_BUDGET = 901_361;
+export const END_USER_JS_BUDGET = 956_543;
 
 /** Where the setup bundle is served (spec p2/09a Serving). */
 export const SETUP_PREFIX = '/ui/setup/';

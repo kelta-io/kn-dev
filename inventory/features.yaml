@@ -2397,7 +2397,7 @@
   decisionSource: reviewed
   why: "1 approval process in 1 tenant; 45 requests in 90 days (spec p3/12)"
   target: { repo: kn-core, phase: 3 }
-  status: partial
+  status: complete
   owns:
     - "ui-route:/:tenantSlug/app/approvals"
   usage: { requests30d: null, tenantsUsing: null, rowCount: null }
@@ -2409,7 +2409,7 @@
     - "kn-dev:acceptance/automation/tests/approvals-ui.spec.ts"
   notes: |
     1 process in 1 tenant; 45 requests, all in the last 90 days (spec p3/12). Kelta Next: a seeded app view of two lists (waiting on me, my submissions), decisions on the record page from the record's `meta.approval`, a menu link count, timeline entries as activity-sources rows, and the view runtime's flow.launch action.
-    planned: slice p3/12
+    built: slice p3/12 (kn-core `meta.approval` on a record read, the record scope of `flow-runs`, the `manual` trigger's `collection` and a launch's `record`, `flowDisplayName`, the seeded route `core.app.approvals`, view `core.approvals.inbox`, menu link with its `count`, the record route's approval actions, the approval and run `activity-sources` rows, the `flow.launch` save checks; kn-sdk-web the record page's approval badge and lock, the timeline's message titles, `kn.record-list`'s `$user` filters and relationship row parameters, the view runtime's `flow` adapter; kn-shell the five approval record actions and the menu count badge)
 
 - id: core.scripts.scripts
   name: "Scripts: author, execute, execution logs"

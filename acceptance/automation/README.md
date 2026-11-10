@@ -5,8 +5,7 @@ jobs, flows, approvals, the vault and the git connector. Kelta Next only. Every 
 with `forSlice('p3/NN')` (`support/slices.ts`, the same file as every suite's), so it is tagged
 `@p3-NN` and skips until the stack under test has built that slice.
 
-**Status (2026-11-09):** written with specs p3/01–15. Slices p3/01 to p3/11,
-p3/13 and p3/14 are built. p3/01's 16 cases (`tests/scheduled-jobs.spec.ts`) passed with `KN_PHASE=3` on a local
+**Status (2026-11-09):** written with specs p3/01–15. Slices p3/01 to p3/14 are built. p3/01's 16 cases (`tests/scheduled-jobs.spec.ts`) passed with `KN_PHASE=3` on a local
 all-in-one stack. p3/05's 23 cases (`tests/credentials.spec.ts`) passed twice on a local all-in-one
 test stack (`compose.yaml`, `compose.test.yaml`, `compose.p2.yaml`; fixtures from
 `../gate/fixtures.sh` with `KN_PHASE=2`, variables from `../gate/env.sh kn-api`, run with
@@ -38,6 +37,10 @@ from the slice's kn-core branch.
 p3/14's 11 cases (`tests/webhooks.spec.ts`) passed twice with `KN_PHASE=3` on a local all-in-one
 test stack (`compose.yaml`, `compose.test.yaml`, `compose.p2.yaml`; fixtures and variables as for
 p3/05) whose `kn` was built with kn-core v0.46.0.
+p3/12's 20 cases (`tests/approvals-ui.spec.ts`: API cases, and browser cases with the `UI_*`
+variables of tenant A's admin) passed twice with `KN_PHASE=3` on a local all-in-one test stack
+(fixtures and variables as for p3/05) built from kn-core `main` with the slice's two PRs and kn-shell
+with the record-route fix on kn-sdk-web v0.8.1.
 p3/10's 11 cases (`tests/email-step.spec.ts`) passed twice on a local all-in-one test stack built
 from the slice's kn-core branch and kn-notify v0.4.0, with `MAILPIT_URL` the stack's Mailpit API,
 run with `KN_PHASE=3 KN_SLICES=p3/10`; the record-trigger case skips until p3/07. A run of the whole

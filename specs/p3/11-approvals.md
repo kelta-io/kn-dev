@@ -353,6 +353,7 @@ later slice. Each changes the text above only where it says so.
   Until then a record's reader reads its requests through the scope's collection branch: every
   request of a collection whose every row the caller reads; on an owner-scoped collection only the
   participants read them.
+  Slice p3/12 built the record path and its refusals (spec p3/12 C5, D10 and D17).
 - **B10. A flow's literals are checked when it runs.** `approval.submit`'s `collection` and
   `process` literals are not checked on save yet: a collection without `write` flow access is
   `Record.Forbidden` and an unknown process name `Approval.NotApplicable` at the step.
