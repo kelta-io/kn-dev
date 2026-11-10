@@ -370,10 +370,13 @@ spec p1/10) runs the edge in front of core and identity:
 `DATABASE_*` and `NATS_*` values through `kn_core::migrate::run`. A service with a schema joins
 both lists, and its `service()` gets `kn::MIGRATE_COMMAND`, so a schema that is behind logs "run
 `kn migrate`". `provision-streams` also creates the revocation bucket `KN_REVOCATIONS` (spec p1/10,
-p1/09b) and the search consumer's durable `kn-core-search-indexer` on `KELTA_RECORDS` (spec
-p2/32); `enqueue-search-reindex` enqueues one all-collections search job per tenant that has user
+p1/09b), the search consumer's durable `kn-core-search-indexer` on `KELTA_RECORDS` (spec
+p2/32) and the record flows' durable `kn-core-flow-records` there, at the stream's end (spec
+p3/07); `enqueue-search-reindex` enqueues one all-collections search job per tenant that has user
 collections and never finished one. `serve` runs the consumer as the critical task `search
-indexer`, and retries, reindex jobs and coverage walks as the task `search reindex`; its startup
+indexer`, the record flows' consumer as the critical task `flow record triggers` (each record
+event starts the active record flows it matches, spec p3/07), and retries, reindex jobs and
+coverage walks as the task `search reindex`; its startup
 task `search database settings` warns, without gating readiness, when PostgreSQL's
 `log_parameter_max_length` is not `0` (`compose/infra.yaml` sets it) or `ts_match_vq` /
 `ts_match_qv` is LEAKPROOF. It also creates the stream `KELTA_EVENTS` (`kelta.event.<tenantId>.<eventType>`,

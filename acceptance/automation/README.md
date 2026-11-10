@@ -5,7 +5,7 @@ jobs, flows, approvals, the vault and the git connector. Kelta Next only. Every 
 with `forSlice('p3/NN')` (`support/slices.ts`, the same file as every suite's), so it is tagged
 `@p3-NN` and skips until the stack under test has built that slice.
 
-**Status (2026-11-09):** written with specs p3/01–15. Slices p3/01 to p3/06, p3/08, p3/09, p3/11,
+**Status (2026-11-09):** written with specs p3/01–15. Slices p3/01 to p3/09, p3/11,
 p3/13 and p3/14 are built. p3/01's 16 cases (`tests/scheduled-jobs.spec.ts`) passed with `KN_PHASE=3` on a local
 all-in-one stack. p3/05's 23 cases (`tests/credentials.spec.ts`) passed twice on a local all-in-one
 test stack (`compose.yaml`, `compose.test.yaml`, `compose.p2.yaml`; fixtures from
@@ -19,7 +19,10 @@ same way, run with `KN_PHASE=3 KN_SLICES=p3/01,p3/02,p3/03,p3/04`, and a run of 
 `KN_SLICES` naming p3/01 to p3/05 passed all 90 selected cases. p3/08's 21 cases
 (`tests/wait-resume.spec.ts`) passed twice on the same kind of stack built from the slice's kn-core
 branch, run with `KN_PHASE=3 KN_SLICES=p3/01,p3/02,p3/03,p3/08`, with `flow-definitions`,
-`flow-runs` and `scheduled-jobs` green beside them. p3/13's 18 browser cases
+`flow-runs` and `scheduled-jobs` green beside them. p3/07's 10 cases (`tests/record-triggers.spec.ts`) passed
+twice on the same kind of stack built from the slice's kn-core source, the first time with
+`KN_PHASE=3 KN_SLICES=p3/07`, the second beside `event-triggers`, `flow-definitions`, `flow-runs`
+and `wait-resume`, all green. p3/13's 18 browser cases
 (`tests/flow-designer.spec.ts`) passed twice with `KN_PHASE=3` on a local all-in-one test stack
 built from the slice's kn-core and kn-shell branches, with the `UI_*` variables of tenant A's admin.
 p3/09's 10 cases (`tests/event-triggers.spec.ts`) passed with `KN_PHASE=3` on a local all-in-one
