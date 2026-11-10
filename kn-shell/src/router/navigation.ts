@@ -135,7 +135,12 @@ export function useShellNavigation(): ShellNavigation {
         const search = new URLSearchParams(options?.query ?? {}).toString();
         void navigate(search === '' ? found : `${found}?${search}`, options?.replace === true ? { replace: true } : {});
       },
-      recordRoute: (collection) => recordRouteFor(routes, permissions.systemPermissions, collection, area),
+      // `BlocksNavigation.recordRoute` answers one record: its params carry the `id` too, so a
+      // block's reference link (`FieldValue`, `RelatedList`) resolves (kn-dev spec p3/12 C12).
+      recordRoute: (collection, id) => {
+        const found = recordRouteFor(routes, permissions.systemPermissions, collection, area);
+        return found === null ? null : { route: found.route, params: { ...found.params, id } };
+      },
       current: () => page,
       query: (name) => new URLSearchParams(currentQuery).get(name),
     };

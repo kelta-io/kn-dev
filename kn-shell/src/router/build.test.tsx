@@ -5,6 +5,7 @@ import { matchRoutes, Outlet, type RouteObject } from 'react-router';
 import { describe, expect, it, vi } from 'vitest';
 import type { ExposeKind } from '../boot/bundles.ts';
 import type { UiRouteRow } from '../boot/loads.ts';
+import { SLUG } from '../testing/fakes.ts';
 import { list, renderShell, SEED_ROUTES } from '../testing/shell.tsx';
 import { type BundleKeys, buildRoutes, bundleKeysOf, chromeOf, NO_BUNDLES, type PageRegistry } from './build.tsx';
 import { PAGE_REGISTRY } from './registry.ts';
@@ -95,6 +96,13 @@ const NoDialog = () => null;
 function SettingsPage() {
   const { settings } = useBlocks();
   return <h1>{String(settings['ui.map.style'])}</h1>;
+}
+
+/** Links one record of `x` through the blocks' `recordRoute`, as a reference cell does. */
+function RecordLinkPage() {
+  const { navigation } = useBlocks();
+  const target = navigation.recordRoute?.('x', UUID) ?? null;
+  return target === null ? null : <a href={navigation.href(target.route, target.params)}>record</a>;
 }
 
 /** Lists the labels of the record actions in reach, past the shell's own. */
@@ -262,6 +270,17 @@ describe('router/build', () => {
       settings: { 'ui.map.style': 'streets' },
     });
     expect(await screen.findByRole('heading', { name: 'streets' })).toBeVisible();
+  });
+
+  it("the blocks' record route carries the record's id, so a reference link resolves", async () => {
+    renderShell('/x', {
+      rows: [
+        ...SEED_ROUTES,
+        row({ name: 'x.page', path: '/x', target: { kind: 'component', ref: 'test.record-link' } }),
+      ],
+      registry: { ...PAGE_REGISTRY, 'test.record-link': () => Promise.resolve(RecordLinkPage) },
+    });
+    expect(await screen.findByRole('link', { name: 'record' })).toHaveAttribute('href', `/${SLUG}/app/o/x/${UUID}`);
   });
 
   it('a path no row matches renders the not-found page', async () => {
