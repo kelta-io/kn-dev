@@ -27,14 +27,21 @@ export async function signIn(page: Page): Promise<void> {
   const password = required('UI_PASSWORD');
   registerRunSecret(password);
   const { origin, slug } = tenantUrl();
-  await page.goto(`${origin}/${slug}/login`);
-  const input = page.locator('#username');
-  const start = page.getByTestId('login-page').locator('button[type="button"]').first();
-  await input.or(start).first().waitFor({ state: 'visible', timeout: 45_000 });
-  if (!(await input.isVisible())) await start.click();
-  await input.fill(username);
-  await page.locator('#password').fill(password);
-  await page.locator('#submit').click();
+  // kn-identity answers the form 503 while it is busy; the refused attempt changed nothing, so
+  // sign-in starts again, as a person would. Two more tries; any other answer goes on.
+  for (let attempt = 1; ; attempt++) {
+    await page.goto(`${origin}/${slug}/login`);
+    const input = page.locator('#username');
+    const start = page.getByTestId('login-page').locator('button[type="button"]').first();
+    await input.or(start).first().waitFor({ state: 'visible', timeout: 45_000 });
+    if (!(await input.isVisible())) await start.click();
+    await input.fill(username);
+    await page.locator('#password').fill(password);
+    const answered = page.waitForResponse(reply => reply.request().method() === 'POST' && new URL(reply.url()).pathname.endsWith('/login'), { timeout: 60_000 });
+    await page.locator('#submit').click();
+    if ((await answered).status() !== 503 || attempt === 3) break;
+    await new Promise(resolve => setTimeout(resolve, 1000));
+  }
   await expect(page.getByTestId('user-menu-button')).toBeVisible({ timeout: 60_000 });
 }
 
