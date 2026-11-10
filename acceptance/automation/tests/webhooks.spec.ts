@@ -4,8 +4,8 @@
  *
  * Kelta Next only. Black-box through `/api/trigger-types`, `/api/credential-types`,
  * `/api/credentials`, `/api/flows`, `/api/flow-runs` and the receiver `POST /<slug>/hooks/<flow>`.
- * Status (2026-11-09): written with the spec, not yet run; every case skips until slice p3/14 is
- * built. Environment: support/api.ts.
+ * Status (2026-11-09): slice p3/14 is built; the 11 cases passed twice with `KN_PHASE=3` on a local
+ * all-in-one test stack built with the slice's kn-core. Environment: support/api.ts.
  *
  * Each case makes its own secret and signs its deliveries (support/webhooks.ts). It deletes the
  * flows it created, then their credentials (a referenced credential cannot be deleted first); runs
