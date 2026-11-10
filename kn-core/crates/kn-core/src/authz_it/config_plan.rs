@@ -444,15 +444,19 @@ impl Holder {
 }
 
 impl Harness {
-    /// The session that waits on an advisory lock, once one does.
+    /// The session of this test's database that waits on an advisory lock, once one does.
     async fn advisory_waiter(&self) -> i32 {
         let mut admin = self.tdb.admin().await;
         for _ in 0..200 {
-            let pid: Option<i32> =
-                sqlx::query_scalar("SELECT pid FROM pg_locks WHERE locktype = 'advisory' AND NOT granted LIMIT 1")
-                    .fetch_optional(&mut admin)
-                    .await
-                    .unwrap();
+            // `pg_locks` is the whole server's: without the database, another test's waiter
+            // answers, and the apply has not reached its lock yet.
+            let pid: Option<i32> = sqlx::query_scalar(
+                "SELECT pid FROM pg_locks WHERE locktype = 'advisory' AND NOT granted \
+                 AND database = (SELECT oid FROM pg_database WHERE datname = current_database()) LIMIT 1",
+            )
+            .fetch_optional(&mut admin)
+            .await
+            .unwrap();
             if let Some(pid) = pid {
                 return pid;
             }

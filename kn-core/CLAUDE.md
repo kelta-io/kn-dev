@@ -697,8 +697,9 @@ every Git SourceID against the exact source's Cargo.lock. This artifact alone do
 main ancestry, source CI, OCI provenance or a passing integrated gate. Hold all new tags and
 releases until Phase 2 completion.
 
-- **CI** (kn-dev `rust-ci.yml` with `image: true`): the `Image` job builds it on every run that
-  changes the Rust paths and, on a `v*` tag, pushes `ghcr.io/kelta-io/kn-core:<version>` (the tag
+- **CI** (kn-dev `rust-ci.yml`, `image` on push events only): the `Image` job builds it on every
+  push to `main` or a tag that changes the Rust paths (a pull request skips it) and, on a `v*`
+  tag, pushes `ghcr.io/kelta-io/kn-core:<version>` (the tag
   without its `v`: `v1.2.3` pushes `:1.2.3`) and `:<commit sha>` (the full sha); the job summary
   prints the digest. The package is private: pulling it needs a token with `read:packages`.
 - **A release:** a PR bumps `version` in the workspace `Cargo.toml` (and `Cargo.lock`); after it

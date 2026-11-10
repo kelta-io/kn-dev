@@ -19,8 +19,10 @@ permissions:
 jobs:
   ci:
     uses: kelta-io/kn-dev/.github/workflows/rust-ci.yml@e2cadd64919de26bd4411539d99f02904b9b5e7f
-    # Image builds ./Dockerfile on every run and pushes ghcr.io/kelta-io/kn-core:<version> and
-    # :<commit> on a v* tag (kn-dev spec p1/12, D4).
+    # Image builds ./Dockerfile on every push to main or a tag and pushes
+    # ghcr.io/kelta-io/kn-core:<version> and :<commit> on a v* tag (kn-dev spec p1/12, D4). A pull
+    # request pushes nothing, so it skips the build: a second full compile there only held a
+    # runner for about ten minutes. Main's run still proves every merged Dockerfile.
     permissions:
       contents: read
       packages: write
@@ -30,5 +32,5 @@ jobs:
       test-timeout-minutes: 45
       # Schema, migrate and startup tests run on sqlx::test databases (spec p1/02 §6).
       postgres: true
-      image: true
+      image: ${{ github.event_name == 'push' }}
     secrets: inherit
