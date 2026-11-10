@@ -150,6 +150,7 @@ exclusion until the probe format has a tag.
 | `verdict.json`, `summary.md` | `verdict.mjs verdict` | after the last suite: the run's verdict and its Markdown summary (failed cases first) |
 | `logs/<container>.log` | gate.sh | after the verdict: every container of the stack's project, with timestamps |
 | `secret-scan.txt` | gate.sh | `scan-secrets.sh`'s output; a file with a hit is dropped before the copy out, and the run fails |
+| `failed-case-locations.json` | `failure-locations.mjs` | only when the scan could not run, so nothing else leaves the runner: each failed gate case's suite, file, declared line and outcome, closed facts with no title, error or log text; gate.sh also prints them to the job log |
 
 gate.sh copies the directory out of the runner container after the secret scan. `gate.yml` uploads each
 topology's run directories as the artifact `p1-gate-<run id>-<attempt>-<topology>`; its `report` job
