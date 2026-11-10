@@ -71,8 +71,10 @@ const CONVERGE_MS = 15_000;
 /**
  * One call; a JSON:API body is sent as `application/vnd.api+json`. A `503` is the platform refusing
  * the attempt while a replica converges after a config change (the edge's tenant policy snapshot is
- * behind, or the attempt rolled back), and asking for a retry: it is retried for up to CONVERGE_MS,
- * then returned. No case of this suite expects a `503`.
+ * behind, or the attempt rolled back, `DATABASE_BUSY` among them), and asking for a retry: it is
+ * retried after its `Retry-After` for up to CONVERGE_MS from the first refusal, then returned. The
+ * window starts at the refusal, not the call: an apply whose DDL waited on a lock longer than the
+ * window before `DATABASE_BUSY` still gets its retry. No case of this suite expects a `503`.
  */
 export async function call(
   request: APIRequestContext,
@@ -81,13 +83,19 @@ export async function call(
   body?: unknown,
   client: Client = admin,
 ): Promise<ApiResult> {
-  const deadline = Date.now() + CONVERGE_MS;
   let result = await callOnce(request, method, path, body, client);
+  const deadline = Date.now() + CONVERGE_MS;
   while (result.status === 503 && Date.now() < deadline) {
-    await new Promise((resolve) => setTimeout(resolve, 250));
+    await new Promise((resolve) => setTimeout(resolve, retryDelay(result)));
     result = await callOnce(request, method, path, body, client);
   }
   return result;
+}
+
+/** A refusal's `Retry-After` (delta seconds) in milliseconds, between 250 ms and 5 s. */
+function retryDelay(result: ApiResult): number {
+  const seconds = Number(result.headers['retry-after']);
+  return Number.isFinite(seconds) && seconds > 0 ? Math.min(seconds * 1000, 5_000) : 250;
 }
 
 async function callOnce(
