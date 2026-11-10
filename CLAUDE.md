@@ -198,11 +198,15 @@ jobs:
   `only` for a nightly caller, below), `postgres` (database tests, below), `nats` (tests that
   need NATS with JetStream, below), `sql-guard-allow` (the one crate directory that may hold raw
   SQL and the tenant binding: `crates/kn-db` in kn-sdk-rust, empty everywhere else), `image`,
-  `image-name` and `image-push` (the service image, below).
+  `image-name` and `image-push` (the service image, below), `tag-tests` (tag runs, below).
 - **Jobs:** `Changes`; `Rust` (fmt, clippy `-D warnings`, nextest, doc tests, `cargo deny check`,
-  semver); `Wiring` (no `#[ctor]`, `linkme`, `inventory::submit!`, `distributed_slice`; no
-  `AssertSqlSafe`, `set_config`, `app.current_tenant_id` or `SET ROLE` in Rust outside
-  `sql-guard-allow`, spec p1/02 C6); `Image`; `Quality Gate`. Every job and run step has a timeout.
+  semver, and first the wiring checks: no `#[ctor]`, `linkme`, `inventory::submit!`,
+  `distributed_slice`; no `AssertSqlSafe`, `set_config`, `app.current_tenant_id` or `SET ROLE` in
+  Rust outside `sql-guard-allow`, spec p1/02 C6); `Image`; `Quality Gate`. Every job and run step
+  has a timeout.
+- **Tag runs:** a `v*` tag push of a commit already on `origin/main` skips `Rust` (its main push
+  ran it) and runs only `Changes`, `Image` and `Quality Gate`. A tag off `main` still runs `Rust`;
+  `tag-tests: true` always does.
 - **Test failure evidence:** nextest uses `--no-fail-fast` to report all failing cases in one
   run. Every failure fails the check; existing timeouts and ignored-test policy still apply.
 - **Image cache integrity:** `kn/Dockerfile` locks the shared target cache for its entire
