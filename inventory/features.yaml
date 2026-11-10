@@ -4638,6 +4638,7 @@
     template); none used templateId, transactional, replyTo, raw placeholders or JSONata.
     planned: platform/ — email-alert flow action delivers to Mailpit
     planned: slice p3/10
+    built: slice p3/10 (kn-notify `notify.email` and `POST /internal/flow-tools/calls`, the flow mail cap `notify.flows.max-sends-per-hour`, the log's `flowRun`; kn-core's port caller `core_flow_runs::ports`, the call id `flow_run.call_id`, `flow-tools.owner` and the literal-template save checks `core_flows::templates`; kn-sdk-web `JsonSchemaForm` widgets `template-key` and `template-variables`; kn-protocol `internal/flow-tool-call.v1`, `flows/tools/notify.email.v1`)
 
 - id: notify.in-app-notifications
   name: "In-app notifications and bell"

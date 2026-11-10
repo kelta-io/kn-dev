@@ -1,7 +1,15 @@
 # P3.10 — The email step: kn-notify's `notify.email` tool and the module tool port
 
-> **Status:** 🟡 Spec reviewed (Craig, 2026-11-09: "auto approve everything"); drafted 2026-11-09. Not a
-> security slice: it touches no CLAUDE.md rule 10 path (kn-notify's SMTP authentication and the
+> **Status:** ✅ Built 2026-11-09. Merged and released: kelta-io/kn-protocol#171 (the contracts) and
+> #176 (the generated `flow-tools.v1` and `package.v1`); kelta-io/kn-notify#45 (v0.4.0: `notify.email`,
+> the module tool port, flow mail, the cap); kelta-io/kn-sdk-web#70 (v0.7.0: the two widgets);
+> kelta-io/kn-core#193 (v0.47.0, the first kn-core release with this slice: the engine's port caller,
+> the call id, `flow-tools.owner`, the literal template checks). Every internal test of §6 passes in
+> its repo, and the 11 black-box cases passed twice with `KN_PHASE=3` on a local all-in-one test
+> stack whose `kn` was built with the slice's kn-core branch and kn-notify v0.4.0. `kn`'s pin moves
+> with the Phase 3 pin chain. Open: the split topology run and the Phase 3 gate (slice p3/16); no
+> gate run is implied. Spec reviewed (Craig, 2026-11-09: "auto approve everything"); drafted
+> 2026-11-09. Not a security slice: it touches no CLAUDE.md rule 10 path (kn-notify's SMTP authentication and the
 > vault are unchanged; the module tool port uses the internal token as spec p3/04 C15's job port
 > does). Field errors follow the platform: `422 FLOW_PARAMETERS_INVALID` for checks inside a
 > flow's `definition` (spec p3/02 D3, p3/06 C12).
@@ -11,7 +19,7 @@
 > `template-key` and `template-variables` widgets of `JsonSchemaForm`), kn-protocol (the entry, the
 > port contract, the resource change, as spec text until Craig approves), kn-dev
 > (`acceptance/automation/`) · **Extractor session:** the Phase 3 planner session, 2026-11-09 ·
-> **Implementer session:** —
+> **Implementer session:** a p3/10 implementer, 2026-11-09
 > **Reference:** `kelta-io/kelta` at `f0d4278` — trust the code at that SHA over any doc. It shows
 > the jobs, not the shapes: Java compatibility is dropped (Craig, 2026-11-02).
 
@@ -109,8 +117,8 @@ run that sent it and the record it is about, and so shows on that record's timel
 | C4 | **Templates, never inline content.** The step names a `message-templates` key; the variant, the locale choice, the escaping (values HTML-escaped in the HTML part only), the strict variables and the CR/LF refusal in the subject are spec p2/07's. Today's inline `subject` and `body` (all 20 active steps) go: Phase 7's converter makes each step a tenant template, key `flow.<flow name>.<state name>` (lower case, `-` → `_`), its variables the step's `${…}` placeholders and its `subject` and `html` the step's with `{{ name }}`, and writes the step's `variables` with one `.$` key per placeholder. | yes | spec p2/07 C5 ("every send goes through a template", rule 1); a template gives flow mail locale variants, one place to edit wording, history and the editor; finding 8: nothing uses raw HTML or JSONata |
 | C5 | **Variables** are an object, literal or from the run. kn-notify checks them against the chosen variant's `variables` schema (spec p2/07 → Public API step 7) and refuses the reserved `tenant` and `recipient`. A failure is `Notify.Invalid`, its `cause` the constraint codes and pointers (`required at /variables/number`), never a value. | yes | R2; spec p3/03 C5 (a cause holds no record value) |
 | C6 | **Locale**: the step's `locale`, else the tenant's `users.locale.default`, then spec p2/07's fallbacks. A `locale.$` reads the recipient's language from the run (`$.record.attributes.language`). | yes (new) | spec p2/07 C3 |
-| C7 | **No secret variables in flow mail.** A key with a secret variable (spec p2/07's union over its variants) is refused for a flow: on save for a literal key (C8), and by kn-notify for a dynamic one (`Notify.Invalid`, cause `secretVariable at /templateKey`). | yes | a run's state and step snapshots keep every value (spec p3/03 R5), so a secret could not stay one; secret variables carry claim and reset links only their system senders mint, and a flow could otherwise mail `user.invite` with a link of its choosing |
-| C8 | **Literal templates are checked on save** (spec p3/02 C3) by kn-core, which owns `message-templates`, in the save's `TenantTx`. With a literal `templateKey`: no variant has the key; the key has a secret variable (C7); a literal variable name the variant chosen by the tenant's default locale (spec p2/07's locale choice without a send locale) does not declare; a required variable of that variant that `variables` gives neither as a literal nor as a `.$` key; a literal value its schema refuses. Each is `422 FLOW_PARAMETERS_INVALID` at its pointer (`/data/attributes/definition/states/<state>/parameters/templateKey`, `…/variables/<name>`, `…/variables` for a missing one), detail naming the key or the variable. A dynamic key, a `variables.$` and dynamic values are checked when the step runs. The key is not a graph edge (D2): deleting a template is not refused, and a run that names a deleted key fails `Notify.UnknownTemplate`. | yes | a flow fails on save, not at 3 a.m. (spec p3/06 C12) |
+| C7 | **No secret variables in flow mail.** A key with a secret variable (spec p2/07's union over its variants) is refused for a flow: on save for a literal key (C8), and by kn-notify for a dynamic one (`Notify.Invalid`, cause `secretVariable at /templateKey`). kn-notify sees only the variants core's template read returns for the send's locale candidates, and refuses when any of them has a secret; a packaged key such as `user.invite` declares its secret in every variant, so it is always refused. The save check reads every variant of the key. | yes | a run's state and step snapshots keep every value (spec p3/03 R5), so a secret could not stay one; secret variables carry claim and reset links only their system senders mint, and a flow could otherwise mail `user.invite` with a link of its choosing |
+| C8 | **Literal templates are checked on save** (spec p3/02 C3) by kn-core, which owns `message-templates`, in the save's `TenantTx`. With a literal `templateKey`: no variant has the key; the key has a secret variable (C7); a literal variable name the variant chosen by the tenant's default locale (spec p2/07's locale choice without a send locale) does not declare; a required variable of that variant that `variables` gives neither as a literal nor as a `.$` key; a literal value its schema refuses. Each is `422 FLOW_PARAMETERS_INVALID` at its pointer (`/data/attributes/definition/states/<state>/parameters/templateKey`, `…/variables/<name>`, `…/variables` for a missing one), detail naming the key or the variable. A dynamic key, a `variables.$` and dynamic values are checked when the step runs, and so are the variables of a key that has no variant in the default lookup (a key with only a `fr` variant in an `en` tenant, sent with `locale: fr`). The constraint codes are `templateUnknown` and `secretVariable` at `…/templateKey`, `undeclaredVariable` at `…/variables/<name>`, `required` at `…/variables`, and the schema's own code at a refused value. The tool members are found by spec p2/08's widgets (`x-kn-widget: template-key`, and `template-variables` with `x-kn-template-from`), so the check names no tool. The save's read of `message-templates` is a declared stored read (spec p2/24 §1): a profile that cannot read the collection (`VIEW_SETUP`) writes no flow, as with `users` (spec p3/02 C7). The key is not a graph edge (D2): deleting a template is not refused, and a run that names a deleted key fails `Notify.UnknownTemplate`. | yes | a flow fails on save, not at 3 a.m. (spec p3/06 C12) |
 | C9 | **The record the mail is about.** `record` absent: the run's record (`$.record`'s `type` and `id`; spec p3/07 C6 and C9), or none; `null`: none; an object: that record, stored as given and not read (spec p2/07 D7). The message's `record` relationship puts flow mail on that record's timeline through kn-notify's `email-messages` activity source (spec p2/30), with no shell change. | yes | the job the inventory row names; finding 4: today it never shows there |
 | C10 | **The step succeeds when the mail is queued.** Its output is `{id, status, locale}`; delivery runs as for every message (spec p2/07 → Delivery), and its outcome is on the log, never on the run: a `.invalid` recipient's message ends `FAILED` `RESERVED_RECIPIENT` while the step succeeded. | yes | R3, R6 |
 | C11 | **Answers to tool errors.** kn-notify maps its send checks: `UNKNOWN_TEMPLATE` → `Notify.UnknownTemplate`; a field error (a variable, the recipient, a reserved name, a secret variable) or `TEMPLATE_RENDER_FAILED` → `Notify.Invalid`; the cap (C13) → `Notify.LimitExceeded`; core's template read failing or timing out → `503`, so `Port.Unavailable`. A tenant that is not `ACTIVE` is `States.TaskFailed`. | yes | R7; named errors reach Retry and Catch (spec p3/03 C6) |
@@ -194,17 +202,17 @@ too, so it waits for both slices.
 |---|---|---|
 | C2 | `core_flow_runs::ports::a_port_tool_calls_its_owner_with_the_call`, `…::a_tool_error_is_its_name`, `…::an_unlisted_name_is_task_failed`, `…::an_output_outside_the_schema_is_task_failed`, `…::refused_and_503_are_port_unavailable`, `…::the_deadline_is_the_tasks_remaining_timeout` | kn-core |
 | C2 | `core_metadata::flows::owner_is_required_with_port_and_refused_otherwise` | kn-core |
-| C3 | `core_flow_runs::engine::a_retry_keeps_the_call_id`, `…::a_resume_after_a_crash_keeps_the_call_id`, `…::reentering_a_state_makes_a_new_call_id`, `…::map_items_have_their_own_call_ids` | kn-core |
+| C3 | `kn_core::records_it::flow_runs::a_retry_keeps_the_call_id`, `…::a_resume_after_a_crash_keeps_the_call_id`, `…::reentering_a_state_makes_a_new_call_id`, `…::map_items_have_their_own_call_ids` (on PostgreSQL, beside spec p3/03's engine tests) | kn-core |
 | C3 | `kn_notify::tools::it::a_repeated_call_answers_the_first_message_and_mails_once` | kn-notify |
-| C8 | `core_flows::notify::unknown_key_is_refused_at_its_pointer`, `…::undeclared_and_missing_variables_are_refused`, `…::a_dynamic_key_is_not_checked`, `…::the_default_locale_variant_is_the_one_checked` | kn-core |
+| C8 | `core_flows::templates::unknown_key_is_refused_at_its_pointer`, `…::undeclared_and_missing_variables_are_refused`, `…::a_dynamic_key_is_not_checked`, `…::the_default_locale_variant_is_the_one_checked` (the module is named for the widgets it reads, not for kn-notify) | kn-core |
 | C7 | `kn_notify::tools::it::a_secret_variable_is_refused_for_a_flow` (a dynamic `user.invite`) | kn-notify |
 | C9 | `kn_notify::tools::it::the_runs_record_is_the_default_and_null_clears_it` | kn-notify |
 | C11 | `kn_notify::tools::it::send_errors_map_to_tool_errors` (each row), `…::a_core_read_timeout_answers_503` | kn-notify |
-| C12 | `kn_notify::store::it::flow_mail_keeps_its_run_and_actor`, `kn_notify::api::it::filter_flow_run_lists_the_runs_mail` | kn-notify |
+| C12 | `kn_notify::tools::it::a_member_actor_sends_without_send_email` (the run and the actor on the message), `kn_notify::tools::it::filter_flow_run_lists_the_runs_mail` | kn-notify |
 | C13 | `kn_notify::tools::it::the_flow_cap_counts_flow_mail_only`, `…::a_replay_is_not_counted`; the setting's `at-most-inherited` check is spec p1/04's | kn-notify |
 | C14 | `kn_notify::tools::it::a_member_actor_sends_without_send_email` | kn-notify |
 | C15 | `JsonSchemaForm.test.tsx › template-key lists each key once with its default-locale name`, `› template-variables follows the sibling key`, `› a dynamic key gives a JSON editor` | kn-sdk-web |
-| Wiring | `kn_notify::routes::tests::route_table` (the new internal route); `kn/tests/notify.rs › a_flow_email_step_reaches_the_smtp_sink_through_the_loopback_listener` | kn-notify; kn |
+| Wiring | the `route_table` snapshot of `kn_notify::api::tests::owned_prefix_fallback_is_audited_and_does_not_shadow_core` (the new internal route); `kn/tests/notify.rs › a_flow_email_step_reaches_the_smtp_sink_through_the_loopback_listener` | kn-notify; kn |
 
 ## 7. Contracts touched
 
@@ -212,7 +220,8 @@ kn-protocol, as spec text until Craig approves:
 
 - `schemas/catalogs/flow-tools.v1.schema.json`: `owner` (`core`, `module:<id>`), required with
   `kind: port` and `core`, refused with `flow` (C2).
-- `packages/system-modules/kn-notify/records/flow-tools.json` (new): the `notify.email` entry (C1).
+- `packages/system-modules/kn-notify/records/flow-tools.json` (new): the `notify.email` entry (C1);
+  its input and output are also `schemas/flows/tools/notify.email.v1.schema.json`.
 - `schemas/internal/flow-tool-call.v1.schema.json` (new): the request and both answers (C2);
   `openapi/internal/notify.yaml`: `POST /internal/flow-tools/calls`, caller kn-core.
 - `schemas/notify/email-message.v1.schema.json` and `openapi/notify/email-messages.yaml`: the
@@ -220,13 +229,19 @@ kn-protocol, as spec text until Craig approves:
 - kn-notify's `platform/setting-definitions.json`: `notify.flows.max-sends-per-hour` (C13).
 - `schemas/metadata/x-kn-annotations` (spec p2/08's vocabulary): the widgets `template-key` and
   `template-variables` and the keyword `x-kn-template-from` (C15).
-- `errors.yaml`: the tool error names `Notify.UnknownTemplate`, `Notify.Invalid`,
-  `Notify.LimitExceeded` and the engine's `Port.Unavailable` (spec p3/03's error-name list).
+- `errors.yaml`: the constraints `templateUnknown` and `toolOwnerInvalid`, and the flow uses of
+  `secretVariable` and `undeclaredVariable`. The tool error names `Notify.UnknownTemplate`,
+  `Notify.Invalid`, `Notify.LimitExceeded` and the engine's `Port.Unavailable` are
+  `schemas/flows/flow-run-error.v1.schema.json`'s (spec p3/03's error-name list), not
+  `errors.yaml`'s, which holds API codes.
+- `schemas/config/types/flow-tools.v1.schema.json` and `schemas/metadata/package.v1.schema.json`
+  gain `owner` from kn-core's build (`KN_UPDATE_DOCS=1`), copied in a regeneration PR, as for
+  earlier slices.
 
 ## 8. Docs to update
 
-- kn-notify `CLAUDE.md` and `.claude/docs/`: the module tool port, `notify.email`, flow mail, the
-  cap.
+- kn-notify `CLAUDE.md` (kn-notify has no `.claude/docs/`): the module tool port, `notify.email`,
+  flow mail, the cap.
 - kn-core `CLAUDE.md` and `docs/flows.md`: port tools, the call id, `flow-tools.owner`, the
   template save checks.
 - kn-sdk-web `CLAUDE.md`: the two widgets.
