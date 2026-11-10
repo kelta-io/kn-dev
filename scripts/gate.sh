@@ -562,6 +562,7 @@ EOF
   elif ((scan != 0)); then
     say "the secret scan could not run (secret-scan.txt): nothing leaves the runner"
     cp "$stage/scan.txt" "$dir/secret-scan.txt"
+    failed_locations "$dir"
     return 1
   fi
   cp "$stage/scan.txt" "$dir/secret-scan.txt"
@@ -593,6 +594,21 @@ EOF
   fi
   say "$topology run $run: not passed (verdict $verdict, secret scan $scan, fixtures $failed)"
   return 1
+}
+
+# failed_locations <run dir>: a run whose output stays in the runner still names its failed cases,
+# by closed facts alone (acceptance/gate/failure-locations.mjs: suite, file, declared line,
+# outcome; no title, error or log text), in failed-case-locations.json and the job log.
+failed_locations() {
+  local dir="$1"
+  if in_runner "$(limit verdict)" -- node acceptance/gate/failure-locations.mjs --list "$RUN_LIST" \
+    --run-dir "$RUN_OUT" >"$dir/failed-case-locations.json" 2>/dev/null; then
+    jq -r '.cases[] | "failed: \(.suite // "?") \(.file // "?"):\(.line // "?") \(.outcome)"' \
+      "$dir/failed-case-locations.json" | while IFS= read -r line; do say "$line"; done
+  else
+    rm -f "$dir/failed-case-locations.json"
+    say "the failed cases' locations are unavailable"
+  fi
 }
 
 # Every step of the topology's plan, in order; every one runs even after a failure (the verdict

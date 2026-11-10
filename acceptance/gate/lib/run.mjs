@@ -51,7 +51,7 @@ export function testsOf(report, suite) {
       for (const test of spec.tests ?? []) {
         const file = `${suite.dir}/${testDir}/${spec.file}`;
         const title = [...titles, spec.title].join(" › ");
-        out.push({ file, title, id: `${file} › ${title}`, project: test.projectName ?? "", tags: spec.tags ?? [], test });
+        out.push({ file, title, id: `${file} › ${title}`, project: test.projectName ?? "", tags: spec.tags ?? [], line: spec.line, test });
       }
     }
     for (const child of node.suites ?? []) walk(child, child.file && child.title === child.file ? titles : [...titles, child.title]);

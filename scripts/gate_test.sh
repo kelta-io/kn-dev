@@ -67,6 +67,8 @@ case "$1" in
       *" test -f "*) [[ -z "${STUB_NO_SECRETS:-}" ]] || exit 1 ;;
       *"verdict.mjs plan "*) cat "$STUB_PLAN" ;;
       *"verdict.mjs verdict "*) exit "${STUB_VERDICT:-0}" ;;
+      *"failure-locations.mjs "*)
+        echo '{"kind":"failed-case-locations","failed":1,"cases":[{"suite":"kn-api","file":"acceptance/api/tests/a.spec.ts","line":7,"outcome":"timedOut"}]}' ;;
       *"scan-secrets.sh "*)
         if [[ -n "${STUB_SCAN_INCOMPLETE:-}" ]]; then echo "secret-scan: incomplete"; exit 2; fi
         if [[ -n "${STUB_SCAN_HIT:-}" ]]; then echo "secret-scan: a secret is in /out/kn-api/run.log"; exit 1; fi ;;
@@ -212,6 +214,11 @@ check "  and the file holding it is dropped before the copy" has "rm -f -- /out/
 STUB_ENV="STUB_SCAN_INCOMPLETE=1" gate run split 1
 check "an incomplete scan fails before copying runner output" code_is 1
 check "  and cannot seal a verdict" lacks "verdict.mjs seal"
+check "  the failed cases' closed locations still leave" bash -c \
+  'grep -qx "gate: failed: kn-api acceptance/api/tests/a.spec.ts:7 timedOut" "$0" && [[ -n $(find "$1" -name failed-case-locations.json) ]]' \
+  "$T/stderr" "$T/out"
+STUB_ENV="STUB_SCAN_HIT=1" gate run split 1
+check "a scanned run copies its output and asks for no locations" lacks "failure-locations.mjs"
 STUB_ENV="STUB_NO_SECRETS=1" gate run split 1
 check "missing private fixture inventory fails closed" code_is 1
 check "  and cannot seal a verdict" lacks "verdict.mjs seal"
