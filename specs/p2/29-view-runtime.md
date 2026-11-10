@@ -336,14 +336,14 @@ validated and recorded in history. Builder35 consumes this API, not a parallel m
 
 ## 4. Deliberate changes and exclusions
 
-| Change | Client-visible reason |
-|---|---|
-| C1 | `ui-pages` and bare2.0 envelope become `ui-views` plus JSON:API render resource; no legacy URL/API compatibility promise (guiding rule1). Same published custom-page and deny404 jobs retained. |
-| C2 | Server validates publication against actual descriptors and typed formula context; unresolved draft bindings are diagnostics, not silent null/partly working published pages. |
-| C3 | Existing formula16 WASM replaces reference binding/visibility coercion. Strict boolean visibility, bounded work, safe typed adapter registry and no dynamic JS. |
-| C4 | No spinner/not-found accepted for successful page; node errors/unknown types remain visible with surrounding content. No silent source truncation above limits. |
-| C5 | No server-side record preload or privileged render cache; ordinary SDK policy remains authoritative. Defaults/limits are settings/schema data, not customer-specific code. |
-| C6 | Route writes/editor33, record-page assignment34, palette/inspector/history editing35, themes23, Phase3 flows and installed module/service runtime4 remain owned there. This slice exposes their typed integration contracts, not placeholder implementations. |
+| # | Change | Visible to a client? | Why |
+|---|---|---|---|
+| C1 | `ui-pages` and bare2.0 envelope become `ui-views` plus JSON:API render resource; no legacy URL/API compatibility promise (guiding rule1). Same published custom-page and deny404 jobs retained. | yes | §5; evidence E1–E6 |
+| C2 | Server validates publication against actual descriptors and typed formula context; unresolved draft bindings are diagnostics, not silent null/partly working published pages. | yes | §5; evidence E1–E6 |
+| C3 | Existing formula16 WASM replaces reference binding/visibility coercion. Strict boolean visibility, bounded work, safe typed adapter registry and no dynamic JS. | yes | §5; evidence E1–E6 |
+| C4 | No spinner/not-found accepted for successful page; node errors/unknown types remain visible with surrounding content. No silent source truncation above limits. | yes | §5; evidence E1–E6 |
+| C5 | No server-side record preload or privileged render cache; ordinary SDK policy remains authoritative. Defaults/limits are settings/schema data, not customer-specific code. | yes | §5; evidence E1–E6 |
+| C6 | Route writes/editor33, record-page assignment34, palette/inspector/history editing35, themes23, Phase3 flows and installed module/service runtime4 remain owned there. This slice exposes their typed integration contracts, not placeholder implementations. | yes | §5; evidence E1–E6 |
 
 Not ported: reference bare-envelope/whole-config duplication, arbitrary JS expression modes,
 permissive unresolved-reference publish behavior, weak custom-page e2e accepting perpetual spinner.

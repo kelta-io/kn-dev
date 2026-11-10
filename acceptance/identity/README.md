@@ -69,10 +69,10 @@ the sign-in cases of `identity/`) are ported into `oidc.spec.ts`, `refresh.spec.
 | `tests/sign-in.spec.ts` | `identity.password-login`, `identity.oidc-provider` |
 | `tests/direct-login.spec.ts` | `identity.direct-login` |
 | `tests/claim-links.spec.ts` | `core.identity-data.invites-resets` |
-| `tests/admin-reset-delivery.spec.ts` | `core.identity-data.invites-resets` |
+| `tests/admin-reset-delivery.spec.ts` | `core.identity-data.invites-resets`, `notify.internal-email` |
 | `tests/delivery-notices.spec.ts` | `core.identity-data.invites-resets` |
 | `tests/invitation-commands.spec.ts` | `core.identity-data.invites-resets` |
-| `tests/invitation-delivery.spec.ts` | `core.identity-data.invites-resets` |
+| `tests/invitation-delivery.spec.ts` | `core.identity-data.invites-resets`, `notify.internal-email` |
 | `tests/invitation-eligibility.spec.ts` | `core.identity-data.invites-resets` |
 | `tests/invitation-permissions.spec.ts` | `core.identity-data.invites-resets` |
 | `tests/runtime-first-admin-delivery.spec.ts` | `core.identity-data.invites-resets` |
