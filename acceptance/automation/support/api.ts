@@ -27,6 +27,8 @@
  */
 import { expect, test, type APIRequestContext } from '@playwright/test';
 
+import { registerSecret } from './run-secrets';
+
 function optional(name: string): string | null {
   const value = process.env[name];
   return value === undefined || value.trim() === '' ? null : value.trim();
@@ -108,7 +110,8 @@ export async function call(
     throw new Error(`${client.label}: API_BASE_URL and API_TOKEN are required (see README.md)`);
   }
   const headers: Record<string, string> = { Accept: JSON_API };
-  if (client.token !== null) headers.Authorization = `Bearer ${client.token}`;
+  // Every bearer token a case sends is in the run's secret inventory (support/run-secrets.ts).
+  if (client.token !== null) headers.Authorization = `Bearer ${registerSecret(client.token)}`;
   if (body !== undefined) headers['Content-Type'] = JSON_API;
   const response = await request.fetch(`${client.base}${path}`, {
     method,

@@ -12,7 +12,7 @@
  * Each case makes and deletes its own flows and schedules; one worker, in order (the suite's config).
  */
 import AxeBuilder from '@axe-core/playwright';
-import { expect, test, type APIRequestContext, type Page, type Response } from '@playwright/test';
+import { expect, type APIRequestContext, type Page, type Response } from '@playwright/test';
 
 import {
   RUN_WAIT_MS,
@@ -28,7 +28,7 @@ import {
   update,
   type Resource,
 } from '../support/api';
-import { adminLogin, signIn, uiPath } from '../support/browser';
+import { adminLogin, signIn, test, uiPath } from '../support/browser';
 import { RETENTION_TYPE, createFlow, deleteFlow, deleteScheduledJob, finishedRun, launched, relatedId } from '../support/flows';
 import { forSlice } from '../support/slices';
 

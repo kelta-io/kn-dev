@@ -4,11 +4,24 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { chmodSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { registerHooks } from "node:module";
 import path from "node:path";
 import { after, before, describe, test } from "node:test";
 import { promisify } from "node:util";
 import { GATE_DIR } from "../lib/list.mjs";
 import { tempDir } from "./helpers.mjs";
+
+// The automation suite's registration (spec p3/16 C2), without that suite's node_modules: only
+// its framework-free sibling is resolved.
+const hooks = registerHooks({
+  resolve(specifier, context, next) {
+    if (specifier === "../../support/credential-results" && context.parentURL?.endsWith("/automation/support/run-secrets.ts"))
+      return next("../../support/credential-results.ts", context);
+    return next(specifier, context);
+  },
+});
+const { registerSecret } = await import("../../automation/support/run-secrets.ts");
+hooks.deregister();
 
 const run = promisify(execFile);
 const SCAN = path.join(GATE_DIR, "scan-secrets.sh");
@@ -41,6 +54,7 @@ describe("scan-secrets.sh", () => {
     writeFileSync(`${file}.minted`, `${MINTED}\n`, { mode: 0o600 });
     out = path.join(dir, "run");
     mkdirSync(path.join(out, "kn-api"), { recursive: true });
+    mkdirSync(path.join(out, "kn-automation"));
     writeFileSync(path.join(out, "kn-api", "results.json"), '{"suites":[],"config":{"rootDir":"/w/kn/api"}}\n');
     writeFileSync(path.join(out, "summary.md"), "kn-gate-tokens signed in at http://localhost:8080\n");
     // The database's dev password is the stack's postgres service name too: no secret of the run.
@@ -70,6 +84,34 @@ describe("scan-secrets.sh", () => {
       for (const secret of [PASSWORD, EXPIRED, MINTED]) assert.equal((result.stdout + result.stderr).includes(secret), false);
     } finally {
       for (const f of ["kn-api/trace.txt", "probe.out", "binary.zip"]) rmSync(path.join(out, f));
+    }
+  });
+
+  test("an automation run secret is found", async () => {
+    // A webhook signing secret as support/webhooks.ts makes one: base64, so its encoded forms differ.
+    const secret = "whsec_A+b/0123456789abcdefghijklmnopqrstuvwxyzAB=";
+    const before = process.env.KN_GATE_SECRETS;
+    process.env.KN_GATE_SECRETS = file;
+    try {
+      assert.equal(registerSecret(secret), secret);
+    } finally {
+      if (before === undefined) delete process.env.KN_GATE_SECRETS;
+      else process.env.KN_GATE_SECRETS = before;
+    }
+    writeFileSync(path.join(out, "kn-automation", "results.json"), `{"message":"the secret leaked: ${secret}"}\n`);
+    writeFileSync(path.join(out, "kn-automation", "line.txt"), `key=${encodeURIComponent(secret)}\n`);
+    try {
+      const result = await scan({ KN_GATE_SECRETS: file }, out);
+      assert.equal(result.code, 1, result.stderr);
+      assert.deepEqual(result.stdout.trim().split("\n").sort(), [
+        `secret-scan: a secret is in ${path.join(out, "kn-automation", "line.txt")}`,
+        `secret-scan: a secret is in ${path.join(out, "kn-automation", "results.json")}`,
+      ]);
+      for (const form of [secret, encodeURIComponent(secret)]) assert.equal((result.stdout + result.stderr).includes(form), false);
+    } finally {
+      rmSync(path.join(out, "kn-automation"), { recursive: true, force: true });
+      mkdirSync(path.join(out, "kn-automation"));
+      writeFileSync(`${file}.minted`, `${MINTED}\n`);
     }
   });
 

@@ -10,6 +10,7 @@ import { createHmac, randomBytes, randomUUID } from 'node:crypto';
 import type { APIRequestContext } from '@playwright/test';
 
 import type { Client } from './api';
+import { registerSecret } from './run-secrets';
 
 /** The vault's credential type for webhook secrets (spec C2). */
 export const WEBHOOK_SECRET_TYPE = 'webhook-secret';
@@ -23,9 +24,13 @@ export const MAX_BODY_BYTES = 131072;
 /** `flows.webhook.tolerance-seconds`'s default (spec C8). */
 export const TOLERANCE_SECONDS = 300;
 
-/** A Standard Webhooks secret: `whsec_` and the base64 of 32 random bytes. */
+/**
+ * A Standard Webhooks secret: `whsec_` and the base64 of 32 random bytes. The secret and its key
+ * (the base64 alone) are registered with the run's secret inventory (./run-secrets.ts).
+ */
 export function newSecret(): string {
-  return `whsec_${randomBytes(32).toString('base64')}`;
+  const key = registerSecret(randomBytes(32).toString('base64'));
+  return registerSecret(`whsec_${key}`);
 }
 
 /** A sender's delivery id. */

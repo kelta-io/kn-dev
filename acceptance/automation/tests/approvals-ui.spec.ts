@@ -16,7 +16,7 @@
  * collection, processes, flows, views and routes, and removes them.
  */
 import AxeBuilder from '@axe-core/playwright';
-import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import { expect, type APIRequestContext, type Page } from '@playwright/test';
 
 import {
   admin,
@@ -56,7 +56,7 @@ import {
   submitted,
   type Crud,
 } from '../support/approvals';
-import { signIn, uiPath } from '../support/browser';
+import { signIn, test, uiPath } from '../support/browser';
 import { createFlow, deleteFlow, finishedRun, outputOf, relatedId } from '../support/flows';
 import { forSlice } from '../support/slices';
 

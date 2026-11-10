@@ -35,6 +35,7 @@ import {
   type Resource,
 } from './api';
 import { removeTenantSetting, writeTenantSetting } from './retention';
+import { registerSecret } from './run-secrets';
 import { createCredential } from './vault';
 
 function optional(name: string): string | null {
@@ -128,7 +129,8 @@ export interface Repo {
 
 /**
  * Creates a repository whose `main` holds `files` (none: an empty repository). Its token pushes
- * unless `push` is false; `visibility` defaults to private.
+ * unless `push` is false; `visibility` defaults to private. The token is registered with the run's
+ * secret inventory (./run-secrets.ts), as is every token `addToken` adds.
  */
 export async function createRepo(
   request: APIRequestContext,
@@ -137,7 +139,7 @@ export async function createRepo(
 ): Promise<Repo> {
   const owner = 'acme';
   const name = uniqueName('config').replace(/_/g, '-');
-  const token = `github_pat_${uniqueName('token').replace(/_/g, '')}`;
+  const token = registerSecret(`github_pat_${uniqueName('token').replace(/_/g, '')}`);
   const made = await standIn(request, 'POST', '/_admin/repos', {
     owner,
     name,
@@ -152,7 +154,7 @@ export async function createRepo(
 
 /** Adds a token to `repo` (`push` as given); returns it. */
 export async function addToken(request: APIRequestContext, repo: Repo, push: boolean): Promise<string> {
-  const token = `github_pat_${uniqueName('token').replace(/_/g, '')}`;
+  const token = registerSecret(`github_pat_${uniqueName('token').replace(/_/g, '')}`);
   const added = await standIn(request, 'PATCH', `/_admin/repos/${repo.fullName}`, { addTokens: [{ token, push }] });
   expect(added.status, JSON.stringify(added.body)).toBe(200);
   return token;

@@ -65,7 +65,21 @@ The browser cases of the flow designer (spec p3/13) and of approvals in the app 
 also need `MEMBER_TOKEN`) also read, as [`support/browser.ts`](support/browser.ts)
 documents, `UI_BASE_URL` (the edge's origin), `UI_TENANT_SLUG` (tenant A's slug), `UI_USERNAME` and
 `UI_PASSWORD` (the `API_TOKEN` user, signing in through the shell) and, as `acceptance/ui-runtime/`
-does, `UI_SECURE_ORIGINS`. They run with traces and screenshots off, so no sign-in is recorded.
+does, `UI_SECURE_ORIGINS`. They run with traces and screenshots off, so no sign-in is recorded, and take
+`test` from `support/browser.ts`, whose browser context registers every authentication secret it
+sends or receives (the authorization code, the access, ID and refresh tokens, the session cookies),
+as `acceptance/ui-runtime/`'s does.
+
+**Run secrets (spec p3/16 C2).** Every secret a case mints or reads back is registered with the gate
+run's secret inventory through [`support/run-secrets.ts`](support/run-secrets.ts) (with its URL-,
+form- and JSON-encoded forms), so the gate's scan (`../gate/scan-secrets.sh`) finds it in any
+retained output, as for `acceptance/api/`: each vault credential's value (`canary`, the stand-in's
+repository tokens and the git cases' wrong token), each webhook signing secret and its key
+(`newSecret`), an encrypted field's value, the sign-in password, every bearer token a client sends
+(`call`, so `API_TOKEN`, `MEMBER_TOKEN`, `TENANT_B_TOKEN`, `PLATFORM_TOKEN`, `GIT_TENANT_TOKEN` and
+`GIT_TENANT_PAT` too) and every token a browser context receives. A new case that makes or reads a
+secret registers it the same way. Outside a gate run (`KN_GATE_SECRETS` unset) registration does
+nothing.
 
 ```bash
 cd acceptance/automation && npm ci
@@ -83,11 +97,12 @@ deliveries (`support/webhooks.ts`) and post them to `<API_BASE_URL>/hooks/<flow>
 |---|---|---|
 | `support/api.ts` | environment, clients, JSON:API calls, scratch collections (with field attributes) | — |
 | `support/approvals.ts` | approval processes, records, member grants, submits, decisions and recalls (specs p3/11, p3/12) | — |
-| `support/browser.ts` | the UI environment, setup route URLs, the admin's sign-in through the shell | — |
+| `support/browser.ts` | the UI environment, setup route URLs, the admin's sign-in through the shell, `test` whose context captures authentication secrets | — |
 | `support/flows.ts` | scheduled jobs, job runs, flows and flow runs | — |
 | `support/git.ts` | the git tenant, the GitHub stand-in's admin API, the connection, pushes, the export as a save commits it | — |
 | `support/mail.ts` | message templates, the email log, Mailpit, the one-step email flow | — |
 | `support/retention.ts` | retention types, their seeded rows, effective and tenant setting values | — |
+| `support/run-secrets.ts` | `registerSecret`: the gate run's secret inventory (spec p3/16 C2) | — |
 | `support/slices.ts` | `forSlice` (../gate/README.md → Later-phase cases) | — |
 | `support/vault.ts` | credentials, platform credentials, credential tests, leak checks | — |
 | `support/waits.ts` | waiting runs and children, cancel, signals, time-wait and signal-wait flows | — |
