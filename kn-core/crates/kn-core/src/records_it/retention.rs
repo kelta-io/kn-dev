@@ -236,10 +236,12 @@ fn index_of(table: &str) -> &'static str {
 }
 
 /// C4: each type's selects, as planned with their parameters, go through the table's age index.
+/// The cutoff is a day back, older than every row, as a sweep's is: with the tables analyzed, a
+/// cutoff that every row precedes plans a scan of the tenant's rows instead.
 #[sqlx::test(migrations = false)]
 async fn each_predicate_uses_its_index(pool: PgPoolOptions, connect: PgConnectOptions) {
     let h = Harness::new(pool, connect).await;
-    let cutoff = jiff::Timestamp::now().as_microsecond();
+    let cutoff = jiff::Timestamp::now().as_microsecond() - 86_400_000_000;
     let logs: Vec<(Vec<core_jobs::retention::Table>, Extra)> = vec![
         (JobRuns.tables().to_vec(), Extra::None),
         (FlowRuns.tables().to_vec(), Extra::None),

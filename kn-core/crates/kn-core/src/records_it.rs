@@ -52,6 +52,7 @@ mod retention;
 
 const PROVISIONING: Actor = Actor::Platform(core_metadata::PlatformWriter::TESTING);
 const SLUG: &str = "tenant-a";
+const ADMIN_EMAIL: &str = "admin@tenant-a.example.com";
 const JSON_API: &str = "application/vnd.api+json";
 
 /// A platform setting value, written before the settings load.
@@ -320,6 +321,76 @@ impl Server {
     }
 }
 
+/// What [`Harness`] and [`provisioned`]'s template build on `db`: the tenant and settings
+/// registries (settings loaded), the emitter, the pipeline with core's hooks and the provisioner.
+struct Parts;
+
+impl Parts {
+    async fn on(db: &Db) -> (TenantRegistry, kn_settings::Settings, Emitter, Pipeline, Provisioner) {
+        let tenants = TenantRegistry::new(db.clone());
+        let settings = crate::settings::over(db, &tenants);
+        settings.load().await.unwrap();
+        let registry = Arc::new(crate::wiring::registry().unwrap());
+        let emitter = crate::testing::emitter_on(db).await;
+        let hooks = crate::wiring::hooks(&registry, &settings, &crate::testing::grants_on(db)).unwrap();
+        let pipeline = Pipeline::new(registry.clone(), Arc::new(hooks), emitter.clone())
+            .with_field_keys(crate::testing::test_field_keys());
+        let loader = Loader::new(registry, emitter.clone());
+        let provisioner = Provisioner::new(
+            pipeline.clone(),
+            loader,
+            settings.clone(),
+            Arc::new(CoreSegments::new(None)),
+        );
+        (tenants, settings, emitter, pipeline, provisioner)
+    }
+}
+
+/// A migrated database with [`SLUG`] provisioned: a copy of one template per Postgres server,
+/// provisioned once (its outbox rows still pending, as after a provision here).
+async fn provisioned(pool: PgPoolOptions, connect: PgConnectOptions) -> TestDatabase {
+    let sets = [crate::schema::migrations()];
+    let fingerprint =
+        kn_db::testing::migrations_fingerprint(&sets, &format!("{}\nrecords_it one tenant", env!("CARGO_PKG_VERSION")));
+    TestDatabase::provision_from_template(pool, connect, &fingerprint, async |tdb| {
+        crate::testing::migrate(tdb).await;
+        provision_tenant(tdb).await;
+    })
+    .await
+}
+
+/// Provisions [`SLUG`] on `tdb`; its outbox rows stay pending.
+async fn provision_tenant(tdb: &TestDatabase) {
+    let db = tdb.db();
+    let (_, _, emitter, _, provisioner) = Parts::on(&db).await;
+    let mut tx = db.begin_platform(PROVISION_TX).await.unwrap();
+    let new = NewTenant {
+        slug: SLUG.to_owned(),
+        name: "Tenant A".to_owned(),
+        edition: None,
+        admin_email: ADMIN_EMAIL.to_owned(),
+        admin_first_name: Some("Ada".into()),
+        admin_last_name: None,
+    };
+    let done = provisioner.provision(&mut tx, &PROVISIONING, None, new).await.unwrap();
+    emitter.outbox().commit_platform(tx, done.pending).await.unwrap();
+}
+
+/// [`SLUG`]'s id in a copy of [`provisioned`] and its first admin's user id.
+async fn provisioned_tenant(tdb: &TestDatabase) -> (TenantId, Uuid) {
+    let mut admin = tdb.admin().await;
+    let (id, user): (Uuid, Uuid) = sqlx::query_as(
+        "SELECT t.id, u.id FROM tenant t JOIN platform_user u ON u.tenant_id = t.id \
+         WHERE t.slug = $1 AND u.email = $2",
+    )
+    .bind(SLUG)
+    .bind(ADMIN_EMAIL)
+    .fetch_one(&mut admin)
+    .await
+    .unwrap();
+    (TenantId::from_uuid(id).unwrap(), user)
+}
+
 /// One tenant on a migrated database, core's hooks, and the record routes serving it.
 struct Harness {
     tdb: TestDatabase,
@@ -342,40 +413,20 @@ impl Harness {
         Self::with(pool, connect, &[]).await
     }
 
-    /// With platform settings `(key, value)` written before the settings load.
+    /// With platform settings `(key, value)` written before the settings load, on a copy of
+    /// [`provisioned`]'s template.
     async fn with(pool: PgPoolOptions, connect: PgConnectOptions, settings: &[(&str, &str)]) -> Self {
-        let tdb = migrated(pool, connect).await;
+        let tdb = provisioned(pool, connect).await;
         for (key, value) in settings {
             tdb.run_as_platform(&platform_setting(key, value)).await;
         }
+        Self::on(tdb).await
+    }
+
+    async fn on(tdb: TestDatabase) -> Self {
         let db = tdb.db();
-        let tenants = TenantRegistry::new(db.clone());
-        let settings = crate::settings::over(&db, &tenants);
-        settings.load().await.unwrap();
-        let registry = Arc::new(crate::wiring::registry().unwrap());
-        let emitter = crate::testing::emitter_on(&db).await;
-        let hooks = crate::wiring::hooks(&registry, &settings, &crate::testing::grants_on(&db)).unwrap();
-        let pipeline = Pipeline::new(registry.clone(), Arc::new(hooks), emitter.clone())
-            .with_field_keys(crate::testing::test_field_keys());
-        let loader = Loader::new(registry.clone(), emitter.clone());
-        let provisioner = Provisioner::new(
-            pipeline.clone(),
-            loader,
-            settings.clone(),
-            Arc::new(CoreSegments::new(None)),
-        );
-        let mut tx = db.begin_platform(PROVISION_TX).await.unwrap();
-        let new = NewTenant {
-            slug: SLUG.to_owned(),
-            name: "Tenant A".to_owned(),
-            edition: None,
-            admin_email: "admin@tenant-a.example.com".to_owned(),
-            admin_first_name: Some("Ada".into()),
-            admin_last_name: None,
-        };
-        let done = provisioner.provision(&mut tx, &PROVISIONING, None, new).await.unwrap();
-        let tenant = TenantId::from_uuid(id_of(&done.tenant)).unwrap();
-        emitter.outbox().commit_platform(tx, done.pending).await.unwrap();
+        let (tenants, settings, emitter, pipeline, provisioner) = Parts::on(&db).await;
+        let (tenant, admin) = provisioned_tenant(&tdb).await;
         let scope = tenants.scope(tenant).await.unwrap().unwrap();
         let users = UserCollections::new(db.clone(), Arc::new(Scopes(tenants.clone())));
         users.load().await.unwrap();
@@ -385,7 +436,7 @@ impl Harness {
         let rules = Arc::new(Mutex::new(Rules::default()));
         let gate = TestGate {
             tenants: vec![(SLUG, scope.clone())],
-            user: done.admin_user_id,
+            user: admin,
             rules: rules.clone(),
         };
         let state = RecordsState::new(gate, engine.clone(), db.clone(), settings.clone(), dispatcher.clone());
@@ -399,7 +450,7 @@ impl Harness {
             dispatcher,
             engine,
             scope,
-            admin: done.admin_user_id,
+            admin,
             rules,
             server,
             http: reqwest::Client::new(),
