@@ -3,10 +3,11 @@
 
 Usage (from the kn-dev root):
 
-    python3 scripts/distribution.py pin [--set NAME=VALUE]... [--name NAME]
+    python3 scripts/distribution.py pin [--set NAME=VALUE]... [--name NAME] [--phase N]
     python3 scripts/distribution.py check
     eval "$(python3 scripts/distribution.py env)"
     python3 scripts/distribution.py get gate.playwright
+    python3 scripts/distribution.py stack-files <topology> --phase N
 
 Every command takes `--file` (default: distribution.yaml at the repo root).
 
@@ -20,7 +21,11 @@ Every command takes `--file` (default: distribution.yaml at the repo root).
   dependencies and `[patch]`, `package.json` git dependencies), recursively. The infrastructure
   images are the compose files' literal ones; the Playwright image is the version every suite of
   this checkout's `acceptance/` pins, resolved to its digest. The gate's suites are not pinned:
-  they are the kn-dev commit the gate runs from (spec ops/acceptance-in-kn-dev).
+  they are the kn-dev commit the gate runs from (spec ops/acceptance-in-kn-dev). The file keeps
+  its phase (`phase`, default 1); `--phase N` writes `phase: N` and `name: phase-N` (unless
+  `--name`), and takes the services (one per `KN_<NAME>_IMAGE` variable) and the infrastructure
+  from the compose files of phases up to N (spec p3/16 C5): a Phase 3 pin adds kn-notify, the
+  clock provider as `postgres`, Mailpit and the GitHub stand-in.
 - **check** fails when the file breaks `schemas/distribution.schema.json`; a tag does not peel to
   its commit; an image `<name>:<commit>` does not resolve to its digest; `kn/Cargo.toml` or
   `kn/Cargo.lock` at the `kn` commit names another tag or commit of a kelta-io dependency; two
@@ -175,7 +180,10 @@ def dump(data: dict[str, Any]) -> str:
     """The file's text: one flow mapping per entry, keys aligned, as the spec writes it."""
     if data.get("mode") == "source-candidate":
         return "# Unreleased exact-source candidate; requires verified publisher artifacts.\n" + yaml.safe_dump(data, sort_keys=False)
-    out = [HEADER, f"schema: {data['schema']}", f"name: {data['name']}"]
+    out = [HEADER, f"schema: {data['schema']}"]
+    if "phase" in data:
+        out.append(f"phase: {data['phase']}")
+    out.append(f"name: {data['name']}")
 
     def section(key: str, comment: str, entries: dict[str, Any]) -> None:
         out.append(f"{key}:{' ' * max(1, 28 - len(key))}# {comment}")
@@ -348,8 +356,30 @@ def compose_services(root: Path, phase: int = 1) -> dict[str, dict[str, Any]]:
     return found
 
 
+def platform_service_names(root: Path, phase: int) -> list[str]:
+    """The platform services a phase's stacks run: one per image variable `KN_<NAME>_IMAGE` a
+    compose file through that phase reads (`kn` for `KN_IMAGE`), sorted."""
+    names = set()
+    for services in compose_services(root, phase).values():
+        for service in services.values():
+            for variable in IMAGE_VAR.findall(str(service.get("image", ""))):
+                if not variable.startswith("KN_") or not variable.endswith("_IMAGE"):
+                    raise Problem(f"the stacks read an unknown image variable: {variable}")
+                names.add(variable.removesuffix("_IMAGE").lower().replace("_", "-"))
+    if not names:
+        raise Problem("the stacks read no platform image variable")
+    return sorted(names)
+
+
 def gate_stack_files(root: Path, topology: str, phase: int) -> list[str]:
-    """One ordered gate stack, cumulative overlays, with no missing phase2 fallback."""
+    """One ordered gate stack, cumulative overlays, with no missing phase2 fallback.
+
+    Each phase m >= 2 adds its shared overlay, the split overlay (split), and its gate overlay
+    last. From phase 3 (spec p3/16 C4) the phase's test overlay joins before its gate overlay:
+    `compose.p<m>.test.yaml` (all-in-one) or `compose.split.p<m>.test.yaml` (split), so a test
+    service such as the GitHub stand-in runs in the gate and never in a dev stack. Phase 2's
+    overlays are required; a later phase's are each optional. Every overlay present declares
+    `x-kn-phase: m`."""
     if topology not in ("all-in-one", "split") or type(phase) is not int or phase < 1:
         raise Problem("gate stack requires a known topology and positive phase")
     prefix = "compose" if topology == "all-in-one" else "compose.split"
@@ -358,6 +388,8 @@ def gate_stack_files(root: Path, topology: str, phase: int) -> list[str]:
         overlays = [f"compose.p{minimum}.yaml"]
         if topology == "split":
             overlays.append(f"compose.split.p{minimum}.yaml")
+        if minimum >= 3:
+            overlays.append(f"{prefix}.p{minimum}.test.yaml")
         overlays.append(f"compose.p{minimum}.gate.yaml")
         for name in overlays:
             path = root / name
@@ -368,7 +400,7 @@ def gate_stack_files(root: Path, topology: str, phase: int) -> list[str]:
             document = yaml.load(path.read_text(), Loader=_ComposeLoader) or {}
             marker = document.get("x-kn-phase")
             if type(marker) is not int or marker != minimum:
-                raise Problem(f"{name}: gate overlay must declare x-kn-phase: {minimum}")
+                raise Problem(f"{name}: phase overlay must declare x-kn-phase: {minimum}")
             files.append(name)
     for name in files:
         if not (root / name).is_file() or (root / name).is_symlink():
@@ -1001,6 +1033,22 @@ def default_services(root: Path, sources: Sources) -> dict[str, dict[str, Any]]:
     return services
 
 
+def phase_services(root: Path, phase: int, current: dict[str, Any] | None) -> dict[str, dict[str, Any]]:
+    """`pin --phase`'s services (spec p3/16 C5): one per platform service the phase's stacks run,
+    each the current file's entry when it has one, else `kn` from kn-dev's `kn/` or the kelta-io
+    repo of that name at the tag `pin` finds for it."""
+    known = (current or {}).get("services", {})
+    services: dict[str, dict[str, Any]] = {}
+    for key in platform_service_names(root, phase):
+        if key in known:
+            services[key] = dict(known[key])
+        elif key == "kn":
+            services[key] = {"repo": SELF_REPO, "path": "kn", "image": f"ghcr.io/{OWNER}/kn"}
+        else:
+            services[key] = {"repo": f"{OWNER}/{key}", "tag": None, "image": f"ghcr.io/{OWNER}/{key}"}
+    return services
+
+
 SERVICE_KEYS = ("repo", "tag", "commit", "path", "image")
 
 
@@ -1011,10 +1059,22 @@ def pin(
     root: Path = ROOT,
     name: str | None = None,
     log=print,
+    phase: int | None = None,
 ) -> dict[str, Any]:
+    """The pinned file. Without `phase` it keeps the current file's phase and services; with it,
+    the file is that phase's (`phase: n`, `name: phase-<n>` unless `name` is given) and its
+    services and infrastructure are the ones the phase's stacks run (spec p3/16 C5)."""
     if current and current.get("mode") == "source-candidate":
         raise Problem("pin is released-only; use candidate with explicit full source commits")
-    services = {k: dict(v) for k, v in current["services"].items()} if current else default_services(root, sources)
+    if phase is not None and (type(phase) is not int or phase < 1):
+        raise Problem("--phase must be a positive integer")
+    selected = phase if phase is not None else distribution_phase(current or {})
+    if phase is not None:
+        services = phase_services(root, phase, current)
+    elif current:
+        services = {k: dict(v) for k, v in current["services"].items()}
+    else:
+        services = default_services(root, sources)
     unknown = set(sets) - set(services)
     if unknown:
         raise Problem(f"--set names no service: {', '.join(sorted(unknown))} (services: {', '.join(services)})")
@@ -1044,11 +1104,13 @@ def pin(
             for dep in manifest_deps(sources, service["repo"], service["commit"], service["commit"][:12], service["path"]):
                 if dep.kind == "tag":
                     built_with.setdefault(dep.repo, dep.ref)
-    build_refs = compose_build_refs(root, distribution_phase(current or {}))
+    build_refs = compose_build_refs(root, selected)
     for key, service in services.items():
         if "tag" not in service:
             continue
         tag = sets.get(key) or built_with.get(service["repo"]) or build_refs.get(service["repo"]) or service["tag"]
+        if not tag:
+            raise Problem(f"services.{key}: no manifest or compose build context names a tag of {service['repo']}: --set {key}=<tag>")
         commit = sources.peel(service["repo"], tag)
         if commit is None:
             raise Problem(f"{service['repo']} has no tag {tag}")
@@ -1063,7 +1125,7 @@ def pin(
     found = discover(services, sources)
     if found.problems:
         raise Problem("; ".join(found.problems))
-    infra, infra_problems = compose_infrastructure(root, distribution_phase(current or {}))
+    infra, infra_problems = compose_infrastructure(root, selected)
     if infra_problems:
         raise Problem("; ".join(infra_problems))
 
@@ -1081,8 +1143,8 @@ def pin(
 
     return {
         "schema": 1,
-        **({"phase": current["phase"]} if current and "phase" in current else {}),
-        "name": name or (current or {}).get("name") or "phase-1",
+        **({"phase": selected} if phase is not None or "phase" in (current or {}) else {}),
+        "name": name or (f"phase-{phase}" if phase is not None else None) or (current or {}).get("name") or "phase-1",
         "services": services,
         "libraries": found.libraries,
         "infrastructure": dict(sorted(infra.items())),
@@ -1112,6 +1174,7 @@ def main(argv: list[str] | None = None) -> int:
     p_pin = sub.add_parser("pin", help="write the file")
     p_pin.add_argument("--set", action="append", default=[], metavar="NAME=VALUE")
     p_pin.add_argument("--name")
+    p_pin.add_argument("--phase", type=int, help="pin this phase's services and infrastructure (default: the file's phase)")
     p_candidate = sub.add_parser("candidate", help="write a verified unreleased exact-source candidate")
     p_candidate.add_argument("--set", action="append", default=[], metavar="NAME=COMMIT")
     p_candidate.add_argument("--artifact", action="append", default=[], metavar="NAME=RUN_ID:ARTIFACT_ID")
@@ -1185,7 +1248,7 @@ def main(argv: list[str] | None = None) -> int:
                 return 0
             if args.command == "pin":
                 current = load_file(args.file) if args.file.exists() else None
-                data = pin(current, parse_sets(args.set), sources, name=args.name, log=say)
+                data = pin(current, parse_sets(args.set), sources, name=args.name, log=say, phase=args.phase)
                 problems = schema_problems(data)
                 if problems:
                     raise Problem("; ".join(problems))

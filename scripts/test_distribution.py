@@ -8,7 +8,9 @@ No network: the repos, the tags and the registry are a fake (FakeSources).
 
 from __future__ import annotations
 
+import contextlib
 import copy
+import io
 import json
 import sys
 import tempfile
@@ -164,6 +166,45 @@ services:
 """
 
 
+# The later phases' stacks (spec p3/16 C5): the split stack's image variables, Phase 2's clock
+# provider, Mailpit and kn-notify, Phase 3's GitHub stand-in in its test and gate overlays.
+CLOCK = f"ghcr.io/kelta-io/kn-postgres-clock:{C['j']}@sha256:" + "3" * 64
+MAILPIT = "axllent/mailpit:v1@sha256:" + "4" * 64
+STAND_IN = f"ghcr.io/kelta-io/kn-github-stand-in:{C['j']}@sha256:" + "5" * 64
+PHASE_FILES = {
+    "compose.split.yaml": textwrap.dedent(
+        """\
+        include: [compose/infra.yaml]
+        services:
+          kn-core:
+            image: ${KN_CORE_IMAGE:?run distribution.py env}
+          kn-identity:
+            image: ${KN_IDENTITY_IMAGE:?run distribution.py env}
+          kn-edge:
+            image: ${KN_EDGE_IMAGE:?run distribution.py env}
+          kn-shell:
+            image: ${KN_SHELL_IMAGE:?run distribution.py env}
+        """
+    ),
+    "compose.p2.yaml": textwrap.dedent(
+        f"""\
+        x-kn-phase: 2
+        services:
+          postgres:
+            image: {CLOCK}
+          mailpit:
+            image: {MAILPIT}
+          kn-rate-admission:
+            image: ${{KN_IMAGE:-kelta-next/kn:dev}}
+        """
+    ),
+    "compose.split.p2.yaml": "x-kn-phase: 2\nservices:\n  kn-notify:\n    image: ${KN_NOTIFY_IMAGE:?run distribution.py env}\n",
+    "compose/github-stand-in.yaml": f"x-kn-phase: 3\nservices:\n  github-stand-in:\n    image: {STAND_IN}\n",
+    "compose.p3.test.yaml": "x-kn-phase: 3\ninclude: [compose/github-stand-in.yaml]\nservices:\n  kn:\n    environment: {KN_TLS_EXTRA_CA_FILE: /ca.pem}\n",
+    "compose.p3.gate.yaml": "x-kn-phase: 3\nservices:\n  github-stand-in:\n    ports: !reset []\n",
+}
+
+
 ACCEPTANCE = {
     "api/package.json": '{"devDependencies": {"@playwright/test": "1.64.1"}}',
     "ui/package.json": '{"devDependencies": {"@playwright/test": "^1.64.1"}}',
@@ -184,6 +225,11 @@ class Repo:
         for path, text in ACCEPTANCE.items():
             (self.root / "acceptance" / path).parent.mkdir(parents=True, exist_ok=True)
             (self.root / "acceptance" / path).write_text(text)
+
+    def add(self, files: dict[str, str]) -> None:
+        for path, text in files.items():
+            (self.root / path).parent.mkdir(parents=True, exist_ok=True)
+            (self.root / path).write_text(text)
 
     def close(self) -> None:
         self._tmp.cleanup()
@@ -399,6 +445,92 @@ class PinTest(unittest.TestCase):
         text = d.dump(self.data)
         self.assertTrue(text.startswith("# kn-dev/distribution.yaml"))
         self.assertEqual(d.yaml.safe_load(text), self.data)
+
+    def notify(self) -> None:
+        """kn builds with kn-notify v5.0.0, which published an image."""
+        self.sources.main["kelta-io/kn-dev"] = [C["h"]]
+        self.sources.trees[("kelta-io/kn-dev", C["h"])]["kn/Cargo.toml"] = cargo(
+            ("kn-db", "kn-sdk-rust", "v1"),
+            ("kn-core", "kn-core", "v1.0.0"),
+            ("kn-identity", "kn-identity", "v2.0.0"),
+            ("kn-edge", "kn-edge", "v3.0.0"),
+            ("kn-notify", "kn-notify", "v5.0.0"),
+            patch=("pingora", "0.9.0-kn.3"),
+        )
+        self.sources.tags[("kelta-io/kn-notify", "v5.0.0")] = C["i"]
+        self.sources.trees[("kelta-io/kn-notify", C["i"])] = {"Cargo.toml": cargo(("kn-db", "kn-sdk-rust", "v1"))}
+        self.sources.images[("ghcr.io/kelta-io/kn-notify", C["i"])] = DIGEST["i"]
+
+    def test_pin_phase_3_takes_phase_3s_services_and_infrastructure(self) -> None:
+        # Spec p3/16 C5: kn-notify, the clock provider as postgres, Mailpit and the stand-in.
+        self.repo.add(PHASE_FILES)
+        self.notify()
+        pinned = d.pin(copy.deepcopy(self.data), {}, self.sources, self.repo.root, log=lambda _: None, phase=3)
+        self.assertEqual((pinned["phase"], pinned["name"]), (3, "phase-3"))
+        self.assertEqual(list(pinned["services"]), ["kn", "kn-core", "kn-edge", "kn-identity", "kn-notify", "kn-shell"])
+        self.assertEqual(pinned["services"]["kn-notify"], {
+            "repo": "kelta-io/kn-notify", "tag": "v5.0.0", "commit": C["i"], "image": f"ghcr.io/kelta-io/kn-notify@{DIGEST['i']}",
+        })
+        for key in ("kn", "kn-core", "kn-edge", "kn-identity", "kn-shell"):
+            self.assertEqual(pinned["services"][key], self.data["services"][key], key)
+        self.assertEqual(pinned["infrastructure"], {
+            "github-stand-in": STAND_IN, "mailpit": MAILPIT, "nats": "nats:2@sha256:" + "1" * 64, "postgres": CLOCK,
+        })
+        self.assertTrue(all("@sha256:" in image for image in pinned["infrastructure"].values()))
+        # The file keeps its phase through the dump, `get phase` reports it, and `check` validates
+        # it as any released file.
+        written = d.yaml.safe_load(d.dump(pinned))
+        self.assertEqual(written, pinned)
+        self.assertEqual(d.get(written, "phase"), 3)
+        self.assertEqual(d.check(written, self.sources, self.repo.root, log=lambda _: None), [])
+        # A phase 3 file without the stand-in fails check.
+        del written["infrastructure"]["github-stand-in"]
+        self.assertIn(f"infrastructure.github-stand-in: the compose files run {STAND_IN}, the file pins nothing",
+                      d.check(written, self.sources, self.repo.root, log=lambda _: None))
+
+    def test_pin_phase_needs_a_tag_for_a_new_service(self) -> None:
+        self.repo.add(PHASE_FILES)
+        self.sources.main["kelta-io/kn-dev"] = [C["h"]]
+        with self.assertRaisesRegex(d.Problem, r"services\.kn-notify: .* --set kn-notify=<tag>"):
+            d.pin(copy.deepcopy(self.data), {}, self.sources, self.repo.root, log=lambda _: None, phase=2)
+
+    def test_pin_without_phase_keeps_the_files_phase(self) -> None:
+        self.repo.add(PHASE_FILES)
+        self.sources.main["kelta-io/kn-dev"] = [C["h"]]
+        # A file without `phase` stays a Phase 1 file: its services, Phase 1's infrastructure.
+        self.assertEqual(self.pin(copy.deepcopy(self.data)), self.data)
+        # A Phase 2 file stays Phase 2, its name kept, through the dump too.
+        self.notify()
+        current = copy.deepcopy(self.data)
+        current["phase"] = 2
+        current["services"]["kn-notify"] = {"repo": "kelta-io/kn-notify", "tag": "v5.0.0", "commit": C["i"],
+                                            "image": f"ghcr.io/kelta-io/kn-notify@{DIGEST['i']}"}
+        pinned = self.pin(copy.deepcopy(current))
+        self.assertEqual((pinned["phase"], pinned["name"]), (2, "phase-1"))
+        self.assertEqual(sorted(pinned["services"]), sorted(current["services"]))
+        self.assertEqual(sorted(pinned["infrastructure"]), ["mailpit", "nats", "postgres"])
+        self.assertEqual(d.yaml.safe_load(d.dump(pinned))["phase"], 2)
+
+    def test_the_pin_command_passes_its_phase(self) -> None:
+        self.repo.add(PHASE_FILES)
+        self.notify()
+        pinned = d.pin(copy.deepcopy(self.data), {}, self.sources, self.repo.root, log=lambda _: None, phase=3)
+        path = self.repo.root / "distribution.yaml"
+        path.write_text(d.dump(self.data))
+        calls = []
+
+        def fake_pin(current, sets, sources, *, name, log, phase):
+            calls.append((current["name"], name, phase))
+            return pinned
+
+        stdout = io.StringIO()
+        with mock.patch.object(d, "pin", fake_pin), mock.patch.object(d, "LiveSources", lambda cache: None), \
+                contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(d.main(["--file", str(path), "pin", "--phase", "3"]), 0)
+        with contextlib.redirect_stdout(stdout):
+            self.assertEqual(d.main(["--file", str(path), "get", "phase"]), 0)
+        self.assertEqual(calls, [("phase-1", None, 3)])
+        self.assertEqual(stdout.getvalue(), "3\n")
 
 
 class PartsTest(unittest.TestCase):

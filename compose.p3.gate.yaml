@@ -1,0 +1,21 @@
+# Phase 3 gate overlay used by both topologies (spec p3/16 C4), layered last, after the phase's
+# test overlay (compose.p3.test.yaml or compose.split.p3.test.yaml):
+#
+#   python3 scripts/distribution.py --file <phase 3 file> stack-files <topology> --phase 3
+#
+# The GitHub stand-in (compose/github-stand-in.yaml) publishes no host port: the runner reaches its
+# admin API on the stack's network (http://github-stand-in:8080). The stand-in's TEST ONLY CA,
+# which `kn` (all-in-one) or `kn-core` (split) trusts through the test overlay's config
+# `github-stand-in-ca`, reaches its container by content, from KN_GATE_GITHUB_STAND_IN_CA
+# (gate.sh reads github-stand-in/certs/ca.test-only.pem): a CI runner's Docker daemon cannot see
+# the runner's checkout. Only the config and the stand-in change here, and both exist in both
+# topologies, so one file serves both.
+x-kn-phase: 3
+
+services:
+  github-stand-in:
+    ports: !reset []
+
+configs:
+  github-stand-in-ca: !override
+    environment: KN_GATE_GITHUB_STAND_IN_CA

@@ -401,6 +401,14 @@ EOF
   KN_GATE_POSTGRES_INIT="$(cat "$ROOT/compose/postgres/10-kelta-next.sh")"
   KN_GATE_EDGE_SIGNING_KEY="$(cat "$ROOT/compose/kn/edge-assertion-signing-key.test-only.pem")"
   export KN_GATE_POSTGRES_INIT KN_GATE_EDGE_SIGNING_KEY
+  # The GitHub stand-in's TEST ONLY CA, by content for compose.p3.gate.yaml (spec p3/16 C4).
+  local content_env=(-e KN_GATE_POSTGRES_INIT -e KN_GATE_EDGE_SIGNING_KEY)
+  if ((PHASE >= 3)); then
+    KN_GATE_GITHUB_STAND_IN_CA="$(cat "$ROOT/github-stand-in/certs/ca.test-only.pem")" \
+      || die "cannot read the GitHub stand-in's CA" 2
+    export KN_GATE_GITHUB_STAND_IN_CA
+    content_env+=(-e KN_GATE_GITHUB_STAND_IN_CA)
+  fi
 
   PROJECT="$PREFIX-$topology"
   RUNNER="$PROJECT-runner"
@@ -470,8 +478,7 @@ EOF
   timeout -k 30 "$(limit up)" docker run -d --name "$RUNNER" --network "$network" \
     --add-host app.localhost:127.0.0.1 --add-host auth.app.localhost:127.0.0.1 \
     --tmpfs /run/kn-gate:mode=0700 -v "$SOCKET:/var/run/docker.sock" \
-    "${IMAGE_ENV[@]}" "${phase_env[@]}" \
-    -e KN_GATE_POSTGRES_INIT -e KN_GATE_EDGE_SIGNING_KEY \
+    "${IMAGE_ENV[@]}" "${phase_env[@]}" "${content_env[@]}" \
     "$(runner_image)" node acceptance/gate/loopback.mjs --target "$edge:8080" >/dev/null
   # The stack files, copied: on kn-runner the daemon cannot see this checkout.
   timeout -k 30 "$(limit up)" docker exec "$RUNNER" mkdir -p "$IN_RUNNER/scripts" "$RUN_OUT"
