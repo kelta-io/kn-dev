@@ -491,7 +491,7 @@ function attribute(tag: string, name: string): string | null {
 
 /** Gives user `userId` a password through a claim link the admin mints, as a browser does. Never prints the link. */
 async function claim(playwright: PlaywrightWorkerArgs['playwright'], request: APIRequestContext, userId: string): Promise<string> {
-  const minted = await credentialRequest(`${needIssuerBase()}/${tenantSlug()}/claim-links`, () => request.post(`${needIssuerBase()}/${tenantSlug()}/claim-links`, {
+  const mint = () => credentialRequest(`${needIssuerBase()}/${tenantSlug()}/claim-links`, () => request.post(`${needIssuerBase()}/${tenantSlug()}/claim-links`, {
     data: JSON.stringify({ data: { type: 'claim-links', attributes: { userId } } }),
     headers: {
       Accept: 'application/vnd.api+json',
@@ -501,6 +501,15 @@ async function claim(playwright: PlaywrightWorkerArgs['playwright'], request: AP
     failOnStatusCode: false,
     maxRedirects: 0,
   }), "POST");
+  // Identity answers 503 while core's admission of the minter is busy (the tenant converges after
+  // a grant edit: gate 42859896247, all-in-one). A new mint supersedes any earlier link, so the
+  // fixture asks again for up to 15 s, as createProfile does.
+  const deadline = Date.now() + 15_000;
+  let minted = await mint();
+  while (minted.status() === 503 && Date.now() < deadline) {
+    await sleep(250);
+    minted = await mint();
+  }
   expect(minted.status(), 'mint a claim link').toBe(201);
   const body: unknown = JSON.parse(await credentialText(minted));
   const data = isRecord(body) && isRecord(body.data) ? body.data : {};
