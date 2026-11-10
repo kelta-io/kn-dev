@@ -345,7 +345,7 @@ impl Policies {
             )
         }) else {
             audit::authz_error(&route.id, "no usable route policies");
-            return Err(EdgeError::AccessDenied);
+            return Err(EdgeError::PolicyUnavailable);
         };
         verdict_result(route, verdict, || self.fingerprint())
     }
@@ -640,7 +640,8 @@ mod tests {
         let route = testing::route("core.api", "/api/**");
         assert_eq!(
             policies.check(&route, &principal(&["API_ACCESS"], "INTERNAL")),
-            Err(EdgeError::AccessDenied)
+            Err(EdgeError::PolicyUnavailable),
+            "a closed set cannot decide: 503, never the retained set"
         );
     }
 }

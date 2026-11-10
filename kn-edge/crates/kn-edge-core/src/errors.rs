@@ -51,7 +51,7 @@ pub enum EdgeError {
     UserNotActive,
     /// `403`: the route check denied by default; the route names this permission.
     InsufficientPermissions(String),
-    /// `403`: a `forbid`, an evaluation error, or a request Cedar refused to build.
+    /// `403`: an evaluation error or a request Cedar refused to build, on a usable snapshot.
     AccessDenied,
     /// `403 FORBIDDEN`: the route check decided against the principal with no permission to name
     /// (a `forbid` policy, or a default deny on a route without a permission). It answers as
@@ -86,6 +86,12 @@ pub enum EdgeError {
     /// `502`: the upstream refused or reset before a response, or answered `101` on a route that
     /// denies upgrades.
     UpstreamUnavailable,
+    /// `503 SERVICE_UNAVAILABLE` with `Retry-After: 1`: the route check could not decide because
+    /// the tenant's policy snapshot or the platform set is not usable now (a refresh pending, a
+    /// resynchronization, a disconnected transport, a tenant not loaded yet; kn-dev spec p2/14 →
+    /// Convergence window). Never an allow and never an `access.denied` event: it answers as
+    /// [`EdgeError::ServiceUnavailable`], and the pipeline waits and decides again on it.
+    PolicyUnavailable,
     /// `503`: not ready; a key, principal or settings call failed; no shell address; a stale
     /// revocation view (with `Retry-After`).
     ServiceUnavailable {
@@ -133,7 +139,9 @@ impl EdgeError {
             EdgeError::HeadersTooLarge(_) => StatusCode::REQUEST_HEADER_FIELDS_TOO_LARGE,
             EdgeError::UpstreamUnavailable => StatusCode::BAD_GATEWAY,
             EdgeError::RateLimitExceeded | EdgeError::RateLimited(_) => StatusCode::TOO_MANY_REQUESTS,
-            EdgeError::ServiceUnavailable { .. } | EdgeError::RateLimitUnavailable => StatusCode::SERVICE_UNAVAILABLE,
+            EdgeError::PolicyUnavailable | EdgeError::ServiceUnavailable { .. } | EdgeError::RateLimitUnavailable => {
+                StatusCode::SERVICE_UNAVAILABLE
+            }
             EdgeError::UpstreamTimeout => StatusCode::GATEWAY_TIMEOUT,
         }
     }
@@ -161,7 +169,7 @@ impl EdgeError {
             EdgeError::UriTooLong(_) => "URI_TOO_LONG",
             EdgeError::HeadersTooLarge(_) => "REQUEST_HEADERS_TOO_LARGE",
             EdgeError::UpstreamUnavailable => "UPSTREAM_UNAVAILABLE",
-            EdgeError::ServiceUnavailable { .. } => "SERVICE_UNAVAILABLE",
+            EdgeError::PolicyUnavailable | EdgeError::ServiceUnavailable { .. } => "SERVICE_UNAVAILABLE",
             EdgeError::RateLimitExceeded | EdgeError::RateLimited(_) => "RATE_LIMIT_EXCEEDED",
             EdgeError::RateLimitUnavailable => "RATE_LIMIT_UNAVAILABLE",
             EdgeError::UpstreamTimeout => "UPSTREAM_TIMEOUT",
@@ -194,9 +202,10 @@ impl EdgeError {
             EdgeError::PayloadTooLarge(limit) => format!("The request body is larger than {limit} bytes"),
             EdgeError::UriTooLong(limit) => format!("The request target is longer than {limit} bytes"),
             EdgeError::HeadersTooLarge(limit) => format!("The request headers are larger than {limit} bytes"),
-            EdgeError::UpstreamUnavailable | EdgeError::ServiceUnavailable { .. } | EdgeError::RateLimitUnavailable => {
-                "The service is unavailable".into()
-            }
+            EdgeError::UpstreamUnavailable
+            | EdgeError::PolicyUnavailable
+            | EdgeError::ServiceUnavailable { .. }
+            | EdgeError::RateLimitUnavailable => "The service is unavailable".into(),
             EdgeError::RateLimitExceeded | EdgeError::RateLimited(_) => "Too many requests".into(),
             EdgeError::UpstreamTimeout => "The service did not answer in time".into(),
         }
@@ -310,7 +319,10 @@ pub fn render(error: &EdgeError, request_id: &str, path: &str, json_api: bool) -
     {
         headers.insert(RETRY_AFTER, HeaderValue::from(*seconds));
     }
-    if matches!(error, EdgeError::RateLimitExceeded | EdgeError::RateLimitUnavailable) {
+    if matches!(
+        error,
+        EdgeError::PolicyUnavailable | EdgeError::RateLimitExceeded | EdgeError::RateLimitUnavailable
+    ) {
         headers.insert(RETRY_AFTER, HeaderValue::from(1));
     }
     if let EdgeError::RateLimited(denial) = error {
@@ -437,6 +449,7 @@ mod tests {
             EdgeError::UpstreamUnavailable,
             EdgeError::UNAVAILABLE,
             EdgeError::ServiceUnavailable { retry_after: Some(1) },
+            EdgeError::PolicyUnavailable,
             EdgeError::RateLimitExceeded,
             EdgeError::RateLimitUnavailable,
             EdgeError::UpstreamTimeout,
@@ -538,5 +551,18 @@ mod tests {
             false,
         );
         assert_eq!(reply.headers[RETRY_AFTER], "1");
+    }
+
+    /// Spec p2/14 → Convergence window: a route check that could not decide answers what any
+    /// retryable outage answers, never the `403` of a decision.
+    #[test]
+    fn an_undecided_route_check_is_503_with_retry_after() {
+        let reply = render(&EdgeError::PolicyUnavailable, "rid", "/acme/api/users", true);
+        assert_eq!(reply.status, StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(reply.headers[RETRY_AFTER], "1");
+        let b = body(&reply);
+        assert_eq!(b["errors"][0]["code"], "SERVICE_UNAVAILABLE");
+        assert_eq!(b["errors"][0]["detail"], "The service is unavailable");
+        assert!(!reply.close);
     }
 }

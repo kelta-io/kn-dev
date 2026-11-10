@@ -1701,8 +1701,9 @@ impl Edge {
 
     /// Records the route check's final answer when it is a decision against `user` (kn-dev spec
     /// p2/11 → Edge reports). It runs after confirm-before-deny, so a deny that a refresh turned
-    /// around records nothing; a check that could not decide is [`EdgeError::AccessDenied`] and
-    /// records nothing either. It never changes or delays the answer (R8).
+    /// around records nothing; a check that could not decide ([`EdgeError::AccessDenied`] for a
+    /// Cedar error, [`EdgeError::PolicyUnavailable`] for a snapshot that is not usable) records
+    /// nothing either. It never changes or delays the answer (R8).
     fn report_denial(
         &self,
         caller: &Caller<'_>,
@@ -1737,6 +1738,12 @@ impl Edge {
     /// The principal and route check, with spec p2/14's confirm-before-deny: a deny is asked of
     /// core's durable head first, and a snapshot that is behind it is refreshed and the check is
     /// run once more on the published one. Any other answer, and a deny at the head, stands.
+    ///
+    /// A check that could not decide ([`EdgeError::PolicyUnavailable`]) is never turned into a
+    /// deny: while a refresh is pending it waits for the publication and decides again; when the
+    /// snapshot published while the check read it, it decides once more on what is installed now;
+    /// anything else (a disconnected transport, a tenant not loaded, a wait of `0`) answers `503`
+    /// with `Retry-After: 1`.
     async fn authorize_confirmed(
         &self,
         tenant: Uuid,
@@ -1751,26 +1758,41 @@ impl Edge {
                 Err(EdgeError::AccessDenied | EdgeError::PolicyDenied(_) | EdgeError::InsufficientPermissions(_))
             )
         };
+        let policies = &self.inner.tenant_policies;
         let mut first = self
             .inner
             .principals
             .authorize(tenant, user, platform, &mut check)
             .await;
-        // A config event can close the snapshot again between the wait and the check: a deny
-        // taken while a refresh is pending again is not a decision, so wait and decide anew.
+        // A config event can close the snapshot again between the wait and the check: an answer
+        // taken while a refresh is pending is not a decision, so wait and decide anew. An
+        // undecided answer with nothing pending may be a snapshot that published during the
+        // check: one more check decides on it, and a second such answer stands as `503`.
+        let mut rechecked = false;
         for _ in 0..8 {
-            if !denied(&first) || !self.inner.tenant_policies.refresh_pending(tenant) {
+            let undecided = matches!(first, Err(EdgeError::PolicyUnavailable));
+            if !undecided && !denied(&first) {
                 break;
             }
-            self.inner.tenant_policies.settled(tenant, wait).await?;
+            if policies.refresh_pending(tenant) {
+                if wait.is_zero() {
+                    break;
+                }
+                policies.settled(tenant, wait).await?;
+                rechecked = false;
+            } else if !undecided || rechecked {
+                break;
+            } else {
+                rechecked = true;
+            }
             first = self
                 .inner
                 .principals
                 .authorize(tenant, user, platform, &mut check)
                 .await;
         }
-        if denied(&first) && self.inner.tenant_policies.confirm_behind(tenant).await {
-            self.inner.tenant_policies.settled(tenant, wait).await?;
+        if denied(&first) && policies.confirm_behind(tenant).await {
+            policies.settled(tenant, wait).await?;
             return self
                 .inner
                 .principals
@@ -3003,14 +3025,13 @@ mod tests {
             "object/route grants cannot bypass current API_ACCESS"
         );
         assert_eq!(builder.core.principal_calls(), calls);
-        // Observed transport loss: nothing to wait for, so admission closes at once with 403.
+        // Observed transport loss: nothing to wait for, so admission closes at once, with the
+        // retryable 503 of a check that cannot decide, never an allow.
         edge.tenant_policies().set_test_connected(false);
         edge.invalidate_authorization();
-        assert_eq!(
-            reply(edge.decide(&head, Phase::Ready).await).status,
-            403,
-            "observed loss closes otherwise warm admission"
-        );
+        let closed = reply(edge.decide(&head, Phase::Ready).await);
+        assert_eq!(closed.status, 503, "observed loss closes otherwise warm admission");
+        assert_eq!(closed.headers.get("retry-after").unwrap(), "1");
     }
 
     fn route_policy_event() -> kn_nats::config::ConfigDelivery {
@@ -3125,10 +3146,10 @@ mod tests {
         }
     }
 
-    /// A wait of `0` and a disconnected transport keep their immediate answer in the window: a
-    /// deny, never the old set.
+    /// A wait of `0` and a disconnected transport keep their immediate answer in the window: the
+    /// retryable `503` of a check that cannot decide, never the old set and never a `403`.
     #[tokio::test]
-    async fn route_policy_event_without_a_wait_denies_at_once() {
+    async fn route_policy_event_without_a_wait_is_503_at_once() {
         for disconnect in [false, true] {
             let builder = EdgeBuilder::new();
             if !disconnect {
@@ -3147,7 +3168,11 @@ mod tests {
             if disconnect {
                 edge.tenant_policies().set_test_connected(false);
             }
-            assert_eq!(reply(edge.decide(&head, Phase::Ready).await).status, 403);
+            let started = tokio::time::Instant::now();
+            let answer = reply(edge.decide(&head, Phase::Ready).await);
+            assert_eq!(answer.status, 503, "disconnect: {disconnect}");
+            assert_eq!(answer.headers.get("retry-after").unwrap(), "1");
+            assert!(started.elapsed() < Duration::from_secs(1), "no wait");
             release.notify_one();
             let _ = event.await.unwrap();
         }
@@ -3186,6 +3211,195 @@ mod tests {
                 "backstop first: {backstop_first}, backstop {backstop:?}, event {event:?}"
             );
         }
+    }
+
+    /// The route check through [`Edge::authorize_confirmed`] for the builder's user, with
+    /// `script` deciding each call: `Some` answers for the check, `None` runs the real one.
+    async fn confirmed(
+        edge: &Edge,
+        builder: &EdgeBuilder,
+        mut script: impl FnMut(usize) -> Option<Result<(), EdgeError>>,
+    ) -> (Result<(), EdgeError>, usize) {
+        let route = testing::route("core.api", "/api/**");
+        let platform = edge.inner.settings.platform();
+        let mut calls = 0;
+        let answer = edge
+            .authorize_confirmed(builder.tenant, builder.user, &platform, |principal| {
+                calls += 1;
+                script(calls).unwrap_or_else(|| {
+                    edge.tenant_policies()
+                        .check(edge.policies(), &route, principal, AMR_OIDC)
+                })
+            })
+            .await;
+        (answer, calls)
+    }
+
+    /// Gate 42808228438 (split): the check read a closed snapshot that published before the
+    /// pipeline looked again. Nothing was pending by then, so the deny taken on the closed
+    /// snapshot stood as `403`. An undecided answer is checked once more, on the installed one.
+    #[tokio::test]
+    async fn a_snapshot_published_during_the_check_is_decided_again() {
+        let builder = EdgeBuilder::new();
+        let edge = builder.build_loaded().await;
+        let (answer, calls) = confirmed(&edge, &builder, |call| {
+            (call == 1).then_some(Err(EdgeError::PolicyUnavailable))
+        })
+        .await;
+        assert_eq!((answer, calls), (Ok(()), 2));
+        // The same race, ending in a revoke: the second check decides, and its deny is a `403`.
+        builder.core.set_principal_permissions(builder.user, &[]);
+        edge.tenant_policies().load_all().await.unwrap();
+        let (answer, calls) = confirmed(&edge, &builder, |call| {
+            (call == 1).then_some(Err(EdgeError::PolicyUnavailable))
+        })
+        .await;
+        assert_eq!(answer, Err(EdgeError::InsufficientPermissions("API_ACCESS".into())));
+        assert_eq!(calls, 2);
+    }
+
+    /// An undecided answer with nothing pending (a lost transport, a tenant not loaded here) is
+    /// checked once more, then answers `503`: no loop, no wait, no `403`, no allow.
+    #[tokio::test]
+    async fn an_undecided_check_with_nothing_pending_is_503_after_one_more_check() {
+        let builder = EdgeBuilder::new();
+        let edge = builder.build_loaded().await;
+        let (answer, calls) = confirmed(&edge, &builder, |_| Some(Err(EdgeError::PolicyUnavailable))).await;
+        assert_eq!((answer, calls), (Err(EdgeError::PolicyUnavailable), 2));
+        edge.tenant_policies().set_test_connected(false);
+        let started = tokio::time::Instant::now();
+        let (answer, calls) = confirmed(&edge, &builder, |_| None).await;
+        assert_eq!((answer, calls), (Err(EdgeError::PolicyUnavailable), 2));
+        assert!(
+            started.elapsed() < Duration::from_secs(1),
+            "a lost transport is not waited for"
+        );
+        assert_eq!(
+            builder.core.authz_head_calls(),
+            0,
+            "an undecided answer never asks for the head"
+        );
+    }
+
+    /// A snapshot that closes after the pre-check wait is waited for inside the confirm loop and
+    /// decided on the publication, not answered from the closed one.
+    #[tokio::test]
+    async fn a_snapshot_closed_at_the_check_is_waited_for_then_decided() {
+        let builder = EdgeBuilder::new();
+        let edge = builder.build_loaded().await;
+        let installed = edge.tenant_policies().version(builder.tenant).unwrap().0;
+        edge.tenant_policies()
+            .invalidate(builder.tenant, installed + 1)
+            .unwrap();
+        let policies = edge.tenant_policies().clone();
+        let core = builder.core.clone();
+        let (tenant, user) = (builder.tenant, builder.user);
+        let publish = tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            let principal = core.principal(tenant, user).await.unwrap();
+            core.set_tenant_policy_document(
+                tenant,
+                crate::tenant_policies::test_document(
+                    tenant,
+                    installed + 1,
+                    std::collections::BTreeMap::from([(
+                        principal.profile_id.unwrap(),
+                        ["API_ACCESS".to_owned()].into(),
+                    )]),
+                ),
+            );
+            policies.reload(tenant).await.unwrap();
+        });
+        let (answer, calls) = confirmed(&edge, &builder, |_| None).await;
+        publish.await.unwrap();
+        assert_eq!((answer, calls), (Ok(()), 2));
+        assert_eq!(edge.tenant_policies().version(builder.tenant).unwrap().0, installed + 1);
+    }
+
+    /// With the wait disabled, a closed tenant snapshot answers at once, and the answer is the
+    /// retryable `503`, not the `403` of a decision; nothing is reported as a denial.
+    #[tokio::test]
+    async fn a_closed_tenant_snapshot_without_a_wait_is_503_at_once() {
+        let builder = EdgeBuilder::new();
+        builder
+            .layers
+            .set_platform_value(settings::TENANT_POLICY_REFRESH_WAIT, json!(0));
+        let edge = builder.build_loaded().await;
+        let head = testing::authorized(&builder, "GET", "/acme/api/users", &[]);
+        assert!(matches!(edge.decide(&head, Phase::Ready).await, Decision::Forward(_)));
+        let installed = edge.tenant_policies().version(builder.tenant).unwrap().0;
+        edge.tenant_policies()
+            .invalidate(builder.tenant, installed + 1)
+            .unwrap();
+        let answer = reply(edge.decide(&head, Phase::Ready).await);
+        assert_eq!(
+            (answer.status.as_u16(), code(&answer).as_str()),
+            (503, "SERVICE_UNAVAILABLE")
+        );
+        assert_eq!(answer.headers.get("retry-after").unwrap(), "1");
+        assert_eq!(edge.reporter().buffered(), 0);
+        builder.core.set_tenant_policy_document(
+            builder.tenant,
+            crate::tenant_policies::test_document(
+                builder.tenant,
+                installed + 1,
+                std::collections::BTreeMap::from([(
+                    builder
+                        .core
+                        .principal(builder.tenant, builder.user)
+                        .await
+                        .unwrap()
+                        .profile_id
+                        .unwrap(),
+                    ["API_ACCESS".to_owned()].into(),
+                )]),
+            ),
+        );
+        edge.tenant_policies().reload(builder.tenant).await.unwrap();
+        assert!(matches!(edge.decide(&head, Phase::Ready).await, Decision::Forward(_)));
+    }
+
+    /// Gate 42808228438: a tenant created through another replica is routable here at once (core
+    /// answers its slug), before its policy snapshot loads. That is a convergence, not a decision:
+    /// `503` with `Retry-After: 1`, never a `403` or an allow, and no `access.denied`. Its
+    /// lifecycle event loads it, and the same request is then decided.
+    #[tokio::test]
+    async fn a_new_tenant_before_its_policy_load_is_503_then_decided() {
+        let builder = EdgeBuilder::new();
+        let edge = builder.build_loaded().await;
+        let tenant = builder.core.add_tenant("beta", "ACTIVE");
+        let user = builder.core.add_principal(tenant, "ACTIVE", &["API_ACCESS"]);
+        let issuer = format!("{}/beta", builder.issuer_base());
+        let token = builder.token_with(|claims| {
+            claims["iss"] = json!(issuer);
+            claims["aud"] = json!(format!("{issuer}/api"));
+            claims["tenant_id"] = json!(tenant.to_string());
+            claims["sub"] = json!(user.to_string());
+        });
+        let bearer = format!("Bearer {token}");
+        let head = testing::head("GET", "/beta/api/users", &[("authorization", &bearer)]);
+        let started = tokio::time::Instant::now();
+        let answer = reply(edge.decide(&head, Phase::Ready).await);
+        assert_eq!(
+            (answer.status.as_u16(), code(&answer).as_str()),
+            (503, "SERVICE_UNAVAILABLE")
+        );
+        assert_eq!(answer.headers.get("retry-after").unwrap(), "1");
+        assert!(
+            started.elapsed() < Duration::from_secs(1),
+            "nothing is pending, so nothing waits"
+        );
+        assert_eq!(edge.reporter().buffered(), 0);
+        edge.dispatcher()
+            .deliver(kn_nats::testing::config_delivery(
+                "tenants",
+                None,
+                tenant,
+                kn_nats::config::ConfigChange::Created,
+            ))
+            .await
+            .unwrap();
+        assert!(matches!(edge.decide(&head, Phase::Ready).await, Decision::Forward(_)));
     }
 
     /// `reloaded` may follow lost state (a gap, a reconnect, a failed delivery): unlike the event,

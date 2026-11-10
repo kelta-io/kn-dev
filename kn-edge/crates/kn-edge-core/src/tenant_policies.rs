@@ -832,28 +832,38 @@ impl TenantPolicies {
 
     /// Both policy sets use the same bound entities and current profile grant names. The
     /// principal cache contributes identity/status and the separate trusted admin fact only.
+    ///
+    /// Only a usable, current snapshot decides: a deny there is `403`. A snapshot that cannot
+    /// decide now (transport disconnected, follower resynchronizing, entry or document not loaded,
+    /// closed or below its minimum, the platform set closed) is [`EdgeError::PolicyUnavailable`],
+    /// `503` with `Retry-After: 1`: fail closed, but a client retries a convergence instead of
+    /// taking it for a denial (kn-dev spec p2/14 → Convergence window).
     pub fn check(&self, platform: &Policies, route: &Route, principal: &Principal, amr: &str) -> Result<(), EdgeError> {
         let refused = |reason: &str| {
             audit::authz_error(&route.id, reason);
             EdgeError::AccessDenied
         };
+        let unavailable = |reason: &str| {
+            audit::authz_error(&route.id, reason);
+            EdgeError::PolicyUnavailable
+        };
         if !self.connected() {
-            return Err(refused("tenant policy transport disconnected"));
+            return Err(unavailable("tenant policy transport disconnected"));
         }
         let state = self
             .state
             .read()
-            .map_err(|_| refused("tenant policy state lock unavailable"))?;
+            .map_err(|_| unavailable("tenant policy state lock unavailable"))?;
         let entry = state
             .tenants
             .get(&principal.tenant_id)
-            .ok_or_else(|| refused("tenant policy entry missing"))?;
+            .ok_or_else(|| unavailable("tenant policy entry missing"))?;
         let compiled = entry
             .compiled
             .as_ref()
-            .ok_or_else(|| refused("tenant policy snapshot missing"))?;
+            .ok_or_else(|| unavailable("tenant policy snapshot missing"))?;
         if !state.ready || !entry.usable || compiled.generation < entry.minimum {
-            return Err(refused(&format!(
+            return Err(unavailable(&format!(
                 "tenant policy snapshot unusable: ready={}, usable={}, installed={}, minimum={}, tenant_epoch={}, follower_epoch={}",
                 state.ready, entry.usable, compiled.generation, entry.minimum, entry.epoch, state.epoch
             )));
@@ -873,7 +883,7 @@ impl TenantPolicies {
             .map_err(|_| refused("tenant policy request binding refused"))?;
         let platform_result = platform
             .with_set(|set| authz::evaluate_request(set, &request, &entities))
-            .ok_or_else(|| refused("platform route policy snapshot unavailable"))?;
+            .ok_or_else(|| unavailable("platform route policy snapshot unavailable"))?;
         authz::verdict_result(route, platform_result, || platform.fingerprint())?;
         authz::verdict_result(
             route,
@@ -1036,7 +1046,7 @@ mod tests {
         assert_eq!(fixture.check(), Ok(()));
         fixture.policies.invalidate(fixture.tenant, 6).unwrap();
         let logs = testing::capture_logs(|| {
-            assert_eq!(fixture.check(), Err(EdgeError::AccessDenied));
+            assert_eq!(fixture.check(), Err(EdgeError::PolicyUnavailable));
         });
         assert!(logs.contains("authz.error"));
         assert!(logs.contains("tenant policy snapshot unusable"));
@@ -1052,7 +1062,7 @@ mod tests {
         }
         fixture.policies.set_test_connected(false);
         let logs = testing::capture_logs(|| {
-            assert_eq!(fixture.check(), Err(EdgeError::AccessDenied));
+            assert_eq!(fixture.check(), Err(EdgeError::PolicyUnavailable));
         });
         assert!(logs.contains("tenant policy transport disconnected"));
     }
@@ -1280,12 +1290,130 @@ mod tests {
         fixture.policies.reload(fixture.tenant).await.unwrap();
     }
 
+    /// Spec p2/14 → Convergence window: a check that cannot decide answers what a retryable
+    /// outage answers (`503`, `Retry-After: 1`), never the `403` of a decision.
+    fn undecided(answer: Result<(), EdgeError>, state: &str) {
+        assert_eq!(answer, Err(EdgeError::PolicyUnavailable), "{state}");
+        let reply = crate::errors::render(&EdgeError::PolicyUnavailable, "rid", "/acme/api/users", true);
+        assert_eq!(reply.status.as_u16(), 503, "{state}");
+        assert_eq!(reply.headers[http::header::RETRY_AFTER], "1", "{state}");
+    }
+
+    #[tokio::test]
+    async fn a_disconnected_transport_is_503_not_403() {
+        let fixture = Fixture::new().await;
+        warm(&fixture, 5).await;
+        fixture.policies.set_test_connected(false);
+        undecided(fixture.check(), "transport disconnected");
+    }
+
+    #[tokio::test]
+    async fn a_resynchronizing_follower_is_503_not_403() {
+        let fixture = Fixture::new().await;
+        warm(&fixture, 5).await;
+        fixture.policies.follower_lost();
+        undecided(fixture.check(), "follower not ready");
+    }
+
+    #[tokio::test]
+    async fn a_closed_behind_or_failed_snapshot_is_503_not_403() {
+        let fixture = Fixture::new().await;
+        warm(&fixture, 5).await;
+        fixture.policies.invalidate(fixture.tenant, 0).unwrap();
+        undecided(fixture.check(), "closed by an event without a revision");
+        warm(&fixture, 5).await;
+        fixture.policies.invalidate(fixture.tenant, 6).unwrap();
+        undecided(fixture.check(), "below its minimum");
+        let mut refused = fixture.doc(6, &["API_ACCESS", "SYNTHETIC_ROUTE"]);
+        refused.input_hash = "invalid".into();
+        fixture.core.set_tenant_policy_document(fixture.tenant, refused);
+        assert!(fixture.policies.reload(fixture.tenant).await.is_err());
+        undecided(fixture.check(), "a failed reload");
+    }
+
+    #[tokio::test]
+    async fn a_tenant_not_loaded_here_is_503_not_403() {
+        let fixture = Fixture::new().await;
+        let other = fixture.core.add_tenant("beta", "ACTIVE");
+        let user = fixture
+            .core
+            .add_principal(other, "ACTIVE", &["API_ACCESS", "SYNTHETIC_ROUTE"]);
+        let principal = fixture.core.principal(other, user).await.unwrap();
+        let check = || {
+            fixture
+                .policies
+                .check(&fixture.platform, &fixture.route, &principal, "oidc")
+        };
+        undecided(check(), "no entry: the tenant was created after the last load");
+        fixture.policies.invalidate(other, 0).unwrap();
+        undecided(check(), "an entry with no published document");
+    }
+
+    #[tokio::test]
+    async fn a_closed_platform_set_is_503_not_403() {
+        let fixture = Fixture::new().await;
+        warm(&fixture, 5).await;
+        fixture.core.set_policies(2, "not cedar");
+        assert!(
+            fixture
+                .platform
+                .apply(&kn_nats::testing::reloaded_delivery())
+                .await
+                .is_err()
+        );
+        undecided(fixture.check(), "the platform set is closed");
+    }
+
+    /// The other side: on a usable, current snapshot every refusal is a `403`.
+    #[tokio::test]
+    async fn only_a_usable_snapshot_answers_403() {
+        let fixture = Fixture::new().await;
+        warm(&fixture, 5).await;
+        assert_eq!(fixture.check(), Ok(()));
+        fixture
+            .core
+            .set_tenant_policy_document(fixture.tenant, fixture.doc(6, &["API_ACCESS"]));
+        fixture.policies.reload(fixture.tenant).await.unwrap();
+        assert_eq!(
+            fixture.check(),
+            Err(EdgeError::InsufficientPermissions("SYNTHETIC_ROUTE".into())),
+            "a revoked grant"
+        );
+        let mut moved = fixture.principal.clone();
+        moved.profile_id = Some(Uuid::now_v7());
+        assert_eq!(
+            fixture
+                .policies
+                .check(&fixture.platform, &fixture.route, &moved, "oidc"),
+            Err(EdgeError::AccessDenied),
+            "a profile the current snapshot does not hold"
+        );
+        let mut inactive = fixture.principal.clone();
+        inactive.status = "SUSPENDED".into();
+        assert_eq!(
+            fixture
+                .policies
+                .check(&fixture.platform, &fixture.route, &inactive, "oidc"),
+            Err(EdgeError::AccessDenied),
+            "an inactive principal"
+        );
+        for error in [
+            EdgeError::InsufficientPermissions("SYNTHETIC_ROUTE".into()),
+            EdgeError::AccessDenied,
+        ] {
+            assert_eq!(
+                crate::errors::render(&error, "rid", "/acme/api/users", true).status,
+                403
+            );
+        }
+    }
+
     #[tokio::test]
     async fn request_waits_for_pending_refresh_then_checks_the_published_snapshot() {
         let fixture = Fixture::new().await;
         warm(&fixture, 5).await;
         fixture.policies.invalidate(fixture.tenant, 6).unwrap();
-        assert_eq!(fixture.check(), Err(EdgeError::AccessDenied));
+        assert_eq!(fixture.check(), Err(EdgeError::PolicyUnavailable));
         let waiting = tokio::spawn({
             let policies = fixture.policies.clone();
             let tenant = fixture.tenant;
@@ -1312,8 +1440,8 @@ mod tests {
         );
         assert_eq!(
             fixture.check(),
-            Err(EdgeError::AccessDenied),
-            "the old grant is never served"
+            Err(EdgeError::PolicyUnavailable),
+            "the old grant is never served, and the closed snapshot is no deny"
         );
     }
 
@@ -1342,7 +1470,7 @@ mod tests {
         warm(&fixture, 5).await;
         fixture.policies.invalidate(fixture.tenant, 6).unwrap();
         assert_eq!(fixture.policies.settled(fixture.tenant, Duration::ZERO).await, Ok(()));
-        assert_eq!(fixture.check(), Err(EdgeError::AccessDenied));
+        assert_eq!(fixture.check(), Err(EdgeError::PolicyUnavailable));
     }
 
     #[tokio::test]
@@ -1360,7 +1488,7 @@ mod tests {
         fixture.policies.follower_lost();
         let ended = tokio::time::timeout(Duration::from_secs(2), waiting).await;
         assert_eq!(ended.unwrap().unwrap(), Ok(()));
-        assert_eq!(fixture.check(), Err(EdgeError::AccessDenied));
+        assert_eq!(fixture.check(), Err(EdgeError::PolicyUnavailable));
     }
 
     /// One failed reload recreates the config consumer and reloads every tenant: the follower is
@@ -1372,7 +1500,7 @@ mod tests {
         let fixture = Fixture::new().await;
         warm(&fixture, 5).await;
         fixture.policies.follower_lost();
-        assert_eq!(fixture.check(), Err(EdgeError::AccessDenied));
+        assert_eq!(fixture.check(), Err(EdgeError::PolicyUnavailable));
         let waiting = tokio::spawn({
             let policies = fixture.policies.clone();
             let tenant = fixture.tenant;
@@ -1397,7 +1525,7 @@ mod tests {
                 .await,
             Err(EdgeError::ServiceUnavailable { retry_after: Some(1) })
         );
-        assert_eq!(fixture.check(), Err(EdgeError::AccessDenied));
+        assert_eq!(fixture.check(), Err(EdgeError::PolicyUnavailable));
     }
 
     #[tokio::test]

@@ -261,8 +261,9 @@ best-effort: a denial answers the same whatever happens to its report, and its l
 
 - **What counts.** Only the check's final decision, after confirm-before-deny: the route's
   permission missing (`InsufficientPermissions`) or a policy deciding against the caller
-  (`PolicyDenied`). A check that could not decide (`AccessDenied`: a closed snapshot, a Cedar error,
-  a refresh that failed), a refused credential and an upstream's own `403` report nothing.
+  (`PolicyDenied`). A check that could not decide (`AccessDenied`: a Cedar error;
+  `PolicyUnavailable`, answered `503` with `Retry-After: 1`: a closed snapshot, a refresh that
+  failed, a lost transport), a refused credential and an upstream's own `403` report nothing.
 - **Windows.** One window per tenant, user, client address, route, method, authentication method
   and permission or policy set, for `edge.audit.coalesce-seconds`: a first event at once, a closed
   event with `repeats` after the deadline. `User-Agent` is no dimension. A process holds at most

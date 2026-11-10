@@ -120,8 +120,8 @@ async fn a_policy_denial_has_no_permission() {
     assert_eq!(details(&items[0])["permission"], json!(null));
 }
 
-/// Spec p2/11 → Producer proof: a check that could not decide is no route denial. It answers as
-/// before and reports nothing.
+/// Spec p2/11 → Producer proof: a check that could not decide is no route denial. It answers
+/// `503` (spec p2/14 → Convergence window) and reports nothing.
 #[tokio::test]
 async fn a_closed_snapshot_is_not_a_denial() {
     let builder = EdgeBuilder::new();
@@ -129,7 +129,7 @@ async fn a_closed_snapshot_is_not_a_denial() {
     edge.tenant_policies().set_test_connected(false);
     edge.invalidate_authorization();
     let head = testing::authorized(&builder, "GET", "/acme/api/users", &[]);
-    assert_eq!(reply(edge.decide(&head, Phase::Ready).await).status, 403);
+    assert_eq!(reply(edge.decide(&head, Phase::Ready).await).status, 503);
     assert_eq!(edge.reporter().buffered(), 0);
     assert_eq!(edge.reporter().open_windows(), 0);
 }

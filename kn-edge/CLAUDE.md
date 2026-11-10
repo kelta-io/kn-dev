@@ -156,14 +156,20 @@ It decides nothing itself.
 - **Never log a token, an assertion, a key or a header value.** `RequestHead`, `ForwardPlan` and
   `Signer` print no header value, no query and no assertion in `Debug`. Audit events name the
   reason, never the credential.
-- **`PolicyDenied` and `InsufficientPermissions` are decisions; `AccessDenied` is not.** All three
-  answer `403`, but only a decision is an `access.denied` audit event (kn-dev spec p2/11). A check
-  that could not decide (a closed snapshot, a Cedar error) must stay `AccessDenied`, and
-  `Edge::report_denial` runs on the check's final answer, after confirm-before-deny. The report
-  never changes or delays an answer: `Reporter::record` takes a short lock and makes no call.
+- **`PolicyDenied` and `InsufficientPermissions` are decisions; `AccessDenied` and
+  `PolicyUnavailable` are not.** The first three answer `403`, but only a decision is an
+  `access.denied` audit event (kn-dev spec p2/11). A Cedar error on a usable snapshot stays
+  `AccessDenied`. A snapshot that cannot decide now (transport disconnected, follower
+  resynchronizing, tenant entry or document not loaded, closed or below its minimum, platform set
+  closed) is `PolicyUnavailable`: `503 SERVICE_UNAVAILABLE` with `Retry-After: 1`, never `403`
+  (kn-dev spec p2/14 → Convergence window). `Edge::authorize_confirmed` waits on a pending refresh
+  and checks again when the snapshot published during the check, so a convergence never stands as
+  a deny. `Edge::report_denial` runs on the check's final answer, after confirm-before-deny. The
+  report never changes or delays an answer: `Reporter::record` takes a short lock and makes no call.
 - **Fail closed.** A refused first route table, policy set or a missing bucket keeps the edge
-  not ready. Any Cedar construction or evaluation error is `403 Access denied`. A setting outside
-  its schema reads as the compiled default.
+  not ready. Any Cedar construction or evaluation error is `403 Access denied`; a snapshot that
+  is not usable is `503`, and neither is ever an allow. A setting outside its schema reads as the
+  compiled default.
 - **Tests use fake names only** (`acme`, `app.example.test`, `auth.example.test`); keys are
   generated at test time (`testing.rs`).
 
@@ -278,8 +284,9 @@ created. Actual hosted publication and full candidate-gate validation remain sep
 P2/14 closed tenant admission emits the existing bounded internal `authz.error` audit event
 with a static stage. Snapshot unavailability records only ready/usable, installed/minimum
 revision and local/follower epoch integers; it excludes principal IDs, grants, policy text and
-credentials. Public denial behavior is unchanged. This distinguishes observed invalidation
-from an actual Cedar policy denial during real-process integration diagnosis.
+credentials. It distinguishes observed invalidation from an actual Cedar policy denial during
+real-process integration diagnosis; publicly, the first answers `503` with `Retry-After: 1`
+(`PolicyUnavailable`) and only the second `403`.
 
 P2/14 startup ordering: before Edge creates its config consumer, its supervised startup task
 checks Core's existing usable tenant-policy exports. Production Core makes those usable only
