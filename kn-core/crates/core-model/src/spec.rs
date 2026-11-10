@@ -534,9 +534,81 @@ pub struct FieldSpec {
     #[serde(default, skip_serializing_if = "is_false")]
     pub filled: bool,
     /// A change of this attribute changes access: a plan lists it and needs consent (spec p2/31
-    /// R21).
-    #[serde(default, skip_serializing_if = "is_false")]
-    pub access: bool,
+    /// R21; spec p3/05 C10). `true`, or only a change to or from the values `when` names (spec
+    /// p3/14 C1).
+    #[serde(default, skip_serializing_if = "Access::is_none")]
+    pub access: Access,
+}
+
+/// `access` of a field (`x-kn-access`): whether a change of the attribute changes access.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(untagged)]
+pub enum Access {
+    /// `true`: every change; `false` (the default): none.
+    Always(bool),
+    /// Only a change where the old or the new value has one of `when.in` at `when.pointer`.
+    When {
+        /// The condition.
+        when: AccessWhen,
+    },
+}
+
+impl Default for Access {
+    fn default() -> Self {
+        Access::Always(false)
+    }
+}
+
+/// The condition of a conditional [`Access`]: `pointer` into the attribute's value, and the
+/// values there that make a change an access change.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AccessWhen {
+    /// An RFC 6901 pointer into the attribute's value.
+    #[schemars(regex(pattern = r"^(/([^~/]|~[01])*)+$"))]
+    pub pointer: String,
+    /// The values at `pointer` that make a change an access change.
+    #[schemars(length(min = 1))]
+    #[serde(rename = "in")]
+    pub values: Vec<Value>,
+}
+
+impl Access {
+    /// Whether the attribute declares `x-kn-access` at all.
+    pub fn is_declared(&self) -> bool {
+        matches!(self, Access::Always(true) | Access::When { .. })
+    }
+
+    fn is_none(&self) -> bool {
+        !self.is_declared()
+    }
+
+    /// Whether a change from `before` to `after` (each `None` when absent: a create or a delete)
+    /// changes access. Equal values never do.
+    pub fn changes(&self, before: Option<&Value>, after: Option<&Value>) -> bool {
+        if before == after {
+            return false;
+        }
+        match self {
+            Access::Always(declared) => *declared,
+            Access::When { when } => [before, after].into_iter().flatten().any(|value| {
+                value
+                    .pointer(&when.pointer)
+                    .is_some_and(|found| when.values.contains(found))
+            }),
+        }
+    }
+
+    /// The `x-kn-access` annotation of a generated type schema.
+    pub fn annotation(&self) -> Option<Value> {
+        match self {
+            Access::Always(true) => Some(Value::Bool(true)),
+            Access::When { when } => Some(serde_json::json!({
+                "when": {"pointer": when.pointer, "in": when.values},
+            })),
+            _ => None,
+        }
+    }
 }
 
 // Keep package JSON values on the same published strict options contract as field rows.
@@ -581,7 +653,7 @@ impl FieldSpec {
             sidecar: None,
             replace_on_change: false,
             filled: false,
-            access: false,
+            access: Access::Always(false),
         }
     }
 

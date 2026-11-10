@@ -168,6 +168,25 @@ fn paths_follow_grammar() {
     assert!(problems[0].starts_with("route x.api: path /api/things:"));
 }
 
+/// Spec p3/14 C6: `hooks` is the webhook receiver's segment after a slug, so no route row takes
+/// it, and none of the packaged rows does.
+#[test]
+fn hooks_is_a_reserved_segment() {
+    assert!(RESERVED_FIRST_SEGMENTS.contains(&"hooks"));
+    for path in ["/hooks", "/hooks/orders", "/hooks/:flow"] {
+        assert_eq!(check_path(path), Err(PathProblem::Reserved), "{path}");
+    }
+    assert!(check_path("/webhooks").is_ok());
+    assert!(check_path("/setup/hooks").is_ok());
+    for route in core_routes() {
+        assert!(
+            route.path != "/hooks" && !route.path.starts_with("/hooks/"),
+            "{}",
+            route.path
+        );
+    }
+}
+
 #[test]
 fn bindings_name_path_parameters() {
     assert!(super::bindings_name_path_parameters(&core_routes()).is_empty());

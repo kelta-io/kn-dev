@@ -28,6 +28,7 @@ mod github;
 mod notify;
 pub mod platform;
 pub(crate) mod store;
+pub mod webhook;
 
 use std::sync::Arc;
 

@@ -93,6 +93,11 @@ sea-query = { version = "1.0.2", default-features = false, features = ["backend-
 sea-query-sqlx = { version = "0.9.1", default-features = false, features = ["sqlx-postgres", "with-uuid", "postgres-array"] }
 semver = "1"
 sha2 = "0.11"
+# Standard Webhooks signatures (spec p3/14 C8): HMAC-SHA256, compared in constant time, the key
+# zeroized after use.
+hmac = { version = "0.13", features = ["zeroize"] }
+subtle = "2.6"
+zeroize = { version = "1.8", features = ["std"] }
 clap = { version = "4.6", default-features = false, features = ["derive", "error-context", "help", "std", "usage"] }
 # Same version and features as kn-db's: `sqlx::migrate!` embeds the migrations at build time.
 sqlx = { version = "0.9", default-features = false, features = ["macros", "migrate", "postgres", "runtime-tokio", "uuid"] }

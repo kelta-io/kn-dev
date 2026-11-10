@@ -510,7 +510,7 @@ UI routes · table `ui_route` · core package · kind `config` · tenancy `tenan
 | `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
 | `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
 | `name` | `STRING` | `name` | required, unique, ≤ 100 chars, pattern `^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$` | The natural key that pages and redirects refer to. The first segment names the package (core., <module id>.), or tenant. for a tenant's own row. |
-| `path` | `STRING` | `path` | required, ≤ 200 chars, pattern `^(/\|(/([a-z0-9][a-z0-9._-]*\|:[a-z][a-zA-Z0-9]*))+)$` | Relative to /{slug}: / or segments, each a literal or a :parameter. The first segment is not api, auth, login, ui, ws, internal or actuator. |
+| `path` | `STRING` | `path` | required, ≤ 200 chars, pattern `^(/\|(/([a-z0-9][a-z0-9._-]*\|:[a-z][a-zA-Z0-9]*))+)$` | Relative to /{slug}: / or segments, each a literal or a :parameter. The first segment is not api, auth, hooks, login, ui, ws, internal or actuator. |
 | `area` | `STRING` | `area` | required, one of setup, app, portal | Who the route is for: INTERNAL callers get setup and app, PORTAL callers get portal. |
 | `chrome` | `STRING` | `chrome` | required, one of setup, app, none | The frame around the page. |
 | `target` | `JSON` | `target` | required | What the route renders: {kind: component \| redirect \| view, ref, params?} or {kind: external, url, newTab?} (kn-protocol ui-route-target.v1). |
@@ -840,7 +840,7 @@ Immutable: `name`.
 | `displayName` | `STRING` | `display_name` | required, ≤ 100 chars | The label the designer and the run history show. |
 | `description` | `STRING` | `description` | ≤ 1000 chars | What the flow is for. |
 | `active` | `BOOLEAN` | `active` | required, default `false` | True lets its trigger start it. Activation needs a runnable flow: a run-as user when the trigger type needs one, and no state type or tool that has not landed (FLOW_NOT_RUNNABLE). |
-| `trigger` | `JSON` | `trigger` | required | What starts it (kn-protocol flow-trigger.v1): a trigger-types key and its config, checked against that type's configSchema. |
+| `trigger` | `JSON` | `trigger` | required | What starts it (kn-protocol flow-trigger.v1): a trigger-types key and its config, checked against that type's configSchema. An access attribute only when the old or the new value has type webhook: a webhook flow is reachable from the internet and its runs act as runAs. |
 | `inputSchema` | `JSON` | `input_schema` |  | The JSON Schema (spec p1/04's subset) of a launch's input; a subflow tool's parameters. |
 | `outputSchema` | `JSON` | `output_schema` |  | The JSON Schema of the flow's result; a subflow tool's output. |
 | `signals` | `JSON` | `signals` |  | The signals its waits may wait for (kn-protocol flow-signals.v1, spec p3/08 C7): each member a signal name, with an optional description and payloadSchema (spec p1/04's subset). A signal wait naming no member is 422 FLOW_SIGNAL_UNDECLARED. |
@@ -870,7 +870,7 @@ Immutable: `flow`, `input`, `test`, `mode`, `retryOf`.
 | `flowVersion` | `INTEGER` | `flow_version` | system-maintained | The flow's metadata history version the run pinned (C3). |
 | `status` | `STRING` | `status` | ≤ 10 chars, pattern `^(QUEUED\|RUNNING\|WAITING\|SUCCEEDED\|FAILED\|CANCELLED)$` | QUEUED, RUNNING, WAITING, SUCCEEDED, FAILED or CANCELLED. A PATCH sets only CANCELLED (C12). |
 | `test` | `BOOLEAN` | `test` | default `false` | A test run (C18): runs an inactive flow's current version as its caller; listed only with filter[test]=true. |
-| `trigger` | `JSON` | `trigger` | system-maintained | How the run started (kn-protocol flow-run-trigger.v1): launch, schedule, retry, subflow, branch or item. |
+| `trigger` | `JSON` | `trigger` | system-maintained | How the run started (kn-protocol flow-run-trigger.v1): launch, schedule, retry, subflow, branch, item or webhook. |
 | `input` | `JSON` | `input` |  | The launch's input, at $.input of the run state, checked against the flow's inputSchema (C2). |
 | `output` | `JSON` | `output` | system-maintained | The final run state of a SUCCEEDED run. |
 | `error` | `JSON` | `error` | system-maintained | Why a FAILED run failed (kn-protocol flow-run-error.v1): {name, cause}. |
@@ -887,6 +887,7 @@ Immutable: `flow`, `input`, `test`, `mode`, `retryOf`.
 | `jobRun` | `LOOKUP` → `job-runs` | `job_run_id` | system-maintained | The flow.run job run that started it (C16). |
 | `chainDepth` | `INTEGER` | `chain_depth` | system-maintained | How many runs led to it through the events they caused (kn-dev spec p3/09 C10): 0 for a launch, a schedule or an event no run caused, the original's for a retry, the parent's for a child run. |
 | `triggerEvent` | `STRING` | `trigger_event` | system-maintained, ≤ 36 chars | The eventId of the event that started an event run (p3/09 C6); one run per flow and event. |
+| `triggerDelivery` | `STRING` | `trigger_delivery` | system-maintained, ≤ 256 chars, pattern `^[A-Za-z0-9_-]{1,256}$` | The verified webhook-id of the delivery that started a webhook run (spec p3/14 C10): unique per flow, so a redelivery starts no second run. A retry does not copy it. |
 
 ## `flow-run-steps`
 

@@ -98,6 +98,14 @@ and `secret`, with `Cache-Control: no-store`. It refuses with `422`:
 No handler or layer logs a request or answer body. A read sets `lastUsedAt` at most once a minute
 and counts `kn_vault_reads_total{capability, outcome}`.
 
+`flows.webhook` (spec p3/14 C5) is **verify-only**: it takes the material to check and answers
+`Verified` or `Refused`, never the secret. The webhook receiver calls it in process
+(`kn_core::vault::webhook::Capability`) with the flow from the URL: it opens the credential the
+flow's own `trigger.config.secret` names, of type `webhook-secret`, active, with a secret, whose
+`flow` is that flow; `core_vault::capabilities::flows_webhook` decodes the key into a zeroized
+buffer, compares every `v1` signature in constant time and drops the key. Only `Verified` sets
+`lastUsedAt`, counts `outcome="ok"` and is audited (below); `Refused` counts `outcome="refused"`
+and writes nothing, so a forged delivery leaves no trace on the credential.
 ### `config.git` (spec p3/15 C12)
 
 The second capability is in process: its one consumer is kn-core's git connector
@@ -127,8 +135,8 @@ over `vault.read-audit-window-seconds` (`platform_credential_read_window`). The 
 `platform-credential.read` entry with `coalescing.phase: first`. The window closes with a second
 entry, `phase: closed`, carrying `repeats` (the reads after the first, `0` included). The read that
 finds a window past its end closes it, and the background task `vault read windows` closes the rest.
-
-A tenant credential's reads (`config.git`) use the same windows in the tenant's
+A tenant credential's reads (`config.git`, and the verified reads of `flows.webhook` with the
+principal `system`) use the same windows in the tenant's
 `credential_read_window`, one per credential, capability, consumer and principal, audited
 `vault-credential.read` in the tenant's audit stream with the acting principal (the push's
 requester, or the drift writer). The background task `vault tenant read windows` closes them, one

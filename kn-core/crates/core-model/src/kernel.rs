@@ -125,7 +125,7 @@ impl Build for FieldSpec {
         self
     }
     fn access(mut self) -> Self {
-        self.access = true;
+        self.access = crate::spec::Access::Always(true);
         self
     }
 }

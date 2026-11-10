@@ -795,7 +795,10 @@ fn flow_access_defaults() {
     let collections = registry.get("collections").unwrap();
     let field = collections.field("flowAccess").unwrap();
     assert_eq!(field.spec.default, Some(json!("write")));
-    assert!(field.spec.access, "raising it lets flows write: a plan asks consent");
+    assert!(
+        field.spec.access.is_declared(),
+        "raising it lets flows write: a plan asks consent"
+    );
     assert_eq!(FlowAccess::parse("write"), FlowAccess::Write);
     assert_eq!(FlowAccess::parse("bogus"), FlowAccess::None);
 }

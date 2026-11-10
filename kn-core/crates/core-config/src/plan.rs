@@ -846,11 +846,12 @@ fn access_attributes(
     collection
         .fields
         .iter()
-        .filter(|f| f.spec.access)
+        .filter(|f| f.spec.access.is_declared())
         .filter(|f| {
             let old = before.map_or_else(|| default(f), |b| b.get(f.name()).cloned());
             let new = after.and_then(|a| a.get(f.name()).cloned());
-            old.or_else(|| default(f)) != new.or_else(|| default(f))
+            let (old, new) = (old.or_else(|| default(f)), new.or_else(|| default(f)));
+            f.spec.access.changes(old.as_ref(), new.as_ref())
         })
         .map(|f| f.name().to_owned())
         .collect()

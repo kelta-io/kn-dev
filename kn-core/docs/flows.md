@@ -9,10 +9,10 @@ The operator's side is
 
 | Type | Table | Who writes | What it is |
 |---|---|---|---|
-| `flows` | `flow` | `MANAGE_WORKFLOWS` | A flow: `name` (natural key), `displayName`, `description`, `active` (default `false`), `trigger`, `inputSchema`, `outputSchema`, `definition`, `runAs` (a user's email; an access attribute, spec p2/31 R21: a PAT sets or changes it only with the tenant's consent), `stepLogging` (`full`, `errors`, `none`), `timeoutSeconds`, `retentionDays` (1 to 3650), `signals` (`flow-signals.v1`: the signals its waits take, spec p3/08 C7), `layout` (the designer's canvas positions, kn-protocol `flows/flow-layout.v1`: a layout outside it is `400` at `/data/attributes/layout` with the schema's code; never read by the engine, spec p3/13 C5). |
+| `flows` | `flow` | `MANAGE_WORKFLOWS` | A flow: `name` (natural key), `displayName`, `description`, `active` (default `false`), `trigger`, `inputSchema`, `outputSchema`, `definition`, `runAs` (a user's email; an access attribute, spec p2/31 R21: a PAT sets or changes it only with the tenant's consent), `trigger` (an access attribute while the old or the new value is a `webhook`, spec p3/14 C1), `stepLogging` (`full`, `errors`, `none`), `timeoutSeconds`, `retentionDays` (1 to 3650), `signals` (`flow-signals.v1`: the signals its waits take, spec p3/08 C7), `layout` (the designer's canvas positions, kn-protocol `flows/flow-layout.v1`: a layout outside it is `400` at `/data/attributes/layout` with the schema's code; never read by the engine, spec p3/13 C5). |
 | `flow-tools` | `flow_tool` | packages; a tenant only kind `flow` | What a `task` state calls: `key`, `kind` (`core`, `port`, `flow`; `module`, `api-operation`, `script` reserved), `inputSchema`, `outputSchema`, `errors`, `triggerTypes`, `timeoutSeconds`, `maxTimeoutSeconds`, `retry`, `idempotent`, `configEditor` (a `components` key), `flow` (kind `flow`). |
-| `trigger-types` | `trigger_type` | packages only (read-only) | What starts a flow: `key`, `configSchema`, `requiresRunAs`, `inputSchemaAllowed` (whether a flow of the type may declare `inputSchema`, spec p3/13 C10), `runState`. The core package ships `manual` (`inputSchemaAllowed: true`) and `event` (`false`, spec p3/09). |
-| `flow-runs` | `flow_run` | `MANAGE_WORKFLOWS` (launch, retry, cancel); the engine | A run (log collection): `flow`, `flowName`, `flowVersion`, `status`, `test`, `trigger` (`flow-run-trigger.v1`), `input`, `output`, `error` (`flow-run-error.v1`), `actor`, `actorSource`, `queuedAt`, `startedAt`, `finishedAt`, `stepCount`, `waiting` (`{state, step, until, signal}` while `WAITING`, else `null`), `mode` and `retryOf` (a retry), `parentRun`, `jobRun`, `chainDepth` and `triggerEvent` (an event run, spec p3/09). |
+| `trigger-types` | `trigger_type` | packages only (read-only) | What starts a flow: `key`, `configSchema`, `requiresRunAs`, `inputSchemaAllowed` (whether a flow of the type may declare `inputSchema`, spec p3/13 C10), `runState`. The core package ships `manual` and `webhook` (spec p3/14), both `inputSchemaAllowed: true`, and `event` (`false`, spec p3/09). |
+| `flow-runs` | `flow_run` | `MANAGE_WORKFLOWS` (launch, retry, cancel); the engine | A run (log collection): `flow`, `flowName`, `flowVersion`, `status`, `test`, `trigger` (`flow-run-trigger.v1`), `input`, `output`, `error` (`flow-run-error.v1`), `actor`, `actorSource`, `queuedAt`, `startedAt`, `finishedAt`, `stepCount`, `waiting` (`{state, step, until, signal}` while `WAITING`, else `null`), `mode` and `retryOf` (a retry), `parentRun`, `jobRun`, `chainDepth` and `triggerEvent` (an event run, spec p3/09), `triggerDelivery` (a webhook run's verified `webhook-id`, unique per flow). |
 | `flow-run-steps` | `flow_run_step` | the engine only (read-only) | One attempt of one state: `run`, `sequence`, `stateName`, `stateType`, `tool`, `status` (`RUNNING`, `WAITING`, `SUCCEEDED`, `FAILED`, `CANCELLED`), `attempt`, `caught`, `retrying`, `input`, `output`, `truncated`, `error`, `startedAt`, `finishedAt`, `durationMs`. |
 | `flow-signals` | `flow_signal` | `MANAGE_WORKFLOWS` creates; the engine (log collection) | A signal sent to a root run (spec p3/08 C8–C14): `run`, `name`, `key`, `payload`, `status` (`PENDING`, `DELIVERED`, `DISCARDED`), `deliveredTo` (the wait's step), `deliveredAt`, `sentBy`. Never updated or deleted by a client; deleted with its run. |
 
@@ -323,3 +323,68 @@ of spec p3/03.
   and operator), `sort`, `fields`, `groupBy` and the measures that the collection lacks. A key
   with a dynamic value (`"amount.$"`) still names its field; a dynamic member is checked when the
   step runs. A literal that names no collection is the reference walker's `400 reference`.
+
+## Webhook flows (spec p3/14)
+
+A flow whose trigger is `{"type": "webhook", "config": {"secret": "<credential>"}}` is started by
+signed deliveries to `POST <platform.public-base-url>/<slug>/hooks/<flow name>`, its computed
+attribute `webhookUrl` (`null` for another trigger and while `platform.public-base-url` is blank).
+The sender signs with [Standard Webhooks](https://www.standardwebhooks.com/) v1; Svix-based
+senders do this already.
+
+- **The secret** is a `webhook-secret` credential (`docs/vault.md`): `properties.flow` the flow's
+  name, `secret.key` the sender's `whsec_…` (base64 of 24 to 64 bytes, else `400 format` at
+  `secret/key`). Paste the sender's secret, or make one (`echo "whsec_$(openssl rand -base64 32)"`)
+  and give it to the sender. Every vault rule holds: write-only, sealed, bound to `flow`, PAT
+  consent to set it.
+- **Saving the flow** (`vault::webhook`): the secret must exist and be a `webhook-secret`
+  (`400 reference` at `/data/attributes/trigger/config/secret`); an active flow needs it active,
+  set and bound to the flow (`webhookSecretUnavailable` there). The trigger needs a `runAs`.
+- **Who may act as the run-as user** (C4): whoever holds the secret starts runs as the flow's
+  `runAs`. Setting a secret or changing its `flow` needs the writer's profile to cover the bound
+  flow's run-as user (`400 runAsNotPermitted` at `/data/attributes/secret` or
+  `/data/attributes/properties/flow`); activating a webhook flow, changing its `runAs` or naming
+  another secret needs the secret's setter (`secretUpdatedBy`) to cover it (`runAsNotPermitted`
+  at `/data/attributes/trigger/config/secret`). An admin who changes the run-as user re-sets the
+  secret.
+- **While an active webhook flow names it**, a credential is not deactivated, cleared or rebound
+  (`409 IN_USE`); replacing the secret is allowed. It is not deleted while any webhook flow names
+  it (`409 IN_USE`).
+- **Rotation is led by the sender**: a Standard Webhooks sender signs with the old and the new
+  secret for a while (several `v1` entries), so paste the new one any time inside that window.
+  Replacing the secret before the sender has it refuses deliveries until it does.
+
+The receiver (`kn_core::webhooks`) answers, in this order, without reading a flow or a secret
+before step 4:
+
+1. `413` for a declared `Content-Length` over the cap: the smaller of
+   `flows.webhook.max-body-bytes` (131072) and `flows.run.max-state-bytes` less 4096. `415` for
+   a `Content-Type` other than
+   `application/json` or `application/*+json`, or any `Content-Encoding` but `identity`: the
+   signature covers the octets as sent, so nothing is decompressed.
+2. `401` for headers outside Standard Webhooks: `webhook-id` (`^[A-Za-z0-9_-]{1,256}$`),
+   `webhook-timestamp` (within `flows.webhook.tolerance-seconds`, 300, either way) and
+   `webhook-signature` (at most 16 `<version>,<base64>` entries), each exactly once.
+3. `503` with `Retry-After: 1` when the tenant has `flows.webhook.max-concurrent-verifications`
+   (16) deliveries in flight on this replica. The cap is per replica (N replicas admit up to N
+   times it), and a delivery holds its slot from before its body is read, so a slow upload
+   counts. A body without a `Content-Length` that passes the cap is `413` here.
+4. `401` for a name that is no active webhook flow (from memory: the registry follows
+   `ConfigChanged` on `flows`), a path that does not decode, or no `v1` entry that matches in
+   constant time. The receiver verifies with the credential the registry names, and the run
+   starts only while the flow's row, locked, still names that credential: a registry behind a
+   change of the flow answers `401`, never a run as a run-as user the secret's setter was not
+   checked against.
+5. `400` for a body that is no I-JSON object (`errors: [{pointer: "", code: "type"}]`) or is
+   outside the flow's `inputSchema` (each problem at its pointer into the body). `503` with
+   `Retry-After` half the tolerance while the run-as user is inactive or the flow has
+   `flows.webhook.max-queued-runs` (1000) runs `QUEUED`. Else `202`, no body: one `QUEUED` run
+   whose `$.input` is the body and `$.trigger` `{type: "webhook", webhookId, sentAt,
+   receivedAt}`, as the run-as user (`actorSource: RUN_AS`). A delivery whose id already started
+   a run of the flow answers `202` and starts nothing; a retry of the run does not copy the id.
+
+Every answer but `202` is an RFC 9457 problem document with only `type` (`about:blank`), `title`
+(the reason phrase; `413` is `Content Too Large`) and `status`, plus a `400`'s `errors`; a `401`
+carries `WWW-Authenticate: StandardWebhooks`. Each status answers the same headers and body,
+whatever the reason, so a caller learns nothing about the flow or the secret. The four
+`flows.webhook.*` settings are platform and tier settings a tenant may only lower.

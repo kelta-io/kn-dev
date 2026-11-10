@@ -7,10 +7,19 @@ publish.workspace = true
 license = "MIT"
 description = "Flow definitions (spec p3/02): the language's structure, JSONPath queries, the graph, tools and limits"
 
+[features]
+# The signer of `webhooks::signature`, for tests of the receiver (spec p3/14).
+testing = []
+
 [dependencies]
+base64.workspace = true
 core-catalogs.workspace = true
+hmac.workspace = true
 jiff.workspace = true
+serde.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
+subtle.workspace = true
 
 [lints]
 workspace = true

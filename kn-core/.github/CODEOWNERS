@@ -8,6 +8,11 @@
 /crates/core-vault/                   @cklinker
 /crates/core-protection/src/vault.rs  @cklinker
 /crates/kn-core/src/vault/            @cklinker
+/crates/core-flows/src/webhooks.rs    @cklinker
+/crates/core-flows/src/webhooks/      @cklinker
+/crates/core-flow-runs/src/webhook.rs @cklinker
+/crates/kn-core/src/webhooks.rs       @cklinker
+/crates/kn-core/src/webhooks/         @cklinker
 /crates/core-config-git/              @cklinker
 /crates/kn-core/src/config_git/transport.rs @cklinker
 /crates/core-metadata/src/pipeline.rs @cklinker

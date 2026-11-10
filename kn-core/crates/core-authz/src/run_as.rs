@@ -102,7 +102,7 @@ fn profile_of(user: &Record) -> Option<Uuid> {
 
 /// Whether the user `writer` holds every grant of the `users` row `target`: the same profile
 /// always does; otherwise [`covers`] compares the two in the tenant's compiled bundle.
-async fn holds(
+pub async fn holds(
     authorization: &TenantAuthorization,
     context: HookContext<'_>,
     tx: &mut Tx<'_, '_>,

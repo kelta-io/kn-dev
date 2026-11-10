@@ -1363,7 +1363,13 @@ async fn a_dropped_credential_type_is_orphaned_not_deleted(pool: PgPoolOptions, 
         .into_iter()
         .filter(|(collection, ..)| collection == "credential-types")
         .collect();
-    assert_eq!(types, [("credential-types".into(), "github-token".into(), "ORPHANED")]);
+    assert_eq!(
+        types,
+        [
+            ("credential-types".into(), "github-token".into(), "ORPHANED"),
+            ("credential-types".into(), "webhook-secret".into(), "ORPHANED"),
+        ]
+    );
     assert_eq!(
         count(&tdb, "SELECT count(*) FROM credential_type WHERE key = 'github-token'").await,
         1

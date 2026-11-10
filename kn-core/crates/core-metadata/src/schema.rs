@@ -334,8 +334,8 @@ fn property(collection: &Collection, field: &Field, order: usize, embedded: &mut
     if spec.filled {
         p.insert("x-kn-filled".into(), json!(true));
     }
-    if spec.access {
-        p.insert("x-kn-access".into(), json!(true));
+    if let Some(access) = spec.access.annotation() {
+        p.insert("x-kn-access".into(), access);
     }
     Value::Object(p)
 }

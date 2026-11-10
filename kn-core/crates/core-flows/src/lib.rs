@@ -16,6 +16,7 @@ pub mod paths;
 pub mod state;
 #[cfg(test)]
 mod wait;
+pub mod webhooks;
 
 use std::collections::{BTreeMap, BTreeSet};
 

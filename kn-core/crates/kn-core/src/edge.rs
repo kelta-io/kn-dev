@@ -543,8 +543,8 @@ mod tests {
 
     /// The declared tables pass the validator the edge runs, and core's routes are the four of
     /// spec p1/10 → Sources, the realtime socket of spec p2/02 and spec p2/01's two mint routes
-    /// (tag `credential-issuance`), and spec p3/05 C11's platform credential routes (tag
-    /// `session-only`).
+    /// (tag `credential-issuance`), spec p3/05 C11's platform credential routes (tag
+    /// `session-only`), and spec p3/14 C6's public webhook receiver.
     #[test]
     fn declared_routes_pass_the_validator() {
         let routes = declared_routes().unwrap();
@@ -559,6 +559,7 @@ mod tests {
                 "core.api.tenants",
                 "core.api.tenants.one",
                 "realtime.socket",
+                "flows.webhook",
                 "core.api.me.tokens.mint",
                 "core.api.admin.users.tokens.mint",
                 "core.config.plans",
@@ -573,6 +574,16 @@ mod tests {
             assert_eq!(route.base, Base::Root);
             assert!(route.tenant);
             assert_eq!(route.target, Target::Service(Service::Core));
+            if route.id == "flows.webhook" {
+                // Spec p3/14 C6: a sender holds no token; the receiver authenticates the
+                // signature. The edge forwards no credential and caps the body at the
+                // setting's ceiling.
+                assert_eq!(route.auth, Auth::Public);
+                assert_eq!(route.permission, None);
+                assert!(!route.forward_credentials);
+                assert_eq!(route.max_body_bytes, Some(1_048_576));
+                continue;
+            }
             assert_eq!(route.permission.as_deref(), Some("API_ACCESS"));
             let anonymous = route.id.starts_with("core.api.tenants");
             let expected = if anonymous {

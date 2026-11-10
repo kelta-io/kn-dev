@@ -1788,8 +1788,16 @@
     },
     "trigger": {
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/flows/flow-trigger.v1.schema.json",
-      "description": "What starts it (kn-protocol flow-trigger.v1): a trigger-types key and its config, checked against that type's configSchema.",
+      "description": "What starts it (kn-protocol flow-trigger.v1): a trigger-types key and its config, checked against that type's configSchema. An access attribute only when the old or the new value has type webhook: a webhook flow is reachable from the internet and its runs act as runAs.",
       "title": "trigger",
+      "x-kn-access": {
+        "when": {
+          "in": [
+            "webhook"
+          ],
+          "pointer": "/type"
+        }
+      },
       "x-kn-field-type": "JSON",
       "x-kn-order": 4
     }

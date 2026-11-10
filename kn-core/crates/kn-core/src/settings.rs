@@ -190,6 +190,11 @@ pub const ROUTE_BODY_CAPS: &[RouteBodyCap] = &[
         path: "/api/admin/config/approvals",
         setting: CONFIG_MAX_REQUEST_BYTES,
     },
+    // Spec p3/14 C7: the receiver also keeps a body under the run state's room.
+    RouteBodyCap {
+        path: "/hooks/{flow}",
+        setting: core_flows::webhooks::MAX_BODY_BYTES,
+    },
 ];
 
 /// `config.apply.max-request-bytes`, a tree's body limit (spec p2/31 R44, R45).

@@ -262,6 +262,25 @@ pub fn open(keys: &FieldKeys, slot: &Slot<'_>, envelope: &[u8]) -> Result<Secret
     }
 }
 
+/// [`open`] for a verify-only capability (spec p3/14 C5): the plaintext, codec 1's JCS bytes, in a
+/// buffer zeroized when dropped, never parsed into a [`serde_json::Value`]. Crate-private: only
+/// [`crate::capabilities`] reads it, and no public function returns it.
+pub(crate) fn open_zeroizing(
+    keys: &FieldKeys,
+    slot: &Slot<'_>,
+    envelope: &[u8],
+) -> Result<Secret<zeroize::Zeroizing<Vec<u8>>>, OpenFailure> {
+    if !(MIN..=MAX).contains(&envelope.len()) || !envelope.starts_with(MAGIC) || envelope[2] != ENVELOPE_VERSION {
+        return Err(OpenFailure::Malformed);
+    }
+    let kid = claimed_kid(envelope).ok_or(OpenFailure::Malformed)?;
+    if !keys.knows(kid) {
+        return Err(OpenFailure::UnknownKey);
+    }
+    let aad = slot.aad(kid).ok_or(OpenFailure::Malformed)?;
+    keys.vault_open_zeroizing(slot.scope, kid, &envelope[11..HEADER], &aad, &envelope[HEADER..])
+}
+
 /// The RFC 8785 (JCS) form of `value`: members sorted by their UTF-16 code units, no whitespace,
 /// strings escaped as ECMAScript's `JSON.stringify` does. Numbers are integers of at most 2^53
 /// only (a vault value holds strings); `None` for any other number.

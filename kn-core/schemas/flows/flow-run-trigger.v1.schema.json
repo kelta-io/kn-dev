@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/flows/flow-run-trigger.v1.schema.json",
   "title": "Flow run trigger v1",
-  "description": "How a flow run started: a `flow-runs` resource's `trigger` attribute and the run state's `$.trigger` (kn-dev spec p3/03 C2). `launch` is `POST /api/flow-runs`, `schedule` a `flow.run` scheduled job, `retry` a retry of a final run, `subflow` a task of `flow.invoke` or of a tenant subflow tool; `branch` and `item` are the child runs of a parallel branch and a map item, with their `index` (C10). Later slices add `record`, `event` and `webhook`.",
+  "description": "How a flow run started: a `flow-runs` resource's `trigger` attribute and the run state's `$.trigger` (kn-dev spec p3/03 C2). `launch` is `POST /api/flow-runs`, `schedule` a `flow.run` scheduled job, `retry` a retry of a final run, `subflow` a task of `flow.invoke` or of a tenant subflow tool; `branch` and `item` are the child runs of a parallel branch and a map item, with their `index` (C10). `webhook` is a signed delivery to `POST /{slug}/hooks/{flow}` (kn-dev spec p3/14 C12): the delivery's verified `webhookId`, `sentAt` (its `webhook-timestamp`) and `receivedAt`; no header and no query string of the delivery reaches the run. The run's `triggerDelivery` attribute holds the same `webhookId`, unique per flow (C10), so a redelivery starts no second run; a retry of a webhook run is a `retry` and does not copy it. Later slices add `record` and `event`.",
   "type": "object",
   "required": [
     "type"
@@ -16,15 +16,70 @@
         "retry",
         "subflow",
         "branch",
-        "item"
+        "item",
+        "webhook"
       ]
     },
     "index": {
       "type": "integer",
       "minimum": 0,
       "description": "The branch's or the item's position, from 0: only on `branch` and `item`."
+    },
+    "webhookId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{1,256}$",
+      "description": "Only on `webhook`: the delivery's `webhook-id`, as verified (Standard Webhooks)."
+    },
+    "sentAt": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Only on `webhook`: the delivery's `webhook-timestamp` as RFC 3339 (UTC)."
+    },
+    "receivedAt": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Only on `webhook`: when the receiver accepted the delivery (RFC 3339, UTC)."
     }
   },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "webhook"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "webhookId",
+          "sentAt",
+          "receivedAt"
+        ]
+      },
+      "else": {
+        "not": {
+          "anyOf": [
+            {
+              "required": [
+                "webhookId"
+              ]
+            },
+            {
+              "required": [
+                "sentAt"
+              ]
+            },
+            {
+              "required": [
+                "receivedAt"
+              ]
+            }
+          ]
+        }
+      }
+    }
+  ],
   "examples": [
     {
       "type": "launch"
@@ -32,6 +87,12 @@
     {
       "type": "item",
       "index": 2
+    },
+    {
+      "type": "webhook",
+      "webhookId": "msg_2KWPBgLlAfxdpx2AI54pPJ85f4W",
+      "sentAt": "2026-11-09T12:00:00Z",
+      "receivedAt": "2026-11-09T12:00:00.412Z"
     }
   ]
 }

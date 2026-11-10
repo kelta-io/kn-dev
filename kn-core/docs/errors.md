@@ -182,7 +182,8 @@ A `flows` write's field checks answer `400` with constraint codes ([`flows.md`](
 save checks): `reference` at `/data/attributes/trigger/type`, the configSchema's codes under
 `/data/attributes/trigger/config/`, `reference`, `required`, `runAsInactive` or `runAsNotPermitted` (spec p3/06 C17) at `/data/attributes/runAs`, `unique` at `/data/attributes/name`,
 `flowInputSchemaMissing` at `/data/attributes/inputSchema`, `format` for a schema outside spec
-p1/04's subset. A `flow-tools` write adds `toolKeyReserved`, `toolSchemaFromFlow` and
+p1/04's subset. A webhook flow (spec p3/14) adds `reference`, `webhookSecretUnavailable` and
+`runAsNotPermitted` at `/data/attributes/trigger/config/secret`. A `flow-tools` write adds `toolKeyReserved`, `toolSchemaFromFlow` and
 `flowInputSchemaMissing`; a tool of a package kind written by an API caller is `403 FORBIDDEN`.
 
 When every field passes, the definition's problems are `422`, one error object each, all at once,
@@ -241,7 +242,9 @@ statement timeout is `States.Timeout`), with `details` of codes and pointers and
 | 400 | field codes (`type`, `additionalProperties`, `required`, `pattern`, …, `maxBytes`; pointer `/data/attributes/secret…`) | A secret that does not match the type's `secretSchema`, or longer than `vault.secret.max-bytes`: the detail is static and never quotes the value or the schema |
 | 403 | `FORBIDDEN` (`Platform credentials need a signed-in session`) | A platform credential route called with a PAT or without `amr: oidc` (C11; kn-edge refuses it first) |
 | 403 | `FORBIDDEN` | A `VIEW_CREDENTIALS` holder tests a credential: tests need `MANAGE_CREDENTIALS` |
-| 409 | `IN_USE` | Deleting a credential a reference names: a config item's `x-kn-ref`, or for a platform credential `notify.smtp.credential` |
+| 400 | `format` (pointer `/data/attributes/secret/key`) | A `webhook-secret` key whose base64 does not decode to 24 to 64 bytes (spec p3/14 C2) |
+| 400 | `runAsNotPermitted` (pointer `/data/attributes/secret` or `/data/attributes/properties/flow`) | Setting a `webhook-secret` or changing its `flow` when the writer's profile does not cover the bound flow's run-as user (spec p3/14 C4) |
+| 409 | `IN_USE` | Deleting a credential a reference names: a config item's `x-kn-ref`, a webhook flow's `trigger.config.secret`, or for a platform credential `notify.smtp.credential`; deactivating, clearing or rebinding a credential an active webhook flow names (spec p3/14 C3) |
 | 409 | `TYPE_MISMATCH` (pointer `/data/type`) | A credential-test document whose type is not `credential-tests` or `platform-credential-tests` |
 | 422 | `CREDENTIAL_TYPE_NOT_TESTABLE` | The credential's type has no test; no budget is spent |
 | 429 | `CREDENTIAL_TEST_TOO_SOON` (`Retry-After`) | The credential was tested less than `vault.test.min-interval-seconds` ago, or the owner ran `vault.test.max-per-minute` tests this minute; nothing is spent |
@@ -260,3 +263,11 @@ secret, or a secret that does not open), `CREDENTIAL_NEEDS_TLS` (`notify.smtp.tl
 `CREDENTIAL_BINDING_MISMATCH` (the credential's `host` is not `notify.smtp.host` after
 normalization); `404 NOT_FOUND` for another capability. No error carries a value, a name of a
 secret part or an envelope.
+
+## Webhook receiver (spec p3/14)
+
+`POST /{slug}/hooks/{flow}` is not JSON:API: Standard Webhooks, answered with RFC 9457 problem
+documents holding only `type` (`about:blank`), `title` (the reason phrase), `status` and, for a
+`400`, `errors: [{pointer, code}]` (a pointer into the body, a constraint code). `202` has no
+body. `401` carries `WWW-Authenticate: StandardWebhooks` for every reason; `503` carries
+`Retry-After`. [`flows.md`](flows.md) → Webhook flows has the order of checks.

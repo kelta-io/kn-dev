@@ -30,7 +30,7 @@ fn catalog() -> CredentialTypes {
 fn the_embedded_entries_build_the_catalog() {
     let catalog = catalog();
     let keys: Vec<&str> = catalog.iter().map(CredentialType::key).collect();
-    assert_eq!(keys, ["github-token", "smtp-login"]);
+    assert_eq!(keys, ["github-token", "smtp-login", "webhook-secret"]);
     let github = catalog.get("github-token").unwrap();
     assert_eq!(github.owner(), "core");
     assert!(github.allows(Scope::Tenant) && !github.allows(Scope::Platform));
@@ -41,6 +41,12 @@ fn the_embedded_entries_build_the_catalog() {
     assert!(smtp.allows(Scope::Platform) && !smtp.allows(Scope::Tenant));
     assert_eq!(smtp.binding_names(), BTreeSet::from(["host"]));
     assert_eq!(smtp.bindings()[0].normalization, Normalization::Hostname);
+    // Spec p3/14 C2: a tenant secret bound to its flow, with no outbound test.
+    let webhook = catalog.get("webhook-secret").unwrap();
+    assert_eq!(webhook.owner(), "core");
+    assert!(webhook.allows(Scope::Tenant) && !webhook.allows(Scope::Platform));
+    assert!(!webhook.testable());
+    assert_eq!(webhook.binding_names(), BTreeSet::from(["flow"]));
 }
 
 /// Spec p3/05 C7: binding values are compared normalized.

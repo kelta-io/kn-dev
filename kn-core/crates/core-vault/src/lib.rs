@@ -8,8 +8,12 @@
 //!   credential's `properties` and of a secret. A secret's error never carries its value, the
 //!   schema's `pattern`, an `enum` or an example (C3).
 //!
+//! - [`capabilities`]: the verify-only capabilities (spec p3/14 C5), which take the material to
+//!   check and answer [`capabilities::Verification`], never the secret.
+//!
 //! A secret crosses this crate only as a [`kn_config::Secret`], which has no `Serialize`.
 
+pub mod capabilities;
 pub mod seal;
 pub mod types;
 

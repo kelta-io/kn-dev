@@ -20,6 +20,7 @@ use crate::audit::AuditState;
 use crate::edge::internal::EdgeState;
 use crate::realtime::CoreRealtime;
 use crate::vault::VaultState;
+use crate::webhooks::WebhookState;
 use kn_service::{RouteEntry, Routes};
 
 /// The state core's handlers share: one part per route module.
@@ -37,6 +38,7 @@ pub struct CoreState {
     admission: AdmissionState,
     search: SearchState<RecordGate>,
     vault: VaultState,
+    webhooks: WebhookState,
     config_git: crate::config_git::ConfigGit,
 }
 
@@ -62,6 +64,7 @@ impl CoreState {
         admission: AdmissionState,
         search: SearchState<RecordGate>,
         vault: VaultState,
+        webhooks: WebhookState,
         config_git: crate::config_git::ConfigGit,
     ) -> Self {
         Self {
@@ -77,8 +80,15 @@ impl CoreState {
             admission,
             search,
             vault,
+            webhooks,
             config_git,
         }
+    }
+}
+
+impl FromRef<CoreState> for WebhookState {
+    fn from_ref(state: &CoreState) -> Self {
+        state.webhooks.clone()
     }
 }
 
@@ -176,6 +186,7 @@ fn table(routes: Routes<CoreState>) -> Routes<CoreState> {
     let routes = crate::vault::add(routes);
     let routes = crate::config_git::add(routes);
     let routes = crate::flow_runs::add(routes);
+    let routes = crate::webhooks::add(routes);
     core_api::routes::add::<CoreState, RecordGate>(routes)
 }
 

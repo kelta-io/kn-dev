@@ -1,6 +1,6 @@
 ---
 source: crates/kn-core/src/wiring.rs
-assertion_line: 317
+assertion_line: 325
 expression: "hooks.bindings().join(\"\\n\")"
 ---
 * access collection-permission
@@ -29,11 +29,13 @@ credential-types validator reference-guard
 credential-types delete-guard reference-guard
 credentials access vault-consent
 credentials validator vault-rules
+credentials validator webhook-secret-rules
 credentials validator reference-guard
 credentials effect vault-store
 credentials delete-guard reference-guard
 credentials delete-guard vault-connected
 credentials delete-guard vault-deleted
+credentials delete-guard webhook-secret-in-use
 event-types validator reference-guard
 event-types delete-guard reference-guard
 field-types validator tenant-field-types
@@ -84,6 +86,7 @@ flow-tools delete-guard reference-guard
 flow-tools delete-guard flow-tool-rules
 flows validator flow-rules
 flows validator record-tool-literals
+flows validator webhook-flow-secret
 flows validator reference-guard
 flows delete-guard reference-guard
 flows delete-guard active-runs

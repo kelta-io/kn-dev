@@ -586,25 +586,36 @@ pub(crate) async fn tenant_read_window(
     }
     #[allow(clippy::cast_precision_loss)] // at most 86400
     let seconds = seconds as f64;
-    let opened: TenantWindowRow = sqlx::query_as(concat!(
-        "INSERT INTO credential_read_window (id, tenant_id, credential_id, credential_name, capability, consumer, \
-             principal, opened_at, ends_at, first_event_id, repeats) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, clock_timestamp(), clock_timestamp() + make_interval(secs => $8), $9, 0) \
-         RETURNING ",
-        tenant_window_columns!()
-    ))
-    .bind(Uuid::now_v7())
-    .bind(tenant)
-    .bind(credential)
-    .bind(name)
-    .bind(capability)
-    .bind(consumer)
-    .bind(principal)
-    .bind(seconds)
-    .bind(Uuid::now_v7())
-    .fetch_one(tx.conn())
-    .await?;
-    Ok((closed, Read::Opened(tenant_window(opened).0)))
+    // Concurrent first reads (no window yet, or one just past its deadline that another read has
+    // already replaced) meet on the window's key: the read that does not insert counts a repeat
+    // of the window the other opened, never a unique violation (spec p3/14 C5).
+    let (a, b, c, d, e, f, g, h, i, inserted): (Uuid, Uuid, String, String, String, i64, Uuid, i64, String, bool) =
+        sqlx::query_as(concat!(
+            "INSERT INTO credential_read_window (id, tenant_id, credential_id, credential_name, capability, \
+                 consumer, principal, opened_at, ends_at, first_event_id, repeats) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, clock_timestamp(), clock_timestamp() + make_interval(secs => $8), \
+                 $9, 0) \
+             ON CONFLICT (tenant_id, credential_id, capability, consumer, principal) \
+                 DO UPDATE SET repeats = credential_read_window.repeats + 1 \
+             RETURNING ",
+            tenant_window_columns!(),
+            ", xmax = 0"
+        ))
+        .bind(Uuid::now_v7())
+        .bind(tenant)
+        .bind(credential)
+        .bind(name)
+        .bind(capability)
+        .bind(consumer)
+        .bind(principal)
+        .bind(seconds)
+        .bind(Uuid::now_v7())
+        .fetch_one(tx.conn())
+        .await?;
+    if !inserted {
+        return Ok((closed, Read::Repeated));
+    }
+    Ok((closed, Read::Opened(tenant_window((a, b, c, d, e, f, g, h, i)).0)))
 }
 
 /// Takes up to `limit` of the transaction's tenant's windows past their deadline out of the
@@ -777,4 +788,107 @@ mod tests {
             json!("2023-11-14T22:13:20.123456Z")
         );
     }
+}
+
+/// A `credentials` row as the webhook checks read it (spec p3/14 C3, C4, C5): the item's
+/// columns, and whether a secret is set and who set it (`secretUpdatedBy`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct WebhookCredential {
+    /// Its id.
+    pub id: Uuid,
+    /// Its name, the natural key.
+    pub name: String,
+    /// Its type key.
+    pub credential_type: String,
+    /// `active`.
+    pub active: bool,
+    /// Its non-secret properties.
+    pub properties: Value,
+    /// Whether a secret is sealed.
+    pub secret_set: bool,
+    /// Who last set the secret (spec p3/05 C2).
+    pub secret_updated_by: Option<Uuid>,
+}
+
+type WebhookCredentialRow = (Uuid, String, String, bool, Value, bool, Option<Uuid>);
+
+// Both rows are read `FOR SHARE` (spec p3/14 C4): a run-as change of the bound flow and a
+// change of this secret, at once, cannot each pass against the other's old row. The secret's
+// row is locked inside the lateral subquery, since a lock cannot reach the nullable side of an
+// outer join.
+const WEBHOOK_CREDENTIAL: &str = "SELECT c.id, c.name, c.credential_type, c.active, c.properties, \
+            s.credential_id IS NOT NULL, s.updated_by \
+     FROM credential c \
+     LEFT JOIN LATERAL (SELECT credential_id, updated_by FROM credential_secret \
+         WHERE tenant_id = c.tenant_id AND credential_id = c.id FOR SHARE) s ON true \
+     WHERE c.tenant_id = $1 AND c.name = $2 FOR SHARE OF c";
+
+/// The tenant credential `name`, with its secret's state; `None` without one. A platform
+/// transaction is refused: a webhook secret is a tenant credential.
+pub(crate) async fn webhook_credential(
+    tx: &mut Tx<'_, '_>,
+    name: &str,
+) -> Result<Option<WebhookCredential>, sqlx::Error> {
+    let Some(tenant) = tx.tenant() else {
+        return Ok(None);
+    };
+    let query = sqlx::query_as::<_, WebhookCredentialRow>(WEBHOOK_CREDENTIAL)
+        .bind(tenant.as_uuid())
+        .bind(name);
+    let row = on!(tx, query, fetch_optional)?;
+    Ok(row.map(
+        |(id, name, credential_type, active, properties, secret_set, secret_updated_by)| WebhookCredential {
+            id,
+            name,
+            credential_type,
+            active,
+            properties,
+            secret_set,
+            secret_updated_by,
+        },
+    ))
+}
+
+/// The names of the tenant's webhook flows whose `trigger.config.secret` names the credential
+/// `name`, active ones only with `active_only`, sorted.
+pub(crate) async fn webhook_flows_naming(
+    tx: &mut Tx<'_, '_>,
+    name: &str,
+    active_only: bool,
+) -> Result<Vec<String>, sqlx::Error> {
+    let Some(tenant) = tx.tenant() else {
+        return Ok(Vec::new());
+    };
+    let query = sqlx::query_scalar::<_, String>(
+        "SELECT name FROM flow WHERE tenant_id = $1 AND trigger->>'type' = 'webhook' \
+         AND trigger->'config'->>'secret' = $2 AND (active OR NOT $3) ORDER BY name",
+    )
+    .bind(tenant.as_uuid())
+    .bind(name)
+    .bind(active_only);
+    on!(tx, query, fetch_all)
+}
+
+/// The run-as email of the tenant's flow `name`, whatever its trigger (spec p3/14 C4: a secret
+/// bound to it acts as that user once it is a webhook flow); `None` when there is no
+/// such flow or it names no user. The outer `Option` is the flow, the inner its `runAs`.
+pub(crate) async fn bound_flow_run_as(tx: &mut Tx<'_, '_>, name: &str) -> Result<Option<Option<String>>, sqlx::Error> {
+    let Some(tenant) = tx.tenant() else {
+        return Ok(None);
+    };
+    // `FOR SHARE` (spec p3/14 C4): the run-as user cannot change under the check.
+    let query =
+        sqlx::query_scalar::<_, Option<String>>("SELECT run_as FROM flow WHERE tenant_id = $1 AND name = $2 FOR SHARE")
+            .bind(tenant.as_uuid())
+            .bind(name);
+    on!(tx, query, fetch_optional)
+}
+
+/// The envelope of the tenant credential `credential`, in a tenant transaction.
+pub(crate) async fn tenant_envelope(tx: &mut TenantTx<'_>, credential: Uuid) -> Result<Option<Vec<u8>>, sqlx::Error> {
+    sqlx::query_scalar(ENVELOPE_T)
+        .bind(tx.tenant().as_uuid())
+        .bind(credential)
+        .fetch_optional(tx.conn())
+        .await
 }

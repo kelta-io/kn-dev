@@ -728,6 +728,7 @@ flows on AnyCreate: trigger-types.inputSchemaAllowed
 flows on AnyCreate: trigger-types.key
 flows on AnyCreate: trigger-types.requiresRunAs
 flows on AnyCreate: users.email
+flows on AnyCreate: users.profileId
 flows on AnyCreate: users.status
 flows on AnyUpdate: collections.active
 flows on AnyUpdate: collections.flowAccess
@@ -758,6 +759,7 @@ flows on AnyUpdate: trigger-types.inputSchemaAllowed
 flows on AnyUpdate: trigger-types.key
 flows on AnyUpdate: trigger-types.requiresRunAs
 flows on AnyUpdate: users.email
+flows on AnyUpdate: users.profileId
 flows on AnyUpdate: users.status
 flows on Delete: flow-runs.flow
 flows on Delete: flow-runs.status
@@ -794,15 +796,30 @@ credential-types on write key: credentials.name
 credential-types on Delete: credential-types.key
 credential-types on Delete: credentials.credentialType
 credential-types on Delete: credentials.name
+credentials on write active: credentials.active
+credentials on write active: credentials.credentialType
+credentials on write active: credentials.name
+credentials on write active: flows.active
+credentials on write active: flows.name
+credentials on write active: flows.trigger
 credentials on write credentialType: credential-types.key
 credentials on write name: credentials.name
 credentials on write properties: credentials.credentialType
+credentials on write properties: credentials.name
 credentials on write properties: credentials.properties
+credentials on write properties: flows.active
+credentials on write properties: flows.name
+credentials on write properties: flows.runAs
+credentials on write properties: flows.trigger
+credentials on write properties: users.email
+credentials on write properties: users.profileId
 credentials on AnyUpdate: credential-types.key
 credentials on AnyUpdate: credentials.credentialType
 credentials on AnyUpdate: credentials.properties
 credentials on Delete: credentials.credentialType
 credentials on Delete: credentials.name
+credentials on Delete: flows.name
+credentials on Delete: flows.trigger
 approval-processes on write collection: collections.name
 approval-processes on write fieldUpdates: collections.name
 approval-processes on write fieldUpdates: fields.collectionId

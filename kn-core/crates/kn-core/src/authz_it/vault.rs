@@ -143,7 +143,7 @@ fn types(rows: &[(String, Value)]) -> Vec<&str> {
 /// Every log line and span field of the process, on this thread (`sqlx::test` runs on a
 /// current-thread runtime, so the service's tasks run here).
 #[derive(Clone, Default)]
-struct Lines(Arc<Mutex<Vec<String>>>);
+pub(super) struct Lines(pub(super) Arc<Mutex<Vec<String>>>);
 
 struct Fields(String);
 

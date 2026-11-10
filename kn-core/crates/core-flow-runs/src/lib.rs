@@ -23,6 +23,7 @@ pub mod job;
 mod signals;
 pub(crate) mod store;
 pub mod tools;
+pub mod webhook;
 
 use kn_db::TenantId;
 use kn_settings::Settings;
@@ -32,6 +33,7 @@ pub use core_flows::errors::{self, FlowError};
 pub use engine::Engine;
 pub use job::FlowRunJob;
 pub use tools::{Prepared, StepAnswer, StepTool, Tool, ToolCall, Tools};
+pub use webhook::{Started, WebhookStart};
 
 /// The run log.
 pub const FLOW_RUNS: &str = "flow-runs";

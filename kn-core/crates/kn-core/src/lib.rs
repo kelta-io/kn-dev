@@ -35,6 +35,7 @@ pub mod system_modules;
 pub mod tenancy;
 pub mod ui_reset;
 pub mod vault;
+pub mod webhooks;
 pub mod wiring;
 
 #[cfg(test)]
@@ -301,6 +302,8 @@ pub(crate) fn service_observed(
         settings.clone(),
         tenants.clone(),
     );
+    // Spec p3/14 C8 (c): the webhook flows, changed only by `ConfigChanged` on `flows`.
+    let webhook_registry = webhooks::WebhookRegistry::new(db.clone(), tenants.clone());
     let dispatcher = realtime::follow(
         settings::follow_authorization(
             settings::follow_quotas(
@@ -312,6 +315,7 @@ pub(crate) fn service_observed(
         &registry,
         &realtime,
     );
+    let dispatcher = webhook_registry.follow(dispatcher);
     let admission_token = internal_token.clone();
     let records = RecordsState::new(
         RecordGate::new(auth.clone(), db.clone())
@@ -324,7 +328,12 @@ pub(crate) fn service_observed(
     )
     // Spec p3/05 C3, C5: the secret leaves a credential write's body; answers carry the
     // computed attributes.
-    .with_extension(vault::CREDENTIALS, Arc::new(vault::Extension));
+    .with_extension(vault::CREDENTIALS, Arc::new(vault::Extension))
+    // Spec p3/14 C14: a flow's computed `webhookUrl`.
+    .with_extension(
+        webhooks::FLOWS,
+        Arc::new(webhooks::UrlExtension::new(settings.clone(), tenants.clone())),
+    );
     // Kn-dev spec p3/06: the record tools run in their step's transaction, through the record
     // entry the API uses, as the run's actor.
     let flow_engine = core_flow_runs::Engine::new(
@@ -362,6 +371,14 @@ pub(crate) fn service_observed(
     .with_security_preparation(preparation.clone())
     .with_export_snapshot(export.clone(), settings::request_deadline(&settings))
     .with_records(records.clone());
+    // Spec p3/14: the webhook receiver, its verify-only capability and its run start.
+    let webhook_state = webhooks::WebhookState::new(
+        auth.clone(),
+        settings.clone(),
+        webhook_registry,
+        vault::webhook::Capability::new(db.clone(), settings.clone(), vault_emitter.clone(), field_keys.clone()),
+        core_flow_runs::WebhookStart::new(db.clone(), settings.clone(), core_jobs::engine::queue()),
+    );
     // Spec p3/15: the git connector, its queue kind and its drift job type.
     let config_git = config_git::ConfigGit::new(config_git::ConfigGitParts {
         db: db.clone(),
@@ -467,6 +484,7 @@ pub(crate) fn service_observed(
             search_indexer,
         ),
         vault_state,
+        webhook_state,
         config_git,
     );
     let package_hash = registry.package().hash.clone();
@@ -502,7 +520,14 @@ pub(crate) fn service_observed(
             move |id: kn_service::RequestId,
                   head: core_settings::api::RequestHead,
                   too_large: kn_service::PayloadTooLarge| {
-                core_api::routes::payload_too_large(too_large_settings.clone(), id, head, too_large)
+                let settings = too_large_settings.clone();
+                async move {
+                    // Spec p3/14 C11: the receiver answers its own problem document.
+                    if webhooks::is_hook_path(head.uri.path()) {
+                        return webhooks::too_large();
+                    }
+                    core_api::routes::payload_too_large(settings, id, head, too_large).await
+                }
             },
         )
         .timings(settings::timings(&settings))

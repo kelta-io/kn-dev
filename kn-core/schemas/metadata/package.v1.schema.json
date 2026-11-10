@@ -1,5 +1,49 @@
 {
   "$defs": {
+    "Access": {
+      "anyOf": [
+        {
+          "description": "`true`: every change; `false` (the default): none.",
+          "type": "boolean"
+        },
+        {
+          "description": "Only a change where the old or the new value has one of `when.in` at `when.pointer`.",
+          "properties": {
+            "when": {
+              "$ref": "#/$defs/AccessWhen",
+              "description": "The condition."
+            }
+          },
+          "required": [
+            "when"
+          ],
+          "type": "object"
+        }
+      ],
+      "description": "`access` of a field (`x-kn-access`): whether a change of the attribute changes access."
+    },
+    "AccessWhen": {
+      "additionalProperties": false,
+      "description": "The condition of a conditional [`Access`]: `pointer` into the attribute's value, and the\nvalues there that make a change an access change.",
+      "properties": {
+        "in": {
+          "description": "The values at `pointer` that make a change an access change.",
+          "items": true,
+          "minItems": 1,
+          "type": "array"
+        },
+        "pointer": {
+          "description": "An RFC 6901 pointer into the attribute's value.",
+          "pattern": "^(/([^~/]|~[01])*)+$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "pointer",
+        "in"
+      ],
+      "type": "object"
+    },
     "Apply": {
       "description": "How `migrate` applies a platform file (kn-dev spec p2/06 → Seed content).",
       "oneOf": [
@@ -214,8 +258,8 @@
       "description": "One field of a collection document.",
       "properties": {
         "access": {
-          "description": "A change of this attribute changes access: a plan lists it and needs consent (spec p2/31\nR21).",
-          "type": "boolean"
+          "$ref": "#/$defs/Access",
+          "description": "A change of this attribute changes access: a plan lists it and needs consent (spec p2/31\nR21; spec p3/05 C10). `true`, or only a change to or from the values `when` names (spec\np3/14 C1)."
         },
         "autoNumber": {
           "anyOf": [
@@ -15451,7 +15495,7 @@
           }
         },
         {
-          "description": "Relative to /{slug}: / or segments, each a literal or a :parameter. The first segment is not api, auth, login, ui, ws, internal or actuator.",
+          "description": "Relative to /{slug}: / or segments, each a literal or a :parameter. The first segment is not api, auth, hooks, login, ui, ws, internal or actuator.",
           "name": "path",
           "required": true,
           "type": "STRING",
@@ -28098,6 +28142,54 @@
             "type": "object"
           },
           "since": "p3/09"
+        },
+        {
+          "configSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "secret": {
+                "description": "The name of the webhook-secret credential that verifies deliveries. Its flow property must name this flow.",
+                "maxLength": 100,
+                "minLength": 1,
+                "title": "Signing secret",
+                "type": "string",
+                "x-kn-ref": {
+                  "by": "name",
+                  "credentialTypes": [
+                    "webhook-secret"
+                  ],
+                  "onDelete": "restrict",
+                  "scope": "tenant",
+                  "type": "credentials"
+                }
+              }
+            },
+            "required": [
+              "secret"
+            ],
+            "type": "object"
+          },
+          "description": "Started by a signed delivery to POST /{slug}/hooks/{name} (Standard Webhooks: HMAC-SHA256 under the webhook-secret credential config.secret names, whose flow property is this flow's name). One run per webhook-id; the body is $.input. The run acts as its runAs.",
+          "displayName": "Webhook",
+          "inputSchemaAllowed": true,
+          "key": "webhook",
+          "requiresRunAs": true,
+          "runState": {
+            "properties": {
+              "input": {
+                "type": "object"
+              },
+              "trigger": {
+                "type": "object"
+              }
+            },
+            "required": [
+              "trigger",
+              "input"
+            ],
+            "type": "object"
+          },
+          "since": "p3/14"
         }
       ]
     },
@@ -28303,7 +28395,15 @@
           "type": "BOOLEAN"
         },
         {
-          "description": "What starts it (kn-protocol flow-trigger.v1): a trigger-types key and its config, checked against that type's configSchema.",
+          "access": {
+            "when": {
+              "in": [
+                "webhook"
+              ],
+              "pointer": "/type"
+            }
+          },
+          "description": "What starts it (kn-protocol flow-trigger.v1): a trigger-types key and its config, checked against that type's configSchema. An access attribute only when the old or the new value has type webhook: a webhook flow is reachable from the internet and its runs act as runAs.",
           "name": "trigger",
           "required": true,
           "schema": "https://schemas.kelta.io/kn-protocol/schemas/flows/flow-trigger.v1.schema.json",
@@ -29135,7 +29235,7 @@
           "type": "BOOLEAN"
         },
         {
-          "description": "How the run started (kn-protocol flow-run-trigger.v1): launch, schedule, retry, subflow, branch or item.",
+          "description": "How the run started (kn-protocol flow-run-trigger.v1): launch, schedule, retry, subflow, branch, item or webhook.",
           "name": "trigger",
           "schema": "https://schemas.kelta.io/kn-protocol/schemas/flows/flow-run-trigger.v1.schema.json",
           "systemMaintained": true,
@@ -29260,6 +29360,16 @@
           "type": "STRING",
           "validation": {
             "maxLength": 36
+          }
+        },
+        {
+          "description": "The verified webhook-id of the delivery that started a webhook run (spec p3/14 C10): unique per flow, so a redelivery starts no second run. A retry does not copy it.",
+          "name": "triggerDelivery",
+          "systemMaintained": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 256,
+            "pattern": "^[A-Za-z0-9_-]{1,256}$"
           }
         }
       ],
@@ -29644,6 +29754,52 @@
           },
           "since": "p3/05",
           "testable": true
+        },
+        {
+          "description": "The Standard Webhooks signing secret of one webhook flow (spec p3/14 C2): whsec_ and the base64 of 24 to 64 random bytes. The secret is bound to flow: changing it without a new secret clears the secret. Paste the sender's secret, or make one (whsec_ and openssl rand -base64 32) and give it to the sender. Rotation is the sender's: it signs with the old and the new secret for a while, and you paste the new one inside that window.",
+          "displayName": "Webhook signing secret",
+          "key": "webhook-secret",
+          "owner": "core",
+          "propertiesSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "flow": {
+                "description": "The name of the webhook flow whose deliveries this secret verifies. Bound to the secret.",
+                "maxLength": 63,
+                "pattern": "^[a-z][a-z0-9-]{0,62}$",
+                "title": "Flow",
+                "type": "string",
+                "x-kn-secret-binding": true
+              }
+            },
+            "required": [
+              "flow"
+            ],
+            "type": "object"
+          },
+          "scopes": [
+            "tenant"
+          ],
+          "secretSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "key": {
+                "description": "whsec_ and the base64 of 24 to 64 random bytes, as Standard Webhooks defines it.",
+                "maxLength": 94,
+                "minLength": 38,
+                "pattern": "^whsec_[A-Za-z0-9+/]{32,86}={0,2}$",
+                "title": "Signing secret",
+                "type": "string",
+                "writeOnly": true
+              }
+            },
+            "required": [
+              "key"
+            ],
+            "type": "object"
+          },
+          "since": "p3/14",
+          "testable": false
         }
       ]
     },
@@ -34391,6 +34547,82 @@
             "maximum": 4194304,
             "minimum": 0,
             "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "flows",
+          "default": 131072,
+          "description": "The largest webhook delivery body, in bytes; the receiver also keeps it under flows.run.max-state-bytes less 4096, and answers a larger one 413 (spec p3/14 C7). A tenant may only lower it.",
+          "exposure": "admin",
+          "key": "flows.webhook.max-body-bytes",
+          "label": "Webhook body size",
+          "schema": {
+            "maximum": 1048576,
+            "minimum": 1024,
+            "type": "integer",
+            "x-kn-check": "at-most-inherited"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "flows",
+          "default": 300,
+          "description": "How far a delivery's webhook-timestamp may be from now, either way, in seconds; outside it the delivery is 401 (spec p3/14 C8). A tenant may only lower it.",
+          "exposure": "admin",
+          "key": "flows.webhook.tolerance-seconds",
+          "label": "Webhook timestamp tolerance",
+          "schema": {
+            "maximum": 600,
+            "minimum": 30,
+            "type": "integer",
+            "x-kn-check": "at-most-inherited"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "flows",
+          "default": 16,
+          "description": "How many of a tenant's webhook deliveries each core replica reads and verifies at once, counted from before the body is read; over it a delivery is 503 with Retry-After 1, before any lookup (spec p3/14 C8). The limit is per replica: N replicas admit up to N times it. A tenant may only lower it.",
+          "exposure": "admin",
+          "key": "flows.webhook.max-concurrent-verifications",
+          "label": "Webhook verifications in flight",
+          "schema": {
+            "maximum": 256,
+            "minimum": 1,
+            "type": "integer",
+            "x-kn-check": "at-most-inherited"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "flows",
+          "default": 1000,
+          "description": "How many QUEUED runs a webhook flow may have; past it a delivery is 503 and starts nothing (spec p3/14 C9). A tenant may only lower it.",
+          "exposure": "admin",
+          "key": "flows.webhook.max-queued-runs",
+          "label": "Webhook queued runs",
+          "schema": {
+            "maximum": 100000,
+            "minimum": 1,
+            "type": "integer",
+            "x-kn-check": "at-most-inherited"
           }
         },
         {

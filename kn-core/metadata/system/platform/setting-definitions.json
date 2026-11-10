@@ -3961,6 +3961,82 @@
       "exposure": "admin"
     },
     {
+      "key": "flows.webhook.max-body-bytes",
+      "label": "Webhook body size",
+      "description": "The largest webhook delivery body, in bytes; the receiver also keeps it under flows.run.max-state-bytes less 4096, and answers a larger one 413 (spec p3/14 C7). A tenant may only lower it.",
+      "category": "flows",
+      "schema": {
+        "type": "integer",
+        "minimum": 1024,
+        "maximum": 1048576,
+        "x-kn-check": "at-most-inherited"
+      },
+      "default": 131072,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "flows.webhook.tolerance-seconds",
+      "label": "Webhook timestamp tolerance",
+      "description": "How far a delivery's webhook-timestamp may be from now, either way, in seconds; outside it the delivery is 401 (spec p3/14 C8). A tenant may only lower it.",
+      "category": "flows",
+      "schema": {
+        "type": "integer",
+        "minimum": 30,
+        "maximum": 600,
+        "x-kn-check": "at-most-inherited"
+      },
+      "default": 300,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "flows.webhook.max-concurrent-verifications",
+      "label": "Webhook verifications in flight",
+      "description": "How many of a tenant's webhook deliveries each core replica reads and verifies at once, counted from before the body is read; over it a delivery is 503 with Retry-After 1, before any lookup (spec p3/14 C8). The limit is per replica: N replicas admit up to N times it. A tenant may only lower it.",
+      "category": "flows",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 256,
+        "x-kn-check": "at-most-inherited"
+      },
+      "default": 16,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "flows.webhook.max-queued-runs",
+      "label": "Webhook queued runs",
+      "description": "How many QUEUED runs a webhook flow may have; past it a delivery is 503 and starts nothing (spec p3/14 C9). A tenant may only lower it.",
+      "category": "flows",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 100000,
+        "x-kn-check": "at-most-inherited"
+      },
+      "default": 1000,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
       "key": "flows.wait.max-seconds",
       "label": "Longest wait",
       "description": "The longest a wait waits: a wait's seconds, a due time from now, and a signal wait's timeoutSeconds (spec p3/08 C1, C3). A literal over it is refused on save; a value read from the run state over it raises States.WaitInvalid.",

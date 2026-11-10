@@ -146,20 +146,25 @@ fn changes_access(collection: &Collection, stored: Option<&Record>, body: Option
     let Some(body) = body else {
         return false;
     };
-    collection.fields.iter().filter(|field| field.spec.access).any(|field| {
-        let Some(sent) = body.get(field.name()) else {
-            return false;
-        };
-        let was = match stored {
-            Some(stored) => stored.get(field.name()).cloned().unwrap_or(Value::Null),
-            None => field
-                .spec
-                .default
-                .as_ref()
-                .map_or(Value::Null, |default| stored_form(field, default)),
-        };
-        stored_form(field, sent) != was
-    })
+    collection
+        .fields
+        .iter()
+        .filter(|field| field.spec.access.is_declared())
+        .any(|field| {
+            let Some(sent) = body.get(field.name()) else {
+                return false;
+            };
+            let was = match stored {
+                Some(stored) => stored.get(field.name()).cloned().unwrap_or(Value::Null),
+                None => field
+                    .spec
+                    .default
+                    .as_ref()
+                    .map_or(Value::Null, |default| stored_form(field, default)),
+            };
+            // Spec p3/14 C1: a conditional attribute counts only a change to or from its values.
+            field.spec.access.changes(Some(&was), Some(&stored_form(field, sent)))
+        })
 }
 
 /// `value` as stage 6 stores it.
@@ -216,7 +221,7 @@ impl AccessHook for PatConsent {
 
     fn reads(&self, collection: &Collection) -> Vec<StoredRead> {
         // An update compares each `x-kn-access` attribute it sends with the stored row.
-        let access = collection.fields.iter().filter(|field| field.spec.access);
+        let access = collection.fields.iter().filter(|field| field.spec.access.is_declared());
         access
             .map(|field| {
                 let trigger = Trigger::Field(field.name().to_owned());
@@ -577,7 +582,7 @@ mod tests {
         let access = collections
             .fields
             .iter()
-            .find(|field| field.spec.access && field.spec.default.is_some())
+            .find(|field| field.spec.access.is_declared() && field.spec.default.is_some())
             .expect("an access attribute with a default");
         let name = access.name();
         let default = access.spec.default.clone().unwrap();

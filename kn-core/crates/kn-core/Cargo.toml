@@ -76,6 +76,8 @@ core-config-tree.workspace = true
 core-metadata = { workspace = true, features = ["testing"] }
 core-authz = { workspace = true, features = ["testing"] }
 core-config.workspace = true
+core-flows = { workspace = true, features = ["testing"] }
+base64.workspace = true
 core-query = { workspace = true, features = ["testing"] }
 http.workspace = true
 insta.workspace = true

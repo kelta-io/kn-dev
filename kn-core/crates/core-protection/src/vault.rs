@@ -112,6 +112,22 @@ impl FieldKeys {
         aad: &[u8],
         sealed: &[u8],
     ) -> Result<Secret<Vec<u8>>, OpenFailure> {
+        self.vault_open_zeroizing(scope, kid, nonce, aad, sealed)
+            .map(|plaintext| Secret::new(plaintext.expose().to_vec()))
+    }
+
+    /// [`Self::vault_open`] into a buffer that is zeroized, its whole capacity, when it is
+    /// dropped: for a verify-only capability whose key must not outlive its comparison (spec
+    /// p3/14 C5). The ciphertext copy the AEAD opens in place is that same buffer. It is a
+    /// [`Secret`] (rule 5): no `Debug` that shows it, no `Serialize`.
+    pub fn vault_open_zeroizing(
+        &self,
+        scope: VaultScope,
+        kid: KeyId,
+        nonce: &[u8],
+        aad: &[u8],
+        sealed: &[u8],
+    ) -> Result<Secret<zeroize::Zeroizing<Vec<u8>>>, OpenFailure> {
         if !self.knows(kid) {
             return Err(OpenFailure::UnknownKey);
         }
@@ -120,11 +136,11 @@ impl FieldKeys {
         }
         let key = vault_key(self, kid, scope).ok_or(OpenFailure::Tag)?;
         let nonce = Nonce::try_assume_unique_for_key(nonce).map_err(|_| OpenFailure::Malformed)?;
-        let mut buffer = sealed.to_vec();
-        let plaintext = key
+        let mut buffer = zeroize::Zeroizing::new(sealed.to_vec());
+        let length = key
             .open_in_place(nonce, Aad::from(aad), &mut buffer)
-            .map_err(|_| OpenFailure::Tag)?;
-        let length = plaintext.len();
+            .map_err(|_| OpenFailure::Tag)?
+            .len();
         buffer.truncate(length);
         Ok(Secret::new(buffer))
     }

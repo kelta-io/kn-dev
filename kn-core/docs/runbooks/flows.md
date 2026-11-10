@@ -106,3 +106,32 @@ settings (`/{slug}/api/admin/settings`); they apply to the next step, not to a s
 
 A flow with a run that has not ended is `409 FLOW_HAS_ACTIVE_RUNS`, `meta.activeRuns` listing up
 to 50 run ids. Cancel them first. Ended runs stay, with `flow_id` cleared and `flow_name` kept.
+
+## Webhook deliveries (spec p3/14)
+
+A sender's deliveries reach `POST /{slug}/hooks/{flow}` ([`../flows.md`](../flows.md) → Webhook
+flows). The receiver logs no body, header value, signature or key; it counts each delivery in
+`kn_flow_webhook_deliveries_total{outcome}`:
+
+| Outcome | Answer | Look at |
+|---|---|---|
+| `accepted`, `replayed` | `202` | nothing: `replayed` is a sender's retry of an id that already started a run |
+| `unauthenticated` | `401` | the flow's name and activation, the sender's secret and its clock (`flows.webhook.tolerance-seconds`). Also a replica whose registry is behind a change of the flow's secret: it verified with the old credential, and the flow's row names another |
+| `secret_unavailable` | `401` | the flow's credential: inactive, no secret, or bound to another flow. Also one `warn` line a minute per flow, "an active webhook flow's secret cannot verify deliveries", naming the flow |
+| `invalid` | `400` | the sender's body against the flow's `inputSchema` |
+| `too_large`, `unsupported_type` | `413`, `415` | the sender's body size and `Content-Type`/`Content-Encoding` |
+| `run_as_inactive` | `503` | the flow's `runAs` user: reactivate them or change `runAs` (and re-set the secret, C4) |
+| `queue_full` | `503` | the flow's `QUEUED` runs against `flows.webhook.max-queued-runs`: a looping sender, or stopped workers |
+| `busy` | `503` | `flows.webhook.max-concurrent-verifications`, per replica and counted while the body uploads: a flood of deliveries to the tenant, or slow senders |
+
+A flow's verified deliveries are its credential's reads: `lastUsedAt`, and the audit entries
+`vault-credential.read` (capability `flows.webhook`, consumer `kn-core`), one per
+`vault.read-audit-window-seconds` window with the window's `repeats`. A window (principal `system`) is
+closed by the next read past its deadline or by the background task `vault tenant read windows`. A webhook run's
+`trigger_delivery` is the sender's `webhook-id`:
+
+```sql
+SELECT id, status, trigger_delivery, queued_at FROM flow_run
+WHERE tenant_id = $1 AND flow_name = $2 AND trigger_delivery IS NOT NULL
+ORDER BY queued_at DESC LIMIT 50;
+```

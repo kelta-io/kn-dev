@@ -344,6 +344,9 @@ fn raw_sql_reads_are_the_checked_list() {
             "kn-core/src/vault/config_git.rs",
             "kn-core/src/vault/platform.rs",
             "kn-core/src/vault/store.rs",
+            // Spec p3/14: the receiver's registry reads each active webhook flow's name and
+            // trigger into memory to route deliveries; it answers no field to anyone.
+            "kn-core/src/webhooks.rs",
         ])
     );
 }

@@ -756,6 +756,101 @@ pub(crate) async fn active_user(tx: &mut TenantTx<'_>, email: &str) -> Result<Op
     .await
 }
 
+/// A flow as the webhook receiver starts it (spec p3/14): its trigger and run-as user.
+#[derive(Clone, Debug, sqlx::FromRow)]
+pub(crate) struct WebhookFlowRow {
+    pub(crate) id: Uuid,
+    pub(crate) name: String,
+    pub(crate) active: bool,
+    pub(crate) trigger: Value,
+    pub(crate) run_as: Option<String>,
+}
+
+/// The flow `name`, with its trigger and run-as user, locked against a concurrent change.
+pub(crate) async fn webhook_flow(tx: &mut TenantTx<'_>, name: &str) -> Result<Option<WebhookFlowRow>, sqlx::Error> {
+    sqlx::query_as("SELECT id, name, active, trigger, run_as FROM flow WHERE tenant_id = $1 AND name = $2 FOR SHARE")
+        .bind(tx.tenant().as_uuid())
+        .bind(name)
+        .fetch_optional(tx.conn())
+        .await
+}
+
+/// The id of the tenant credential `name`, locked against a concurrent change (spec p3/14 C8).
+pub(crate) async fn credential_for_share(tx: &mut TenantTx<'_>, name: &str) -> Result<Option<Uuid>, sqlx::Error> {
+    sqlx::query_scalar("SELECT id FROM credential WHERE tenant_id = $1 AND name = $2 FOR SHARE")
+        .bind(tx.tenant().as_uuid())
+        .bind(name)
+        .fetch_optional(tx.conn())
+        .await
+}
+
+/// Whether a run of `flow` already holds `delivery` as its `trigger_delivery` (spec p3/14 C10).
+pub(crate) async fn delivered(tx: &mut TenantTx<'_>, flow: Uuid, delivery: &str) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM flow_run WHERE tenant_id = $1 AND flow_id = $2 AND trigger_delivery = $3)",
+    )
+    .bind(tx.tenant().as_uuid())
+    .bind(flow)
+    .bind(delivery)
+    .fetch_one(tx.conn())
+    .await
+}
+
+/// `flow`'s `QUEUED` runs, counted up to `cap` (spec p3/14 C9).
+pub(crate) async fn queued(tx: &mut TenantTx<'_>, flow: Uuid, cap: i64) -> Result<i64, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT count(*) FROM (SELECT 1 FROM flow_run WHERE tenant_id = $1 AND flow_id = $2 AND status = 'QUEUED' \
+         LIMIT $3) q",
+    )
+    .bind(tx.tenant().as_uuid())
+    .bind(flow)
+    .bind(cap)
+    .fetch_one(tx.conn())
+    .await
+}
+
+/// Inserts a `QUEUED` webhook run holding `delivery`, unless a run of its flow already holds it:
+/// whether it inserted (spec p3/14 C10). A concurrent delivery of the same id waits on the unique
+/// index and inserts nothing.
+pub(crate) async fn insert_delivered(
+    tx: &mut TenantTx<'_>,
+    run: NewRun<'_>,
+    delivery: &str,
+) -> Result<bool, sqlx::Error> {
+    let done = sqlx::query(
+        "INSERT INTO flow_run (id, tenant_id, flow_id, flow_name, flow_version, status, test, trigger, input, \
+                               actor_id, actor_source, parent_run_id, root_run_id, job_run_id, depth, machine, \
+                               step_logging, parent_wait, child_index, trigger_delivery, chain_depth, queued_at, \
+                               updated_at) \
+         VALUES ($1, $2, $3, $4, $5, 'QUEUED', $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, \
+                 COALESCE($20, 0), now(), now()) \
+         ON CONFLICT (tenant_id, flow_id, trigger_delivery) WHERE trigger_delivery IS NOT NULL DO NOTHING",
+    )
+    .bind(run.id)
+    .bind(tx.tenant().as_uuid())
+    .bind(run.flow_id)
+    .bind(run.flow_name)
+    .bind(run.flow_version)
+    .bind(run.test)
+    .bind(run.trigger)
+    .bind(run.input)
+    .bind(run.actor_id)
+    .bind(run.actor_source)
+    .bind(run.parent_run_id)
+    .bind(run.root_run_id)
+    .bind(run.job_run_id)
+    .bind(run.depth)
+    .bind(run.machine)
+    .bind(run.step_logging)
+    .bind(run.parent_wait)
+    .bind(run.child_index)
+    .bind(delivery)
+    .bind(run.chain_depth)
+    .execute(tx.conn())
+    .await?;
+    Ok(done.rows_affected() == 1)
+}
+
 /// The input schema runs of a flow are checked against: its own `inputSchema`, or for an event
 /// flow its `event-types` entry's (spec p3/09 C9).
 pub(crate) async fn input_schema_of(

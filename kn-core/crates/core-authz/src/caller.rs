@@ -127,6 +127,27 @@ impl Authenticator {
         Ok((tenant, assertion))
     }
 
+    /// The verified assertion and the routable tenant its `tid` names, never the URL's: a public
+    /// route whose tenant must come only from the edge's assertion (spec p3/14 C6, the webhook
+    /// receiver). A tenant this process does not know, or one that is not routable, is refused
+    /// like a bad assertion.
+    pub fn asserted_tenant(&self, head: &RequestHead) -> Result<(Arc<Tenant>, Assertion), Refusal> {
+        let assertion = self
+            .verifier
+            .verify(&head.headers, &head.method, &head.uri)
+            .map_err(|error| {
+                tracing::debug!(%error, "assertion refused");
+                Refusal::Unauthorized
+            })?;
+        let id = kn_db::TenantId::from_uuid(assertion.tenant).map_err(|_| Refusal::Unauthorized)?;
+        let tenant = self
+            .tenants
+            .get(id)
+            .filter(|t| t.is_routable())
+            .ok_or(Refusal::Unauthorized)?;
+        Ok((tenant, assertion))
+    }
+
     /// Steps 1 to 4: a signed-in caller.
     pub async fn signed_in(&self, head: &RequestHead) -> Result<Caller, Refusal> {
         let request_head = head;

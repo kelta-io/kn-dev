@@ -26,7 +26,7 @@ pub const UI_ROUTES: &str = "ui-routes";
 pub const UI_SETUP_CATEGORIES: &str = "ui-setup-categories";
 
 /// First path segments a route may not use: the edge and the shell own them under the slug.
-pub const RESERVED_FIRST_SEGMENTS: [&str; 7] = ["api", "auth", "login", "ui", "ws", "internal", "actuator"];
+pub const RESERVED_FIRST_SEGMENTS: [&str; 8] = ["api", "auth", "hooks", "login", "ui", "ws", "internal", "actuator"];
 
 /// At most this many permissions on a route.
 pub const MAX_PERMISSIONS: usize = 10;

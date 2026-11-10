@@ -62,7 +62,7 @@
       "type": "JSON",
       "schema": "https://schemas.kelta.io/kn-protocol/schemas/flows/flow-run-trigger.v1.schema.json",
       "systemMaintained": true,
-      "description": "How the run started (kn-protocol flow-run-trigger.v1): launch, schedule, retry, subflow, branch or item."
+      "description": "How the run started (kn-protocol flow-run-trigger.v1): launch, schedule, retry, subflow, branch, item or webhook."
     },
     {
       "name": "input",
@@ -184,6 +184,13 @@
       },
       "systemMaintained": true,
       "description": "The eventId of the event that started an event run (p3/09 C6); one run per flow and event."
+    },
+    {
+      "name": "triggerDelivery",
+      "type": "STRING",
+      "validation": {"maxLength": 256, "pattern": "^[A-Za-z0-9_-]{1,256}$"},
+      "systemMaintained": true,
+      "description": "The verified webhook-id of the delivery that started a webhook run (spec p3/14 C10): unique per flow, so a redelivery starts no second run. A retry does not copy it."
     }
   ]
 }

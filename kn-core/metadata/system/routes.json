@@ -73,6 +73,22 @@
       "kind": "ws"
     },
     {
+      "id": "flows.webhook",
+      "base": "root",
+      "tenant": true,
+      "path": "/hooks/*",
+      "methods": [
+        "POST"
+      ],
+      "target": {
+        "service": "kn-core"
+      },
+      "auth": "public",
+      "maxBodyBytes": 1048576,
+      "cors": "edge",
+      "responseHeaders": "api"
+    },
+    {
       "id": "core.api.me.tokens.mint",
       "base": "root",
       "tenant": true,

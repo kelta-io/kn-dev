@@ -200,6 +200,8 @@ fn bind_authorization(
     };
     // Spec p3/05: the vault's hooks on `credentials`, after the permission and consent hooks.
     let builder = crate::vault::bind(builder, settings);
+    // Spec p3/14 C3, C4: a webhook flow's secret, and the secret's own writes.
+    let builder = crate::vault::webhook::bind(builder, authorization);
     // Kn-dev spec p3/11: submit, decide, recall and cancel, the process checks and the pins'
     // guards. The process check goes before the reference validator.
     let builder = match authorization {
