@@ -126,3 +126,10 @@ insta = "1.49"
 proptest = { version = "1.7", default-features = false, features = ["std"] }
 opentelemetry_sdk = { version = "0.33", default-features = false, features = ["trace"] }
 tracing-subscriber = { version = "0.3.23", features = ["env-filter", "fmt"] }
+
+# Dependencies (not workspace crates) build optimized and without debug info in dev and test:
+# the test suite spends most of its time in them (package parsing, JSON Schema, Cedar, sqlx),
+# and a clean build is faster without their debug info.
+[profile.dev.package."*"]
+opt-level = 1
+debug = false
