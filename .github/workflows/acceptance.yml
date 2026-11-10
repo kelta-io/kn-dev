@@ -1,8 +1,9 @@
 name: acceptance
 
 # The acceptance suites (spec ops/acceptance-in-kn-dev): on every change under acceptance/, the
-# gate tooling's tests (`npm test`), `verdict.mjs validate` of the gate list, `verdict.mjs counts`
-# (every Playwright entry's `cases` in the gate list equals what `playwright test --list` names),
+# gate tooling's tests (`npm test`), `verdict.mjs validate` of every committed gate list
+# (acceptance/gate/p*.yaml), `verdict.mjs counts` (every Playwright entry's `cases` in each list
+# equals what `playwright test --list` names at that list's KN_PHASE; spec p3/16 C3),
 # and `tsc --noEmit` in every Playwright suite. Nothing here needs a stack or a browser: the gate
 # runs the suites (gate.yml). Its `acceptance / Quality Gate` job runs on every pull request and is
 # a required check, so a gate list whose counts drift from the suites cannot merge; it passes when
@@ -74,18 +75,20 @@ jobs:
       - name: Tests
         timeout-minutes: 5
         run: npm test
-      - name: Validate the gate list
+      - name: Validate every gate list
         timeout-minutes: 2
         run: |
-          node verdict.mjs validate
-          node verdict.mjs validate --list p2.yaml
+          set -euo pipefail
+          mapfile -t lists < <(git ls-files -- 'p[1-9]*.yaml')
+          ((${#lists[@]} > 0))
+          for list in "${lists[@]}"; do node verdict.mjs validate --list "$list"; done
 
   counts:
     name: case counts
     needs: changes
     if: needs.changes.outputs.acceptance == 'true'
     runs-on: kn-runner
-    timeout-minutes: 20
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: acceptance/gate
@@ -101,23 +104,26 @@ jobs:
         run: |
           set -euo pipefail
           npm ci --no-audit --no-fund
-          official_aio=$(node verdict.mjs plan --topology all-in-one)
-          official_split=$(node verdict.mjs plan --topology split)
-          p2_aio=$(node verdict.mjs plan --list p2.yaml --topology all-in-one)
-          p2_split=$(node verdict.mjs plan --list p2.yaml --topology split)
-          milestone_aio=$(node milestone.mjs plan --list ../milestones/implemented-platform-cohort.yaml --topology all-in-one)
-          milestone_split=$(node milestone.mjs plan --list ../milestones/implemented-platform-cohort.yaml --topology split)
-          dirs=$(printf '%s\n' "$official_aio" "$official_split" "$p2_aio" "$p2_split" "$milestone_aio" "$milestone_split" |
-            jq -r '.[] | select(.kind == "playwright") | .dir' | sort -u)
+          plans=()
+          mapfile -t lists < <(git ls-files -- 'p[1-9]*.yaml')
+          for list in "${lists[@]}"; do
+            for topology in all-in-one split; do plans+=("$(node verdict.mjs plan --list "$list" --topology "$topology")"); done
+          done
+          for topology in all-in-one split; do
+            plans+=("$(node milestone.mjs plan --list ../milestones/implemented-platform-cohort.yaml --topology "$topology")")
+          done
+          dirs=$(printf '%s\n' "${plans[@]}" | jq -r '.[] | select(.kind == "playwright") | .dir' | sort -u)
           for dir in $dirs; do
             echo "npm ci in $dir"
             (cd "../../$dir" && npm ci --no-audit --no-fund)
           done
       - name: Every entry's cases equal playwright test --list
-        timeout-minutes: 5
+        timeout-minutes: 10
         run: |
-          node verdict.mjs counts
-          node verdict.mjs counts --list p2.yaml
+          set -euo pipefail
+          mapfile -t lists < <(git ls-files -- 'p[1-9]*.yaml')
+          ((${#lists[@]} > 0))
+          for list in "${lists[@]}"; do node verdict.mjs counts --list "$list"; done
       - name: Named milestone cases equal exact frozen discovery
         timeout-minutes: 5
         run: node milestone.mjs counts --list ../milestones/implemented-platform-cohort.yaml

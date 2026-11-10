@@ -16,4 +16,4 @@ exclude:
     why: "needs a split-only service"
   - case: "kn/probes/check.sh › a proxy case"
     why: "needs a trusted PROXY sender"
-timeouts: { job: 600, preflight: 60, pull: 60, build: 60, leftover: 60, up: 60, digests: 60, fixtures: 60, probe: 60, verdict: 60, teardown: 60, report: 60 }
+timeouts: { run: 30, job: 600, preflight: 60, pull: 60, build: 60, leftover: 60, up: 60, digests: 60, fixtures: 60, probe: 60, verdict: 60, teardown: 60, report: 60 }

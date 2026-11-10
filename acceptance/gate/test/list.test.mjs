@@ -1,7 +1,8 @@
 // The gate list's validator (schema/gate-list.schema.json plus listProblems): kn-dev spec p1/12
 // R1 (every exclusion names its reason), R8 (KN_SLICES never set), and the plan gate.sh runs.
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, test } from "node:test";
 import YAML from "yaml";
@@ -18,6 +19,30 @@ const problems = (change) => {
 describe("the gate list", () => {
   test("p1.yaml is valid", () => {
     assert.deepEqual(listProblems(loadList(path.join(GATE_DIR, "p1.yaml")).list, REPO_ROOT), []);
+  });
+
+  test("every committed list validates at its own phase", () => {
+    const lists = readdirSync(GATE_DIR).filter((name) => /^p[1-9][0-9]*\.yaml$/.test(name));
+    assert.ok(lists.includes("p3.yaml"), lists.join(", "));
+    for (const name of lists) {
+      const { list } = loadList(path.join(GATE_DIR, name));
+      assert.equal(`p${list.phase}.yaml`, name);
+      assert.equal(list.env.KN_PHASE, String(list.phase), name);
+    }
+  });
+
+  test("timeouts.run is required and positive", () => {
+    const write = (change) => {
+      const list = fixture();
+      change(list);
+      const file = path.join(mkdtempSync(path.join(tmpdir(), "kn-gate-list-")), "gate.yaml");
+      writeFileSync(file, YAML.stringify(list));
+      return () => loadList(file, ROOT);
+    };
+    assert.equal(write(() => {})().list.timeouts.run, 30);
+    assert.throws(write((l) => delete l.timeouts.run), /timeouts must have required property 'run'/);
+    assert.match(problems((l) => (l.timeouts.run = 0)), /\/timeouts\/run must be >= 1/);
+    assert.match(problems((l) => (l.timeouts.run = "270")), /\/timeouts\/run must be integer/);
   });
 
   test("p1.yaml's suites run in the spec's order, the lifecycle probe last", () => {

@@ -1,12 +1,16 @@
 name: gate
 
-# The cumulative phase gate (spec p1/12 and p2/39): the selected checked list
+# The cumulative phase gate (spec p1/12, p2/39 and p3/16): the selected checked list
 # against a committed distribution, on both topologies, twice fresh each.
 #
+#   plan:    the phase (the input, or on a push the phase `distribution.py get phase` reports),
+#            refused unless acceptance/gate/p<n>.yaml is committed; the run budget from the list's
+#            timeouts.run and the job budget 2 × run + 45 (preflight and prepare); the output path
+#            (out/, out/p<n>/ from phase 2) and whether the Rust toolchain step runs (spec p3/16 C3, C6).
 #   topology (all-in-one, split, in parallel): preflight, prepare, run 1, run 2; a failed run
 #            ends the job (R6). Each uploads its run directories.
 #   report:  merges every run verdict of this workflow run, earlier attempts included (D7), into
-#            gate.json and uploads p1-gate-<run id>-<attempt> (90 days). It fails unless the gate
+#            gate.json and uploads p<n>-gate-<run id>-<attempt> (90 days). It fails unless the gate
 #            passed: both topologies, two runs each, on one distribution.yaml and one
 #            kn-dev commit, whose acceptance/ holds the suites (R7). A rerun of one topology ("Re-run failed jobs") keeps the
 #            other's runs from the earlier attempt: report lists the artifacts through the REST API
@@ -26,9 +30,8 @@ on:
   workflow_dispatch:
     inputs:
       phase:
-        description: Phase whose complete cumulative checked list must run
-        type: choice
-        options: ['1', '2']
+        description: Phase whose complete cumulative checked list (acceptance/gate/p<n>.yaml) must run
+        type: string
         default: '1'
         required: true
       distribution:
@@ -53,17 +56,88 @@ env:
   CARGO_NET_GIT_FETCH_WITH_CLI: "true"
   # uv 0.13.1 (astral-sh/uv release asset), by checksum: Python 3.12 and the hashed requirements
   # of scripts/distribution.py, as in distribution.yml.
-  KN_GATE_PHASE: ${{ inputs.phase || '1' }}
   KN_GATE_DISTRIBUTION: ${{ inputs.distribution || 'distribution.yaml' }}
   UV_VERSION: 0.13.1
   UV_SHA256: eadd9d27c134ab5ac1ffd4473b97a741407f3ea238288f03121fc4deddf90220
 
 jobs:
+  plan:
+    runs-on: kn-runner
+    timeout-minutes: 15
+    outputs:
+      phase: ${{ steps.plan.outputs.phase }}
+      run: ${{ steps.plan.outputs.run }}
+      job: ${{ steps.plan.outputs.job }}
+      out: ${{ steps.plan.outputs.out }}
+      toolchain: ${{ steps.plan.outputs.toolchain }}
+    steps:
+      - uses: actions/checkout@v7
+        timeout-minutes: 5
+      - name: Python 3.12 and the requirements
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          dir=$(mktemp -d)
+          curl --proto '=https' --tlsv1.2 -sSfL --retry 3 --max-time 120 -o "$dir/uv.tar.gz" \
+            "https://github.com/astral-sh/uv/releases/download/${UV_VERSION}/uv-x86_64-unknown-linux-gnu.tar.gz"
+          echo "${UV_SHA256}  $dir/uv.tar.gz" | sha256sum -c -
+          tar -xzf "$dir/uv.tar.gz" -C "$dir" --strip-components 1
+          "$dir/uv" venv --python 3.12 "$RUNNER_TEMP/venv"
+          VIRTUAL_ENV="$RUNNER_TEMP/venv" "$dir/uv" pip install --require-hashes -r scripts/requirements-distribution.txt
+          echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
+      - name: Plan the gate
+        id: plan
+        timeout-minutes: 2
+        env:
+          # Empty on a push: the distribution's own phase runs (spec p3/16 C5).
+          KN_GATE_PHASE_INPUT: ${{ inputs.phase }}
+        run: |
+          set -euo pipefail
+          case "$KN_GATE_DISTRIBUTION" in
+            distribution.yaml|candidates/*.yaml) ;;
+            *) echo '::error::unsupported distribution path'; exit 2 ;;
+          esac
+          python3 - <<'PYTHON'
+          import os, re, subprocess
+          from pathlib import Path
+          import yaml
+          root = Path.cwd().resolve()
+          path = Path(os.environ['KN_GATE_DISTRIBUTION'])
+          if path.is_absolute() or '..' in path.parts or path.is_symlink():
+              raise SystemExit('unsafe distribution path')
+          if not path.is_file() or root not in path.resolve().parents:
+              raise SystemExit('distribution must exist inside this checkout')
+          subprocess.run(['git', 'ls-files', '--error-unmatch', '--', str(path)], check=True)
+          phase = os.environ.get('KN_GATE_PHASE_INPUT', '')
+          if not phase:
+              phase = subprocess.run(['python3', 'scripts/distribution.py', '--file', str(path), 'get', 'phase'],
+                                     check=True, capture_output=True, text=True).stdout.strip()
+          if not re.fullmatch(r'[1-9][0-9]*', phase):
+              raise SystemExit('the phase must be a positive phase number')
+          gate_list = Path('acceptance/gate') / f'p{phase}.yaml'
+          if gate_list.is_symlink() or not gate_list.is_file():
+              raise SystemExit('complete checked gate list is not available')
+          subprocess.run(['git', 'ls-files', '--error-unmatch', '--', str(gate_list)], check=True)
+          doc = yaml.safe_load(gate_list.read_text())
+          timeouts = doc.get('timeouts') if isinstance(doc, dict) else None
+          run = timeouts.get('run') if isinstance(timeouts, dict) else None
+          if type(run) is not int or run < 1:
+              raise SystemExit(f'{gate_list} has no positive timeouts.run')
+          out = 'out' if phase == '1' else f'out/p{phase}'
+          toolchain = phase != '1' or path.parts[0] == 'candidates'
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
+              print(f'phase={phase}', f'run={run}', f'job={2 * run + 45}', f'out={out}',
+                    f'toolchain={str(toolchain).lower()}', sep='\n', file=output)
+          PYTHON
+
   topology:
+    needs: plan
     name: ${{ matrix.topology }}
     runs-on: kn-runner
-    # Spec p1/12 → Steps and timeouts: the job, preflight and two runs (Phase 2: 270 min each).
-    timeout-minutes: 600
+    # Spec p3/16 C6: the job budget is the list's two runs plus preflight and prepare.
+    timeout-minutes: ${{ fromJSON(needs.plan.outputs.job) }}
+    env:
+      KN_GATE_PHASE: ${{ needs.plan.outputs.phase }}
     strategy:
       fail-fast: false
       matrix:
@@ -75,33 +149,8 @@ jobs:
           # `distribution.py check` reads kn's commit and origin/main's history from this checkout
           # (no deploy key reads kn-dev itself), as in distribution.yml.
           fetch-depth: 0
-      - name: Validate gate selection
-        timeout-minutes: 2
-        run: |
-          set -euo pipefail
-          case "$KN_GATE_PHASE" in 1|2) ;; *) exit 2 ;; esac
-          case "$KN_GATE_DISTRIBUTION" in
-            distribution.yaml|candidates/*.yaml) ;;
-            *) echo '::error::unsupported distribution path'; exit 2 ;;
-          esac
-          python3 - <<'PYTHON'
-          import os, subprocess
-          from pathlib import Path
-          root = Path.cwd().resolve()
-          path = Path(os.environ['KN_GATE_DISTRIBUTION'])
-          if path.is_absolute() or '..' in path.parts or path.is_symlink():
-              raise SystemExit('unsafe distribution path')
-          if not path.is_file() or root not in path.resolve().parents:
-              raise SystemExit('distribution must exist inside this checkout')
-          subprocess.run(['git', 'ls-files', '--error-unmatch', '--', str(path)], check=True)
-          phase = os.environ['KN_GATE_PHASE']
-          gate_list = Path('acceptance/gate') / f'p{phase}.yaml'
-          if gate_list.is_symlink() or not gate_list.is_file():
-              raise SystemExit('complete checked gate list is not available')
-          subprocess.run(['git', 'ls-files', '--error-unmatch', '--', str(gate_list)], check=True)
-          PYTHON
       - name: Candidate metadata Rust toolchain
-        if: inputs.phase == '2' || startsWith(inputs.distribution, 'candidates/')
+        if: needs.plan.outputs.toolchain == 'true'
         timeout-minutes: 10
         run: |
           set -euo pipefail
@@ -164,7 +213,7 @@ jobs:
         timeout-minutes: 40
         run: scripts/gate.sh prepare
       - name: Run 1
-        timeout-minutes: 270
+        timeout-minutes: ${{ fromJSON(needs.plan.outputs.run) }}
         env:
           TOPOLOGY: ${{ matrix.topology }}
           # Host-only Node artifact verification (Phase 2's kn-sdk-node probe); gate.sh never
@@ -172,7 +221,7 @@ jobs:
           KN_GATE_GH_TOKEN: ${{ secrets.KN_GATE_GH_TOKEN || github.token }}
         run: scripts/gate.sh run "$TOPOLOGY" 1
       - name: Run 2
-        timeout-minutes: 270
+        timeout-minutes: ${{ fromJSON(needs.plan.outputs.run) }}
         env:
           TOPOLOGY: ${{ matrix.topology }}
           # Host-only Node artifact verification (Phase 2's kn-sdk-node probe); gate.sh never
@@ -184,8 +233,8 @@ jobs:
         timeout-minutes: 10
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: p${{ inputs.phase || '1' }}-gate-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.topology }}
-          path: ${{ inputs.phase == '2' && 'out/p2' || 'out' }}/${{ matrix.topology }}/
+          name: p${{ needs.plan.outputs.phase }}-gate-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.topology }}
+          path: ${{ needs.plan.outputs.out }}/${{ matrix.topology }}/
           if-no-files-found: ignore
           retention-days: 90
       - name: Registry logout
@@ -194,10 +243,12 @@ jobs:
         run: docker logout ghcr.io > /dev/null 2>&1 || true
 
   report:
-    needs: topology
-    if: always()
+    needs: [plan, topology]
+    if: always() && needs.plan.result == 'success'
     runs-on: kn-runner
     timeout-minutes: 15
+    env:
+      KN_GATE_PHASE: ${{ needs.plan.outputs.phase }}
     permissions:
       contents: read
       # download-artifact lists this run's artifacts of every attempt through the REST API.
@@ -221,7 +272,7 @@ jobs:
         timeout-minutes: 10
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
-          pattern: p${{ inputs.phase || '1' }}-gate-${{ github.run_id }}-*
+          pattern: p${{ needs.plan.outputs.phase }}-gate-${{ github.run_id }}-*
           path: runs/
           # With a token, the REST listing of the run: every attempt's artifacts, so a rerun of one
           # topology still sees the other's runs (D7). Without one, only this attempt's.
@@ -251,7 +302,7 @@ jobs:
         timeout-minutes: 10
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: p${{ inputs.phase || '1' }}-gate-${{ github.run_id }}-${{ github.run_attempt }}
+          name: p${{ needs.plan.outputs.phase }}-gate-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
             report/
             runs/

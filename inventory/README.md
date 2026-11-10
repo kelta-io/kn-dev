@@ -131,7 +131,9 @@ specs through that phase. It reads that phase's frozen `reports/p<n>-acceptance-
 `p<n>-acceptance-meta.json` and `p<n>-gate.json`, and writes `p<n>-parity.md`. Later phases require
 the exact kn-dev acceptance commit and mapping; missing inputs never fall back to Phase 1.
 The default remains phase 1, with its historical report byte-stable. CI checks every committed
-phase gate/report and rejects an orphan report. No Phase 2 passing report exists yet.
+phase gate/report and rejects an orphan report. Its errors name the selected phase (parity v3,
+spec p3/16 C7: Phase 3 reads and writes only its own `p3-*` files). No Phase 2 passing report
+exists yet.
 
 A phase ends with a parity report (spec p1/12 → Parity report v1), committed with the gate result
 it reads: `reports/p1-gate.json` (`acceptance/gate/verdict.mjs merge` of the gate runs, from the

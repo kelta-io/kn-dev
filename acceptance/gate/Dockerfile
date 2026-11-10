@@ -1,5 +1,5 @@
-# The Phase 1 gate's runner image (kn-dev spec p1/12, "The runner container"): every suite of the
-# gate list with its node_modules, the probes' tools, and the verdict. kn-dev's scripts/gate.sh
+# The gate's runner image (kn-dev spec p1/12, "The runner container"): every suite of every
+# committed gate list (acceptance/gate/p*.yaml) with its node_modules, the probes' tools, and the verdict. kn-dev's scripts/gate.sh
 # builds it from the kn-dev root (acceptance plus verification tools: Dockerfile.dockerignore) and
 # never pushes it:
 #
@@ -32,9 +32,11 @@ RUN python3 -m venv /opt/kn-gate-python \
        --require-hashes -r scripts/requirements-distribution.txt
 COPY scripts/distribution.py scripts/candidate_distribution.py scripts/candidate_sources.py scripts/candidate_node.py scripts/node_sdk_probe.py scripts/node_sdk_bundle.py scripts/
 COPY schemas/distribution.schema.json schemas/distribution.schema.json
-# Every suite's dependencies first, so a test change does not reinstall them.
+# Every suite's dependencies first, so a test change does not reinstall them. The list is every
+# Playwright suite of every acceptance/gate/p*.yaml (test/dockerfile.test.mjs checks it).
 COPY acceptance/api/package.json acceptance/api/package-lock.json acceptance/api/
 COPY acceptance/authz/package.json acceptance/authz/package-lock.json acceptance/authz/
+COPY acceptance/automation/package.json acceptance/automation/package-lock.json acceptance/automation/
 COPY acceptance/config/package.json acceptance/config/package-lock.json acceptance/config/
 COPY acceptance/edge/package.json acceptance/edge/package-lock.json acceptance/edge/
 COPY acceptance/identity/package.json acceptance/identity/package-lock.json acceptance/identity/
@@ -43,7 +45,7 @@ COPY acceptance/platform/package.json acceptance/platform/package-lock.json acce
 COPY acceptance/ui/package.json acceptance/ui/package-lock.json acceptance/ui/
 COPY acceptance/ui-runtime/package.json acceptance/ui-runtime/package-lock.json acceptance/ui-runtime/
 COPY acceptance/gate/package.json acceptance/gate/package-lock.json acceptance/gate/
-RUN for suite in acceptance/api acceptance/authz acceptance/config acceptance/edge acceptance/identity acceptance/metadata-contract acceptance/platform acceptance/ui acceptance/ui-runtime acceptance/gate; do \
+RUN for suite in acceptance/api acceptance/authz acceptance/automation acceptance/config acceptance/edge acceptance/identity acceptance/metadata-contract acceptance/platform acceptance/ui acceptance/ui-runtime acceptance/gate; do \
       (cd "$suite" && npm ci --no-audit --no-fund) || exit 1; \
     done
 COPY acceptance acceptance

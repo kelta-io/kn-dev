@@ -281,9 +281,11 @@ case "$suite" in
     # the flow designer's browser sign-in (tenant A's admin), and the git connector's tenant (spec
     # p3/15 §6 → Environment): its admin's session (the connection settings are guard settings)
     # and a PAT of that admin, the GitHub stand-in's admin API and its API base as kn-core
-    # reaches it.
+    # reaches it. MAILPIT_URL (the email step, spec p3/10) comes from gate.sh, as for every
+    # Phase 2 suite.
     [[ -n "${GATE_TENANT_GIT:-}" ]] || die "kn-automation needs the git tenant (fixtures.sh with KN_PHASE=3)"
     export API_BASE_URL="$A_BASE"
+    probe_common
     export UI_BASE_URL="$ORIGIN" UI_TENANT_SLUG="$GATE_TENANT_A" UI_SECURE_ORIGINS=1
     export UI_USERNAME="$GATE_A_USERNAME" UI_PASSWORD="$GATE_A_PASSWORD"
     admin_a; member; platform; tenant_b
@@ -330,8 +332,8 @@ case "$suite" in
     export NATS_URL="$GATE_NATS_URL" API_BASE_URL="$A_BASE" LARGE_EVENT=1 ALLOW_MUTATION=1
     admin_a; export ADMIN_TOKEN="$API_TOKEN"
     member; platform; tenant_b
-    if [[ "${KN_PHASE:-1}" == 2 ]]; then
-      # Search (p2/32) and profile and user setting values (p2/23) are built in Phase 2.
+    if ((${KN_PHASE:-1} >= 2)); then
+      # Search (p2/32) and profile and user setting values (p2/23) are built from Phase 2.
       export SEARCH_CHECK=1 KN_PROFILE_USER_VALUES=1
       export MEMBER_USER_ID="$GATE_MEMBER_USER_ID" MEMBER_PROFILE_ID="$GATE_MEMBER_PROFILE_ID"
       portal
