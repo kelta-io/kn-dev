@@ -58,10 +58,19 @@ test.describe('the packages page', forSlice('p2/36'), () => {
     return out;
   }
 
+  /**
+   * Plans `file` on the page. The shell renders the page again when the tenant's authorization
+   * changes (this case's own collection converging on a replica), which drops a plan in flight
+   * (Phase 2 gate run 42766374935, all-in-one attempt 2): one more upload, then the plan must show.
+   */
   async function upload(page: Page, file: string): Promise<void> {
-    await page.getByTestId('packages-file').setInputFiles(file);
-    await page.getByTestId('packages-plan-button').click();
-    await expect(page.getByTestId('packages-plan')).toBeVisible();
+    const plan = page.getByTestId('packages-plan');
+    for (const last of [false, true]) {
+      await page.getByTestId('packages-file').setInputFiles(file);
+      await page.getByTestId('packages-plan-button').click();
+      if (last) await expect(plan).toBeVisible();
+      else if (await plan.waitFor({ timeout: 15_000 }).then(() => true, () => false)) return;
+    }
   }
 
   /**

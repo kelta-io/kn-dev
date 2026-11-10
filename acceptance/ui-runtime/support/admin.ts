@@ -28,9 +28,19 @@ export function reset(request: APIRequestContext, attrs: Json, token?: string, b
   return api(request, 'POST', '/api/admin/config/item-resets', { data: { type: 'config-item-resets', attributes: attrs } }, { token, base, timeout: 60_000 });
 }
 
-/** Every case ends here, so a failed case cannot leave the next one on a broken admin. */
+/**
+ * Every case ends here, so a failed case cannot leave the next one on a broken admin. A `503` is
+ * kn-core's busy refusal while the tenant's authorization converges after the case's change; the
+ * refused reset wrote nothing, so it is sent again for up to 15 s from the refusal.
+ */
 export async function resetAdminUi(request: APIRequestContext): Promise<void> {
-  expect((await reset(request, { scope: 'admin-ui' })).status).toBe(201);
+  let reply = await reset(request, { scope: 'admin-ui' });
+  const deadline = Date.now() + 15_000;
+  while (reply.status === 503 && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    reply = await reset(request, { scope: 'admin-ui' });
+  }
+  expect(reply.status).toBe(201);
 }
 
 export async function rows(request: APIRequestContext, type: string): Promise<Json[]> {
