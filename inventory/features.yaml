@@ -2349,7 +2349,7 @@
     - "kn-acc:ui/tests/admin/automation/approvals.spec.ts"
     - "kn-dev:acceptance/automation/tests/approvals.spec.ts"
   notes: |
-    planned: slice p3/11
+    built: slice p3/11 (kn-core `approval-processes` config type with its save check (C12) and delete guards, the `core.approvals` setup route and views; kn-protocol `approvals/approval-process.v1`). Approval steps are the process's `steps`, not a collection.
 
 - id: core.approvals.runtime
   name: "Approval submit / approve / reject / recall + record locking"
@@ -2388,7 +2388,7 @@
     - "kn-dev:acceptance/automation/tests/approvals.spec.ts"
   notes: |
     Actor comes from X-User-Id; body ids are inert. Missing: queue-approver semantics, row-level read restriction (approvals are tenant-visible).
-    planned: slice p3/11
+    built: slice p3/11 (kn-core `core-approvals`: `approval-requests` and `approval-assignments` with their read scope, submit, decide, recall and cancel through the write pipeline as `PlatformWriter::APPROVALS`, the record lock as a pipeline check, the `APPROVAL` history source, the `approval.submit` flow tool; kn-protocol `approvals/approval-request.v1`, `approval-assignment.v1`, `flows/tools/approval.submit.v1`). The `/api/approvals/*` endpoints are cut: the three collections' routes. The record path's refusals and `include=record` land with slice p3/12 (spec p3/11 B9).
 
 - id: core.approvals.inbox
   name: "Approvals inbox (end-user app)"

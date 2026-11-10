@@ -1,6 +1,10 @@
 # P3.11 — Approvals: processes, requests, decisions and the record lock
 
-> **Status:** 🟡 Spec reviewed (Craig, 2026-11-09: "auto approve everything"); drafted 2026-11-08. Security slice: its code adds a platform writer purpose with a
+> **Status:** ✅ Built (2026-11-09): kelta-io/kn-protocol#170 and #173, kelta-io/kn-core#197 (merged 2026-11-10),
+> first released in kn-core v0.46.0. The 23 cases of `acceptance/automation/tests/approvals.spec.ts`
+> passed twice in a row with `KN_PHASE=3` on a local all-in-one test stack built from the slice's
+> kn-core branch; build notes in §10 (B1–B16). 🟡 Spec reviewed (Craig, 2026-11-09: "auto approve
+> everything"); drafted 2026-11-08. Security slice: its code adds a platform writer purpose with a
 > user's attribution and a change source to the record write pipeline, a lock check to that
 > pipeline, a read scope for two system collections, and a pending approver's read to owner scope
 > (CLAUDE.md rule 10, kn-core authz paths). Reviewed by the reviewer bot on 2026-11-08 (2 blockers,
@@ -227,6 +231,26 @@ Design calls open to review:
 | C17 | `core_model::package::contract_manager_has_no_manage_approvals`, `…::manage_approvals_is_setup_grade` (and `no_ordinary_profile_holds_a_setup_grade_permission` without it) | kn-core |
 | C18 | `core_approvals::events::request_and_assignment_changes_are_record_events` | kn-core |
 
+As built (B12): kn-core's integration tests are `kn_core::authz_it::approvals` (`ap::` below), on
+the core process through the record routes. The names above that are not listed here were not
+written; the black-box case named for the same rule covers it.
+
+| Rule | Test as built |
+|---|---|
+| C4 | `ap::pinned_fields_block_field_and_collection_deletes` (a field, the collection and the process, `meta.pendingRequests`); `core_approvals::pinned::tests::config_retention_does_not_touch_a_pin`, `…::a_pin_keeps_the_process_and_its_defaults` |
+| C5 | `ap::unavailable_approver_is_refused` (no read, no `API_ACCESS`, inactive; `meta.step`), `ap::require_all_refuses_a_missing_or_collapsed_approver`, `ap::submitter_manager_resolves_manager_id` |
+| C7 | `ap::concurrent_first_decisions_take_one` |
+| C8, C9 | `ap::a_refused_outcome_changes_nothing_and_cancel_frees_it` (`meta.outcome`, `meta.code`, no pointer) |
+| C9 | `core_authz::field_access::scans::approvals_writer_is_used_only_by_its_owner`, `…::platform_writers_are_used_only_by_their_owners` (`PlatformWriter::APPROVALS`) |
+| C10, C11 | `ap::an_approval_writes_through_the_pipeline_and_unlocks` (`RECORD_LOCKED`, history `APPROVAL` with `changedBy` the approver and the request, unlocked after); `core_outbox::tests::record_event_names_the_approval_request` |
+| C11 | `ap::every_delete_cancels_the_pending_request` (`LOCKED` refuses; an `ADMIN_ONLY` admin's delete and a master's cascade cancel) |
+| C12 | `ap::field_updates_are_checked_as_their_writer` (`fieldUpdateNotPermitted` at its pointer, `fieldUpdateNotAllowed` for an encrypted and an audit field), `ap::owner_field_change_to_a_written_field_is_in_use` |
+| C13 | `core_authz::approvals::tests::scope_admits_submitter_approver_admin` |
+| C14 | `core_authz::approvals::tests::pending_approver_admits_only_its_record` |
+| C15 | `ap::submit_errors_have_flow_names` (and a locked record's `Record.Conflict`) |
+| C16 | `core_views::tests::seeded_views_are_valid`, `kn_core::authz_it::views::seeded_views_validate_on_a_tenant`, the hub entries golden |
+| C17 | `core_model::package::tests::manage_approvals_is_setup_grade`, `…::contract_manager_has_no_manage_approvals`, `…::no_ordinary_profile_holds_a_setup_grade_permission` |
+
 ## 7. Contracts touched
 
 - `schemas/approvals/approval-process.v1.schema.json` (C1, C2, C9; `x-kn-ref` on `collection`,
@@ -283,3 +307,88 @@ finding is accepted:
 | m6 sibling docs | §8 amends README call 7, p2/24, p2/26, p2/30, p2/25 in this PR |
 | m7 limits are constants | C1 settings |
 | m8 unstated points | C3 order and `404`; C15 process by name vs C3 by id; C2 single-valued lookups; C4 copy; D5 log2(N + 1); C15 admission; C16 value editor |
+
+## 10. Build notes
+
+Design calls the build made where the spec left a question open, and the parts it leaves to a
+later slice. Each changes the text above only where it says so.
+
+- **B1. Requests key a record by its collection's name.** `approval_request.collection_name` and
+  `approval_assignment.collection_name` hold the collection's name, not its id: the name is the
+  record path's filter and the polymorphic `record` linkage's `type`, and a collection's name is
+  immutable. C14's SQL reads `r.collection_name = <this collection's name>`.
+- **B2. Requests and assignments are `kind: log`**, as `flow-runs` and `job-runs`: rows the engine
+  appends, with no natural key and no config tree. Neither sets `readPermission` or
+  `writePermission`, so every non-portal profile may submit (spec p2/14 step 3) and C13's scope
+  narrows every read. `comment` and `completionComment` accept 10000 characters in the column;
+  `approvals.comment-max-length` (default 2000) is enforced by the hooks as `400 maxLength`.
+- **B3. Refusals before the body's other stages.** The requests' and assignments' access hook
+  (write stage 1a) answers `405` for `DELETE` (both) and `POST` (assignments) through
+  `WriteError::MethodNotAllowed`, so no per-id route was added; an attribute the update schema does
+  not allow is `400 immutable` there, before the generic stages.
+- **B4. The submit gate is one function** (`core_authz::approvals::Authority::submittable`), used by
+  the route and by `approval.submit`: the record's read decision and owner scope as the caller
+  (`404`), then its `edit` decision and owner scope (`403`), with the record locked `FOR UPDATE`.
+- **B5. Approvers by email.** `{user: <email>}` resolves through `users.email` (lowercased); an
+  anonymized user's email no longer matches, so they are `APPROVER_UNAVAILABLE`. The process's
+  `x-kn-ref` to `users` by key is checked by the reference guard's fallback to a keyed
+  non-config collection.
+- **B6. Declared reads.** The submit defaults hook declares only `approval-requests.status`. It
+  also reads `users` (approvers, the submitter's manager) and `approval-processes` as the
+  platform; declaring those would close submit to every profile that cannot read them (spec p2/24
+  `StoredRead`), which is D5's accepted disclosure (`APPROVER_UNAVAILABLE` names a step, never a
+  user).
+- **B7. The event names the request in its payload.** The record event of an approval's write
+  carries `approvalRequest` in the payload beside `flowRun`, not as a new envelope member: the
+  envelope schema is shared by every event type. History has the `approvalRequest` relationship
+  (C10).
+- **B8. The pending set is not loaded.** `Condition::PendingApprover`'s in-memory form has no
+  pending set yet, so `eval` answers it undecidable: SQL reads (get, list, include, aggregate)
+  decide it, and realtime re-reads, as C14 allows. A write's in-memory scope check treats an
+  undecidable row as outside, so an approver who cannot otherwise read a request gets `404`
+  rather than `403` on a `PATCH` of it.
+- **B9. Left to spec p3/12** (the approvals inbox and record panel, which reads these paths): the
+  record path's own refusals (`400 required` when only one of `filter[collection]` and
+  `filter[record]` is sent, and the guest's `403`) and `include=record` and `include=process`.
+  Until then a record's reader reads its requests through the scope's collection branch: every
+  request of a collection whose every row the caller reads; on an owner-scoped collection only the
+  participants read them.
+- **B10. A flow's literals are checked when it runs.** `approval.submit`'s `collection` and
+  `process` literals are not checked on save yet: a collection without `write` flow access is
+  `Record.Forbidden` and an unknown process name `Approval.NotApplicable` at the step.
+- **B11. C14 is a query condition.** The pending-approver branch is
+  `core_query::Condition::PendingApprover`, which the read scope ORs with the owner condition on a
+  user's read, rather than an `OwnerRule` variant: owner rules are compiled from the bundle, and
+  this branch needs the caller, not the profile. Spec p2/25 → Owner template and p2/24 §2 say so.
+- **B12. The internal tests are integration tests** on the core process (§6 → As built): most
+  rules need the pipeline, the bundle and the database together, so they run through the record
+  routes rather than as crate unit tests.
+- **B13. A cascade carries the caller's owner exemption.** A cascade writes each child under an
+  admission built from the bundle for the child's collection (spec p2/24 → Writer ownership). An
+  owner exemption belongs to the profile and holds on every collection (spec p2/25 R2), so that
+  admission keeps the caller's `edit` and `delete` exemptions and nothing else of its owner
+  decisions. An exempt caller's delete of a master therefore deletes an `ADMIN_ONLY` locked detail
+  and cancels its request (C11); a `LOCKED` detail refuses the whole delete.
+- **B14. The pin guards do not declare their reads of requests.** C4's guard on `fields` and
+  `collections` deletes, and the check on a changed `ownerField`, read pending requests as the
+  platform. Declaring those reads (spec p2/24 §1) would close every field delete, and make
+  `ownerField` read-only, for each profile that cannot read approval requests: every definer that
+  is no approvals admin. They are a reviewed omission, as B6's: the `409 IN_USE` names only the
+  caller's own field or collection and a count of pending requests, never a record, a user, a
+  value or a step. The `ownerField` check still declares its read of processes (B15).
+- **B15. Definers read processes.** `approval-processes` is written with `MANAGE_APPROVALS` and
+  read by approvals admins and by every definer of collections (`CUSTOMIZE_APPLICATION`,
+  `MODIFY_ALL_DATA`, the `collections` and `fields` write permissions). A process names fields
+  and collections by key, so spec p2/08's graph guards read it when a definer deletes or renames
+  one (G2, G4), and the bundle closes a guard that reads a type the caller cannot read (spec
+  p2/24 §1). Read by approvals admins only, processes made `fields.name` read-only, so no definer
+  without `MANAGE_APPROVALS` could create a field, Solution Manager included. A definer now sees
+  the processes that name its definitions, as it sees the list views that do. kn-protocol's
+  `openapi/core/approvals.yaml` says so.
+- **B16. The save check validates the shapes.** A write through the API checks no `JSON`
+  field's `schema` (spec p2/08 checks the config tree's items; the API path leaves each type's
+  shape to its own check, as a theme's and a list view's). The save check (C12) first checks
+  `steps` against kn-protocol `approval-process.v1#/properties/steps` and `fieldUpdates` against
+  its `$defs/fieldUpdates`, with one error per failing keyword at its pointer (`minItems` at
+  `/data/attributes/steps` for an empty list), then the rest of C12. kn-core's
+  `core_metadata::theme::shape` now takes a fragment id.

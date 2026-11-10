@@ -246,11 +246,12 @@ is a second forbid, `guest:<uuid>:read`, `principal is Guest`, with no condition
 owner branch.
 
 **Pending approvers (spec p3/11 C14).** The `read` forbid also admits a record for which the
-principal is a pending approver. It is a typed `OwnerRule::PendingApprover`, built like the owner
-branch and never read from the residual: `sql::build` lowers it to one `EXISTS` correlated on the
-tenant, this collection's id, the row's id, a `PENDING` request and a `PENDING` assignment of the
-caller; `eval::matches` decides it from the caller's loaded pending `(collection, record)` pairs;
-realtime cannot decide it from an event and re-reads. `edit` and `delete` are unchanged, and the
+principal is a pending approver. It is a typed `core_query::Condition::PendingApprover`, which the
+read scope ORs with the owner condition on a user's read (`core_authz::approvals::pending_approver`,
+never read from the residual): `sql::build` lowers it to one `EXISTS` correlated on the tenant,
+this collection's name, the row's id, a `PENDING` request and a `PENDING` assignment of the caller;
+in memory it is decided only from a loaded pending set, which no path loads yet, so `eval` answers
+it undecidable and realtime re-reads (spec p3/11 B8). `edit` and `delete` are unchanged, and the
 guest forbid has no such branch.
 
 **One decision for all four actions.** `decision` returns `Deny`, `All` or `Conditions` for `read`,
