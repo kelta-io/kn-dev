@@ -1051,7 +1051,11 @@ that loopback as `Upstreams.notify`. Explicit `KN_NOTIFY_URL`, `KN_NOTIFY_INTERN
 p3/04 C15) calls Notify's `POST /internal/jobs/runs` on that same loopback, so
 `notify.email-log.retention` runs in `kn` with nothing to set
 (`kn/tests/notify.rs › core_runs_notify_jobs_through_the_loopback_listener`); a split kn-core
-reaches it at `KN_NOTIFY_INTERNAL_URL`. Split Notify has a distinct
+reaches it at `KN_NOTIFY_INTERNAL_URL`. The flow engine's module tool port (spec p3/10 C2) calls
+Notify's `POST /internal/flow-tools/calls` at the same address, so a flow's `notify.email` step
+runs in `kn` with nothing to set
+(`kn/tests/notify.rs › a_flow_email_step_reaches_the_smtp_sink_through_the_loopback_listener`).
+Split Notify has a distinct
 internal listener on 8081 and trusts the edge's assertion key plus the shared internal token.
 
 Released Phase 1 compose files retain their original images and service set. Phase 2 adds
