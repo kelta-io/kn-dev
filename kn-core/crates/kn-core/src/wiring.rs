@@ -6,13 +6,14 @@
 //! [`bind`]; nothing is discovered. Startup refuses a binding whose name is neither a
 //! collection nor a declared platform resource.
 
-use std::collections::BTreeSet;
-use std::sync::Arc;
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use core_authz::Grants;
 use core_metadata::guards::SystemDefinitionGuard;
 use core_metadata::guards::references::ReferenceGuard;
 use core_metadata::hooks::{Hooks, HooksBuilder, is_bindable};
+use core_model::package::Package;
 use core_model::registry::DEFAULT_REGEX_BACKTRACK_LIMIT;
 use core_model::{PlatformResource, SystemCollectionRegistry};
 use kn_config::Live;
@@ -58,19 +59,23 @@ pub fn reserved_segments() -> Vec<String> {
 
 /// The registry of the kernel and the embedded core package, checked (package checks 1 to 7
 /// and 9, and spec p2/08's P10 to P15). Every problem is listed. Patterns check under the build-time backtrack limit; `serve`
-/// uses [`registry_with`] and the live setting.
+/// uses [`registry_with`] and the live setting. Built once per process, then cloned: its input is
+/// embedded.
 pub fn registry() -> Result<SystemCollectionRegistry, Vec<String>> {
-    registry_with(DEFAULT_REGEX_BACKTRACK_LIMIT)
+    static REGISTRY: OnceLock<Result<SystemCollectionRegistry, Vec<String>>> = OnceLock::new();
+    REGISTRY
+        .get_or_init(|| registry_with(DEFAULT_REGEX_BACKTRACK_LIMIT))
+        .clone()
 }
 
 /// [`registry`] with patterns checked under `backtrack_limit`, read at every check
-/// (`metadata.validation.regex-backtrack-limit`, spec p1/04).
+/// (`metadata.validation.regex-backtrack-limit`, spec p1/04). The embedded packages are parsed
+/// once per process, and the checks run once per limit they read: their answer depends on nothing
+/// else.
 pub fn registry_with(backtrack_limit: impl Into<Live<usize>>) -> Result<SystemCollectionRegistry, Vec<String>> {
-    let package = core_model::package::core()?;
-    let modules = crate::system_modules::MODULES
-        .iter()
-        .filter_map(|module| module.package())
-        .collect::<Result<Vec<_>, _>>()?;
+    let (package, modules) = packages()?;
+    let backtrack_limit = backtrack_limit.into();
+    let limit = backtrack_limit.get();
     let registry = SystemCollectionRegistry::build_with_modules(
         package,
         modules,
@@ -78,14 +83,45 @@ pub fn registry_with(backtrack_limit: impl Into<Live<usize>>) -> Result<SystemCo
         &reserved_segments(),
         backtrack_limit,
     )?;
-    let mut problems = core_metadata::checks::package_problems(&registry);
-    problems.extend(core_metadata::checks::config_type_problems(&registry));
-    problems.extend(core_metadata::message_templates::locale_problems(&registry));
+    static CHECKED: Mutex<BTreeMap<usize, Vec<String>>> = Mutex::new(BTreeMap::new());
+    let mut checked = CHECKED.lock().unwrap_or_else(PoisonError::into_inner);
+    let problems = checked.entry(limit).or_insert_with(|| problems(&registry)).clone();
+    drop(checked);
+    if problems.is_empty() {
+        Ok(registry)
+    } else {
+        Err(problems)
+    }
+}
+
+/// The embedded core package and the system modules' packages.
+type Packages = (Package, Vec<Package>);
+
+/// [`Packages`], parsed once per process.
+fn packages() -> Result<Packages, Vec<String>> {
+    static PACKAGES: OnceLock<Result<Packages, Vec<String>>> = OnceLock::new();
+    PACKAGES
+        .get_or_init(|| {
+            let package = core_model::package::core()?;
+            let modules = crate::system_modules::MODULES
+                .iter()
+                .filter_map(|module| module.package())
+                .collect::<Result<Vec<_>, _>>()?;
+            Ok((package, modules))
+        })
+        .clone()
+}
+
+/// The checks of [`registry_with`] beyond the build's own.
+fn problems(registry: &SystemCollectionRegistry) -> Vec<String> {
+    let mut problems = core_metadata::checks::package_problems(registry);
+    problems.extend(core_metadata::checks::config_type_problems(registry));
+    problems.extend(core_metadata::message_templates::locale_problems(registry));
     let template_limit = registry
         .get(core_metadata::message_templates::COLLECTION)
         .and_then(|collection| collection.field("key"))
         .map_or(DEFAULT_REGEX_BACKTRACK_LIMIT, |field| field.backtrack_limit());
-    let packaged_keys = core_metadata::message_templates::packaged_keys(&registry);
+    let packaged_keys = core_metadata::message_templates::packaged_keys(registry);
     if let Some(file) = registry
         .package()
         .records_of(core_metadata::message_templates::COLLECTION)
@@ -95,7 +131,7 @@ pub fn registry_with(backtrack_limit: impl Into<Live<usize>>) -> Result<SystemCo
                 record,
                 &packaged_keys,
                 &core_metadata::message_templates::packaged_secrets(
-                    &registry,
+                    registry,
                     record
                         .get("key")
                         .and_then(serde_json::Value::as_str)
@@ -107,11 +143,7 @@ pub fn registry_with(backtrack_limit: impl Into<Live<usize>>) -> Result<SystemCo
             }
         }
     }
-    if problems.is_empty() {
-        Ok(registry)
-    } else {
-        Err(problems)
-    }
+    problems
 }
 
 /// Every hook binding of the core, in registration order: slice p1/08's permission hook of
