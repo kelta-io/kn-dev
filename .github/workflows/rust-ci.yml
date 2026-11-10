@@ -25,8 +25,10 @@ name: Rust CI
 # that commit passed Rust on its main push, and the tag run exists to push the image. A tag of a
 # commit not on main still runs Rust, and `tag-tests: true` always does.
 #
-# Jobs run on the homelab kn-runner pool, never on GitHub-hosted runners; there is no
-# type=gha cache for Rust there (Gate 0 9f review), so each run builds from a clean target.
+# Jobs run on homelab ARC pools, never on GitHub-hosted runners: the Rust job on kn-rust-runner
+# (large pods, a pool of its own so its 30-50 minute runs never queue the short jobs), every
+# other job on kn-runner. There is no type=gha cache for Rust there (Gate 0 9f review), so each
+# run builds from a clean target.
 #
 # No top-level permissions: every job but Image narrows its token to contents: read, and Image
 # inherits the caller's, so only a caller that grants packages: write can push an image (a
@@ -181,7 +183,7 @@ jobs:
     name: Rust
     needs: changes
     if: needs.changes.outputs.tests == 'true'
-    runs-on: kn-runner
+    runs-on: kn-rust-runner
     timeout-minutes: 60
     permissions:
       contents: read

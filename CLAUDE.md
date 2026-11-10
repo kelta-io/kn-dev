@@ -187,7 +187,8 @@ unreleased cross-repo integration.
 ## CI
 
 Every Rust repo calls the org template [`.github/workflows/rust-ci.yml`](.github/workflows/rust-ci.yml)
-(spec p1/01) on `kn-runner`:
+(spec p1/01): its `Rust` job on `kn-rust-runner` (homelab-argo `arc/values/kn-rust.yaml`), every
+other job on `kn-runner`:
 
 ```yaml
 jobs:
