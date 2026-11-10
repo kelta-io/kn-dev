@@ -1,6 +1,10 @@
 # P3.11 — Approvals: processes, requests, decisions and the record lock
 
-> **Status:** 🟡 Spec reviewed (Craig, 2026-11-09: "auto approve everything"); drafted 2026-11-08. Security slice: its code adds a platform writer purpose with a
+> **Status:** ✅ Built (2026-11-09): kelta-io/kn-protocol#170 and #173, kelta-io/kn-core#197 (merged 2026-11-10),
+> first released in kn-core v0.46.0. The 23 cases of `acceptance/automation/tests/approvals.spec.ts`
+> passed twice in a row with `KN_PHASE=3` on a local all-in-one test stack built from the slice's
+> kn-core branch; build notes in §10 (B1–B16). 🟡 Spec reviewed (Craig, 2026-11-09: "auto approve
+> everything"); drafted 2026-11-08. Security slice: its code adds a platform writer purpose with a
 > user's attribution and a change source to the record write pipeline, a lock check to that
 > pipeline, a read scope for two system collections, and a pending approver's read to owner scope
 > (CLAUDE.md rule 10, kn-core authz paths). Reviewed by the reviewer bot on 2026-11-08 (2 blockers,
