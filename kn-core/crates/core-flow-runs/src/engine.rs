@@ -1146,6 +1146,7 @@ impl Inner {
                 child_index: Some(0),
                 chain_depth: None,
                 trigger_event: None,
+                record: None,
             },
         )
         .await?;
@@ -1236,6 +1237,7 @@ impl Inner {
                 child_index: Some(i32::try_from(index).unwrap_or(i32::MAX)),
                 chain_depth: None,
                 trigger_event: None,
+                record: None,
             },
         )
         .await?;

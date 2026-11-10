@@ -30,6 +30,10 @@ pub const WORDING: &[(&str, &str)] = &[
     ("INVALID_PAYLOAD.missing_id", "data.id is required"),
     ("INVALID_PAYLOAD.relationship", "'{field}' is a relationship"),
     (
+        "INVALID_PAYLOAD.relationship_type",
+        "'{field}' is the type of the relationship '{relationship}': send that relationship",
+    ),
+    (
         "INVALID_PAYLOAD.linkage",
         "Relationship data must be null or a resource identifier of type '{type}'",
     ),

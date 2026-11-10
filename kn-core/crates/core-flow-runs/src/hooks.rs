@@ -8,8 +8,14 @@
 //!   a run that is not a `FAILED` or `CANCELLED` root run is `409 FLOW_RUN_NOT_RETRYABLE`.
 //! - `flow-runs` validator: an update sets `status: CANCELLED` and nothing else (`400 enum`);
 //!   a final run answers `409 FLOW_RUN_FINAL` (C12).
+//! - `flow-runs` defaults, a launch against a record (kn-dev spec p3/07 C9): the relationship
+//!   `record` is a record of the flow's collection (`400 reference`; a flow whose trigger config
+//!   names none is `400 recordNotAllowed`), which the route read as the caller and hands over as
+//!   the input-only value [`LAUNCH_RECORD`] (`null`: `404`). A retry keeps its original's record
+//!   and record state (C8).
 //! - `flow-runs` effect: a created run is placed at its first state with its first step job and
-//!   deadline; a cancelled one stops, its children with it (C12).
+//!   deadline, `$.record` (and a record run's `$.trigger`) from its record state; a cancelled one
+//!   stops, its children with it (C12).
 //! - `flow-run-steps` access: the engine writes steps; the API only reads them.
 //! - `flows` delete guard: `409 FLOW_HAS_ACTIVE_RUNS` with `meta.activeRuns` (C17).
 //! - `scheduled-jobs` validator: a `flow.run` job names a flow (`reference` at
@@ -37,11 +43,11 @@ use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
 use crate::engine::{self, begin, definition_of};
-use crate::store;
 use crate::{
     FLOW_HAS_ACTIVE_RUNS, FLOW_INACTIVE, FLOW_RUN_FINAL, FLOW_RUN_NOT_RETRYABLE, FLOW_RUN_STEPS, FLOW_RUNS, JOB_TYPE,
     RunLimits,
 };
+use crate::{records, store};
 
 /// The event-types catalog (an event flow's input schema, spec p3/09 C9).
 const EVENT_TYPES: &str = "event-types";
@@ -49,6 +55,15 @@ const FLOWS: &str = "flows";
 const SCHEDULED_JOBS: &str = "scheduled-jobs";
 /// The most run ids `FLOW_HAS_ACTIVE_RUNS` lists.
 const ACTIVE_RUNS_LISTED: i64 = 50;
+
+/// The input-only value of a launch that names a record (kn-dev spec p3/07 C9): the record as the
+/// caller read it, in the record tools' shape, or `null` when they cannot read it. Only kn-core's
+/// `POST /{slug}/api/flow-runs` route sets it, after its own read; no body carries it.
+pub const LAUNCH_RECORD: &str = "launchRecord";
+
+/// A launch naming a record of a flow that names no collection, or a retry naming one (spec
+/// p3/07 C9).
+pub const RECORD_NOT_ALLOWED: &str = "recordNotAllowed";
 
 /// Binds every flow-run hook on `builder`.
 pub fn bind(builder: HooksBuilder, settings: &Settings, queue: JobQueue) -> HooksBuilder {
@@ -208,6 +223,9 @@ impl LaunchOrRetry {
                 return Err(WriteError::Validation(errors));
             }
         }
+        if let Some(kept) = Self::launch_record(&context, &flow.trigger, record)? {
+            record.insert("recordState".into(), json!({"record": kept}));
+        }
         let Some((version, _)) = store::newest_version(tx, flow.id)
             .await
             .map_err(internal("flow version"))?
@@ -226,7 +244,43 @@ impl LaunchOrRetry {
         Ok(())
     }
 
+    /// The record a launch names (spec p3/07 C9), after the launch's own checks: `None` when it
+    /// names none.
+    fn launch_record(context: &HookContext<'_>, trigger: &Value, record: &Record) -> Result<Option<Value>, WriteError> {
+        let Some(named) = text(record, "record") else {
+            return Ok(None);
+        };
+        let Some(collection) = trigger.pointer("/config/collection").and_then(Value::as_str) else {
+            return Err(WriteError::Validation(vec![FieldError::new(
+                "record",
+                RECORD_NOT_ALLOWED,
+                "the flow's trigger names no collection, so its runs name no record",
+            )]));
+        };
+        if text(record, "collection") != Some(collection) {
+            return Err(WriteError::Validation(vec![FieldError::new(
+                "record",
+                "reference",
+                format!("the flow runs against records of {collection}"),
+            )]));
+        }
+        let read = context
+            .pipeline
+            .input_only(FLOW_RUNS)
+            .and_then(|input| input.get(LAUNCH_RECORD))
+            .map(|value| value.expose().clone())
+            .filter(|value| value.get("id").and_then(Value::as_str) == Some(named));
+        read.map(Some).ok_or(WriteError::NotFound)
+    }
+
     async fn retry(tx: &mut TenantTx<'_>, record: &mut Record, original: Uuid) -> Result<(), WriteError> {
+        if record.get("record").is_some_and(|r| !r.is_null()) {
+            return Err(WriteError::Validation(vec![FieldError::new(
+                "record",
+                RECORD_NOT_ALLOWED,
+                "a retry runs against its original run's record",
+            )]));
+        }
         let sent: Vec<FieldError> = ["flow", "input", "test"]
             .iter()
             .filter(|f| record.get(**f).is_some_and(|v| !v.is_null()))
@@ -277,6 +331,12 @@ impl LaunchOrRetry {
         record.insert("actorSource".into(), json!("ORIGINAL"));
         // Spec p3/09 C10: a retry keeps its original's chain depth.
         record.insert("chainDepth".into(), json!(source.chain_depth));
+        // Spec p3/07 C8: and its record, with the record state it ran on.
+        if let (Some(collection), Some(id)) = (source.record_collection, source.record_id) {
+            record.insert("collection".into(), json!(collection));
+            record.insert("record".into(), json!(id.to_string()));
+            record.insert("recordState".into(), source.record_state.unwrap_or(Value::Null));
+        }
         record.insert(
             "actor".into(),
             source.actor_id.map_or(Value::Null, |a| json!(a.to_string())),
@@ -330,6 +390,8 @@ impl DefaultsHook for LaunchOrRetry {
                 "input",
                 "test",
                 "actor",
+                "collection",
+                "record",
             ],
         ));
         reads
@@ -404,6 +466,11 @@ impl StartOrStop {
         };
         let input = stored.get("input").cloned().unwrap_or_else(|| json!({}));
         let definition = definition_of(&snapshot);
+        let kept = store::record_state(tx, run).await.map_err(internal("record state"))?;
+        let kept = |state: Value| match &kept {
+            Some(kept) => records::with_record(state, kept),
+            None => state,
+        };
         let retried = id_of(stored, "retryOf");
         match (retried, text(stored, "mode")) {
             (Some(original), Some("from-failure")) => {
@@ -412,14 +479,18 @@ impl StartOrStop {
                     .map_err(internal("retried run"))?
                     .ok_or_else(|| WriteError::Internal("the retried run is gone".into()))?;
                 let at = source.resume_at.unwrap_or_default();
-                let resumed = state::resumed(source.resume_state.unwrap_or_else(|| json!({})), Start::Retry, &info);
+                let resumed = kept(state::resumed(
+                    source.resume_state.unwrap_or_else(|| json!({})),
+                    Start::Retry,
+                    &info,
+                ));
                 begin(tx, &self.queue, run, &definition, Some(&at), &resumed, Some(deadline))
                     .await
                     .map_err(enqueue)
             }
             (retried, _) => {
                 let start = if retried.is_some() { Start::Retry } else { Start::Launch };
-                let initial = state::initial(input, start, &info);
+                let initial = kept(state::initial(input, start, &info));
                 begin(tx, &self.queue, run, &definition, None, &initial, Some(deadline))
                     .await
                     .map_err(enqueue)

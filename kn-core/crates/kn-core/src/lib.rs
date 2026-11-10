@@ -19,6 +19,7 @@ pub mod config;
 pub mod config_git;
 pub mod edge;
 pub mod flow_events;
+pub mod flow_records;
 pub mod flow_runs;
 mod lifecycle;
 pub mod migrate;
@@ -362,6 +363,20 @@ pub(crate) fn service_observed(
         )),
         settings::work(&settings),
     ));
+    // Spec p3/07 C3: record changes start record flows on the same queue, their state projected
+    // through the record entry as each run's actor.
+    let flow_records = Arc::new(kn_nats::work::Work::new(
+        &nats,
+        flow_records::SUBSCRIPTION,
+        flow_records::handler(flow_records::FlowRecords::new(
+            db.clone(),
+            tenants.clone(),
+            settings.clone(),
+            records.clone(),
+            core_flow_runs::records::RecordRuns::new(job_queue.clone()),
+        )),
+        settings::work(&settings),
+    ));
     let flow_run_job = core_flow_runs::FlowRunJob::new(db.clone(), settings.clone(), job_queue.clone());
     let vault_closer = (db.clone(), vault_emitter.clone(), settings.clone());
     let authz_state = AuthzState::new(AuthzParts {
@@ -572,6 +587,10 @@ pub(crate) fn service_observed(
         }))
         .background_task(BackgroundTask::critical(flow_events::LABEL, move |cancel| {
             let consumer = flow_events.clone();
+            async move { consumer.run(cancel).await.map_err(BoxError::from) }
+        }))
+        .background_task(BackgroundTask::critical(flow_records::LABEL, move |cancel| {
+            let consumer = flow_records.clone();
             async move { consumer.run(cancel).await.map_err(BoxError::from) }
         }))
         .background_task(BackgroundTask::critical(core_search::consumer::LABEL, move |cancel| {

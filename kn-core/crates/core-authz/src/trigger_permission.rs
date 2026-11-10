@@ -98,8 +98,14 @@ async fn asked(
         ) else {
             continue;
         };
-        // A row that does not exist is the `flows` rules' own `reference` check.
-        let Some(found) = first(tx, collection(&context, name)?, by, value).await? else {
+        // Only a catalog whose rows carry a `readPermission` asks one (a record trigger's
+        // `collection`, kn-dev spec p3/07, names a catalog without it).
+        let catalog = collection(&context, name)?;
+        if catalog.field(READ_PERMISSION).is_none() {
+            continue;
+        }
+        // A row that does not exist is the reference guard's `reference` check.
+        let Some(found) = first(tx, catalog, by, value).await? else {
             continue;
         };
         if let Some(permission) = found.get(READ_PERMISSION).and_then(Value::as_str) {

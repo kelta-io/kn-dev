@@ -2593,6 +2593,7 @@ dependencies = [
  "core-events",
  "core-flow-runs",
  "core-flows",
+ "core-formula",
  "core-identity-data",
  "core-jobs",
  "core-metadata",

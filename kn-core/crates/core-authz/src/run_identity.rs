@@ -19,8 +19,9 @@ fn only_the_record_tools_build_it() {
 /// The actor columns of `flow-runs` now carry the authority an assertion's `sub` carries (spec
 /// p3/06 C2), so only the engine writes them: one insert, fed by the runs the engine starts (a
 /// queued job's `runAs`, a child's parent), by an event's run (the flow's active `runAs`,
-/// spec p3/09 C8) and by a webhook delivery's run (the flow's `runAs`, read under the flow row's
-/// lock, spec p3/14 C4), and no update.
+/// spec p3/09 C8), by a record event's run (the writer or the flow's `runAs`, spec p3/07 C5)
+/// and by a webhook delivery's run (the flow's `runAs`, read under the flow row's lock, spec
+/// p3/14 C4), and no update.
 #[test]
 fn actor_columns_are_written_only_by_the_engine() {
     assert_eq!(
@@ -33,7 +34,8 @@ fn actor_columns_are_written_only_by_the_engine() {
             "core-flow-runs/src/engine.rs",
             "core-flow-runs/src/events.rs",
             "core-flow-runs/src/job.rs",
-            "core-flow-runs/src/webhook.rs"
+            "core-flow-runs/src/records.rs",
+            "core-flow-runs/src/webhook.rs",
         ])
     );
     assert_eq!(

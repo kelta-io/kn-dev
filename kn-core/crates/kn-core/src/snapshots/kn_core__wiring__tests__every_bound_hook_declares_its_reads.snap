@@ -709,6 +709,9 @@ flows on AnyCreate: event-types.scope
 flows on AnyCreate: event-types.triggerable
 flows on AnyCreate: fields.active
 flows on AnyCreate: fields.collectionId
+flows on AnyCreate: fields.encrypted
+flows on AnyCreate: fields.fieldType
+flows on AnyCreate: fields.formula
 flows on AnyCreate: fields.name
 flows on AnyCreate: flow-tools.flow
 flows on AnyCreate: flow-tools.inputSchema
@@ -743,6 +746,9 @@ flows on AnyUpdate: event-types.scope
 flows on AnyUpdate: event-types.triggerable
 flows on AnyUpdate: fields.active
 flows on AnyUpdate: fields.collectionId
+flows on AnyUpdate: fields.encrypted
+flows on AnyUpdate: fields.fieldType
+flows on AnyUpdate: fields.formula
 flows on AnyUpdate: fields.name
 flows on AnyUpdate: flow-tools.flow
 flows on AnyUpdate: flow-tools.inputSchema
@@ -777,11 +783,13 @@ flows on Delete: flows.name
 flow-runs on AnyCreate: event-types.inputSchema
 flow-runs on AnyCreate: event-types.name
 flow-runs on AnyCreate: flow-runs.actor
+flow-runs on AnyCreate: flow-runs.collection
 flow-runs on AnyCreate: flow-runs.flow
 flow-runs on AnyCreate: flow-runs.flowName
 flow-runs on AnyCreate: flow-runs.flowVersion
 flow-runs on AnyCreate: flow-runs.input
 flow-runs on AnyCreate: flow-runs.parentRun
+flow-runs on AnyCreate: flow-runs.record
 flow-runs on AnyCreate: flow-runs.status
 flow-runs on AnyCreate: flow-runs.test
 flow-runs on AnyCreate: flows.active

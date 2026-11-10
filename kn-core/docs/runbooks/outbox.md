@@ -94,6 +94,17 @@ fixed: a flow run already started for that event is not started twice. Events th
 are acked and counted in `kn_flow_events_ignored_total{reason}`; a rise in `malformed` or
 `no-tenant` is a producer bug.
 
+### Flow record triggers
+
+The consumer `kn-core-flow-records` (critical task `flow record triggers`, kn-dev spec p3/07) reads
+the record events on `KELTA_RECORDS` and starts the record flows they match, in the event tenant's
+transaction. `migrate` creates its durable at the stream's end, so a new install replays no
+backlog. A start it could not make is retried, then filed in `event_dead_letter` under the event's
+tenant; `kn-core events dead list` shows it with that consumer. Replay it once the cause is fixed:
+a run already started for that event and flow is not started twice. Every event is counted in
+`kn_flow_record_events_total{outcome}` (`no_flow`, `no_match`, `started`); `no_flow` includes
+malformed and unknown-tenant events, so a rise in it with record flows active is worth a look.
+
 ## Stuck partition
 
 Symptoms: `kn.outbox.oldest_age_seconds` grows, `kn.outbox.depth` grows for one partition,

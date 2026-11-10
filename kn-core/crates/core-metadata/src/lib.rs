@@ -38,6 +38,7 @@ pub mod pipeline;
 pub mod protection;
 pub mod provenance;
 pub mod quota;
+pub mod record_triggers;
 pub mod reset;
 pub mod resource;
 pub mod rollups;

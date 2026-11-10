@@ -453,6 +453,15 @@ pub(crate) async fn children(tx: &mut TenantTx<'_>, run: Uuid, wait: Uuid) -> Re
     .await
 }
 
+/// The record a run ran against (kn-dev spec p3/07 C8): its collection and id, and for a run
+/// that starts, the run state's `$.record` (with a record run's `$.trigger`) a full retry runs on.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct RunRecord<'a> {
+    pub(crate) collection: &'a str,
+    pub(crate) id: Uuid,
+    pub(crate) state: Option<&'a Value>,
+}
+
 /// A run to insert: a launch, a retry or a child.
 pub(crate) struct NewRun<'a> {
     pub(crate) id: Uuid,
@@ -476,6 +485,8 @@ pub(crate) struct NewRun<'a> {
     pub(crate) chain_depth: Option<i32>,
     /// The event that started it (spec p3/09 C6).
     pub(crate) trigger_event: Option<Uuid>,
+    /// The record it runs against (spec p3/07 C8).
+    pub(crate) record: Option<RunRecord<'a>>,
 }
 
 /// Inserts a `QUEUED` run (the engine's own: a child run or a scheduled run).
@@ -483,11 +494,11 @@ pub(crate) async fn insert(tx: &mut TenantTx<'_>, run: NewRun<'_>) -> Result<(),
     sqlx::query(
         "INSERT INTO flow_run (id, tenant_id, flow_id, flow_name, flow_version, status, test, trigger, input, \
                                actor_id, actor_source, parent_run_id, root_run_id, job_run_id, depth, machine, \
-                               step_logging, parent_wait, child_index, chain_depth, trigger_event, queued_at, \
-                               updated_at) \
+                               step_logging, parent_wait, child_index, chain_depth, trigger_event, \
+                               record_collection, record_id, record_state, queued_at, updated_at) \
          VALUES ($1, $2, $3, $4, $5, 'QUEUED', $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, \
                  COALESCE($19, (SELECT p.chain_depth FROM flow_run p WHERE p.tenant_id = $2 AND p.id = $11), 0), \
-                 $20, now(), now())",
+                 $20, $21, $22, $23, now(), now())",
     )
     .bind(run.id)
     .bind(tx.tenant().as_uuid())
@@ -509,13 +520,17 @@ pub(crate) async fn insert(tx: &mut TenantTx<'_>, run: NewRun<'_>) -> Result<(),
     .bind(run.child_index)
     .bind(run.chain_depth)
     .bind(run.trigger_event.map(|id| id.to_string()))
+    .bind(run.record.map(|r| r.collection))
+    .bind(run.record.map(|r| r.id))
+    .bind(run.record.and_then(|r| r.state))
     .execute(tx.conn())
     .await?;
     Ok(())
 }
 
-/// A run created `FAILED` without input (spec p3/09 C8, C10): an event run whose run-as user is
-/// inactive or whose chain is too deep. Nothing is enqueued.
+/// A run created `FAILED` without input (spec p3/09 C8, C10; p3/07 C5, C7): an event or record
+/// run whose actor is missing or inactive, or whose chain is too deep. It holds no run state and
+/// nothing is enqueued.
 pub(crate) struct RefusedRun<'a> {
     pub(crate) id: Uuid,
     pub(crate) flow_id: Uuid,
@@ -525,15 +540,19 @@ pub(crate) struct RefusedRun<'a> {
     pub(crate) error: &'a Value,
     pub(crate) chain_depth: i32,
     pub(crate) trigger_event: Uuid,
+    /// Who it would have acted as: `RUN_AS`, or `WRITER` for a record run (spec p3/07 C5).
+    pub(crate) actor_source: &'static str,
+    /// A record run's record, without state (spec p3/07 C8).
+    pub(crate) record: Option<RunRecord<'a>>,
 }
 
 /// Inserts a [`RefusedRun`].
 pub(crate) async fn insert_refused(tx: &mut TenantTx<'_>, run: RefusedRun<'_>) -> Result<(), sqlx::Error> {
     sqlx::query(
         "INSERT INTO flow_run (id, tenant_id, flow_id, flow_name, flow_version, status, test, trigger, input, error, \
-                               actor_source, root_run_id, chain_depth, trigger_event, queued_at, finished_at, \
-                               updated_at) \
-         VALUES ($1, $2, $3, $4, $5, 'FAILED', false, $6, '{}', $7, 'RUN_AS', $1, $8, $9, now(), now(), now())",
+                               actor_source, root_run_id, chain_depth, trigger_event, record_collection, \
+                               record_id, queued_at, finished_at, updated_at) \
+         VALUES ($1, $2, $3, $4, $5, 'FAILED', false, $6, '{}', $7, $10, $1, $8, $9, $11, $12, now(), now(), now())",
     )
     .bind(run.id)
     .bind(tx.tenant().as_uuid())
@@ -544,6 +563,9 @@ pub(crate) async fn insert_refused(tx: &mut TenantTx<'_>, run: RefusedRun<'_>) -
     .bind(run.error)
     .bind(run.chain_depth)
     .bind(run.trigger_event.to_string())
+    .bind(run.actor_source)
+    .bind(run.record.map(|r| r.collection))
+    .bind(run.record.map(|r| r.id))
     .execute(tx.conn())
     .await?;
     Ok(())
@@ -690,13 +712,17 @@ pub(crate) struct RetrySource {
     pub(crate) resume_state: Option<Value>,
     pub(crate) resume_at: Option<String>,
     pub(crate) chain_depth: i32,
+    pub(crate) record_collection: Option<String>,
+    pub(crate) record_id: Option<Uuid>,
+    pub(crate) record_state: Option<Value>,
 }
 
 /// The run `id` as a retry reads it.
 pub(crate) async fn retry_source(tx: &mut TenantTx<'_>, id: Uuid) -> Result<Option<RetrySource>, sqlx::Error> {
     sqlx::query_as(
         "SELECT status, parent_run_id, flow_id, flow_name, flow_version, input, test, actor_id, resume_state, \
-                resume_at, chain_depth FROM flow_run WHERE tenant_id = $1 AND id = $2",
+                resume_at, chain_depth, record_collection, record_id, record_state \
+         FROM flow_run WHERE tenant_id = $1 AND id = $2",
     )
     .bind(tx.tenant().as_uuid())
     .bind(id)
@@ -752,6 +778,42 @@ pub(crate) async fn run_of_job(tx: &mut TenantTx<'_>, job_run: Uuid) -> Result<O
     sqlx::query_scalar("SELECT id FROM flow_run WHERE tenant_id = $1 AND job_run_id = $2")
         .bind(tx.tenant().as_uuid())
         .bind(job_run)
+        .fetch_optional(tx.conn())
+        .await
+}
+
+/// Whether `event` already started a run of `flow` (spec p3/09 C6): `(flow, triggerEvent)` is
+/// unique, so a redelivery starts none.
+pub(crate) async fn started(tx: &mut TenantTx<'_>, flow: Uuid, event: Uuid) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM flow_run WHERE tenant_id = $1 AND flow_id = $2 AND trigger_event = $3)",
+    )
+    .bind(tx.tenant().as_uuid())
+    .bind(flow)
+    .bind(event.to_string())
+    .fetch_one(tx.conn())
+    .await
+}
+
+/// The chain depth of runs an event starts (spec p3/09 C10): one past the run its correlation id
+/// names, else `0`.
+pub(crate) async fn chain_depth(tx: &mut TenantTx<'_>, correlation_id: Option<&str>) -> Result<i32, sqlx::Error> {
+    let Some(run) = correlation_id.and_then(|id| Uuid::parse_str(id).ok()) else {
+        return Ok(0);
+    };
+    let depth: Option<i32> = sqlx::query_scalar("SELECT chain_depth FROM flow_run WHERE tenant_id = $1 AND id = $2")
+        .bind(tx.tenant().as_uuid())
+        .bind(run)
+        .fetch_optional(tx.conn())
+        .await?;
+    Ok(depth.map_or(0, |depth| depth.saturating_add(1)))
+}
+
+/// `user` when it is an active user of the transaction's tenant.
+pub(crate) async fn active_user_id(tx: &mut TenantTx<'_>, user: Uuid) -> Result<Option<Uuid>, sqlx::Error> {
+    sqlx::query_scalar("SELECT id FROM platform_user WHERE tenant_id = $1 AND id = $2 AND status = 'ACTIVE'")
+        .bind(tx.tenant().as_uuid())
+        .bind(user)
         .fetch_optional(tx.conn())
         .await
 }
@@ -882,4 +944,15 @@ pub(crate) async fn input_schema_of(
             .fetch_optional(tx.conn())
             .await?;
     Ok(schema.flatten())
+}
+
+/// The run state's `$.record` (and a record run's `$.trigger`) run `id` started with (kn-dev spec
+/// p3/07 C8, C9): a launch's that named a record, a record run's, or the original's of a retry.
+pub(crate) async fn record_state(tx: &mut TenantTx<'_>, id: Uuid) -> Result<Option<Value>, sqlx::Error> {
+    sqlx::query_scalar("SELECT record_state FROM flow_run WHERE tenant_id = $1 AND id = $2")
+        .bind(tx.tenant().as_uuid())
+        .bind(id)
+        .fetch_optional(tx.conn())
+        .await
+        .map(Option::flatten)
 }

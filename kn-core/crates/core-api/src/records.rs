@@ -453,6 +453,16 @@ impl<G: Gate> RecordsState<G> {
         self
     }
 
+    /// The same state for one write that carries `input` (kn-dev spec p3/07 C9): input-only
+    /// values a static route read itself, never a body's. A collection with a record extension
+    /// takes its body's in their place, so a route uses this only for one without.
+    #[must_use]
+    pub fn with_input_only(&self, input: Arc<core_metadata::InputOnly>) -> Self {
+        let mut state = self.clone();
+        state.engine = state.engine.with_input_only(input);
+        state
+    }
+
     fn extension(&self, collection: &str) -> Option<&Arc<dyn RecordExtension>> {
         self.extensions.get(collection)
     }
@@ -2475,6 +2485,113 @@ pub async fn tool_call<G: Gate>(
             }
         }
     }
+}
+
+/// A record as a record tool answers it (kn-dev spec p3/06 C8): the API's resource object without
+/// its links, each to-one relationship's linkage under `references` (a to-many one has none). Run
+/// state is served as JSON:API attribute values, which never hold a `relationships` or `links`
+/// member.
+pub fn tool_resource(value: &Value) -> Value {
+    let mut resource = value.as_object().cloned().unwrap_or_default();
+    resource.remove("links");
+    if let Some(Value::Object(relationships)) = resource.remove("relationships") {
+        let references: serde_json::Map<String, Value> = relationships
+            .into_iter()
+            .filter_map(|(field, relationship)| Some((field, relationship.get("data")?.clone())))
+            .collect();
+        if !references.is_empty() {
+            resource.insert("references".into(), Value::Object(references));
+        }
+    }
+    Value::Object(resource)
+}
+
+/// A record event's values as one user reads them (kn-dev spec p3/07 C6): what a record run's
+/// state holds for its actor. Built by [`tool_projection`].
+#[derive(Clone, Debug)]
+pub struct ToolProjection {
+    collection: Collection,
+    /// The fields the user reads.
+    readable: std::collections::BTreeSet<String>,
+}
+
+impl ToolProjection {
+    /// Whether the user reads `field`: `changedFields` lists only these.
+    pub fn reads(&self, field: &str) -> bool {
+        self.readable.contains(field)
+    }
+
+    /// Whether `field`'s value enters the state: a field the user reads whose value an event
+    /// holds, so no encrypted, formula or rollup field (a `record.get` step reads those).
+    fn keeps(&self, field: &str) -> bool {
+        self.reads(field)
+            && self
+                .collection
+                .field(field)
+                .is_none_or(|f| !f.spec.encrypted && !f.entry.computed)
+    }
+
+    /// `values` (a stored record: field names to stored values, references as ids) in the
+    /// record tools' shape: `{type, id, attributes, references}`.
+    pub fn resource(&self, values: &core_metadata::store::Record) -> Value {
+        let built = core_metadata::resource::resource_with(
+            &self.collection,
+            &LinkBuilder::new(""),
+            |name| self.keeps(name),
+            |name| values.get(name).cloned(),
+        );
+        built.map_or_else(
+            |_| json!({"type": self.collection.name(), "id": values.get("id")}),
+            |resource| tool_resource(&resource),
+        )
+    }
+
+    /// `values` as `previous` holds them: [`Self::resource`]'s `attributes` and `references`.
+    pub fn previous(&self, values: &core_metadata::store::Record) -> Value {
+        let mut resource = self.resource(values);
+        if let Value::Object(members) = &mut resource {
+            members.remove("type");
+            members.remove("id");
+            members.entry("attributes").or_insert_with(|| json!({}));
+        }
+        resource
+    }
+}
+
+/// How `identity` reads records of `collection` (kn-dev spec p3/07 C6), in `tx`: the fields its
+/// read scope admits, never a server-only one; `None` when it cannot read the collection, or flows
+/// may not (spec p3/06 C12), so a run's `$.record` is the record's type and id only. Record-level
+/// access is not checked: the writer just changed the record, and a run-as user is the flow
+/// author's choice (D5).
+///
+/// # Errors
+/// The gate's answer: authorization not converged (`503`), or a database error.
+pub async fn tool_projection<G: Gate>(
+    state: &RecordsState<G>,
+    identity: &G::Identity,
+    tx: &mut TenantTx<'_>,
+    collection: &Collection,
+) -> Result<Option<ToolProjection>, ApiError> {
+    if !collection.spec.flow_access.reads() {
+        return Ok(None);
+    }
+    state.gate.ready(identity).await?;
+    let caller = state.gate.caller(identity, tx).await?;
+    let scope = match state.gate.access(&caller, tx, collection, Operation::Read).await {
+        Ok(scope) => scope,
+        Err(refused) if refused.status().is_client_error() => return Ok(None),
+        Err(error) => return Err(error),
+    };
+    let readable = collection
+        .fields
+        .iter()
+        .filter(|f| !f.spec.server_only && scope.admits_field(f.name()))
+        .map(|f| f.name().to_owned())
+        .collect();
+    Ok(Some(ToolProjection {
+        collection: collection.clone(),
+        readable,
+    }))
 }
 
 // ---- Seed records (kn-dev spec p2/36 R15–R17) ----------------------------------------------

@@ -169,7 +169,7 @@
           ]
         },
         "within": {
-          "description": "self scopes the target to this item. {attribute} resolves the owning item reference attribute to the first natural-key part of the target, never splitting composed keys. Only by:key, scope:tenant. Package validation checks the attribute reference target.",
+          "description": "self scopes the target to this item. {attribute} resolves the owning item reference attribute to the first natural-key part of the target, never splitting composed keys. {member} takes the first natural-key part from a sibling member: the member of that name in the object that holds the reference (for an array item, the object that holds the array), itself a tenant reference by key to the first part's type (kn-dev spec p3/07 C2). Only by:key, scope:tenant. Package validation checks the attribute reference target.",
           "oneOf": [
             {
               "const": "self"
@@ -182,6 +182,18 @@
               ],
               "properties": {
                 "attribute": {
+                  "$ref": "#/$defs/propertyName"
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "member"
+              ],
+              "properties": {
+                "member": {
                   "$ref": "#/$defs/propertyName"
                 }
               }

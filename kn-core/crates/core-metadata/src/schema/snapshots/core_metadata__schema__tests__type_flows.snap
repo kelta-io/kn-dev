@@ -1653,8 +1653,12 @@ expression: to_canonical_pretty(schema)
       "properties": {
         "config": {
           "default": {},
-          "description": "The trigger's settings, checked against the trigger type's `configSchema`.",
-          "type": "object"
+          "description": "The trigger's settings, checked against the trigger type's `configSchema`. A member that schema marks `x-kn-ref` is a reference like any other (kn-dev spec p3/07 C2): a missing target is `400 reference` at its pointer, and deleting a target a flow's trigger names is `409 IN_USE`.",
+          "type": "object",
+          "x-kn-schema-from": {
+            "pointer": "/configSchema",
+            "ref": "type"
+          }
         },
         "type": {
           "description": "A `trigger-types` key.",

@@ -2988,6 +2988,7 @@ mod flows;
 #[cfg(test)]
 mod owner_guest;
 mod page_links;
+mod record_triggers;
 
 mod runtime_faults;
 

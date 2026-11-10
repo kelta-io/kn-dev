@@ -50,7 +50,7 @@ const EXPRESSION: &str = "errorConditionFormula";
 
 /// The limits stored rules compile under: trusted metadata is bounded by the engine's portable
 /// hard caps, as a stored formula is, so lowering a live limit breaks no rule's compile.
-fn stored_limits() -> Limits {
+pub(crate) fn stored_limits() -> Limits {
     Limits {
         max_expression_bytes: 1_048_576,
         max_nesting: 512,

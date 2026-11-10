@@ -10,6 +10,8 @@
 //!   `flow-run-steps` read only; a flow with runs not final is not deleted (C17); a `flow.run`
 //!   scheduled job names a flow and an input it accepts (C16).
 //! - [`job`]: the `flow.run` job type: its job run ends when its flow run ends (C16).
+//! - [`events`], [`records`]: the runs an event (spec p3/09) or a record change (spec p3/07)
+//!   starts, in the consumer's transaction.
 //! - [`tools`]: the tools that run in a step job: a [`Tool`] between two transactions, a
 //!   [`StepTool`] (kn-core's record tools, kn-dev spec p3/06) in a savepoint of the step's own
 //!   (`flow.invoke` and subflow tools are child runs).
@@ -23,6 +25,7 @@ pub mod events;
 pub mod hooks;
 pub mod job;
 pub mod ports;
+pub mod records;
 mod signals;
 pub(crate) mod store;
 pub mod tools;

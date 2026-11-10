@@ -137,8 +137,11 @@ pub async fn provision(
     // `enqueue-search-reindex` runs and no record write falls between them.
     let streams = match streams {
         Ok(done) => match search_durable(&connection).await {
-            // Spec p3/09 C4: the flow events consumer's durable starts at "new" too.
-            Ok(()) => flow_events_durable(&connection).await.map(|()| done),
+            // Spec p3/09 C4, p3/07 C3: the flow consumers' durables start at "new" too.
+            Ok(()) => match flow_events_durable(&connection).await {
+                Ok(()) => flow_records_durable(&connection).await.map(|()| done),
+                Err(error) => Err(error),
+            },
             Err(error) => Err(error),
         },
         Err(error) => Err(error),
@@ -202,6 +205,17 @@ async fn flow_events_durable(connection: &Nats) -> Result<(), NatsError> {
     let work = kn_nats::work::Work::new(
         connection,
         crate::flow_events::SUBSCRIPTION,
+        Arc::new(Unused),
+        kn_nats::work::WorkSettings::default(),
+    );
+    work.durable().await.map(drop)
+}
+
+/// Creates the flow record consumer's durable on `KELTA_RECORDS`, or updates it in place.
+async fn flow_records_durable(connection: &Nats) -> Result<(), NatsError> {
+    let work = kn_nats::work::Work::new(
+        connection,
+        crate::flow_records::SUBSCRIPTION,
         Arc::new(Unused),
         kn_nats::work::WorkSettings::default(),
     );
@@ -591,6 +605,31 @@ mod tests {
             async_nats::jetstream::consumer::DeliverPolicy::New
         );
         assert!(nats.jetstream().get_stream("KELTA_TRIGGERS").await.is_err());
+    }
+
+    /// Spec p3/07 C3: `provision-streams` creates the flow record consumer's durable on
+    /// `KELTA_RECORDS` at "new" (no backlog replay), filtered to the record events.
+    #[sqlx::test(migrations = false)]
+    async fn provision_streams_creates_the_flow_records_durable(pool: PgPoolOptions, connect: PgConnectOptions) {
+        let tdb = TestDatabase::provision(pool, connect).await;
+        let (server, nats) = bare_nats().await;
+        migrate(
+            &tdb.database(),
+            &steps(server.config(), BUILD.name, CoreSegments::new(None)),
+        )
+        .await
+        .unwrap();
+        let stream = nats.jetstream().get_stream("KELTA_RECORDS").await.unwrap();
+        let consumer = stream.consumer_info(crate::flow_records::CONSUMER).await.unwrap();
+        assert_eq!(
+            consumer.config.deliver_policy,
+            async_nats::jetstream::consumer::DeliverPolicy::New
+        );
+        assert_eq!(consumer.config.filter_subjects, ["kelta.record.changed.>"]);
+        assert!(
+            stream.consumer_info(core_search::consumer::CONSUMER).await.is_ok(),
+            "beside the search indexer's"
+        );
     }
 
     /// Spec p1/05 C15: an immutable mismatch fails the job, naming the stream and both values;

@@ -9,7 +9,9 @@
     "input",
     "test",
     "mode",
-    "retryOf"
+    "retryOf",
+    "collection",
+    "record"
   ],
   "readPermission": [
     "MANAGE_WORKFLOWS"
@@ -62,7 +64,7 @@
       "type": "JSON",
       "schema": "https://schemas.kelta.io/kn-protocol/schemas/flows/flow-run-trigger.v1.schema.json",
       "systemMaintained": true,
-      "description": "How the run started (kn-protocol flow-run-trigger.v1): launch, schedule, retry, subflow, branch, item or webhook."
+      "description": "How the run started (kn-protocol flow-run-trigger.v1): launch, schedule, retry, subflow, branch, item, webhook, event or record."
     },
     {
       "name": "input",
@@ -97,10 +99,10 @@
       "type": "STRING",
       "validation": {
         "maxLength": 10,
-        "pattern": "^(CALLER|RUN_AS|ORIGINAL|PARENT)$"
+        "pattern": "^(CALLER|RUN_AS|ORIGINAL|PARENT|WRITER)$"
       },
       "systemMaintained": true,
-      "description": "Why it acts as that user: CALLER, RUN_AS, ORIGINAL or PARENT."
+      "description": "Why it acts as that user: CALLER, RUN_AS, ORIGINAL, PARENT or WRITER (the writer of the record change that started a record run, kn-dev spec p3/07 C5)."
     },
     {
       "name": "queuedAt",
@@ -191,6 +193,32 @@
       "validation": {"maxLength": 256, "pattern": "^[A-Za-z0-9_-]{1,256}$"},
       "systemMaintained": true,
       "description": "The verified webhook-id of the delivery that started a webhook run (spec p3/14 C10): unique per flow, so a redelivery starts no second run. A retry does not copy it."
+    },
+    {
+      "name": "collection",
+      "type": "STRING",
+      "column": "record_collection",
+      "validation": {
+        "maxLength": 100
+      },
+      "description": "The collection of the record the run ran against (kn-dev spec p3/07 C8): a record run's, or a launch's that named a record; the type of the record relationship. Filter it with filter[record]."
+    },
+    {
+      "name": "record",
+      "type": "LOOKUP",
+      "column": "record_id",
+      "reference": {
+        "typeField": "collection"
+      },
+      "description": "The record the run ran against (kn-dev spec p3/07 C8, C9): polymorphic, its type the collection; kept when the record is deleted. A launch of a record flow may name it; a retry keeps its original's."
+    },
+    {
+      "name": "recordState",
+      "type": "JSON",
+      "column": "record_state",
+      "serverOnly": true,
+      "systemMaintained": true,
+      "description": "The run state's $.record and $.trigger as the run started, which a full retry runs on (kn-dev spec p3/07 C8). Never served."
     }
   ]
 }

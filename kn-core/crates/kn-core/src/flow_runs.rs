@@ -7,17 +7,33 @@
 //!   `filter[run]` set to the run, once the run reads (else that read's `404`).
 //! - `GET /{slug}/api/flow-runs/{id}/signals` is its other one (spec p3/08 C13): `flow-signals`
 //!   with `filter[run]`, the same way.
+//! - The list takes `filter[collection]` and `filter[record]` together, the runs of one record
+//!   (kn-dev spec p3/07 C8): either alone is `400 required` at the other.
+//! - A launch naming the relationship `record` (spec p3/07 C9): the route reads that record as
+//!   the caller, with none of the launch's preconditions, and hands the write the answer in the
+//!   record tools' shape (`null` when the read is refused) as the input-only value
+//!   `core_flow_runs::hooks::LAUNCH_RECORD`, on this write's state only: `flow-runs` has no record
+//!   extension, so no body carries it. The launch hook decides after its own checks (`400
+//!   recordNotAllowed`, `400 reference`, `404`).
 //!
 //! A run's own row, `PATCH` (cancel), `_aggregate` and `_history` stay the generic routes.
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use axum::body::Bytes;
 use axum::extract::{FromRef, Path, State};
 use axum::http::{StatusCode, header};
 use axum::response::Response;
-use core_api::RecordsState;
+use core_api::{ApiError, RecordsState};
 use core_authz::RecordGate;
+use core_flow_runs::hooks::LAUNCH_RECORD;
+use core_metadata::InputOnly;
 use core_settings::api::RequestHead;
+use kn_config::Secret;
+use kn_jsonapi::Source;
 use kn_service::{RequestId, Routes};
+use serde_json::Value;
 
 /// The runs' path.
 pub const RUNS_PATH: &str = "/{slug}/api/flow-runs";
@@ -25,6 +41,12 @@ pub const RUNS_PATH: &str = "/{slug}/api/flow-runs";
 pub const STEPS_PATH: &str = "/{slug}/api/flow-runs/{id}/steps";
 /// A run's signals (spec p3/08 C13).
 pub const SIGNALS_PATH: &str = "/{slug}/api/flow-runs/{id}/signals";
+
+/// The record filters, which come together (spec p3/07 C8).
+const RECORD_FILTERS: [&str; 2] = ["filter[collection]", "filter[record]"];
+
+/// The most bytes of a launch's record read the route keeps.
+const RECORD_READ_LIMIT: usize = 16 << 20;
 
 /// Adds the routes above.
 pub fn add<S>(routes: Routes<S>) -> Routes<S>
@@ -54,6 +76,20 @@ fn with_param(mut params: Vec<(String, String)>, key: &str, value: &str, replace
     params
 }
 
+/// The record filter `params` lack while naming the other (spec p3/07 C8).
+fn unpaired(params: &[(String, String)]) -> Option<&'static str> {
+    let named = |filter: &str| {
+        params
+            .iter()
+            .any(|(key, _)| key == filter || key.strip_prefix(filter).is_some_and(|rest| rest.starts_with('[')))
+    };
+    match RECORD_FILTERS.map(named) {
+        [true, false] => Some(RECORD_FILTERS[1]),
+        [false, true] => Some(RECORD_FILTERS[0]),
+        _ => None,
+    }
+}
+
 /// `GET /{slug}/api/flow-runs`: test runs only with `filter[test]` (C18).
 async fn list(
     State(state): State<RecordsState<RecordGate>>,
@@ -61,11 +97,81 @@ async fn list(
     head: RequestHead,
     Path(_): Path<String>,
 ) -> Response {
-    let params = with_param(core_api::records::query_params(&head), "filter[test]", "false", false);
+    let given = core_api::records::query_params(&head);
+    if let Some(missing) = unpaired(&given) {
+        let ctx = core_api::records::context(request_id, &head, state.settings());
+        let error = ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "required",
+            "filter[collection] and filter[record] list one record's runs together",
+        )
+        .with_source(Source::Parameter(missing.to_owned()));
+        return ctx.error(error);
+    }
+    let params = with_param(given, "filter[test]", "false", false);
     core_api::records::list_with(State(state), request_id, head, core_flow_runs::FLOW_RUNS, &params).await
 }
 
-/// `POST /{slug}/api/flow-runs`: the generic create (a launch or a retry, C1, C13).
+/// The `{type, id}` a launch's body names as its `record` (spec p3/07 C9); `None` for a retry,
+/// whose hook refuses it, and for a body the body parser answers.
+fn named_record(bytes: &[u8]) -> Option<(String, String)> {
+    let body: Value = serde_json::from_slice(bytes).ok()?;
+    let relationships = body.pointer("/data/relationships")?;
+    if relationships
+        .pointer("/retryOf/data")
+        .is_some_and(|data| !data.is_null())
+    {
+        return None;
+    }
+    let data = relationships.pointer("/record/data")?;
+    Some((
+        data.get("type")?.as_str()?.to_owned(),
+        data.get("id")?.as_str()?.to_owned(),
+    ))
+}
+
+/// The record a launch names, read as the caller (spec p3/07 C9): the input-only values of its
+/// write, or the read's own answer when it could not be made (`503`, `500`). A refused read
+/// (`404`, `403`, `400`) is `null`: the hook answers `404` once the launch's checks pass.
+async fn launch_record(
+    state: &RecordsState<RecordGate>,
+    request_id: &RequestId,
+    head: &RequestHead,
+    bytes: &[u8],
+) -> Result<Option<InputOnly>, Box<Response>> {
+    let Some((collection, id)) = named_record(bytes) else {
+        return Ok(None);
+    };
+    let mut read = head.clone();
+    for precondition in [
+        header::IF_MATCH,
+        header::IF_NONE_MATCH,
+        header::IF_MODIFIED_SINCE,
+        header::IF_UNMODIFIED_SINCE,
+    ] {
+        read.headers.remove(precondition);
+    }
+    let answer =
+        core_api::records::get_with(State(state.clone()), request_id.clone(), read, &collection, id, &[]).await;
+    let record = match answer.status() {
+        StatusCode::OK => {
+            let body = axum::body::to_bytes(answer.into_body(), RECORD_READ_LIMIT)
+                .await
+                .ok()
+                .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok());
+            body.as_ref()
+                .and_then(|document| document.get("data"))
+                .map_or(Value::Null, core_api::records::tool_resource)
+        }
+        status if status.is_client_error() => Value::Null,
+        _ => return Err(Box::new(answer)),
+    };
+    let values = BTreeMap::from([(LAUNCH_RECORD.to_owned(), Secret::new(record))]);
+    Ok(Some(InputOnly::new(core_flow_runs::FLOW_RUNS, values)))
+}
+
+/// `POST /{slug}/api/flow-runs`: the generic create (a launch or a retry, C1, C13), with a
+/// launch's record read first (spec p3/07 C9).
 async fn create(
     State(state): State<RecordsState<RecordGate>>,
     request_id: RequestId,
@@ -73,6 +179,11 @@ async fn create(
     Path(slug): Path<String>,
     bytes: Bytes,
 ) -> Response {
+    let state = match launch_record(&state, &request_id, &head, &bytes).await {
+        Ok(Some(input)) => state.with_input_only(Arc::new(input)),
+        Ok(None) => state,
+        Err(answer) => return *answer,
+    };
     core_api::records::create(
         State(state),
         request_id,
@@ -150,6 +261,40 @@ mod tests {
         assert_eq!(with_op, pairs(&[("filter[test][eq]", "true")]));
         let other = with_param(pairs(&[("filter[tests]", "x")]), "filter[test]", "false", false);
         assert_eq!(other, pairs(&[("filter[tests]", "x"), ("filter[test]", "false")]));
+    }
+
+    /// Spec p3/07 C8: the record filters come together, with or without an operator.
+    #[test]
+    fn the_record_filters_come_together() {
+        assert_eq!(
+            unpaired(&pairs(&[("filter[collection]", "invoices")])),
+            Some("filter[record]")
+        );
+        assert_eq!(
+            unpaired(&pairs(&[("filter[record][eq]", "r1")])),
+            Some("filter[collection]")
+        );
+        assert_eq!(
+            unpaired(&pairs(&[("filter[collection]", "invoices"), ("filter[record]", "r1")])),
+            None
+        );
+        assert_eq!(
+            unpaired(&pairs(&[("filter[collectionName]", "x")])),
+            None,
+            "another field"
+        );
+        assert_eq!(unpaired(&pairs(&[("sort", "-queuedAt")])), None);
+    }
+
+    /// Spec p3/07 C9: a launch's record is read; a retry's is the hook's to refuse.
+    #[test]
+    fn a_launch_names_its_record() {
+        let launch = br#"{"data":{"type":"flow-runs","relationships":{"flow":{"data":{"type":"flows","id":"f"}},"record":{"data":{"type":"invoices","id":"r"}}}}}"#;
+        assert_eq!(named_record(launch), Some(("invoices".to_owned(), "r".to_owned())));
+        let retry = br#"{"data":{"type":"flow-runs","relationships":{"retryOf":{"data":{"type":"flow-runs","id":"x"}},"record":{"data":{"type":"invoices","id":"r"}}}}}"#;
+        assert_eq!(named_record(retry), None);
+        assert_eq!(named_record(br#"{"data":{"type":"flow-runs"}}"#), None);
+        assert_eq!(named_record(b"not json"), None);
     }
 
     #[test]

@@ -858,7 +858,7 @@ One execution of one flow version (spec p3/03): launched by POST naming flow, re
 
 Flow runs · table `flow_run` · core package · kind `log` · tenancy `tenant`
 
-Immutable: `flow`, `input`, `test`, `mode`, `retryOf`.
+Immutable: `flow`, `input`, `test`, `mode`, `retryOf`, `collection`, `record`.
 
 | Field | Type | Column | Rules | Description |
 |---|---|---|---|---|
@@ -871,12 +871,12 @@ Immutable: `flow`, `input`, `test`, `mode`, `retryOf`.
 | `flowVersion` | `INTEGER` | `flow_version` | system-maintained | The flow's metadata history version the run pinned (C3). |
 | `status` | `STRING` | `status` | ≤ 10 chars, pattern `^(QUEUED\|RUNNING\|WAITING\|SUCCEEDED\|FAILED\|CANCELLED)$` | QUEUED, RUNNING, WAITING, SUCCEEDED, FAILED or CANCELLED. A PATCH sets only CANCELLED (C12). |
 | `test` | `BOOLEAN` | `test` | default `false` | A test run (C18): runs an inactive flow's current version as its caller; listed only with filter[test]=true. |
-| `trigger` | `JSON` | `trigger` | system-maintained | How the run started (kn-protocol flow-run-trigger.v1): launch, schedule, retry, subflow, branch, item or webhook. |
+| `trigger` | `JSON` | `trigger` | system-maintained | How the run started (kn-protocol flow-run-trigger.v1): launch, schedule, retry, subflow, branch, item, webhook, event or record. |
 | `input` | `JSON` | `input` |  | The launch's input, at $.input of the run state, checked against the flow's inputSchema (C2). |
 | `output` | `JSON` | `output` | system-maintained | The final run state of a SUCCEEDED run. |
 | `error` | `JSON` | `error` | system-maintained | Why a FAILED run failed (kn-protocol flow-run-error.v1): {name, cause}. |
 | `actor` | `LOOKUP` → `users` | `actor_id` | system-maintained | The user the run acts as (C14). |
-| `actorSource` | `STRING` | `actor_source` | system-maintained, ≤ 10 chars, pattern `^(CALLER\|RUN_AS\|ORIGINAL\|PARENT)$` | Why it acts as that user: CALLER, RUN_AS, ORIGINAL or PARENT. |
+| `actorSource` | `STRING` | `actor_source` | system-maintained, ≤ 10 chars, pattern `^(CALLER\|RUN_AS\|ORIGINAL\|PARENT\|WRITER)$` | Why it acts as that user: CALLER, RUN_AS, ORIGINAL, PARENT or WRITER (the writer of the record change that started a record run, kn-dev spec p3/07 C5). |
 | `queuedAt` | `DATETIME` | `queued_at` | system-maintained | When the run was queued. |
 | `startedAt` | `DATETIME` | `started_at` | system-maintained | When its first state ran. |
 | `finishedAt` | `DATETIME` | `finished_at` | system-maintained | When it ended. |
@@ -889,6 +889,9 @@ Immutable: `flow`, `input`, `test`, `mode`, `retryOf`.
 | `chainDepth` | `INTEGER` | `chain_depth` | system-maintained | How many runs led to it through the events they caused (kn-dev spec p3/09 C10): 0 for a launch, a schedule or an event no run caused, the original's for a retry, the parent's for a child run. |
 | `triggerEvent` | `STRING` | `trigger_event` | system-maintained, ≤ 36 chars | The eventId of the event that started an event run (p3/09 C6); one run per flow and event. |
 | `triggerDelivery` | `STRING` | `trigger_delivery` | system-maintained, ≤ 256 chars, pattern `^[A-Za-z0-9_-]{1,256}$` | The verified webhook-id of the delivery that started a webhook run (spec p3/14 C10): unique per flow, so a redelivery starts no second run. A retry does not copy it. |
+| `collection` | `STRING` | `record_collection` | ≤ 100 chars | The collection of the record the run ran against (kn-dev spec p3/07 C8): a record run's, or a launch's that named a record; the type of the record relationship. Filter it with filter[record]. |
+| `record` | `LOOKUP` | `record_id` |  | The record the run ran against (kn-dev spec p3/07 C8, C9): polymorphic, its type the collection; kept when the record is deleted. A launch of a record flow may name it; a retry keeps its original's. |
+| `recordState` | `JSON` | `record_state` | server-only, system-maintained | The run state's $.record and $.trigger as the run started, which a full retry runs on (kn-dev spec p3/07 C8). Never served. |
 
 ## `flow-run-steps`
 

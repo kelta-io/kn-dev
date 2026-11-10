@@ -111,7 +111,7 @@ pub fn reference_fields(collection: &Collection) -> BTreeSet<String> {
     collection
         .fields
         .iter()
-        .filter(|f| f.target().is_some())
+        .filter(|f| f.target().is_some() || f.type_field().is_some())
         .map(|f| f.name().to_owned())
         .collect()
 }
@@ -133,11 +133,32 @@ pub fn sent(bytes: &[u8], target: Target<'_>, collection: &Collection) -> Result
             .find(|f| f.name() == name)
             .and_then(|f| f.target())
     };
-    if let Some(name) = attributes.keys().find(|name| target_of(name).is_some()) {
+    // Kn-dev spec p3/07 C8: a polymorphic reference is written as a relationship only.
+    let typed = |name: &str| collection.own_field(name).and_then(|f| f.type_field()).is_some();
+    if let Some(name) = attributes.keys().find(|name| target_of(name).is_some() || typed(name)) {
         return Err(ApiError::worded(
             StatusCode::BAD_REQUEST,
             "INVALID_PAYLOAD.relationship",
             &[("field", name)],
+        )
+        .with_source(Source::Pointer(format!("/data/attributes/{name}"))));
+    }
+    // Kn-dev spec p3/07 C8: and its type with that relationship only.
+    let typed_by = |name: &str| {
+        collection
+            .fields
+            .iter()
+            .find(|f| f.type_field() == Some(name))
+            .map(|f| f.name().to_owned())
+    };
+    if let Some((name, relationship)) = attributes
+        .keys()
+        .find_map(|name| typed_by(name).map(|relationship| (name.clone(), relationship)))
+    {
+        return Err(ApiError::worded(
+            StatusCode::BAD_REQUEST,
+            "INVALID_PAYLOAD.relationship_type",
+            &[("field", &name), ("relationship", &relationship)],
         )
         .with_source(Source::Pointer(format!("/data/attributes/{name}"))));
     }

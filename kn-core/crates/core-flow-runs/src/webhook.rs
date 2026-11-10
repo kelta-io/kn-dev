@@ -151,6 +151,7 @@ impl WebhookStart {
                 // Spec p3/09 C10: a delivery no run caused starts a chain, at 0.
                 chain_depth: Some(0),
                 trigger_event: None,
+                record: None,
             },
             delivery.webhook_id,
         )

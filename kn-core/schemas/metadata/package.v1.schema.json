@@ -28190,6 +28190,153 @@
             "type": "object"
           },
           "since": "p3/14"
+        },
+        {
+          "configSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "changeTypes": {
+                "description": "The changes that start the flow.",
+                "items": {
+                  "enum": [
+                    "CREATED",
+                    "UPDATED",
+                    "DELETED"
+                  ]
+                },
+                "maxItems": 3,
+                "minItems": 1,
+                "type": "array",
+                "uniqueItems": true
+              },
+              "collection": {
+                "description": "The collection whose records start the flow.",
+                "maxLength": 100,
+                "type": "string",
+                "x-kn-ref": {
+                  "by": "key",
+                  "onDelete": "restrict",
+                  "scope": "tenant",
+                  "type": "collections"
+                }
+              },
+              "condition": {
+                "description": "A BOOLEAN formula over the collection's new values (the last values of a delete): the flow starts only when it is true.",
+                "minLength": 1,
+                "type": "string"
+              },
+              "fields": {
+                "description": "Fields of the collection: an update starts the flow only when it changed one of them. Needs UPDATED among changeTypes.",
+                "items": {
+                  "maxLength": 100,
+                  "type": "string",
+                  "x-kn-ref": {
+                    "by": "key",
+                    "onDelete": "restrict",
+                    "scope": "tenant",
+                    "type": "fields",
+                    "within": {
+                      "member": "collection"
+                    }
+                  }
+                },
+                "maxItems": 100,
+                "minItems": 1,
+                "type": "array",
+                "uniqueItems": true
+              }
+            },
+            "required": [
+              "collection",
+              "changeTypes"
+            ],
+            "type": "object"
+          },
+          "description": "Started when a record of a collection is created, updated or deleted, by any path: one run per active flow whose change types, fields and condition match. The run acts as the record's writer when that is an active user, else as the flow's runAs; $.record holds the record as the actor reads it.",
+          "displayName": "Record change",
+          "inputSchemaAllowed": false,
+          "key": "record",
+          "requiresRunAs": false,
+          "runState": {
+            "properties": {
+              "input": {
+                "type": "object"
+              },
+              "record": {
+                "properties": {
+                  "attributes": {
+                    "type": "object"
+                  },
+                  "id": {
+                    "type": "string"
+                  },
+                  "references": {
+                    "type": "object"
+                  },
+                  "type": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type",
+                  "id"
+                ],
+                "type": "object"
+              },
+              "trigger": {
+                "properties": {
+                  "change": {
+                    "enum": [
+                      "CREATED",
+                      "UPDATED",
+                      "DELETED"
+                    ]
+                  },
+                  "changedFields": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "eventId": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "occurredAt": {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  "payloadOmitted": {
+                    "const": true
+                  },
+                  "previous": {
+                    "type": [
+                      "object",
+                      "null"
+                    ]
+                  },
+                  "type": {
+                    "const": "record"
+                  }
+                },
+                "required": [
+                  "type",
+                  "change",
+                  "changedFields",
+                  "eventId",
+                  "occurredAt"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "trigger",
+              "input",
+              "record"
+            ],
+            "type": "object"
+          },
+          "since": "p3/07"
         }
       ]
     },
@@ -29251,7 +29398,7 @@
           "type": "BOOLEAN"
         },
         {
-          "description": "How the run started (kn-protocol flow-run-trigger.v1): launch, schedule, retry, subflow, branch, item or webhook.",
+          "description": "How the run started (kn-protocol flow-run-trigger.v1): launch, schedule, retry, subflow, branch, item, webhook, event or record.",
           "name": "trigger",
           "schema": "https://schemas.kelta.io/kn-protocol/schemas/flows/flow-run-trigger.v1.schema.json",
           "systemMaintained": true,
@@ -29286,13 +29433,13 @@
           "type": "LOOKUP"
         },
         {
-          "description": "Why it acts as that user: CALLER, RUN_AS, ORIGINAL or PARENT.",
+          "description": "Why it acts as that user: CALLER, RUN_AS, ORIGINAL, PARENT or WRITER (the writer of the record change that started a record run, kn-dev spec p3/07 C5).",
           "name": "actorSource",
           "systemMaintained": true,
           "type": "STRING",
           "validation": {
             "maxLength": 10,
-            "pattern": "^(CALLER|RUN_AS|ORIGINAL|PARENT)$"
+            "pattern": "^(CALLER|RUN_AS|ORIGINAL|PARENT|WRITER)$"
           }
         },
         {
@@ -29387,6 +29534,32 @@
             "maxLength": 256,
             "pattern": "^[A-Za-z0-9_-]{1,256}$"
           }
+        },
+        {
+          "column": "record_collection",
+          "description": "The collection of the record the run ran against (kn-dev spec p3/07 C8): a record run's, or a launch's that named a record; the type of the record relationship. Filter it with filter[record].",
+          "name": "collection",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100
+          }
+        },
+        {
+          "column": "record_id",
+          "description": "The record the run ran against (kn-dev spec p3/07 C8, C9): polymorphic, its type the collection; kept when the record is deleted. A launch of a record flow may name it; a retry keeps its original's.",
+          "name": "record",
+          "reference": {
+            "typeField": "collection"
+          },
+          "type": "LOOKUP"
+        },
+        {
+          "column": "record_state",
+          "description": "The run state's $.record and $.trigger as the run started, which a full retry runs on (kn-dev spec p3/07 C8). Never served.",
+          "name": "recordState",
+          "serverOnly": true,
+          "systemMaintained": true,
+          "type": "JSON"
         }
       ],
       "immutableFields": [
@@ -29394,7 +29567,9 @@
         "input",
         "test",
         "mode",
-        "retryOf"
+        "retryOf",
+        "collection",
+        "record"
       ],
       "kind": "log",
       "name": "flow-runs",

@@ -264,9 +264,11 @@ fn refusal(problems: Vec<Problem>) -> WriteError {
     }
 }
 
-/// The rows a trigger config's top-level members name through `x-kn-ref` (spec p3/09 C3): a
-/// value that names no row is `reference`; a row that carries `triggerable` must be triggerable
-/// and not a platform entry, else `eventNotTriggerable`. Each error is at the member.
+/// The rows a trigger config's top-level members name through `x-kn-ref` (spec p3/09 C3): a row
+/// that carries `triggerable` must be triggerable and not a platform entry, else
+/// `eventNotTriggerable`, at the member. A value that names no row is the reference guard's
+/// `reference`: the config takes its references from the type's `configSchema` through
+/// `x-kn-schema-from` (kn-dev spec p3/07 C2).
 async fn referenced(
     context: &HookContext<'_>,
     tx: &mut Tx<'_, '_>,
@@ -288,12 +290,16 @@ async fn referenced(
             continue;
         };
         let field = format!("trigger/config/{member}");
-        match by_key(tx, collection(context, name)?, by, value).await? {
-            None => errors.push(FieldError::new(
-                &field,
-                crate::guards::references::REFERENCE,
-                format!("{name} '{value}' does not exist"),
-            )),
+        // Only a catalog whose rows say whether they start flows; the guards test the rest.
+        let Some(catalog) = context
+            .registry
+            .get(name)
+            .filter(|c| c.field("triggerable").is_some() && c.field(by).is_some())
+        else {
+            continue;
+        };
+        match by_key(tx, catalog, by, value).await? {
+            None => {}
             Some(row)
                 if row.get("triggerable").is_some()
                     && (row.get("triggerable").and_then(Value::as_bool) != Some(true)
@@ -350,6 +356,7 @@ impl Rules {
     /// The field checks; the trigger type row when `trigger.type` names one, and the declared
     /// signal names.
     async fn fields(
+        &self,
         context: &HookContext<'_>,
         tx: &mut Tx<'_, '_>,
         before: Option<&Record>,
@@ -376,6 +383,10 @@ impl Rules {
                     let config_errors = violations("trigger/config", &schema, &config, limit);
                     if config_errors.is_empty() {
                         errors.extend(referenced(context, tx, &schema, &config).await?);
+                        // Kn-dev spec p3/07 C2.
+                        if let Some(record) = crate::record_triggers::RecordTrigger::of(&trigger) {
+                            errors.extend(crate::record_triggers::checks(context, tx, &self.0, &record).await?);
+                        }
                     }
                     errors.extend(config_errors);
                 }
@@ -542,7 +553,7 @@ impl ValidatorHook for Rules {
         after: &'a Record,
     ) -> BoxFuture<'a, Result<Vec<FieldError>, WriteError>> {
         async move {
-            let (errors, trigger_type, signals) = Self::fields(&context, tx, before, after).await?;
+            let (errors, trigger_type, signals) = self.fields(&context, tx, before, after).await?;
             if !errors.is_empty() {
                 return Ok(errors);
             }
@@ -600,6 +611,13 @@ impl ValidatorHook for Rules {
                     trigger,
                     "event-types",
                     &["name", "triggerable", "scope"],
+                ));
+                // A record trigger's collection, its flow access and its fields (spec p3/07 C2).
+                reads.extend(StoredRead::each(trigger, "collections", &["name", "flowAccess"]));
+                reads.extend(StoredRead::each(
+                    trigger,
+                    "fields",
+                    &["collectionId", "name", "fieldType", "encrypted", "formula"],
                 ));
                 reads.extend(StoredRead::each(
                     trigger,

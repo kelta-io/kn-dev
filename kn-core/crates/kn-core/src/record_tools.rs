@@ -8,7 +8,8 @@
 //! it, `core_api::records::tool_call`, which runs the matching route's own stages and commits
 //! nothing. A refusal is the flow error its record answer names (C6), with `details` and a cause
 //! of codes and pointers, never a value. This module is the only caller of `run_identity`
-//! (`core_authz::run_identity::only_the_record_tools_build_it`).
+//! (`core_authz::run_identity::only_the_record_tools_build_it`), which [`projection`] also uses
+//! for a record run's state (kn-dev spec p3/07 C6): the values its actor reads.
 //!
 //! `approval.submit` (kn-dev spec p3/11 C15) is a record tool too: a `POST /api/approval-requests`
 //! naming the record, as the run's actor, after the record's collection's flow access (`write`)
@@ -93,6 +94,25 @@ pub const NAMES: [&str; 10] = [
     ACTOR_UNAVAILABLE,
     errors::TIMEOUT,
 ];
+
+/// How run actor `actor` of `tenant` reads `collection`, in `tx` (kn-dev spec p3/07 C6): what a
+/// record run's `$.record` and `$.trigger` hold for it. `None`: the tenant answers no requests, or
+/// the actor reads none of the collection; the state then names the record's type and id only.
+///
+/// # Errors
+/// The gate's answer (authorization not converged, a database error).
+pub(crate) async fn projection(
+    records: &RecordsState<RecordGate>,
+    tenant: kn_db::TenantId,
+    actor: Uuid,
+    tx: &mut TenantTx<'_>,
+    collection: &core_model::Collection,
+) -> Result<Option<entry::ToolProjection>, ApiError> {
+    let Some(identity) = records.gate().run_identity(tenant, actor) else {
+        return Ok(None);
+    };
+    entry::tool_projection(records, &identity, tx, collection).await
+}
 
 /// The record tools over `records`, keyed for the engine's tool table.
 pub fn tools(records: RecordsState<RecordGate>) -> Tools {
@@ -483,22 +503,9 @@ fn literal_names(written: Option<&Value>, collection: &str) -> BTreeSet<String> 
         .unwrap_or_default()
 }
 
-/// A record as the tool answers it (C8): the API's resource object without its links, each
-/// to-one relationship's linkage under `references` (a to-many one has none). Run state is served
-/// as JSON:API attribute values, which never hold a `relationships` or `links` member.
+/// A record as the tool answers it (C8): [`entry::tool_resource`].
 fn resource(value: &Value) -> Value {
-    let mut resource = value.as_object().cloned().unwrap_or_default();
-    resource.remove("links");
-    if let Some(Value::Object(relationships)) = resource.remove("relationships") {
-        let references: Map<String, Value> = relationships
-            .into_iter()
-            .filter_map(|(field, relationship)| Some((field, relationship.get("data")?.clone())))
-            .collect();
-        if !references.is_empty() {
-            resource.insert("references".into(), Value::Object(references));
-        }
-    }
-    Value::Object(resource)
+    entry::tool_resource(value)
 }
 
 /// The tool's output from the route's answer (C1, C4, C9, C10).

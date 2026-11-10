@@ -102,12 +102,15 @@ pub fn edges_of_item(
                 value,
                 required,
                 replace_on_change,
+                scope,
             } => {
                 let key = if reference.within_self {
                     format!("{}{}{value}", from.key, separator(&reference.target))
                 } else if let Some(attribute) = &reference.within_attribute {
                     let owner = item.get(attribute)?.as_str()?;
                     format!("{owner}{}{value}", separator(&reference.target))
+                } else if reference.within_member.is_some() {
+                    format!("{}{}{value}", scope.as_deref()?, separator(&reference.target))
                 } else {
                     value.clone()
                 };

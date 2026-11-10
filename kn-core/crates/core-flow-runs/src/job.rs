@@ -101,6 +101,7 @@ impl FlowRunJob {
                 child_index: None,
                 chain_depth: None,
                 trigger_event: None,
+                record: None,
             },
         )
         .await

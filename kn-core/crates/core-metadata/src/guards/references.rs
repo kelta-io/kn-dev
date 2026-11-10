@@ -502,7 +502,13 @@ impl ReferenceGuard {
         let mut errors = Vec::new();
         // G1.
         for f in &found {
-            let Annotation::Ref { reference, value, .. } = &f.annotation else {
+            let Annotation::Ref {
+                reference,
+                value,
+                scope,
+                ..
+            } = &f.annotation
+            else {
                 continue;
             };
             if reference.by_id {
@@ -526,6 +532,13 @@ impl ReferenceGuard {
                     Some(owner_value.to_owned())
                 };
                 let Some(owner) = owner else {
+                    continue;
+                };
+                format!("{owner}{}{value}", types.separator(&reference.target))
+            } else if reference.within_member.is_some() {
+                // Kn-dev spec p3/07 C2: no member, no key to test; the member's own reference
+                // answers for it.
+                let Some(owner) = scope else {
                     continue;
                 };
                 format!("{owner}{}{value}", types.separator(&reference.target))

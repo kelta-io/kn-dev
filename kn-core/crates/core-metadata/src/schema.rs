@@ -416,6 +416,10 @@ pub struct Ref {
     pub within_self: bool,
     /// Scope through a reference attribute of the owning item (p2/15).
     pub within_attribute: Option<String>,
+    /// `within: {member}` (kn-dev spec p3/07 C2): the first key part is the value of this sibling
+    /// member, in the object that holds the reference (for an array item, the object that holds
+    /// the array); the walk records it as the annotation's `scope`.
+    pub within_member: Option<String>,
     /// The `credential-types` keys a referenced credential may have (kn-dev spec p3/05 C12).
     pub credential_types: Option<Vec<String>>,
 }
@@ -435,6 +439,11 @@ impl Ref {
             within_attribute: map
                 .get("within")
                 .and_then(|v| v.get("attribute"))
+                .and_then(Value::as_str)
+                .map(str::to_owned),
+            within_member: map
+                .get("within")
+                .and_then(|v| v.get("member"))
                 .and_then(Value::as_str)
                 .map(str::to_owned),
             credential_types: map
@@ -509,6 +518,8 @@ pub enum Annotation {
         required: bool,
         /// The property declares `x-kn-replace-on-change` (spec p2/31 R16).
         replace_on_change: bool,
+        /// `within: {member}`: that member's value, when it holds a string (kn-dev spec p3/07 C2).
+        scope: Option<String>,
     },
     /// The value is environment-specific.
     Env,
@@ -632,6 +643,12 @@ impl Walker<'_> {
             self.visit(&target_base, &target, value, path, required, parent, &needed);
         }
         if let (Some(r), Value::String(text)) = (map.get("x-kn-ref").and_then(Ref::parse), value) {
+            let scope = r
+                .within_member
+                .as_deref()
+                .and_then(|member| parent.get(member))
+                .and_then(Value::as_str)
+                .map(str::to_owned);
             self.found.push(Found {
                 path: path.to_owned(),
                 annotation: Annotation::Ref {
@@ -639,6 +656,7 @@ impl Walker<'_> {
                     value: text.clone(),
                     required,
                     replace_on_change: map.get("x-kn-replace-on-change") == Some(&Value::Bool(true)),
+                    scope,
                 },
             });
         }
@@ -711,13 +729,14 @@ impl Walker<'_> {
         }
         if let Value::Array(items) = value {
             let prefix = map.get("prefixItems").and_then(Value::as_array);
+            // An item's siblings are the members of the object that holds the array.
             for (i, item) in items.iter().enumerate() {
                 let at = format!("{path}/{i}");
                 match prefix.and_then(|p| p.get(i)) {
-                    Some(s) => self.visit(base, s, item, &at, false, value, &none),
+                    Some(s) => self.visit(base, s, item, &at, false, parent, &none),
                     None => {
                         if let Some(s) = map.get("items") {
-                            self.visit(base, s, item, &at, false, value, &none);
+                            self.visit(base, s, item, &at, false, parent, &none);
                         }
                     }
                 }

@@ -218,6 +218,10 @@ fn direct_store_reads_are_the_checked_list() {
             "core-tenancy/src/provision.rs",
             // Kn-dev spec p3/06 C12: a flow's save reads the literal collection's definition rows.
             "kn-core/src/record_tools/literals.rs",
+            // Spec p3/07 C4: a slim record event's record, read again to match a record trigger's
+            // condition over the whole stored record; a run's state holds only what its actor
+            // reads (C6), projected by `core_api::records::tool_projection`.
+            "kn-core/src/flow_records.rs",
         ])
     );
 }
@@ -264,6 +268,9 @@ fn raw_sql_reads_are_the_checked_list() {
             // through the `flow-runs` and `flow-run-steps` collections (`MANAGE_WORKFLOWS`, C15).
             // Spec p3/09 C6: an event's entry and flows, read to start its runs; nothing is served.
             "core-flow-runs/src/events.rs",
+            // Spec p3/07 C3: a collection's record flows, read to start their runs; nothing is
+            // served.
+            "core-flow-runs/src/records.rs",
             "core-flow-runs/src/store.rs",
             "core-identity-data/src/pats.rs",
             "core-identity-data/src/security.rs",

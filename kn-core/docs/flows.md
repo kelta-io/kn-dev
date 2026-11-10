@@ -11,8 +11,8 @@ The operator's side is
 |---|---|---|---|
 | `flows` | `flow` | `MANAGE_WORKFLOWS` | A flow: `name` (natural key), `displayName`, `description`, `active` (default `false`), `trigger`, `inputSchema`, `outputSchema`, `definition`, `runAs` (a user's email; an access attribute, spec p2/31 R21: a PAT sets or changes it only with the tenant's consent), `trigger` (an access attribute while the old or the new value is a `webhook`, spec p3/14 C1), `stepLogging` (`full`, `errors`, `none`), `timeoutSeconds`, `retentionDays` (1 to 3650), `signals` (`flow-signals.v1`: the signals its waits take, spec p3/08 C7), `layout` (the designer's canvas positions, kn-protocol `flows/flow-layout.v1`: a layout outside it is `400` at `/data/attributes/layout` with the schema's code; never read by the engine, spec p3/13 C5). |
 | `flow-tools` | `flow_tool` | packages; a tenant only kind `flow` | What a `task` state calls: `key`, `kind` (`core`, `port`, `flow`; `module`, `api-operation`, `script` reserved), `owner` (`core` on a `core` tool, `module:<id>` on a `port` tool, none on a `flow` tool; else `400 toolOwnerInvalid`, kn-dev spec p3/10 C2), `inputSchema`, `outputSchema`, `errors`, `triggerTypes`, `timeoutSeconds`, `maxTimeoutSeconds`, `retry`, `idempotent`, `configEditor` (a `components` key), `flow` (kind `flow`). |
-| `trigger-types` | `trigger_type` | packages only (read-only) | What starts a flow: `key`, `configSchema`, `requiresRunAs`, `inputSchemaAllowed` (whether a flow of the type may declare `inputSchema`, spec p3/13 C10), `runState`. The core package ships `manual` and `webhook` (spec p3/14), both `inputSchemaAllowed: true`, and `event` (`false`, spec p3/09). |
-| `flow-runs` | `flow_run` | `MANAGE_WORKFLOWS` (launch, retry, cancel); the engine | A run (log collection): `flow`, `flowName`, `flowVersion`, `status`, `test`, `trigger` (`flow-run-trigger.v1`), `input`, `output`, `error` (`flow-run-error.v1`), `actor`, `actorSource`, `queuedAt`, `startedAt`, `finishedAt`, `stepCount`, `waiting` (`{state, step, until, signal}` while `WAITING`, else `null`), `mode` and `retryOf` (a retry), `parentRun`, `jobRun`, `chainDepth` and `triggerEvent` (an event run, spec p3/09), `triggerDelivery` (a webhook run's verified `webhook-id`, unique per flow). |
+| `trigger-types` | `trigger_type` | packages only (read-only) | What starts a flow: `key`, `configSchema`, `requiresRunAs`, `inputSchemaAllowed` (whether a flow of the type may declare `inputSchema`, spec p3/13 C10), `runState`. The core package ships `manual` and `webhook` (spec p3/14), both `inputSchemaAllowed: true`, and `event` and `record` (`false`, specs p3/09, p3/07). |
+| `flow-runs` | `flow_run` | `MANAGE_WORKFLOWS` (launch, retry, cancel); the engine | A run (log collection): `flow`, `flowName`, `flowVersion`, `status`, `test`, `trigger` (`flow-run-trigger.v1`), `input`, `output`, `error` (`flow-run-error.v1`), `actor`, `actorSource`, `queuedAt`, `startedAt`, `finishedAt`, `stepCount`, `waiting` (`{state, step, until, signal}` while `WAITING`, else `null`), `mode` and `retryOf` (a retry), `parentRun`, `jobRun`, `chainDepth` and `triggerEvent` (an event or record run, spec p3/09, p3/07), `triggerDelivery` (a webhook run's verified `webhook-id`, unique per flow), `collection` and `record` (the run's record: a polymorphic reference whose type is `collection`, spec p3/07). |
 | `flow-run-steps` | `flow_run_step` | the engine only (read-only) | One attempt of one state: `run`, `sequence`, `stateName`, `stateType`, `tool`, `status` (`RUNNING`, `WAITING`, `SUCCEEDED`, `FAILED`, `CANCELLED`), `attempt`, `caught`, `retrying`, `input`, `output`, `truncated`, `error`, `startedAt`, `finishedAt`, `durationMs`. |
 | `flow-signals` | `flow_signal` | `MANAGE_WORKFLOWS` creates; the engine (log collection) | A signal sent to a root run (spec p3/08 C8–C14): `run`, `name`, `key`, `payload`, `status` (`PENDING`, `DELIVERED`, `DISCARDED`), `deliveredTo` (the wait's step), `deliveredAt`, `sentBy`. Never updated or deleted by a client; deleted with its run. |
 
@@ -50,6 +50,13 @@ draft or publish step. kn-protocol owns the shapes: `flows/flow-definition.v1`,
    - `core_authz::trigger_permission::TriggerPermission`: a row so named that carries a
      `readPermission` needs the writer's profile to give it (a PAT under an apply: its pinned
      permissions), else `eventNotPermitted` at the member (spec p3/09 C3, D3).
+   - a `record` trigger (spec p3/07 C2, `core_metadata::record_triggers`): `collection` and
+     `fields` are references (`x-kn-ref` by key, `fields` within the config's `collection`), so a
+     missing one is `reference` and deleting a field or collection a flow lists is `409 IN_USE`;
+     a collection whose `flowAccess` is `none` is `noFlowAccess`; `fields` without `UPDATED` in
+     `changeTypes` is `fieldsNeedUpdate`; a `condition` that is no BOOLEAN formula over the
+     collection, or reads an encrypted field directly or through a formula, is `FORMULA_INVALID`
+     at `/data/attributes/trigger/config/condition` (diagnostic `PROTECTED_FIELD` for the latter);
    - `core_authz::run_as::RunAsCovered` (spec p3/06 C17 (c)): any write that leaves `runAs` naming
      another user needs the writer's profile to give every system permission, collection action
      and field visibility the target's profile gives in the compiled bundle, else
@@ -257,6 +264,7 @@ flight, with the same step id (a tool's idempotency key).
   are acked and counted in `kn.flow_events.ignored` by `reason` (`malformed`, `no-tenant`,
   `unknown-tenant`, `unknown-type`, `not-triggerable`, `no-flow`); a failed start is retried,
   then dead-lettered (`kn events dead`).
+- **Record flows** (spec p3/07): see [Record flows](#record-flows-spec-p307).
 - **Deleting a flow** with a run that has not ended is `409 FLOW_HAS_ACTIVE_RUNS` with
   `meta.activeRuns` (at most 50 ids); ended runs stay, their `flow` cleared.
 - **Limits** (settings, platform and tenant scope, category `flows`):
@@ -418,3 +426,49 @@ Every answer but `202` is an RFC 9457 problem document with only `type` (`about:
 carries `WWW-Authenticate: StandardWebhooks`. Each status answers the same headers and body,
 whatever the reason, so a caller learns nothing about the flow or the secret. The four
 `flows.webhook.*` settings are platform and tier settings a tenant may only lower.
+
+## Record flows (spec p3/07)
+
+A flow whose trigger is `{"type": "record", "config": {collection, changeTypes, fields?,
+condition?}}` starts on record changes of that collection. `changeTypes` lists `CREATED`,
+`UPDATED` and `DELETED`; `fields` limits updates to those that touch a listed field; `condition`
+is a BOOLEAN formula over the collection.
+
+- **The consumer**: the critical task `flow record triggers` (`kn_core::flow_records`, consumer
+  `kn-core-flow-records` on `KELTA_RECORDS`, subjects `kelta.record.changed.>`, created by
+  `migrate` at the stream's end) opens the event tenant's `TenantTx`, reads its active flows on
+  the event's collection (no cache: a save is seen by the next event), matches each and starts
+  one `QUEUED` run per match, all in one transaction, then acks. `triggerEvent` is unique per
+  flow, so a redelivery starts nothing twice. A failure to start is retried, then dead-lettered
+  (`kn events dead`; the shared `events.consumer.*` settings). Every event is counted in `kn.flow_record_events` by `outcome`:
+  `no_flow` (no active flow names the collection, or a malformed or unknown-tenant event),
+  `no_match`, `started`.
+- **Matching** (C4): the change type is one of `changeTypes`; an update touched a field of
+  `fields` (none listed: every update); the `condition` is `true` over the record's stored values
+  as they are after the change (a delete: before it), whoever wrote it. `false`, `null` and a
+  runtime error are no match. A slim event (`payloadOmitted`) is matched on the record read again
+  in the consumer's transaction; a record gone by then has every field `null`.
+- **Who a run acts as** (C5): the event's writer (`actorSource: WRITER`) when `userId` is an
+  active user of the tenant and the change is no approval's (`approvalRequest`); otherwise the
+  flow's `runAs` (`RUN_AS`). With no `runAs` the run is created `FAILED` with
+  `Flow.RunAsRequired`, with an inactive one `Flow.RunAsInactive`; such a run keeps `collection`
+  and `record` but holds no record state.
+- **The state** (C6): the run's state adds `$.record` (`{type, id, attributes, references?}`, as
+  the record tools' resources) and `$.trigger` (`{type: "record", change, changedFields,
+  previous, eventId, occurredAt, payloadOmitted?}`), both as the actor reads them
+  (`record_tools::projection`): only the fields the actor's read scope admits, no encrypted value
+  and no formula, `changedFields` limited to the readable fields, `previous` (an update's values
+  before it) the same. A collection whose flow access became `none` leaves `$.record` as `{type,
+  id}`. `$.input` is `{}`. Both are kept in the run's `recordState` (server-only), so a retry
+  runs on what the first run read; a launch with a record (below) keeps only `record`.
+- **Loops** (C7): a record written by a run carries the root run as `correlationId`, so its event's
+  runs get that run's `chainDepth` plus one; past `flows.trigger.max-chain-depth` the run is
+  created `FAILED` with `Flow.ChainDepthExceeded` and nothing further starts.
+- **A launch with a record** (C9): `POST /{slug}/api/flow-runs` with the relationship `record`
+  (`{"type": <collection>, "id": …}`) runs a `record` flow, or a `manual` flow whose config names
+  a `collection`, on that record as the caller reads it: the route reads it through the record
+  entry (an unknown or unreadable record is `404`), the run's `$.record` is that resource,
+  `$.trigger` stays `{"type": "launch"}` and `$.input` is the launch's `input`. A record of another collection is `400 reference` at
+  `/data/relationships/record`; a flow with no collection, or a retry, is `400
+  recordNotAllowed`. `filter[collection]` and `filter[record]` on the run list come together, else
+  `400 required` for the missing one.

@@ -89,11 +89,6 @@ const FLOWS: &str = "SELECT id, name, run_as FROM flow \
      WHERE tenant_id = $1 AND active AND trigger ->> 'type' = 'event' AND trigger -> 'config' ->> 'event' = $2 \
      ORDER BY name";
 
-const STARTED: &str =
-    "SELECT EXISTS (SELECT 1 FROM flow_run WHERE tenant_id = $1 AND flow_id = $2 AND trigger_event = $3)";
-
-const CHAIN: &str = "SELECT chain_depth FROM flow_run WHERE tenant_id = $1 AND id = $2";
-
 /// Starts the runs of events.
 #[derive(Clone)]
 pub struct EventRuns {
@@ -140,7 +135,7 @@ impl EventRuns {
         if flows.is_empty() {
             return Ok(Started::Ignored("no-flow"));
         }
-        let depth = self.chain_depth(tx, event).await?;
+        let depth = store::chain_depth(tx, event.correlation_id.as_deref()).await?;
         let trigger = json!({
             "type": TRIGGER_TYPE,
             "event": event.event_type,
@@ -149,32 +144,13 @@ impl EventRuns {
         });
         let mut runs = 0;
         for flow in flows {
-            let started: bool = sqlx::query_scalar(STARTED)
-                .bind(tenant)
-                .bind(flow.id)
-                .bind(event.id.to_string())
-                .fetch_one(tx.conn())
-                .await?;
-            if started {
+            if store::started(tx, flow.id, event.id).await? {
                 continue;
             }
             self.start_one(tx, limits, event, &trigger, depth, &flow).await?;
             runs += 1;
         }
         Ok(Started::Runs(runs))
-    }
-
-    /// The depth of runs `event` starts: one past the run its correlation id names, else `0`.
-    async fn chain_depth(&self, tx: &mut TenantTx<'_>, event: &Event) -> Result<i32, StartError> {
-        let Some(run) = event.correlation_id.as_deref().and_then(|id| Uuid::parse_str(id).ok()) else {
-            return Ok(0);
-        };
-        let depth: Option<i32> = sqlx::query_scalar(CHAIN)
-            .bind(tx.tenant().as_uuid())
-            .bind(run)
-            .fetch_optional(tx.conn())
-            .await?;
-        Ok(depth.map_or(0, |depth| depth.saturating_add(1)))
     }
 
     async fn start_one(
@@ -222,6 +198,8 @@ impl EventRuns {
                     error: &error,
                     chain_depth: depth,
                     trigger_event: event.id,
+                    actor_source: "RUN_AS",
+                    record: None,
                 },
             )
             .await?;
@@ -250,6 +228,7 @@ impl EventRuns {
                 child_index: None,
                 chain_depth: Some(depth),
                 trigger_event: Some(event.id),
+                record: None,
             },
         )
         .await?;
