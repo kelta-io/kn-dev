@@ -90,7 +90,10 @@ guide and the code disagree, trust the code and fix this guide in the same PR.
    transactional outbox. A crash between commit and publish must not lose an event.
 9. **Contracts first.** A cross-repo interface is OpenAPI / JSON Schema in `kn-protocol` before
    code; Rust and TS types are generated from it.
-10. **Security repos** (`kn-identity`, `kn-edge`, `kn-core` authz and module-host paths,
+10. **Security repos** (`kn-identity`, `kn-edge`, `kn-core` authz and module-host paths, among
+    them a run's identity `RecordGate::run_identity` and the `WORKFLOW` change source
+    `Request::workflow` (`crates/core-metadata/src/pipeline.rs`), spec p3/06, and the record tools
+    that use them, `crates/kn-core/src/record_tools.rs` and `record_tools/`;
     `kn-files` presign; kn-shell `src/auth/**`, `src/boot/**`, `src/realtime/**`, `index.html`,
     `docker/entrypoint.sh`, `nginx.conf` and its runtime dependency manifests (`package.json`,
     `pnpm-lock.yaml`); kn-sdk-web `packages/sdk/src/http/**` and its dependency manifests, spec
