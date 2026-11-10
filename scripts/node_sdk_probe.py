@@ -13,7 +13,7 @@ import tempfile
 
 from candidate_distribution import object_of
 from candidate_node import verify as verify_archive
-from distribution import LiveSources, Problem, ROOT, load_file, schema_problems
+from distribution import LiveSources, Problem, ROOT, distribution_phase, load_file, schema_problems
 
 STAGES = {'install', 'import', 'metadata', 'CLI', 'compile', 'CRUD', 'cleanup'}
 
@@ -27,15 +27,28 @@ class ProbeFailure(Problem):
 CHECKS = {'Node HTTP/PAT/ETag', 'CLI generation/check', 'strict NodeNext without DOM or React'}
 
 
+def node_sdk_reference(data):
+    """The installed Node SDK's publisher artifact: a phase 2 source candidate's
+    `candidate.nodeSdk`, or a released distribution's `gate.nodeSdk` from phase 2 on (spec p3/16
+    C5). The artifact is verified against the pinned kn-sdk-web commit the same way in both."""
+    if schema_problems(data):
+        raise Problem('installed Node probe requires a valid distribution')
+    if data.get('mode') == 'source-candidate':
+        if data.get('phase') != 2:
+            raise Problem('installed Node probe requires a valid phase2 source candidate')
+        return data['candidate']['nodeSdk']
+    if distribution_phase(data) < 2 or not isinstance(data['gate'].get('nodeSdk'), dict):
+        raise Problem('installed Node probe requires a released gate.nodeSdk from phase 2')
+    return data['gate']['nodeSdk']
+
+
 def verified_archive(data, sources, directory, evidence=None):
     """No npm/Node/package execution is permitted in this verification stage."""
-    if schema_problems(data) or data.get('mode') != 'source-candidate' or data.get('phase') != 2:
-        raise Problem('installed Node probe requires a valid phase2 source candidate')
+    ref = node_sdk_reference(data)
     sdk = data['libraries'].get('kn-sdk-web')
     if not sdk or sdk['repo'] != 'kelta-io/kn-sdk-web':
         raise Problem('installed Node probe requires the selected SDK source')
     source_ci = sources.candidate_ci(sdk['repo'], sdk['commit'], 'typescript-browser')
-    ref = data['candidate']['nodeSdk']
     files = sources.candidate_artifact('node', sdk['repo'], sdk['commit'], ref['runId'], ref['artifactId'])
     proof = object_of(files, 'node-proof.json')
     if (proof.get('repository') != sdk['repo'] or proof.get('commit') != sdk['commit'] or

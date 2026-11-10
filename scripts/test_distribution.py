@@ -497,8 +497,10 @@ class PinTest(unittest.TestCase):
         # Spec p3/16 C5: kn-notify, the clock provider as postgres, Mailpit and the stand-in.
         self.repo.add(PHASE_FILES)
         self.notify()
-        pinned = d.pin(copy.deepcopy(self.data), {}, self.sources, self.repo.root, log=lambda _: None, phase=3)
+        pinned = d.pin(copy.deepcopy(self.data), {}, self.sources, self.repo.root, log=lambda _: None, phase=3,
+                       node_sdk={"runId": 7, "artifactId": 70})
         self.assertEqual((pinned["phase"], pinned["name"]), (3, "phase-3"))
+        self.assertEqual(pinned["gate"]["nodeSdk"], {"runId": 7, "artifactId": 70})
         self.assertEqual(list(pinned["services"]), ["kn", "kn-core", "kn-edge", "kn-identity", "kn-notify", "kn-shell"])
         self.assertEqual(pinned["services"]["kn-notify"], {
             "repo": "kelta-io/kn-notify", "tag": "v5.0.0", "commit": C["i"], "image": f"ghcr.io/kelta-io/kn-notify@{DIGEST['i']}",
@@ -519,6 +521,27 @@ class PinTest(unittest.TestCase):
         del written["infrastructure"]["github-stand-in"]
         self.assertIn(f"infrastructure.github-stand-in: the compose files run {STAND_IN}, the file pins nothing",
                       d.check(written, self.sources, self.repo.root, log=lambda _: None))
+
+    def test_a_released_file_from_phase_2_names_its_node_sdk_artifact(self) -> None:
+        # Spec p3/16 C5: the installed-package probe's archive is kn-sdk-web's Node candidate
+        # artifact for the pinned kn-sdk-web commit; pin writes it, check requires it.
+        self.repo.add(PHASE_FILES)
+        self.notify()
+        node = {"runId": 7, "artifactId": 70}
+        pinned = d.pin(copy.deepcopy(self.data), {}, self.sources, self.repo.root, log=lambda _: None, phase=3, node_sdk=node)
+        missing = copy.deepcopy(pinned)
+        del missing["gate"]["nodeSdk"]
+        self.assertIn("gate.nodeSdk: a phase 3 distribution names kn-sdk-web's Node candidate artifact for the "
+                      "installed-package probe: pin --node-artifact RUN_ID:ARTIFACT_ID",
+                      d.check(missing, self.sources, self.repo.root, log=lambda _: None))
+        # A re-pin keeps it while kn-sdk-web's commit is unchanged, and drops it when that changes.
+        self.assertEqual(d.pin(copy.deepcopy(pinned), {}, self.sources, self.repo.root, log=lambda _: None)["gate"]["nodeSdk"], node)
+        moved = copy.deepcopy(pinned)
+        moved["libraries"]["kn-sdk-web"]["commit"] = C["j"]
+        self.assertNotIn("nodeSdk", d.pin(moved, {}, self.sources, self.repo.root, log=lambda _: None)["gate"])
+        # A Phase 1 file never takes one.
+        self.assertNotIn("nodeSdk", d.pin(copy.deepcopy(self.data), {}, self.sources, self.repo.root, log=lambda _: None,
+                                          node_sdk=node)["gate"])
 
     def test_pin_phase_needs_a_tag_for_a_new_service(self) -> None:
         self.repo.add(PHASE_FILES)
@@ -551,17 +574,18 @@ class PinTest(unittest.TestCase):
         path.write_text(d.dump(self.data))
         calls = []
 
-        def fake_pin(current, sets, sources, *, name, log, phase):
-            calls.append((current["name"], name, phase))
+        def fake_pin(current, sets, sources, *, name, log, phase, node_sdk):
+            calls.append((current["name"], name, phase, node_sdk))
             return pinned
 
         stdout = io.StringIO()
         with mock.patch.object(d, "pin", fake_pin), mock.patch.object(d, "LiveSources", lambda cache: None), \
                 contextlib.redirect_stderr(io.StringIO()):
-            self.assertEqual(d.main(["--file", str(path), "pin", "--phase", "3"]), 0)
+            self.assertEqual(d.main(["--file", str(path), "pin", "--phase", "3", "--node-artifact", "7:70"]), 0)
+            self.assertEqual(d.main(["--file", str(path), "pin", "--node-artifact", "7:x"]), 1)
         with contextlib.redirect_stdout(stdout):
             self.assertEqual(d.main(["--file", str(path), "get", "phase"]), 0)
-        self.assertEqual(calls, [("phase-1", None, 3)])
+        self.assertEqual(calls, [("phase-1", None, 3, {"runId": 7, "artifactId": 70})])
         self.assertEqual(stdout.getvalue(), "3\n")
 
 

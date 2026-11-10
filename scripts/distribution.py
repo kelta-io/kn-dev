@@ -163,7 +163,10 @@ def image_digest(image: str) -> str:
 
 
 def _scalar(value: Any) -> str:
-    """A plain scalar when YAML reads it back as the same string (a sha of digits it would not)."""
+    """A plain scalar when YAML reads it back as the same string (a sha of digits it would not);
+    an integer (an Actions run or artifact id) as itself."""
+    if type(value) is int:
+        return str(value)
     text = str(value)
     try:
         plain = yaml.safe_load(f"{{k: {text}}}") == {"k": text}
@@ -893,6 +896,11 @@ def check(data: dict[str, Any], sources: Sources, root: Path = ROOT, log=print) 
         if want != have:
             problems.append(f"libraries: the services build with {want or 'none'}, the file lists {have or 'none'}: run pin")
 
+    if distribution_phase(data) >= 2 and "nodeSdk" not in data["gate"]:
+        problems.append(
+            f"gate.nodeSdk: a phase {distribution_phase(data)} distribution names kn-sdk-web's Node candidate "
+            "artifact for the installed-package probe: pin --node-artifact RUN_ID:ARTIFACT_ID"
+        )
     problems += build_pin_problems(data, sources)
     problems += catalog_problems(data, sources)
     problems += messages_problems(data, sources)
@@ -1094,10 +1102,12 @@ def pin(
     name: str | None = None,
     log=print,
     phase: int | None = None,
+    node_sdk: dict[str, int] | None = None,
 ) -> dict[str, Any]:
     """The pinned file. Without `phase` it keeps the current file's phase and services; with it,
     the file is that phase's (`phase: n`, `name: phase-<n>` unless `name` is given) and its
-    services and infrastructure are the ones the phase's stacks run (spec p3/16 C5)."""
+    services and infrastructure are the ones the phase's stacks run (spec p3/16 C5). From phase 2
+    `gate.nodeSdk` is `node_sdk`, else the current file's while kn-sdk-web's commit is unchanged."""
     if current and current.get("mode") == "source-candidate":
         raise Problem("pin is released-only; use candidate with explicit full source commits")
     if phase is not None and (type(phase) is not int or phase < 1):
@@ -1175,6 +1185,13 @@ def pin(
         raise Problem(f"mcr.microsoft.com/playwright:{tag}: {how}")
     log(f"distribution: playwright {tag}")
 
+    gate_pins: dict[str, Any] = {"playwright": f"mcr.microsoft.com/playwright:{tag}@{digest}"}
+    if selected >= 2:
+        sdk_commit = found.libraries.get("kn-sdk-web", {}).get("commit")
+        kept = (current or {}).get("libraries", {}).get("kn-sdk-web", {}).get("commit") == sdk_commit
+        node = node_sdk or (gate.get("nodeSdk") if kept else None)
+        if node:
+            gate_pins["nodeSdk"] = dict(node)
     return {
         "schema": 1,
         **({"phase": selected} if phase is not None or "phase" in (current or {}) else {}),
@@ -1182,9 +1199,7 @@ def pin(
         "services": services,
         "libraries": found.libraries,
         "infrastructure": dict(sorted(infra.items())),
-        "gate": {
-            "playwright": f"mcr.microsoft.com/playwright:{tag}@{digest}",
-        },
+        "gate": gate_pins,
     }
 
 
@@ -1209,6 +1224,8 @@ def main(argv: list[str] | None = None) -> int:
     p_pin.add_argument("--set", action="append", default=[], metavar="NAME=VALUE")
     p_pin.add_argument("--name")
     p_pin.add_argument("--phase", type=int, help="pin this phase's services and infrastructure (default: the file's phase)")
+    p_pin.add_argument("--node-artifact", metavar="RUN_ID:ARTIFACT_ID",
+                       help="from phase 2: kn-sdk-web's Node candidate artifact for the pinned kn-sdk-web commit")
     p_candidate = sub.add_parser("candidate", help="write a verified unreleased exact-source candidate")
     p_candidate.add_argument("--set", action="append", default=[], metavar="NAME=COMMIT")
     p_candidate.add_argument("--artifact", action="append", default=[], metavar="NAME=RUN_ID:ARTIFACT_ID")
@@ -1282,7 +1299,12 @@ def main(argv: list[str] | None = None) -> int:
                 return 0
             if args.command == "pin":
                 current = load_file(args.file) if args.file.exists() else None
-                data = pin(current, parse_sets(args.set), sources, name=args.name, log=say, phase=args.phase)
+                node = None
+                if args.node_artifact:
+                    from candidate_distribution import reference
+
+                    node = reference(args.node_artifact)
+                data = pin(current, parse_sets(args.set), sources, name=args.name, log=say, phase=args.phase, node_sdk=node)
                 problems = schema_problems(data)
                 if problems:
                     raise Problem("; ".join(problems))

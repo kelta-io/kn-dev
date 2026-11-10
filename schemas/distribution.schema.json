@@ -62,6 +62,10 @@
           "description": "The runner image's base: its browser is the gate's browser.",
           "type": "string",
           "pattern": "^mcr\\.microsoft\\.com/playwright:v[0-9]+\\.[0-9]+\\.[0-9]+-[a-z]+@sha256:[0-9a-f]{64}$"
+        },
+        "nodeSdk": {
+          "description": "A released distribution from phase 2: kn-sdk-web's private Node candidate publisher artifact for the pinned kn-sdk-web commit, which the installed-package probe runs (spec p3/16 C5). Written by pin --node-artifact; the gate host verifies it as a candidate's.",
+          "$ref": "#/$defs/artifact"
         }
       }
     }

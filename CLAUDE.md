@@ -913,7 +913,12 @@ listed by hand), the stacks' third-party images, and the gate's Playwright image
   `--set kn-core=v0.19.4` or `--set kn=<commit>` override one. `--phase <n>` (spec p3/16 C5)
   writes `phase: n` and `name: phase-<n>` and takes the services and infrastructure from phase
   n's compose files (a phase 3 pin adds kn-notify, the clock provider as `postgres`, Mailpit and
-  the stand-in, each by digest); without it the file keeps its phase. It
+  the stand-in, each by digest); without it the file keeps its phase. From phase 2 the file's
+  `gate.nodeSdk` names kn-sdk-web's private Node candidate artifact for the pinned kn-sdk-web
+  commit (`--node-artifact <run-id>:<artifact-id>`, from its `node-candidate.yml` run; a re-pin
+  keeps it while that commit is unchanged), which the gate host verifies and the installed-package
+  probe runs, as a candidate's `candidate.nodeSdk`; `check` refuses a file without it. The
+  artifact expires after 30 days. It
   peels each tag (`<tag>^{}`: the repos mix annotated and lightweight tags), reads a dependency
   named by a full commit as the one tag that peels to it (kn-shell names kn-sdk-web by a
   release's commit; no tag or two tags fail), resolves each
