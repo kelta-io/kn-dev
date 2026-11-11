@@ -3439,11 +3439,12 @@
   docs: []
   tests:
     - "kn-acc:api/tests/endpoints/modules-modules.spec.ts › Endpoints: /api/modules (install, plan, platform keys) › GET /api/modules/.well-known/jwks.json"
+    - "kn-dev:acceptance/modules/tests/service-principals.spec.ts"
   notes: |
     ES256 assertions with body_sha256 + htm/htu; security path (never auto-merge).
     A flow step's actor carries `act.source` (initiator, run-as, owner fallback; kelta#2135).
     The JAR signing-key endpoints and `tenant_module_signing_key` went with the JAR path (slice 9g, kelta#2128/#2134); see `core.modules.jar-runtime`.
-    planned: slice p4/02
+    planned: slice p4/02 (spec `specs/p4/02-service-principals.md`)
 
 - id: core.modules.invocation
   name: "Module invocation: remote actions, hooks, routes, webhooks, async tasks, credential reads"
@@ -3574,9 +3575,10 @@
   docs: []
   tests:
     - "harness:ModuleServicePrincipalScenarioTest#*"
+    - "kn-dev:acceptance/modules/tests/service-principals.spec.ts"
   notes: |
     A SERVICE user per module install: not a seat, cannot sign in, confined to its profile's grants.
-    planned: slice p4/02
+    planned: slice p4/02 (spec `specs/p4/02-service-principals.md`)
 
 - id: core.modules.marketplace
   name: "Module marketplace (\"Kelta Exchange\")"

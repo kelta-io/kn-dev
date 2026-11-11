@@ -6,8 +6,9 @@ module routes, module UI and the wasm sandbox. Kelta Next only. Every case is de
 `forSlice('p4/NN')` (`support/slices.ts`, the same file as every suite's), so it is tagged `@p4-NN`
 and skips until the stack under test has built that slice.
 
-**Status (2026-11-11):** the suite's scaffold and its module fixture. No case is written yet: the
-slice extractors (p4/01, p4/02, p4/11 first) add theirs to `tests/`. The suite is in no gate list:
+**Status (2026-11-11):** the suite's scaffold, its module fixture, and slice p4/02's cases
+(`tests/service-principals.spec.ts`: 16, the 9 that need an install skip until p4/03 is built). The
+other slice extractors (p4/01, p4/11 first) add theirs to `tests/`. The suite is in no gate list:
 earlier phases' gates leave later-phase cases out by rule, and slice p4/15 adds it to
 `acceptance/gate/p4.yaml` (with the gate runner image's `npm ci` of this suite and `env.sh`'s
 `kn-modules` variables).
@@ -19,6 +20,26 @@ without the platform-admin grant), optionally `MEMBER_TOKEN`, `TENANT_B_BASE_URL
 `TENANT_B_TOKEN`, `PLATFORM_BASE_URL` with `PLATFORM_TOKEN` (a platform admin's session), and
 `KN_PHASE` / `KN_SLICES` (`support/slices.ts`). The module fixture reads `MODULE_FIXTURE_ORIGIN`,
 `MODULE_FIXTURE_PORT` and `MODULE_FIXTURE_BIND` (below).
+
+Slice p4/02's cases (`tests/service-principals.spec.ts`) also read, optionally, `MODULE_ISSUER` (the
+platform's module issuer, `{platform.public-base-url}/api/modules`; default `API_BASE_URL`'s origin
+plus `/api/modules`, [`support/module-call.ts`](support/module-call.ts)) and `OIDC_ISSUER` (tenant
+A's issuer, `{issuer base}/{tenant A slug}`, as `acceptance/platform/identity-first-access.sh`
+prints it; the public token endpoint, discovery and userinfo checks skip without it,
+[`support/principals.ts`](support/principals.ts)).
+
+## Signed calls (slice p4/02)
+
+- [`support/module-call.ts`](support/module-call.ts) is a reference verifier of a module call: the
+  checks M1–M12 of spec p4/02 → Module verification, in order, each failure named by its check. The
+  cases verify every call the module fixture received with it, and check a tampered or expired copy
+  one check at a time. `replay` sends a received call to the fixture again.
+- [`support/installs.ts`](support/installs.ts) installs the fixture module by URL, enables, disables
+  and uninstalls it. Slice p4/03 owns that API, so its implementer fills these helpers from slice
+  03's spec; until then they throw, and the cases that need them skip until p4/03 is built.
+  `verifyingModule` is the module itself: it answers `401` to a call that fails a check.
+- [`support/principals.ts`](support/principals.ts): the signing-key routes, scratch collections,
+  the principal token as a client, and a realtime handshake probe.
 
 **Run secrets (spec p3/16 C2).** Every secret a case mints or reads back is registered with the gate
 run's secret inventory through [`support/run-secrets.ts`](support/run-secrets.ts), as in
@@ -76,3 +97,4 @@ reads this table as `kn-dev:acceptance/modules/<test>`.
 
 | Test | Inventory rows |
 |---|---|
+| `tests/service-principals.spec.ts` | `core.modules.signing-jwks`, `core.modules.service-principals` |
