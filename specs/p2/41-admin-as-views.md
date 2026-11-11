@@ -1,6 +1,6 @@
 # P2.41 — Admin as views: no hard-coded admin
 
-> **Status:** Spec approved by Craig, 2026-11-06: Q1, Q2, Q3 and D8 accepted as recommended. Security slice. **Built 2026-11-07** (§9): `acceptance/ui-runtime/tests/admin-as-views.spec.ts` passed 36 of 36 twice on a local all-in-one stack; no split-topology or gate run yet. Independent adversarial SPEC review, 2026-11-06: five passes, every finding closed in this text and the annex, final verdict no blocker. D8 was accepted as written. **Amended 2026-11-11:** `resync` re-reads a setup view in place for at most 10 seconds (D10), with the annex's setup paragraph, its browser rules and G14; built in kelta-io/kn-shell#101 and #102. **Amended again 2026-11-11:** `view.unavailable` and a `503`, timeout or network failure join `resync` under the same bound (D10), which widens D8's bound (awaiting Craig's acceptance); built in kelta-io/kn-shell#103 and #104. None of #101–#104 is released or pinned yet.
+> **Status:** Spec approved by Craig, 2026-11-06: Q1, Q2, Q3 and D8 accepted as recommended. Security slice. **Built 2026-11-07** (§9): `acceptance/ui-runtime/tests/admin-as-views.spec.ts` passed 36 of 36 twice on a local all-in-one stack; no split-topology or gate run yet. Independent adversarial SPEC review, 2026-11-06: five passes, every finding closed in this text and the annex, final verdict no blocker. D8 was accepted as written. **Amended 2026-11-11:** `resync` re-reads a setup view in place for at most 10 seconds (D10), with the annex's setup paragraph, its browser rules and G14; built in kelta-io/kn-shell#101 and #102; accepted by Craig, 2026-11-11 ("Accept, merge #504"). **Amended again 2026-11-11:** `view.unavailable` and a `503`, timeout or network failure join `resync` under the same bound (D10), which widens D8's bound, accepted by Craig, 2026-11-11 ("Accept #509"); built in kelta-io/kn-shell#103 and #104. None of #101–#104 is released or pinned yet.
 > **Repos:** kn-protocol, kn-sdk-rust, kn-core, kn-edge, kn-sdk-web, kn-shell, kn-dev · **Extractor session:** p2/41 extraction, 2026-11-06 · **Implementer session:** p2/41 implementation, 2026-11-07.
 > **Reference:** `kelta-io/kelta` at `2b75fbd47d12b0c1af6034276c5d2af3f2c1f505`. Today's Kelta compiles its admin pages; it is evidence of the jobs, not of the design.
 > **Kelta Next evidence:** read at `origin/main` on 2026-11-06: kn-core `479a88f`, kn-shell `94c8897`, kn-sdk-rust and kn-edge `main`. Specs 22, 23, 33, 34, 35 and 36 were read from their open PRs (kelta-io/kn-dev#329, #330, #331).
@@ -517,7 +517,7 @@ the six pages; `core.chrome.setup`, the host and the fallback frame; the seeded 
 | R25 | An upgrade keeps an edited or deleted row, updates an unedited one, and sets `packageUpdate` on an edited row whose package content moved. | `docs/metadata-package.md` |
 | R26 | Tenant isolation: every row here is per tenant; a foreign id answers `404`. A platform admin's cross-tenant reset reaches only the seven `ui-*` types. | rule 4 |
 | R27 | Every write of `ui-messages`, `ui-setup-categories` and every reset takes the per-tenant fence of annex p2/29 before row locks and publishes through the outbox. | annex §3 |
-| R28 | A setup view keeps the narrower watch rules of Setup views and the watch: it paints on a fresh admission with no watch, re-admits at each tick, closes only on its own inputs, re-reads in place on `refresh`, keeps an uncertain admission's tree for at most 10 seconds (`resync`, `view.unavailable`, a `503`, timeout or network failure; D10), and a draft survives a close only for the same tenant, principal, session and view. | annex §5 as amended |
+| R28 | A setup view keeps the narrower watch rules of Setup views and the watch: it paints on a fresh admission with no watch, re-admits at each tick, closes only on its own inputs, re-reads in place on `refresh`, keeps an uncertain admission's tree for at most 10 seconds (`resync`, `view.unavailable`, a `503`, timeout or network failure; D10), and a draft survives a close only for the same tenant, principal, session and view. | annex §5 as amended; D10, accepted by Craig, 2026-11-11 ("Accept #509") |
 | R29 | A view name under `core.` or an installed module's prefix is created only by a package or a reset. | p2/33 R18; p2/34 R14 |
 
 ## 3. Deliberate changes
@@ -590,7 +590,8 @@ rejected alternative, platform admin only, leaves a tenant's own admins with the
 - **D8. A setup view may paint without a watch.** It weakens annex §5 for this area only: with the socket down, a
   revoked admin's screen, including record data it already read, stays up for at most one interval (300 seconds at
   the ceiling), though no new API call succeeds. The alternative is that a realtime outage locks every admin out of
-  setup, which today's shell does not do. Accepted by Craig, 2026-11-06. D10 widens the bound to one interval, plus the tick read's own retries and timeouts (p1/11), plus 10 seconds.
+  setup, which today's shell does not do. Accepted by Craig, 2026-11-06. D10 widens the bound to one interval, plus the tick read's own retries and timeouts (p1/11), plus 10 seconds,
+  accepted by Craig, 2026-11-11: "Accept #509".
 - **D9. The host re-renders mounted views each tick**, rather than carrying view hashes in the manifest. It is two
   reads per admin tab, each a full admission, so tightened access closes the screen and nothing is disclosed.
 - **D10. An uncertain admission keeps a setup view's tree, for at most 10 seconds** (amended 2026-11-11, twice). kn-core's hub
@@ -602,7 +603,7 @@ rejected alternative, platform admin only, leaves a tenant's own admins with the
   screen, with what it already read, may stay up until the fresh admission answers. That admission is the full
   check (a `404` or a denial unmounts at once), the new watch's admission has the same 10-second budget on the
   server, and every API call the screen makes meanwhile is authorized on its own, as on any screen. The bound is 10
-  seconds from the `resync`.
+  seconds from the `resync`. Accepted by Craig, 2026-11-11: "Accept, merge #504".
   `access` keeps unmounting at once: it is the permission change this section closes on.
   **Second amendment (2026-11-11, gate 43074360992):** a config `reloaded` or follower loss closes a replica's
   authorization until it catches up, so the new watch's admission answers `view.unavailable` and a render read
@@ -616,7 +617,7 @@ rejected alternative, platform admin only, leaves a tenant's own admins with the
   failure too), so the frame never decides and the render read does. A watch whose admission keeps failing while
   renders answer `200` leaves the view unwatched, re-admitted by render about every 10 seconds, as D8 allows.
   The trade is the same as for `resync`, and it widens D8's socket-down bound to one interval, plus the tick read's own retries and timeouts (p1/11), plus 10 seconds: the bound starts when a
-  tick's read answers, so that read's own retries come first. This widening of D8 awaits Craig's acceptance. One reload path still unmounts a setup screen: a records-consumer reload sends
+  tick's read answers, so that read's own retries come first. Craig accepted this widening of D8, 2026-11-11: "Accept #509". One reload path still unmounts a setup screen: a records-consumer reload sends
   the socket-level `resync` frame, which the shell reads as a gap. The exception has unit and component evidence
   only (R28's test map); G14's browser cases cover app views.
 
