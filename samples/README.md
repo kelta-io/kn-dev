@@ -20,3 +20,12 @@ The gate packs `tasks` with the candidate `kn` for the config suite's sample cas
 To change a sample, apply it to an empty tenant, change it there, and export it again with the
 same roots (`projects`, `tasks`, closure `dependants-with-dependencies`): the tree's
 `config-tree.json` seals every file, so a hand edit is refused.
+
+The seal also names each type's schema hash, so a slice that changes the `collections` or `fields`
+schema re-seals the samples in the same PR (otherwise `kn config plan --bundle` answers `422`: "the
+schema of collections differs from the target's"). On an empty tenant of the new core: `kn config
+plan --dir` and `apply` the tree without `seed/` (rows a bundle installs are not exportable), with
+`types.<type>.schemaHash` in a scratch copy of `config-tree.json` set to the server's (an export
+of any one collection shows it), then `kn config export` with the same roots, and copy its files
+over the sample's, keeping `seed/`. Check it as the gate does: `bundle pack`, `plan --bundle`,
+`apply`, and a second `plan --detailed-exitcode` exits `0`.

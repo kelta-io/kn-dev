@@ -24,14 +24,14 @@
   ],
   "files": [
     {
-      "bytes": 198,
+      "bytes": 223,
       "path": "collections/k~projects.json",
-      "sha256": "8d39eb9a5acaeb1cdcb2700fe10bc5f2e5eec18794c2efdfa13122ae12e52079"
+      "sha256": "1c83775a7162040adde8a803c02443f5c3cc1ba0bdab78e97f208b55fea289a9"
     },
     {
-      "bytes": 192,
+      "bytes": 217,
       "path": "collections/k~tasks.json",
-      "sha256": "ef4b9bc153d16111f09e8b4fe7fb7b634b74d1317c2ca468d0cf04a59b444ccc"
+      "sha256": "2042f35875aa68c31cecd4a28743739ba29a2fd00de7bcf67c740bc9cc828f22"
     },
     {
       "bytes": 321,
@@ -124,7 +124,7 @@
   },
   "types": {
     "collections": {
-      "schemaHash": "62b76979b8a6fc2531a5a9ae5465d11b415ba33c2f1e32b53dcc948af62cb4d0",
+      "schemaHash": "7e3d86facb44ed2be2282c18212898e156a079234e2c43d28561f8b40a0aa75d",
       "schemaId": "https://schemas.kelta.io/kn-protocol/schemas/config/types/collections.v1.schema.json"
     },
     "fields": {
