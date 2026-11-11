@@ -137,7 +137,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [api, authz, automation, config, edge, identity, metadata-contract, platform, ui, ui-runtime]
+        suite: [api, authz, automation, config, edge, identity, metadata-contract, modules, platform, ui, ui-runtime]
     defaults:
       run:
         working-directory: acceptance/${{ matrix.suite }}
