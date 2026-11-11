@@ -210,3 +210,15 @@ pairs passing, merged into `reports/p3-gate.json`. Its tooling has these tests.
   v0.27.1, kn-sdk-web v0.8.1, pingora 0.9.0-kn.4; the clock provider as `postgres`, Mailpit and
   the stand-in by digest; `gate.nodeSdk` kn-sdk-web v0.8.1's Node candidate (run 42809118571,
   artifact 13760147987).
+- **The diagnostic run's fixes, and the re-pin.** Diagnostic 42942791189 (before
+  `reports/p2-gate.json`) failed on both topologies for the same causes. The suites caught up
+  with Phase 3's contracts and seeds (kelta-io/kn-dev#496), and the tasks sample was re-sealed for
+  kn-core v0.48.0's collections schema (#497). The product fixes: a full admin-ui reset fits its
+  session and answers `503` when it runs out of time, seeded trigger types pass their schema, and a
+  committed collection definition is never written again (kelta-io/kn-core#212, #213). The
+  credential editor renders its page's `h1` (kelta-io/kn-shell#99). kn-sdk-web takes kn-core
+  v0.48.0's Phase 3 core schemas and saves an early list mode switch (kelta-io/kn-sdk-web#73). Re-pinned
+  `phase-3`: kn `cf681cf` (kelta-io/kn-dev#498), kn-core v0.49.0, kn-identity v0.6.19, kn-edge
+  v0.6.11, kn-notify v0.4.8, kn-shell v0.9.2, kn-sdk-web v0.8.2, with kn-sdk-rust v0.27.1, pingora
+  0.9.0-kn.4 and the infrastructure unchanged; `gate.nodeSdk` is kn-sdk-web v0.8.2's Node
+  candidate (run 42965130228, artifact 13831320686).
