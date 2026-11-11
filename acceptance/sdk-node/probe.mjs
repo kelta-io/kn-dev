@@ -26,7 +26,10 @@ async function exercise() {
   const { generateTypes, schemasFromApi } = await import('@kn/sdk/codegen');
   stage = 'metadata';
   const base = sdk.parseBaseUrl(process.env.API_BASE_URL ?? '');
-  const admin = sdk.createApiClient({ ...base, timeoutMs: () => 5_000, session: sdk.tokenSession(process.env.API_TOKEN ?? '') });
+  // 30 s per call: a 5 s budget failed the CRUD stage's first write during a 7 s database stall
+  // (gate 42976224571, split). No call is retried, so a slow answer must still be waited for.
+  const timeoutMs = () => 30_000;
+  const admin = sdk.createApiClient({ ...base, timeoutMs, session: sdk.tokenSession(process.env.API_TOKEN ?? '') });
   const me = (await admin.get('/api/me')).data.data;
   const profileId = me?.relationships?.profile?.data?.id;
   if (typeof profileId !== 'string') fail();
@@ -71,7 +74,7 @@ async function exercise() {
       registerRunSecret(pat);
       completeCapture();
     } catch { markRunSecretCaptureIncomplete(); fail(); }
-    const client = sdk.createApiClient({ ...base, timeoutMs: () => 5_000, session: sdk.tokenSession(pat) });
+    const client = sdk.createApiClient({ ...base, timeoutMs, session: sdk.tokenSession(pat) });
     const schemas = await schemasFromApi(client);
     const selected = schemas.filter(schema => [target, subject].includes(schema.name));
     assert.equal(selected.length, 2);
