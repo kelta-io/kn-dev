@@ -3393,7 +3393,7 @@
     - "kn-acc:api/tests/endpoints/modules-modules.spec.ts › Endpoints: /api/modules (installed modules) › POST /api/modules/{moduleId}/enable"
     - "kn-acc:ui/tests/admin/integrations/modules.spec.ts"
   notes: |
-    planned: slice p4/09
+    planned: slice p4/01 (the registry half: module versions fetched once by URL and pinned by digest, the platform registry, the distribution's modules as seeded versions), slice p4/03 (the tenant half: installed modules, enable, disable, health, uninstall), slice p4/09 (the pages)
 
 - id: core.modules.install-plan
   name: "Module install by URL: plan, consent, install, upgrade, uninstall plan"
