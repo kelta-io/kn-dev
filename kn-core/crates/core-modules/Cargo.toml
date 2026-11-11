@@ -1,0 +1,13 @@
+[package]
+name = "core-modules"
+description = "The module host's core (Phase 4): manifest v2, module versions and the platform registry (spec p4/01), service principals and signed calls (spec p4/02)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]

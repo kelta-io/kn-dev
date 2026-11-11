@@ -51,6 +51,7 @@ core-metadata = { path = "crates/core-metadata" }
 core-config-tree = { path = "crates/core-config-tree" }
 core-config-git = { path = "crates/core-config-git" }
 core-model = { path = "crates/core-model" }
+core-modules = { path = "crates/core-modules" }
 core-outbox = { path = "crates/core-outbox" }
 core-protection = { path = "crates/core-protection" }
 core-query = { path = "crates/core-query" }
