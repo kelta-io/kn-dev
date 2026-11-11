@@ -314,7 +314,9 @@ export const BUILT_IN: Readonly<Record<string, readonly string[]>> = {
   'Standard User': ['API_ACCESS', 'MANAGE_LISTVIEWS', 'VIEW_CREDENTIALS'],
   'Read Only': ['VIEW_ALL_DATA'],
   'Marketing User': ['API_ACCESS', 'MANAGE_LISTVIEWS'],
-  'Contract Manager': ['API_ACCESS', 'MANAGE_APPROVALS', 'MANAGE_LISTVIEWS'],
+  // Spec p3/11 C17 (b): from that slice MANAGE_APPROVALS is admin-grade, and kn-core's package
+  // no longer grants it to Contract Manager. A Phase 2 stack still seeds it here.
+  'Contract Manager': ['API_ACCESS', ...(sliceBuilt('p3/11') ? [] : ['MANAGE_APPROVALS']), 'MANAGE_LISTVIEWS'],
   // Spec p3/06 C17 (b): from that slice MANAGE_WORKFLOWS is admin-grade, held by the System
   // Administrator only. A Phase 2 stack (the Phase 2 gate, spec p2/39) still seeds it here.
   'Solution Manager': [
