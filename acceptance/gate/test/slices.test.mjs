@@ -10,7 +10,7 @@ import { REPO_ROOT, SLICE_TAG } from "../lib/list.mjs";
 
 const KN_COPY = path.join(REPO_ROOT, "acceptance/api/support/slices.ts");
 /** The suites that tag cases for a slice; each has acceptance/api's file. */
-const KN_SUITES = ["acceptance/api", "acceptance/authz", "acceptance/automation", "acceptance/config", "acceptance/edge", "acceptance/identity", "acceptance/metadata-contract", "acceptance/platform", "acceptance/ui", "acceptance/ui-runtime"];
+const KN_SUITES = ["acceptance/api", "acceptance/authz", "acceptance/automation", "acceptance/config", "acceptance/edge", "acceptance/identity", "acceptance/metadata-contract", "acceptance/modules", "acceptance/platform", "acceptance/ui", "acceptance/ui-runtime"];
 
 /** forSlice(slice) and sliceBuilt(slice) of acceptance/api's copy, in a Node process with `env` only. */
 function call(slice, env) {
