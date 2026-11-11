@@ -205,7 +205,7 @@ export function serveStubModule(space: FixtureSpace, options: StubModuleOptions)
         runtime: 'wasm',
         wasm: { component: 'stub' },
         collections: [options.collection],
-        on: ['beforeCreate', 'beforeUpdate', 'beforeDelete'],
+        events: ['beforeCreate', 'beforeUpdate', 'beforeDelete'],
         reads: options.readable === undefined ? [] : [options.readable],
         writes: ['note'],
       },

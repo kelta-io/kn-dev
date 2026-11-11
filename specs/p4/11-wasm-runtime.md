@@ -355,7 +355,7 @@ defined once, in this table, and kn-protocol's schema takes them from it:
 | `wasmComponents[].limits` | `{fuel?: ≥ 1, memoryMiB?: 1–512}`. The platform applies the lowest of these, its settings and its hard caps (→ Limits) | the module may ask for less, never more |
 | `timeoutMs` | 100–5000, default 2000. The call's deadline is the lowest of it, `wasm.write.deadline-ms` and the hard cap (→ Limits) | the same |
 | `hooks[].collections`, `validators[].collections` | user collection names, or `["*"]` alone: every user collection, including later ones | the reference's job (R1) |
-| `hooks[].on` | `beforeCreate`, `beforeUpdate`, `beforeDelete` (1–3, unique) | R1 |
+| `hooks[].events` | `beforeCreate`, `beforeUpdate`, `beforeDelete` (1–3, unique) | R1 |
 | `hooks[].order` | integer 0–10000, default 1000 | the order between modules' hooks (R1, R3) |
 | `hooks[].failurePolicy` | `fail` (default) or `ignore`. Validators have none: they always fail closed | the reference's job (R9) |
 | `validators[].operations` | `create`, `update` (1–2, unique; default both) | a validator checks a record that will exist |
