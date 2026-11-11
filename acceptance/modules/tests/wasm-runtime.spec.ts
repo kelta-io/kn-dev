@@ -12,13 +12,9 @@ import { admin, call, errorsOf, expectError, resourceOf, show } from '../support
 import { forSlice } from '../support/slices';
 import { expect, test } from '../support/test';
 import {
-  blockerCodes,
   dropScratch,
-  dropVersion,
   fetchAndInstall,
   fetchVersion,
-  installsOf,
-  planInstall,
   recordsNamed,
   scratchCollection,
   serveStubModule,
@@ -179,17 +175,13 @@ test.describe('P4.11 the wasm runtime', forSlice('p4/11'), () => {
   test('a component that imports sockets is refused', async ({ request, moduleFixture }) => {
     const { collection } = names();
     const network = serveStubModule(moduleFixture.space('wasm-net'), { collection, file: STUB.network });
+    // The fetch runs the component check after the digest and stores nothing it refuses.
     const fetched = await fetchVersion(request, admin, network.url);
-    expect(fetched.status, show(fetched)).toBe(201);
-    const versionId = resourceOf(fetched).id;
-    try {
-      const plan = await planInstall(request, admin, versionId);
-      expect(blockerCodes(plan), show(plan)).toContain('WASM_IMPORT_NOT_ALLOWED');
-      expect(show(plan)).toContain('wasi:sockets');
-      expect(await installsOf(request, admin, network.id)).toEqual([]);
-    } finally {
-      await dropVersion(request, admin, versionId);
-    }
+    const error = expectError(fetched, 422, 'INVALID_WASM_COMPONENT');
+    expect(error.meta?.file, show(fetched)).toBe(network.codePath);
+    expect(error.meta?.problem, show(fetched)).toBe('WASM_IMPORT_NOT_ALLOWED');
+    expect(error.detail ?? '', show(fetched)).toContain('wasi:sockets');
+    expect(await versionsOf(request, admin, network.id)).toEqual([]);
   });
 
   test('a JavaScript hook has no fetch', async ({ request, moduleFixture }) => {

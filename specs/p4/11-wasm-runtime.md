@@ -48,22 +48,18 @@ This slice builds the one sandbox in core (README design call 10) and its first 
   install it.
 
 Dependencies. The runtime and its native tests need two things from slice 01 (spec p4/01, kn-dev
-PR #507): the manifest's capability shape (its C3, C6 and Annex A) and the stored component bytes
-behind its `ModuleBlobs` port (its C15). The bindings need slice 02's service principal per install,
+PR #507): the manifest's capability shape (its C3, C6 and Annex A) and its version-file call for the
+stored component bytes (its C15). The bindings need slice 02's service principal per install,
 slice 03's install apply and slice 04's resolved module settings. **Every black-box case needs slices
 01, 02 and 03**: the cases fetch the stub module's version by URL and install it, so they also need
 the stub module served in the stack (slice 15 adds it to the gate stacks; the suite's fixture server comes from slice 01's
 scaffold).
 
-Out of scope, refused at install in Phase 4 with `WASM_RUNTIME_UNSUPPORTED`: `runtime: wasm` on
-actions, field types (`catalogs.fieldTypes[].validation` and `.formatter`) and any other capability.
-The scripts slice after Phase 4 adds the `script` tool on this runtime. A module field type adds its
-world when its first module needs one (README → Not in Phase 4).
-
-`runtime: native` (spec p4/01 C3, C7: from the distribution seed only, code linked into the platform
-binary) has no caller for hooks or validators in Phase 4. This slice runs `wasm` ones only. A kn-core
-test fails if a seeded module declares a native hook or validator; the slice that needs one specs
-its call.
+Out of scope: `runtime: wasm` on actions, jobs, subscriptions and port operations, which slice 01's
+schema refuses (`INVALID_MANIFEST`) until a world defines them (spec p4/01 C3), and wasm field types,
+which the v2 manifest does not have (spec p4/01 §4). The scripts slice after Phase 4 adds the
+`script` tool on this runtime. A module field type adds its world when its first module needs one
+(README → Not in Phase 4).
 
 ### Terms
 
@@ -284,8 +280,8 @@ world js-engine {
 
 - **One world for modules.** A component implements both `hooks` and `validators`. The SDKs
   default an export the author does not write: `allow`, or no problems. So the host checks one
-  shape. A capability's `wasm.export` names the interface its kind calls: `hooks` for a hook,
-  `validators` for a validator (→ Capabilities).
+  shape, and a capability's `wasm` entry names only its component: the kind and the write's event
+  pick the function (→ Capabilities).
 - **Records are JSON, not WIT records.** A collection's fields are tenant metadata, so no static
   WIT type can describe them. A record is the JSON:API `attributes` object the API would answer,
   plus `id`. Its values are in wire form: numbers, dates as `YYYY-MM-DD`, date-times as RFC 3339,
@@ -345,54 +341,61 @@ A JavaScript capability is a **bundle**, not a component. The platform runs it o
 ### Capabilities in the manifest
 
 Slice 01 owns `module/manifest.schema.json` (spec p4/01 C3, C6 and Annex A; `2.0.0-draft` until the
-Phase 4 gate). Its capability base is `{key, runtime, wasm: {component, export}, timeoutMs}`, and a
-`wasmComponents[]` entry is `{key, path, sha256, world}`. Annex A leaves the hook and validator
-fields to this slice. This slice uses them as below and amends the draft in kn-protocol where the
-table says **amended**, with the reason given:
+Phase 4 gate). Its capability base is `{key, runtime, wasm: {component}, timeoutMs}`, and a
+`wasmComponents[]` entry is `{key, path, sha256, world, type?, limits?}`. Its Annex A points here
+for the hook and validator fields and the component's `world`, `type` and `limits`, so they are
+defined once, in this table, and kn-protocol's schema takes them from it:
 
 | Field | Rule | Why |
 |---|---|---|
-| `runtime` | `wasm`. Slice 01 refuses `http` on hooks and validators (`422 INVALID_MANIFEST`, constraint `enum`, at `/hooks/<n>/runtime`). `native` has no caller in Phase 4 (→ Scope) | design call 6: a sync hook or validator never runs over HTTP; HTTP modules react after commit through events (slice 05) |
-| `wasm.export` | `hooks` on a hook, `validators` on a validator, in world `kn:extension/write@1.0.0`. Anything else blocks the plan (`WASM_EXPORT_MISMATCH`) | the world fixes the functions; the capability's kind and the write's event pick one |
-| `wasmComponents[].world` | `kn:extension/write@1.0.0` in Phase 4. Slice 01's pattern admits any name; the plan refuses one this platform does not offer (`WASM_WORLD_UNSUPPORTED`) | one world for modules (→ The WIT world) |
-| `wasmComponents[].type` (**amended**: new) | `component` (default) or `javascript` | a bundle runs on the engine (→ JavaScript). The host never guesses a kind from the bytes |
-| `timeoutMs` | slice 01's range, 100–5000, default 2000. The call's deadline is the lowest of it, `wasm.write.deadline-ms` and the hard cap (→ Limits) | the module may ask for less, never more |
-| `hooks[].collections`, `validators[].collections` | user collection names, or the single entry `*`: every user collection, including later ones (**amended**: `*`) | the reference's job (R1) |
-| `hooks[].on` | slice 01's `beforeCreate`, `beforeUpdate`, `beforeDelete` | R1 |
-| `hooks[].order` (**amended**: new) | integer 0–10000, default 1000 | the order between modules' hooks (R1, R3) |
-| `hooks[].failurePolicy` (**amended**: new) | `fail` (default) or `ignore`. Validators always fail closed | the reference's job (R9) |
-| `validators[].fields` (**amended**: new) | field names. The validator runs only when one of them changes (default: every create and update) | C8 |
-| `reads` (**amended**: new, on hooks and validators) | collection names (default none) | the host functions a capability may use are those it declares, and consent shows them |
-| `writes` (**amended**: new, on hooks) | field names, each a field of every collection the hook lists (default none; refused with `*`) | what a `change` verdict may set, shown at consent |
+| `runtime` | required, `wasm` only (spec p4/01 C3). An `http` hook or validator is `422 INVALID_MANIFEST`, constraint `enum`, at `/hooks/<n>/runtime` | design call 6: a sync hook or validator never runs over HTTP; HTTP modules react after commit through events (slice 05) |
+| `wasm` | `{component}`: a `wasmComponents[].key` | the world fixes the exports (`before-save`, `before-delete`, `validate`), and the capability's kind and the write's event pick one |
+| `wasmComponents[].world` | enum `kn:extension/write@1.0.0` for Phase 4; minor versions join the enum | one world for modules (→ The WIT world) |
+| `wasmComponents[].type` | `component` (default) or `javascript` | a bundle runs on the engine (→ JavaScript). The host never guesses a kind from the bytes |
+| `wasmComponents[].limits` | `{fuel?: ≥ 1, memoryMiB?: 1–512}`. The platform applies the lowest of these, its settings and its hard caps (→ Limits) | the module may ask for less, never more |
+| `timeoutMs` | 100–5000, default 2000. The call's deadline is the lowest of it, `wasm.write.deadline-ms` and the hard cap (→ Limits) | the same |
+| `hooks[].collections`, `validators[].collections` | user collection names, or `["*"]` alone: every user collection, including later ones | the reference's job (R1) |
+| `hooks[].on` | `beforeCreate`, `beforeUpdate`, `beforeDelete` (1–3, unique) | R1 |
+| `hooks[].order` | integer 0–10000, default 1000 | the order between modules' hooks (R1, R3) |
+| `hooks[].failurePolicy` | `fail` (default) or `ignore`. Validators have none: they always fail closed | the reference's job (R9) |
+| `validators[].operations` | `create`, `update` (1–2, unique; default both) | a validator checks a record that will exist |
+| `validators[].fields` | field names. The validator runs only when one of them changes (default: every write of its operations) | C8 |
+| `reads` (hooks and validators) | collection names (default none) | the host functions a capability may use are those it declares, and consent shows them |
+| `writes` (hooks) | field names, each a field of every collection the hook lists (default none; refused with `["*"]`) | what a `change` verdict may set, shown at consent |
+| `permissions` | spec p4/02's (the principal's requested grants). Every `reads` collection needs read in it, and every `writes` field needs write (`WASM_DECLARATION_INVALID`) | consent is the grant (design call 4) |
 | `egress` | grants a wasm capability nothing: wasm code has no network (→ Host functions) | slice 04's, for HTTP calls |
 
-The v1 draft's `WasmComponent.limits` `{fuel, memoryMiB}` is not in slice 01's v2 schema and does
-not come back: fuel and memory are the platform's settings (→ Limits).
-
-Consent (slice 03) shows, for each capability: its kind, its collections, its events, its `reads`
-and its `writes`. A binding never exceeds what was consented. An upgrade that widens `reads` or
-`writes`, or adds a capability, asks consent again (slice 03).
+Consent (slice 03) shows, for each capability: its kind, its collections, its events or operations,
+its `reads` and its `writes`. A binding never exceeds what was consented. An upgrade that widens
+`reads` or `writes`, or adds a capability, asks consent again (slice 03).
 
 ### Install checks
 
-`core_wasm::check(code, declared)` is the install gate for code. Slice 03's install plan runs it at
-every install and upgrade, and every compile runs it again (→ Compilation). The digest and the size
-are slice 01's, at fetch (spec p4/01 C17, C19): a wrong digest is `422 MODULE_DIGEST_MISMATCH`, code
-over `modules.wasm.max-component-bytes` (default 16 MiB, kept) is `502 MODULE_FETCH_FAILED`
-`TOO_LARGE`, and nothing is stored. A `check` failure blocks the plan with its code, a
-`source.pointer` at the manifest entry, and a detail that names the import, export or limit. The
-detail never holds code bytes.
+`core_wasm::check(code, declared)` is the gate for code. `declared` is the component's manifest
+entry and the capabilities that name it. It runs three times:
+
+- **At fetch** (spec p4/01 Annex B step 3), right after the component's digest: the checks that need
+  only the version (every code below but the last two). A refusal is `422 INVALID_WASM_COMPONENT`
+  (new in `errors.yaml`) with `meta.file` (the component's path), `meta.problem` (the code) and a
+  detail naming the import, export or limit, and nothing is stored. The digest and the size are slice
+  01's own checks before it (spec p4/01 C17, C19): a wrong digest is `422 MODULE_DIGEST_MISMATCH`,
+  and code over `modules.wasm.max-component-bytes` (default 16 MiB, kept) is `502
+  MODULE_FETCH_FAILED` `TOO_LARGE`.
+- **At slice 03's install plan**, at every install and upgrade: every check, the tenant's too, since
+  the engine may have changed since the fetch. A failure is a plan blocker with its code, a pointer
+  into the manifest and the same detail.
+- **At every compile** (→ Compilation).
+
+A detail never holds code bytes.
 
 | Code | When |
 |---|---|
 | `WASM_COMPONENT_INVALID` | not a valid component (a core module is refused), or it does not compile, or it is past the pool's per-component maxima; a bundle that is not UTF-8, has an `import`, or does not compile on the engine (the engine's syntax text, capped at 1000 characters, is in the detail) |
 | `WASM_WORLD_UNSUPPORTED` | the `world` is not a version this platform offers |
 | `WASM_WORLD_MISMATCH` | a component does not export the world's `hooks` and `validators` with the world's types; a bundle exports none of the functions its capabilities need |
-| `WASM_EXPORT_MISMATCH` | a capability's `wasm.export` is not the interface its kind calls (`hooks`, `validators`) |
 | `WASM_IMPORT_NOT_ALLOWED` | a component imports anything outside the allowed set below, e.g. `wasi:sockets/*`, `wasi:http/*`; the detail names the first such import |
-| `WASM_RUNTIME_UNSUPPORTED` | `runtime: wasm` on a capability kind Phase 4 does not run (actions, field types) |
-| `WASM_CAPABILITY_LIMIT` | the install would bind more than `wasm.write.max-capabilities-per-collection` capabilities to one collection, counting every enabled install's and `*` |
-| `WASM_DECLARATION_INVALID` | `reads` names a collection the install's principal may not read; `writes` names a field the principal may not write, or a system-maintained, identity, audit or tenant field (R12) |
+| `WASM_CAPABILITY_LIMIT` (plan only) | the install would bind more than `wasm.write.max-capabilities-per-collection` capabilities to one collection, counting every enabled install's and `*` |
+| `WASM_DECLARATION_INVALID` (plan only) | `reads` names a collection the install's principal may not read; `writes` names a field the principal may not write, or a system-maintained, identity, audit or tenant field (R12) |
 
 The **allowed imports** are the closed set below. A component importing anything else is refused
 (`WASM_IMPORT_NOT_ALLOWED`): no ambient network, no file system, no other host surface.
@@ -442,7 +445,7 @@ Bindings run in the write pipeline (spec p1/03 → Write-pipeline contract, as
 - **Stage 7** validates the merged record once, as today. An error at a field whose value a hook
   set last is answered `422 MODULE_FAILED` with reason `invalid-change`, pointing at that field and
   naming the hook. It is not the field's usual `400`: the caller did not write that value.
-- **Stage 8c, validators** (create, update).
+- **Stage 8c, validators** (create, update: each validator on its `operations`).
   - They run after the core validator hooks (stage 8), only when stages 7 and 8 found nothing, and
     before rules (8a) and quota (8b).
   - A validator with `fields` runs only when one of them is in `changed` (on create, every field
@@ -505,8 +508,8 @@ capability's `key`).
 
 Every per-call limit is a runtime setting with a seeded default (rule 1). Changes arrive through
 the settings service's broadcast and apply to the next call. The effective value of each limit is
-the lower of the platform/tier setting and the hard cap; the deadline is also at most the
-capability's `timeoutMs`. A hard cap is the schema
+the lowest of three: the platform/tier setting, the manifest's request (the component's
+`limits.fuel` and `limits.memoryMiB`, the capability's `timeoutMs`), and the hard cap. A hard cap is the schema
 maximum below, or an engine constant. No setting can exceed a hard cap.
 
 | Setting | Schema (hard cap is the maximum) | Default | Scopes | Exposure | Applies |
@@ -548,11 +551,12 @@ maximum below, or an engine constant. No setting can exceed a hard cap.
 
 - **The bytes come from slice 01's store.**
   - A binding names its install, its module version, its component id and its `sha256`.
-  - `core-wasm` reads the bytes through slice 01's `ModuleBlobs` port, by store and `sha256`
-    (spec p4/01 C15). A tenant's own version is read in a `TenantTx` of the binding's tenant, its
-    own, never the write's. A platform registry version is read with slice 01's labelled platform
-    read `module-registry-read`. How slice 01 stores the blobs (`bytea` first, its design call 8)
-    is slice 01's.
+  - `core-wasm` asks `ComponentSource::load(version, component)`, slice 01's version-file call
+    (spec p4/01 C15). It reads a tenant's own version in a `TenantTx` of the binding's tenant (its
+    own, never the write's) and a registry version's blob through slice 01's labelled platform read
+    `module-blob-read`. It answers for any version the tenant can read. That the version is
+    installed and bound is this slice's check: only a binding names a version to load. How slice 01
+    stores the blobs (`bytea` first, its design call 8) is slice 01's.
   - `core-wasm` recomputes the `sha256` of every load. A mismatch is refused (`unavailable`), is
     logged at `error`, and is counted (`kn.wasm.compiles{outcome="digest"}`). The bytes are never
     run.
@@ -887,8 +891,9 @@ also need slice 01's fetch, slices 02 and 03's install and the stub module in th
 | Sandbox | `core_wasm::tests::no_state_survives_a_call` (a canary written by one tenant's call is not readable by the next, in the same slot) | kn-core unit test |
 | Sandbox | `core_wasm::tests::a_looping_guest_yields_every_tick` (a task on a current-thread runtime runs within one tick) | kn-core unit test |
 | Sandbox | `core_wasm::tests::pool_exhaustion_waits_then_busy` | kn-core unit test |
+| Install checks | `core_modules::fetch::it::a_refused_component_stores_nothing` (`INVALID_WASM_COMPONENT`, `meta.problem`) | kn-core DB test |
 | Install checks | `core_wasm::check::tests::vectors` (every kn-protocol `wit/vectors/` case gives its expected code) | kn-core unit test |
-| Install checks | `core_wasm::check::tests::refuses_sockets_and_http`, `::refuses_a_core_module`, `::refuses_an_unsupported_world`, `::refuses_an_export_the_kind_does_not_call` | kn-core unit test |
+| Install checks | `core_wasm::check::tests::refuses_sockets_and_http`, `::refuses_a_core_module`, `::refuses_an_unsupported_world`, `::refuses_past_the_pool_maxima` | kn-core unit test |
 | C10 | `core_wasm::tests::the_file_system_has_no_preopens`, `::environment_and_arguments_are_empty`, `::stdout_becomes_capped_log_lines` | kn-core unit test |
 | Host functions | `core_wasm::tests::log_caps_lines_and_bytes` | kn-core unit test |
 | D6 | `core_wasm::tests::clocks_read_the_write_time`, `::randomness_differs_per_call` | kn-core unit test |
@@ -910,24 +915,20 @@ also need slice 01's fetch, slices 02 and 03's install and the stub module in th
   JavaScript binding, the protocol constants, the versioning rule and the allowed WASI imports.
 - **kn-protocol `wit/vectors/`**, new: components and bundles, each with its expected `check` code
   (→ The conformance stub).
-- **kn-protocol `module/manifest.schema.json`** (slice 01's file, `2.0.0-draft`): the amendments of
-  → Capabilities, each with its reason there.
-  - `wasmComponents[].type`.
-  - `*` in `hooks[].collections` and `validators[].collections`.
-  - `hooks[].order` and `hooks[].failurePolicy`.
-  - `validators[].fields`.
-  - `reads` on hooks and validators; `writes` on hooks.
-  - An example `wasm-hook-and-validator`, and an invalid example `wasm-writes-on-star`.
+- **kn-protocol `module/manifest.schema.json`** (slice 01's file, `2.0.0-draft`): the hook and
+  validator fields and the component's `world` enum, `type` and `limits`, as → Capabilities defines
+  them. An example `wasm-hook-and-validator`, and an invalid example `wasm-writes-on-star`.
 - **kn-protocol error catalog**: `MODULE_REJECTED` (422), `MODULE_CONFLICT` (409),
   `MODULE_FAILED` (422) and `MODULE_UNAVAILABLE` (503), with their `meta` members and the `reason`
-  values. Also the install-plan codes of → Install checks.
+  values. `INVALID_WASM_COMPONENT` (422, `meta.file`, `meta.problem`). The check codes of → Install
+checks, as `meta.problem` values and as plan blocker codes.
 - **Settings**: the 14 `wasm.*` definitions in kn-core's `metadata/system/platform/setting-definitions.json`.
 - **Bootstrap**: `KN_WASM_POOL_SLOTS` in kn-core's declared variables.
 - **What this slice needs from slices 01, 02 and 03**:
-  - slice 01's `ModuleBlobs` port, read by store and `sha256` (spec p4/01 C15), and the schema
-    amendments above;
-  - slice 02's service principal per install, whose grants the record reads use (spec p4/02 C15);
-  - slice 03's declaration of the grants a module requests for its principal (spec p4/02 X2);
+  - slice 01's version-file call `ComponentSource::load(version, component)` (spec p4/01 C15), and
+    its fetch calling `core_wasm::check` after each component's digest (its Annex B step 3);
+  - slice 02's service principal per install, whose consented `permissions` the record reads use
+    (spec p4/02 C15);
   - slice 03's apply writing and deleting `module_wasm_binding` rows and bumping the bound
     collections' versions in the install's transaction;
   - slice 03's plan calling `core_wasm::check` and listing its codes as blockers.

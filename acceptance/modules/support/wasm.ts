@@ -8,17 +8,16 @@
  * (spec p4/11 → The conformance stub).
  *
  * The manifest, its package document and the fetch route `POST /api/module-versions` are slice
- * p4/01's (spec p4/01 C1, C3, C6, C8, C16, Annex A), with spec p4/11's hook and validator fields
- * (→ Capabilities in the manifest). Once p4/01's `support/modules.ts` is on main, `serveStubModule`
- * can build on its `publishModule` (`ui: false` plus a `manifest` transform).
+ * p4/01's (spec p4/01 C1, C3, C6, C8, C16, Annex A). The hook, validator and component fields are
+ * spec p4/11's (→ Capabilities in the manifest), and `permissions`, the principal's requested
+ * grants, is spec p4/02's. Once p4/01's `support/modules.ts` is on main, `serveStubModule` can build
+ * on its `publishModule` (`ui: false` plus a `manifest` transform).
  *
  * The install routes are slice p4/03's. Until spec p4/03 fixes them, `planInstall`,
  * `installVersion`, `setEnabled`, `installsOf` and `uninstall` follow specs/p4/README.md:
  * `tenant-modules` is a resource; an install plans a stored version, then applies with the admin's
- * consent to that plan. Where a module declares the grants its principal requests is p4/03's too
- * (spec p4/02 X2): slice p4/01's manifest is closed, so `installVersion` sends them with the
- * consent. Slice p4/03's implementer aligns these functions with its spec; no case calls the
- * routes directly.
+ * consent to that plan. Slice p4/03's implementer aligns these functions with its spec; no case
+ * calls the routes directly.
  */
 import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -146,15 +145,6 @@ export interface StubModuleOptions {
   readonly readable?: string;
 }
 
-/** A grant the stub's principal requests (the placeholder of the header). */
-export interface Grant {
-  readonly collection: string;
-  readonly read: boolean;
-  readonly create?: boolean;
-  readonly edit?: boolean;
-  readonly delete?: boolean;
-}
-
 export interface StubModule {
   /** The module id: unique to the case. */
   readonly id: string;
@@ -165,8 +155,6 @@ export interface StubModule {
   /** The capability keys. */
   readonly hook: string;
   readonly validator: string;
-  /** The grants its principal requests. */
-  readonly grants: readonly Grant[];
 }
 
 /** The package document of `id` (spec p4/01 C8): `package.json` only. */
@@ -188,7 +176,11 @@ export function serveStubModule(space: FixtureSpace, options: StubModuleOptions)
   const packageBody = packageDocument(id);
   space.serve('kn-package.json', { body: packageBody });
 
-  const wasm = (exported: 'hooks' | 'validators') => ({ component: 'stub', export: exported });
+  // The principal's requested grants (spec p4/02's `permissions`).
+  const objects: Record<string, unknown>[] = [
+    { collection: options.collection, read: true, create: true, edit: true, delete: true },
+  ];
+  if (options.readable !== undefined) objects.push({ collection: options.readable, read: true });
   const manifest = {
     protocolVersion: 2,
     id,
@@ -197,6 +189,7 @@ export function serveStubModule(space: FixtureSpace, options: StubModuleOptions)
     description: 'The p4/11 stub module.',
     tier: 'tenant',
     package: { path: 'kn-package.json', sha256: sha256Hex(packageBody) },
+    permissions: { objects },
     wasmComponents: [
       {
         key: 'stub',
@@ -210,7 +203,7 @@ export function serveStubModule(space: FixtureSpace, options: StubModuleOptions)
       {
         key: 'stub-hook',
         runtime: 'wasm',
-        wasm: wasm('hooks'),
+        wasm: { component: 'stub' },
         collections: [options.collection],
         on: ['beforeCreate', 'beforeUpdate', 'beforeDelete'],
         reads: options.readable === undefined ? [] : [options.readable],
@@ -221,16 +214,15 @@ export function serveStubModule(space: FixtureSpace, options: StubModuleOptions)
       {
         key: 'stub-validator',
         runtime: 'wasm',
-        wasm: wasm('validators'),
+        wasm: { component: 'stub' },
         collections: [options.collection],
+        operations: ['create', 'update'],
         fields: ['code'],
       },
     ],
   };
   const url = space.serve('kn-module.json', { body: `${JSON.stringify(manifest, null, 2)}\n` });
-  const grants: Grant[] = [{ collection: options.collection, read: true, create: true, edit: true, delete: true }];
-  if (options.readable !== undefined) grants.push({ collection: options.readable, read: true });
-  return { id, url, codePath, hook: 'stub-hook', validator: 'stub-validator', grants };
+  return { id, url, codePath, hook: 'stub-hook', validator: 'stub-validator' };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -283,20 +275,15 @@ export function blockerCodes(plan: ApiResult): string[] {
   return codes;
 }
 
-/** Installs the stored version `versionId` with the admin's consent to its plan and `grants`. */
-export async function installVersion(
-  request: APIRequestContext,
-  client: Client,
-  versionId: string,
-  grants: readonly Grant[],
-): Promise<Install> {
+/** Installs the stored version `versionId` with the admin's consent to its plan. */
+export async function installVersion(request: APIRequestContext, client: Client, versionId: string): Promise<Install> {
   const plan = await planInstall(request, client, versionId);
   expect(plan.status, show(plan)).toBe(201);
   expect(blockerCodes(plan), show(plan)).toEqual([]);
   const planned = resourceOf(plan);
   const installed = await create(request, client, '/api/tenant-modules', 'tenant-modules', {
     moduleVersionId: versionId,
-    consent: { plan: planned.id, digest: planned.attributes.digest, grants },
+    consent: { plan: planned.id, digest: planned.attributes.digest },
   });
   expect(installed.status, show(installed)).toBe(201);
   return { id: resourceOf(installed).id, versionId };
@@ -306,7 +293,7 @@ export async function installVersion(
 export async function fetchAndInstall(request: APIRequestContext, client: Client, stub: StubModule): Promise<Install> {
   const fetched = await fetchVersion(request, client, stub.url);
   expect(fetched.status, show(fetched)).toBe(201);
-  return installVersion(request, client, resourceOf(fetched).id, stub.grants);
+  return installVersion(request, client, resourceOf(fetched).id);
 }
 
 /** Enables or disables an install. */
