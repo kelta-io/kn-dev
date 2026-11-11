@@ -1,8 +1,16 @@
 import type { AdmittedView, ViewRead } from '@kn/blocks/view-runtime';
+import { ApiError } from '@kn/sdk';
 import { describe, expect, it, vi } from 'vitest';
 import { type FakeSocket, fakeSockets, ManualClock } from '../testing/realtime.ts';
 import { RealtimeClient, type RealtimeSink } from './client.ts';
-import { ACK_TIMEOUT_MS, RESYNC_READ_MS, recheckMs, ViewGate, type ViewGateDeps } from './viewGate.ts';
+import {
+  ACK_TIMEOUT_MS,
+  READMIT_BACKOFF_MS,
+  READMIT_BOUND_MS,
+  recheckMs,
+  ViewGate,
+  type ViewGateDeps,
+} from './viewGate.ts';
 
 const LEASE = '00000000-0000-7000-8000-00000000000a';
 const OTHER_LEASE = '00000000-0000-7000-8000-00000000000b';
@@ -12,6 +20,12 @@ function admitted(area: 'app' | 'setup', contentHash = 'a'.repeat(64)): ViewRead
   const view = { name: 'core.sample', area, contentHash } as AdmittedView;
   return { kind: 'view', view };
 }
+
+/** A read that failed in passing: a `503`, as while the replica's authorization converges. */
+const BUSY: ViewRead = { kind: 'unavailable', error: new ApiError({ kind: 'http', status: 503 }) };
+const TIMED_OUT: ViewRead = { kind: 'unavailable', error: new ApiError({ kind: 'timeout' }) };
+/** A read that failed for good: a `500`. */
+const BROKEN: ViewRead = { kind: 'unavailable', error: new ApiError({ kind: 'http', status: 500 }) };
 
 interface Read {
   readonly signal: AbortSignal;
@@ -76,6 +90,19 @@ function subscriptions(socket: FakeSocket): string[] {
     .map((frame) => frame as { type: string; subscriptionId: string })
     .filter((frame) => frame.type === 'view.subscribe')
     .map((frame) => frame.subscriptionId);
+}
+
+/** The ids the newest socket subscribed once open, if it is still open. */
+function watching(sockets: readonly FakeSocket[]): string[] {
+  const socket = sockets.at(-1) as FakeSocket;
+  if (socket.readyState !== 1) {
+    if (socket.readyState === 0) {
+      socket.serverOpen();
+    } else {
+      return [];
+    }
+  }
+  return subscriptions(socket);
 }
 
 const frame = (type: string, subscriptionId: string | undefined, sequence: string, extra: object = {}) => ({
@@ -284,7 +311,7 @@ describe('setup views', () => {
 
     const unavailable = await setup();
     unavailable.clock.advance(RECHECK);
-    await unavailable.reads[1]?.answer({ kind: 'unavailable' } as ViewRead);
+    await unavailable.reads[1]?.answer(BROKEN);
     expect(unavailable.gate.snapshot().kind).toBe('error');
 
     const network = await setup();
@@ -361,8 +388,9 @@ describe('setup views', () => {
 
   it.each([
     ['a 404 unmounts', (read: Read) => read.answer({ kind: 'not-found' }), 'not-found'],
-    ['a 503 closes', (read: Read) => read.answer({ kind: 'unavailable' } as ViewRead), 'error'],
-    ['a network failure closes', (read: Read) => read.fail(), 'error'],
+    ['a 500 closes', (read: Read) => read.answer(BROKEN), 'error'],
+    ['a read that throws closes', (read: Read) => read.fail(), 'error'],
+    ['a 503 keeps the tree', (read: Read) => read.answer(BUSY), 'open'],
   ])('after a resync, %s as a tick does', async (_, answer, kind) => {
     const { gate, sockets, reads } = await setup();
     const socket = sockets[0] as FakeSocket;
@@ -379,7 +407,7 @@ describe('setup views', () => {
     const socket = sockets[0] as FakeSocket;
     socket.serverOpen();
     socket.serverSend(frame('view.invalidated', subscriptions(socket)[0], '1', { reason: 'resync' }));
-    clock.advance(RESYNC_READ_MS - 1);
+    clock.advance(READMIT_BOUND_MS - 1);
     expect(gate.snapshot().kind).toBe('open');
     expect(reads).toHaveLength(2);
     expect(reads[1]?.signal.aborted).toBe(false);
@@ -397,9 +425,9 @@ describe('setup views', () => {
     socket.serverOpen();
     socket.serverSend(frame('view.invalidated', subscriptions(socket)[0], '1', { reason: 'resync' }));
     await reads[1]?.answer(admitted('setup'));
-    clock.advance(RESYNC_READ_MS);
+    clock.advance(READMIT_BOUND_MS);
     expect(gate.snapshot().kind).toBe('open');
-    clock.advance(RECHECK - RESYNC_READ_MS);
+    clock.advance(RECHECK - READMIT_BOUND_MS);
     expect(reads).toHaveLength(3);
   });
 
@@ -423,17 +451,157 @@ describe('setup views', () => {
     expect(onDenied).toHaveBeenCalled();
   });
 
-  it.each([
-    ['access', { reason: 'access' }, 'view.invalidated'],
-    ['unavailable', {}, 'view.unavailable'],
-  ])('%s unmounts at once, then a fresh read paints', async (_, extra, type) => {
+  it('access unmounts at once, then a fresh read paints', async () => {
     const { gate, sockets, reads } = await setup();
     const socket = sockets[0] as FakeSocket;
     socket.serverOpen();
-    socket.serverSend(frame(type, subscriptions(socket)[0], '1', extra));
+    socket.serverSend(frame('view.invalidated', subscriptions(socket)[0], '1', { reason: 'access' }));
     expect(gate.snapshot().kind).toBe('loading');
     await reads[1]?.answer(admitted('setup'));
     expect(gate.snapshot().kind).toBe('open');
+  });
+
+  it('transient_failure_keeps_the_tree', async () => {
+    // A tick answers 503 while the replica's authorization converges: the tree stays, the read runs
+    // again after a backoff that doubles, and the first 200 ends it. A tick runs again after it.
+    const { gate, clock, reads } = await setup();
+    const before = gate.snapshot();
+    clock.advance(RECHECK);
+    await reads[1]?.answer(BUSY);
+    expect(gate.snapshot()).toBe(before);
+    clock.advance(READMIT_BACKOFF_MS - 1);
+    expect(reads).toHaveLength(2);
+    clock.advance(1);
+    expect(reads).toHaveLength(3);
+    await reads[2]?.answer(TIMED_OUT);
+    clock.advance(2 * READMIT_BACKOFF_MS - 1);
+    expect(reads).toHaveLength(3);
+    clock.advance(1);
+    expect(reads).toHaveLength(4);
+    await reads[3]?.answer(admitted('setup'));
+    expect(gate.snapshot()).toBe(before);
+
+    // The bound ended with the 200: nothing closes later, and the next failure backs off from the start.
+    clock.advance(READMIT_BOUND_MS);
+    expect(gate.snapshot()).toBe(before);
+    clock.advance(RECHECK - READMIT_BOUND_MS);
+    expect(reads).toHaveLength(5);
+    await reads[4]?.answer(BUSY);
+    clock.advance(READMIT_BACKOFF_MS);
+    expect(reads).toHaveLength(6);
+  });
+
+  it('transient_failure_is_bounded', async () => {
+    const { gate, clock, reads } = await setup();
+    clock.advance(RECHECK);
+    await reads[1]?.answer(BUSY);
+    // Each re-read answers 503 again: the bound holds from the first failure, not from each read.
+    for (let waited = 0; reads.length < 6; ) {
+      const step = READMIT_BACKOFF_MS * 2 ** (reads.length - 2);
+      clock.advance(step);
+      waited += step;
+      expect(waited).toBeLessThan(READMIT_BOUND_MS);
+      await reads.at(-1)?.answer(BUSY);
+    }
+    // 500 + 1 000 + 2 000 + 4 000 ms of waits; the next would end past the bound.
+    clock.advance(READMIT_BOUND_MS - 7_500 - 1);
+    expect(gate.snapshot().kind).toBe('open');
+    clock.advance(1);
+    expect(gate.snapshot().kind).toBe('error');
+    // Nothing runs behind the closed gate.
+    clock.advance(10 * RECHECK);
+    expect(reads).toHaveLength(6);
+  });
+
+  it.each([
+    ['a 404 unmounts', (read: Read) => read.answer({ kind: 'not-found' }), 'not-found'],
+    ['a 500 closes', (read: Read) => read.answer(BROKEN), 'error'],
+  ])('while a transient failure is re-read, %s at once', async (_, answer, kind) => {
+    const { gate, clock, reads } = await setup();
+    clock.advance(RECHECK);
+    await reads[1]?.answer(BUSY);
+    clock.advance(READMIT_BACKOFF_MS);
+    await answer(reads[2] as Read);
+    expect(gate.snapshot().kind).toBe(kind);
+  });
+
+  it('a first read that fails in passing is not a tree to keep: view-error', async () => {
+    const { gate, reads } = stack({ setupRoute: true });
+    gate.start();
+    await reads[0]?.answer(BUSY);
+    expect(gate.snapshot().kind).toBe('error');
+  });
+
+  it('unavailable_keeps_the_tree', async () => {
+    // The watch answers `view.unavailable` while the replica converges: the tree stays, the render
+    // re-admits it within the bound, and the view is watched again after a backoff.
+    const { gate, sockets, clock, reads } = await setup();
+    const socket = sockets[0] as FakeSocket;
+    socket.serverOpen();
+    const before = gate.snapshot();
+    const [first] = subscriptions(socket);
+    socket.serverSend(frame('view.unavailable', first, '1'));
+    expect(gate.snapshot()).toBe(before);
+    expect(reads).toHaveLength(2);
+    await reads[1]?.answer(BUSY);
+    expect(gate.snapshot()).toBe(before);
+    clock.advance(READMIT_BACKOFF_MS - 1);
+    expect(watching(sockets)).toEqual([]);
+    clock.advance(1);
+    // This tab watched nothing else, so its socket closed; the new watch opens one.
+    expect(reads).toHaveLength(3);
+    const [second] = watching(sockets);
+    expect(second).not.toBe(first);
+    (sockets.at(-1) as FakeSocket).serverSend(frame('view.subscribed', second, '1'));
+    await reads[2]?.answer(admitted('setup'));
+    expect(gate.snapshot()).toBe(before);
+    clock.advance(READMIT_BOUND_MS);
+    expect(gate.snapshot()).toBe(before);
+  });
+
+  it('unavailable again waits longer before the next watch', async () => {
+    const { gate, sockets, clock, reads } = await setup();
+    const socket = sockets[0] as FakeSocket;
+    socket.serverOpen();
+    socket.serverSend(frame('view.unavailable', subscriptions(socket)[0], '1'));
+    await reads[1]?.answer(admitted('setup'));
+    clock.advance(READMIT_BACKOFF_MS);
+    const [second] = watching(sockets);
+    (sockets.at(-1) as FakeSocket).serverSend(frame('view.unavailable', second, '1'));
+    clock.advance(2 * READMIT_BACKOFF_MS - 1);
+    expect(watching(sockets)).toEqual([]);
+    clock.advance(1);
+    expect(watching(sockets)).toHaveLength(1);
+    expect(gate.snapshot().kind).toBe('open');
+  });
+
+  it('unavailable with no answer by the bound closes', async () => {
+    const { gate, sockets, clock, reads } = await setup();
+    const socket = sockets[0] as FakeSocket;
+    socket.serverOpen();
+    socket.serverSend(frame('view.unavailable', subscriptions(socket)[0], '1'));
+    clock.advance(READMIT_BOUND_MS - 1);
+    expect(gate.snapshot().kind).toBe('open');
+    clock.advance(1);
+    expect(gate.snapshot().kind).toBe('error');
+    expect(reads[1]?.signal.aborted).toBe(true);
+  });
+
+  it.each([
+    ['access', { reason: 'access' }, 'view.invalidated', 'loading'],
+    ['denied', { code: 'VIEW_NOT_FOUND' }, 'view.denied', 'not-found'],
+  ])('while re-admitting, %s unmounts at once and ends the bound', async (_, extra, type, kind) => {
+    const { gate, sockets, clock, reads } = await setup();
+    const socket = sockets[0] as FakeSocket;
+    socket.serverOpen();
+    socket.serverSend(frame('view.invalidated', subscriptions(socket)[0], '1', { reason: 'resync' }));
+    await reads[1]?.answer(BUSY);
+    socket.serverSend(frame(type, subscriptions(socket)[1], '1', extra));
+    expect(gate.snapshot().kind).toBe(kind);
+    // A later re-admission is not closed by the old bound.
+    await reads.at(-1)?.answer(admitted('setup'));
+    clock.advance(READMIT_BOUND_MS);
+    expect(gate.snapshot().kind).toBe(kind === 'loading' ? 'open' : 'not-found');
   });
 
   it('denied unmounts at once, and a lost socket costs nothing', async () => {

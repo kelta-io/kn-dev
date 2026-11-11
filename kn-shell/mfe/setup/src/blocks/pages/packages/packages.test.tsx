@@ -2,13 +2,12 @@ import { type BundleManifest, packBundle } from '@kn/sdk';
 import { act, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import type { UiRouteRow } from '../../../../../../src/boot/loads.ts';
-import { RealtimeRegistryProvider, Registry } from '../../../../../../src/realtime/provider.tsx';
-import type { ViewWatchListener } from '../../../../../../src/realtime/viewFrames.ts';
 import {
   type ApiRequest,
   apiError,
   jsonApi,
   list,
+  liveWatches,
   SEED_ROUTES,
   viewRender,
 } from '../../../../../../src/testing/shell.tsx';
@@ -256,34 +255,6 @@ const PACKAGES_VIEW = {
   ],
 };
 
-/** The tab's watches behind a socket that acks each one; `close` ends every open watch. */
-function liveWatches() {
-  const listeners = new Map<string, ViewWatchListener>();
-  const registry = new Registry();
-  registry.attach({
-    add: () => undefined,
-    remove: () => undefined,
-    watchView: (view, listener) => {
-      listeners.set(view, listener);
-      queueMicrotask(() => listener({ kind: 'acked' }));
-      return () => {
-        if (listeners.get(view) === listener) {
-          listeners.delete(view);
-        }
-      };
-    },
-  });
-  return {
-    registry,
-    watched: () => [...listeners.keys()].sort(),
-    close: (reason: 'refresh' | 'access' | 'resync') => {
-      for (const listener of [...listeners.values()]) {
-        listener({ kind: 'invalidated', reason });
-      }
-    },
-  };
-}
-
 describe('the packages page on its setup route (kn-dev spec p2/41 R28)', () => {
   const renders = (requests: readonly ApiRequest[]) =>
     requests.filter((request) => request.path.endsWith('/render')).length;
@@ -292,11 +263,7 @@ describe('the packages page on its setup route (kn-dev spec p2/41 R28)', () => {
     const watches = liveWatches();
     const harness = renderSetup('/setup/packages', {
       rows: [...SEED_ROUTES, PACKAGES_ROUTE],
-      wrap: (children) => (
-        <RealtimeRegistryProvider registry={watches.registry} watch>
-          {children}
-        </RealtimeRegistryProvider>
-      ),
+      wrap: watches.wrap,
       api: {
         'GET /api/ui-views/core.packages/render': () => viewRender('core.packages', 'setup', PACKAGES_VIEW),
         'GET /api/admin/config/applies': () => list([], '/api/admin/config/applies'),
@@ -345,21 +312,35 @@ describe('the packages page on its setup route (kn-dev spec p2/41 R28)', () => {
     expect(screen.queryByTestId('setup-frame')).not.toBeInTheDocument();
   });
 
-  it('after a resync, a chrome view that answers 503 mounts the fallback frame', async () => {
+  it('after a resync, a chrome view that answers 503 keeps the frame and the page until it answers', async () => {
     let chrome: 'ok' | 'busy' = 'ok';
-    const { watches } = await appliedWithError({
-      'GET /api/ui-views/core.chrome.setup/render': () =>
-        chrome === 'ok'
-          ? viewRender('core.chrome.setup', 'setup', SETUP_CHROME_DEFINITION)
-          : apiError(503, 'VIEW_UNAVAILABLE'),
+    const chromeReads = { busy: 0, ok: 0 };
+    const { watches, banner } = await appliedWithError({
+      'GET /api/ui-views/core.chrome.setup/render': () => {
+        if (chrome === 'ok') {
+          chromeReads.ok += 1;
+          return viewRender('core.chrome.setup', 'setup', SETUP_CHROME_DEFINITION);
+        }
+        chromeReads.busy += 1;
+        return apiError(503, 'VIEW_UNAVAILABLE');
+      },
     });
+    const frame = screen.getByTestId('setup-frame');
     chrome = 'busy';
 
     act(() => watches.close('resync'));
 
-    // The client's read retries run first; then the chrome closes as a failed tick does (R24).
-    expect(await screen.findByTestId('setup-fallback-frame', {}, { timeout: 10_000 })).toBeInTheDocument();
-    expect(screen.queryByTestId('setup-frame')).not.toBeInTheDocument();
+    // The client's own retries answer 503, then the gate's backoff reads again: nothing unmounts.
+    await waitFor(() => expect(chromeReads.busy).toBeGreaterThan(3), { timeout: 8_000 });
+    expect(screen.getByTestId('setup-frame')).toBe(frame);
+    expect(screen.getByTestId('packages-result-error')).toBe(banner);
+    const answered = chromeReads.ok;
+    chrome = 'ok';
+    await waitFor(() => expect(chromeReads.ok).toBeGreaterThan(answered), { timeout: 8_000 });
+    expect(watches.watched()).toEqual(['core.chrome.setup', 'core.packages']);
+    expect(screen.getByTestId('setup-frame')).toBe(frame);
+    expect(screen.getByTestId('packages-result-error')).toBe(banner);
+    expect(screen.queryByTestId('setup-fallback-frame')).not.toBeInTheDocument();
   }, 20_000);
 
   it('access still unmounts the page at once, and it comes back empty', async () => {

@@ -213,12 +213,16 @@ the render read is the view's own check, so the two intersect.
 - `src/realtime/viewGate.ts` alone decides what may paint. App view: ack, then a fresh render read
   in the same generation; any closing event unmounts first and re-admits under a new id. Setup
   route: may paint on the read alone, re-admits every `ui.manifest.recheck-seconds` (default 60,
-  ceiling 300), and any tick that does not answer 200 closes. `refresh` and `resync` re-read with
-  the tree in place (a `resync` is a replica's reload, which may hide a missed access change, so its
-  re-read is bounded: no answer within `RESYNC_READ_MS`, 10 s, closes, and no tick restarts it): an
-  equal hash changes nothing, a 404 or `view.denied` unmounts, a 503 or failure closes as a tick does. `access`,
-  `unavailable` and `denied` unmount at once (kn-dev spec p2/41 R28). A setup route whose render
-  says `app` waits for an ack like any app view.
+  ceiling 300). `refresh` re-reads with the tree in place. While the admission is uncertain the
+  painted tree stays, for at most `READMIT_BOUND_MS` (10 s, kn-dev spec p2/41 D10): after a
+  `resync` (a replica's reload, which may hide a missed access change), after `view.unavailable`
+  (the view is watched again after a backoff from `READMIT_BACKOFF_MS`, 500 ms, doubling), and after
+  a render read or tick that answers `503`, a timeout or a network failure (`classifyError` `busy`:
+  read again after the same backoff; no tick runs meanwhile). Only a 200 ends the bound; an equal
+  hash changes nothing. A 404 or `view.denied` unmounts at once, any other failure (a `500`, a bad
+  document) closes at once, and no 200 by the bound closes. `access` and `denied` unmount at once
+  (R28). A first read that fails shows `view-error`: there is no tree to keep. A setup route whose
+  render says `app` waits for an ack like any app view.
 - `/app/views/:view` refuses a render of area `setup` and shows not-found.
 - `ViewHost`'s key is the tenant, principal, route, its parameters and the view, so any change of
   those is a new host: drafts (setup views only) live in it, survive a close, and end with it. A

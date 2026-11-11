@@ -364,8 +364,8 @@ describe('setup drafts', () => {
     const { user } = setup(() => answer());
     await user.type(await screen.findByTestId('field-kind'), 'typed');
 
-    // A failed tick closes the gate, and no tree stays behind it.
-    answer = () => apiError(503, 'VIEW_UNAVAILABLE');
+    // A failed tick closes the gate, and no tree stays behind it (a 503 would keep it, p2/41 D10).
+    answer = () => apiError(500, 'INTERNAL_ERROR');
     expect(await screen.findByTestId('view-error')).toBeInTheDocument();
     expect(screen.queryByTestId('field-kind')).not.toBeInTheDocument();
 
@@ -378,7 +378,7 @@ describe('setup drafts', () => {
     let answer: () => Response = () => render('core.sample', 'setup', FORM);
     const harness = setup(() => answer());
     await harness.user.type(await screen.findByTestId('field-kind'), 'typed');
-    answer = () => apiError(503, 'VIEW_UNAVAILABLE');
+    answer = () => apiError(500, 'INTERNAL_ERROR');
     expect(await screen.findByTestId('view-error')).toBeInTheDocument();
     answer = () => render('core.sample', 'setup', FORM);
 

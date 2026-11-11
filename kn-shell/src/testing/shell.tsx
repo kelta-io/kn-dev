@@ -34,6 +34,8 @@ import { type BundleKeys, buildRoutes, NO_BUNDLES, type PageRegistry } from '../
 
 export type { BundleKeys };
 
+import { RealtimeRegistryProvider, Registry } from '../realtime/provider.tsx';
+import type { ViewWatchListener } from '../realtime/viewFrames.ts';
 import { PAGE_REGISTRY } from '../router/registry.ts';
 import { RouteError, ShellRoot } from '../router/ShellRoot.tsx';
 import { createRouteTable } from '../router/table.ts';
@@ -159,6 +161,44 @@ const VIEW_LIMITS = {
   sourceTimeoutMs: 5000,
   maxActionsPerEvent: 8,
 };
+
+/**
+ * The tab's view watches behind a socket that acks each one: `wrap` gives them to `renderShell`.
+ * `close` ends every open watch with `view.invalidated`, `unavailable` with `view.unavailable`.
+ */
+export function liveWatches() {
+  const listeners = new Map<string, ViewWatchListener>();
+  const registry = new Registry();
+  registry.attach({
+    add: () => undefined,
+    remove: () => undefined,
+    watchView: (view, listener) => {
+      listeners.set(view, listener);
+      queueMicrotask(() => listener({ kind: 'acked' }));
+      return () => {
+        if (listeners.get(view) === listener) {
+          listeners.delete(view);
+        }
+      };
+    },
+  });
+  const end = (event: Parameters<ViewWatchListener>[0]) => {
+    for (const [view, listener] of [...listeners]) {
+      listeners.delete(view);
+      listener(event);
+    }
+  };
+  return {
+    wrap: (children: ReactNode) => (
+      <RealtimeRegistryProvider registry={registry} watch>
+        {children}
+      </RealtimeRegistryProvider>
+    ),
+    watched: () => [...listeners.keys()].sort(),
+    close: (reason: 'refresh' | 'access' | 'resync') => end({ kind: 'invalidated', reason }),
+    unavailable: () => end({ kind: 'unavailable' }),
+  };
+}
 
 /** A `view-renders` answer of `name` (spec p2/29 → Render), its `contentHash` from `hash`. */
 export function viewRender(name: string, area: 'app' | 'setup', definition: unknown, hash = 'a'): Response {

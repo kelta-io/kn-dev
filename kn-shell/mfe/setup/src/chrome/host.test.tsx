@@ -163,7 +163,7 @@ describe('the setup host', () => {
       expect(screen.queryByTestId('setup-home-page')).not.toBeInTheDocument();
     });
 
-    it('a 503 on a tick mounts the fallback frame, with the page in it', async () => {
+    it('a failed tick mounts the fallback frame, with the page in it', async () => {
       let answer = (): Response => viewRender('core.chrome.setup', 'setup', SETUP_CHROME_DEFINITION);
       renderHome({
         system: { VIEW_SETUP: true },
@@ -171,7 +171,8 @@ describe('the setup host', () => {
         api: { ...HUB, [CHROME]: () => answer() },
       });
       await screen.findByTestId('setup-frame');
-      answer = () => apiError(503, 'VIEW_UNAVAILABLE');
+      // A 500 closes at once; a 503 keeps the frame while it re-reads (kn-dev spec p2/41 D10).
+      answer = () => apiError(500, 'INTERNAL_ERROR');
       const frame = await screen.findByTestId('setup-fallback-frame');
       expect(await within(frame).findByTestId('setup-home-page')).toBeInTheDocument();
     });

@@ -6,14 +6,16 @@
 // and only then re-admission starts, under a new subscription id.
 //
 // A view on a setup route may open on the render read alone, and re-admits at each recheck tick.
-// A tick that does not answer 200 closes it. Its watch runs beside it: `refresh` and `resync`
-// re-read with the old tree in place, a lost socket costs nothing, and the other closing events
-// (`access`, `unavailable`, `denied`) unmount as above. `resync` says only that the replica lost its
-// proof of currency, though a reload may hide a missed access change, so the fresh render re-proves
-// both within `RESYNC_READ_MS`: a 404 or a denial still unmounts at once, a 503, a failure or no
-// answer by the bound closes as a tick does. A setup route whose render says `app` waits for the ack
-// like any app view.
+// Its watch runs beside it: `refresh` re-reads with the old tree in place, a lost socket costs
+// nothing, and `access` and `denied` unmount as above. While its admission is uncertain the painted
+// tree stays, for at most `READMIT_BOUND_MS` (kn-dev spec p2/41 D10): after a `resync` (the replica
+// lost its proof of currency, which may hide a missed access change), after `view.unavailable` (the
+// watch is watched again after a backoff), and after a render read that failed in passing (`503`,
+// timeout, network: read again after a backoff). Only a `200` ends the bound; a 404 or a denial
+// unmounts at once, any other failure closes at once, and no answer by the bound closes. A setup
+// route whose render says `app` waits for the ack like any app view.
 import type { AdmittedView, ViewRead } from '@kn/blocks/view-runtime';
+import { classifyError } from '@kn/sdk';
 import type { ViewWatchPort } from './provider.tsx';
 import type { ViewWatchEvent } from './viewFrames.ts';
 
@@ -21,10 +23,13 @@ import type { ViewWatchEvent } from './viewFrames.ts';
 export const ACK_TIMEOUT_MS = 5_000;
 
 /**
- * How long a setup view stays painted after a `resync` with no fresh answer (kn-dev spec p2/41 D10):
- * the server's budget for the new watch's admission. Past it the gate closes as a failed tick does.
+ * How long a setup view stays painted while its admission is uncertain, with no `200` (kn-dev spec
+ * p2/41 D10): the server's budget for an admission. Past it the gate closes as a failed tick does.
  */
-export const RESYNC_READ_MS = 10_000;
+export const READMIT_BOUND_MS = 10_000;
+
+/** The first wait before a passing failure is read, or an unavailable watch watched, again; each next one doubles. */
+export const READMIT_BACKOFF_MS = 500;
 
 export const RECHECK_DEFAULT_SECONDS = 60;
 export const RECHECK_CEILING_SECONDS = 300;
@@ -75,7 +80,12 @@ export class ViewGate {
   private setup: boolean;
   private tick: unknown = null;
   private ackTimer: unknown = null;
-  private resyncTimer: unknown = null;
+  /** Runs while a painted setup view's admission is uncertain; only a `200` clears it. */
+  private boundTimer: unknown = null;
+  private rereadTimer: unknown = null;
+  private rewatchTimer: unknown = null;
+  private rereadDelay = READMIT_BACKOFF_MS;
+  private rewatchDelay = READMIT_BACKOFF_MS;
 
   constructor(private readonly deps: ViewGateDeps) {
     this.setup = deps.setupRoute;
@@ -127,7 +137,10 @@ export class ViewGate {
     this.endWatch();
     this.clearTick();
     this.clearAckTimer();
-    this.clearResyncTimer();
+    this.clearTimer('boundTimer');
+    this.clearTimer('rereadTimer');
+    this.clearTimer('rewatchTimer');
+    this.rereadDelay = READMIT_BACKOFF_MS;
   }
 
   private close(state: ViewGateState): void {
@@ -149,10 +162,10 @@ export class ViewGate {
     }
   }
 
-  private clearResyncTimer(): void {
-    if (this.resyncTimer !== null) {
-      this.deps.clearTimeout(this.resyncTimer);
-      this.resyncTimer = null;
+  private clearTimer(name: 'boundTimer' | 'rereadTimer' | 'rewatchTimer'): void {
+    if (this[name] !== null) {
+      this.deps.clearTimeout(this[name]);
+      this[name] = null;
     }
   }
 
@@ -182,6 +195,7 @@ export class ViewGate {
   }
 
   private openWatch(): void {
+    this.clearTimer('rewatchTimer');
     this.endWatch();
     this.acked = false;
     const { watch, view } = this.deps;
@@ -217,6 +231,7 @@ export class ViewGate {
     switch (event.kind) {
       case 'acked':
         this.acked = true;
+        this.rewatchDelay = READMIT_BACKOFF_MS;
         this.clearAckTimer();
         if (!this.setup) {
           this.read();
@@ -250,28 +265,69 @@ export class ViewGate {
         this.reopen();
         return;
       case 'unavailable':
+        if (this.setup) {
+          // The replica cannot watch the view now, as while it converges: a new watch after a backoff.
+          this.rewatchLater();
+          if (this.state.kind === 'open') {
+            this.recheck();
+          }
+          return;
+        }
         this.reopen();
         return;
     }
   }
 
-  /**
-   * Re-admits a setup view in place after a `resync`, within `RESYNC_READ_MS`. The tick waits for
-   * the answer: a tick would restart the read, and with it the read's retries.
-   */
+  /** A `resync`: a new watch, and the painted tree re-admitted within the bound. */
   private resynced(): void {
-    this.clearTick();
     const generation = this.generation;
     this.openWatch();
     if (generation !== this.generation) {
       return;
     }
+    this.recheck();
+  }
+
+  /**
+   * Keeps the painted tree and re-admits it now, within `READMIT_BOUND_MS`. The tick waits for the
+   * answer: a tick would restart the read, and with it the read's retries.
+   */
+  private recheck(): void {
+    this.clearTick();
+    this.clearTimer('rereadTimer');
+    this.bound();
     this.read();
-    if (this.resyncTimer === null) {
-      this.resyncTimer = this.deps.setTimeout(() => {
-        this.resyncTimer = null;
+  }
+
+  /** A render read failed in passing: the tree stays, and the next read waits a backoff, within the bound. */
+  private rereadLater(): void {
+    this.clearTick();
+    this.bound();
+    this.clearTimer('rereadTimer');
+    const delay = this.rereadDelay;
+    this.rereadDelay = Math.min(delay * 2, READMIT_BOUND_MS);
+    this.rereadTimer = this.deps.setTimeout(() => {
+      this.rereadTimer = null;
+      this.read();
+    }, delay);
+  }
+
+  private rewatchLater(): void {
+    this.clearTimer('rewatchTimer');
+    const delay = this.rewatchDelay;
+    this.rewatchDelay = Math.min(delay * 2, READMIT_BOUND_MS);
+    this.rewatchTimer = this.deps.setTimeout(() => {
+      this.rewatchTimer = null;
+      this.openWatch();
+    }, delay);
+  }
+
+  private bound(): void {
+    if (this.boundTimer === null) {
+      this.boundTimer = this.deps.setTimeout(() => {
+        this.boundTimer = null;
         this.close({ kind: 'error' });
-      }, RESYNC_READ_MS);
+      }, READMIT_BOUND_MS);
     }
   }
 
@@ -291,7 +347,6 @@ export class ViewGate {
       (answer) => {
         if (current()) {
           this.reader = null;
-          this.clearResyncTimer();
           this.answered(answer);
         }
       },
@@ -309,9 +364,16 @@ export class ViewGate {
       return;
     }
     if (answer.kind === 'unavailable') {
+      if (this.setup && this.state.kind === 'open' && classifyError(answer.error) === 'busy') {
+        this.rereadLater();
+        return;
+      }
       this.close({ kind: 'error' });
       return;
     }
+    // A `200`: the admission is certain again.
+    this.clearTimer('boundTimer');
+    this.rereadDelay = READMIT_BACKOFF_MS;
     const { view } = answer;
     if (view.area === 'setup' && this.deps.refuseSetup) {
       this.close({ kind: 'not-found' });
