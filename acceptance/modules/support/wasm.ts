@@ -13,11 +13,10 @@
  * grants, is spec p4/02's. Once p4/01's `support/modules.ts` is on main, `serveStubModule` can build
  * on its `publishModule` (`ui: false` plus a `manifest` transform).
  *
- * The install routes are slice p4/03's. Until spec p4/03 fixes them, `planInstall`,
- * `installVersion`, `setEnabled`, `installsOf` and `uninstall` follow specs/p4/README.md:
- * `tenant-modules` is a resource; an install plans a stored version, then applies with the admin's
- * consent to that plan. Slice p4/03's implementer aligns these functions with its spec; no case
- * calls the routes directly.
+ * The install routes are slice p4/03's (spec p4/03 C1–C3, ./installs.ts): an install plans a stored
+ * version (`POST /api/tenant-module-plans`, `200`), then applies with the admin's consent to that
+ * plan's digest (`POST /api/tenant-module-applies`, `201`). `planInstall`, `installVersion`,
+ * `setEnabled`, `installsOf` and `uninstall` wrap them; no case calls the routes directly.
  */
 import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -38,6 +37,7 @@ import {
   uniqueName,
   until,
 } from './api';
+import { applyOf, digestOf, INSTALLS, installIdOf, patchEnabled, planOf, uninstallQuietly } from './installs';
 import { sha256Hex, type FixtureSpace } from './module-fixture.mjs';
 
 // ---------------------------------------------------------------------------------------------
@@ -184,9 +184,9 @@ export function serveStubModule(space: FixtureSpace, options: StubModuleOptions)
 
   // The principal's requested grants (spec p4/02's `permissions`).
   const objects: Record<string, unknown>[] = [
-    { collection: options.collection, read: true, create: true, edit: true, delete: true },
+    { collection: options.collection, actions: ['read', 'create', 'edit', 'delete'] },
   ];
-  if (options.readable !== undefined) objects.push({ collection: options.readable, read: true });
+  if (options.readable !== undefined) objects.push({ collection: options.readable, actions: ['read'] });
   const manifest = {
     protocolVersion: 2,
     id,
@@ -263,9 +263,9 @@ export interface Install {
   readonly versionId: string;
 }
 
-/** Plans an install of the stored version `versionId`; asserts nothing. */
+/** Plans an install of the stored version `versionId` (spec p4/03 C2); asserts nothing. */
 export function planInstall(request: APIRequestContext, client: Client, versionId: string): Promise<ApiResult> {
-  return create(request, client, '/api/tenant-module-plans', 'tenant-module-plans', { moduleVersionId: versionId });
+  return planOf(request, client, { operation: 'install', versionId });
 }
 
 /** The blocker codes of a plan answer: its error codes, or its `blockers[].code`. */
@@ -281,18 +281,14 @@ export function blockerCodes(plan: ApiResult): string[] {
   return codes;
 }
 
-/** Installs the stored version `versionId` with the admin's consent to its plan. */
+/** Installs the stored version `versionId` with the admin's consent to its plan (spec p4/03 C3). */
 export async function installVersion(request: APIRequestContext, client: Client, versionId: string): Promise<Install> {
   const plan = await planInstall(request, client, versionId);
-  expect(plan.status, show(plan)).toBe(201);
+  expect(plan.status, show(plan)).toBe(200);
   expect(blockerCodes(plan), show(plan)).toEqual([]);
-  const planned = resourceOf(plan);
-  const installed = await create(request, client, '/api/tenant-modules', 'tenant-modules', {
-    moduleVersionId: versionId,
-    consent: { plan: planned.id, digest: planned.attributes.digest },
-  });
+  const installed = await applyOf(request, client, { operation: 'install', versionId }, digestOf(plan));
   expect(installed.status, show(installed)).toBe(201);
-  return { id: resourceOf(installed).id, versionId };
+  return { id: installIdOf(installed), versionId };
 }
 
 /** Fetches the served `stub` module and installs it. */
@@ -302,24 +298,22 @@ export async function fetchAndInstall(request: APIRequestContext, client: Client
   return installVersion(request, client, resourceOf(fetched).id);
 }
 
-/** Enables or disables an install. */
+/** Enables or disables an install (spec p4/03 C23). */
 export async function setEnabled(request: APIRequestContext, client: Client, install: Install, enabled: boolean): Promise<void> {
-  const changed = await call(request, client, 'PATCH', `/api/tenant-modules/${install.id}`, {
-    data: { type: 'tenant-modules', id: install.id, attributes: { enabled } },
-  });
+  const changed = await patchEnabled(request, client, install.id, enabled);
   expect(changed.status, show(changed)).toBe(200);
 }
 
 /** The tenant's installs of module `moduleId`. */
 export async function installsOf(request: APIRequestContext, client: Client, moduleId: string): Promise<unknown[]> {
-  const listed = await call(request, client, 'GET', `/api/tenant-modules?filter[moduleId][eq]=${encodeURIComponent(moduleId)}`);
+  const listed = await call(request, client, 'GET', `${INSTALLS}?filter[moduleId]=${encodeURIComponent(moduleId)}`);
   expect(listed.status, show(listed)).toBe(200);
   return Array.isArray(listed.body.data) ? listed.body.data : [];
 }
 
-/** Uninstalls, then deletes the stored version; any status is accepted (cleanup). */
+/** Uninstalls (removing the module's data), then deletes the stored version; any status is accepted (cleanup). */
 export async function uninstall(request: APIRequestContext, client: Client, install: Install | null): Promise<void> {
   if (install === null) return;
-  await call(request, client, 'DELETE', `/api/tenant-modules/${install.id}?confirmDestructive=true`);
+  await uninstallQuietly(request, client, install.id);
   await dropVersion(request, client, install.versionId);
 }

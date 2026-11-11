@@ -59,6 +59,8 @@ export interface ModuleOptions {
   readonly serve?: Partial<Record<FileKind, FixtureResponse>>;
   /** The fixture space's label. */
   readonly label?: string;
+  /** Serves into this space instead of a fresh one (`label` is then unused; spec p4/03's installs). */
+  readonly space?: FixtureSpace;
 }
 
 export interface PublishedFile {
@@ -116,7 +118,7 @@ export function packageDocument(id: string, files: readonly TreeFile[] = []): st
 export function publishModule(fixture: ModuleFixture, options: ModuleOptions = {}): Published {
   const id = options.id ?? moduleId();
   const version = options.version ?? '1.0.0';
-  const space = fixture.space(options.label ?? 'module');
+  const space = options.space ?? fixture.space(options.label ?? 'module');
   const files: PublishedFile[] = [];
 
   const packageBody = packageDocument(options.packageId ?? id, options.packageFiles);

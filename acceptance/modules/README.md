@@ -6,12 +6,14 @@ module routes, module UI and the wasm sandbox. Kelta Next only. Every case is de
 `forSlice('p4/NN')` (`support/slices.ts`, the same file as every suite's), so it is tagged `@p4-NN`
 and skips until the stack under test has built that slice.
 
-**Status (2026-11-11):** the module fixture and the cases of three specified slices, which skip
+**Status (2026-11-11):** the module fixture and the cases of four specified slices, which skip
 until each is built. Slice p4/01's 47 ([`specs/p4/01-manifest-registry.md`](../../specs/p4/01-manifest-registry.md),
 §6): `tests/module-versions.spec.ts` (a tenant admin's fetch by URL) and
 `tests/platform-registry.spec.ts` (the platform registry). Slice p4/02's 16
-(`tests/service-principals.spec.ts`; the 9 that need an install also wait for p4/03). Slice p4/11's
-19, below. The other slice extractors add theirs to `tests/`. The suite is in no gate list:
+(`tests/service-principals.spec.ts`; the 9 that need an install also wait for p4/03). Slice p4/03's
+33 ([`specs/p4/03-install-consent.md`](../../specs/p4/03-install-consent.md), §6):
+`tests/install-consent.spec.ts` (the plan, consent and apply; lifecycle notices; enable, disable,
+upgrade and uninstall). Slice p4/11's 19, below. The other slice extractors add theirs to `tests/`. The suite is in no gate list:
 earlier phases' gates leave later-phase cases out by rule, and slice p4/15 adds it to
 `acceptance/gate/p4.yaml` (with the gate runner image's `npm ci` of this suite and `env.sh`'s
 `kn-modules` variables).
@@ -20,8 +22,8 @@ p4/11's 19 cases (`tests/wasm-runtime.spec.ts`, spec [p4/11](../../specs/p4/11-w
 written: a module's wasm hook and validator in a write, their limits, and the install refusals of
 code. They typecheck and list; none has run, since nothing is built. Besides p4/11 they need slices
 p4/01, p4/02 and p4/03, because each case fetches the stub module by URL and installs it
-([`support/wasm.ts`](support/wasm.ts): the fetch is p4/01's route; its install helpers follow the
-Phase 4 README's shape until spec p4/03 fixes the routes), and the stub builds vendored in
+([`support/wasm.ts`](support/wasm.ts): the fetch is p4/01's route; its install helpers wrap spec
+p4/03's, in [`support/installs.ts`](support/installs.ts)), and the stub builds vendored in
 [`fixtures/wasm/`](fixtures/wasm/README.md).
 
 ## Environment
@@ -45,16 +47,28 @@ prints it; the public token endpoint, discovery and userinfo checks skip without
   checks M1–M12 of spec p4/02 → Module verification, in order, each failure named by its check. The
   cases verify every call the module fixture received with it, and check a tampered or expired copy
   one check at a time. `replay` sends a received call to the fixture again.
-- [`support/installs.ts`](support/installs.ts) installs the fixture module by URL, enables, disables
-  and uninstalls it. Slice p4/03 owns that API, so its implementer fills these helpers from slice
-  03's spec; until then they throw, and the cases that need them skip until p4/03 is built.
-  `verifyingModule` is the module itself: it answers `401` to a call that fails a check.
+- [`support/installs.ts`](support/installs.ts) is spec p4/03's install API: plan, apply, the
+  install's state and the lifecycle notices a module space received. `installFixtureModule` installs
+  the fixture module by URL with its base URL at a case's space and waits until it is active;
+  `setInstallEnabled` and `uninstallModule` enable, disable and remove it. The cases that need them
+  skip until p4/03 is built. `verifyingModule` is the module itself: it answers `401` to a call that
+  fails a check.
 - [`support/principals.ts`](support/principals.ts): the signing-key routes, scratch collections,
   the principal token as a client, and a realtime handshake probe.
 
 **Run secrets (spec p3/16 C2).** Every secret a case mints or reads back is registered with the gate
 run's secret inventory through [`support/run-secrets.ts`](support/run-secrets.ts), as in
 `acceptance/automation/`: every bearer token a client sends (`call` in `support/api.ts`) already is.
+
+## Install and consent (slice p4/03)
+
+`tests/install-consent.spec.ts` serves each module version from a fresh fixture space and fetches it
+by URL. A module with a base URL is a space of its own whose `lifecycle` path answers the stack's
+notices (`noticesOf(space)` reads what it received, `awaitNotice` waits for one). Package files are
+`records/<type>.json` config items (spec p4/03 C6). Two cases need optional clients: the registry
+withdrawal case needs `PLATFORM_*`, and the isolation case needs `TENANT_B_*`. Two cases hide a
+scratch field from the System Administrator profile for the case's length (spec p4/03 C9) and remove
+the grant afterwards.
 
 ## The module fixture
 
@@ -116,4 +130,5 @@ reads this table as `kn-dev:acceptance/modules/<test>`.
 | `tests/module-versions.spec.ts` | `core.modules.registry` |
 | `tests/platform-registry.spec.ts` | `core.modules.registry` |
 | `tests/service-principals.spec.ts` | `core.modules.signing-jwks`, `core.modules.service-principals` |
+| `tests/install-consent.spec.ts` | `core.modules.install-plan`, `core.modules.registry` |
 | `tests/wasm-runtime.spec.ts` | `core.modules.invocation` |
