@@ -3,6 +3,236 @@
   "records": [
     {
       "a11y": {
+        "keyboard": [
+          {
+            "action": "Closes the dialog: nothing is sent.",
+            "keys": "Escape"
+          }
+        ],
+        "notes": "A WAI-ARIA dialog with a labelled comment; focus returns to the More actions menu.",
+        "pattern": "dialog"
+      },
+      "category": "actions",
+      "codeExport": null,
+      "description": "A record action: the caller approves their pending step of the record's approval, with an optional comment.",
+      "displayName": "Approve",
+      "events": [],
+      "icon": "check",
+      "key": "core.approvals.approve",
+      "placements": [
+        "record-action"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "slots": [],
+      "testIds": {
+        "parts": [
+          {
+            "description": "The optional comment.",
+            "id": "approval-comment"
+          },
+          {
+            "description": "Sends the write.",
+            "id": "approval-confirm"
+          },
+          {
+            "description": "The server's refusal, with the comment kept.",
+            "id": "approval-error"
+          }
+        ],
+        "root": "approval-dialog"
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "keyboard": [
+          {
+            "action": "Cancels: nothing is sent.",
+            "keys": "Escape"
+          }
+        ],
+        "notes": "A WAI-ARIA alert dialog: focus starts on Cancel and returns to the More actions menu.",
+        "pattern": "alertdialog"
+      },
+      "category": "actions",
+      "codeExport": null,
+      "description": "A record action: an approvals admin cancels the record's pending approval after confirming.",
+      "displayName": "Cancel approval",
+      "events": [],
+      "icon": "circle-alert",
+      "key": "core.approvals.cancel",
+      "placements": [
+        "record-action"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "slots": [],
+      "testIds": {
+        "parts": [
+          {
+            "description": "The optional comment.",
+            "id": "approval-comment"
+          },
+          {
+            "description": "Confirms and sends the write.",
+            "id": "approval-confirm"
+          },
+          {
+            "description": "The server's refusal, with the comment kept.",
+            "id": "approval-error"
+          }
+        ],
+        "root": "approval-dialog"
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "keyboard": [
+          {
+            "action": "Cancels: nothing is sent.",
+            "keys": "Escape"
+          }
+        ],
+        "notes": "A WAI-ARIA alert dialog: focus starts on Cancel and returns to the More actions menu.",
+        "pattern": "alertdialog"
+      },
+      "category": "actions",
+      "codeExport": null,
+      "description": "A record action: the submitter, or an approvals admin, withdraws the record's pending approval after confirming.",
+      "displayName": "Recall",
+      "events": [],
+      "icon": "arrow-left",
+      "key": "core.approvals.recall",
+      "placements": [
+        "record-action"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "slots": [],
+      "testIds": {
+        "parts": [
+          {
+            "description": "The optional comment.",
+            "id": "approval-comment"
+          },
+          {
+            "description": "Confirms and sends the write.",
+            "id": "approval-confirm"
+          },
+          {
+            "description": "The server's refusal, with the comment kept.",
+            "id": "approval-error"
+          }
+        ],
+        "root": "approval-dialog"
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "keyboard": [
+          {
+            "action": "Closes the dialog: nothing is sent.",
+            "keys": "Escape"
+          }
+        ],
+        "notes": "A WAI-ARIA dialog with a labelled comment; focus returns to the More actions menu.",
+        "pattern": "dialog"
+      },
+      "category": "actions",
+      "codeExport": null,
+      "description": "A record action: the caller rejects their pending step of the record's approval, with an optional comment.",
+      "displayName": "Reject",
+      "events": [],
+      "icon": "x",
+      "key": "core.approvals.reject",
+      "placements": [
+        "record-action"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "slots": [],
+      "testIds": {
+        "parts": [
+          {
+            "description": "The optional comment.",
+            "id": "approval-comment"
+          },
+          {
+            "description": "Sends the write.",
+            "id": "approval-confirm"
+          },
+          {
+            "description": "The server's refusal, with the comment kept.",
+            "id": "approval-error"
+          }
+        ],
+        "root": "approval-dialog"
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "keyboard": [
+          {
+            "action": "Closes the dialog: nothing is sent.",
+            "keys": "Escape"
+          }
+        ],
+        "notes": "A WAI-ARIA dialog with a labelled comment; focus returns to the More actions menu.",
+        "pattern": "dialog"
+      },
+      "category": "actions",
+      "codeExport": null,
+      "description": "A record action: submits the record to the first approval process that applies, with an optional comment.",
+      "displayName": "Submit for approval",
+      "events": [],
+      "icon": "arrow-up",
+      "key": "core.approvals.submit",
+      "placements": [
+        "record-action"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "slots": [],
+      "testIds": {
+        "parts": [
+          {
+            "description": "The optional comment.",
+            "id": "approval-comment"
+          },
+          {
+            "description": "Sends the write.",
+            "id": "approval-confirm"
+          },
+          {
+            "description": "The server's refusal, with the comment kept.",
+            "id": "approval-error"
+          }
+        ],
+        "root": "approval-dialog"
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
         "keyboard": [],
         "notes": "No surface of its own: kn.wizard shows its outcome.",
         "pattern": "none"
@@ -69,6 +299,54 @@
           }
         ],
         "root": null
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "keyboard": [
+          {
+            "action": "Closes the dialog.",
+            "keys": "Escape"
+          }
+        ],
+        "notes": "Returns focus to the record action menu; the result is a live status with its code, never the destination's answer.",
+        "pattern": "dialog"
+      },
+      "authorPermission": "MANAGE_CREDENTIALS",
+      "bundle": "setup",
+      "category": "actions",
+      "codeExport": null,
+      "description": "Tests a stored credential after explicit confirmation by posting credential-tests, and shows the status and code; never displays the secret.",
+      "displayName": "Test credential",
+      "events": [],
+      "icon": "check-circle",
+      "key": "core.credentials.test",
+      "placements": [
+        "record-action"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "slots": [],
+      "testIds": {
+        "parts": [
+          {
+            "description": "Confirms one test; disabled while pending.",
+            "id": "credential-test-confirm"
+          },
+          {
+            "description": "Closes without starting another test.",
+            "id": "credential-test-close"
+          },
+          {
+            "description": "The test's status and code.",
+            "id": "credential-test-result"
+          }
+        ],
+        "root": "credential-test-dialog"
       },
       "version": "1.0.0"
     },
@@ -1940,6 +2218,171 @@
       "a11y": {
         "keyboard": [
           {
+            "action": "Moves through the settings, the save actions, the push rows and their links.",
+            "keys": "Tab"
+          },
+          {
+            "action": "Closes the Save to git confirm.",
+            "keys": "Escape"
+          }
+        ],
+        "notes": "Every control is labelled with its hint; a refused value is announced at its control; the confirm names the destination as text; a pull request link opens in a new tab.",
+        "pattern": "form"
+      },
+      "authorPermission": "CUSTOMIZE_APPLICATION",
+      "bundle": "setup",
+      "category": "setup",
+      "codeExport": null,
+      "description": "Edits the git connection's six local settings, saves the configuration to git after a confirm that shows the destination, lists the saves with their pull request links and, for MANAGE_WORKFLOWS readers, shows the latest drift run.",
+      "displayName": "Git",
+      "events": [],
+      "icon": "link",
+      "key": "kn.config-git",
+      "placements": [
+        "view"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "scheduledJobRoute": {
+            "description": "Opens the drift job's scheduled job, with the params collection (scheduled-jobs) and id. Unset: no link.",
+            "title": "Scheduled job route",
+            "type": "string",
+            "x-kn-order": 0,
+            "x-kn-ref": {
+              "by": "key",
+              "onDelete": "restrict",
+              "scope": "tenant",
+              "type": "ui-routes"
+            }
+          }
+        },
+        "type": "object"
+      },
+      "slots": [],
+      "testIds": {
+        "parts": [
+          {
+            "description": "The allow-public-repository checkbox.",
+            "id": "config-git-allow-public-repository"
+          },
+          {
+            "description": "The base branch input; empty is the default branch.",
+            "id": "config-git-branch"
+          },
+          {
+            "description": "The save branch prefix input.",
+            "id": "config-git-branch-prefix"
+          },
+          {
+            "description": "The connection section.",
+            "id": "config-git-connection"
+          },
+          {
+            "description": "The connection form's error (a refused write).",
+            "id": "config-git-connection-error"
+          },
+          {
+            "description": "The connection form: the six settings and their save.",
+            "id": "config-git-connection-form"
+          },
+          {
+            "description": "The outcome of the last connection save.",
+            "id": "config-git-connection-notice"
+          },
+          {
+            "description": "Saves the changed connection settings.",
+            "id": "config-git-connection-save"
+          },
+          {
+            "description": "The credential picker: github-token credentials by name.",
+            "id": "config-git-credential"
+          },
+          {
+            "description": "The chosen credential's repository and API base URL.",
+            "id": "config-git-credential-destination"
+          },
+          {
+            "description": "Where a save goes: repository, base branch, save branch.",
+            "id": "config-git-destination"
+          },
+          {
+            "description": "The drift section; absent without MANAGE_WORKFLOWS.",
+            "id": "config-git-drift"
+          },
+          {
+            "description": "The link to the drift job's scheduled job.",
+            "id": "config-git-drift-job"
+          },
+          {
+            "description": "The latest drift run's status, time and counts.",
+            "id": "config-git-drift-run"
+          },
+          {
+            "description": "The environment label input.",
+            "id": "config-git-environment"
+          },
+          {
+            "description": "The tree's path input.",
+            "id": "config-git-path"
+          },
+          {
+            "description": "A push's pull request link, opened in a new tab.",
+            "id": "config-git-pull-request"
+          },
+          {
+            "description": "A push row, newest first.",
+            "id": "config-git-push-{index}"
+          },
+          {
+            "description": "A push's outcome, or its code and message.",
+            "id": "config-git-push-result"
+          },
+          {
+            "description": "The push list section.",
+            "id": "config-git-pushes"
+          },
+          {
+            "description": "Opens the Save to git confirm.",
+            "id": "config-git-save"
+          },
+          {
+            "description": "Closes the confirm without saving.",
+            "id": "config-git-save-cancel"
+          },
+          {
+            "description": "Posts one config-git-pushes; disabled while pending.",
+            "id": "config-git-save-confirm"
+          },
+          {
+            "description": "The Save to git confirm.",
+            "id": "config-git-save-dialog"
+          },
+          {
+            "description": "Why a save was refused.",
+            "id": "config-git-save-error"
+          },
+          {
+            "description": "Says the save was queued.",
+            "id": "config-git-save-notice"
+          },
+          {
+            "description": "The confirm's destination: repository, base and save branch.",
+            "id": "config-git-save-target"
+          },
+          {
+            "description": "The save's optional title input.",
+            "id": "config-git-title"
+          }
+        ],
+        "root": "config-git"
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "keyboard": [
+          {
             "action": "Moves between Cancel and confirm; focus starts on Cancel.",
             "keys": "Tab"
           },
@@ -2023,6 +2466,112 @@
           }
         ],
         "root": null
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "keyboard": [
+          {
+            "action": "Moves through the fields and the buttons; Enter on Save saves.",
+            "keys": "Tab"
+          }
+        ],
+        "notes": "Every control is labelled; a secret control is a masked input that is never prefilled; an error is shown with the form.",
+        "pattern": "form"
+      },
+      "authorPermission": "MANAGE_CREDENTIALS",
+      "bundle": "setup",
+      "category": "setup",
+      "codeExport": null,
+      "description": "Creates or edits one credential from its type's schemas, with a write-only secret (blank keeps it, Clear removes it), and tests or deletes it.",
+      "displayName": "Credential editor",
+      "events": [],
+      "icon": "key",
+      "key": "kn.credential-editor",
+      "placements": [
+        "view"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "description": "The credential's id; a route binds it to a path parameter. Empty creates one.",
+            "title": "Credential",
+            "type": "string",
+            "x-kn-bindable": true,
+            "x-kn-order": 1
+          },
+          "listRoute": {
+            "description": "Opened after a delete or Cancel.",
+            "title": "List route",
+            "type": "string",
+            "x-kn-order": 2,
+            "x-kn-ref": {
+              "by": "key",
+              "onDelete": "restrict",
+              "scope": "tenant",
+              "type": "ui-routes"
+            }
+          },
+          "recordRoute": {
+            "description": "Opened with the new id after a create.",
+            "title": "Credential route",
+            "type": "string",
+            "x-kn-order": 3,
+            "x-kn-ref": {
+              "by": "key",
+              "onDelete": "restrict",
+              "scope": "tenant",
+              "type": "ui-routes"
+            }
+          },
+          "resource": {
+            "default": "credentials",
+            "description": "A tenant's credentials or the platform's.",
+            "enum": [
+              "credentials",
+              "platform-credentials"
+            ],
+            "title": "Resource",
+            "type": "string",
+            "x-kn-order": 0
+          }
+        },
+        "required": [
+          "resource"
+        ],
+        "type": "object"
+      },
+      "slots": [],
+      "testIds": {
+        "parts": [
+          {
+            "description": "The form: the type, name, labels, properties and secret.",
+            "id": "credential-editor-form"
+          },
+          {
+            "description": "Saves the credential.",
+            "id": "credential-editor-save"
+          },
+          {
+            "description": "Clears the stored secret on the next save.",
+            "id": "credential-editor-clear-secret"
+          },
+          {
+            "description": "The outcome of the last save.",
+            "id": "credential-editor-notice"
+          },
+          {
+            "description": "Opens the test dialog.",
+            "id": "credential-editor-test"
+          },
+          {
+            "description": "Deletes the credential after a confirm.",
+            "id": "credential-editor-delete"
+          }
+        ],
+        "root": "credential-editor"
       },
       "version": "1.0.0"
     },
@@ -2904,6 +3453,448 @@
       "a11y": {
         "keyboard": [
           {
+            "action": "Moves through the header, the palette, the outline, the canvas nodes and the form.",
+            "keys": "Tab"
+          },
+          {
+            "action": "On a palette entry: adds that state after the selected one. On a node: selects it.",
+            "keys": "Enter"
+          },
+          {
+            "action": "Move the focused node (Shift: further).",
+            "keys": "Arrow keys"
+          },
+          {
+            "action": "Deletes the focused node after a confirmation.",
+            "keys": "Delete"
+          },
+          {
+            "action": "Undoes the last change of the draft; Shift+Z or Y redoes it.",
+            "keys": "Ctrl/Cmd+Z"
+          },
+          {
+            "action": "Copies the selected state and pastes it with a free name.",
+            "keys": "Ctrl/Cmd+C, Ctrl/Cmd+V"
+          },
+          {
+            "action": "Saves.",
+            "keys": "Ctrl/Cmd+S"
+          }
+        ],
+        "notes": "Nothing needs dragging (WCAG 2.2 SC 2.5.7): every state is reached from the outline and every transition is a select. Nodes are buttons named by state and type; problems are listed as buttons that select their state.",
+        "pattern": "region"
+      },
+      "authorPermission": "MANAGE_WORKFLOWS",
+      "bundle": "setup",
+      "category": "setup",
+      "codeExport": null,
+      "description": "Edits one flow in place: its states on a canvas with an outline and a keyboard path for every action, each step's form from its tool's catalog entry, the trigger and settings, the definition as JSON, the flow's runs and versions; saves with If-Match and shows each refusal at its state and field. In mode new, creates an inactive flow.",
+      "displayName": "Flow designer",
+      "events": [],
+      "icon": "workflow",
+      "key": "kn.flow-designer",
+      "placements": [
+        "view"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "flow": {
+            "description": "The flow's id; empty with mode new.",
+            "title": "Flow",
+            "type": "string",
+            "x-kn-bindable": true,
+            "x-kn-order": 0
+          },
+          "flowRoute": {
+            "description": "Opens a flow, with the param id: after create and copy.",
+            "title": "Flow route",
+            "type": "string",
+            "x-kn-order": 3,
+            "x-kn-ref": {
+              "by": "key",
+              "onDelete": "restrict",
+              "scope": "tenant",
+              "type": "ui-routes"
+            }
+          },
+          "listRoute": {
+            "description": "Opened after a delete and by Cancel on the create form.",
+            "title": "Flow list route",
+            "type": "string",
+            "x-kn-order": 2,
+            "x-kn-ref": {
+              "by": "key",
+              "onDelete": "restrict",
+              "scope": "tenant",
+              "type": "ui-routes"
+            }
+          },
+          "mode": {
+            "description": "`new` shows the create form.",
+            "enum": [
+              "edit",
+              "new"
+            ],
+            "title": "Mode",
+            "type": "string",
+            "x-kn-bindable": true,
+            "x-kn-order": 1
+          },
+          "runRoute": {
+            "description": "Opens a run, with the param id: after a test run and from the Runs tab.",
+            "title": "Run route",
+            "type": "string",
+            "x-kn-order": 4,
+            "x-kn-ref": {
+              "by": "key",
+              "onDelete": "restrict",
+              "scope": "tenant",
+              "type": "ui-routes"
+            }
+          },
+          "runsRoute": {
+            "description": "The run monitor, the list route of the Runs tab.",
+            "title": "Run monitor route",
+            "type": "string",
+            "x-kn-order": 5,
+            "x-kn-ref": {
+              "by": "key",
+              "onDelete": "restrict",
+              "scope": "tenant",
+              "type": "ui-routes"
+            }
+          },
+          "scheduledJobRoute": {
+            "description": "Edits one of the flow's schedules, with the param id.",
+            "title": "Scheduled job route",
+            "type": "string",
+            "x-kn-order": 6,
+            "x-kn-ref": {
+              "by": "key",
+              "onDelete": "restrict",
+              "scope": "tenant",
+              "type": "ui-routes"
+            }
+          }
+        },
+        "required": [
+          "flowRoute"
+        ],
+        "type": "object"
+      },
+      "slots": [],
+      "testIds": {
+        "parts": [
+          {
+            "description": "Saves the changed attributes with If-Match; disabled without changes.",
+            "id": "flow-designer-save"
+          },
+          {
+            "description": "Opens the test dialog; disabled while the draft has unsaved changes.",
+            "id": "flow-designer-test"
+          },
+          {
+            "description": "The Active switch: writes active alone; disabled while the draft has unsaved changes.",
+            "id": "flow-designer-active"
+          },
+          {
+            "description": "Shown while the draft differs from the saved version.",
+            "id": "flow-designer-dirty"
+          },
+          {
+            "description": "Opens the More menu.",
+            "id": "flow-designer-more"
+          },
+          {
+            "description": "More menu: copies the flow, inactive, under a new name.",
+            "id": "flow-designer-copy"
+          },
+          {
+            "description": "More menu: deletes the flow after a confirmation.",
+            "id": "flow-designer-delete"
+          },
+          {
+            "description": "A tab: design, settings, json, runs or history.",
+            "id": "flow-designer-tab-{tab}"
+          },
+          {
+            "description": "The palette: state types and tools by category.",
+            "id": "flow-palette"
+          },
+          {
+            "description": "Adds a state of the type after the selected one.",
+            "id": "flow-palette-state-{type}"
+          },
+          {
+            "description": "Adds a task of the tool after the selected state.",
+            "id": "flow-palette-tool-{key}"
+          },
+          {
+            "description": "The machine's canvas.",
+            "id": "flow-canvas"
+          },
+          {
+            "description": "A state on a canvas, with data-start, data-problem and data-status.",
+            "id": "flow-node-{state}"
+          },
+          {
+            "description": "The machines from the definition down to the one shown.",
+            "id": "flow-breadcrumb"
+          },
+          {
+            "description": "The machine's states.",
+            "id": "flow-outline"
+          },
+          {
+            "description": "Selects the state.",
+            "id": "flow-outline-{state}"
+          },
+          {
+            "description": "The selected state's form.",
+            "id": "flow-inspector"
+          },
+          {
+            "description": "The state's name; Enter renames it and every transition to it.",
+            "id": "flow-state-name"
+          },
+          {
+            "description": "Makes the state its machine's start.",
+            "id": "flow-state-set-start"
+          },
+          {
+            "description": "Deletes the state after a confirmation; disabled on the start.",
+            "id": "flow-state-delete"
+          },
+          {
+            "description": "The state that follows, or the end.",
+            "id": "flow-state-next"
+          },
+          {
+            "description": "Switches a parameter between a value and a path from the run.",
+            "id": "flow-param-mode-{pointer}"
+          },
+          {
+            "description": "The refused save's problems.",
+            "id": "flow-problems"
+          },
+          {
+            "description": "One problem, with data-code and data-state; selects its state.",
+            "id": "flow-problem"
+          },
+          {
+            "description": "The definition as JSON.",
+            "id": "flow-json"
+          },
+          {
+            "description": "Replaces the draft's definition with the parsed JSON.",
+            "id": "flow-json-apply"
+          },
+          {
+            "description": "The stale-save dialog.",
+            "id": "flow-conflict"
+          },
+          {
+            "description": "Loads the saved version, dropping the draft.",
+            "id": "flow-conflict-load"
+          },
+          {
+            "description": "Saves the draft over the newer version.",
+            "id": "flow-conflict-overwrite"
+          },
+          {
+            "description": "Offers back the draft kept in the tab.",
+            "id": "flow-draft-restore"
+          },
+          {
+            "description": "Confirms deleting states, naming the states that lead to them.",
+            "id": "flow-confirm"
+          },
+          {
+            "description": "The create form (mode new).",
+            "id": "flow-new"
+          },
+          {
+            "description": "Creates the flow.",
+            "id": "flow-new-create"
+          },
+          {
+            "description": "The Settings tab.",
+            "id": "flow-settings"
+          },
+          {
+            "description": "The input schema table.",
+            "id": "flow-input-schema"
+          },
+          {
+            "description": "The flow's schedules.",
+            "id": "flow-schedules"
+          },
+          {
+            "description": "Opens the schedule form.",
+            "id": "flow-schedule-add"
+          },
+          {
+            "description": "Posts the schedule.",
+            "id": "flow-schedule-save"
+          },
+          {
+            "description": "One schedule, with data-id.",
+            "id": "flow-schedule"
+          },
+          {
+            "description": "The test dialog.",
+            "id": "flow-test-dialog"
+          },
+          {
+            "description": "Starts a test run of the saved version and opens it.",
+            "id": "flow-test-run"
+          },
+          {
+            "description": "A refused copy, delete or reload.",
+            "id": "flow-designer-error"
+          }
+        ],
+        "root": "flow-designer"
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "keyboard": [
+          {
+            "action": "Moves through the actions, the links and the step rows.",
+            "keys": "Tab"
+          },
+          {
+            "action": "On a step row: opens its snapshots.",
+            "keys": "Enter"
+          }
+        ],
+        "notes": "The status is text, not only colour; the canvas is read-only and the steps table carries the same information.",
+        "pattern": "region"
+      },
+      "authorPermission": "MANAGE_WORKFLOWS",
+      "bundle": "setup",
+      "category": "setup",
+      "codeExport": null,
+      "description": "Shows one flow run: its status, actor and times, the version it pinned on a read-only canvas with each state's latest step status, every step attempt with its snapshots, and Cancel or Retry by status. Reads again while the run is not final.",
+      "displayName": "Flow run",
+      "events": [],
+      "icon": "activity",
+      "key": "kn.flow-run",
+      "placements": [
+        "view"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "flowRoute": {
+            "description": "Opens the run's flow, with the param id.",
+            "title": "Flow route",
+            "type": "string",
+            "x-kn-order": 1,
+            "x-kn-ref": {
+              "by": "key",
+              "onDelete": "restrict",
+              "scope": "tenant",
+              "type": "ui-routes"
+            }
+          },
+          "pollSeconds": {
+            "default": 2,
+            "description": "How often a run that is not final is read again.",
+            "maximum": 60,
+            "minimum": 1,
+            "title": "Poll seconds",
+            "type": "integer",
+            "x-kn-order": 3
+          },
+          "run": {
+            "description": "The run's id.",
+            "title": "Run",
+            "type": "string",
+            "x-kn-bindable": true,
+            "x-kn-order": 0
+          },
+          "runRoute": {
+            "description": "Opens another run (a retry, a parent or a child), with the param id.",
+            "title": "Run route",
+            "type": "string",
+            "x-kn-order": 2,
+            "x-kn-ref": {
+              "by": "key",
+              "onDelete": "restrict",
+              "scope": "tenant",
+              "type": "ui-routes"
+            }
+          }
+        },
+        "required": [
+          "run"
+        ],
+        "type": "object"
+      },
+      "slots": [],
+      "testIds": {
+        "parts": [
+          {
+            "description": "The pinned version, read-only.",
+            "id": "flow-run-canvas"
+          },
+          {
+            "description": "Replaces the canvas when the version cannot be read.",
+            "id": "flow-run-version-missing"
+          },
+          {
+            "description": "The steps table.",
+            "id": "flow-run-steps"
+          },
+          {
+            "description": "One attempt, with data-state, data-attempt and data-status; opens its snapshots.",
+            "id": "flow-run-step"
+          },
+          {
+            "description": "The opened step's input.",
+            "id": "flow-run-step-input"
+          },
+          {
+            "description": "The opened step's output.",
+            "id": "flow-run-step-output"
+          },
+          {
+            "description": "The opened step's error.",
+            "id": "flow-run-step-error"
+          },
+          {
+            "description": "Cancels a queued, running or waiting run.",
+            "id": "flow-run-cancel"
+          },
+          {
+            "description": "Opens the retry menu of a failed or cancelled run.",
+            "id": "flow-run-retry"
+          },
+          {
+            "description": "Retries from the start and opens the new run.",
+            "id": "flow-run-retry-full"
+          },
+          {
+            "description": "Retries from the failed state and opens the new run.",
+            "id": "flow-run-retry-from-failure"
+          },
+          {
+            "description": "Why a cancel or retry was refused.",
+            "id": "flow-run-refusal"
+          }
+        ],
+        "root": "flow-run"
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "keyboard": [
+          {
             "action": "Moves through the expression, result type, Check formula and Preview controls.",
             "keys": "Tab"
           },
@@ -3340,6 +4331,102 @@
     },
     {
       "a11y": {
+        "keyboard": [
+          {
+            "action": "Moves to Run now and the flow run links.",
+            "keys": "Tab"
+          }
+        ],
+        "notes": "A refused run now is announced with its detail.",
+        "pattern": "table"
+      },
+      "authorPermission": "MANAGE_WORKFLOWS",
+      "bundle": "setup",
+      "category": "setup",
+      "codeExport": null,
+      "description": "Lists one scheduled job's runs, newest first, with status, trigger, times and error, reads them again while one is not final, and offers Run now.",
+      "displayName": "Job runs",
+      "events": [],
+      "icon": "list",
+      "key": "kn.job-runs",
+      "placements": [
+        "view"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "flowRunRoute": {
+            "description": "Opens a flow.run job run's flow run, with the param id.",
+            "title": "Flow run route",
+            "type": "string",
+            "x-kn-order": 4,
+            "x-kn-ref": {
+              "by": "key",
+              "onDelete": "restrict",
+              "scope": "tenant",
+              "type": "ui-routes"
+            }
+          },
+          "pageSize": {
+            "default": 10,
+            "description": "How many runs are listed.",
+            "maximum": 100,
+            "minimum": 1,
+            "title": "Page size",
+            "type": "integer",
+            "x-kn-order": 2
+          },
+          "pollSeconds": {
+            "default": 2,
+            "description": "How often runs that are not final are read again.",
+            "maximum": 60,
+            "minimum": 1,
+            "title": "Poll seconds",
+            "type": "integer",
+            "x-kn-order": 3
+          },
+          "runNow": {
+            "default": true,
+            "description": "Offers Run now.",
+            "title": "Run now",
+            "type": "boolean",
+            "x-kn-order": 1
+          },
+          "scheduledJob": {
+            "description": "The scheduled job's id.",
+            "title": "Scheduled job",
+            "type": "string",
+            "x-kn-bindable": true,
+            "x-kn-order": 0
+          }
+        },
+        "required": [
+          "scheduledJob"
+        ],
+        "type": "object"
+      },
+      "slots": [],
+      "testIds": {
+        "parts": [
+          {
+            "description": "Posts one job run.",
+            "id": "job-runs-run-now"
+          },
+          {
+            "description": "Why Run now was refused.",
+            "id": "job-runs-error"
+          },
+          {
+            "description": "One run, with data-status.",
+            "id": "job-run"
+          }
+        ],
+        "root": "job-runs"
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
         "keyboard": [],
         "notes": "Every control is labelled by its schema title; errors are tied by aria-describedby.",
         "pattern": "none"
@@ -3358,6 +4445,12 @@
       "propsSchema": {
         "additionalProperties": false,
         "properties": {
+          "collection": {
+            "description": "A widget with x-kn-collection-from lists the collection its sibling member names instead.",
+            "title": "Collection whose fields the field-names and field-map widgets list",
+            "type": "string",
+            "x-kn-order": 3
+          },
           "disabled": {
             "title": "Disabled",
             "type": "boolean",
@@ -3384,7 +4477,7 @@
         "parts": [],
         "root": null
       },
-      "version": "1.1.0"
+      "version": "1.2.0"
     },
     {
       "a11y": {
@@ -4209,6 +5302,40 @@
       "a11y": {
         "keyboard": [
           {
+            "action": "Moves through the rows, the editor and their actions.",
+            "keys": "Tab"
+          }
+        ],
+        "notes": "A labelled table and editor; the secret control is write-only (blank keeps the stored secret); loading, empty and error states are distinct, and an error has Retry.",
+        "pattern": "table"
+      },
+      "bundle": "setup",
+      "category": "setup",
+      "codeExport": null,
+      "description": "Lists, creates, edits, tests and deletes the platform's credentials (/api/admin/platform-credentials); the secret is write-only.",
+      "displayName": "Platform credentials",
+      "events": [],
+      "icon": "key",
+      "key": "kn.platform-credentials",
+      "placements": [
+        "view"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "slots": [],
+      "testIds": {
+        "parts": [],
+        "root": null
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "keyboard": [
+          {
             "action": "On the trigger, toggles it.",
             "keys": "Enter, Space"
           },
@@ -4664,11 +5791,11 @@
             "id": "confirm-dialog-confirm"
           },
           {
-            "description": "The Delete item of the More actions menu.",
+            "description": "The Delete item of the More actions menu; left out while an approval locks deletes.",
             "id": "delete-button"
           },
           {
-            "description": "Opens the edit route; hidden when the caller may not edit.",
+            "description": "Opens the edit route; hidden when the caller may not edit or an approval locks updates.",
             "id": "edit-button"
           },
           {
@@ -4686,6 +5813,10 @@
           {
             "description": "The record's activity timeline, in the rail.",
             "id": "record-activity"
+          },
+          {
+            "description": "Pending approval, with a lock icon while the approval locks updates.",
+            "id": "record-approval-badge"
           },
           {
             "description": "The column of rail items.",
@@ -4710,7 +5841,7 @@
         ],
         "root": "record-detail"
       },
-      "version": "1.3.0"
+      "version": "1.4.0"
     },
     {
       "a11y": {
@@ -5173,7 +6304,7 @@
                   "type": "string"
                 },
                 "value": {
-                  "description": "A scalar, or a list of strings for a list operator."
+                  "description": "A scalar, a list of strings for a list operator, or `{\"$user\": \"id\"}`: the signed-in user's id (with nobody signed in, the list reads nothing)."
                 }
               },
               "required": [
@@ -5251,7 +6382,7 @@
             "additionalProperties": {
               "type": "string"
             },
-            "description": "More link parameters: a route parameter's name to the field that fills it.",
+            "description": "More link parameters: a route parameter's name to the field that fills it, an attribute or a to-one relationship (its related id). It may fill `collection` and `id`, for rows that point at another record.",
             "title": "Row parameters",
             "type": "object",
             "x-kn-order": 8
@@ -5263,9 +6394,10 @@
             "x-kn-order": 8
           },
           "title": {
-            "description": "The page's heading; default the collection's name.",
+            "description": "The page's heading; default the collection's name. A view may bind it to `$message`.",
             "title": "Title",
             "type": "string",
+            "x-kn-bindable": true,
             "x-kn-order": 7
           },
           "view": {
@@ -5516,7 +6648,7 @@
         ],
         "root": "record-list"
       },
-      "version": "1.4.0"
+      "version": "1.5.0"
     },
     {
       "a11y": {

@@ -168,7 +168,9 @@ schema of each type; a config tree's manifest records the `$id` of each type it 
 2. No server-only field (a secret is a vault credential, referenced by key); a per-user field is
    the collection's `personalField`; environment-specific values are marked; computed values
    are `derived`.
-3. Publish the generated schema here under `types/`.
+3. Publish the generated schema here under `types/` (kn-core: `KN_UPDATE_DOCS=1`), and change
+   it here before kn-core ships the change: kn-core vendors `types/` back
+   (`scripts/vendor-protocol-schemas.sh`) and its test fails when its generated schema differs.
 4. A writable type adds its builder to kn-dev's `acceptance/metadata-contract/`.
 
 ### Picklists (p2/15)
