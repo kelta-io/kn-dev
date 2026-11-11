@@ -110,6 +110,17 @@ function setup(routes: Record<string, ApiHandler> = {}, rows: readonly unknown[]
 }
 
 describe('kn.platform-credentials', () => {
+  it('has exactly one h1, also with the embedded credential form open', async () => {
+    const { user } = setup();
+    await screen.findByTestId('platform-credential-row');
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Platform credentials');
+    await user.click(await screen.findByTestId('platform-credential-new'));
+    await screen.findByTestId('credential-editor-form');
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Platform credentials');
+  });
+
   it('lists name, type, secret state, last test and active; never a secret', async () => {
     setup();
     const row = await screen.findByTestId('platform-credential-row');

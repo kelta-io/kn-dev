@@ -91,6 +91,32 @@ function setup(props: Record<string, unknown>, routes: Record<string, ApiHandler
 }
 
 describe('kn.credential-editor', () => {
+  // The block is the page (kn-dev spec p1/11: one h1 per page, blocks render their own); the
+  // form's title stays an h2, since kn.platform-credentials embeds the form under its own h1.
+  it('a new credential page has one h1, the create title, before the types are read', async () => {
+    setup({}, { 'GET /api/credential-types': () => new Promise<never>(() => {}) });
+    const heading = await screen.findByRole('heading', { level: 1 });
+    expect(heading).toHaveTextContent('New credential');
+    expect(screen.queryByTestId('credential-editor-form')).not.toBeInTheDocument();
+  });
+
+  it('a new credential page keeps exactly one h1 once its form shows', async () => {
+    setup({});
+    const form = await screen.findByTestId('credential-editor-form');
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+    expect(screen.getByTestId('credential-editor-title')).toHaveTextContent('New credential');
+    expect(form.closest('section')?.querySelector('h2')).toHaveTextContent('New credential');
+  });
+
+  it("a credential's page has one h1, its label", async () => {
+    setup({ id: ID });
+    await screen.findByTestId('credential-editor-form');
+    const headings = screen.getAllByRole('heading', { level: 1 });
+    expect(headings).toHaveLength(1);
+    expect(headings[0]).toHaveTextContent(/^Config repository$/);
+    expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent('Edit Config repository');
+  });
+
   it('creates a tenant credential with its properties and secret; only tenant types are offered', async () => {
     const { user, writes } = setup({});
     const form = await screen.findByTestId('credential-editor-form');

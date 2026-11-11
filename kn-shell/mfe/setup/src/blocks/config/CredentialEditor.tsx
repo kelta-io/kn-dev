@@ -6,7 +6,9 @@
 // one, Clear sends `secret: null`, and `meta.secretCleared` is announced. Only types whose `scopes`
 // hold the resource's scope are offered; the type and the name are fixed after create. The typed
 // secret lives only in the form's state until the write, then is dropped; no answer holds one.
-// `kn.platform-credentials` embeds the same form.
+// The block is the page, so it renders the page's one `h1` (kn-dev spec p1/11): the create title
+// on a new credential, the credential's label once it is read. The form's own title is an `h2`:
+// `kn.platform-credentials` embeds the same form under its own `h1`.
 
 import { FieldControl } from '@kn/blocks';
 import type { ViewComponentProps } from '@kn/blocks/view-runtime';
@@ -23,6 +25,8 @@ import {
   Input,
   Label,
   NativeSelect,
+  Page,
+  PageHeader,
   Section,
   Skeleton,
   useT,
@@ -419,6 +423,13 @@ export function CredentialEditor({ props }: ViewComponentProps): ReactNode {
   const failed = types.isError || (id !== null && record.isError);
   const notFound = record.error instanceof ApiError && record.error.status === 404;
   const credential = id === null ? null : (record.data?.credential ?? null);
+  // A new credential has its title at once; an existing one has none until it is read.
+  let title: string | null = null;
+  if (id === null) {
+    title = t('core.credentialEditor.create');
+  } else if (credential !== null) {
+    title = labelOf(credential);
+  }
   const remove = async () => {
     if (credential === null) return;
     setBusy(true);
@@ -434,7 +445,8 @@ export function CredentialEditor({ props }: ViewComponentProps): ReactNode {
     }
   };
   return (
-    <div className="flex flex-col gap-4" data-testid="credential-editor">
+    <Page testId="credential-editor">
+      {title === null ? null : <PageHeader title={title} titleTestId="credential-editor-title" />}
       {pending ? <Skeleton /> : null}
       {failed ? (
         <ErrorMessage
@@ -518,6 +530,6 @@ export function CredentialEditor({ props }: ViewComponentProps): ReactNode {
       >
         {deleteFailure === null ? null : <ErrorMessage title={t(deleteFailure)} testId="error-message" />}
       </AlertDialog>
-    </div>
+    </Page>
   );
 }
