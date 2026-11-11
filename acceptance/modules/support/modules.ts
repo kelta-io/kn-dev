@@ -116,7 +116,7 @@ export function packageDocument(id: string, files: readonly TreeFile[] = []): st
 export function publishModule(fixture: ModuleFixture, options: ModuleOptions = {}): Published {
   const id = options.id ?? moduleId();
   const version = options.version ?? '1.0.0';
-  const space = fixture.space(options.label ?? 'p4-01');
+  const space = fixture.space(options.label ?? 'module');
   const files: PublishedFile[] = [];
 
   const packageBody = packageDocument(options.packageId ?? id, options.packageFiles);
