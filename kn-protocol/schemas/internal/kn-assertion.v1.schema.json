@@ -26,8 +26,8 @@
       "description": "The signed-in user's id; present only when the request carried a verified credential."
     },
     "amr": {
-      "enum": ["oidc", "pat"],
-      "description": "How the credential was verified: an OIDC access token or a personal access token."
+      "enum": ["oidc", "pat", "service"],
+      "description": "How the credential was verified: an OIDC access token from a sign-in (`oidc`), a personal access token (`pat`), or a service principal's access token (`service`, kn-dev spec p4/02 C23: an access token whose `auth_method` is `service`, for a `SERVICE` user). A rule that refuses or limits `pat` refuses or limits `service` too: each is written as `amr != oidc`."
     },
     "htm": {
       "type": "string",

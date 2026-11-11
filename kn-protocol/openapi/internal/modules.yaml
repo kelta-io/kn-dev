@@ -1,0 +1,47 @@
+# kn-core's internal module routes (kn-dev spec p4/02 C20). Never routed by the edge (it answers
+# 404 for `/internal/**`). Plain JSON, like every internal route.
+openapi: 3.1.0
+info:
+  title: Kelta Next internal modules
+  version: 1.0.0
+  description: |
+    Authenticated with the shared internal secret `KN_INTERNAL_TOKEN` as
+    `Authorization: Bearer <token>`, compared in constant time; a missing or wrong token answers
+    401 with no body. Served by kn-core on its internal listener (the loopback listener in
+    `kn serve`).
+paths:
+  /internal/modules/principal-grant-jwks:
+    get:
+      operationId: getPrincipalGrantJwks
+      summary: The public keys of core's `principal-grant` ring (caller kn-identity).
+      description: |
+        Caller: kn-identity, which verifies core's grant requests for a service principal's token
+        with them (`POST /internal/oauth2/token`, `openapi/identity/internal.yaml`). The ring's
+        `next`, `current` and `previous` keys when present, in that order, each with the public
+        members of `schemas/modules/module-jwks.v1.schema.json` only. Served from core's
+        in-memory ring, `Cache-Control: no-store`. kn-identity reads it with
+        `identity.core-call.timeout-ms` and a 64 KiB answer cap, refetches it in its
+        `ConfigChanged` handler for `module-signing-keys` (its `reloaded` deliveries included),
+        drops a `kid` the answer no longer lists, and refreshes it every
+        `identity.core-keys.refresh-interval-seconds` as a backstop. This set is never the module
+        JWKS: a module never sees a `principal-grant` key.
+      security:
+        - internalToken: []
+      responses:
+        '200':
+          description: The `principal-grant` ring's public keys.
+          headers:
+            Cache-Control: { schema: { const: no-store } }
+          content:
+            application/jwk-set+json:
+              schema: { $ref: '../../schemas/modules/module-jwks.v1.schema.json' }
+        '401':
+          description: A missing or wrong internal token.
+        '503':
+          description: The ring is not loaded yet (the startup task `module signing keys` has not finished).
+components:
+  securitySchemes:
+    internalToken:
+      type: http
+      scheme: bearer
+      description: KN_INTERNAL_TOKEN.

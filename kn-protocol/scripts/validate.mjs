@@ -137,7 +137,7 @@ if (!checkCatalog(catalog)) fail(rel(catalogFile), formatErrors(checkCatalog.err
 const validateEnvelope = ajv.getSchema(envelope.$id)
 const seen = new Set()
 // The semantic rules JSON Schema cannot state (spec p2/11 → Audit event, Coalescing).
-const COALESCED = new Set(['sign-in.failed', 'claim-link.redeem-failed', 'access.denied', 'vault-credential.read', 'platform-credential.read'])
+const COALESCED = new Set(['sign-in.failed', 'claim-link.redeem-failed', 'access.denied', 'vault-credential.read', 'platform-credential.read', 'service-token.issued'])
 function auditEventProblems(event, entry) {
   const { actor, user, target, client, details } = event.payload ?? {}
   const problems = []
@@ -350,7 +350,8 @@ for (const file of walk(join(root, 'packages'), (p) => p.endsWith('/platform/set
 
 // 7. The API prefix list (spec p1/08 Routing contract, finding 22). kn-core reserves each segment as
 // a collection name and serves its own static segments itself, so a listed segment that is the first
-// segment of a static `/api/<segment>/…` path in openapi/core/*.yaml is a mistake.
+// segment of a static `/api/<segment>/…` path in openapi/core/*.yaml (under the tenant server
+// `/{tenantSlug}`) is a mistake.
 const prefixesFile = join(root, 'public-api/api-prefixes.yaml')
 if (existsSync(prefixesFile)) {
   const doc = readData(prefixesFile)
@@ -358,7 +359,11 @@ if (existsSync(prefixesFile)) {
   if (!check(doc)) fail(rel(prefixesFile), formatErrors(check.errors))
   const coreStatic = new Set()
   for (const file of walk(join(root, 'openapi/core'), (p) => p.endsWith('.yaml'))) {
-    for (const path of Object.keys(readData(file).paths ?? {})) {
+    const api = readData(file)
+    // A root route (server `/`, such as the module JWKS of kn-dev spec p4/02 C6) is not under a
+    // tenant's `/{slug}/api/`, so it reserves no tenant segment.
+    if ((api.servers ?? []).every((server) => server.url === '/')) continue
+    for (const path of Object.keys(api.paths ?? {})) {
       const segment = path.split('/')[2]
       if (path.startsWith('/api/') && segment && !segment.startsWith('{')) coreStatic.add(segment)
     }

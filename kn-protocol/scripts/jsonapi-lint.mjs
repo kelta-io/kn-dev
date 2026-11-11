@@ -1,6 +1,9 @@
 #!/usr/bin/env node
 // The JSON:API lint (kn-dev spec p2/40 → The lint). For every OpenAPI operation under `/api/**`
-// and every operation tagged `x-kn-jsonapi: true` (kn-identity's two JSON:API routes) it checks:
+// and every operation tagged `x-kn-jsonapi: true` (kn-identity's two JSON:API routes) it checks
+// the rules below. An operation under `/api/**` tagged `x-kn-jsonapi: false` serves a document
+// another standard mandates instead (`x-kn-standard` names it: the module JWKS, RFC 7517, kn-dev
+// spec p4/02 C6) and is neither linted nor listed:
 //
 //   media-type      request and response content types are `application/vnd.api+json` only;
 //   no-content      a `204` has no content;
@@ -137,6 +140,13 @@ export function lintDocument({ file, doc }) {
       if (!path.startsWith('/api/') && op['x-kn-jsonapi'] !== true) continue
       const where = `${file} ${method.toUpperCase()} ${path}`
       const fail = (rule, message) => failures.push(`${where}: [${rule}] ${message}`)
+      if (op['x-kn-jsonapi'] === false) {
+        // A document another standard mandates (kn-dev CLAUDE.md rule 2), such as the module JWKS
+        // (RFC 7517): it names the standard and is left out of the operations list.
+        const standard = op['x-kn-standard']
+        if (!(typeof standard === 'string' && standard.trim() !== '')) fail('document', 'x-kn-jsonapi: false needs x-kn-standard naming the standard the document follows')
+        continue
+      }
       if (!ALLOWED_METHODS.includes(method)) fail('method', `${method.toUpperCase()} is not a JSON:API method (GET, POST, PATCH, DELETE only)`)
       if (!CALLERS.has(op['x-kn-caller'])) fail('caller', `x-kn-caller must be member, admin or platform, got ${JSON.stringify(op['x-kn-caller'])}`)
       if (typeof op.operationId !== 'string' || op.operationId === '') fail('caller', 'operationId is required: the operations list names each operation by it')

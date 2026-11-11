@@ -20,7 +20,11 @@
     "properties": {
       "clientId": {
         "type": "string",
-        "pattern": "^[A-Za-z0-9._-]{1,100}$"
+        "pattern": "^[A-Za-z0-9._-]{1,100}$",
+        "not": {
+          "const": "kn-module-host"
+        },
+        "description": "`kn-module-host` is reserved: it is the client of every service principal's token (kn-dev spec p4/02 C21), issued only by the internal grant."
       },
       "name": {
         "type": "string",

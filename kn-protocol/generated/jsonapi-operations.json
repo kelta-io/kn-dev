@@ -327,6 +327,82 @@
     {
       "server": "/{tenantSlug}",
       "method": "GET",
+      "path": "/api/admin/module-signing-key-rotations",
+      "operationId": "listModuleSigningKeyRotations",
+      "caller": "platform",
+      "body": false,
+      "families": [
+        "filter",
+        "page"
+      ],
+      "familyParameters": [
+        "filter[purpose]",
+        "page[number]",
+        "page[size]"
+      ],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/platform-admin.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/admin/module-signing-key-rotations",
+      "operationId": "rotateModuleSigningKey",
+      "caller": "platform",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 201,
+      "file": "openapi/core/platform-admin.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/admin/module-signing-key-rotations/{id}",
+      "operationId": "getModuleSigningKeyRotation",
+      "caller": "platform",
+      "body": false,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/platform-admin.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/admin/module-signing-keys",
+      "operationId": "listModuleSigningKeys",
+      "caller": "platform",
+      "body": false,
+      "families": [
+        "filter"
+      ],
+      "familyParameters": [
+        "filter[purpose]"
+      ],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/platform-admin.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/admin/module-signing-keys/{id}",
+      "operationId": "getModuleSigningKey",
+      "caller": "platform",
+      "body": false,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/platform-admin.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
       "path": "/api/admin/platform-admins",
       "operationId": "listPlatformAdmins",
       "caller": "platform",

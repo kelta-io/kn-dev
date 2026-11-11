@@ -853,6 +853,36 @@ codes:
     detail: "The record refused the approval's '<outcome>' field updates"
     since: p3/11
     description: "The record write of an outcome's field updates (`submit`, `approve`, `reject` or `recall`) was refused by the write pipeline: a validation rule, a required or unique check, a field's type (kn-dev spec p3/11 C9). `meta.outcome` is the outcome and `meta.code` the pipeline's code; no pointer and no value, since the caller sent no record document. The whole action is refused and nothing is written; an approvals admin's cancel always frees the request."
+  - code: MANAGED_BY_MODULE
+    status: 403
+    title: Forbidden
+    detail: "Service principals are managed by their module"
+    since: p4/02
+    description: "A write through the users or profiles API to a service principal (a `SERVICE` user), its service profile (`servicePrincipal: true`) or that profile's system, object or field grant rows, by any caller, a platform admin included; or an assignment of a service profile to another user (kn-dev spec p4/02 C14, C15). Only the module host writes them. Nothing is written."
+  - code: ROTATION_TOO_SOON
+    status: 409
+    title: Conflict
+    detail: "The signing key was rotated too recently"
+    since: p4/02
+    description: "`POST /api/admin/module-signing-key-rotations` (or `kn modules keys rotate`) for a purpose whose last rotation of any kind was less than `modules.signing.min-rotation-interval-seconds` ago, without `emergency` (kn-dev spec p4/02 C3, C5). Nothing is rotated: a replica that has not reloaded yet may still sign with the key a second rotation would discard."
+  - code: MODULE_SIGNING_UNAVAILABLE
+    status: 503
+    title: Service Unavailable
+    detail: "Module calls cannot be signed"
+    since: p4/02
+    description: "A module call's outcome (kn-dev spec p4/02 C8): `platform.public-base-url` is blank, so the module issuer is unknown, or the `module-call` ring has no usable `current` key. The call is not sent. Slices p4/04 and p4/05 record it on the call."
+  - code: MODULE_TOKEN_UNAVAILABLE
+    status: 503
+    title: Service Unavailable
+    detail: "The module's access token is unavailable"
+    since: p4/02
+    description: "A module call's outcome (kn-dev spec p4/02 C22): the request for the install's principal token failed, timed out or was refused. Transient: slices p4/04 and p4/05 retry it. The call is never sent without its token."
+  - code: MODULE_CALL_INVALID
+    status: 422
+    title: Unprocessable Entity
+    detail: "The module call's path is not valid"
+    since: p4/02
+    description: "A module call's outcome (kn-dev spec p4/02 C9): the path below the base URL has a `.` or `..` segment or an encoded `/` or `\\` (`%2F`, `%5C`), so it could leave the base path. The call is neither signed nor sent."
 constraints:
   - code: maxBytes
     since: p1/04

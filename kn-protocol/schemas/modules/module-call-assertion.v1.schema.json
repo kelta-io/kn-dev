@@ -1,0 +1,81 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.kelta.io/kn-protocol/schemas/modules/module-call-assertion.v1.schema.json",
+  "title": "Module call assertion v1 (header and claims)",
+  "description": "The JWT core signs for one module call and sends as `Authorization: Bearer` (kn-dev spec p4/02 C7, C8): a compact JWS whose JOSE header is `$defs/header` and whose payload is `$defs/claims`, signed ES256 with the `module-call` ring's `current` key and verifiable against `{iss}/.well-known/jwks.json`. A new assertion is signed for each call (a retry is a new call). A module verifies it with the checks M1–M13 of `module/openapi.yaml` → Authenticating the platform, in order; `schemas/modules/module-call-vectors.json` carries a fixed key, requests, assertions and the expected result of each check. Not the edge's internal `Kn-Assertion`.",
+  "type": "object",
+  "required": ["header", "claims"],
+  "additionalProperties": false,
+  "properties": {
+    "header": { "$ref": "#/$defs/header" },
+    "claims": { "$ref": "#/$defs/claims" }
+  },
+  "$defs": {
+    "header": {
+      "type": "object",
+      "description": "C7. No `jku`, `jwk`, `x5u`, `x5c` or `crit`: a module ignores the first four and refuses `crit` (M2).",
+      "required": ["alg", "kid", "typ"],
+      "additionalProperties": false,
+      "properties": {
+        "alg": { "const": "ES256" },
+        "kid": { "type": "string", "pattern": "^[A-Za-z0-9_-]{43}$", "description": "The signing key's RFC 7638 thumbprint." },
+        "typ": { "const": "kn-module-call+jwt", "description": "RFC 8725 §3.11 explicit typing; a module compares it case-insensitively." }
+      }
+    },
+    "caller": {
+      "type": "object",
+      "description": "The user whose action caused the call (C8): information for the module, no authority. The call's token is the principal's whoever caused it. Slices p4/04–p4/07 decide which calls set it.",
+      "required": ["sub", "user_type"],
+      "additionalProperties": false,
+      "properties": {
+        "sub": { "type": "string", "format": "uuid" },
+        "user_type": { "enum": ["INTERNAL", "PORTAL", "SERVICE"] },
+        "source": { "type": "string", "pattern": "^[a-z][a-z0-9_-]{0,31}$", "description": "An open set: `initiator`, `run_as`, `owner` on a flow's action; absent off a flow." }
+      }
+    },
+    "claims": {
+      "type": "object",
+      "required": ["iss", "aud", "sub", "tenant_id", "tenant_slug", "kpv", "htm", "htu", "body_sha256", "iat", "exp", "jti"],
+      "additionalProperties": false,
+      "properties": {
+        "iss": { "type": "string", "format": "uri", "description": "`{platform.public-base-url}/api/modules`." },
+        "aud": { "type": "string", "format": "uri", "description": "The install's base URL, normalized by C9 (slice p4/01 stores it so): scheme and host lower case, IDNA A-labels, no userinfo, query or fragment, no default port, no trailing slash, the path's percent-encoding as given." },
+        "sub": { "type": "string", "format": "uuid", "description": "The install id." },
+        "tenant_id": { "type": "string", "format": "uuid" },
+        "tenant_slug": { "type": "string", "minLength": 1, "maxLength": 63 },
+        "kpv": { "const": 2, "description": "The module protocol version." },
+        "htm": { "type": "string", "pattern": "^[A-Z]+$", "description": "The request method." },
+        "htu": { "type": "string", "format": "uri", "description": "The base URL, then the request path below it, then `?` and the query when there is one, exactly as on the request line (C9)." },
+        "body_sha256": { "type": "string", "pattern": "^[A-Za-z0-9_-]{43}$", "description": "base64url (unpadded) SHA-256 of the body bytes as sent; of the empty string when there is no body (C10)." },
+        "hct": { "type": "string", "maxLength": 256, "description": "The `Content-Type` value; present exactly when the call has a body." },
+        "idk": { "type": "string", "maxLength": 256, "description": "The `Idempotency-Key` value; present exactly when the call carries one." },
+        "ath": { "type": "string", "pattern": "^[A-Za-z0-9_-]{43}$", "description": "base64url (unpadded) SHA-256 of the `Kn-Access-Token` value (RFC 9449 §4.2's `ath`); present exactly when the call carries one." },
+        "iat": { "type": "integer", "minimum": 0 },
+        "exp": { "type": "integer", "minimum": 0, "description": "`iat + modules.assertion.lifetime-seconds` (10–60, default 30)." },
+        "jti": { "type": "string", "format": "uuid", "description": "A random UUIDv4, new for each call." },
+        "caller": { "$ref": "#/$defs/caller" }
+      }
+    }
+  },
+  "examples": [
+    {
+      "header": { "alg": "ES256", "kid": "oKIywvGUpTVTyxMQ3bwIIeQUudfr_CkLMjCE19ECD-U", "typ": "kn-module-call+jwt" },
+      "claims": {
+        "iss": "https://app.example.com/api/modules",
+        "aud": "https://modules.example.com/example/api",
+        "sub": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0806",
+        "tenant_id": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0701",
+        "tenant_slug": "acme",
+        "kpv": 2,
+        "htm": "POST",
+        "htu": "https://modules.example.com/example/api/lifecycle/installed",
+        "body_sha256": "47DEQpj8HBSa-_TImW-5JCeuQeRkm5NMpJWZG3hSuFU",
+        "hct": "application/json",
+        "ath": "fUHyO2r2Z3DZ53EsNrWBb0xWXoaNy59IiKCAqksmQEo",
+        "iat": 1762851600,
+        "exp": 1762851630,
+        "jti": "5b0c1e8a-3d2f-4a6b-9c7e-1f2a3b4c5d6e"
+      }
+    }
+  ]
+}

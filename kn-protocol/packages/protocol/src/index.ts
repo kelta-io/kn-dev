@@ -845,6 +845,8 @@ export type Permission = {
   platformOnly?: boolean;
   /** True: holding it opens the setup area (kn-dev spec p2/41 → Views gain an area). A `ui-routes` row of area `setup` must list at least one setup-grade permission and only those (`routeSetupPermission`), and setup access, the manifest and setup-view admission count only these names, read from the embedded catalog, never from a database row. Core's catalog seeds it true on every permission except the four ordinary users hold (`API_ACCESS`, `MANAGE_LISTVIEWS`, `VIEW_CREDENTIALS`, `MANAGE_APPROVALS`); a module states it on each of its rows. Package data tied to code: not configurable, so no edit can open admin code to a member. */
   setupGrade: boolean;
+  /** False: a module's manifest may not grant it to the install's service principal (kn-dev spec p4/02 C15a); slice p4/03's plan refuses it. Core's catalog seeds it false on `MANAGE_USERS`, `MANAGE_DELEGATED_ADMINS`, `MANAGE_CONNECTED_APPS`, `MANAGE_CREDENTIALS`, `MANAGE_WORKFLOWS` and `MANAGE_TENANTS`, the permissions that would let a principal create a credential or an identity, change another user, or act as one; a module's own rows are grantable unless they say otherwise. Package data, not a list in code. */
+  serviceGrantable?: boolean;
   /** The record actions holding the permission grants on every data (non-system) collection of the tenant (spec p2/04 → Access model, step 4). */
   dataActions?: ("read" | "create" | "edit" | "delete")[];
 };
