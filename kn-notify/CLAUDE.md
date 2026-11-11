@@ -84,7 +84,7 @@ and the credential-test handler in `src/api.rs` are security paths: CODEOWNERS r
   core timeout, refusal codes, rotated secret) and `credential_test::it` run against the
   in-process relay and vault stand-in of `src/test_smtp.rs` with the test-only CA and
   `localhost` certificate in `tests/fixtures/*.test-only.pem`.
-- **Pins**: kn-sdk-rust v0.27.1 and kn-core v0.48.0 (spec p3/04's retention types, the module job
+- **Pins**: kn-sdk-rust v0.27.1 and kn-core v0.49.0 (spec p3/04's retention types, the module job
   port and `core.flow-runs.retention`; spec p3/08's wait states; spec p3/09's event triggers;
   spec p3/15's git connector; spec p3/06's record tools; spec p3/11's approvals; spec p3/14's
   inbound webhooks; spec p3/10's module tool port; spec p3/07's record triggers; spec p3/12's
