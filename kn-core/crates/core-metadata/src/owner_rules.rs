@@ -1,6 +1,7 @@
-//! The owner configuration rules (spec p2/25 R11, C18, C19): a validator on `collections` and a
-//! validator and delete guard on `fields`. `collections.ownerField` is deliberately no `x-kn-ref`:
-//! audit field rows are written after their collection, so `createdBy` is accepted by name here.
+//! The owner configuration rules (spec p2/25 R11, C18, C19): a normalizer and a validator on
+//! `collections`, and a validator and delete guard on `fields`. `collections.ownerField` is
+//! deliberately no `x-kn-ref`: audit field rows are written after their collection, so
+//! `createdBy` is accepted by name here.
 
 use std::sync::Arc;
 
@@ -12,7 +13,7 @@ use uuid::Uuid;
 
 use crate::definitions::text;
 use crate::error::{FieldError, WriteError};
-use crate::hooks::{DeleteGuard, HookContext, HooksBuilder, StoredRead, Trigger, ValidatorHook};
+use crate::hooks::{DeleteGuard, HookContext, HooksBuilder, NormalizeHook, StoredRead, Trigger, ValidatorHook};
 use crate::store::{Record, Tx, on_conn};
 
 /// `400`: the owner field does not satisfy R11.
@@ -39,6 +40,7 @@ const OWNER_OF: &str = "SELECT owner_field, owner_scope FROM collection WHERE te
 pub fn bind(builder: HooksBuilder) -> HooksBuilder {
     let rules = Arc::new(OwnerRules);
     builder
+        .normalize(COLLECTIONS, NAME, rules.clone())
         .validator(COLLECTIONS, NAME, rules.clone())
         .validator(FIELDS, NAME, rules.clone())
         .delete_guard(FIELDS, NAME, rules)
@@ -128,6 +130,36 @@ impl OwnerRules {
         } else {
             Ok(refused("active", INVALID_OWNER_FIELD, invalid_field(name)))
         }
+    }
+}
+
+/// R11: a sent scope outside the enum is `INVALID_OWNER_SCOPE`. The field's `enum` (the
+/// collections schema's, spec p2/25 §7) would refuse it with `enum` at stage 7, so this runs first.
+impl NormalizeHook for OwnerRules {
+    fn normalize<'a>(
+        &'a self,
+        _context: HookContext<'a>,
+        _before: Option<&'a Record>,
+        body: &'a mut Record,
+    ) -> Result<(), WriteError> {
+        match body.get("ownerScope") {
+            None | Some(serde_json::Value::Null) => Ok(()),
+            Some(serde_json::Value::String(scope)) if SCOPES.contains(&scope.as_str()) => Ok(()),
+            Some(sent) => {
+                let shown = sent.as_str().map_or_else(|| sent.to_string(), str::to_owned);
+                let message = format!("Unknown owner scope '{shown}'; expected NONE, PORTAL or ALL");
+                Err(WriteError::Validation(refused(
+                    "ownerScope",
+                    INVALID_OWNER_SCOPE,
+                    message,
+                )))
+            }
+        }
+    }
+
+    fn reads(&self, _collection: &Collection) -> Vec<StoredRead> {
+        // It judges the sent value alone.
+        Vec::new()
     }
 }
 

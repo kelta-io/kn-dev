@@ -6,9 +6,14 @@
 #
 #   scripts/vendor-protocol-schemas.sh [<kn-protocol checkout>] [<ref>]
 #
-# Defaults: ../kn-protocol and origin/main (fetched first). The generated config type schemas
-# (schemas/config/types/) go the other way: kn-core writes them (KN_UPDATE_DOCS=1) and kn-protocol
-# publishes the copies.
+# Defaults: ../kn-protocol and origin/main (fetched first).
+#
+# It also copies kn-protocol's published copies of the schemas kn-core generates: every
+# config/types/<type>.v1.schema.json, metadata/package.v1.schema.json and
+# metadata/field-type.v1.schema.json (spec p2/08 -> Publishing). kn-core's tests compare each
+# generated schema with these files, so a generated schema that kn-protocol does not publish fails
+# here. KN_UPDATE_DOCS=1 writes the generated files to copy to kn-protocol; land them there first,
+# then run this script.
 set -euo pipefail
 
 protocol="${1:-../kn-protocol}"
@@ -68,6 +73,14 @@ if [[ "$ref" == origin/* ]]; then
   git -C "$protocol" fetch --quiet origin
 fi
 git -C "$protocol" rev-parse --verify "$ref^{commit}" >/dev/null
+
+# The published copies of kn-core's generated schemas.
+files+=(metadata/package.v1.schema.json metadata/field-type.v1.schema.json)
+rm -f schemas/config/types/*.v1.schema.json
+while IFS= read -r path; do
+  files+=("${path#schemas/}")
+done < <(git -C "$protocol" ls-tree --name-only "$ref" schemas/config/types/ | grep '\.v1\.schema\.json$')
+
 for file in "${files[@]}"; do
   mkdir -p "schemas/$(dirname "$file")"
   git -C "$protocol" show "$ref:schemas/$file" > "schemas/$file"

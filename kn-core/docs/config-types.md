@@ -16,8 +16,12 @@ The published config schema embeds the full resource, including definitions need
 
 Adding one needs no code here: declare its references (below), run
 `KN_UPDATE_DOCS=1 cargo nextest run -p kn-core published_config_schemas_are_generated`, accept
-the `core_metadata::schema` snapshot, and copy `schemas/config/types/<type>.v1.schema.json` to
-kn-protocol. The acceptance suite (`acceptance/metadata-contract/`) needs a builder for it.
+the `core_metadata::schema` snapshot, copy `schemas/config/types/<type>.v1.schema.json` to
+kn-protocol and land it there, then run `scripts/vendor-protocol-schemas.sh`. The files under
+`schemas/config/types/` are kn-protocol's published copies: the test fails while a generated
+schema differs from its copy, so any change to a config type's schema (a field, a description,
+an embedded kn-protocol schema) goes to kn-protocol first. The acceptance suite
+(`acceptance/metadata-contract/`) needs a builder for it.
 
 ## The item form
 

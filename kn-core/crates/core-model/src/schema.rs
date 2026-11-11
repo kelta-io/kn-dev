@@ -1,8 +1,8 @@
 //! The JSON Schemas of the package format and of a `field-types` record, generated from the
 //! Rust types (spec p1/03 → Contracts touched). kn-protocol holds the published copies
 //! (`schemas/metadata/package.v1.schema.json`, `schemas/metadata/field-type.v1.schema.json`);
-//! kn-core checks in the same files under `schemas/metadata/` and a test fails when either is
-//! stale (`KN_UPDATE_DOCS=1` rewrites them). Each schema carries the core package's own files
+//! `scripts/vendor-protocol-schemas.sh` copies them to `schemas/metadata/` and a test fails when
+//! either differs from the generated one (`KN_UPDATE_DOCS=1` writes them, to copy to kn-protocol). Each schema carries the core package's own files
 //! as `examples`, so kn-protocol's validator checks them too.
 
 use core_catalogs::FieldTypeEntry;

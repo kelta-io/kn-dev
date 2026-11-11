@@ -9,6 +9,7 @@ activity-sources delete-guard reference-guard
 approval-processes validator reference-guard
 approval-processes delete-guard reference-guard
 collections access ddl-lock-first
+collections normalize owner-rules
 collections normalize user-definitions
 collections validator system-definition-guard
 collections validator owner-rules

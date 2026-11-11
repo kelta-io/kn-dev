@@ -125,6 +125,8 @@ fn kernel_matches_reference() {
                 let fields = expected["fields"].as_array_mut().unwrap();
                 let at = fields.iter().position(|f| f["name"] == "ownerScopeReads").unwrap() + 1;
                 fields.insert(at, flow);
+                // Spec p2/25 §7, C18: `ownerScope` is the exact enum.
+                field_mut(&mut expected, "ownerScope").insert("enumValues".into(), json!(["NONE", "PORTAL", "ALL"]));
             }
             // Spec p1/07 Q6: `immutable` and `columnName` are new kernel fields.
             "fields" => {

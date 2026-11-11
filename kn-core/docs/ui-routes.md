@@ -124,8 +124,10 @@ keys.
 
 Append a row to `metadata/system/records/ui-routes.json` (a module: to its package's
 `records/ui-routes.json`), run `cargo test -p core-model ui_routes`, then
-`KN_UPDATE_DOCS=1 cargo test -p core-model` and copy `schemas/metadata/` to kn-protocol (its
-package schema's examples carry the core files). A new page component key needs the shell's
+`KN_UPDATE_DOCS=1 cargo test -p core-model`, copy `schemas/metadata/package.v1.schema.json`
+to kn-protocol (its examples carry the core files) and land it there, then run
+`scripts/vendor-protocol-schemas.sh`: the test compares the generated schema with kn-protocol's
+copy. A new page component key needs the shell's
 registry entry too (kn-shell), or, for a setup page, an entry in kn-shell's
 `mfe/setup/exposes.json` and a descriptor in the generated catalog. Copy that catalog through
 kn-protocol and run `scripts/vendor-component-catalog.sh`; use exact source commits during

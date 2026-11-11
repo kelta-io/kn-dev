@@ -393,9 +393,12 @@ fn collections_collection() -> CollectionSpec {
                     "Field holding the owning user's id (a lookup to users, or createdBy); empty when records are \
                      not owned.",
                 ),
+                // Spec p2/25 §7, C18: the exact enum. An unknown value answers
+                // `INVALID_OWNER_SCOPE` (R11), from core-metadata's owner rules.
                 field("ownerScope", "STRING")
                     .max(10)
                     .default_value(json!("NONE"))
+                    .one_of(&["NONE", "PORTAL", "ALL"])
                     .access()
                     .describe(
                         "Who sees and changes only their own records: NONE, PORTAL (portal members) or ALL \

@@ -10,9 +10,10 @@ use core_metadata::config::ConfigTypes;
 const ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
 const TYPES: &str = "schemas/config/types";
 
-/// Spec p2/08 → Publishing: `schemas/config/types/<type>.v1.schema.json` (copied to kn-protocol)
-/// is each core config type's generated schema in canonical pretty form, and nothing else is
-/// there. `KN_UPDATE_DOCS=1` rewrites the files.
+/// Spec p2/08 → Publishing: `schemas/config/types/<type>.v1.schema.json`, kn-protocol's published
+/// copy (`scripts/vendor-protocol-schemas.sh`), is each core config type's generated schema in
+/// canonical pretty form, and nothing else is there. `KN_UPDATE_DOCS=1` writes the generated
+/// files, to copy to kn-protocol before this change ships.
 #[test]
 fn published_config_schemas_are_generated() {
     let types = ConfigTypes::new(Arc::new(crate::wiring::registry().unwrap()));
@@ -32,8 +33,8 @@ fn published_config_schemas_are_generated() {
         let on_disk = std::fs::read_to_string(&path).unwrap_or_default();
         assert!(
             on_disk == generated,
-            "{TYPES}/{name} is stale: run KN_UPDATE_DOCS=1 cargo test -p kn-core published_config_schemas, and copy \
-             it to kn-protocol"
+            "{TYPES}/{name} differs from the generated schema: run KN_UPDATE_DOCS=1 cargo test -p kn-core \
+             published_config_schemas, copy it to kn-protocol, then run scripts/vendor-protocol-schemas.sh"
         );
         expected.insert(name);
     }

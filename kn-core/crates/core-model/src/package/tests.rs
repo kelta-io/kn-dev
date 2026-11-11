@@ -28,7 +28,8 @@ fn check_generated(relative: &str, generated: &str) {
     let on_disk = std::fs::read_to_string(&path).unwrap_or_default();
     assert!(
         on_disk == generated,
-        "{relative} is stale: run KN_UPDATE_DOCS=1 cargo test -p core-model, and copy it to kn-protocol"
+        "{relative} differs from the generated schema: run KN_UPDATE_DOCS=1 cargo test -p core-model, copy it to \
+         kn-protocol, then run scripts/vendor-protocol-schemas.sh"
     );
 }
 
