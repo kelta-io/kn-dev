@@ -3483,8 +3483,10 @@
     - "kn-acc:api/tests/endpoints/modules-modules.spec.ts › Endpoints: /api/modules (installed modules) › POST /api/modules/webhooks/{tenantId}/{moduleId}"
     - "kn-acc:api/tests/endpoints/modules-modules.spec.ts › Endpoints: /api/modules (installed modules) › POST /api/modules/{moduleId}/x/**"
     - "kn-acc:api/tests/endpoints/modules-modules.spec.ts › Endpoints: /api/modules (installed modules) › PUT /api/modules/{moduleId}/x/**"
+    - "kn-dev:acceptance/modules/tests/wasm-runtime.spec.ts"
   notes: |
     planned: slice p4/04
+    planned: slice p4/11
     finding: module routes declare no permission; the circuit breaker is per pod.
 
 - id: core.modules.event-delivery
