@@ -525,7 +525,20 @@ test.describe('P3.13 flow designer', forSlice('p3/13'), () => {
       await schedules.getByLabel(/^Cron/).fill('0 3 * * *');
       await schedules.getByLabel(/^Time zone/).fill('UTC');
       await schedules.getByLabel(/^Run as/).fill(adminLogin());
-      const created = page.waitForResponse((reply) => reply.request().method() === 'POST' && /\/api\/scheduled-jobs(\?|$)/.test(reply.url()));
+      // The save posts once and never retries (a write). In gate 43023081834 no POST reached core
+      // and the unbounded wait used the whole test budget, so the wait is bounded and reports what
+      // the browser saw: a failed request and the form's refusal.
+      const isSchedulePost = (method: string, url: string) => method === 'POST' && /\/api\/scheduled-jobs(\?|$)/.test(url);
+      const failures: string[] = [];
+      page.on('requestfailed', (req) => {
+        if (isSchedulePost(req.method(), req.url())) failures.push(req.failure()?.errorText ?? 'failed');
+      });
+      const created = page
+        .waitForResponse((reply) => isSchedulePost(reply.request().method(), reply.url()), { timeout: 60_000 })
+        .catch(async (error: unknown) => {
+          const shown = await schedules.getByRole('alert').allTextContents();
+          throw new Error(`no answer to the schedule's POST: request failures ${JSON.stringify(failures)}, form ${JSON.stringify(shown)}`, { cause: error });
+        });
       await schedules.getByTestId('flow-schedule-save').click();
       expect((await created).status()).toBe(201);
       const jobs = await flowRunSchedules(request, name);
