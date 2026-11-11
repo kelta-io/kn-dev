@@ -11,26 +11,35 @@ const PACKAGE = /^(core|module:[a-z][a-z0-9-]*|bundle:[a-z][a-z0-9-]*)$/;
 
 test.describe('config items', forSlice('p2/08'), () => {
   test('every item is its item form and validates against its type schema', async ({ request }) => {
-    // It reads every item of every type, which a gate stack holds many of by now.
+    // It reads every item of every type, which a gate stack holds many of by now. The checks
+    // collect problems and assert once: an `expect` per value, each a reported step, took
+    // Phase 3's catalog past ten minutes (gate 42976224571), while reading it takes 26 s.
     test.setTimeout(600_000);
+    const problems: string[] = [];
     for (const t of await configTypes(request)) {
       const { schema } = await typeSchema(request, t.name);
       const validate = compileSchema(schema);
       const props = schema.properties as JsonObject;
       for (const it of await items(request, t.name)) {
         const where = `${t.name}/${it.key}`;
-        expect(it.type, where).toBe(t.name);
-        expect(validate(it.content), `${where}: ${JSON.stringify(validate.errors ?? [])}`).toBe(true);
-        for (const name of ['id', 'tenantId', ...AUDIT]) expect(it.content, `${where} has no ${name}`).not.toHaveProperty(name);
+        if (it.type !== t.name) problems.push(`${where}: type ${it.type}`);
+        if (!validate(it.content)) problems.push(`${where}: ${JSON.stringify(validate.errors ?? [])}`);
+        for (const name of ['id', 'tenantId', ...AUDIT]) {
+          if (Object.hasOwn(it.content, name)) problems.push(`${where} has ${name}`);
+        }
         for (const [name, value] of Object.entries(it.content)) {
-          expect(value, `${where}.${name} is not null`).not.toBeNull();
+          if (value === null) problems.push(`${where}.${name} is null`);
           const p = props[name];
-          expect(isRecord(p), `${where}.${name} is a property of the schema`).toBe(true);
-          expect((p as JsonObject).readOnly, `${where}.${name} is not read-only`).toBeUndefined();
-          expect((p as JsonObject)['x-kn-derived'], `${where}.${name} is not derived`).toBeUndefined();
+          if (!isRecord(p)) {
+            problems.push(`${where}.${name} is not a property of the schema`);
+            continue;
+          }
+          if (p.readOnly !== undefined) problems.push(`${where}.${name} is read-only`);
+          if (p['x-kn-derived'] !== undefined) problems.push(`${where}.${name} is derived`);
         }
       }
     }
+    expect(problems).toEqual([]);
   });
 
   test('every key is R30 over the content, keys are unique and sorted', async ({ request }) => {

@@ -47,6 +47,9 @@ test.describe('Routes from data', () => {
 
   test('every seeded route renders under the workspace slug', async ({ page }) => {
     const rows = (await routeRows(page.request)).filter((row) => row.enabled && !row.path.includes(':'));
+    // Each route renders in about 1.6 s; Phase 3's seeds (45 static routes, 29 in Phase 2) took the
+    // walk past the suite's 60 s test budget (gate 42976224571). The budget grows with the rows.
+    test.setTimeout(30_000 + rows.length * 3_000);
     expect(rows.map((row) => row.name)).toEqual(expect.arrayContaining(['core.app.home', 'core.setup', 'core.collections']));
     for (const row of rows) {
       await page.goto(tenantPath(row.path === '/' ? '' : row.path));
