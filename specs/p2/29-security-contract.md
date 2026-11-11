@@ -405,9 +405,11 @@ A view of area `setup`, and every safe-mode view, departs from this section in e
 p2/41 → Setup views and the watch lists: it may paint on a fresh HTTP admission with no ack, re-admitting
 by render at each recheck tick (ceiling 300 seconds), and any tick that does not answer 200 closes the
 gate, so the revocation bound while unwatched is one interval; its watch closes
-only on its own inputs; reason `refresh` means this view's content changed and re-reads in place; a
-close keeps the host's drafts for the same tenant, principal, sign-in session, route, params, view and
-node. `access`, `resync`, `unavailable` and `denied` still unmount at once. App views keep every rule below.
+only on its own inputs; reason `refresh` means this view's content changed and re-reads in place;
+reason `resync` re-reads in place too, the painted tree kept until the fresh admission answers and for at
+most 10 seconds after the `resync` (p2/41 D10); a close keeps the host's drafts for the same tenant,
+principal, sign-in session, route, params, view and node. `access`, `unavailable` and `denied` still
+unmount at once. App views keep every rule below.
 
 ### Browser generation and clearing rules
 
@@ -416,11 +418,13 @@ control/consumer source and action completion captures
 `(workspaceGeneration, principalSessionGeneration, socketGeneration, subscriptionId,
 watchGeneration, localViewGeneration, requestedView)`.
 
-On EVERY view.invalidated reason (refresh, access AND resync), view.unavailable, deny,
+On EVERY view.invalidated reason (refresh, access AND resync; a view of area `setup` re-reads in
+place on refresh and on resync, above), view.unavailable, deny,
 resync/gap, follower loss/disconnect, relevant token/principal
 change, or route/tenant switch: synchronously increment local generation and close the view gate;
 unmount the old tree, clear source values/state/dialogs and abort pending reads BEFORE starting
-re-admission. No keepPreviousData/last-good tree while authorization is uncertain. Existing
+re-admission. No keepPreviousData/last-good tree while authorization is uncertain (the one exception: a setup
+view's bounded `resync` re-read, p2/41 D10). Existing
 provider.collectionDropped no-op and stale-query invalidation are insufficient. A purely
 local loading/error shell may remain; it contains no prior definition or data.
 
@@ -469,7 +473,7 @@ private deterministic pause seams may be cfg(test), never public fault/debug end
 | G11 | Missing/overflowed counter, unsupported schema, absent limit key, oversized catalog or invalid source digest | Closed readiness/read503; no default widening, partial catalog or cache repair on request. Core migration/lifecycle tests. |
 | G12 | Conditional GET matching W after grant/profile/API_ACCESS revoke | Full fresh admission rejects; never304 based on string equality alone. Core HTTP. |
 | G13 | Commit view revoke between provisional subscription and ack | Watch routed before ack; ticket/sequence check prevents lost revoke or late ack reopening. Real Core hub/socket race. |
-| G14 | Every refresh/access/resync invalidation and view.unavailable while old tree visible; non-ui-views permission/global-ceiling/catalog changes | Immediate close/increment/clear before recompute; healthy observed close within5s, late200/control/source response cannot paint. Actual authenticated browser/socket, both topologies. |
+| G14 | Every refresh/access/resync invalidation and view.unavailable while old tree visible; non-ui-views permission/global-ceiling/catalog changes | Immediate close/increment/clear before recompute (a setup view: `refresh` and `resync` re-read in place, `resync` within 10 s, p2/41 D10); healthy observed close within5s, late200/control/source response cannot paint. Actual authenticated browser/socket, both topologies. |
 | G15 | Broker gap/disconnect, unknown view-watch family, reconnect and token make-before-break | Gate clears; unsupported server stays unavailable; only new-socket current ack+fresh HTTP can repaint. No cached tree during resubscription. |
 | G16 | Delayed ack/200/control completion after refresh or unavailable, duplicate/reordered deny and socket-generation mix | Retired subscription IDs cannot reopen; new outstanding subscribe/current ack+HTTP required; sequence gap closes; a version is never authority. Protocol golden + socket/browser tests. |
 | G17 | Source/control request pending or dialog/mutation completion races observed revoke/principal switch | Tree/state/data/dialogs clear; no further source start or stale success toast; no mutation autoretry. SDK/browser generations. |
