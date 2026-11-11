@@ -405,7 +405,7 @@ A view of area `setup`, and every safe-mode view, departs from this section in e
 p2/41 → Setup views and the watch lists: it may paint on a fresh HTTP admission with no ack, re-admitting
 by render at each recheck tick (ceiling 300 seconds), and any tick that does not answer 200 closes the
 gate (a `503`, timeout or network failure within the 10 seconds below), so the revocation bound while
-unwatched is one interval plus 10 seconds; its watch closes only on its own inputs; reason `refresh`
+unwatched is one interval, plus the tick read's own retries and timeouts (p1/11), plus 10 seconds; its watch closes only on its own inputs; reason `refresh`
 means this view's content changed and re-reads in place; reason `resync`, `view.unavailable` and a render
 read answering `503`, a timeout or a network failure keep the painted tree while it is re-admitted, until a
 fresh admission answers 200 and for at most 10 seconds after the first of them (p2/41 D10); a `404`, a
@@ -421,8 +421,8 @@ control/consumer source and action completion captures
 watchGeneration, localViewGeneration, requestedView)`.
 
 On EVERY view.invalidated reason (refresh, access AND resync; a view of area `setup` re-reads in
-place on refresh, on resync and on view.unavailable, above, while the socket's `resync` frame, a gap,
-still unmounts it), view.unavailable, deny,
+place on refresh, and on resync and view.unavailable within 10 s, above, while the socket's `resync`
+frame, a gap, still unmounts it), view.unavailable, deny,
 resync/gap, follower loss/disconnect, relevant token/principal
 change, or route/tenant switch: synchronously increment local generation and close the view gate;
 unmount the old tree, clear source values/state/dialogs and abort pending reads BEFORE starting
