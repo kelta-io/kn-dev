@@ -108,8 +108,10 @@ guide and the code disagree, trust the code and fix this guide in the same PR.
     `crates/core-flows/src/webhooks.rs` and its `signature.rs`) and the verify-only `flows.webhook`
     capability (`crates/kn-core/src/vault/webhook.rs`, `crates/core-vault/src/capabilities.rs`);
     the module host, spec p4/02: kn-core `crates/core-modules/` (the signing rings, the module
-    call client, service principals and their token client) and `crates/core-wasm/` (spec p4/11),
-    kn-sdk-rust `crates/kn-jose/`, `crates/kn-service/src/assertion.rs` and `crates/kn-module/`
+    call client, service principals and their token client), the module JWKS handler
+    `crates/core-api/src/modules/`, the `kn modules keys` runner `crates/kn-core/src/modules/keys.rs`,
+    `crates/core-identity-data/src/signin.rs`, `users.rs` and `pats.rs` (`SERVICE` rows, the
+    sign-in lookup, PAT issuance) and `crates/core-wasm/` (spec p4/11), kn-sdk-rust `crates/kn-jose/`, `crates/kn-service/src/assertion.rs` and `crates/kn-module/`
     (spec p4/10)):
     CODEOWNERS +
     required human review, never auto-merge,
