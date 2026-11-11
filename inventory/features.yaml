@@ -3392,6 +3392,8 @@
     - "kn-acc:api/tests/endpoints/modules-modules.spec.ts › Endpoints: /api/modules (installed modules) › POST /api/modules/{moduleId}/disable"
     - "kn-acc:api/tests/endpoints/modules-modules.spec.ts › Endpoints: /api/modules (installed modules) › POST /api/modules/{moduleId}/enable"
     - "kn-acc:ui/tests/admin/integrations/modules.spec.ts"
+    - "kn-dev:acceptance/modules/tests/module-versions.spec.ts"
+    - "kn-dev:acceptance/modules/tests/platform-registry.spec.ts"
   notes: |
     planned: slice p4/01 (the registry half: module versions fetched once by URL and pinned by digest, the platform registry, the distribution's modules as seeded versions), slice p4/03 (the tenant half: installed modules, enable, disable, health, uninstall), slice p4/09 (the pages)
 
