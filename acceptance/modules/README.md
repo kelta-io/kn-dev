@@ -13,6 +13,14 @@ earlier phases' gates leave later-phase cases out by rule, and slice p4/15 adds 
 `acceptance/gate/p4.yaml` (with the gate runner image's `npm ci` of this suite and `env.sh`'s
 `kn-modules` variables).
 
+p4/11's 15 cases (`tests/wasm-runtime.spec.ts`, spec [p4/11](../../specs/p4/11-wasm-runtime.md)) are
+written: a module's wasm hook and validator in a write, their limits, and the install refusals of
+code. They typecheck and list; none has run, since nothing is built. Besides p4/11 they need slices
+p4/01, p4/02 and p4/03, because each case fetches the stub module by URL and installs it
+([`support/wasm.ts`](support/wasm.ts): the fetch is p4/01's route; its install helpers follow the
+Phase 4 README's shape until spec p4/03 fixes the routes), and the stub builds vendored in
+[`fixtures/wasm/`](fixtures/wasm/README.md).
+
 ## Environment
 
 As [`support/api.ts`](support/api.ts) documents: `API_BASE_URL` and `API_TOKEN` (a tenant A admin
@@ -98,3 +106,4 @@ reads this table as `kn-dev:acceptance/modules/<test>`.
 | Test | Inventory rows |
 |---|---|
 | `tests/service-principals.spec.ts` | `core.modules.signing-jwks`, `core.modules.service-principals` |
+| `tests/wasm-runtime.spec.ts` | `core.modules.invocation` |
