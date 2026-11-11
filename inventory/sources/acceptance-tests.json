@@ -1106,9 +1106,29 @@
     "tags": []
   },
   {
+    "id": "kn-dev:acceptance/modules/tests/module-versions.spec.ts",
+    "file": "acceptance/modules/README.md",
+    "line": 116,
+    "suite": "acceptance/modules",
+    "rows": [
+      "core.modules.registry"
+    ],
+    "tags": []
+  },
+  {
+    "id": "kn-dev:acceptance/modules/tests/platform-registry.spec.ts",
+    "file": "acceptance/modules/README.md",
+    "line": 117,
+    "suite": "acceptance/modules",
+    "rows": [
+      "core.modules.registry"
+    ],
+    "tags": []
+  },
+  {
     "id": "kn-dev:acceptance/modules/tests/service-principals.spec.ts",
     "file": "acceptance/modules/README.md",
-    "line": 108,
+    "line": 118,
     "suite": "acceptance/modules",
     "rows": [
       "core.modules.service-principals",
@@ -1119,7 +1139,7 @@
   {
     "id": "kn-dev:acceptance/modules/tests/wasm-runtime.spec.ts",
     "file": "acceptance/modules/README.md",
-    "line": 109,
+    "line": 119,
     "suite": "acceptance/modules",
     "rows": [
       "core.modules.invocation"

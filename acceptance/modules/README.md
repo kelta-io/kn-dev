@@ -6,9 +6,12 @@ module routes, module UI and the wasm sandbox. Kelta Next only. Every case is de
 `forSlice('p4/NN')` (`support/slices.ts`, the same file as every suite's), so it is tagged `@p4-NN`
 and skips until the stack under test has built that slice.
 
-**Status (2026-11-11):** the suite's scaffold, its module fixture, and slice p4/02's cases
-(`tests/service-principals.spec.ts`: 16, the 9 that need an install skip until p4/03 is built). The
-other slice extractors (p4/01 next) add theirs to `tests/`. The suite is in no gate list:
+**Status (2026-11-11):** the module fixture and the cases of three specified slices, which skip
+until each is built. Slice p4/01's 47 ([`specs/p4/01-manifest-registry.md`](../../specs/p4/01-manifest-registry.md),
+§6): `tests/module-versions.spec.ts` (a tenant admin's fetch by URL) and
+`tests/platform-registry.spec.ts` (the platform registry). Slice p4/02's 16
+(`tests/service-principals.spec.ts`; the 9 that need an install also wait for p4/03). Slice p4/11's
+19, below. The other slice extractors add theirs to `tests/`. The suite is in no gate list:
 earlier phases' gates leave later-phase cases out by rule, and slice p4/15 adds it to
 `acceptance/gate/p4.yaml` (with the gate runner image's `npm ci` of this suite and `env.sh`'s
 `kn-modules` variables).
@@ -84,6 +87,11 @@ p4/11 share it; no case reaches the internet.
   p3/05 C22), as they add the GitHub stand-in. Slice p4/01 builds this wiring; until then a case that
   fetches from the fixture cannot run.
 
+[`support/modules.ts`](support/modules.ts) builds on it. `publishModule(moduleFixture, options)`
+serves one module version in a fresh space: `kn-module.json`, the package document `kn-package.json`
+and a UI bundle `ui/ui-manifest.json` with one asset, every digest correct. Its options change one
+file's answer or the manifest, so a case can make one fault at a time.
+
 The fixture's own checks run without a stack: `npm run test:helpers` (the acceptance workflow runs
 it).
 
@@ -105,5 +113,7 @@ reads this table as `kn-dev:acceptance/modules/<test>`.
 
 | Test | Inventory rows |
 |---|---|
+| `tests/module-versions.spec.ts` | `core.modules.registry` |
+| `tests/platform-registry.spec.ts` | `core.modules.registry` |
 | `tests/service-principals.spec.ts` | `core.modules.signing-jwks`, `core.modules.service-principals` |
 | `tests/wasm-runtime.spec.ts` | `core.modules.invocation` |

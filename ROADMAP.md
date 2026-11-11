@@ -509,7 +509,7 @@ host allow-list separate from the SSRF guard, breaker → `DEGRADED`, UI pin by 
 
 | Need | v2 addition |
 |---|---|
-| Scopes + tiers | `scope: platform\|tenant`, `tier: system\|platform\|tenant`; platform modules come from the platform module registry |
+| Scopes + tiers | `tier: system\|platform\|tenant` (its scope follows: `tenant` is tenant-scoped, the others platform-scoped; spec p4/01 C4); a version lives in the platform module registry or in one tenant's own versions |
 | Execution mode per capability | `runtime: native\|wasm\|http` on each hook, validator, action, field type; a `wasm` entry points at a pinned component (`sha256`) implementing the `kn:extension` WIT world; sync hooks should be `wasm` |
 | Flow tools with a real palette | `actions[]` + `displayName`, `category`, `icon`, `description`, `inputSchema`, `outputSchema`, `configSchema` (validated at save), `ui.configEditor`, `idempotent`, `retry`; `GET /api/flows/step-catalog` |
 | Long-running tools | async actions: `202` + task token, `POST /api/modules/self/tasks/{token}`, flow state `WAITING_FOR_CALLBACK` (slice 9h) |
