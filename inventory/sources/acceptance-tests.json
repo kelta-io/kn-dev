@@ -503,7 +503,7 @@
   {
     "id": "kn-dev:acceptance/automation/tests/approvals-ui.spec.ts",
     "file": "acceptance/automation/README.md",
-    "line": 130,
+    "line": 145,
     "suite": "acceptance/automation",
     "rows": [
       "core.approvals.inbox"
@@ -513,7 +513,7 @@
   {
     "id": "kn-dev:acceptance/automation/tests/approvals.spec.ts",
     "file": "acceptance/automation/README.md",
-    "line": 129,
+    "line": 144,
     "suite": "acceptance/automation",
     "rows": [
       "core.approvals.processes",
@@ -524,7 +524,7 @@
   {
     "id": "kn-dev:acceptance/automation/tests/credentials.spec.ts",
     "file": "acceptance/automation/README.md",
-    "line": 123,
+    "line": 138,
     "suite": "acceptance/automation",
     "rows": [
       "core.tenancy.credentials-vault"
@@ -534,7 +534,7 @@
   {
     "id": "kn-dev:acceptance/automation/tests/email-step.spec.ts",
     "file": "acceptance/automation/README.md",
-    "line": 128,
+    "line": 143,
     "suite": "acceptance/automation",
     "rows": [
       "notify.email-alert-action"
@@ -544,7 +544,7 @@
   {
     "id": "kn-dev:acceptance/automation/tests/event-triggers.spec.ts",
     "file": "acceptance/automation/README.md",
-    "line": 127,
+    "line": 142,
     "suite": "acceptance/automation",
     "rows": [
       "core.flows.nats-triggers"
@@ -554,7 +554,7 @@
   {
     "id": "kn-dev:acceptance/automation/tests/flow-definitions.spec.ts",
     "file": "acceptance/automation/README.md",
-    "line": 120,
+    "line": 135,
     "suite": "acceptance/automation",
     "rows": [
       "core.flows.definitions",
@@ -565,7 +565,7 @@
   {
     "id": "kn-dev:acceptance/automation/tests/flow-designer.spec.ts",
     "file": "acceptance/automation/README.md",
-    "line": 131,
+    "line": 146,
     "suite": "acceptance/automation",
     "rows": [
       "core.flows.designer"
@@ -575,7 +575,7 @@
   {
     "id": "kn-dev:acceptance/automation/tests/flow-runs.spec.ts",
     "file": "acceptance/automation/README.md",
-    "line": 121,
+    "line": 136,
     "suite": "acceptance/automation",
     "rows": [
       "core.flows.engine",
@@ -587,7 +587,7 @@
   {
     "id": "kn-dev:acceptance/automation/tests/git-connector.spec.ts",
     "file": "acceptance/automation/README.md",
-    "line": 133,
+    "line": 148,
     "suite": "acceptance/automation",
     "rows": [],
     "tags": []
@@ -595,7 +595,7 @@
   {
     "id": "kn-dev:acceptance/automation/tests/record-tools.spec.ts",
     "file": "acceptance/automation/README.md",
-    "line": 124,
+    "line": 139,
     "suite": "acceptance/automation",
     "rows": [
       "core.flows.record-actions",
@@ -606,7 +606,7 @@
   {
     "id": "kn-dev:acceptance/automation/tests/record-triggers.spec.ts",
     "file": "acceptance/automation/README.md",
-    "line": 125,
+    "line": 140,
     "suite": "acceptance/automation",
     "rows": [
       "core.flows.record-triggers"
@@ -616,7 +616,7 @@
   {
     "id": "kn-dev:acceptance/automation/tests/retention.spec.ts",
     "file": "acceptance/automation/README.md",
-    "line": 122,
+    "line": 137,
     "suite": "acceptance/automation",
     "rows": [
       "core.flows.log-retention"
@@ -626,7 +626,7 @@
   {
     "id": "kn-dev:acceptance/automation/tests/scheduled-jobs.spec.ts",
     "file": "acceptance/automation/README.md",
-    "line": 119,
+    "line": 134,
     "suite": "acceptance/automation",
     "rows": [
       "core.flows.scheduled-jobs"
@@ -636,7 +636,7 @@
   {
     "id": "kn-dev:acceptance/automation/tests/wait-resume.spec.ts",
     "file": "acceptance/automation/README.md",
-    "line": 126,
+    "line": 141,
     "suite": "acceptance/automation",
     "rows": [
       "core.flows.wait-resume"
@@ -646,7 +646,7 @@
   {
     "id": "kn-dev:acceptance/automation/tests/webhooks.spec.ts",
     "file": "acceptance/automation/README.md",
-    "line": 132,
+    "line": 147,
     "suite": "acceptance/automation",
     "rows": [
       "core.flows.webhook-triggers"
@@ -1102,6 +1102,17 @@
     "suite": "acceptance/metadata-contract",
     "rows": [
       "core.metadata.dependency-graph"
+    ],
+    "tags": []
+  },
+  {
+    "id": "kn-dev:acceptance/modules/tests/service-principals.spec.ts",
+    "file": "acceptance/modules/README.md",
+    "line": 99,
+    "suite": "acceptance/modules",
+    "rows": [
+      "core.modules.service-principals",
+      "core.modules.signing-jwks"
     ],
     "tags": []
   },
