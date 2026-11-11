@@ -878,6 +878,16 @@ test.describe('P2.11 reading the log', forSlice('p2/11'), () => {
 
 /** Far more than two replicas' per-address in-flight count at the seeded defaults (spec Settings). */
 const FLOOD_ATTEMPTS = 100;
+/** Parallel probes per round: within one process's `identity.audit.admission.address-in-flight` (4). */
+const PROBES = 4;
+/** Clean probe rounds in a row before the flood. */
+const CLEAN_ROUNDS = 3;
+
+/** The first error object's `code`, or `-`. */
+function errorCode(body: Record<string, unknown>): string {
+  const [first] = Array.isArray(body.errors) ? body.errors : [];
+  return isRecord(first) && typeof first.code === 'string' ? first.code : '-';
+}
 
 test.describe('P2.11 audit capacity', forSlice('p2/11'), () => {
   test('a sign-in flood on one tenant leaves another tenant able to sign in', async ({ playwright, request }) => {
@@ -890,15 +900,25 @@ test.describe('P2.11 audit capacity', forSlice('p2/11'), () => {
     const user = await claimedUserOf(playwright, request, other);
     const password = () => `Kq7${token()}x`;
     try {
-      await waitFor('the new tenant answers sign-in', async () => {
-        const probe = await directLogin(request, uniqueEmail('acc-p211-flood'), password(), userAgent(), { at: flooded.slug });
-        return probe.status === 401 ? true : null;
+      // Every replica answers for the new tenant before the flood. One probe reuses one connection,
+      // so it proves one replica only: gate 42999834205's flood had 7 of 100 answers 404 there.
+      // Rounds of parallel probes open connections to each replica; four stay within one
+      // process's address in-flight count, and three clean rounds in a row miss a replica rarely.
+      let clean = 0;
+      await waitFor('the new tenant answers sign-in on every replica', async () => {
+        const probes = await Promise.all(
+          Array.from({ length: PROBES }, () =>
+            directLogin(request, uniqueEmail('acc-p211-flood'), password(), userAgent(), { at: flooded.slug }),
+          ),
+        );
+        clean = probes.every((probe) => probe.status === 401) ? clean + 1 : 0;
+        return clean >= CLEAN_ROUNDS ? true : null;
       });
 
       const flood = Promise.all(
         Array.from({ length: FLOOD_ATTEMPTS }, async () => {
           const attempt = await directLogin(request, uniqueEmail('acc-p211-flood'), password(), userAgent(), { at: flooded.slug });
-          return attempt.status;
+          return attempt.status === 401 || attempt.status === 503 ? attempt.status : `${attempt.status} ${errorCode(attempt.body)}`;
         }),
       );
       const signIn = await directLogin(request, user.email, user.password, userAgent(), { at: slug(other) });

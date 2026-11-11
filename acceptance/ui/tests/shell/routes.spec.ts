@@ -55,7 +55,9 @@ test.describe('Routes from data', () => {
       await page.goto(tenantPath(row.path === '/' ? '' : row.path));
       await expect(page, row.name).toHaveURL(new RegExp(`/${SLUG}(/|$)`));
       await expect(page.getByTestId('not-found-page'), row.name).toHaveCount(0);
-      await expect(page.getByRole('heading', { level: 1 }), row.name).toBeVisible();
+      // A page may hold several level-1 headings: a titled `kn.record-list` renders one, and the
+      // approvals inbox has a page header and two lists (gate 42999834205, split).
+      await expect(page.getByRole('heading', { level: 1 }).first(), row.name).toBeVisible();
     }
   });
 
@@ -139,7 +141,7 @@ test.describe('Routes from data', () => {
           .replace(':id', id)
           .replace(':view', view?.name ?? '');
         await page.goto(tenantPath(path));
-        await expect(page.getByRole('heading', { level: 1 }), row.name).toBeVisible();
+        await expect(page.getByRole('heading', { level: 1 }).first(), row.name).toBeVisible();
         await expect(page.getByTestId('unknown-component'), row.name).toHaveCount(0);
         await expect(page.getByTestId('not-found-page'), row.name).toHaveCount(0);
         await expect(page.getByTestId('error-message'), row.name).toHaveCount(0);
