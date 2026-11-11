@@ -1,6 +1,6 @@
 # P2.41 — Admin as views: no hard-coded admin
 
-> **Status:** Spec approved by Craig, 2026-11-06: Q1, Q2, Q3 and D8 accepted as recommended. Security slice. **Built 2026-11-07** (§9): `acceptance/ui-runtime/tests/admin-as-views.spec.ts` passed 36 of 36 twice on a local all-in-one stack; no split-topology or gate run yet. Independent adversarial SPEC review, 2026-11-06: five passes, every finding closed in this text and the annex, final verdict no blocker. D8 was accepted as written. **Amended 2026-11-11:** `resync` re-reads a setup view in place for at most 10 seconds (D10), with the annex's setup paragraph, its browser rules and G14; built in kelta-io/kn-shell#101 and #102, not yet released or pinned.
+> **Status:** Spec approved by Craig, 2026-11-06: Q1, Q2, Q3 and D8 accepted as recommended. Security slice. **Built 2026-11-07** (§9): `acceptance/ui-runtime/tests/admin-as-views.spec.ts` passed 36 of 36 twice on a local all-in-one stack; no split-topology or gate run yet. Independent adversarial SPEC review, 2026-11-06: five passes, every finding closed in this text and the annex, final verdict no blocker. D8 was accepted as written. **Amended 2026-11-11:** `resync` re-reads a setup view in place for at most 10 seconds (D10), with the annex's setup paragraph, its browser rules and G14; built in kelta-io/kn-shell#101 and #102. **Amended again 2026-11-11:** `view.unavailable` and a `503`, timeout or network failure join `resync` under the same bound (D10); built in kelta-io/kn-shell#103.
 > **Repos:** kn-protocol, kn-sdk-rust, kn-core, kn-edge, kn-sdk-web, kn-shell, kn-dev · **Extractor session:** p2/41 extraction, 2026-11-06 · **Implementer session:** p2/41 implementation, 2026-11-07.
 > **Reference:** `kelta-io/kelta` at `2b75fbd47d12b0c1af6034276c5d2af3f2c1f505`. Today's Kelta compiles its admin pages; it is evidence of the jobs, not of the design.
 > **Kelta Next evidence:** read at `origin/main` on 2026-11-06: kn-core `479a88f`, kn-shell `94c8897`, kn-sdk-rust and kn-edge `main`. Specs 22, 23, 33, 34, 35 and 36 were read from their open PRs (kelta-io/kn-dev#329, #330, #331).
@@ -344,23 +344,29 @@ every setup screen while the socket is down and destroy a wizard on any config e
 `setup` take these narrower rules. App views keep §5 unchanged.
 
 - **Socket down or watch unavailable.** A setup view may paint on a fresh HTTP admission alone, with no
-  ack. The host re-admits by render at each tick. Any tick that does not answer `200` closes the gate at
-  once: a `404` unmounts, and a `503`, timeout or network failure shows `view-error` with Retry, with no
-  tree behind it. A `503`, timeout or network failure on the chrome view's tick mounts the fallback frame, with
-  the page gated on its own tick, so R24 holds; a `404` there shows not-found. The bound on a revocation, in this state only, is one interval, at most 300 seconds, plus the
-  render read's own retries, and not five. `view.denied` always unmounts at once. Admins must be able to work while realtime is down;
+  ack. The host re-admits by render at each tick. A tick that does not answer `200` closes the gate: a
+  `404` unmounts at once; a `503`, timeout or network failure is read again within D10's bound, and with
+  no `200` by then shows `view-error` with Retry, with no tree behind it; any other failure closes at once.
+  A closed chrome view mounts the fallback frame, with the page gated on its own tick, so R24 holds; a
+  `404` there shows not-found. The bound on a revocation, in this state only, is one interval, at most
+  300 seconds, plus D10's 10 seconds, and not five. `view.denied` always unmounts at once. Admins must be able to work while realtime is down;
   that is why this trade is made (D8).
 - **Routing.** A setup watch closes only on its own inputs: this view, the principal, profile and
   grants, the permission catalog, tenant status, `ui-routes` rows of area `setup`, and C, L and G.
   It takes no tenant-wide close on an unrelated config event.
-- **`refresh` and `resync` re-read in place.** `refresh` now means only that this view's content
-  changed. `view.invalidated` with reason `resync` means the replica lost its proof of currency (it
-  reloaded a stream it reads); it names no access change, though it may stand in for one the replica
-  missed (D10). On either, the old tree stays until a fresh admission answers: an equal `contentHash`
-  changes nothing, a new definition replaces the tree, a `404` or `view.denied` unmounts at once, and a
-  `503`, timeout or network failure closes as a failed tick does. A `resync`'s re-read is bounded: with
-  no answer 10 seconds after the `resync`, the gate closes as a failed tick does, and no tick restarts
-  the read meanwhile. `access`, `unavailable` and `denied` close and unmount at once as §5 says.
+- **`refresh` re-reads in place; an uncertain admission keeps the tree for 10 seconds.** `refresh` now
+  means only that this view's content changed: the old tree stays until a fresh admission answers. Three
+  events make a painted setup view's admission uncertain (D10): `view.invalidated` with reason `resync`
+  (the replica lost its proof of currency: it reloaded a stream it reads, which may stand in for an access
+  change it missed); `view.unavailable` (the replica cannot watch the view now, as while its authorization
+  converges); and a render read or tick that answers `503`, a timeout or a network failure. On each, the
+  old tree stays and the view is re-admitted: at once after a `resync` or `view.unavailable`, then after a
+  backoff from 500 ms, doubling, after each such failure. `view.unavailable` also watches the view again
+  after the same backoff. Only a `200` ends the uncertainty: an equal `contentHash` changes nothing, and a
+  new definition replaces the tree. A `404` or `view.denied` unmounts at once, any other failure (a `500`,
+  an unusable document) closes at once, and with no `200` 10 seconds after the first uncertain event the
+  gate closes as a failed tick does; no tick runs meanwhile. A first read that fails has no tree to keep:
+  it shows `view-error`. `access` and `denied` close and unmount at once as §5 says.
 - **Drafts survive a close.** The setup host keeps block drafts in memory, keyed by tenant, principal,
   sign-in session, route name, route params, view and node id, outside the tree. A token refresh keeps the
   sign-in session. After a re-admission for the same key, the block takes its draft back. A deny, a change
@@ -511,7 +517,7 @@ the six pages; `core.chrome.setup`, the host and the fallback frame; the seeded 
 | R25 | An upgrade keeps an edited or deleted row, updates an unedited one, and sets `packageUpdate` on an edited row whose package content moved. | `docs/metadata-package.md` |
 | R26 | Tenant isolation: every row here is per tenant; a foreign id answers `404`. A platform admin's cross-tenant reset reaches only the seven `ui-*` types. | rule 4 |
 | R27 | Every write of `ui-messages`, `ui-setup-categories` and every reset takes the per-tenant fence of annex p2/29 before row locks and publishes through the outbox. | annex §3 |
-| R28 | A setup view keeps the narrower watch rules of Setup views and the watch: it paints on a fresh admission with no watch, re-admits at each tick, closes only on its own inputs, re-reads in place on `refresh` and `resync` (D10), and a draft survives a close only for the same tenant, principal, session and view. | annex §5 as amended |
+| R28 | A setup view keeps the narrower watch rules of Setup views and the watch: it paints on a fresh admission with no watch, re-admits at each tick, closes only on its own inputs, re-reads in place on `refresh`, keeps an uncertain admission's tree for at most 10 seconds (`resync`, `view.unavailable`, a `503`, timeout or network failure; D10), and a draft survives a close only for the same tenant, principal, session and view. | annex §5 as amended |
 | R29 | A view name under `core.` or an installed module's prefix is created only by a package or a reset. | p2/33 R18; p2/34 R14 |
 
 ## 3. Deliberate changes
@@ -587,7 +593,7 @@ rejected alternative, platform admin only, leaves a tenant's own admins with the
   setup, which today's shell does not do. Accepted by Craig, 2026-11-06.
 - **D9. The host re-renders mounted views each tick**, rather than carrying view hashes in the manifest. It is two
   reads per admin tab, each a full admission, so tightened access closes the screen and nothing is disclosed.
-- **D10. `resync` re-reads a setup view in place, for at most 10 seconds** (amended 2026-11-11). kn-core's hub
+- **D10. An uncertain admission keeps a setup view's tree, for at most 10 seconds** (amended 2026-11-11, twice). kn-core's hub
   ends every watch of a replica with `resync` when it reloads a stream it reads, whatever the config event was:
   a config `reloaded` (the backstop included), a config follower loss, and a reload of the principals consumer
   (`suspend_all`). Unmounting on it destroyed setup screens mid-task: Phase 3 gate 43023081834 lost
@@ -597,12 +603,18 @@ rejected alternative, platform admin only, leaves a tenant's own admins with the
   check (a `404` or a denial unmounts at once), the new watch's admission has the same 10-second budget on the
   server, and every API call the screen makes meanwhile is authorized on its own, as on any screen. The bound is 10
   seconds from the `resync`; D8's socket-down bound stays one interval, to which a render read's own retries add.
-  `access` keeps unmounting at once: it is the permission change this section closes on. Three reload paths
-  still unmount a setup screen and are not covered here: a records-consumer reload sends the socket-level
-  `resync` frame, which the shell reads as a gap; and a config `reloaded` (the backstop included) or a config
-  follower loss closes authorization until the replica catches up, so the new watch's admission can answer
-  `view.unavailable` and the render read `503`. Each closes the screen, which is safe. The exception has unit
-  evidence only (R28's test map); G14's browser cases cover app views.
+  `access` keeps unmounting at once: it is the permission change this section closes on.
+  **Second amendment (2026-11-11, gate 43074360992):** a config `reloaded` or follower loss closes a replica's
+  authorization until it catches up, so the new watch's admission answers `view.unavailable` and a render read
+  `503` (kn-core waits up to 5 seconds for it first). Split run 1 lost `/views/:name/edit`'s builder that way:
+  kn-core-2 converged for about 1.4 seconds, the gate unmounted the builder, and the page stayed empty until
+  the socket reconnected 13 seconds later. Those answers say the replica cannot decide yet, not that the viewer
+  lost access, so they join `resync` under the same bound, with a backoff so a converging replica is not
+  flooded: the bound runs from the first uncertain event, only a `200` ends it, and a `404`, a denial or any
+  other failure ends the screen at once. The trade is the same as for `resync`, and D8's socket-down bound
+  grows by the same 10 seconds. One reload path still unmounts a setup screen: a records-consumer reload sends
+  the socket-level `resync` frame, which the shell reads as a gap. The exception has unit and component evidence
+  only (R28's test map); G14's browser cases cover app views.
 
 ### Contradictions with other specs
 
@@ -662,7 +674,7 @@ Black-box cases are in `acceptance/ui-runtime/tests/admin-as-views.spec.ts` (`@p
 | R23 | `› safe mode recovers a broken admin view` ; `› safe mode is not found for a member` ; `› safe mode survives a tenant with no setup rows` | black-box, browser, trusted SQL |
 | R24 | `› a broken chrome view still shows the screen` ; `› the chrome must keep its outlet` ; `› a hidden outlet is refused` | black-box, browser |
 | R27 | `reset_takes_the_tenant_fence`, `message_write_takes_the_tenant_fence` | kn-core unit |
-| R28 | `setup_view_paints_without_a_watch`, `failed_tick_closes_the_gate`, `setup_watch_ignores_an_unrelated_event`, `refresh_keeps_the_tree`, `resync_keeps_the_tree`, `resync_read_is_bounded`, `after a resync, a 404 unmounts / a 503 closes / a network failure closes as a tick does`, `after a resync, a denial on the new watch unmounts at once`, `after a resync, a new definition replaces the tree in place`, `%s unmounts at once, then a fresh read paints` (`access`, `unavailable`, `denied`), `packages.test.tsx › a resync keeps the page: the apply result stays while the views re-admit`, `› after a resync, a chrome view that answers 404 shows not-found, never the old tree`, `› after a resync, a chrome view that answers 503 mounts the fallback frame`, `› access still unmounts the page at once, and it comes back empty`, `draft_survives_a_close`, `draft_dropped_on_principal_change`, `draft_keyed_by_route_params` | kn-shell unit; core hub unit |
+| R28 | `setup_view_paints_without_a_watch`, `failed_tick_closes_the_gate`, `setup_watch_ignores_an_unrelated_event`, `refresh_keeps_the_tree`, `resync_keeps_the_tree`, `resync_read_is_bounded`, `after a resync, a 404 unmounts / a 500 closes / a read that throws closes / a 503 keeps the tree as a tick does`, `after a resync, a denial on the new watch unmounts at once`, `after a resync, a new definition replaces the tree in place`, `transient_failure_keeps_the_tree`, `transient_failure_is_bounded`, `while a transient failure is re-read, a 404 unmounts / a 500 closes at once`, `a first read that fails in passing is not a tree to keep: view-error`, `unavailable_keeps_the_tree`, `unavailable again waits longer before the next watch`, `unavailable with no answer by the bound closes`, `while re-admitting, access / denied unmounts at once and ends the bound`, `access unmounts at once, then a fresh read paints`, `denied unmounts at once, and a lost socket costs nothing`, `packages.test.tsx › a resync keeps the page: the apply result stays while the views re-admit`, `› after a resync, a chrome view that answers 404 shows not-found, never the old tree`, `› after a resync, a chrome view that answers 503 keeps the frame and the page until it answers`, `› access still unmounts the page at once, and it comes back empty`, `builder/route.test.tsx › a converging 503 keeps the builder mounted: its diagnostics and selection stay`, `draft_survives_a_close`, `draft_dropped_on_principal_change`, `draft_keyed_by_route_params` | kn-shell unit; core hub unit |
 | R29 | `› a tenant cannot take a seeded view name` | black-box |
 | R25 | `core_metadata::provenance::package_update_is_set_on_a_modified_row`, `…_upgrade_keeps_an_edited_view`, `…_upgrades_an_unedited_view` | kn-core unit |
 | C1 | B10: `exposes.json` holds no `page` | kn-shell |
