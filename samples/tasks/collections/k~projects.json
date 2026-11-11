@@ -2,6 +2,7 @@
   "active": true,
   "captureGeo": false,
   "displayName": "Projects",
+  "flowAccess": "write",
   "name": "projects",
   "ownerScope": "NONE",
   "ownerScopeReads": true,
