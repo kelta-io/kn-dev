@@ -120,14 +120,12 @@ guide and the code disagree, trust the code and fix this guide in the same PR.
     **The Phase 1 exception has ended.** It let security PRs merge by squash auto-merge without
     human review until slice p1/12's gate passed. The gate passed on 2026-11-02 (kn-dev
     `gate.yml` run 41391314036; `reports/p1-parity.md`), so the exception lapsed.
-    **Exception (Craig, 2026-11-02): Phase 2.** Until Phase 2's gate run passes
-    (`specs/p2/README.md`), security PRs need no human review: they merge with squash
-    auto-merge once every required check is green, like any other `kn-*` PR. The PR body still
-    says which security paths it touches, CODEOWNERS stays, and security slice specs still get
-    the reviewer bot. kn-identity and kn-edge have `allow_auto_merge` on for this phase;
-    `kelta-io/pingora` has no required check, so its PRs are merged by hand once their checks
-    pass. When the Phase 2 gate passes, turn `allow_auto_merge` off on kn-identity and kn-edge,
-    and the rule above applies again.
+    **The Phase 2 exception has ended.** It (Craig, 2026-11-02) let security PRs merge by
+    squash auto-merge once every required check was green, without human review, until Phase
+    2's gate passed. The gate passed on 2026-11-11 (kn-dev `gate.yml` run 42879191033;
+    `reports/p2-parity.md`). The Phase 3 exception below took over without a gap, so
+    `allow_auto_merge` stays on for kn-identity and kn-edge. `kelta-io/pingora` has no required
+    check, so its PRs are merged by hand once their checks pass.
     **Exception (Craig, 2026-11-09): Phase 3.** "keep going until phase 3 is complete. auto
     approve everything". Until Phase 3's gate run passes (spec p3/16, `specs/p3/README.md`),
     Phase 3 slice specs are approved without Craig's review (marked `🟡 Spec reviewed` with this
@@ -734,7 +732,7 @@ Parity reporting accepts `inventory/gen/parity.py --phase n`: frozen inputs/outp
 phase's filenames, rows and visible spec changes accumulate through n, and later-phase mappings
 must identify the exact kn-dev tests commit. The default Phase 1 report remains byte-stable.
 The parity workflow checks every committed phase report/gate and rejects an orphan report.
-This does not create Phase 2 gate evidence; its full gate remains pending.
+Phase 2's gate passed on 2026-11-11 (run 42879191033): `reports/p2-gate.json`, `p2-parity.md`.
 
 The Phase 1 gate (spec p1/12): the gate list `acceptance/gate/p1.yaml` against
 `distribution.yaml`'s platform, both topologies, twice in a row each. The suites are this
@@ -1007,7 +1005,7 @@ compiling. The `candidate-metadata` scratch target exports only `cargo-metadata.
 `--output type=local,dest=<private-evidence-dir>`; it is excluded from the final runtime image.
 Candidate tooling must compare all Git SourceIDs to the exact source Cargo.lock, alongside
 main ancestry, exact-source CI and OCI provenance. This export alone is not a gate verdict.
-New tags/releases remain held until all Phase 2 work and its full gate are complete.
+Phase 2's full gate passed on 2026-11-11; the coordinated Phase 2 release follows (spec p2/39 R19).
 
 Phase-selected compose discovery uses each file's top-level `x-kn-phase` minimum (positive
 integer; absent means1). Invalid markers fail closed. Historical released distributions
@@ -1091,12 +1089,10 @@ overrides the base file's in `distribution.py`. A candidate must pin the provide
 
 The new Dev build credential is additive `KN_NOTIFY_DEPLOY_KEY`, appended in memory to the
 existing opaque deploy-key pack. Preserve existing keys/secrets and never log their values.
-Producer green checks and trusted main source evidence precede final pins. Deployed Mailpit
-acceptance in both topologies and the full Phase 2 gate remain required; these wiring changes
-alone do not establish completion. All new version tags and releases remain held until whole
-Phase2 completion, including the complete cumulative gate twice on both topologies. Continue
-unrelated implementation, review and candidate validation across individual blockers; source
-CI and partial milestone integration do not lift this hold.
+Producer green checks and trusted main source evidence precede final pins. Mailpit acceptance
+passed in both topologies with the full Phase 2 gate on 2026-11-11 (run 42879191033); the
+coordinated Phase 2 tags and releases follow that gate (spec p2/39 R19), and a released
+distribution with other digests needs its own validation.
 
 ### Field security (P2/24)
 

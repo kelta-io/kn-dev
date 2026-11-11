@@ -328,6 +328,26 @@ The merged `gate.json` is `reports/p1-gate.json`, and the parity report generate
 (all 42 Phase 1 rows green on both topologies); the merge commit is tagged `phase-1`. The record of
 every attempt is spec p1/12 §9 → Gate attempts.
 
+## The Phase 2 result
+
+The Phase 2 gate passed on 2026-11-11: kn-dev `gate.yml` workflow run
+[42879191033](https://github.com/kelta-io/kn-dev/actions/runs/42879191033), with the list `p2.yaml`
+and the suites at kn-dev `d50134c`, on the source candidate
+`candidates/implemented-platform-cohort-p2-b13.yaml` (sha256 `b170731e…`). Every running image
+matched its pinned digest, every run was sealed and the secret scans were clean. Split passed both
+runs in attempt 1; all-in-one failed one case in attempt 1 and passed both runs when `gh run rerun
+--failed` re-ran it at the same commit (attempt 2). The report job merged both attempts (D7):
+
+| Topology | Attempt | Run 1 | Run 2 | Excluded (recorded, not counted) |
+|---|---:|---:|---:|---:|
+| all-in-one | 2 | 1662 of 1662 | 1662 of 1662 | 46 |
+| split | 1 | 1663 of 1663 | 1663 of 1663 | 47 |
+
+The merged `gate.json` is `reports/p2-gate.json`, and the parity report generated from it is
+[`reports/p2-parity.md`](../../reports/p2-parity.md) (all 94 rows through Phase 2 green on both
+topologies); the merge commit is tagged `phase-2`. The exit series of attempts is spec p2/39 → 9.
+The gate result.
+
 ### Source-candidate workflow selection (P2.39)
 
 The manual `gate` workflow accepts `phase` (any phase whose `p<n>.yaml` is committed; the plan job

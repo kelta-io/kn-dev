@@ -1,6 +1,6 @@
 # P2.39 — Source candidates and the Phase 2 gate
 
-> **Status:** Spec approved by Craig, 2026-11-02; implementation in progress. The cumulative list `acceptance/gate/p2.yaml` and its Phase 2 fixtures (tenant C, a PAT, profile ids, the candidate `kn` binary, the installed Node probe) are authored; PORTAL and limited-author fixtures and kn-dev `samples/` remain open. Source graph, phase runner/evidence binding, cumulative parity, strict provenance, trusted publisher/artifact transport, and candidate-mode integration are merged (#187–#210). Edge candidate publication and its independent gate-credential image probe passed; Shell publisher run 41604893559 passed and its trusted artifact/lock match were verified. The independent Shell gate-credential registry probe also passed in run 41605235439. Workflow phase/candidate selection #212, optional Notify-key transport #214 and bounded CI budget #215 are merged. Phase-aware compose discovery and gate runner #216 are merged. Notify #14 fixed metadata export; exact-source publisher 41616848259 passed, while independent Dev image read 41618092553 returned HTTP404. Package read configuration and the final coherent cohort remain pending. Final coherent source candidates, complete cumulative fixtures/list, both twice-fresh topology pairs and final reports remain pending. No Phase 2 completion or release is claimed.
+> **Status:** ✅ Built; the Phase 2 gate passed on 2026-11-11 (→ 9. The gate result): kn-dev `gate.yml` run [42879191033](https://github.com/kelta-io/kn-dev/actions/runs/42879191033), candidate `implemented-platform-cohort-p2-b13`, suites at kn-dev `d50134c`, both topologies twice from fresh volumes; [`reports/p2-parity.md`](../../reports/p2-parity.md) has all 94 rows green on both. Spec approved by Craig, 2026-11-02. The coordinated Phase 2 release (R19) follows this gate; a released distribution with other digests needs its own validation.
 > **Repos:** kn-dev; image workflow callers in kn-core, kn-identity, kn-edge, kn-shell and
 > kn-notify when available. kn-sdk-web supplies its existing private Node candidate artifact.
 > **Extractor session:** parallel edge_identity_knobs agent, 2026-11-02.
@@ -271,3 +271,47 @@ private-Core access. Tests cover PR/wrong-source/failed/old attempts, timestamps
 corpus completeness, duplicate JSON keys, altered SDK proofs, dirty/wrong Git sources and
 symlink assets. A successful local fixture is not actual source freshness; the final Core
 main artifact and final SDK commit must pass the live comparison before facade merge.
+
+## 9. The gate result
+
+The Phase 2 gate passed on 2026-11-11: kn-dev `gate.yml` workflow run
+[42879191033](https://github.com/kelta-io/kn-dev/actions/runs/42879191033), manual dispatch at
+kn-dev `d50134c` (`phase=2`), on the source candidate
+[`candidates/implemented-platform-cohort-p2-b13.yaml`](../../candidates/implemented-platform-cohort-p2-b13.yaml)
+(sha256 `b170731e…`) with the list `acceptance/gate/p2.yaml` (sha256 `60e109ab…`). Every running
+image matched its pinned digest, every run was sealed and the secret scans were clean.
+
+| Topology | Attempt | Run 1 | Run 2 | Excluded (recorded, not counted) |
+|---|---:|---:|---:|---:|
+| all-in-one | 2 | 1662 of 1662 | 1662 of 1662 | 46 |
+| split | 1 | 1663 of 1663 | 1663 of 1663 | 47 |
+
+Split passed both runs in attempt 1. All-in-one's attempt-1 run 1 failed one case (1661 of 1662:
+`acceptance/ui-runtime` admin-as-views, the member's sign-in met a busy `503` at
+`/oauth2/authorize`; fixed test-side by kn-dev #494, merged after `d50134c`). `gh run rerun
+--failed` re-ran only all-in-one at the same commit as attempt 2, which passed both runs; the
+report job merges every attempt's verdicts (D7), records the failed run and takes each topology's
+passing pair. The merged result is [`reports/p2-gate.json`](../../reports/p2-gate.json), with the
+row mapping of `d50134c` frozen as `reports/p2-acceptance-tests.json` and
+`p2-acceptance-meta.json`; `parity.py --phase 2 --check --exit` passes.
+
+**The exit series (2026-11-10).** Earlier attempts are in `reports/phase2-*` triage notes. Each
+failure below was one transient `503` while a tenant's authorization converged (or its effect in
+the browser), and each was fixed test-side before the next dispatch (kn-dev pull requests in brackets):
+
+| Run | kn-dev | Result |
+|---|---|---|
+| 42765083353 | `21b9340` | Cancelled (manual dispatch, owner unknown), with the starting session's OK: it lacked #475 (main's suites on p2-b13) and #476 (Phase 2 parity's row mapping), so it could not be exit evidence, and it held `kn-gate` in front of 42766374935. |
+| 42766374935 | `5c46572` | Split passed both runs. All-in-one failed run 1 twice: the config round trip's apply answered `503 DATABASE_BUSY` (#484); then the packages page lost its plan on an authz re-render and an admin reset met `503` (#485). |
+| 42808228438 | `98ca9a9` | Both topologies failed run 1: a collection define re-run after its commit (`400 unique`), the edge's `403` on a converging snapshot, a busy authorize, a reset during split's periodic stall (#487). |
+| 42823995127 | `e6b4ab1` | All-in-one passed run 1 and failed run 2 (a guest check met the other replica's closed edge, #490); split failed run 1 (`jsonapi-conformance`, `503` from replica lag, #489). |
+| 42859896247 | `71af05c` | All-in-one: a claim-link mint met `503` (#492). Split: a collection create met the edge's own `503` (#493). |
+| 42879191033 | `d50134c` | Passed (above). |
+
+**Platform follow-ups the gate surfaced** (none blocks the exit; the suites tolerate a bounded
+`503` as a client would): kn-core's define re-runs a committed create on a post-commit busy
+answer (kn-core #212, merged, not in p2-b13); kn-edge answers `403` instead of `503` while a
+tenant's snapshot is unusable (kn-edge #61, merged, not in p2-b13); kn-shell drops a page's
+in-progress state when it re-renders on an authorization change; kn-core's config apply answers
+`503 DATABASE_BUSY` without logging the cause; split's rate-admission recovery holds
+`rate_authority` `FOR UPDATE` for 6–7 s about every 22 minutes.

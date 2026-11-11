@@ -885,11 +885,12 @@ history, config health, the migration planner, IP allowlist, presence, custom do
 atomic ops, `/api/docs`, in-app notifications, packages and tenant templates as features of their
 own: the slice plan maps each one to its `later` row or to the general mechanism that does its
 job.
-- **Status: in progress (updated 2026-11-03).** The initial implemented-platform source
-  candidate and frozen partial milestone selection are merged. Deployed integration remains
-  in progress after fixture failures; no passing milestone or new release is claimed. The full Phase 2 gate has not run.
-  See the [live milestone update](specs/p2/README.md#live-milestone-update--2026-11-03)
-  for merged fixes, remaining work and the integration-gated release order.
+- **Status: gate passed 2026-11-11.** `acceptance/gate/p2.yaml` passed twice in a row on both
+  topologies from fresh volumes, on the source candidate `implemented-platform-cohort-p2-b13`
+  (kn-dev `gate.yml` run [42879191033](https://github.com/kelta-io/kn-dev/actions/runs/42879191033);
+  spec p2/39 → 9. The gate result). Report: [`reports/p2-parity.md`](reports/p2-parity.md), 94 of
+  94 rows green on both topologies. The coordinated Phase 2 release follows (spec p2/39 R19).
+  See the [delivery status](specs/p2/README.md#delivery-status-2026-11-02) for the history.
 - Slices: [`specs/p2/README.md`](specs/p2/README.md): slices 01–39 in five waves (slice 38, the
   permission simulator, moved to Phase 8: Q5), with its "Cut or merged" and "Not in Phase 2"
   tables and Craig's decisions (2026-11-02).
