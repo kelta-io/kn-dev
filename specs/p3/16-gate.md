@@ -194,7 +194,19 @@ pairs passing, merged into `reports/p3-gate.json`. Its tooling has these tests.
   one tag of the repo that peels to it and records that tag; a commit no tag names, or two tags
   name, still fails (`test_distribution.py › test_a_commit_one_tag_names_is_that_tag` and its two
   negatives). A short commit still reads as a tag name and fails as "not a tag of it".
+- **The installed Node SDK in a released file (C5).** The first Phase 3 run (42792937911, the
+  push of the pin) stopped on both topologies before `up`: "Node SDK preparation failed". The
+  `kn-sdk-node` probe runs kn-sdk-web's private Node archive, which only a phase 2 source candidate
+  named (`candidate.nodeSdk`). A released file from phase 2 now names it in `gate.nodeSdk`: the
+  `node-candidate.yml` artifact of the pinned kn-sdk-web commit, written by `pin --node-artifact`
+  and verified by the gate host exactly as a candidate's (main ancestry, exact-source CI, the
+  publisher's attempt and checkout, the archive's checksum and provenance). `check` refuses a
+  phase 2 or later released file without it (`test_distribution.py ›
+  test_a_released_file_from_phase_2_names_its_node_sdk_artifact`, `test_node_sdk_probe.py ›
+  test_a_released_distribution_selects_its_gate_node_sdk`). The artifact expires after 30 days,
+  so a later gate of the same pin first runs `node-candidate.yml` again and re-pins.
 - **The Phase 3 pin.** `distribution.yaml` `phase-3`: kn `fd83d84` (kelta-io/kn-dev#481), kn-core
   v0.48.0, kn-identity v0.6.18, kn-edge v0.6.10, kn-notify v0.4.7, kn-shell v0.9.1, kn-sdk-rust
   v0.27.1, kn-sdk-web v0.8.1, pingora 0.9.0-kn.4; the clock provider as `postgres`, Mailpit and
-  the stand-in by digest.
+  the stand-in by digest; `gate.nodeSdk` kn-sdk-web v0.8.1's Node candidate (run 42809118571,
+  artifact 13760147987).

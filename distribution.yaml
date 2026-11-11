@@ -23,3 +23,4 @@ infrastructure:              # third-party images of the stacks
   postgres:        ghcr.io/kelta-io/kn-postgres-clock:4bc6242ac7e597dd527fa1a4ecc8bc2dc2dcccb6@sha256:1b3989abe05d17d116c57859b5a5d5fd6f7116d42daaf40c02375714c4e0772b
 gate:                        # what the gate runs the platform with
   playwright: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f
+  nodeSdk:    { runId: 42809118571, artifactId: 13760147987 }

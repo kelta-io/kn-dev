@@ -135,6 +135,28 @@ class InstalledNodeProbeTest(unittest.TestCase):
                 probe.run(data, self.sources, self.root, self.env, self.execute)
         self.assertEqual(self.calls, [])
 
+    def released(self, phase=3):
+        """The fixture candidate as a released file of `phase`, its artifact in gate.nodeSdk."""
+        data = copy.deepcopy(self.data)
+        node = data.pop('candidate')['nodeSdk']
+        data.pop('mode')
+        data['phase'] = phase
+        for library in data['libraries'].values():
+            library.setdefault('tag', 'v1.0.0')
+        data['gate']['nodeSdk'] = node
+        return data
+
+    def test_a_released_distribution_selects_its_gate_node_sdk(self):
+        # Spec p3/16 C5: a released file from phase 2 names the artifact in gate.nodeSdk.
+        self.assertTrue(probe.run(self.released(), self.sources, self.root, self.env, self.execute).startswith('PASS installed Node SDK'))
+        before = len(self.calls)
+        for phase, mutate in ((1, lambda d: None), (3, lambda d: d['gate'].pop('nodeSdk'))):
+            data = self.released(phase)
+            mutate(data)
+            with self.subTest(phase=phase), self.assertRaises(Problem):
+                probe.run(data, self.sources, self.root, self.env, self.execute)
+        self.assertEqual(len(self.calls), before)
+
 
 if __name__ == '__main__':
     unittest.main()

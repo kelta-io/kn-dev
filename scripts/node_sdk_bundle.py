@@ -13,9 +13,9 @@ import stat
 import sys
 import tempfile
 
-from distribution import Problem, LiveSources, load_file, schema_problems
+from distribution import Problem, LiveSources, load_file
 from candidate_node import verify as verify_archive, MAX_ARCHIVE
-from node_sdk_probe import verified_archive
+from node_sdk_probe import node_sdk_reference, verified_archive
 
 NAME = 'installed-node-sdk-bundle'
 FILES = {'receipt.json', 'sdk-node.tgz'}
@@ -31,12 +31,11 @@ def same_json(left, right):
 
 
 def selected(data):
-    if schema_problems(data) or data.get('mode') != 'source-candidate' or data.get('phase') != 2:
-        raise Problem('prepared Node SDK requires a valid phase2 source candidate')
+    reference = node_sdk_reference(data)
     sdk = data['libraries'].get('kn-sdk-web', {})
     if sdk.get('repo') != REPO:
         raise Problem('prepared Node SDK requires selected first-party source')
-    return {'repository': REPO, 'commit': sdk['commit'], 'nodeSdk': data['candidate']['nodeSdk']}
+    return {'repository': REPO, 'commit': sdk['commit'], 'nodeSdk': reference}
 
 
 def positive(value):
