@@ -926,6 +926,9 @@ published from kn-sdk-web for modules, `kn-module`, `kn-conformance`,
 Modules page with consent; `kn-billing` (9f's Rust module on v2, UI as declarative views).
 - Gate: `kn-conformance` against billing and a stub; billing's slice tests (stripe-mock);
   `ui-runtime/` module rows; the module-route cases of the Phase 4 suites.
+- Slices: [`specs/p4/README.md`](specs/p4/README.md) (draft, 2026-11-11): slices 01–14, their
+  order and design calls, and the v2 items no module uses yet ("Not in Phase 4"). Questions Q1–Q3
+  wait for Craig.
 
 **Phase 5 — Platform modules**: identity complete (MFA, federation, SAML, magic link + portal,
 connected apps, policies, revocation); `kn-files`, `kn-ai`, `kn-mcp`, `kn-observability`,
