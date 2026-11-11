@@ -65,9 +65,19 @@ export async function patch(request: APIRequestContext, type: string, item: Json
     { token, headers: { 'If-Match': current.headers.etag } });
 }
 
-/** The manifest's attributes, with its included `routes` and `menus` attributes beside them. */
+/**
+ * The manifest's attributes, with its included `routes` and `menus` attributes beside them. A `503`
+ * is kn-core's busy refusal while a replica's authorization converges after the previous case's
+ * reset (gate 43023081834: "view admission: authorization is converging"), so it is read again for
+ * up to 15 s, as `support/config.ts` reads it: no case here expects the manifest to refuse.
+ */
 export async function manifest(request: APIRequestContext, token?: string): Promise<Json> {
-  const reply = await api(request, 'GET', '/api/ui/manifest', undefined, { token });
+  const deadline = Date.now() + 15_000;
+  let reply = await api(request, 'GET', '/api/ui/manifest', undefined, { token });
+  while (reply.status === 503 && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    reply = await api(request, 'GET', '/api/ui/manifest', undefined, { token });
+  }
   expect(reply.status).toBe(200);
   const included = (type: string) => ((reply.body.included ?? []) as Json[]).filter((item) => item.type === type).map((item) => item.attributes as Json);
   return { ...attributes(reply.body), routes: included('ui-routes'), menus: included('ui-menus') };
