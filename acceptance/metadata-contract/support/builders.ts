@@ -499,4 +499,24 @@ export const builders: Readonly<Record<string, Builder>> = {
       };
     },
   },
+  // Spec p3/11: an inactive approval process on a collection of its own, one step whose
+  // approver is the submitter's manager (no user or field to create). `name` is
+  // `^[a-z0-9][a-z0-9._-]{0,99}$`; `collection` is the collection's name (by key, restrict), so
+  // the processes go before the collection.
+  'approval-processes': {
+    async prepare(request) {
+      const collection = uniqueName();
+      const collectionId = await createCollection(request, collection);
+      const prefix = uniqueName('acc-p311-process').replaceAll('_', '-').toLowerCase();
+      let n = 0;
+      return {
+        body: () => ({ name: `${prefix}-${n++}`, displayName: 'Acceptance process', collection, active: false,
+          steps: [{ name: 'Review', approvers: [{ submitterManager: true }] }] }),
+        async cleanup() {
+          await dropNamed(request, 'approval-processes', 'name', prefix);
+          await dropCollection(request, collectionId);
+        },
+      };
+    },
+  },
 };

@@ -363,12 +363,25 @@ test.describe('P2.41 admin as views', forSlice('p2/41'), () => {
     });
 
     test('safe mode survives a tenant with no setup rows', async ({ request }) => {
-      await sql(`DELETE FROM ui_route WHERE area = 'setup' AND tenant_id = (SELECT id FROM tenant WHERE slug = :'slug')`);
-      const safe = await api(request, 'GET', '/api/ui/safe/manifest');
-      expect(safe.status).toBe(200);
-      expect(object(attributes(safe.body))).toBe(true);
-      const routes = ((safe.body.included ?? []) as Json[]).filter((item) => item.type === 'ui-routes').map((item) => item.attributes as Json);
-      expect(routes.map((item) => item.name)).toContain('core.setup');
+      // The deleted rows are kept aside: when the admin-ui reset fails (gate 42942791189: a 500
+      // after 30 s), they go back by SQL, so later suites on this tenant still find their setup
+      // pages. The case still fails on the reset; only the damage is undone.
+      const saved = `acc_setup_routes_${Date.now().toString(36)}`;
+      const tenant = `tenant_id = (SELECT id FROM tenant WHERE slug = :'slug')`;
+      await sql(`CREATE TABLE ${saved} AS SELECT * FROM ui_route WHERE area = 'setup' AND ${tenant}`);
+      try {
+        await sql(`DELETE FROM ui_route WHERE area = 'setup' AND ${tenant}`);
+        const safe = await api(request, 'GET', '/api/ui/safe/manifest');
+        expect(safe.status).toBe(200);
+        expect(object(attributes(safe.body))).toBe(true);
+        const routes = ((safe.body.included ?? []) as Json[]).filter((item) => item.type === 'ui-routes').map((item) => item.attributes as Json);
+        expect(routes.map((item) => item.name)).toContain('core.setup');
+        await resetAdminUi(request);
+      } finally {
+        await sql(`INSERT INTO ui_route SELECT s.* FROM ${saved} s
+          WHERE NOT EXISTS (SELECT 1 FROM ui_route r WHERE r.tenant_id = s.tenant_id AND r.name = s.name)`);
+        await sql(`DROP TABLE ${saved}`);
+      }
     });
   });
 });

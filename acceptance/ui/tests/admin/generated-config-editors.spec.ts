@@ -13,6 +13,9 @@ test.describe('P2.19 generated config editors', forSlice('p2/19'), () => {
     expect(response.status).toBe(200);
     const types = Array.isArray(response.body.data) ? response.body.data.filter(isRecord) : [];
     expect(types.length).toBeGreaterThan(0);
+    // Each editor opens in about 2 s; Phase 3's config types took the walk past the suite's 60 s
+    // test budget (gate 42942791189: 30 types in 62 s). The budget grows with the catalog.
+    test.setTimeout(30_000 + types.length * 5_000);
     for (const type of types) {
       const attrs = isRecord(type.attributes) ? type.attributes : {};
       expect(typeof attrs.name).toBe('string');

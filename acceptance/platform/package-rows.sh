@@ -93,7 +93,7 @@ want_columns() { # <table> <column,...>: VALUES rows for the check below; no col
   printf '%s' "$out"
 }
 wanted="$(want_columns collection tenant_id,id,name,display_name,path,active,current_version,system_collection,updated_at),
-$(want_columns field tenant_id,id,collection_id,name,type,field_order,display_name,description,unique_constraint,indexed,constraints,reference_target,track_history,active,updated_at),
+$(want_columns field tenant_id,id,collection_id,name,type,field_order,display_name,description,unique_constraint,indexed,constraints,reference_target,relationship_type,track_history,active,updated_at),
 $(want_columns field_type tenant_id,id,key,active,updated_at),
 $(want_columns profile tenant_id,id,name,updated_at),
 $(want_columns package_resource tenant_id,package_key,resource_type,natural_key,resource_id,ownership,content_hash,package_version),
@@ -288,9 +288,12 @@ else
            OR (f.name IN ('createdBy', 'updatedBy') AND f.reference_target IS DISTINCT FROM 'users'))
     ORDER BY 1 LIMIT 10"
 
+  # A reference is any relationship: a polymorphic LOOKUP (`reference: {typeField}`, spec p3/07,
+  # p3/11) has no fixed target, so its reference_target is NULL and only relationship_type says so.
   no_rows "indexed means unique or reference" "
     SELECT c.tenant_id || ' ' || c.name || '.' || f.name FROM $SYS_FIELDS
-      AND f.indexed IS DISTINCT FROM (coalesce(f.unique_constraint, false) OR f.reference_target IS NOT NULL)
+      AND f.indexed IS DISTINCT FROM (coalesce(f.unique_constraint, false) OR f.reference_target IS NOT NULL
+                                      OR f.relationship_type IS NOT NULL)
     ORDER BY 1 LIMIT 10"
 
   no_rows "constraints keys are the known six" "
