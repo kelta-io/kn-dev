@@ -26,7 +26,7 @@ agent guide, and (from Phase 0 step 2) the dev stack, the all-in-one build and
 | [`distribution.yaml`](distribution.yaml) | One releasable platform: every service by digest, its libraries, the infrastructure images, the gate's inputs; written and checked by [`scripts/distribution.py`](scripts/distribution.py) (spec p1/12) |
 | [`scripts/gate.sh`](scripts/gate.sh), [`.github/workflows/gate.yml`](.github/workflows/gate.yml) | The Phase 1 gate: the gate list [`acceptance/gate/p1.yaml`](acceptance/gate/p1.yaml) against `distribution.yaml` on both topologies, twice each (`gate.sh pair <topology>` locally; `gate.yml` on `kn-runner`) (spec p1/12) |
 | [`acceptance/`](acceptance/) | The black-box acceptance suites of Kelta Next (one Playwright package per suite) and the gate tooling ([`acceptance/gate/`](acceptance/gate/README.md)); moved from kn-acceptance (spec [ops/acceptance-in-kn-dev](specs/ops/acceptance-in-kn-dev.md)) |
-| [`reports/`](reports/) | Phase gate results: `p1-gate.json` (the merged gate result) and the generated [`p1-parity.md`](reports/p1-parity.md). Phase 1 gate passed 2026-11-02 (spec p1/12) |
+| [`reports/`](reports/) | Phase gate results: `p<n>-gate.json` (the merged gate result) and the generated parity report, [`p1-parity.md`](reports/p1-parity.md) and [`p2-parity.md`](reports/p2-parity.md). Phase 1 gate passed 2026-11-02 (spec p1/12), Phase 2 gate 2026-11-11 (spec p2/39) |
 
 ## Status
 
@@ -34,8 +34,10 @@ agent guide, and (from Phase 0 step 2) the dev stack, the all-in-one build and
 Next suite green twice in a row on both topologies (all-in-one and split), on `distribution.yaml`
 `phase-1`; tag `phase-1`. Report: [`reports/p1-parity.md`](reports/p1-parity.md).
 
-**Phase 2 — core breadth: in progress.** See the [delivery status](specs/p2/README.md#delivery-status-2026-11-02)
-for merged work, missing implementation and release integration. The Phase 2 gate has not run.
+**Phase 2 — core breadth: gate passed 2026-11-11.** Every Phase 1 and Phase 2 suite green twice
+in a row on both topologies, on the source candidate `implemented-platform-cohort-p2-b13`; tag
+`phase-2`. Report: [`reports/p2-parity.md`](reports/p2-parity.md). The coordinated Phase 2
+release follows (spec p2/39 R19); see the [delivery status](specs/p2/README.md#delivery-status-2026-11-02).
 
 ## Repos (planned, all private under `kelta-io`)
 
