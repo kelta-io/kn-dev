@@ -419,12 +419,13 @@ control/consumer source and action completion captures
 watchGeneration, localViewGeneration, requestedView)`.
 
 On EVERY view.invalidated reason (refresh, access AND resync; a view of area `setup` re-reads in
-place on refresh and on resync, above), view.unavailable, deny,
+place on refresh and on resync, above, while the socket's `resync` frame, a gap, still unmounts it),
+view.unavailable, deny,
 resync/gap, follower loss/disconnect, relevant token/principal
 change, or route/tenant switch: synchronously increment local generation and close the view gate;
 unmount the old tree, clear source values/state/dialogs and abort pending reads BEFORE starting
-re-admission. No keepPreviousData/last-good tree while authorization is uncertain (the one exception: a setup
-view's bounded `resync` re-read, p2/41 D10). Existing
+re-admission. No keepPreviousData/last-good tree while authorization is uncertain (except views of area `setup`,
+above: p2/41 D8, D10). Existing
 provider.collectionDropped no-op and stale-query invalidation are insufficient. A purely
 local loading/error shell may remain; it contains no prior definition or data.
 
@@ -473,7 +474,7 @@ private deterministic pause seams may be cfg(test), never public fault/debug end
 | G11 | Missing/overflowed counter, unsupported schema, absent limit key, oversized catalog or invalid source digest | Closed readiness/read503; no default widening, partial catalog or cache repair on request. Core migration/lifecycle tests. |
 | G12 | Conditional GET matching W after grant/profile/API_ACCESS revoke | Full fresh admission rejects; never304 based on string equality alone. Core HTTP. |
 | G13 | Commit view revoke between provisional subscription and ack | Watch routed before ack; ticket/sequence check prevents lost revoke or late ack reopening. Real Core hub/socket race. |
-| G14 | Every refresh/access/resync invalidation and view.unavailable while old tree visible; non-ui-views permission/global-ceiling/catalog changes | Immediate close/increment/clear before recompute (a setup view: `refresh` and `resync` re-read in place, `resync` within 10 s, p2/41 D10); healthy observed close within5s, late200/control/source response cannot paint. Actual authenticated browser/socket, both topologies. |
+| G14 | Every refresh/access/resync invalidation and view.unavailable while old tree visible; non-ui-views permission/global-ceiling/catalog changes | Immediate close/increment/clear before recompute (a setup view: `refresh` and `resync` re-read in place, `resync` within 10 s, p2/41 D10, unit evidence only); healthy observed close within5s, late200/control/source response cannot paint. Actual authenticated browser/socket, both topologies. |
 | G15 | Broker gap/disconnect, unknown view-watch family, reconnect and token make-before-break | Gate clears; unsupported server stays unavailable; only new-socket current ack+fresh HTTP can repaint. No cached tree during resubscription. |
 | G16 | Delayed ack/200/control completion after refresh or unavailable, duplicate/reordered deny and socket-generation mix | Retired subscription IDs cannot reopen; new outstanding subscribe/current ack+HTTP required; sequence gap closes; a version is never authority. Protocol golden + socket/browser tests. |
 | G17 | Source/control request pending or dialog/mutation completion races observed revoke/principal switch | Tree/state/data/dialogs clear; no further source start or stale success toast; no mutation autoretry. SDK/browser generations. |
