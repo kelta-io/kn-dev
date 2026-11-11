@@ -213,8 +213,11 @@ the render read is the view's own check, so the two intersect.
 - `src/realtime/viewGate.ts` alone decides what may paint. App view: ack, then a fresh render read
   in the same generation; any closing event unmounts first and re-admits under a new id. Setup
   route: may paint on the read alone, re-admits every `ui.manifest.recheck-seconds` (default 60,
-  ceiling 300), and any tick that does not answer 200 closes. `refresh` re-reads with the tree in
-  place. A setup route whose render says `app` waits for an ack like any app view.
+  ceiling 300), and any tick that does not answer 200 closes. `refresh` and `resync` re-read with
+  the tree in place (a `resync` is a replica's reload, not an access change): an equal hash changes
+  nothing, a 404 or `view.denied` unmounts, a 503 or failure closes as a tick does. `access`,
+  `unavailable` and `denied` unmount at once (kn-dev spec p2/41 R28). A setup route whose render
+  says `app` waits for an ack like any app view.
 - `/app/views/:view` refuses a render of area `setup` and shows not-found.
 - `ViewHost`'s key is the tenant, principal, route, its parameters and the view, so any change of
   those is a new host: drafts (setup views only) live in it, survive a close, and end with it. A

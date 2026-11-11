@@ -1,8 +1,18 @@
 import { type BundleManifest, packBundle } from '@kn/sdk';
-import { screen, waitFor } from '@testing-library/react';
+import { act, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { type ApiRequest, apiError, jsonApi, list } from '../../../../../../src/testing/shell.tsx';
-import { renderBlock } from '../../../testing.tsx';
+import type { UiRouteRow } from '../../../../../../src/boot/loads.ts';
+import { RealtimeRegistryProvider, Registry } from '../../../../../../src/realtime/provider.tsx';
+import type { ViewWatchListener } from '../../../../../../src/realtime/viewFrames.ts';
+import {
+  type ApiRequest,
+  apiError,
+  jsonApi,
+  list,
+  SEED_ROUTES,
+  viewRender,
+} from '../../../../../../src/testing/shell.tsx';
+import { renderBlock, renderSetup } from '../../../testing.tsx';
 import { applyBlock, readPlan } from './model.ts';
 import { Packages } from './Packages.tsx';
 
@@ -208,5 +218,122 @@ describe('packages (kn-dev spec p2/36 R23, R24)', () => {
     await user.type(await screen.findByTestId('packages-export-name'), 'crm');
     await user.click(screen.getByTestId('packages-export'));
     await waitFor(() => expect(urls).toHaveLength(1));
+  });
+});
+
+/** core's packages row (kn-dev spec p2/36 R23): a setup view of the one `kn.packages` block. */
+const PACKAGES_ROUTE: UiRouteRow = {
+  id: 'route-packages',
+  name: 'core.packages',
+  path: '/setup/packages',
+  title: 'Packages',
+  description: null,
+  icon: null,
+  area: 'setup',
+  chrome: 'setup',
+  target: { kind: 'view', ref: 'core.packages' },
+  permissions: [],
+  setupCategory: null,
+  enabled: true,
+  sortOrder: 0,
+};
+
+const PACKAGES_VIEW = {
+  schemaVersion: 1,
+  state: {},
+  sources: {},
+  actions: {},
+  nodes: [
+    {
+      kind: 'component',
+      id: 'packages',
+      type: 'kn.packages',
+      componentVersion: '1.0.0',
+      props: {},
+      slots: {},
+      events: {},
+    },
+  ],
+};
+
+/** The tab's watches behind a socket that acks each one; `close` ends every open watch. */
+function liveWatches() {
+  const listeners = new Map<string, ViewWatchListener>();
+  const registry = new Registry();
+  registry.attach({
+    add: () => undefined,
+    remove: () => undefined,
+    watchView: (view, listener) => {
+      listeners.set(view, listener);
+      queueMicrotask(() => listener({ kind: 'acked' }));
+      return () => {
+        if (listeners.get(view) === listener) {
+          listeners.delete(view);
+        }
+      };
+    },
+  });
+  return {
+    registry,
+    watched: () => [...listeners.keys()].sort(),
+    close: (reason: 'refresh' | 'access' | 'resync') => {
+      for (const listener of [...listeners.values()]) {
+        listener({ kind: 'invalidated', reason });
+      }
+    },
+  };
+}
+
+describe('the packages page on its setup route (kn-dev spec p2/41 R28)', () => {
+  const renders = (requests: readonly ApiRequest[]) =>
+    requests.filter((request) => request.path.endsWith('/render')).length;
+
+  async function appliedWithError() {
+    const watches = liveWatches();
+    const harness = renderSetup('/setup/packages', {
+      rows: [...SEED_ROUTES, PACKAGES_ROUTE],
+      wrap: (children) => (
+        <RealtimeRegistryProvider registry={watches.registry} watch>
+          {children}
+        </RealtimeRegistryProvider>
+      ),
+      api: {
+        'GET /api/ui-views/core.packages/render': () => viewRender('core.packages', 'setup', PACKAGES_VIEW),
+        'GET /api/admin/config/applies': () => list([], '/api/admin/config/applies'),
+        'POST /api/admin/config/plans': () => plan(),
+        'POST /api/admin/config/applies': () =>
+          jsonApi(201, { data: applyRow('partial'), meta: { outcome: 'seed-failed' } }),
+      },
+    });
+    const { user } = harness;
+    await user.upload(await screen.findByTestId('packages-file'), await bundleFile());
+    await user.click(screen.getByTestId('packages-plan-button'));
+    await user.click(await screen.findByTestId('packages-apply'));
+    const banner = await screen.findByTestId('packages-result-error');
+    expect(watches.watched()).toEqual(['core.chrome.setup', 'core.packages']);
+    return { ...harness, watches, banner };
+  }
+
+  it('a resync keeps the page: the apply result stays while the views re-admit', async () => {
+    const { watches, banner, requests } = await appliedWithError();
+    const before = renders(requests);
+
+    // A replica that reloaded its consumers ends every watch with `resync` (kn-core's hub).
+    act(() => watches.close('resync'));
+
+    await waitFor(() => expect(renders(requests)).toBe(before + 2));
+    await waitFor(() => expect(watches.watched()).toEqual(['core.chrome.setup', 'core.packages']));
+    expect(screen.getByTestId('packages-result-error')).toBe(banner);
+    expect(banner).toHaveTextContent('seed records failed');
+  });
+
+  it('access still unmounts the page at once, and it comes back empty', async () => {
+    const { watches, banner } = await appliedWithError();
+
+    act(() => watches.close('access'));
+
+    expect(banner).not.toBeInTheDocument();
+    expect(await screen.findByTestId('packages-page')).toBeInTheDocument();
+    expect(screen.queryByTestId('packages-result-error')).not.toBeInTheDocument();
   });
 });

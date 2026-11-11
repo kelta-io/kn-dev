@@ -341,9 +341,50 @@ describe('setup views', () => {
     expect(gate.snapshot()).toMatchObject({ kind: 'open', view: { contentHash: 'b'.repeat(64) } });
   });
 
+  it('resync_keeps_the_tree', async () => {
+    const { gate, sockets, reads } = await setup();
+    const socket = sockets[0] as FakeSocket;
+    socket.serverOpen();
+    const before = gate.snapshot();
+    const [first] = subscriptions(socket);
+    socket.serverSend(frame('view.subscribed', first, '1'));
+    socket.serverSend(frame('view.invalidated', first, '2', { reason: 'resync' }));
+
+    // The replica lost its proof of currency, not the viewer their access: the tree stays while a
+    // fresh render re-admits under a new id, and an equal hash changes nothing.
+    expect(gate.snapshot()).toBe(before);
+    expect(subscriptions(socket)).toHaveLength(2);
+    expect(reads).toHaveLength(2);
+    await reads[1]?.answer(admitted('setup'));
+    expect(gate.snapshot()).toBe(before);
+  });
+
+  it.each([
+    ['a 404 unmounts', (read: Read) => read.answer({ kind: 'not-found' }), 'not-found'],
+    ['a 503 closes', (read: Read) => read.answer({ kind: 'unavailable' } as ViewRead), 'error'],
+    ['a network failure closes', (read: Read) => read.fail(), 'error'],
+  ])('after a resync, %s as a tick does', async (_, answer, kind) => {
+    const { gate, sockets, reads } = await setup();
+    const socket = sockets[0] as FakeSocket;
+    socket.serverOpen();
+    socket.serverSend(frame('view.invalidated', subscriptions(socket)[0], '1', { reason: 'resync' }));
+    expect(gate.snapshot().kind).toBe('open');
+    await answer(reads[1] as Read);
+    expect(gate.snapshot().kind).toBe(kind);
+  });
+
+  it('after a resync, a denial on the new watch unmounts at once', async () => {
+    const { gate, sockets, onDenied } = await setup();
+    const socket = sockets[0] as FakeSocket;
+    socket.serverOpen();
+    socket.serverSend(frame('view.invalidated', subscriptions(socket)[0], '1', { reason: 'resync' }));
+    socket.serverSend(frame('view.denied', subscriptions(socket)[1], '2', { code: 'VIEW_NOT_FOUND' }));
+    expect(gate.snapshot().kind).toBe('not-found');
+    expect(onDenied).toHaveBeenCalled();
+  });
+
   it.each([
     ['access', { reason: 'access' }, 'view.invalidated'],
-    ['resync', { reason: 'resync' }, 'view.invalidated'],
     ['unavailable', {}, 'view.unavailable'],
   ])('%s unmounts at once, then a fresh read paints', async (_, extra, type) => {
     const { gate, sockets, reads } = await setup();

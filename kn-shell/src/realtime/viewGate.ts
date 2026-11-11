@@ -6,9 +6,12 @@
 // and only then re-admission starts, under a new subscription id.
 //
 // A view on a setup route may open on the render read alone, and re-admits at each recheck tick.
-// A tick that does not answer 200 closes it. Its watch runs beside it: `refresh` re-reads with the
-// old tree in place, a lost socket costs nothing, and the other closing events unmount as above. A
-// setup route whose render says `app` waits for the ack like any app view.
+// A tick that does not answer 200 closes it. Its watch runs beside it: `refresh` and `resync`
+// re-read with the old tree in place, a lost socket costs nothing, and the other closing events
+// (`access`, `unavailable`, `denied`) unmount as above. `resync` says only that the replica lost its
+// proof of currency, nothing about the viewer's access, and the fresh render re-proves both: a 404
+// or a denial still unmounts at once, a 503 or a failure closes as a tick does. A setup route whose
+// render says `app` waits for the ack like any app view.
 import type { AdmittedView, ViewRead } from '@kn/blocks/view-runtime';
 import type { ViewWatchPort } from './provider.tsx';
 import type { ViewWatchEvent } from './viewFrames.ts';
@@ -218,7 +221,8 @@ export class ViewGate {
         this.reopen();
         return;
       case 'invalidated':
-        if (this.setup && event.reason === 'refresh') {
+        // A setup view re-reads in place on these two (kn-dev spec p2/41 R28); `access` unmounts.
+        if (this.setup && (event.reason === 'refresh' || event.reason === 'resync')) {
           this.openWatch();
           this.read();
           return;
