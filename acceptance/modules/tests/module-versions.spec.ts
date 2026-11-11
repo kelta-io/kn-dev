@@ -61,6 +61,11 @@ interface InvalidManifest {
   readonly path: string;
 }
 
+/** A before-create hook (spec p4/11 defines the hook fields; each case targets one rule). */
+function hook(rule: Json): Json {
+  return { key: 'check', collection: 'accounts', events: ['beforeCreate'], ...rule };
+}
+
 const INVALID_MANIFESTS: readonly InvalidManifest[] = [
   {
     fixture: 'missing-id',
@@ -91,20 +96,20 @@ const INVALID_MANIFESTS: readonly InvalidManifest[] = [
   },
   {
     fixture: 'wasm-without-entry',
-    change: (m) => ({ ...m, actions: [{ key: 'go', runtime: 'wasm' }] }),
+    change: (m) => ({ ...m, hooks: [hook({ runtime: 'wasm' })] }),
     constraint: 'required',
-    path: '/actions/0',
+    path: '/hooks/0',
   },
   {
     fixture: 'wasm-unknown-component',
-    change: (m) => ({ ...m, actions: [{ key: 'go', runtime: 'wasm', wasm: { component: 'nope', export: 'run' } }] }),
+    change: (m) => ({ ...m, hooks: [hook({ runtime: 'wasm', wasm: { component: 'nope' } })] }),
     constraint: 'wasmComponentUnknown',
-    path: '/actions/0/wasm/component',
+    path: '/hooks/0/wasm/component',
   },
   {
     fixture: 'http-hook',
-    change: (m) => ({ ...m, hooks: [{ key: 'check', runtime: 'http', collections: ['accounts'], on: ['beforeCreate'] }] }),
-    constraint: 'enum',
+    change: (m) => ({ ...m, hooks: [hook({ runtime: 'http' })] }),
+    constraint: 'hookRuntimeNotWasm',
     path: '/hooks/0/runtime',
   },
   {
