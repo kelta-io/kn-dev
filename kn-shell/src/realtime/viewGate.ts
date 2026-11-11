@@ -28,7 +28,11 @@ export const ACK_TIMEOUT_MS = 5_000;
  */
 export const READMIT_BOUND_MS = 10_000;
 
-/** The first wait before a passing failure is read, or an unavailable watch watched, again; each next one doubles. */
+/**
+ * The first wait before a passing failure is read, or an unavailable watch watched, again; each next
+ * one doubles. Each wait is jittered over its upper half, so the tabs a replica-wide event reached do
+ * not come back in step.
+ */
 export const READMIT_BACKOFF_MS = 500;
 
 export const RECHECK_DEFAULT_SECONDS = 60;
@@ -60,6 +64,8 @@ export interface ViewGateDeps {
   readonly recheckMs: number;
   readonly setTimeout: (callback: () => void, ms: number) => unknown;
   readonly clearTimeout: (handle: unknown) => void;
+  /** In [0, 1): the backoff's jitter. */
+  readonly random: () => number;
   /** Applies a state change to the screen before returning. */
   readonly flush: (update: () => void) => void;
   /** A denial: what the host keeps for this view ends here. */
@@ -267,9 +273,15 @@ export class ViewGate {
       case 'unavailable':
         if (this.setup) {
           // The replica cannot watch the view now, as while it converges: a new watch after a backoff.
+          // The frame names no cause; the render read decides, and one already running or waiting does.
           this.rewatchLater();
           if (this.state.kind === 'open') {
-            this.recheck();
+            if (this.reader === null && this.rereadTimer === null) {
+              this.recheck();
+            } else {
+              this.clearTick();
+              this.bound();
+            }
           }
           return;
         }
@@ -309,7 +321,7 @@ export class ViewGate {
     this.rereadTimer = this.deps.setTimeout(() => {
       this.rereadTimer = null;
       this.read();
-    }, delay);
+    }, this.jittered(delay));
   }
 
   private rewatchLater(): void {
@@ -319,7 +331,11 @@ export class ViewGate {
     this.rewatchTimer = this.deps.setTimeout(() => {
       this.rewatchTimer = null;
       this.openWatch();
-    }, delay);
+    }, this.jittered(delay));
+  }
+
+  private jittered(delay: number): number {
+    return Math.floor(delay / 2 + this.deps.random() * (delay / 2));
   }
 
   private bound(): void {

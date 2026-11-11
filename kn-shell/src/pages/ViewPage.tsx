@@ -92,6 +92,7 @@ function ViewHost({
         recheckMs: recheckMs(settings[RECHECK_SETTING]),
         setTimeout: (callback, ms) => globalThis.setTimeout(callback, ms),
         clearTimeout: (handle) => globalThis.clearTimeout(handle as ReturnType<typeof setTimeout>),
+        random: Math.random,
         flush: flushSync,
         onDenied: () => drafts.clear(),
       }),

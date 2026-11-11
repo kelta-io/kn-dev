@@ -24,6 +24,7 @@ function admitted(area: 'app' | 'setup', contentHash = 'a'.repeat(64)): ViewRead
 /** A read that failed in passing: a `503`, as while the replica's authorization converges. */
 const BUSY: ViewRead = { kind: 'unavailable', error: new ApiError({ kind: 'http', status: 503 }) };
 const TIMED_OUT: ViewRead = { kind: 'unavailable', error: new ApiError({ kind: 'timeout' }) };
+const UNREACHED: ViewRead = { kind: 'unavailable', error: new ApiError({ kind: 'network' }) };
 /** A read that failed for good: a `500`. */
 const BROKEN: ViewRead = { kind: 'unavailable', error: new ApiError({ kind: 'http', status: 500 }) };
 
@@ -66,7 +67,7 @@ function stack(over: Partial<ViewGateDeps> = {}) {
             return flushed();
           },
           fail: () => {
-            reject(new Error('network'));
+            reject(new Error('thrown'));
             return flushed();
           },
         });
@@ -77,6 +78,8 @@ function stack(over: Partial<ViewGateDeps> = {}) {
     recheckMs: RECHECK,
     setTimeout: clock.setTimeout,
     clearTimeout: clock.clearTimeout,
+    // The top of the jitter: each backoff waits its whole delay, so the tests can count it.
+    random: () => 1,
     flush: (update) => update(),
     onDenied,
     ...over,
@@ -314,18 +317,18 @@ describe('setup views', () => {
     await unavailable.reads[1]?.answer(BROKEN);
     expect(unavailable.gate.snapshot().kind).toBe('error');
 
-    const network = await setup();
-    network.clock.advance(RECHECK);
-    await network.reads[1]?.fail();
-    expect(network.gate.snapshot().kind).toBe('error');
+    const thrown = await setup();
+    thrown.clock.advance(RECHECK);
+    await thrown.reads[1]?.fail();
+    expect(thrown.gate.snapshot().kind).toBe('error');
 
     // No tick runs behind a closed gate; Retry is what admits again.
-    network.clock.advance(10 * RECHECK);
-    expect(network.reads).toHaveLength(2);
-    network.gate.retry();
-    expect(network.reads).toHaveLength(3);
-    await network.reads[2]?.answer(admitted('setup'));
-    expect(network.gate.snapshot().kind).toBe('open');
+    thrown.clock.advance(10 * RECHECK);
+    expect(thrown.reads).toHaveLength(2);
+    thrown.gate.retry();
+    expect(thrown.reads).toHaveLength(3);
+    await thrown.reads[2]?.answer(admitted('setup'));
+    expect(thrown.gate.snapshot().kind).toBe('open');
   });
 
   it('setup_watch_ignores_an_unrelated_event', async () => {
@@ -391,6 +394,7 @@ describe('setup views', () => {
     ['a 500 closes', (read: Read) => read.answer(BROKEN), 'error'],
     ['a read that throws closes', (read: Read) => read.fail(), 'error'],
     ['a 503 keeps the tree', (read: Read) => read.answer(BUSY), 'open'],
+    ['a network failure keeps the tree', (read: Read) => read.answer(UNREACHED), 'open'],
   ])('after a resync, %s as a tick does', async (_, answer, kind) => {
     const { gate, sockets, reads } = await setup();
     const socket = sockets[0] as FakeSocket;
@@ -513,6 +517,32 @@ describe('setup views', () => {
     expect(reads).toHaveLength(6);
   });
 
+  it('a fast tick does not restart a re-read: the backoff and the bound hold', async () => {
+    const { gate, clock, reads } = await setup({ recheckMs: 100 });
+    clock.advance(100);
+    await reads[1]?.answer(BUSY);
+    // Ticks are ten times faster than the first backoff: none runs while the re-read waits.
+    clock.advance(READMIT_BACKOFF_MS - 1);
+    expect(reads).toHaveLength(2);
+    clock.advance(1);
+    expect(reads).toHaveLength(3);
+    clock.advance(READMIT_BOUND_MS - READMIT_BACKOFF_MS - 1);
+    expect(reads).toHaveLength(3);
+    expect(gate.snapshot().kind).toBe('open');
+    clock.advance(1);
+    expect(gate.snapshot().kind).toBe('error');
+  });
+
+  it('the backoff is jittered over its upper half', async () => {
+    const { clock, reads } = await setup({ random: () => 0 });
+    clock.advance(RECHECK);
+    await reads[1]?.answer(BUSY);
+    clock.advance(READMIT_BACKOFF_MS / 2 - 1);
+    expect(reads).toHaveLength(2);
+    clock.advance(1);
+    expect(reads).toHaveLength(3);
+  });
+
   it.each([
     ['a 404 unmounts', (read: Read) => read.answer({ kind: 'not-found' }), 'not-found'],
     ['a 500 closes', (read: Read) => read.answer(BROKEN), 'error'],
@@ -573,6 +603,35 @@ describe('setup views', () => {
     clock.advance(1);
     expect(watching(sockets)).toHaveLength(1);
     expect(gate.snapshot().kind).toBe('open');
+  });
+
+  it('unavailable again, with no 200 between, does not restart the bound', async () => {
+    const { gate, sockets, clock, reads } = await setup();
+    const socket = sockets[0] as FakeSocket;
+    socket.serverOpen();
+    socket.serverSend(frame('view.unavailable', subscriptions(socket)[0], '1'));
+    await reads[1]?.answer(BUSY);
+    clock.advance(READMIT_BACKOFF_MS);
+    // The re-watch and the re-read run; the new watch is unavailable too, while the read still runs.
+    (sockets.at(-1) as FakeSocket).serverSend(frame('view.unavailable', watching(sockets)[0], '1'));
+    expect(reads).toHaveLength(3);
+    expect(reads[2]?.signal.aborted).toBe(false);
+    clock.advance(READMIT_BOUND_MS - READMIT_BACKOFF_MS - 1);
+    expect(gate.snapshot().kind).toBe('open');
+    clock.advance(1);
+    expect(gate.snapshot().kind).toBe('error');
+  });
+
+  it('unavailable while a re-read waits does not read early', async () => {
+    const { sockets, clock, reads } = await setup();
+    const socket = sockets[0] as FakeSocket;
+    socket.serverOpen();
+    clock.advance(RECHECK);
+    await reads[1]?.answer(BUSY);
+    socket.serverSend(frame('view.unavailable', subscriptions(socket)[0], '1'));
+    expect(reads).toHaveLength(2);
+    clock.advance(READMIT_BACKOFF_MS);
+    expect(reads).toHaveLength(3);
   });
 
   it('unavailable with no answer by the bound closes', async () => {

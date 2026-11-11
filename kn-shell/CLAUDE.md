@@ -216,9 +216,10 @@ the render read is the view's own check, so the two intersect.
   ceiling 300). `refresh` re-reads with the tree in place. While the admission is uncertain the
   painted tree stays, for at most `READMIT_BOUND_MS` (10 s, kn-dev spec p2/41 D10): after a
   `resync` (a replica's reload, which may hide a missed access change), after `view.unavailable`
-  (the view is watched again after a backoff from `READMIT_BACKOFF_MS`, 500 ms, doubling), and after
-  a render read or tick that answers `503`, a timeout or a network failure (`classifyError` `busy`:
-  read again after the same backoff; no tick runs meanwhile). Only a 200 ends the bound; an equal
+  (the view is watched again after a backoff from `READMIT_BACKOFF_MS`, 500 ms, doubling, each wait
+  jittered over its upper half; a read already running or waiting decides, none starts early), and
+  after a render read or tick that answers `503`, a timeout or a network failure (`classifyError`
+  `busy`: read again after the same backoff; no tick runs meanwhile). Only a 200 ends the bound; an equal
   hash changes nothing. A 404 or `view.denied` unmounts at once, any other failure (a `500`, a bad
   document) closes at once, and no 200 by the bound closes. `access` and `denied` unmount at once
   (R28). A first read that fails shows `view-error`: there is no tree to keep. A setup route whose
