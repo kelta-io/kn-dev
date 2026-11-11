@@ -63,7 +63,7 @@ interface InvalidManifest {
 
 /** A before-create hook (spec p4/11 defines the hook fields; each case targets one rule). */
 function hook(rule: Json): Json {
-  return { key: 'check', collection: 'accounts', events: ['beforeCreate'], ...rule };
+  return { key: 'check', collections: ['accounts'], events: ['beforeCreate'], ...rule };
 }
 
 const INVALID_MANIFESTS: readonly InvalidManifest[] = [
@@ -109,7 +109,7 @@ const INVALID_MANIFESTS: readonly InvalidManifest[] = [
   {
     fixture: 'http-hook',
     change: (m) => ({ ...m, hooks: [hook({ runtime: 'http' })] }),
-    constraint: 'hookRuntimeNotWasm',
+    constraint: 'enum',
     path: '/hooks/0/runtime',
   },
   {
