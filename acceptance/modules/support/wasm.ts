@@ -49,9 +49,15 @@ export interface Scratch {
   readonly name: string;
 }
 
-/** A user collection with STRING fields `name`, `note` and `code`, ready for record writes. */
-export async function scratchCollection(request: APIRequestContext, client: Client): Promise<Scratch> {
-  const name = uniqueName('acc_p4');
+/**
+ * A user collection with STRING fields `name`, `note` and `code`, ready for record writes. `name`
+ * defaults to a fresh one; a cross-tenant case passes another tenant's collection name.
+ */
+export async function scratchCollection(
+  request: APIRequestContext,
+  client: Client,
+  name: string = uniqueName('acc_p4'),
+): Promise<Scratch> {
   const created = await create(request, client, '/api/collections', 'collections', { name, displayName: `Acc ${name}` });
   expect(created.status, show(created)).toBe(201);
   const id = resourceOf(created).id;

@@ -1,8 +1,9 @@
 # P4.11 — The wasm runtime: `core-wasm`, the WIT world `kn:extension`, module write hooks and validators
 
 > **Status:** 🟡 Spec reviewed (Craig, 2026-11-11: "Auto-approve everything"; drafted 2026-11-11).
-> Security slice: the reviewer bot reviews this spec, and its findings are answered in §9 before
-> the PR merges. The code PRs touch security paths (→ Security paths).
+> Security slice. Reviewed by the reviewer bot on 2026-11-11 (kn-dev#508 comment 6807385650: 4
+> blockers, 15 major, 5 minor); every finding is accepted and answered in this revision (§9). The
+> code PRs touch security paths (→ Security paths).
 > **Repos:** kn-core (crate `core-wasm`: the engine, the instance pool, the limits, the component
 > check, the host functions' sandbox side; `kn-core/src/extensions/`: the bindings, the pipeline
 > stages, the record reads; the settings), kn-protocol (the WIT package `kn:extension@1.0.0`, its
@@ -86,6 +87,8 @@ kn-core crate. It uses only wasmtime's safe API: `Component::new`, `Linker`, `In
   - NaN canonicalization is on, so every replica's CPU computes the same verdict.
   - Relaxed SIMD is deterministic.
   - wasmtime's Spectre mitigations keep their defaults.
+  - `parallel_compilation` is off: one compile uses one thread (→ Compilation).
+  - `async_stack_zeroing` is on: a reused fiber stack holds nothing of the last call.
   - Every proposal the guest SDKs do not need is off: threads, shared memory, `memory64`, GC,
     exception handling, stack switching, wide arithmetic, custom page sizes.
   - The engine config's fingerprint is part of every compiled-cache key.
@@ -93,8 +96,9 @@ kn-core crate. It uses only wasmtime's safe API: `Component::new`, `Linker`, `In
   - It has `KN_WASM_POOL_SLOTS` slots (bootstrap; → Limits).
   - Each slot holds one component instance. A slot has at most one linear memory of at most
     512 MiB (the hard cap), plus the tables and core instances the SDKs' outputs need.
-  - Those per-component maxima are engine constants. The implementer records them in the crate
-    docs. A component past them is refused at install (`WASM_COMPONENT_INVALID`).
+  - Those per-component maxima are engine constants, and so is the table size (100 000 elements).
+    The implementer records them in the crate docs. A component past them is refused at fetch and
+    plan (`WASM_COMPONENT_INVALID`), and the `ResourceLimiter` refuses table growth past the cap.
   - When a call ends, its slot's memory is reset to the code's initial image (copy-on-write,
     `madvise` reset; spike c §7). No page of one call is ever visible to the next, whatever tenant
     makes it.
@@ -106,14 +110,26 @@ kn-core crate. It uses only wasmtime's safe API: `Component::new`, `Linker`, `In
     `wasmtime-wizer` for a Rust component. So a call starts from an initialized heap.
   - Nothing survives a call: not the store, not the instance, not the memory.
 - **One call.** `core_wasm::Call::run(code, entry, input, limits, host)`:
-  1. It waits for a pool slot (`wasm.slot-wait-ms`) and a slot of the tenant's share
-     (`wasm.max-concurrent-per-tenant`).
-  2. It sets the store's fuel, a `ResourceLimiter` with the memory cap, and the epoch deadline.
+  1. It waits, at most `wasm.slot-wait-ms`, for a pool slot, a slot of the tenant's share
+     (`wasm.max-concurrent-per-tenant`) and the call's whole fuel in the tenant's fuel bucket
+     (`wasm.fuel-per-second-per-tenant`, a token bucket per process; unused fuel is returned when
+     the call ends). Past the wait it is `busy`.
+  2. It sets the store's fuel, a `ResourceLimiter` and the epoch deadline. The limiter enforces the
+     call's memory cap (past it: `memory`, `422`), and counts every store's memory against the
+     process's guest-memory budget (`KN_WASM_MEMORY_MIB`) and the tenant's share of it
+     (`wasm.max-memory-mib-per-tenant`) through one shared counter (past either: `busy`, `503`).
   3. It instantiates, calls `entry` with `input`, and reads the result.
-  4. It reports the outcome (→ Outcomes), the fuel used, the peak memory and the duration.
-- **Yielding.** A running guest yields its tokio worker at every epoch tick (10 ms, an engine
-  constant: the deadline's resolution). It traps when its deadline passes. Host functions are
-  async. So a looping guest delays no other task by more than one tick.
+  4. It reports the outcome (→ What the client sees), the fuel used, the peak memory and the duration.
+- **Guests run on their own threads.** Calls run on a dedicated tokio runtime of `KN_WASM_THREADS`
+  worker threads (bootstrap), never on the runtime that serves requests, the outbox and NATS.
+  - A running guest yields its worker at every epoch tick (10 ms, an engine constant: the deadline's
+    resolution) and traps when its deadline passes.
+  - One dedicated OS thread advances the epoch, never a tokio task.
+  - A host read does not run on the guest runtime. The guest's future sends it to the write's own
+    task, which runs it on the write's transaction and answers (→ Where calls run).
+  - So guests share only their own threads: a looping guest delays the other guests by at most one
+    tick each, and never delays a request, outbox or NATS task. The tenant fuel bucket bounds one
+    tenant's share of those threads.
 - **Stack.** The wasm stack is 1 MiB (`max_wasm_stack`, an engine constant), with a 2 MiB async
   stack. Spike c measured about 800–1600 JavaScript frames at this size. An overflow is a trap
   reported as `stack`.
@@ -134,11 +150,12 @@ interface types {
 
     enum operation { create, update, delete }
 
-    enum caller-kind { user, service, platform-admin, guest, platform }
+    /// An approval's outcome carries the acting user (`user` or `platform-admin`).
+    enum caller-kind { user, service, platform-admin, guest }
 
     record caller {
         kind: caller-kind,
-        /// The user id (a UUID) for every kind but `platform`.
+        /// The user id (a UUID); none for `guest`.
         user-id: option<string>,
     }
 
@@ -158,11 +175,13 @@ interface types {
         /// The fields this write sets or changes, sorted. Empty on delete.
         changed: list<string>,
         caller: caller,
-        /// `API`, `WORKFLOW`, `APPROVAL` or `IMPORT` (spec p1/03 history sources).
+        /// `API`, `WORKFLOW` or `APPROVAL`: the values of kn-core's `ChangeSource` (spec p2/30
+        /// history) whose writes run bindings (→ Who runs them). Generated from that enum.
         change-source: string,
         /// The caller's locale (BCP 47), for messages.
         locale: string,
-        /// The write's time, RFC 3339 UTC with microseconds: what the clocks read.
+        /// The write's instant, RFC 3339 UTC with microseconds: what the clocks read, and what
+        /// stage 9 stamps (→ Determinism).
         now: string,
         /// The install's resolved module settings (spec p1/04 C21), a JSON object.
         settings: json,
@@ -306,14 +325,24 @@ A JavaScript capability is a **bundle**, not a component. The platform runs it o
   - kn-core vendors the built engine at `crates/core-wasm/engine/kn-js-engine.wasm`, with its
     `sha256` and the kn-sdk-rust tag that built it.
   - At startup, `core-wasm` checks the vendored engine's digest. A mismatch refuses to start (`78`).
+  - **Provenance.** kn-sdk-rust's `crates/kn-js-engine/BUILD.md` pins every build input: the Rust
+    toolchain, wasi-sdk (for QuickJS's C), wizer, the preview1 adapter and javy's crates. kn-core's
+    CI rebuilds the engine from the named tag with those inputs and fails unless the `sha256`
+    matches the vendored file, so a swapped binary cannot pass review as a binary diff.
+    `crates/core-wasm/engine/` has CODEOWNERS. `cargo deny` covers the engine's dependency graph in
+    kn-sdk-rust, and the runbook tracks QuickJS and javy advisories with wasmtime's.
 - **A bundle** is one UTF-8 ES module with no `import`. It exports one or more of `beforeSave`,
   `beforeDelete` and `validate`.
   - Its manifest entry pins its bytes by `sha256` like a component's (→ Capabilities).
-  - `compile` runs once per process per bundle digest, in a sandboxed engine call under the write
-    limits. It yields QuickJS bytecode and the export list.
+  - `compile` runs in a sandboxed engine call on the compile pool (→ Compilation), under its own
+    limits: `wasm.compile.fuel`, the memory hard cap and `wasm.compile.max-bytecode-bytes`. It yields
+    QuickJS bytecode and the export list. The fetch's and the plan's `check` run it, and each process
+    runs it once per bundle digest for the cache. A `syntax` error, or a compile past its limits, is
+    `WASM_COMPONENT_INVALID`.
   - The bytecode is held only in the compiled cache, keyed by (bundle digest, engine digest). It is
     never stored or shared (→ Compilation).
-  - Each call runs the bytecode on a fresh engine instance.
+  - Each call copies the bytecode into a fresh engine instance. It counts toward the call's memory,
+    not toward `wasm.write.max-input-bytes`.
 - **The JavaScript binding of the world** (kn-protocol `wit/README.md` → JavaScript):
   - A call passes the `write` record as a plain object with camelCase keys. `before`, `after` and
     `settings` are parsed objects.
@@ -325,6 +354,21 @@ A JavaScript capability is a **bundle**, not a component. The platform runs it o
   - `beforeDelete` returns the same, without `change`. `validate` returns an array of problems.
   - A missing export answers `allow` or `[]`.
   - Any other value is `invalid-result`. A thrown value is `exception`.
+- **Engine outcomes.** The engine sets no QuickJS memory limit: the `ResourceLimiter` is the only
+  memory cap.
+
+  | Engine outcome | Answer |
+  |---|---|
+  | `syntax` (at compile) | `WASM_COMPONENT_INVALID` at fetch or plan |
+  | `exception`: an uncaught throw | `422 MODULE_FAILED` `trap` |
+  | QuickJS out of memory, or a memory trap | `422 MODULE_FAILED` `memory` |
+  | QuickJS `InternalError: stack overflow`, or a trap in the shadow stack | `422 MODULE_FAILED` `stack` |
+  | `invalid-result` | `422 MODULE_FAILED` `invalid-verdict` |
+  | fuel, deadline, budget | as for a component |
+
+- **Input size.** The JSON binding costs about 50 ms per MB in QuickJS (spike c §11.5 item 3), so
+  the default `wasm.write.max-input-bytes` is 256 KiB, and a test keeps that default within the
+  default fuel.
 - **Globals.**
   - `kn.log(level, message)` and `console.log` / `info` / `warn` / `error` become `log` lines.
   - `kn.records.get(collection, id)` and `kn.records.find(collection, filter, limit)` are
@@ -332,7 +376,7 @@ A JavaScript capability is a **bundle**, not a component. The platform runs it o
     `read-error` case in camelCase (`notDeclared`, `forbidden`, …).
 - **Absent:** `fetch`, `XMLHttpRequest`, `WebSocket`, `require`, `process`, `Javy`, `WebAssembly`,
   `setTimeout`, `performance`, `Intl`. Spike c §6 lists what javy's build exposes; the engine
-  removes the rest.
+  removes the rest. The engine has no module loader, so `import()` rejects with a `TypeError`.
 - **Engine behavior.** The engine's behavior is QuickJS's, with spike c §5's divergences: no `Intl`,
   locale arguments ignored, always UTC. `Date.now()` and `new Date()` read the write's time
   (→ Determinism). `Math.random` is reseeded per call from host randomness: spike c found that
@@ -359,9 +403,9 @@ defined once, in this table, and kn-protocol's schema takes them from it:
 | `hooks[].order` | integer 0–10000, default 1000 | the order between modules' hooks (R1, R3) |
 | `hooks[].failurePolicy` | `fail` (default) or `ignore`. Validators have none: they always fail closed | the reference's job (R9) |
 | `validators[].operations` | `create`, `update` (1–2, unique; default both) | a validator checks a record that will exist |
-| `validators[].fields` | field names. The validator runs only when one of them changes (default: every write of its operations) | C8 |
+| `validators[].fields` | field names, each readable by the principal (`WASM_DECLARATION_INVALID`). The validator runs only when one of them changes (default: every write of its operations) | C8 |
 | `reads` (hooks and validators) | collection names (default none) | the host functions a capability may use are those it declares, and consent shows them |
-| `writes` (hooks) | field names, each a field of every collection the hook lists (default none; refused with `["*"]`) | what a `change` verdict may set, shown at consent |
+| `writes` (hooks) | field names, each a field of every collection the hook lists (default none; refused with `["*"]`). Never a protected field (encrypted, secret or server-only, spec p2/21), the collection's owner field (spec p2/25), a computed field (formula, rollup, auto-number) or a system, identity, audit or tenant field (`WASM_DECLARATION_INVALID`) | what a `change` verdict may set, shown at consent |
 | `permissions` | spec p4/02's (the principal's requested grants). Every `reads` collection needs read in it, and every `writes` field needs write (`WASM_DECLARATION_INVALID`) | consent is the grant (design call 4) |
 | `egress` | grants a wasm capability nothing: wasm code has no network (→ Host functions) | slice 04's, for HTTP calls |
 
@@ -372,38 +416,50 @@ its `reads` and its `writes`. A binding never exceeds what was consented. An upg
 ### Install checks
 
 `core_wasm::check(code, declared)` is the gate for code. `declared` is the component's manifest
-entry and the capabilities that name it. It runs three times:
+entry and the capabilities that name it. For a component it validates with `wasmparser` and applies
+static caps; it never runs Cranelift, so a check costs a parse, not a compile. A bundle's check is
+the engine's `compile`, under the compile limits (→ JavaScript). The static caps are settings
+(→ Limits): `wasm.compile.max-code-bytes` (the code section), `wasm.compile.max-functions`,
+`wasm.compile.max-function-bytes` (one body) and `wasm.compile.max-locals` (per function). It runs
+three times:
 
 - **At fetch** (spec p4/01 Annex B step 3), right after the component's digest: the checks that need
   only the version (every code below but the last two). A refusal is `422 INVALID_WASM_COMPONENT`
   (new in `errors.yaml`) with `meta.file` (the component's path), `meta.problem` (the code) and a
   detail naming the import, export or limit, and nothing is stored. The digest and the size are slice
   01's own checks before it (spec p4/01 C17, C19): a wrong digest is `422 MODULE_DIGEST_MISMATCH`,
-  and code over `modules.wasm.max-component-bytes` (default 16 MiB, kept) is `502
-  MODULE_FETCH_FAILED` `TOO_LARGE`.
+  and code over `modules.wasm.max-component-bytes` is `502 MODULE_FETCH_FAILED` `TOO_LARGE`. This
+  slice changes that setting: its default becomes 4 MiB (the engine is 1.37 MB, the stub well under
+  1 MB), and its scopes become `P T N`, protected, so only the platform admin sets a tenant's
+  value.
 - **At slice 03's install plan**, at every install and upgrade: every check, the tenant's too, since
   the engine may have changed since the fetch. A failure is a plan blocker with its code, a pointer
-  into the manifest and the same detail.
-- **At every compile** (→ Compilation).
+  into the manifest and the same detail. The tenant checks (the last two codes) are
+  `extensions::check_declarations(tx, install)`, which slice 03's enable reruns.
+- **At every compile** (→ Compilation), before Cranelift runs.
 
 A detail never holds code bytes.
 
 | Code | When |
 |---|---|
-| `WASM_COMPONENT_INVALID` | not a valid component (a core module is refused), or it does not compile, or it is past the pool's per-component maxima; a bundle that is not UTF-8, has an `import`, or does not compile on the engine (the engine's syntax text, capped at 1000 characters, is in the detail) |
+| `WASM_COMPONENT_INVALID` | not a valid component (`wasmparser`; a core module is refused), past a static cap or the pool's per-component maxima; a bundle that is not UTF-8, has an `import` declaration, or does not compile on the engine within the compile limits (the engine's syntax text, capped at 1000 characters, is in the detail) |
 | `WASM_WORLD_UNSUPPORTED` | the `world` is not a version this platform offers |
 | `WASM_WORLD_MISMATCH` | a component does not export the world's `hooks` and `validators` with the world's types; a bundle exports none of the functions its capabilities need |
 | `WASM_IMPORT_NOT_ALLOWED` | a component imports anything outside the allowed set below, e.g. `wasi:sockets/*`, `wasi:http/*`; the detail names the first such import |
 | `WASM_CAPABILITY_LIMIT` (plan only) | the install would bind more than `wasm.write.max-capabilities-per-collection` capabilities to one collection, counting every enabled install's and `*` |
-| `WASM_DECLARATION_INVALID` (plan only) | `reads` names a collection the install's principal may not read; `writes` names a field the principal may not write, or a system-maintained, identity, audit or tenant field (R12) |
+| `WASM_DECLARATION_INVALID` (plan only) | a capability names a system collection; `reads` names a collection the install's principal may not read; a validator's `fields` names a field the principal may not read; `writes` names a field the principal may not write, or a field the `writes` row of → Capabilities excludes (R12) |
 
 The **allowed imports** are the closed set below. A component importing anything else is refused
 (`WASM_IMPORT_NOT_ALLOWED`): no ambient network, no file system, no other host surface.
 
 - `kn:extension/log` and `kn:extension/records` at `1.x`.
-- WASI 0.2: `wasi:cli/environment`, `exit`, `stdin`, `stdout`, `stderr`; `wasi:clocks/wall-clock`
-  and `monotonic-clock`; `wasi:random/random`, `insecure` and `insecure-seed`; `wasi:io/error`,
-  `poll` and `streams`; `wasi:filesystem/types` and `preopens`.
+- WASI `0.2.x`, any patch up to the host's: `wasi:cli/environment`, `exit`, `stdin`, `stdout`,
+  `stderr`, `terminal-input`, `terminal-output`, `terminal-stdin`, `terminal-stdout`,
+  `terminal-stderr`; `wasi:clocks/wall-clock` and `monotonic-clock`; `wasi:random/random`,
+  `insecure` and `insecure-seed`; `wasi:io/error`, `poll` and `streams`; `wasi:filesystem/types`
+  and `preopens`.
+- The list is the union of what the platform's own guests import: the stub, the engine with its
+  preview1 adapter, and the Rust SDK's output. A test builds them and checks that each one passes.
 
 They are linked as follows:
 
@@ -413,12 +469,16 @@ They are linked as follows:
 | `wasi:cli/stdin` | empty |
 | `wasi:cli/stdout`, `wasi:cli/stderr` | `log` lines at `info` and `warn`, under the same caps |
 | `wasi:cli/exit` | ends the call as a `trap` |
-| `wasi:clocks/*` | frozen (→ Determinism) |
+| `wasi:cli/terminal-*` | no terminal: `get-terminal-*` return none |
+| `wasi:clocks/*` | frozen; `subscribe-*` pollables are ready at once (→ Determinism) |
 | `wasi:filesystem/preopens` | **no directory** |
 | `wasi:filesystem/types` | linked only so standard libraries link; with no preopen, no path can be opened |
 
-Never linked: `wasi:sockets/*` and `wasi:http/*`. A component that imports them cannot
-instantiate, so the check refuses it first.
+Never linked: `wasi:sockets/*`, `wasi:sockets/ip-name-lookup` and `wasi:http/*`. The linker adds
+each allowed interface one by one. It never calls wasmtime-wasi's `add_to_linker_*`, which links the
+whole command world, sockets included. A test checks that the linker's interface set equals the
+allow-list. A component that imports anything else cannot instantiate, and the check refuses it
+first.
 
 ### Where calls run in a write
 
@@ -431,41 +491,94 @@ Bindings run in the write pipeline (spec p1/03 → Write-pipeline contract, as
   of the tenant, including ones created later. A module therefore cannot block `tenant-modules`
   (its own disable or uninstall), `users`, profiles, settings or any setup write. The same holds
   for spec p2/26's rules (Q2 there).
+- **Before the transaction.** The pipeline resolves a write's bindings from the cached definition,
+  with those of its cascade's child collections, before it takes a connection (`begin_tenant`).
+  - Code not yet compiled is waited for there, at most `wasm.compile-wait-ms`, holding no
+    connection. Still compiling, the write answers `503 MODULE_UNAVAILABLE` `compiling`.
+  - The compiled code is pinned for the request, so eviction cannot drop it mid-write.
+  - Inside the transaction nothing waits on a compile. Code missing there (a binding that arrived
+    through the version read below) answers `503 compiling` at once.
+  - So a compile's own blob read, in its own `TenantTx`, never runs while the write holds a
+    connection.
 - **Stage 6b, before-save hooks** (create, update).
   - They run after coerce, normalize and defaults (stage 6), and before generic validation (7).
-  - Each hook sees the record as the earlier hooks left it (R3). Order is ascending `order`; at
-    equal `order`, a hook on the collection runs before a `*` hook, then module id, then `key`
-    (R2).
+  - Each hook sees the record as the earlier hooks left it (R3).
+  - Order, as today (R2): the hooks on the collection first, in ascending `order`, then the `*`
+    hooks in ascending `order`. At equal `order`, module id, then `key`.
   - `allow` continues.
-  - `change` sets fields. Only fields of the hook's `writes` may be set. The install's principal
-    must hold write on each of them (spec p2/24 field grants, read per call). Values are coerced
-    like a caller's (stage 6's coercion). Any other field makes the verdict invalid
-    (`MODULE_FAILED`, `invalid-verdict`).
+  - `change` sets fields. Only fields of the hook's `writes` may be set.
+    - The install's principal must hold write on each of them (spec p2/24 field grants, read per
+      call).
+    - A field the `writes` row of → Capabilities excludes is refused per call too, since a field can
+      change type after install. So is any other field: the verdict is `invalid-change` at that
+      field.
+    - Values are coerced like a caller's (stage 6's coercion).
+    - The owner stage (5b) ran before, and `writes` never names the owner field, so a hook cannot
+      move a record's owner.
+  - **The commit's security check** (`check_security_commit`, `core-metadata/src/actor.rs`) checks
+    the caller's grants on the fields the caller sent and the principal's on the fields hooks set.
+  - **History** (spec p2/30) records the caller as the version's actor, and the fields each hook
+    set with the install's principal (`moduleChanges: [{principal, fields}]` on the version row).
   - `reject` and `conflict` end the write. Later hooks do not run.
-- **Stage 7** validates the merged record once, as today. An error at a field whose value a hook
-  set last is answered `422 MODULE_FAILED` with reason `invalid-change`, pointing at that field and
-  naming the hook. It is not the field's usual `400`: the caller did not write that value.
-- **Stage 8c, validators** (create, update: each validator on its `operations`).
-  - They run after the core validator hooks (stage 8), only when stages 7 and 8 found nothing, and
-    before rules (8a) and quota (8b).
+- **Stage 7** validates the merged record once, as today.
+  - An error at a field whose value a hook set last is answered `422 MODULE_FAILED` with reason
+    `invalid-change`, pointing at that field and naming the hook. It is not the field's usual
+    `400`: the caller did not write that value.
+  - When fields the caller sent fail too, the caller's `400` errors are the answer, and
+    `invalid-change` is not reported.
+- **Validators** (create, update: each on its `operations`) run at the end of stage 8.
+  - They run after the core validator hooks, only when stages 7 and 8 found nothing, and before
+    rules (stage 8a) and quota (stage 8b).
   - A validator with `fields` runs only when one of them is in `changed` (on create, every field
     set counts).
+  - `changed` is computed before the principal's projection, so a field the principal could read
+    at consent still triggers its validator. A validator whose `fields` the principal can no longer
+    read fails closed (`422 MODULE_FAILED` `forbidden`).
   - Every validator runs. Their problems are collected in the same order as hooks, then answered
     together.
 - **Before-delete hooks** run after the core delete guards pass (and after any confirmation they
   ask for), before the guards' `prepare`. Same order as before-save hooks.
-- **Cascades.** A record that a delete's `MASTER_DETAIL` cascade deletes runs its collection's
-  before-delete hooks: a guard on a child cannot be bypassed by deleting its parent. The cascade
-  stays bounded by `query.cascade.max-records`. A cascade's lookup clear is the platform keeping
-  integrity, so it runs no hook (as it runs no rule, spec p2/26 C6).
-- **Who skips.** Bindings run for every actor except `Actor::Platform` (migrate, package install,
-  the Phase 7 converter), as rules and quota do. `PlatformWriter::APPROVALS`, flows (`WORKFLOW`),
-  API callers, imports through the API and every record of a bulk write run them (R13).
+- **Which deletes run before-delete hooks.**
+  - A record `DELETE`, and each record of a bulk delete: yes.
+  - A record that a delete's `MASTER_DETAIL` cascade deletes: yes, its collection's hooks. A guard
+    on a child cannot be bypassed by deleting its parent. The cascade stays bounded by
+    `query.cascade.max-records`.
+  - A cascade's lookup clear: no. It is the platform keeping integrity, so it runs no hook (as it
+    runs no rule, spec p2/26 C6).
+  - Deleting a collection or a field (DDL), retention purges (spec p3/04), tenant offboarding and
+    uninstall's removal of the module's own package data: no. They are platform maintenance.
+  - Uninstall's apply (slice 03) deletes the install's bindings first, in the same transaction, and
+    removes package data as `PlatformWriter::MODULE_HOST`, which runs none. A module's own hook
+    cannot refuse its cleanup.
+- **Who runs them.** One closed predicate, `extensions::runs_bindings(actor, source)`, decides:
+  - **Run:** users, service principals, platform admins and guests, through the API (`API`), flows
+    (`WORKFLOW`) and approval outcomes (`APPROVAL`, written as `PlatformWriter::APPROVALS` for the
+    acting user), and every record of a bulk write (R13).
+  - **Never run:** every other `PlatformWriter` purpose (`DEFINITIONS`, `GRANT_CLEANUP`,
+    `BOOTSTRAP`, `MIGRATE`, `PACKAGE_INSTALL`, `CONVERTER`, `UI_RESET`, and spec p4/02's
+    `MODULE_HOST`), and the change sources `SYSTEM`, `IMPORT` (the converter) and `APPLY` (a
+    configuration apply and its seeds, spec p2/31).
+  - A test lists every purpose with its answer, so a new purpose fails it until classified.
 - **How the verdict joins the transaction.**
   - The call is a step of the write. Its input is built from the write's own `TenantTx`.
   - Its record reads run on that same transaction, so a bulk write's earlier records are visible.
-    There is no second connection: the write's task drives the guest's future and serves its read
-    requests.
+    There is no second connection: the write's task serves the guest's read requests.
+  - **Each read runs in its own savepoint**, with `SET LOCAL statement_timeout` at the call's
+    remaining deadline (at least 1 ms), restored after.
+    - A failed read rolls back to its savepoint, and the guest sees `unavailable`.
+    - If the savepoint cannot be restored, the write fails `503 MODULE_UNAVAILABLE` `unavailable`,
+      whatever the `failurePolicy`.
+    - A read in flight is never abandoned. Its statement timeout bounds it on the server, and the
+      call's deadline is checked when it returns.
+  - **One budget per write.** All the calls of one request draw on one budget: every capability,
+    every record of a bulk write, every cascade child.
+    - Limits: `wasm.write.budget-ms` of wall clock, and at most `wasm.write.max-calls` calls.
+    - Each call's deadline is the lower of its own and the budget left.
+    - Past the budget the write fails `503 MODULE_UNAVAILABLE` `deadline`. Past the call count it
+      fails `422 MODULE_FAILED` `call-limit`.
+    - A settings write is refused unless the budget is at most `api.request-timeout-seconds` and
+      below `db.idle-in-transaction-timeout-ms`. So a write's guests never outlive its request or
+      its transaction.
   - It has no other effect. It cannot write, publish, fetch or keep state.
   - `reject`, `conflict` and a failure become a `WriteError`. The write rolls back: nothing is
     stored, no event or history row is written, and no later stage runs.
@@ -473,10 +586,14 @@ Bindings run in the write pipeline (spec p1/03 → Write-pipeline contract, as
   - A hook's verdict is final for that write: a retry of the request is a new write with new calls.
 - **The input.**
   - `before` and `after` hold only the fields the install's principal may read. They are projected
-    through its `ReadScope` (slice 02; R11), and `changed` is filtered the same way.
+    through its scope (`extensions::principal_scope`, → Host functions; R11), and the `changed` the
+    guest sees is filtered the same way.
   - A field the principal cannot read never reaches the guest, and a hook can neither branch on it
     nor echo it.
-  - Encrypted and server-only fields follow the principal's read, as they do over the API.
+  - **Protected fields never reach a guest**, whatever the principal may read: encrypted, secret
+    and server-only fields (spec p2/21).
+    - The input is built from the write's `Record`, which holds no protected value (p2/21 R5).
+    - A module that needs one waits for its own spec, which would add a p2/21 Annex B read path.
 
 ### What the client sees
 
@@ -486,11 +603,14 @@ capability's `key`).
 
 | Status, code | When | `detail`, `source`, `meta` |
 |---|---|---|
-| `422 MODULE_REJECTED` | a hook's `reject`, or a validator's problems | One error object per problem, in order. `detail` is the module's `message`. `source.pointer` is `/data/attributes/<field>`, or `/data/attributes/_record` without a field. `meta.moduleCode` is the problem's `code`. A `reject` with no problem is one error, `"Rejected by module '<id>'"` (R6). |
+| `422 MODULE_REJECTED` | a hook's `reject`, or a validator's problems | One error object per problem, in order. `detail` is the module's `message`. `source.pointer` is `/data/attributes/<field>` when the caller may read that field, and `/data/attributes/_record` otherwise or without a field. A before-delete refusal has no `source`: a delete has no request document. `meta.moduleCode` is the problem's `code`. A `reject` with no problem is one error, `"Rejected by module '<id>'"` (R6). |
 | `409 MODULE_CONFLICT` | a hook's `conflict` | One error object, as above (R7). |
-| `422 MODULE_FAILED` | the capability could not decide, for a reason that repeats with the same input: `fuel`, `memory`, `stack`, `trap`, `invalid-verdict`, `invalid-change`, `input-too-large`, `output-too-large` | Static `detail`: `"Module '<id>' could not check this write"`. `meta.reason` is the reason. `source.pointer` only for `invalid-change`. Never the guest's trap text, exception text, log or backtrace (R8). |
-| `503 MODULE_UNAVAILABLE`, `Retry-After: <api.retry-after-seconds>` | the capability could not run now: `deadline`, `busy` (no pool or tenant slot in time), `compiling` (not compiled within `wasm.compile-wait-ms`), `unavailable` (the code could not be loaded, or its stored bytes fail their digest) | Static `detail`: `"Module '<id>' is unavailable"`. `meta.reason` is the reason. |
+| `422 MODULE_FAILED` | the capability could not decide, for a reason that repeats with the same input: `fuel`, `memory`, `stack`, `trap`, `invalid-verdict`, `invalid-change`, `input-too-large`, `output-too-large`, `call-limit` (the write's `wasm.write.max-calls`, or a call's `wasm.write.max-host-calls`), `forbidden` (a validator's `fields` the principal can no longer read) | Static `detail`: `"Module '<id>' could not check this write"`. `meta.reason` is the reason. `source.pointer` only for `invalid-change`. Never the guest's trap text, exception text, log or backtrace (R8). |
+| `503 MODULE_UNAVAILABLE`, `Retry-After: <api.retry-after-seconds>` | the capability could not run now: `deadline` (its own, or the write's budget), `busy` (no pool slot, tenant slot or tenant fuel in time; the process's or the tenant's guest memory full), `compiling` (not compiled within `wasm.compile-wait-ms`, or past the tenant's compile rate), `unavailable` (the code could not be loaded, its stored bytes fail their digest, the principal is not `ACTIVE`, or a read's savepoint could not be restored) | Static `detail`: `"Module '<id>' is unavailable"`. `meta.reason` is the reason. |
 
+- **An invalid verdict** (`invalid-verdict`): a `change` that is not a JSON object; a problem at a
+  field the collection lacks; an empty message or one over 1000 characters; a `code` that does not
+  match its pattern; more than 100 problems; a delete or validator verdict of the wrong shape.
 - **The two failure codes split on retry.** A guest that loops forever, allocates without bound or
   recurses without end fails the same way every time. So it is `422`, and a client must not
   retry. Fuel, not the wall clock, ends such a guest (→ Limits).
@@ -501,51 +621,86 @@ capability's `key`).
   apply. The write continues, and the outcome is logged at `warn` and counted (R9).
   `MODULE_REJECTED` and `MODULE_CONFLICT` are never ignored. Validators always fail closed (R16).
 - **The module's message may hold data.** It is the module's own text, and the module may echo
-  what its principal reads: the admin consented to those reads. The platform caps the text at 1000
-  characters and adds nothing to it.
+  what its principal reads.
+  - It reaches every caller who writes to the bound collections, guests included.
+  - Consent (slice 03) states that disclosure for every capability that has `reads`. It asks
+    explicitly when a bound collection grants guests create or edit.
+  - A `change` reaches the caller only through the stored record, which the caller's own read
+    projects.
+  - The platform caps the text at 1000 characters and adds nothing to it.
 
 ### Limits
 
 Every per-call limit is a runtime setting with a seeded default (rule 1). Changes arrive through
 the settings service's broadcast and apply to the next call. The effective value of each limit is
 the lowest of three: the platform/tier setting, the manifest's request (the component's
-`limits.fuel` and `limits.memoryMiB`, the capability's `timeoutMs`), and the hard cap. A hard cap is the schema
-maximum below, or an engine constant. No setting can exceed a hard cap.
+`limits.fuel` and `limits.memoryMiB`, the capability's `timeoutMs`), and the hard cap.
+
+- **Hard caps are code.** Each is a constant in `core_wasm::caps` (a security path), and `core-wasm`
+  clamps every value to it, whatever the setting says. Each setting's schema maximum below equals
+  its constant, and a test checks that they agree. So an edit of the seed file cannot raise a cap.
+- `P T` scopes are platform and tier: a tenant's own admin cannot raise its limits.
 
 | Setting | Schema (hard cap is the maximum) | Default | Scopes | Exposure | Applies |
 |---|---|---|---|---|---|
 | `wasm.write.fuel` | integer 1 000 000–10 000 000 000 | 500 000 000 | P T | admin | fuel per call. Spike c measured 8.2e9–1.2e10 fuel/s, so the default is about 40–60 ms of guest work and the maximum about 1 s. |
 | `wasm.write.memory-mib` | integer 1–512 | 64 | P T | admin | linear memory per call (spike c §11.5: hooks keep 64 MiB) |
-| `wasm.write.deadline-ms` | integer 10–5000 | 2000 | P T | admin | wall clock per call; also at most half of `db.idle-in-transaction-timeout-ms`, so a call never outlives its transaction |
-| `wasm.write.max-input-bytes` | integer 65 536–16 777 216 | 1 048 576 | P T | admin | the `write` record's size; over it the call does not start (`input-too-large`) |
-| `wasm.write.max-output-bytes` | integer 1024–4 194 304 | 262 144 | P T | admin | the verdict's size; over it, `output-too-large` |
+| `wasm.write.deadline-ms` | integer 10–5000 | 2000 | P T | admin | wall clock per call; the write's budget left bounds it too |
+| `wasm.write.budget-ms` | integer 10–20 000 | 5000 | P T | admin | wall clock for every call of one write (→ Where calls run). A write of this or of `api.request-timeout-seconds` or `db.idle-in-transaction-timeout-ms` is refused (`400`) unless the budget stays at most the request timeout and below the idle timeout. |
+| `wasm.write.max-calls` | integer 1–10 000 | 1000 | P T | admin | calls in one write; past it, `call-limit` (a bulk write or a large cascade on bound collections) |
+| `wasm.write.max-host-calls` | integer 1–100 000 | 10 000 | P T | admin | host calls in one call: `log`, `records`, every WASI call; past it, `call-limit` |
+| `wasm.write.max-input-bytes` | integer 65 536–16 777 216 | 262 144 | P T | admin | the `write` record's size; over it the call does not start (`input-too-large`) |
+| `wasm.write.max-output-bytes` | integer 1024–4 194 304 | 262 144 | P T | admin | the verdict's size, checked before it is parsed (`output-too-large`); separately, the bytes all of a call's reads return (`limit-exceeded` to the read) |
 | `wasm.write.max-reads` | integer 0–100 | 10 | P T | admin | `records.get` and `records.find` calls per call |
 | `wasm.write.max-read-records` | integer 1–200 | 50 | P T | admin | records one `find` returns; its `limit` is clamped |
 | `wasm.write.max-capabilities-per-collection` | integer 1–50 | 10 | P T | admin | checked at install (`WASM_CAPABILITY_LIMIT`): every write runs every capability |
-| `wasm.max-concurrent-per-tenant` | integer 1–1024 | 8 | P T | admin | calls of one tenant running at once in one process; past it a call waits `wasm.slot-wait-ms`, then `busy` |
+| `wasm.max-concurrent-per-tenant` | integer 1–1024 | 8 | P T | admin | calls of one tenant running at once in one process; past it a call waits `wasm.slot-wait-ms`, then `busy`. The effective value is at most `max(1, ⌊3 × KN_WASM_POOL_SLOTS / 4⌋)`, so one tenant never holds the whole pool. |
+| `wasm.fuel-per-second-per-tenant` | integer 100 000 000–100 000 000 000 | 5 000 000 000 | P T | admin | the tenant's fuel bucket per process (about half a core at spike c's rate). A call takes its whole fuel before it starts and returns what it did not use. |
+| `wasm.max-memory-mib-per-tenant` | integer 64–65 536 | 512 | P T | admin | the tenant's share of `KN_WASM_MEMORY_MIB`: the memory of its stores running at once |
 | `wasm.slot-wait-ms` | integer 0–2000 | 100 | P | platform | how long a call waits for a pool or tenant slot |
 | `wasm.compile-wait-ms` | integer 0–30 000 | 3000 | P | platform | how long a write waits for a compile in flight before `compiling` |
 | `wasm.cache.max-compiled-bytes` | integer 16 777 216–8 589 934 592 | 536 870 912 | P | platform | the compiled cache's size per process (→ Compilation) |
+| `wasm.cache.max-compiled-bytes-per-tenant` | integer 1 048 576–8 589 934 592 | 134 217 728 | P T | platform | one tenant's share of the compiled cache |
+| `wasm.compile.max-code-bytes` | integer 65 536–16 777 216 | 4 194 304 | P T | platform | a component's code section (static cap, → Install checks) |
+| `wasm.compile.max-functions` | integer 1–100 000 | 20 000 | P T | platform | functions in a component |
+| `wasm.compile.max-function-bytes` | integer 1024–2 097 152 | 524 288 | P T | platform | one function body |
+| `wasm.compile.max-locals` | integer 1–50 000 | 10 000 | P T | platform | locals in one function |
+| `wasm.compile.fuel` | integer 1 000 000–10 000 000 000 | 2 000 000 000 | P T | platform | the engine's fuel to compile one bundle |
+| `wasm.compile.max-bytecode-bytes` | integer 65 536–67 108 864 | 8 388 608 | P T | platform | one bundle's compiled bytecode |
+| `wasm.compile.max-per-hour-per-tenant` | integer 1–10 000 | 100 | P T | platform | compiles of one tenant's code per process in a rolling hour; past it, a write waiting on one answers `compiling` |
 | `wasm.log.max-lines` | integer 0–200 | 20 | P | platform | `log` lines kept per call |
 | `wasm.log.max-bytes` | integer 0–65 536 | 8192 | P | platform | `log` bytes kept per call |
+| `wasm.log.max-lines-per-minute-per-tenant` | integer 0–100 000 | 600 | P T | platform | guest lines one tenant writes per process per minute; the rest are dropped and counted (`kn.wasm.log.dropped`) |
 
-- **Bootstrap** (rule 6: the pool is fixed when the engine is built and cannot change while
-  running): `KN_WASM_POOL_SLOTS`, integer 1–1024, default 64. It is the number of instances one
-  process runs at once. kn-core's declared variables include it, so `kn::DECLARED_VARS` does too.
-  A value out of range refuses to start (`78`).
+The platform's own guests (the engine, the stub, the Rust SDK's output) fit under every default;
+a test checks it (§6).
+
+- **Bootstrap** (rule 6: fixed when the engine and its threads are built, and they cannot change
+  while running). kn-core's declared variables include them, so `kn::DECLARED_VARS` does too. A
+  value out of range refuses to start (`78`).
+  - `KN_WASM_POOL_SLOTS`, integer 1–1024, default 64: instances one process runs at once.
+  - `KN_WASM_THREADS`, integer 1–64, default 2: the guest runtime's worker threads.
+  - `KN_WASM_COMPILE_THREADS`, integer 1–16, default 1: the compile pool's threads.
+  - `KN_WASM_MEMORY_MIB`, integer 64–65 536, default 2048: the memory of all stores running at
+    once in the process.
 - **Engine constants** (the engine's layout, not policy):
   - a pool slot's memory size: 512 MiB, the memory hard cap;
   - the wasm stack: 1 MiB;
   - the epoch tick: 10 ms;
-  - the per-component maxima: core instances, tables, memories.
+  - the per-component maxima: core instances, tables, memories, and the table size;
+  - a host call's fuel: 10 000 per call plus 1 per byte that crosses (→ Host functions).
+- **A limit change and existing bindings.** Lowering `wasm.write.max-capabilities-per-collection`
+  keeps the bindings that exist: they run. The next plan or enable checks the new value (slice 03
+  reruns the tenant checks at enable).
 - **Protocol constants** (kn-protocol `wit/README.md`; the contract, not knobs):
   - a problem's message is 1–1000 characters;
   - a `code` matches `^[A-Z][A-Z0-9_]{0,62}$`;
   - a verdict has at most 100 problems.
 - **Fuel ends a runaway guest before the deadline does.** The defaults keep fuel at about 2–3 % of
-  the deadline, so loops end on fuel and answer `422`. A wasmtime upgrade may change the fuel cost
-  per instruction. The fuel tests (§6) pin the default's order of magnitude, and a kn-core release
-  note states such a change.
+  the deadline, so loops end on fuel and answer `422`. Host calls burn fuel too, so a loop of host
+  calls ends on fuel or `call-limit`, never on the clock. A wasmtime upgrade may change the fuel cost
+  per instruction. The fuel tests (§6) pin the fuel of a fixed sequence of operations, and a
+  kn-core release note states such a change.
 
 ### Compilation, caching and consistency across replicas
 
@@ -560,12 +715,26 @@ maximum below, or an engine constant. No setting can exceed a hard cap.
   - `core-wasm` recomputes the `sha256` of every load. A mismatch is refused (`unavailable`), is
     logged at `error`, and is counted (`kn.wasm.compiles{outcome="digest"}`). The bytes are never
     run.
-- **Each replica compiles for itself.**
-  - Compiling runs `check`, then `Component::new` (or the engine's `compile` for a bundle), on a
-    blocking thread. At most 2 compiles run at once per process (an engine constant).
+- **Each replica compiles for itself, on its own threads.**
+  - Compiling runs `check` (its static caps first), then `Component::new` (or the engine's `compile`
+    for a bundle, under the compile limits).
+  - It runs on the **compile pool**: `KN_WASM_COMPILE_THREADS` OS threads (bootstrap), never the
+    request runtime or the guest runtime. `parallel_compilation` is off, so one compile uses one
+    thread and cannot spread across the pod's cores.
   - Concurrent writes that need one digest share one compile (single flight).
+  - **Per tenant**, in one process: at most one compile in flight (the tenant's next waits behind
+    it, never taking a second thread), and at most `wasm.compile.max-per-hour-per-tenant` compiles
+    in a rolling hour. A write that needs code past either answers `compiling` after its wait. A
+    digest two tenants use is compiled once and charged to the tenant whose write asked first.
+  - A bundle's check at fetch and plan compiles on the engine, so it runs on the compile pool and
+    counts toward the tenant's compiles. A component's check at fetch and plan only validates.
+  - Cranelift takes no deadline and cannot be cancelled. The static caps bound its input, and a
+    nightly test compiles a worst-case component at every cap on one thread within a set time.
   - The result is kept in the **compiled cache**: an in-memory LRU keyed by (code digest, engine
     fingerprint, and for a bundle the engine digest), bounded by `wasm.cache.max-compiled-bytes`.
+  - Each tenant's entries are bounded by `wasm.cache.max-compiled-bytes-per-tenant` too. When the
+    cache is full, eviction takes from the tenant furthest over its share first, so one tenant's
+    churn evicts its own code before anyone else's.
   - Compiled artifacts are **never persisted or shared** between processes. A shared artifact is
     native code, or bytecode, that whoever can write the shared store could replace. And
     `Component::deserialize` is `unsafe`.
@@ -582,23 +751,41 @@ maximum below, or an engine constant. No setting can exceed a hard cap.
     rules (spec p2/26 → Consistency across pods).
   - `UserCollections` changes only in a `ConfigChanged` handler. `tenant-modules` joins
     `collections`, `fields` and `validation-rules` there.
-  - A write on a pod that has not caught up finds a different definition version and retries once
-    from the database (spec p1/08 C21). So a committed install, disable or uninstall is in force on
-    every pod for every write that starts after its commit, with no extra read per write. A
-    disabled module's hooks never run (R10).
-- **Warm-up.** The `ConfigChanged` handler for `tenant-modules` starts compiling any new digest in
-  the background. A write rarely waits. When it does, it waits at most `wasm.compile-wait-ms`; past
-  that it answers `503 MODULE_UNAVAILABLE` `compiling`, and the compile goes on. Startup compiles
-  nothing up front: readiness does not wait for tenants' code.
+  - **A stale pod never runs a removed binding.** When the cached definition has bindings, the
+    pipeline reads the collection's `current_version` in the write's transaction before the first
+    call (`definition::version`, one indexed read). If it moved, the write reloads the definition
+    from the database and restarts its stages, once, before any guest runs (spec p1/08 C21's
+    retry, moved earlier for bound collections). So a disabled or uninstalled module's guest never
+    answers a write after the commit, whatever its verdict (R10).
+  - **A stale pod never misses an added binding.** A write on a collection with no cached bindings
+    reads no version first. p1/08 C21's own check finds the moved version and retries the write
+    from the database, so the new bindings run.
+  - So a committed install, enable, disable or uninstall is in force on every pod for every write
+    that starts after its commit. A write on an unbound collection pays no extra read; one on a
+    bound collection pays one indexed read.
+- **Warm-up.** The `ConfigChanged` handler for `tenant-modules` starts compiling, in the
+  background, each new digest that an **enabled** binding names, under the tenant's compile limits.
+  A fetched or disabled version compiles nothing. A write rarely waits; when it does, it waits
+  before its transaction (→ Where calls run). Startup compiles nothing up front: readiness does not
+  wait for tenants' code.
 
 ### Determinism
 
 A verdict is a function of the call's input, its reads and its randomness. Time is not an input of
 its own.
 
-- **Time is the write's time.** `wasi:clocks/wall-clock` returns `now`: the transaction's
-  timestamp, the same one stage 9 stamps as `updatedAt`. `monotonic-clock` reads 0 and never
-  advances. JavaScript's `Date.now()` and `new Date()` read `now`.
+- **Time is the write's time.** The pipeline takes one instant per request, before the first call,
+  and stage 9 stamps that instant as `updatedAt` (and `createdAt` on create).
+  - That is a pipeline change: today stage 9 reads the clock itself. Every record of a bulk write
+    shares the instant.
+  - An update whose stored `updatedAt` is not before the instant is stamped 1 µs after the stored
+    value, so `updatedAt` still moves forward. Only then does the stamp differ from what the guest
+    read.
+  - `wasi:clocks/wall-clock` returns `now`, with a resolution of 1 µs. JavaScript's `Date.now()`
+    and `new Date()` read `now`.
+  - `monotonic-clock` reads 0, its resolution is 1 ns, and `subscribe-instant` and
+    `subscribe-duration` give pollables that are ready at once. A sleep returns at once, so a guest
+    that sleeps in a loop burns fuel and never waits.
   - Every call of one write sees one time.
   - "Is the due date in the past?" asks what the stamp says.
   - Untrusted code gets no timer to measure anything with: no timing side channel, no
@@ -609,26 +796,46 @@ its own.
 - **Randomness is real.** `wasi:random/random` is the OS CSPRNG. `insecure` and `insecure-seed`
   are fresh OS randomness per call. The engine seeds `Math.random` from it per call. A generated
   code or nonce stays unpredictable. A test vector never depends on randomness.
-- **The same verdict on every replica.** Fuel is deterministic, NaN canonicalization and
-  deterministic relaxed SIMD hold across CPUs, and reads see one transaction. A wasmtime or engine
+- **The same verdict on every replica**, given the same limits and the same engine. Fuel is
+  deterministic, NaN canonicalization and deterministic relaxed SIMD hold across CPUs, and reads
+  see one transaction. A tier with other limits can answer differently. A wasmtime or engine
   upgrade can change where a guest runs out of fuel. That is in the release note.
 
 ### Host functions
 
 | Function | Available to | Bounded by | Refused with |
 |---|---|---|---|
-| `log.write`, WASI stdout and stderr | every call | `wasm.log.max-lines`, `wasm.log.max-bytes`; the rest is dropped, and one `truncated` line says so | — |
-| `records.get`, `records.find` | a capability whose `reads` names the collection | `wasm.write.max-reads`, `wasm.write.max-read-records`, `wasm.write.max-output-bytes` (the call's returned bytes count toward it), the write's statement timeout | `not-declared` (not in `reads`), `forbidden` (the principal's grants no longer allow it: they can narrow after consent), `limit-exceeded`, `invalid-filter`, `unavailable` |
+| `log.write`, WASI stdout and stderr | every call | `wasm.log.max-lines`, `wasm.log.max-bytes`, the tenant's line rate; the rest is dropped, and one `truncated` line says so | — |
+| `records.get`, `records.find` | a capability whose `reads` names the collection | `wasm.write.max-reads`, `wasm.write.max-read-records`, `wasm.write.max-output-bytes` (all of the call's reads' returned bytes together), the read's statement timeout | `not-declared` (not in `reads`), `forbidden` (the principal's grants no longer allow it: they can narrow after consent), `limit-exceeded` (a count, or a result that would pass the bytes: nothing is copied), `invalid-filter`, `unavailable` |
 
+- **Every host call costs.** It burns fuel, 10 000 per call plus 1 per byte that crosses in or out
+  (engine constants), and counts toward `wasm.write.max-host-calls`. Every WASI call counts, the
+  clocks and random included.
+- **Arguments are measured before they are copied.** Host functions take `WasmStr` and `WasmList`,
+  wasmtime's lazy views of guest memory, and check the length first:
+  - a collection name or id over 64 bytes: `not-declared` or `none`, with nothing copied;
+  - a filter over 4096 bytes: `invalid-filter`;
+  - a log line: truncated to the bytes left, with only those copied.
+- **The verdict** is lifted from the guest's memory, which the memory cap bounds. Its size is
+  checked against `wasm.write.max-output-bytes` before it is parsed as JSON.
 - **Reads go through the install's service principal** (slice 02), never the caller.
-  - They use the ordinary record engine with that principal's `ReadScope`: authorization, field
-    security, owner scope and encryption apply as on the public API (design call 4).
+  - `extensions::principal_scope(tx, install)` builds the principal's read scope once per write and
+    install, before the first call. The principal must be `ACTIVE` and not retired, and its install
+    enabled; otherwise the write fails `503 MODULE_UNAVAILABLE` `unavailable`. The scope is an
+    `Actor` with `Amr::Service`, at the write's pinned authorization bundle version.
+  - Reads use the ordinary record engine with that scope: authorization, field security, owner
+    scope and encryption apply as on the public API (design call 4).
   - They read inside the write's transaction.
   - A record the principal cannot see is `none`.
   - `find` uses the list grammar (spec p1/08), filters only. It is in id order, and its `limit` is
     clamped. It takes no sort and no include.
 - **A manifest's `egress` grants nothing here.** Its hosts (spec p4/01 Annex A) are slice 04's, for
   HTTP calls. A wasm capability has no network whatever it lists.
+- **Per-call state lives in the `Store`.** The tenant, the transaction's channel, the principal's
+  scope, the limits and the counters are the `Store`'s data, made per call. The `Linker` and the
+  `InstancePre` are shared by every tenant that runs one digest. Their host closures capture
+  nothing, and read only the `Store`'s data. A test runs two tenants on one digest and checks that
+  each reads only its own rows.
 - **No other host function exists in `1.0.0`.** There is no network (the ROADMAP's "allow-listed
   fetch" is not in the write world: a fetch inside a write is design call 6's problem again). There
   is no file system, no credential read, no write, no event publish and no settings read beyond
@@ -650,8 +857,9 @@ its own.
   - `kn.wasm.call.duration` (histogram, ms), `kn.wasm.call.fuel` (histogram) and
     `kn.wasm.call.memory` (histogram, peak bytes), each labelled `kind`.
   - `kn.wasm.pool.in_use` (gauge) and `kn.wasm.pool.wait` (histogram, ms).
-  - `kn.wasm.compiles` (counter, `outcome`: `ok`, `invalid`, `digest`, `unavailable`),
+  - `kn.wasm.compiles` (counter, `outcome`: `ok`, `invalid`, `digest`, `unavailable`, `limited`),
     `kn.wasm.compile.duration` (histogram, ms) and `kn.wasm.cache.bytes` (gauge).
+  - `kn.wasm.log.dropped` (counter): guest lines dropped by the caps or the tenant's rate.
 - **Spans.** One span `wasm.call` per call, a child of the write's span. Its attributes:
   - `kn.tenant_id`;
   - `kn.module.id`, `kn.module.version`;
@@ -664,10 +872,17 @@ its own.
   an attribute.**
 - **Logs.**
   - The host's own lines carry the span's identifiers and the outcome, never record values.
-  - A failure logs the trap kind and a backtrace of function names, at most 20 frames, at `warn`.
+  - A failure logs the trap kind and a backtrace of function names, at `warn`. The names come from
+    the guest's name section, so they are the guest's text: at most 20 frames, each name at most
+    128 characters, escaped as below.
   - Guest lines go to the target `kn::wasm::guest` with `tenant_id`, `module`, `capability` and
-    `level`. They are the module's own text: the caps bound them, and the runbook says a module may
-    log what its principal reads.
+    the guest's level in the field `guest_level`. They are emitted at `warn` at most, so a guest's
+    `error` never pages an operator.
+  - Every guest string is escaped before it is logged: control characters, newlines included,
+    become `\u{..}`. So a guest cannot forge a log line.
+  - Guest lines are bounded per call (`wasm.log.max-lines`, `wasm.log.max-bytes`) and per tenant
+    (`wasm.log.max-lines-per-minute-per-tenant`). They are the module's own text, and the runbook
+    says a module may log what its principal reads.
 - **Audit.** A call writes no audit entry. A hook rejection is not a security event. Install
   refusals and consent are slice 03's audit.
 
@@ -699,6 +914,9 @@ its own.
     its `sha256`.
   - `kn-extension test` runs a bundle on the pinned engine (the engine transpiled with `jco`), with
     stub `records` and `log`. So an author's tests run on the platform's own engine.
+  - It is a development aid, not the sandbox: under `jco` there is no fuel, no memory cap, no
+    frozen clock and no NaN canonicalization. The authoritative run is `kn-conformance` (slice 10)
+    against a stack.
   - No author needs a wasm toolchain.
 
 ### The conformance stub
@@ -723,7 +941,9 @@ its own.
   `net`, which calls `fetch` and rejects with the thrown error's name (`ReferenceError`, since
   `fetch` is absent).
 - **kn-sdk-rust `crates/kn-extension/stub-net`** builds `kn-extension-net.wasm`, a component that
-  opens a TCP socket (so it imports `wasi:sockets`). It exists to be refused.
+  implements `write` like the stub and also opens a TCP socket (so it imports `wasi:sockets`). Its
+  import is its only fault, so the check's refusal is `WASM_IMPORT_NOT_ALLOWED`. It exists to be
+  refused.
 - **Where the stubs are used.**
   - The stub module of slice 10's `kn-conformance` declares them. The p4/11 black-box cases serve
     the vendored builds (kn-dev `acceptance/modules/fixtures/wasm/`, each with its `sha256`) through
@@ -741,18 +961,25 @@ its own.
     vendored engine and its digest;
   - kn-core `crates/kn-core/src/extensions/**`: the bindings and their loader, the pipeline stage
     adapters, the record reads as the service principal, the input projection;
-  - the stage calls in kn-core `crates/core-metadata/src/pipeline.rs`;
+  - the stage calls in kn-core `crates/core-metadata/src/pipeline.rs`, and the binding version read
+    before the first call (`crates/core-api/src/records.rs`);
+  - the split commit check in kn-core `crates/core-metadata/src/actor.rs`
+    (`check_security_commit`, already an authorization path);
   - kn-protocol `wit/**`;
   - kn-sdk-rust `crates/kn-js-engine/**`, because kn-core vendors and runs it.
+- **CODEOWNERS.** Spec p4/02 (§8) adds kn-core `crates/core-wasm/`. This slice's PRs add, in the same
+  PRs as the code: kn-core `crates/kn-core/src/extensions/` and `crates/core-wasm/engine/` (the
+  vendored engine and its digest), kn-protocol `wit/`, and kn-sdk-rust `crates/kn-js-engine/`.
 - **Not security paths.** The guest crates `kn-extension` and `stub`, and `@kn/extension`, run only
   inside the sandbox.
 - **The line for CLAUDE.md rule 10's list.** Spec p4/02 (§8) adds the module host's line, with
   kn-core `crates/core-modules/` and `crates/core-wasm/`. This slice's code PR extends that line
   with the rest, or adds the whole line if it lands first:
 
-  > kn-core `crates/core-wasm/**`, `crates/kn-core/src/extensions/**` and the extension stage calls
-  > in `crates/core-metadata/src/pipeline.rs` (the wasm sandbox and its bindings, spec p4/11);
-  > kn-protocol `wit/**`; kn-sdk-rust `crates/kn-js-engine/**`
+  > kn-core `crates/core-wasm/**`, `crates/kn-core/src/extensions/**`, the extension stage calls
+  > in `crates/core-metadata/src/pipeline.rs` and the binding version read in
+  > `crates/core-api/src/records.rs` (the wasm sandbox and its bindings, spec p4/11); kn-protocol
+  > `wit/**`; kn-sdk-rust `crates/kn-js-engine/**`
 
 - **Dependency hygiene.** wasmtime's security advisories are this sandbox's advisories. `cargo deny`
   already fails on a RUSTSEC advisory. A wasmtime security release is a pin bump PR the same week;
@@ -763,7 +990,7 @@ its own.
 | # | Rule | Reference |
 |---|---|---|
 | R1 | A module declares hooks per collection (a name, or `*`) on any of `beforeCreate`, `beforeUpdate`, `beforeDelete`, with `order` (default 1000), `timeoutMs` (100–5000, default 2000) and `failurePolicy` (`fail` default, `ignore`). | `RC/module/ModuleManifestParser.java:59-65,78,325-351`; `docs/module-protocol/openapi.yaml:1068-1093` |
-| R2 | Hooks run in ascending `order`. At equal order, a hook on the collection runs before a `*` hook. | `RC/workflow/BeforeSaveHookRegistry.java:161-183` |
+| R2 | The hooks on the collection run first, in ascending `order`, then the `*` hooks, in ascending `order`. | `RC/workflow/BeforeSaveHookRegistry.java:12-17,161-183` |
 | R3 | Each hook sees the earlier hooks' field changes. The first refusal stops the chain, and nothing is stored. | `RC/workflow/BeforeSaveHookRegistry.java:270-283` |
 | R4 | On create and update, a hook may set fields. Setting a field the module may not write is a module error, not a silent drop. | `W/module/RemoteBeforeSaveHook.java:223-233` |
 | R5 | On delete, a hook only allows or refuses. | `W/module/RemoteBeforeSaveHook.java:224` |
@@ -788,18 +1015,20 @@ its own.
 | C3 | Bindings attach to user collections only. `*` is every user collection, including later ones. | yes | No module can block its own disable or uninstall, or any setup write (the reasoning of spec p2/26 Q2). |
 | C4 | A refusal is `422 MODULE_REJECTED`, with the module's code in `meta.moduleCode`. Today it is `400` with the module's code as the error's `code`. | yes | The error `code` is the platform's catalog (rule 2). A module refusal is a business rule, like spec p2/26's `422`. |
 | C5 | A conflict is `409 MODULE_CONFLICT`. Today the code is the module's, or `ModuleConflict`. | yes | As C4. |
-| C6 | Failures split. Repeatable ones (`fuel`, `memory`, `stack`, `trap`, `invalid-verdict`, `invalid-change`, `input-too-large`, `output-too-large`) are `422 MODULE_FAILED`, not retryable. Transient ones (`deadline`, `busy`, `compiling`, `unavailable`) are `503 MODULE_UNAVAILABLE` with `Retry-After`. Today every failure is `503 ModuleTimeout` or `ModuleUnavailable`. | yes | A client must know whether a retry can help. A runaway guest fails the same way every time. |
-| C7 | The input carries more than today's: `before`, the merged `after`, `changed`, `caller`, `changeSource`, `locale`, `now` and the resolved `settings`. On delete it carries the stored record. Today `record` is the patch, a delete sends no record, and `settings` is documented but never sent (`docs/module-protocol/openapi.yaml:866`). | yes (module authors) | A hook should not re-merge the patch. Module settings are data (rule 1). |
+| C6 | Failures split. Repeatable ones (`fuel`, `memory`, `stack`, `trap`, `invalid-verdict`, `invalid-change`, `input-too-large`, `output-too-large`, `call-limit`, `forbidden`) are `422 MODULE_FAILED`, not retryable. Transient ones (`deadline`, `busy`, `compiling`, `unavailable`) are `503 MODULE_UNAVAILABLE` with `Retry-After`. Today every failure is `503 ModuleTimeout` or `ModuleUnavailable`. | yes | A client must know whether a retry can help. A runaway guest fails the same way every time. |
+| C7 | The input carries more than today's: `before`, the merged `after`, `changed`, `caller`, `changeSource`, `locale`, `now` and the resolved `settings`. On delete it carries the stored record. Today a hook gets `record` (the patch), `previousRecord` and `changedFields` (`W/module/RemoteBeforeSaveHook.java:155-157`), but no merged record, no caller or time; a delete sends no record, and `settings` is documented but never sent (`docs/module-protocol/openapi.yaml:866`). | yes (module authors) | A hook should not re-merge the patch. Module settings are data (rule 1). |
 | C8 | Validators are a new capability kind: field problems only, run when declared `fields` change. Today there is no module validator. | yes | The v2 draft's job: a cheaper, declared check that changes nothing. |
 | C9 | Hooks have a `key`, so a module may have several hooks on one collection. Today a module has one hook entry per collection (`RC/module/ModuleManifestParser.java:333`). | yes (module authors) | One component serves several capabilities, and errors and metrics name each one. |
 | C10 | A capability declares `reads` and `writes`, and consent shows both. Host reads go through the install's principal inside the write's transaction. There is no network, file system or credential access. Today an HTTP hook may call anything with its token. | yes | Least privilege for untrusted code (Q1). Consent is the grant (design call 4). |
-| C11 | Every call has fuel, a memory cap and a deadline, all settings with hard caps. Today record scripts have a wall-clock timeout only, and no memory limit: a script can fill the shared JVM heap (spike c §9.1). | yes | One tenant's code cannot exhaust a process. |
-| C12 | A committed install, disable or uninstall is in force on every pod for the next write, through the collection's definition version. Today each pod's registry updates on its own. | no | Rule 3. |
+| C11 | Every call has fuel, a memory cap and a deadline; every write a budget; every tenant a share of the process's slots, fuel, guest memory, compiles and compiled cache. All are settings with hard caps in code. Today record scripts have a wall-clock timeout only, and no memory limit: a script can fill the shared JVM heap (spike c §9.1). | yes | One tenant's code cannot exhaust a process. |
+| C12 | A committed install, disable or uninstall is in force on every pod for the next write, through the collection's definition version: one indexed read before the first call on a bound collection, none on an unbound one. Today each pod's registry updates on its own. | no | Rule 3. |
 | C13 | No circuit breaker for wasm capabilities. Today a per-pod breaker opens after 5 failures (`W/module/ModuleCircuitBreaker.java:23-24`). | no | Nothing remote to protect. The limits bound each call. |
 | C14 | Time inside a call is the write's time, and monotonic time does not move. Randomness is real. | yes (module authors) | One write, one time; no timers for untrusted code. |
 | C15 | A delete's `MASTER_DETAIL` cascade runs the children's before-delete hooks. The lookup clear runs none. | yes | A child's guard cannot be bypassed through its parent. |
-| C16 | `Actor::Platform` writes (migrate, package install, converter) run no binding. Today package and CSV imports run hooks. | no | Imported history must load, as for rules and quota. API imports still run them (R13). |
+| C16 | Bindings run for API, flow and approval writes only (`extensions::runs_bindings`). Every other platform writer and the sources `SYSTEM`, `IMPORT` and `APPLY` run none. Today package and CSV imports run hooks. | no | Imported history and configuration must load, as for rules and quota. API imports still run them (R13). |
 | C17 | JavaScript runs as a bundle on kn's engine, not as code compiled per module. | yes (module authors) | One engine for modules and the scripts slice; no wasm toolchain for JavaScript authors. |
+| C18 | One instant per request: the guests' clock and stage 9's `createdAt` and `updatedAt` are one value, shared by every record of a bulk write. Today each record is stamped as it is written. | yes | A hook's "now" is the record's stamp. |
+| C19 | History records the fields a hook set with the install's principal (`moduleChanges` on the version row, spec p2/30). Today a hook's updates are not told apart from the caller's. | yes | Who changed a field is part of its history. |
 
 ## 4. Not ported
 
@@ -834,8 +1063,8 @@ settle the product calls. The design calls below are open to review.
   with their token, and they stay inside the transaction and authorization. Fetch would bring back
   the remote latency that design call 6 removes.
 - **D4. Fuel is the runaway bound, and the deadline is the backstop.** Fuel is deterministic, so a
-  loop fails the same way every time (`422`). The deadline catches what fuel cannot: a stall in
-  host reads, or a starved process (`503`).
+  loop fails the same way every time (`422`). Host calls burn fuel too. The deadline catches what
+  fuel cannot: a stall in host reads, or a starved process (`503`).
 - **D5. Compiled code stays in process.** Each replica compiles from verified bytes. No compiled
   artifact is stored or shared: a shared artifact is native code another writer could replace, and
   wasmtime's `deserialize` is `unsafe`. The cost is one compile per digest per process (about
@@ -843,65 +1072,99 @@ settle the product calls. The design calls below are open to review.
 - **D6. Frozen time.** The clocks read the write's time. One write sees one time, and untrusted
   code gets no timer. Real randomness is kept.
 - **D7. Bindings ride the collection's definition version.** This is spec p2/26's mechanism for
-  rules: no read per write, and a committed change is in force on every pod for the next write.
+  rules, plus one indexed version read before the first call on a bound collection. A committed
+  change is in force on every pod for the next write, and a removed binding's guest never runs.
+- **D8. Compiling is bounded like running.** Components are validated, not compiled, at fetch and
+  plan. Compiles run on their own threads, past static caps, with per-tenant shares of compiles and
+  cache. A compiled artifact is never shared (D5), so the bound is per process.
 
 ## 6. Test map
 
 Black-box cases are `acceptance/modules/tests/wasm-runtime.spec.ts`, all `forSlice('p4/11')`. They
-also need slice 01's fetch, slices 02 and 03's install and the stub module in the stack (§1).
+also skip until slices 01, 02 and 03 are built (`sliceBuilt`), since each fetches and installs the
+stub module (§1). The cross-tenant cases also need `TENANT_B_*`. No case asserts wall time: timing
+bounds are kn-core tests on a controlled runtime.
 
 | Rule | Test | Where |
 |---|---|---|
-| R1, R3, C7 | `wasm-runtime.spec.ts › a hook allows a write` | Kelta Next suite (black-box) |
+| R1 | `wasm-runtime.spec.ts › a hook allows a write` | Kelta Next suite (black-box) |
 | R4, C2 | `wasm-runtime.spec.ts › a hook's change is stored` | black-box |
 | R6, C4 | `wasm-runtime.spec.ts › a hook rejects a write with its message, and nothing is stored` | black-box |
 | R7, C5 | `wasm-runtime.spec.ts › a hook's conflict is 409` | black-box |
 | C8 | `wasm-runtime.spec.ts › a validator's problem is answered at its field` | black-box |
 | R5 | `wasm-runtime.spec.ts › a before-delete hook keeps a record` | black-box |
 | C6, C11, D4 | `wasm-runtime.spec.ts › an endless loop is stopped by fuel, and other requests are unaffected` | black-box |
+| C11 | `wasm-runtime.spec.ts › another tenant's writes pass while a hook loops` | black-box (`TENANT_B_*`) |
 | C11 | `wasm-runtime.spec.ts › a memory bomb is capped, and the next write passes` | black-box |
+| C11 | `wasm-runtime.spec.ts › a recursion without end is a stack failure` | black-box |
 | R8, C6 | `wasm-runtime.spec.ts › a trap answers a static error without the guest's text` | black-box |
+| C6 | `wasm-runtime.spec.ts › a problem at a field the collection lacks is an invalid verdict` | black-box |
 | install checks (slice 01's fetch) | `wasm-runtime.spec.ts › a component whose digest mismatches is refused` | black-box |
 | C10, install checks | `wasm-runtime.spec.ts › a component that imports sockets is refused` | black-box |
-| C10, JavaScript | `wasm-runtime.spec.ts › a JavaScript hook has no fetch` | black-box |
+| C10, C17, JavaScript | `wasm-runtime.spec.ts › a JavaScript hook has no fetch` | black-box |
 | C10, D3 | `wasm-runtime.spec.ts › an undeclared read is refused to the hook` | black-box |
-| C14, D6 | `wasm-runtime.spec.ts › a hook's clock reads the write's time` | black-box |
+| D3, Host functions | `wasm-runtime.spec.ts › a hook reads only its own tenant` | black-box (`TENANT_B_*`) |
+| C14, C18, D6 | `wasm-runtime.spec.ts › a hook's clock reads the write's time` | black-box |
 | R10, C12 | `wasm-runtime.spec.ts › a disabled module's hook does not run` | black-box |
-| R2, R3 | `kn_core::extensions::it::hooks_run_in_order_and_chain` | kn-core DB test |
+| R2, R3 | `kn_core::extensions::it::hooks_run_in_order_and_chain` (collection hooks, then `*` hooks) | kn-core DB test |
 | R3 | `kn_core::extensions::it::a_rejection_rolls_back_and_emits_nothing` | kn-core DB test |
-| R4 | `kn_core::extensions::it::a_change_sets_only_declared_writes`, `::a_change_needs_the_principals_write_grant` | kn-core DB test |
-| C2 | `kn_core::extensions::it::a_changed_value_that_fails_validation_is_invalid_change` | kn-core DB test |
-| R11 | `kn_core::extensions::it::the_input_is_what_the_principal_reads` | kn-core DB test |
+| R4 | `kn_core::extensions::it::a_change_sets_only_declared_writes`, `::a_change_needs_the_principals_write_grant`, `::a_change_to_an_excluded_field_is_invalid_change`, `::a_hook_cannot_move_the_owner` | kn-core DB test |
+| R4, Where calls run | `kn_core::extensions::it::the_commit_check_splits_caller_and_principal_fields` | kn-core DB test |
+| C2 | `kn_core::extensions::it::a_changed_value_that_fails_validation_is_invalid_change`, `::caller_errors_win_over_invalid_change` | kn-core DB test |
+| R11 | `kn_core::extensions::it::the_input_is_what_the_principal_reads`, `::protected_fields_never_reach_the_guest` | kn-core DB test |
+| R12 | `kn_core::extensions::it::declarations_are_checked_against_the_principal` (`WASM_DECLARATION_INVALID`: an unreadable collection or field, an excluded `writes` field, a system collection) | kn-core DB test |
+| R12 | `kn_core::extensions::it::capability_limit_is_checked_at_plan_and_enable` (`WASM_CAPABILITY_LIMIT`; a lowered limit keeps existing bindings) | kn-core DB test |
+| R13, C16 | `kn_core::extensions::tests::runs_bindings_classifies_every_purpose_and_source`; `kn_core::extensions::it::every_record_of_a_bulk_write_runs_them` | kn-core unit test; DB test |
+| R14 | `kn_core::extensions::it::every_call_is_counted_by_outcome` (in-memory exporter) | kn-core DB test |
+| R15 | `core_wasm::tests::the_linker_links_exactly_the_allow_list`, `::no_state_survives_a_call` | kn-core unit test |
+| R16 | `kn_core::extensions::it::validators_fail_closed` | kn-core DB test |
+| C1 | slice 01's `INVALID_MANIFEST` case for an `http` hook (spec p4/01 Annex D `http-hook`) | slice 01's tests |
 | C7 | `kn_core::extensions::tests::input_snapshot` (create, update, delete) | kn-core unit test |
-| C8 | `kn_core::extensions::it::validators_run_after_core_validators_and_only_on_declared_fields` | kn-core DB test |
+| C8 | `kn_core::extensions::it::validators_run_after_core_validators_and_only_on_declared_fields`, `::a_validator_on_unreadable_fields_is_forbidden` | kn-core DB test |
+| C9 | `kn_core::extensions::it::two_hooks_of_one_module_on_one_collection_both_run` | kn-core DB test |
 | C3, D1 | `kn_core::extensions::it::system_collections_never_bind`, `::star_binds_every_user_collection_and_new_ones` | kn-core DB test |
+| C13 | `kn_core::extensions::it::failures_open_no_breaker` (after many failures the next call still runs) | kn-core DB test |
 | C15 | `kn_core::extensions::it::a_cascade_runs_child_delete_hooks`, `::a_lookup_clear_runs_no_hook` | kn-core DB test |
-| C16, R13 | `kn_core::extensions::it::platform_actors_skip_bindings`, `::every_record_of_a_bulk_write_runs_them` | kn-core DB test |
+| C15, Where calls run | `kn_core::extensions::it::platform_deletes_run_no_hook` (DDL, retention, offboarding), `::uninstall_removes_bindings_first` | kn-core DB test |
+| C18 | `kn_core::extensions::it::the_clock_is_the_stamp`, `::bulk_records_share_one_instant`, `::a_stamp_not_after_the_stored_one_moves_forward` | kn-core DB test |
+| C19 | `kn_core::extensions::it::history_records_the_hooks_fields_with_the_principal` | kn-core DB test |
 | R9 | `kn_core::extensions::it::ignore_lets_the_write_through_and_drops_the_change`, `::rejections_are_never_ignored` | kn-core DB test |
-| C12, D7, rule 3 | `kn_core::extensions::it::a_stale_pod_retries_with_the_new_bindings`; `kn_core::extensions::tests::bindings_change_only_in_config_changed` (scan) | kn-core DB test; unit test |
-| D3 | `kn_core::extensions::it::reads_see_the_write_transaction`, `::an_undeclared_read_is_not_declared`, `::a_narrowed_grant_is_forbidden`, `::read_limits_are_enforced` | kn-core DB test |
-| C4–C6 | `kn_core::extensions::tests::error_documents` (snapshot of the four error bodies and `Retry-After`) | kn-core unit test |
+| C12, D7, rule 3 | `kn_core::extensions::it::a_stale_pod_retries_with_the_new_bindings`, `::a_stale_pod_never_runs_a_removed_binding` (a disabled hook's `conflict` and `change` never reach a stale pod's write); `kn_core::extensions::tests::bindings_change_only_in_config_changed` (scan) | kn-core DB test; unit test |
+| D3 | `kn_core::extensions::it::reads_see_the_write_transaction`, `::an_undeclared_read_is_not_declared`, `::a_narrowed_grant_is_forbidden`, `::read_limits_are_enforced` (count, records, bytes: `limit-exceeded`) | kn-core DB test |
+| Host functions | `kn_core::extensions::it::two_tenants_one_digest_read_only_their_own`, `::a_suspended_principal_reads_nothing` (`503 unavailable`) | kn-core DB test |
+| Host functions | `kn_core::extensions::it::a_failed_read_rolls_back_to_its_savepoint`, `::a_read_is_bounded_by_the_remaining_deadline` | kn-core DB test |
+| Host functions, D4 | `core_wasm::tests::host_calls_burn_fuel`, `::a_host_call_loop_ends_on_call_limit`, `::oversized_host_arguments_are_refused_before_copy` | kn-core unit test |
+| C4–C6 | `kn_core::extensions::tests::error_documents` (snapshot of the four error bodies and `Retry-After`; a delete refusal has no `source`; a hidden field's pointer is `_record`) | kn-core unit test |
+| C6 | `kn_core::extensions::it::input_too_large_does_not_start`, `::output_too_large_fails`, `::an_invalid_verdict_fails` (each case of → What the client sees) | kn-core DB test |
 | R8 | `kn_core::extensions::tests::no_guest_text_reaches_the_answer` | kn-core unit test |
-| Limits | `kn_core::extensions::tests::effective_limits_are_the_lowest`, `::the_deadline_stays_below_idle_in_transaction` | kn-core unit test |
+| Limits, Where calls run | `kn_core::extensions::it::the_write_budget_spans_every_call` (`deadline`), `::past_max_calls_is_call_limit`, `::bindings_compile_before_the_transaction` (one-connection pool: a compile never waits inside a transaction) | kn-core DB test |
+| Limits | `kn_core::extensions::tests::effective_limits_are_the_lowest`, `::tenant_concurrency_is_capped_by_the_pool`, `kn_core::tests::write_budget_cross_check` | kn-core unit test |
 | Limits | `kn_core::extensions::it::tenant_concurrency_waits_then_busy` | kn-core DB test |
-| Limits | `kn_core::tests::wasm_settings_definitions` (each key, schema, default, scope) | kn-core unit test |
-| D4, C11 | `core_wasm::tests::fuel_stops_an_endless_loop`, `::fuel_default_is_tens_of_milliseconds` | kn-core unit test |
-| D4 | `core_wasm::tests::the_deadline_stops_a_guest_stalled_in_a_host_call` | kn-core unit test |
-| C11 | `core_wasm::tests::memory_growth_past_the_cap_is_refused`, `::initial_memory_past_the_cap_is_refused`, `::a_stack_overflow_is_reported_as_stack` | kn-core unit test |
-| Sandbox | `core_wasm::tests::no_state_survives_a_call` (a canary written by one tenant's call is not readable by the next, in the same slot) | kn-core unit test |
-| Sandbox | `core_wasm::tests::a_looping_guest_yields_every_tick` (a task on a current-thread runtime runs within one tick) | kn-core unit test |
+| Limits | `kn_core::tests::wasm_settings_definitions` (each key, schema, default, scope; each schema maximum equals its `core_wasm::caps` constant) | kn-core unit test |
+| C11, D4 | `core_wasm::tests::fuel_stops_an_endless_loop`, `::fuel_per_operation_is_pinned` (the fuel of a fixed sequence of operations, within a band) | kn-core unit test |
+| D4 | `core_wasm::tests::the_deadline_stops_a_guest_stalled_in_a_host_call` (manual epoch) | kn-core unit test |
+| C11 | `core_wasm::tests::memory_growth_past_the_cap_is_refused`, `::initial_memory_past_the_cap_is_refused`, `::table_growth_past_the_cap_is_refused`, `::a_stack_overflow_is_reported_as_stack` | kn-core unit test |
+| C11 | `core_wasm::tests::process_memory_budget_refuses_growth`, `::tenant_memory_share_is_busy`, `::a_tenant_past_its_fuel_rate_is_busy` (manual clock) | kn-core unit test |
+| Sandbox | `core_wasm::tests::no_state_survives_a_call` (a canary written by one tenant's call is not readable by the next, in the same slot), `::engine_config_snapshot` (fuel, epochs, NaN, `parallel_compilation` off, `async_stack_zeroing` on, proposals) | kn-core unit test |
+| Sandbox | `core_wasm::tests::a_looping_guest_yields_at_every_epoch` (a counting executor counts the guest future's yields as the test advances the epoch by hand) | kn-core unit test |
 | Sandbox | `core_wasm::tests::pool_exhaustion_waits_then_busy` | kn-core unit test |
 | Install checks | `core_modules::fetch::it::a_refused_component_stores_nothing` (`INVALID_WASM_COMPONENT`, `meta.problem`) | kn-core DB test |
-| Install checks | `core_wasm::check::tests::vectors` (every kn-protocol `wit/vectors/` case gives its expected code) | kn-core unit test |
-| Install checks | `core_wasm::check::tests::refuses_sockets_and_http`, `::refuses_a_core_module`, `::refuses_an_unsupported_world`, `::refuses_past_the_pool_maxima` | kn-core unit test |
+| Install checks | `core_wasm::check::tests::vectors` (every kn-protocol `wit/vectors/` case gives its expected code: `WASM_COMPONENT_INVALID`, `WASM_WORLD_UNSUPPORTED`, `WASM_WORLD_MISMATCH`, `WASM_IMPORT_NOT_ALLOWED`) | kn-core unit test |
+| Install checks | `core_wasm::check::tests::refuses_sockets_and_http`, `::refuses_a_core_module`, `::refuses_an_unsupported_world`, `::refuses_past_the_pool_maxima`, `::static_caps_refuse_before_compile`, `::a_component_check_never_compiles` | kn-core unit test |
+| Install checks | `core_wasm::tests::the_allow_list_covers_the_platforms_own_guests` (the stub, the engine with its adapter, the Rust SDK's output pass `check` and fit every default) | kn-core unit test |
+| Compilation, D8 | `core_wasm::tests::a_worst_case_component_at_the_caps_compiles_within_budget` (one thread) | kn-core nightly test |
+| Compilation | `core_wasm::cache::tests::keyed_by_digest_and_engine`, `::evicts_by_compiled_bytes`, `::one_compile_per_digest`, `::one_compile_per_tenant_in_flight`, `::tenant_compile_rate`, `::eviction_takes_from_the_tenant_over_its_share` | kn-core unit test |
+| Compilation | `core_wasm::tests::a_stored_digest_mismatch_is_never_run`; `kn_core::extensions::it::warm_up_compiles_only_enabled_bindings` | kn-core unit test; DB test |
 | C10 | `core_wasm::tests::the_file_system_has_no_preopens`, `::environment_and_arguments_are_empty`, `::stdout_becomes_capped_log_lines` | kn-core unit test |
-| Host functions | `core_wasm::tests::log_caps_lines_and_bytes` | kn-core unit test |
-| D6 | `core_wasm::tests::clocks_read_the_write_time`, `::randomness_differs_per_call` | kn-core unit test |
+| Host functions, Observability | `core_wasm::tests::log_caps_lines_and_bytes`; `kn_core::extensions::tests::guest_logs_are_escaped_and_capped` (control characters, backtrace names, `guest_level`, at most `warn`), `::guest_log_rate_per_tenant` | kn-core unit test |
+| Observability | `kn_core::extensions::tests::telemetry_carries_no_record_value_or_tenant_label` (a canary value in the record; in-memory exporter) | kn-core unit test |
+| D6, C14 | `core_wasm::tests::clocks_read_the_write_time`, `::a_sleep_burns_fuel_and_never_waits`, `::randomness_differs_per_call` | kn-core unit test |
 | Determinism | `core_wasm::tests::nan_is_canonical` | kn-core unit test |
-| D5 | `core_wasm::cache::tests::keyed_by_digest_and_engine`, `::evicts_by_compiled_bytes`, `::one_compile_per_digest` | kn-core unit test |
-| Compilation | `core_wasm::tests::a_stored_digest_mismatch_is_never_run` | kn-core unit test |
-| JavaScript | `core_wasm::engine::tests::the_vendored_engine_matches_its_digest`, `::globals_are_absent` (`fetch`, `Intl`, `require`, …), `::math_random_differs_per_call`, `::a_thrown_error_is_exception`, `::missing_exports_allow` | kn-core unit test |
-| JavaScript | `kn_js_engine` tests: `compile_refuses_an_import`, `the_binding_maps_every_verdict` | kn-sdk-rust unit test |
+| D5 | `core_wasm::tests::compiled_code_is_never_written` (no file or row is written by a compile) | kn-core unit test |
+| JavaScript, C17 | `core_wasm::engine::tests::the_vendored_engine_matches_its_digest`, `::a_bundle_runs_on_the_vendored_engine`, `::globals_are_absent` (`fetch`, `Intl`, `require`, …), `::dynamic_import_rejects`, `::math_random_differs_per_call`, `::missing_exports_allow` | kn-core unit test |
+| JavaScript | `core_wasm::engine::tests::engine_outcomes_map` (syntax, exception, out of memory, stack overflow, invalid result), `::compile_is_bounded` (`wasm.compile.fuel`, bytecode bytes) | kn-core unit test |
+| JavaScript, provenance | kn-core CI `engine-provenance`: rebuilds `kn-js-engine` from the tag BUILD.md names and compares its digest with the vendored one | kn-core CI |
+| JavaScript | `kn_js_engine` tests: `compile_refuses_an_import`, `the_binding_maps_every_verdict`; CI builds it twice with one digest | kn-sdk-rust unit test |
 | Guest SDK | `kn_extension::tests::defaults_allow`, `kn_extension` CI: the stub builds for `wasm32-wasip2` twice with one digest | kn-sdk-rust |
 | Guest SDK | `@kn/extension` tests: `bundle makes one module without import`, `test runs a bundle on the pinned engine` | kn-sdk-web |
 | WIT | kn-protocol CI: `wasm-tools component wit` parses `wit/kn-extension/`; the vectors' expectations are valid | kn-protocol |
@@ -922,8 +1185,16 @@ also need slice 01's fetch, slices 02 and 03's install and the stub module in th
   `MODULE_FAILED` (422) and `MODULE_UNAVAILABLE` (503), with their `meta` members and the `reason`
   values. `INVALID_WASM_COMPONENT` (422, `meta.file`, `meta.problem`). The check codes of → Install
 checks, as `meta.problem` values and as plan blocker codes.
-- **Settings**: the 14 `wasm.*` definitions in kn-core's `metadata/system/platform/setting-definitions.json`.
-- **Bootstrap**: `KN_WASM_POOL_SLOTS` in kn-core's declared variables.
+- **Settings**: the 28 `wasm.*` definitions in kn-core's `metadata/system/platform/setting-definitions.json`,
+  and a change to slice 01's `modules.wasm.max-component-bytes`: default 4 MiB, scopes `P T N`,
+  protected. The cross-check of `wasm.write.budget-ms` with `api.request-timeout-seconds` and
+  `db.idle-in-transaction-timeout-ms` (→ Limits).
+- **Bootstrap**: `KN_WASM_POOL_SLOTS`, `KN_WASM_THREADS`, `KN_WASM_COMPILE_THREADS` and
+  `KN_WASM_MEMORY_MIB` in kn-core's declared variables.
+- **The write pipeline** (kn-core): one instant per request, stamped at stage 9 (C18); the binding
+  version read before the first call (C12); the split commit check (→ Where calls run).
+- **History** (kn-protocol's history schema, spec p2/30): `moduleChanges: [{principal, fields}]` on
+  a version row (C19).
 - **What this slice needs from slices 01, 02 and 03**:
   - slice 01's version-file call `ComponentSource::load(version, component)` (spec p4/01 C15), and
     its fetch calling `core_wasm::check` after each component's digest (its Annex B step 3);
@@ -931,7 +1202,11 @@ checks, as `meta.problem` values and as plan blocker codes.
     (spec p4/02 C15);
   - slice 03's apply writing and deleting `module_wasm_binding` rows and bumping the bound
     collections' versions in the install's transaction;
-  - slice 03's plan calling `core_wasm::check` and listing its codes as blockers.
+  - slice 03's plan calling `core_wasm::check` and `extensions::check_declarations` and listing
+    their codes as blockers, and its enable rerunning the tenant checks;
+  - slice 03's consent stating what a capability's `reads` may disclose (→ What the client sees),
+    explicitly for a collection guests can write;
+  - slice 03's uninstall deleting the bindings before it removes package data.
 - **No event type, OpenAPI path or AsyncAPI channel changes.** Wasm calls have no route.
 
 ## 8. Docs to update
@@ -949,6 +1224,7 @@ checks, as `meta.problem` values and as plan blocker codes.
 - **kn-sdk-web**: `CLAUDE.md` and `packages/extension/README.md`.
 - **kn-dev**:
   - `CLAUDE.md` rule 10's list: the line of → Security paths, unless slice 02 added it.
+  - Each repo's `.github/CODEOWNERS`: the entries of → Security paths.
   - `acceptance/modules/README.md`: this slice's cases in its inventory table, and its
     environment.
   - `inventory/features.yaml`: `core.modules.invocation` names slice p4/11 for its hooks half.
@@ -958,4 +1234,32 @@ checks, as `meta.problem` values and as plan blocker codes.
 
 ## 9. Review
 
-The reviewer bot's findings go here, each with where it is answered.
+The reviewer bot reviewed this spec at 2f4403e on 2026-11-11 (kn-dev#508 comment 6807385650: 4
+blockers, 15 major, 5 minor). Every finding is accepted and answered in this revision:
+
+| Finding | Answer |
+|---|---|
+| B1 compiling hostile code is unbounded in time, memory, CPU share and repeats | Engine config (`parallel_compilation` off); Install checks (a component is validated, never compiled, at fetch and plan; static caps); Compilation (the compile pool `KN_WASM_COMPILE_THREADS`, one compile in flight and `wasm.compile.max-per-hour-per-tenant` per tenant, the tenant's cache share, warm-up of enabled bindings only); Limits (the `wasm.compile.*` settings; `modules.wasm.max-component-bytes` 4 MiB, `P T N`, protected); D8; nightly test `a_worst_case_component_at_the_caps_compiles_within_budget` |
+| B2 guests can exhaust a replica's memory and CPU across tenants | One call steps 1–2 (the tenant fuel bucket, the process budget `KN_WASM_MEMORY_MIB` and the tenant's share, `busy`); Guests run on their own threads (`KN_WASM_THREADS`, the epoch thread, reads on the write's task); Limits (tenant concurrency capped by the pool); C11; tests `process_memory_budget_refuses_growth`, `a_tenant_past_its_fuel_rate_is_busy` |
+| B3 `change` and the input bypass field protection, the owner stage and validator gating | Capabilities (`writes` excludes protected, owner, computed and system fields; validator `fields` must be readable); stage 6b (exclusions rechecked per call, owner untouched, split commit check, history with the principal); The input (protected fields never reach a guest); validators (`forbidden`); C19; tests in §6 under R4, R11, C8, C19 |
+| B4 the spec and cases contradict slice 01's v2 schema and p4/02 C15a | Answered by 6122428, a6e65f0 and 554d66a: manifest v2 with `package`, `wasmComponents[]` `{key, path, sha256, world, type?, limits?}`, `wasm: {component}`, `permissions`, hook `events`; an `http` hook is slice 01's `INVALID_MANIFEST` `enum` (spec p4/01 d4cb714, Annex D `http-hook`); C1 |
+| M5 host work burns no fuel; host arguments copied before caps | Host functions (fuel per call and per byte, `wasm.write.max-host-calls`, lazy `WasmStr`/`WasmList` length checks, the verdict's size before parsing); Limits; D4; tests `host_calls_burn_fuel`, `a_host_call_loop_ends_on_call_limit`, `oversized_host_arguments_are_refused_before_copy` |
+| M6 host reads share the transaction with no savepoint or statement bound | How the verdict joins the transaction (a savepoint per read, `SET LOCAL statement_timeout` at the remaining deadline, rollback on error, `503 unavailable` if a savepoint cannot be restored, no abandoned read); tests `a_failed_read_rolls_back_to_its_savepoint`, `a_read_is_bounded_by_the_remaining_deadline` |
+| M7 one write can hold its connection far past 5 s; compile waits take a second connection | Where calls run → Before the transaction (bindings resolved and code compiled before `begin_tenant`, pinned; `503 compiling` at once inside); One budget per write (`wasm.write.budget-ms`, `wasm.write.max-calls`, the settings cross-check); Limits (the "half of idle" rule dropped); tests `the_write_budget_spans_every_call`, `bindings_compile_before_the_transaction` |
+| M8 "in force on every pod" is false for `409` and `503` | Compilation → bindings (the version read before the first call on a bound collection and the restart; C21 for added bindings); C12; D7; the disable case writes `conflict` and `change`; test `a_stale_pod_never_runs_a_removed_binding` |
+| M9 the principal's `ReadScope` does not exist; host isolation across tenants on one `InstancePre` | Host functions (`extensions::principal_scope`: `ACTIVE`, not retired, install enabled, `Amr::Service`, the pinned bundle version; per-call state in the `Store`, capture-free closures); tests `two_tenants_one_digest_read_only_their_own`, `a_suspended_principal_reads_nothing`; black-box `a hook reads only its own tenant` |
+| M10 verdicts pass what the principal reads to every caller; pointers ignore field security | What the client sees (a hidden field's pointer is `_record`; consent states the disclosure, explicitly for guest-writable collections; `change` only through the caller's projection); §7 slice 03 hand-off |
+| M11 the time claims do not match the pipeline; WASI leaves a real timer | Determinism (one instant per request stamped at stage 9, +1 µs rule, monotonic clock 0 with ready pollables, "same verdict" given the same limits); WIT `now`; C18; tests `the_clock_is_the_stamp`, `a_sleep_burns_fuel_and_never_waits` |
+| M12 the WASI list may refuse the platform's own guests; linking could add sockets | Allowed imports (`0.2.x` up to the host's, `terminal-*` as no terminal, the list built from the platform's guests, interface-by-interface linking, never `add_to_linker_*`); tests `the_linker_links_exactly_the_allow_list`, `the_allow_list_covers_the_platforms_own_guests` |
+| M13 the engine path leaves error mapping, compile limits and the size budget open | JavaScript (compile on the compile pool under `wasm.compile.fuel`, the memory cap and `wasm.compile.max-bytecode-bytes`; bytecode counts toward memory; the engine outcomes table; no QuickJS memory limit; input default 256 KiB; `import()` rejects); Guest SDKs (`kn-extension test` has no fuel, cap, frozen clock or NaN canonicalization; `kn-conformance` is the authoritative run); tests `engine_outcomes_map`, `compile_is_bounded` |
+| M14 nothing ties the vendored engine to its source | JavaScript → provenance (BUILD.md inputs, the CI rebuild and digest match, CODEOWNERS on `crates/core-wasm/engine/`, `cargo deny`, advisories); test `engine-provenance` |
+| M15 hard caps are data outside the security paths; one setting exceeds the pool; a hardcoded knob | Limits (hard caps are `core_wasm::caps` constants with a test against the schema maxima; tenant concurrency at most ¾ of the pool; compile threads are bootstrap; a lowered limit keeps bindings and enable rechecks) |
+| M16 the skip rule contradicts the actor model; WIT enums do not match kn-core | Who runs them (`extensions::runs_bindings`, every purpose and source classified); WIT `caller-kind` and `change-source` (generated from kn-core's enum); C16; test `runs_bindings_classifies_every_purpose_and_source` |
+| M17 which delete paths run before-delete hooks is unspecified | Which deletes run before-delete hooks (record, bulk, cascade children yes; lookup clear, DDL, retention, offboarding, uninstall's package data no; uninstall deletes bindings first); tests `platform_deletes_run_no_hook`, `uninstall_removes_bindings_first` |
+| M18 rules, changes and refusals without tests; wall-time tests | §6: rows for R12, R14, R15, R16, C1, C9, C13, C17, every check code, every reason, telemetry without record values or tenant labels, two black-box cross-tenant cases, `deep` and `bad-verdict` cases; fuel per operation and a counting executor replace wall time |
+| M19 cases flaky, under-asserting or gated on the wrong slices | The cases: no wall-clock thresholds; `a hook allows a write` maps to R1 (R3 and C7 are kn-core tests); a describe-level skip unless slices 01–03 are built; The conformance stub (`stub-net` implements `write`, so its import is its only fault) |
+| m20 R2 and C7's reference claims are inaccurate | R2 (collection hooks, then `*` hooks, each by `order`) and stage 6b; C7 (`previousRecord` and `changedFields` are sent today) |
+| m21 error shapes and stage order unclear | What the client sees (no `source` on a delete refusal); stage 7 (the caller's `400` errors win); Host functions (a read past the bytes is `limit-exceeded`); validators run "at the end of stage 8" |
+| m22 logs can be injected into and flooded | Observability → Logs (escaped control characters, backtrace names at most 128 characters and 20 frames, guest lines at most `warn` with `guest_level`, `wasm.log.max-lines-per-minute-per-tenant`, `kn.wasm.log.dropped`) |
+| m23 pool hygiene stops at linear memory | Engine config (`async_stack_zeroing` on); the pool (the table cap, refused by the limiter); Guests run on their own threads (the epoch OS thread); test `table_growth_past_the_cap_is_refused`, `engine_config_snapshot` |
+| m24 CODEOWNERS and part of the path list missing | Security paths (CODEOWNERS for `extensions/`, `core-wasm/engine/`, `wit/`, `kn-js-engine/`; the binding version read in `crates/core-api/src/records.rs`; the split commit check); the rule 10 line |

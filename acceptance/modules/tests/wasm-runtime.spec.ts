@@ -8,8 +8,8 @@
  */
 import type { APIRequestContext } from '@playwright/test';
 
-import { admin, call, errorsOf, expectError, resourceOf, show } from '../support/api';
-import { forSlice } from '../support/slices';
+import { admin, call, errorsOf, expectError, need, resourceOf, resourcesOf, show, tenantB } from '../support/api';
+import { forSlice, sliceBuilt } from '../support/slices';
 import { expect, test } from '../support/test';
 import {
   dropScratch,
@@ -31,6 +31,10 @@ import { sha256Hex } from '../support/module-fixture.mjs';
 
 test.describe('P4.11 the wasm runtime', forSlice('p4/11'), () => {
   test.describe.configure({ mode: 'serial' });
+  test.skip(
+    !sliceBuilt('p4/01') || !sliceBuilt('p4/02') || !sliceBuilt('p4/03'),
+    'needs slices p4/01, p4/02 and p4/03 to fetch and install the stub module',
+  );
 
   let hooked: Scratch | null = null;
   let readable: Scratch | null = null;
@@ -116,28 +120,40 @@ test.describe('P4.11 the wasm runtime', forSlice('p4/11'), () => {
   test('an endless loop is stopped by fuel, and other requests are unaffected', async ({ request }) => {
     test.setTimeout(60_000);
     const { collection } = names();
-    const timed = async <T>(run: () => Promise<T>): Promise<{ value: T; ms: number }> => {
-      const started = Date.now();
-      const value = await run();
-      return { value, ms: Date.now() - started };
-    };
-    // Four looping writes at once (below the tenant's wasm and request shares), and beside them
-    // a read and a write that the hook allows.
-    const loops = Array.from({ length: 4 }, () => timed(() => writeRecord(request, admin, collection, { name: 'loop' })));
-    const read = timed(() => call(request, admin, 'GET', `/api/${collection}?page[size]=1`));
-    const allowed = timed(() => writeRecord(request, admin, collection, { name: 'allow' }));
+    // Four looping writes at once (below the tenant's wasm and request shares), and beside them a
+    // read and a write that the hook allows. `reason` tells fuel from the deadline; how long each
+    // took is kn-core's to test on a controlled runtime (spec p4/11 §6).
+    const loops = Array.from({ length: 4 }, () => writeRecord(request, admin, collection, { name: 'loop' }));
+    const read = call(request, admin, 'GET', `/api/${collection}?page[size]=1`);
+    const allowed = writeRecord(request, admin, collection, { name: 'allow' });
     const [readDone, allowedDone, ...loopsDone] = await Promise.all([read, allowed, ...loops]);
-    for (const { value, ms } of loopsDone) {
-      const error = expectError(value, 422, 'MODULE_FAILED');
-      expect(error.meta?.reason, show(value)).toBe('fuel');
-      // Fuel, not the 5 s deadline cap, ends it.
-      expect(ms, show(value)).toBeLessThan(5_000);
+    for (const looped of loopsDone) {
+      const error = expectError(looped, 422, 'MODULE_FAILED');
+      expect(error.meta?.reason, show(looped)).toBe('fuel');
     }
-    expect(readDone.value.status, show(readDone.value)).toBe(200);
-    expect(allowedDone.value.status, show(allowedDone.value)).toBe(201);
-    expect(readDone.ms).toBeLessThan(2_000);
-    expect(allowedDone.ms).toBeLessThan(2_000);
+    expect(readDone.status, show(readDone)).toBe(200);
+    expect(allowedDone.status, show(allowedDone)).toBe(201);
     expect(await recordsNamed(request, admin, collection, 'loop')).toEqual([]);
+  });
+
+  test("another tenant's writes pass while a hook loops", async ({ request }) => {
+    test.setTimeout(60_000);
+    const other = need(tenantB, 'needs TENANT_B_BASE_URL and TENANT_B_TOKEN');
+    const { collection } = names();
+    const own = await scratchCollection(request, other);
+    try {
+      const loops = Array.from({ length: 4 }, () => writeRecord(request, admin, collection, { name: 'loop' }));
+      const writes = Array.from({ length: 3 }, () => writeRecord(request, other, own.name, { name: 'loop' }));
+      const results = await Promise.all([...writes, ...loops]);
+      for (const written of results.slice(0, writes.length)) {
+        expect(written.status, show(written)).toBe(201);
+      }
+      for (const looped of results.slice(writes.length)) {
+        expect(expectError(looped, 422, 'MODULE_FAILED').meta?.reason, show(looped)).toBe('fuel');
+      }
+    } finally {
+      await dropScratch(request, other, own);
+    }
   });
 
   test('a memory bomb is capped, and the next write passes', async ({ request }) => {
@@ -149,6 +165,13 @@ test.describe('P4.11 the wasm runtime', forSlice('p4/11'), () => {
     expect(next.status, show(next)).toBe(201);
   });
 
+  test('a recursion without end is a stack failure', async ({ request }) => {
+    const { collection } = names();
+    const deep = await writeRecord(request, admin, collection, { name: 'deep' });
+    expect(expectError(deep, 422, 'MODULE_FAILED').meta?.reason, show(deep)).toBe('stack');
+    expect(await recordsNamed(request, admin, collection, 'deep')).toEqual([]);
+  });
+
   test("a trap answers a static error without the guest's text", async ({ request }) => {
     const { collection, module } = names();
     const trapped = await writeRecord(request, admin, collection, { name: 'trap' });
@@ -157,6 +180,15 @@ test.describe('P4.11 the wasm runtime', forSlice('p4/11'), () => {
     expect(error.detail).toBe(`Module '${module}' could not check this write`);
     expect(JSON.stringify(trapped.body)).not.toContain('stub panic');
     expect(JSON.stringify(trapped.body)).not.toContain('panicked');
+  });
+
+  test('a problem at a field the collection lacks is an invalid verdict', async ({ request }) => {
+    const { collection } = names();
+    const written = await writeRecord(request, admin, collection, { name: 'bad-verdict' });
+    const error = expectError(written, 422, 'MODULE_FAILED');
+    expect(error.meta?.reason, show(written)).toBe('invalid-verdict');
+    expect(error.source, show(written)).toBeUndefined();
+    expect(await recordsNamed(request, admin, collection, 'bad-verdict')).toEqual([]);
   });
 
   test('a component whose digest mismatches is refused', async ({ request, moduleFixture }) => {
@@ -216,6 +248,27 @@ test.describe('P4.11 the wasm runtime', forSlice('p4/11'), () => {
     expect(expectError(undeclared, 422, 'MODULE_REJECTED').detail).toBe('not-declared');
   });
 
+  test('a hook reads only its own tenant', async ({ request }) => {
+    const other = need(tenantB, 'needs TENANT_B_BASE_URL and TENANT_B_TOKEN');
+    const { collection } = names();
+    if (readable === null) throw new Error('the readable collection was not made');
+    // Tenant B gets a collection of the same name with records of its own.
+    const twin = await scratchCollection(request, other, readable.name);
+    try {
+      for (const name of ['b-first', 'b-second', 'b-third']) {
+        const seeded = await writeRecord(request, other, twin.name, { name });
+        expect(seeded.status, show(seeded)).toBe(201);
+      }
+      const listed = await call(request, admin, 'GET', `/api/${readable.name}?page[size]=50`);
+      expect(listed.status, show(listed)).toBe(200);
+      const own = resourcesOf(listed).length;
+      const read = await writeRecord(request, admin, collection, { name: 'read', code: readable.name });
+      expect(expectError(read, 422, 'MODULE_REJECTED').detail).toBe(`found ${own}`);
+    } finally {
+      await dropScratch(request, other, twin);
+    }
+  });
+
   test("a hook's clock reads the write's time", async ({ request }) => {
     const { collection } = names();
     const written = await writeRecord(request, admin, collection, { name: 'clock' });
@@ -231,9 +284,13 @@ test.describe('P4.11 the wasm runtime', forSlice('p4/11'), () => {
     if (install === null) throw new Error('the stub module was not installed');
     await setEnabled(request, admin, install, false);
     try {
-      // No wait: a committed disable is in force on every replica for the next write (C12).
-      const written = await writeRecord(request, admin, collection, { name: 'reject' });
-      expect(written.status, `${show(written)} ${JSON.stringify(errorsOf(written))}`).toBe(201);
+      // No wait: a committed disable is in force on every replica for the next write (C12),
+      // whatever the hook would have answered.
+      const conflict = await writeRecord(request, admin, collection, { name: 'conflict' });
+      expect(conflict.status, `${show(conflict)} ${JSON.stringify(errorsOf(conflict))}`).toBe(201);
+      const change = await writeRecord(request, admin, collection, { name: 'change' });
+      expect(change.status, `${show(change)} ${JSON.stringify(errorsOf(change))}`).toBe(201);
+      expect(resourceOf(change).attributes.note ?? null, show(change)).toBeNull();
     } finally {
       await setEnabled(request, admin, install, true);
     }
