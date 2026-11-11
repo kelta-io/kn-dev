@@ -297,6 +297,50 @@ async fn required_cycle_is_refused(pool: PgPoolOptions, connect: PgConnectOption
     );
 }
 
+/// G5 for a batch (spec p2/41 R21): the graph the batch leaves refuses a written item on a cycle
+/// of required references, at that reference, as the per-write guard does; an optional edge
+/// closes none, and an item the batch does not write is not judged.
+#[test]
+fn a_batch_judges_required_cycles_once() {
+    use std::collections::BTreeSet;
+
+    use crate::graph::{Edge, Graph};
+
+    let edge = |from: &str, to: &str, path: &str, required: bool| Edge {
+        from: NodeId::new("links", from),
+        to: NodeId::new("links", to),
+        platform: false,
+        path: path.to_owned(),
+        on_delete: core_model::OnDelete::Restrict,
+        required,
+        missing: false,
+        by_key: true,
+        replace_on_change: false,
+    };
+    let nodes = ["a", "b", "c"].map(|key| NodeId::new("links", key));
+    let graph = Graph::new(
+        nodes.clone(),
+        [
+            edge("a", "b", "/next", true),
+            edge("b", "a", "/next", true),
+            edge("c", "a", "/next", true),
+            edge("a", "c", "/back", false),
+        ],
+        &|_| true,
+    );
+    let written = |keys: &[&str]| {
+        keys.iter()
+            .map(|key| NodeId::new("links", key))
+            .collect::<BTreeSet<_>>()
+    };
+    let (row, error) = super::references::required_cycle(&graph, &written(&["c", "b"])).unwrap();
+    assert_eq!(row, NodeId::new("links", "b"));
+    assert_eq!(error.pointer(), "/data/attributes/next");
+    assert_eq!(error.message, "Reference cycle: links 'b' → links 'a' → links 'b'");
+    assert!(super::references::required_cycle(&graph, &written(&["c"])).is_none());
+    assert!(super::references::required_cycle(&graph, &BTreeSet::new()).is_none());
+}
+
 /// G5: a self-reference is a cycle.
 #[sqlx::test(migrations = false)]
 async fn self_reference_is_a_cycle(pool: PgPoolOptions, connect: PgConnectOptions) {

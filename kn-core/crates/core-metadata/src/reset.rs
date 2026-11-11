@@ -16,6 +16,7 @@
 //!   and resets a package row outside the set that names it.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::sync::Arc;
 
 use core_model::ui_routes::pattern_of;
 use core_model::{Collection, SystemCollectionRegistry};
@@ -26,7 +27,7 @@ use uuid::Uuid;
 
 use crate::config::{self, ConfigTypes, Ownership, PlatformRows, Snapshot};
 use crate::error::{FieldError, WriteError};
-use crate::graph::NodeId;
+use crate::graph::{Edge, Graph, NodeId};
 use crate::packaged::{self, Packaged};
 use crate::pipeline::{Pipeline, Precondition, Request};
 use crate::protection::Protected;
@@ -400,7 +401,9 @@ pub async fn reset(
             admin_ui(registry, &snapshot, &provenance, &kinds, *disable_colliding)?
         }
     };
-    let ids = ids_of(&snapshot);
+    let (steps, judged) = in_order(inputs.types, inputs.platform, &snapshot, steps)?;
+    let pipeline = &pipeline.with_judged_cycles(Arc::new(judged));
+    let mut ids = ids_of(&snapshot);
     let mut outcome = Outcome::default();
     for step in steps {
         match step {
@@ -453,6 +456,8 @@ pub async fn reset(
                     &hash,
                 )
                 .await?;
+                // A later row of the batch may name this one by id.
+                ids.insert((node.kind.clone(), node.key.clone()), id);
                 outcome.pending.extend(written.pending);
                 outcome.items.push(item(&node, ResetAction::Created));
             }
@@ -462,6 +467,80 @@ pub async fn reset(
         .items
         .sort_by(|a, b| (&a.config_type, &a.key).cmp(&(&b.config_type, &b.key)));
     Ok(outcome)
+}
+
+/// The batch's G5 and its order (spec p2/41 R21). The graph the steps leave is the snapshot's
+/// with each written item's references as its packaged content holds them, a re-created item a
+/// node again. It must close no cycle of required references through a written item (guard G5,
+/// judged here once instead of per write, which reads the whole tenant each time), and the
+/// writes run dependencies first, so a re-created route follows the view it targets and a menu
+/// the routes it names. Returns the steps in that order (the disables first, as planned) and the
+/// items whose G5 it judged.
+fn in_order(
+    types: &ConfigTypes,
+    platform: &dyn PlatformRows,
+    snapshot: &Snapshot,
+    mut steps: Vec<Step>,
+) -> Result<(Vec<Step>, BTreeSet<NodeId>), ResetError> {
+    let (position, written) = {
+        let mut written = BTreeSet::new();
+        let mut packaged: BTreeMap<&NodeId, &Packaged> = BTreeMap::new();
+        for step in &steps {
+            match step {
+                Step::Update { node, packaged: p, .. } | Step::Create { node, packaged: p } => {
+                    written.insert(node.clone());
+                    packaged.insert(node, p);
+                }
+                Step::Disable { node, .. } => {
+                    written.insert(node.clone());
+                }
+                Step::Unchanged { .. } => {}
+            }
+        }
+        let item = |kind: &str, value: &str, by_id: bool| -> Option<Value> {
+            let key = match by_id {
+                true => snapshot.key_of(kind, value).unwrap_or(value),
+                false => value,
+            };
+            let node = NodeId::new(kind, key);
+            match packaged.get(&node) {
+                Some(p) => Some(Value::Object(p.form.clone())),
+                None => snapshot.items.get(&node).map(|i| Value::Object(i.content.clone())),
+            }
+        };
+        let source = config::source(platform, &item);
+        let mut edges: Vec<Edge> = snapshot
+            .graph
+            .edges()
+            .iter()
+            .filter(|e| !packaged.contains_key(&e.from))
+            .cloned()
+            .collect();
+        for (node, p) in &packaged {
+            let found = config::walk(types, &node.kind, &p.form, &source);
+            edges.extend(config::item_edges(types, node, &found, &p.form));
+        }
+        let nodes = snapshot
+            .graph
+            .nodes()
+            .cloned()
+            .chain(packaged.keys().map(|n| (*n).clone()));
+        let graph = Graph::new(nodes, edges, &|to| platform.row(&to.kind, &to.key).is_some());
+        if let Some((row, error)) = crate::guards::references::required_cycle(&graph, &written) {
+            return Err(ResetError::Invalid {
+                row,
+                errors: vec![error],
+            });
+        }
+        let position: HashMap<NodeId, usize> = graph.order().into_iter().enumerate().map(|(i, n)| (n, i)).collect();
+        (position, written)
+    };
+    steps.sort_by_key(|step| match step {
+        Step::Disable { .. } => (0, 0),
+        Step::Unchanged { .. } => (1, 0),
+        Step::Update { node, .. } | Step::Create { node, .. } => (2, position.get(node).copied().unwrap_or(usize::MAX)),
+    });
+    Ok((steps, written))
 }
 
 fn item(node: &NodeId, action: ResetAction) -> ResetItem {

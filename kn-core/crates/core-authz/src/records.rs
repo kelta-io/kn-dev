@@ -307,13 +307,18 @@ impl Gate for RecordGate {
                     slug: identity.tenant.slug.clone(),
                     user: user.id,
                 };
-                let (tx, ceilings, version, granted) =
-                    views.begin_write(&subject).await.map_err(|e| match e.status() {
-                        axum::http::StatusCode::UNAUTHORIZED => ApiError::unauthorized(),
-                        axum::http::StatusCode::NOT_FOUND => ApiError::tenant_not_found(&subject.slug),
-                        axum::http::StatusCode::FORBIDDEN => ApiError::forbidden(operation.action(), collection),
-                        _ => ApiError::busy(e.code()),
-                    })?;
+                let crate::views::WriteSession {
+                    tx,
+                    ceilings,
+                    version,
+                    granted,
+                    ..
+                } = views.begin_write(&subject).await.map_err(|e| match e.status() {
+                    axum::http::StatusCode::UNAUTHORIZED => ApiError::unauthorized(),
+                    axum::http::StatusCode::NOT_FOUND => ApiError::tenant_not_found(&subject.slug),
+                    axum::http::StatusCode::FORBIDDEN => ApiError::forbidden(operation.action(), collection),
+                    _ => ApiError::busy(e.code()),
+                })?;
                 let evidence: Arc<dyn core_metadata::UserAuthorization> = Arc::new(VerifiedUser {
                     tenant: scope.id(),
                     user: core_metadata::AuthSubject::User(user.id),

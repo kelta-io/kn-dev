@@ -436,6 +436,27 @@ fn at(path: &str, code: &str, message: String) -> FieldError {
     }
 }
 
+/// G5 for a batch of writes (spec p2/41 R21): the first item of `written` with a required
+/// reference that `graph`, the graph the whole batch leaves, leads back to it, and that
+/// reference's error, as [`ReferenceGuard`]'s own G5 answers it for one write.
+pub(crate) fn required_cycle(graph: &Graph, written: &BTreeSet<NodeId>) -> Option<(NodeId, FieldError)> {
+    for node in written {
+        let required = graph
+            .edges()
+            .iter()
+            .filter(|e| &e.from == node && e.required && !e.platform);
+        for edge in required {
+            if let Some(path) = graph.required_path(&edge.to, node) {
+                let mut cycle = vec![node.to_string()];
+                cycle.extend(path.iter().map(ToString::to_string));
+                let error = at(&edge.path, REFERENCE, format!("Reference cycle: {}", cycle.join(" → ")));
+                return Some((node.clone(), error));
+            }
+        }
+    }
+    None
+}
+
 /// `409 IN_USE` for `node`, used through `edges`; `how` ends the detail after the names.
 fn in_use(node: &NodeId, edges: &[&Edge], how: &str) -> WriteError {
     let mut dependants: Vec<(&str, &str, &str)> = edges
@@ -638,7 +659,13 @@ impl ReferenceGuard {
             None => None,
         };
         let renamed = old_key.is_some() && old_key != key;
-        let cycles_possible = types.may_close_required_cycle(kind)
+        // A reset's batch judged G5 for this item against the graph the batch leaves (spec p2/41
+        // R21), so the write does not read the whole tenant again.
+        let judged = key
+            .as_deref()
+            .is_some_and(|key| context.pipeline.judged_cycles(&NodeId::new(kind, key)));
+        let cycles_possible = !judged
+            && types.may_close_required_cycle(kind)
             && found.iter().any(
                 |f| matches!(&f.annotation, Annotation::Ref { reference, required: true, .. } if !reference.platform),
             );

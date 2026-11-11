@@ -30,7 +30,7 @@
 //! `prepare` (dependent rows deleted through the pipeline) · delete · delete effects · history ·
 //! events.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use core_catalogs::Relationship;
@@ -49,6 +49,7 @@ use crate::actor::{Actor, PlatformWriter, UserAuthorization};
 use crate::admission::{self, Admissions, CreateScope, Write};
 use crate::apply::ApplyContext;
 use crate::error::{FieldError, WriteError};
+use crate::graph::NodeId;
 use crate::history::{self, ChangeType, NewVersion, RecordAccess};
 use crate::hooks::{Access, EffectHook, HookContext, Hooks, RuleWarning};
 use crate::input::InputOnly;
@@ -426,6 +427,7 @@ pub struct Pipeline {
     apply: Option<Arc<ApplyContext>>,
     input_only: Option<Arc<InputOnly>>,
     record_lock: Option<Arc<dyn RecordLock>>,
+    judged_cycles: Option<Arc<BTreeSet<NodeId>>>,
 }
 
 impl std::fmt::Debug for Pipeline {
@@ -578,6 +580,7 @@ impl Pipeline {
             apply: None,
             input_only: None,
             record_lock: None,
+            judged_cycles: None,
         }
     }
 
@@ -672,6 +675,24 @@ impl Pipeline {
             input_only: Some(input),
             ..self.clone()
         }
+    }
+
+    /// A batch's clone: the reset engine judged guard G5 (no cycle of required references)
+    /// once, against the graph its whole batch leaves, for the items `nodes` (spec p2/41 R21:
+    /// one admin-ui reset writes every deleted setup row in one transaction). A write of one of
+    /// them skips the guard's own G5, which reads every config item of the tenant; every other
+    /// stage and guard runs. Set only by [`crate::reset`], never from a request.
+    #[must_use]
+    pub(crate) fn with_judged_cycles(&self, nodes: Arc<BTreeSet<NodeId>>) -> Self {
+        Self {
+            judged_cycles: Some(nodes),
+            ..self.clone()
+        }
+    }
+
+    /// Whether this clone's batch judged G5 for `node` ([`Pipeline::with_judged_cycles`]).
+    pub(crate) fn judged_cycles(&self, node: &NodeId) -> bool {
+        self.judged_cycles.as_ref().is_some_and(|nodes| nodes.contains(node))
     }
 
     /// The input-only values of this write of `collection`, if the route sent any. A nested

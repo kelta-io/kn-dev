@@ -28837,11 +28837,9 @@
                     "type": "string"
                   },
                   "eventId": {
-                    "format": "uuid",
                     "type": "string"
                   },
                   "occurredAt": {
-                    "format": "date-time",
                     "type": "string"
                   },
                   "type": {
@@ -29021,11 +29019,9 @@
                     "type": "array"
                   },
                   "eventId": {
-                    "format": "uuid",
                     "type": "string"
                   },
                   "occurredAt": {
-                    "format": "date-time",
                     "type": "string"
                   },
                   "payloadOmitted": {

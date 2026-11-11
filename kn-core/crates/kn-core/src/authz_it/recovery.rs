@@ -2,6 +2,8 @@
 //! the packaged read with `packageUpdate` (R25, C9), reset (R21, R26, R27) and `kn ui reset`
 //! (R22).
 
+use std::collections::BTreeSet;
+
 use super::*;
 
 impl Harness {
@@ -34,6 +36,18 @@ impl Harness {
             .await
             .unwrap()
             .flatten()
+    }
+
+    /// The names `statement` (bound to `tenant`) selects.
+    async fn names(&self, statement: &'static str, tenant: &T) -> BTreeSet<String> {
+        let mut admin = self.tdb.admin().await;
+        sqlx::query_scalar(statement)
+            .bind(tenant.uuid())
+            .fetch_all(&mut admin)
+            .await
+            .unwrap()
+            .into_iter()
+            .collect()
     }
 
     /// `core.views`' packaged description.
@@ -473,6 +487,99 @@ async fn admin_reset_refuses_a_collision_unless_told(pool: PgPoolOptions, connec
             .await
             .unwrap();
     assert!(!enabled);
+}
+
+/// The names of the rows of `kind` the core package seeds into the admin set.
+fn seeded_admin_rows(registry: &SystemCollectionRegistry, kind: &str) -> BTreeSet<String> {
+    registry
+        .content_packages()
+        .iter()
+        .flat_map(|package| &package.records)
+        .filter(|file| file.collection == kind)
+        .flat_map(|file| &file.records)
+        .filter(|record| core_metadata::reset::in_admin_set(kind, record))
+        .filter_map(|record| record.get("name").and_then(Value::as_str).map(str::to_owned))
+        .collect()
+}
+
+/// R21 (kn-dev gate run 42942791189): with every seeded setup route and setup view deleted by
+/// SQL, one `admin-ui` reset re-creates every one of them in one transaction, well inside the
+/// write session's deadline (`views::WRITE_BUDGET`, 30 s), and a second reset changes nothing.
+#[sqlx::test(migrations = false)]
+async fn admin_reset_recreates_every_deleted_setup_row(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let routes = seeded_admin_rows(&h.registry, "ui-routes");
+    let views = seeded_admin_rows(&h.registry, "ui-views");
+    assert!(
+        routes.len() > 50 && views.len() > 50,
+        "{} {}",
+        routes.len(),
+        views.len()
+    );
+    h.exec("DELETE FROM ui_route WHERE tenant_id = $1 AND area = 'setup'", &h.a)
+        .await;
+    h.exec("DELETE FROM ui_view WHERE tenant_id = $1 AND area <> 'app'", &h.a)
+        .await;
+
+    let started = std::time::Instant::now();
+    let (status, body) = h.reset(&h.a, h.a.admin, json!({"scope": "admin-ui"})).await;
+    let took = started.elapsed();
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    assert!(took < Duration::from_secs(15), "the reset took {took:?}");
+    let done = actions(&body);
+    for (kind, names) in [("ui-routes", &routes), ("ui-views", &views)] {
+        for name in names {
+            assert!(done.contains(&one(kind, name, "created")), "{kind} {name}: {done:?}");
+        }
+    }
+    assert_eq!(
+        h.names(
+            "SELECT name FROM ui_route WHERE tenant_id = $1 AND area = 'setup'",
+            &h.a
+        )
+        .await,
+        routes
+    );
+    assert_eq!(
+        h.names("SELECT name FROM ui_view WHERE tenant_id = $1 AND area <> 'app'", &h.a)
+            .await,
+        views
+    );
+
+    let (status, again) = h.reset(&h.a, h.a.admin, json!({"scope": "admin-ui"})).await;
+    assert_eq!(status, StatusCode::CREATED, "{again}");
+    assert_eq!(again["data"]["attributes"]["changed"], json!(false), "{again}");
+}
+
+/// A reset whose write session runs out of time (another session holds the row past the
+/// session's deadline) answers `503 DATABASE_BUSY` with `Retry-After`, never a `500`, and writes
+/// nothing (kn-dev gate run 42942791189).
+#[sqlx::test(migrations = false)]
+async fn a_reset_out_of_time_is_busy(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    h.exec(EDIT_VIEW, &h.a).await;
+    let mut holder = h.tdb.admin().await;
+    sqlx::query("BEGIN").execute(&mut holder).await.unwrap();
+    sqlx::query("SELECT 1 FROM ui_view WHERE tenant_id = $1 AND name = 'core.views' FOR UPDATE")
+        .bind(h.a.uuid())
+        .execute(&mut holder)
+        .await
+        .unwrap();
+    let path = format!("/{}/api/admin/config/item-resets", h.a.slug);
+    let row = json!({"data": {"type": "config-item-resets",
+        "attributes": {"configType": "ui-views", "key": "core.views"}}});
+    let response = h.send(Method::POST, &path, &h.a, Some(h.a.admin), Some(row)).await;
+    let retry_after = response.headers().get("retry-after").cloned();
+    let (status, body) = read(response).await;
+    sqlx::query("ROLLBACK").execute(&mut holder).await.unwrap();
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{body}");
+    assert_eq!(body["errors"][0]["code"], json!("DATABASE_BUSY"), "{body}");
+    assert!(retry_after.is_some(), "{body}");
+    assert_eq!(
+        h.description(&h.a, "core.views").await.as_deref(),
+        Some("edited by the tenant"),
+        "nothing written"
+    );
 }
 
 /// R27: the reset takes the tenant fence before it reads: a metadata writer holding it commits

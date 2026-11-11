@@ -70,6 +70,8 @@ pub const CHROME_OUTLET: &str = "VIEW_CHROME_OUTLET";
 const AUTHOR: &str = "CUSTOMIZE_APPLICATION";
 /// Budget of one admission, from before the pool checkout to the commit.
 pub(crate) const BUDGET: Duration = Duration::from_secs(10);
+/// Budget of one [`Views::begin_write`] session, from before the pool checkout to the commit.
+pub(crate) const WRITE_BUDGET: Duration = Duration::from_secs(30);
 
 /// The fixed keys of the observation: never a caller's, never a prefix scan.
 pub const LIMIT_KEYS: [&str; 12] = [
@@ -709,11 +711,8 @@ impl Views {
 
     /// The writable session of `ui-views` and `setting-values`: the same fences with metadata
     /// exclusive, then the same proof, and the ceilings as the write's evidence.
-    pub(crate) async fn begin_write(
-        &self,
-        subject: &Subject,
-    ) -> Result<(TenantTx<'_>, ViewCeilings, core_model::AuthorizationVersion, bool), ApiError> {
-        let deadline = Instant::now() + BUDGET * 3;
+    pub(crate) async fn begin_write(&self, subject: &Subject) -> Result<WriteSession<'_>, ApiError> {
+        let deadline = Instant::now() + WRITE_BUDGET;
         let mut preparing = self
             .write
             .begin_with_export_guards(
@@ -737,8 +736,29 @@ impl Views {
         let mut tx = preparing.narrow().await.map_err(|e| ApiError::busy(&e))?;
         let proof = prove(&mut tx, subject, "", observation.granted, AUTHOR).await?;
         let ticket = self.check(subject, &proof)?;
-        Ok((tx, observation.ceilings, ticket.version(), observation.granted))
+        Ok(WriteSession {
+            tx,
+            ceilings: observation.ceilings,
+            version: ticket.version(),
+            granted: observation.granted,
+            deadline,
+        })
     }
+}
+
+/// A [`Views::begin_write`] session.
+pub(crate) struct WriteSession<'a> {
+    /// The transaction, fenced and proven.
+    pub(crate) tx: TenantTx<'a>,
+    /// The view ceilings, the write's evidence.
+    pub(crate) ceilings: ViewCeilings,
+    /// The authorization version the proof was checked at.
+    pub(crate) version: core_model::AuthorizationVersion,
+    /// Whether the caller holds the platform-admin grant.
+    pub(crate) granted: bool,
+    /// When kn-db stops running the session's statements ([`WRITE_BUDGET`] after it began).
+    /// A write that fails past it ran out of time: a retryable `503`, never a `500`.
+    pub(crate) deadline: Instant,
 }
 
 fn observation(row: Option<sqlx::postgres::PgRow>) -> Result<Observation, ApiError> {

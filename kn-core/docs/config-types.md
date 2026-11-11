@@ -83,7 +83,8 @@ Bound by `kn_core::wiring::bind` to every config type: the delete guard right af
   history.
 - **G4**: a rename of a by-key target is refused while by-key references name it.
 - **G5**: a write that closes a cycle of required references is refused (only for a type on a
-  cycle of required types, `ConfigTypes::may_close_required_cycle`).
+  cycle of required types, `ConfigTypes::may_close_required_cycle`). It reads the whole tenant's
+  graph per write, so a batch of writes (a reset) judges it once instead (below).
 
 Package installs (the loader) do not run the pipeline's hooks; package content is checked by
 P10–P15 and the package checks.
@@ -198,7 +199,10 @@ can re-create, with `deleted: true`, its packaged item form as `content`, `modif
 embedded content through `Pipeline`, one transaction, the tenant fence first. One engine serves
 these routes, `kn-core ui reset` and p2/31's apply `reset` step; `provenance::record_reset`
 cleans an updated row's provenance and `provenance::record_recreated` records a re-created row
-`CREATED` with its new id (D7). Rules, answers and collisions:
+`CREATED` with its new id (D7). The engine orders its writes dependencies first in the graph the
+reset leaves and judges G5 there once (`reset::in_order`, `references::required_cycle`); each of
+those writes runs on a `Pipeline::with_judged_cycles` clone, whose reference guard skips its own
+G5 for exactly those items and runs every other check. Rules, answers and collisions:
 [`runbooks/admin-recovery.md`](runbooks/admin-recovery.md).
 
 ## Setup audit and config history (p2/19)

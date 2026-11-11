@@ -344,6 +344,24 @@ pub fn walk(types: &ConfigTypes, kind: &str, content: &Map<String, Value>, sourc
     }
 }
 
+/// The graph edges of item `node`: its item form `content` and the walker's annotations of it
+/// (`found`), as [`load`] builds each item's.
+pub fn item_edges(
+    types: &ConfigTypes,
+    node: &NodeId,
+    found: &[Found],
+    content: &Map<String, Value>,
+) -> Vec<crate::graph::Edge> {
+    let mut edges = crate::graph::edges_of_item(node, found, &|t| types.separator(t), content);
+    edges.extend(crate::formulas::reference_edges(
+        node,
+        content,
+        &types.separator("fields"),
+    ));
+    edges.extend(crate::graph::view_edges(node, content));
+    edges
+}
+
 /// Whether item form `content` of `kind` is valid against the type's schema.
 pub fn valid_item(types: &ConfigTypes, kind: &str, content: &Map<String, Value>) -> bool {
     types
@@ -502,18 +520,7 @@ pub fn build(
     let mut edges = Vec::new();
     for (node, (id, record, content)) in &forms {
         let found = walk(types, &node.kind, content, &source);
-        edges.extend(crate::graph::edges_of_item(
-            node,
-            &found,
-            &|t| types.separator(t),
-            content,
-        ));
-        edges.extend(crate::formulas::reference_edges(
-            node,
-            content,
-            &types.separator("fields"),
-        ));
-        edges.extend(crate::graph::view_edges(node, content));
+        edges.extend(item_edges(types, node, &found, content));
         let collection = types.collection(&node.kind);
         let mut package_update = false;
         let (provenance, ownership, modified) = match provenance.get(&(node.kind.clone(), *id)) {

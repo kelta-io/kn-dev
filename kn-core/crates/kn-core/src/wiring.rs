@@ -366,6 +366,47 @@ mod tests {
         assert!(registry.get("profiles").is_some());
     }
 
+    /// Every record a package seeds (core's and every system module's) validates against the
+    /// schema its collection serves (spec p2/08 → Schema generation, p2/10 K1–K3): a seed that
+    /// breaks its own contract, such as a `runState` using a `format` the definition-schema
+    /// subset refuses (spec p1/04 Q11), fails here and not first in a client.
+    #[test]
+    fn every_seeded_record_validates_against_its_served_schema() {
+        use core_metadata::schema::{self, json};
+        let registry = registry().unwrap();
+        let mut checked = 0;
+        let mut problems = Vec::new();
+        for package in registry.content_packages() {
+            for file in &package.records {
+                let collection = registry
+                    .get(&file.collection)
+                    .unwrap_or_else(|| panic!("{}: no collection {}", package.key(), file.collection));
+                let served = if schema::is_config_type(collection) {
+                    schema::config_type_schema(collection, core_metadata::provenance::CORE_PACKAGE)
+                } else {
+                    schema::collection_schema(collection, None)
+                };
+                let base = served["$id"].as_str().unwrap_or_default();
+                let resources = json::Resources::new([&served]);
+                for (i, record) in file.records.iter().enumerate() {
+                    let record = serde_json::Value::Object(record.clone());
+                    for failure in json::validate(&resources, base, &served, &record) {
+                        problems.push(format!(
+                            "{} {}[{i}] at {} ({})",
+                            package.key(),
+                            file.collection,
+                            failure.path,
+                            failure.keyword
+                        ));
+                    }
+                    checked += 1;
+                }
+            }
+        }
+        assert!(problems.is_empty(), "{problems:#?}");
+        assert!(checked > 100, "{checked}");
+    }
+
     /// C21: every binding, as startup registers it.
     #[tokio::test]
     async fn bindings() {

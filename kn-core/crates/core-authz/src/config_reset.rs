@@ -228,7 +228,7 @@ pub(crate) async fn reset_tenant(
         Scope::One { config_type, .. } => registry.get(config_type).into_iter().collect(),
         Scope::AdminUi { .. } => reset::UI_TYPES.iter().filter_map(|t| registry.get(t)).collect(),
     };
-    let (mut tx, pipeline, admissions) = match (&state.views, &state.authorization) {
+    let (mut tx, pipeline, admissions, deadline) = match (&state.views, &state.authorization) {
         (Some(views), Some(authorization)) => {
             let subject = crate::views::Subject {
                 tenant: caller.tenant.id,
@@ -236,19 +236,24 @@ pub(crate) async fn reset_tenant(
                 slug: caller.tenant.slug.clone(),
                 user: caller.principal.user_id,
             };
-            let (tx, ceilings, version, granted) = views.begin_write(&subject).await?;
+            let session = views.begin_write(&subject).await?;
             let evidence = crate::records::reset_evidence(
                 caller.tenant.id,
                 caller.principal.user_id,
-                granted,
-                version,
+                session.granted,
+                session.version,
                 caller.amr,
-                ceilings,
+                session.ceilings,
             );
             let admissions = authorization
-                .admissions_of(&caller.principal, version, &collections)
+                .admissions_of(&caller.principal, session.version, &collections)
                 .ok_or_else(|| ApiError::busy(&"authorization snapshot unavailable"))?;
-            (tx, state.pipeline.with_user_authorization(Some(evidence)), admissions)
+            (
+                session.tx,
+                state.pipeline.with_user_authorization(Some(evidence)),
+                admissions,
+                Some(session.deadline),
+            )
         }
         _ => {
             // No Cedar bundle wired (unit wiring): the access stage's open default.
@@ -262,9 +267,12 @@ pub(crate) async fn reset_tenant(
                     )
                 },
             );
-            (tx, state.pipeline.clone(), admissions)
+            (tx, state.pipeline.clone(), admissions, None)
         }
     };
+    // Past the session's deadline kn-db refuses every statement, so whatever failed then ran
+    // out of time: a retryable `503`, never a `500` (kn-dev gate run 42942791189).
+    let expired = || deadline.is_some_and(|deadline| tokio::time::Instant::now() >= deadline);
     let request = Request::caller(&actor, &admissions, None, caller.client.as_ref());
     let platform = core_settings::definitions::DefinitionRows::new(state.settings.clone());
     let allowed = |_: &str| true;
@@ -286,19 +294,28 @@ pub(crate) async fn reset_tenant(
     let mut outcome = match run {
         Ok(outcome) => outcome,
         Err(error) => {
-            tx.rollback().await?;
+            let rolled_back = tx.rollback().await;
+            if expired() {
+                return Err(out_of_time(&error));
+            }
+            rolled_back?;
             return Err(refused(error));
         }
     };
     let pending = std::mem::take(&mut outcome.pending);
-    let receipts = pipeline
-        .emitter()
-        .outbox()
-        .commit(tx, pending)
-        .await
-        .map_err(|e| ApiError::internal(&e))?;
+    let receipts = match pipeline.emitter().outbox().commit(tx, pending).await {
+        Ok(receipts) => receipts,
+        Err(error) if expired() => return Err(out_of_time(&error)),
+        Err(error) => return Err(ApiError::internal(&error)),
+    };
     state.echo(&receipts).await;
     answer(&asked.scope, &outcome, false)
+}
+
+/// A reset whose write session's deadline passed: `503 DATABASE_BUSY` with `Retry-After`, as
+/// every other busy answer; the cause is logged, never sent.
+fn out_of_time(cause: &dyn std::fmt::Display) -> ApiError {
+    ApiError::busy(&format!("the reset's write session ran out of time: {cause}"))
 }
 
 /// `POST /{slug}/api/admin/tenants/{tenantId}/config/item-resets`: a platform admin rescuing

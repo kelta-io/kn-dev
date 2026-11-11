@@ -66,8 +66,18 @@ or, for the whole admin set:
   every enabled tenant redirect naming a disabled route, transitively, and resets a package
   route outside the set that names one. Every row is reported in `items`, ordered by
   `(configType, key)`, with `action` `updated`, `created`, `unchanged` or `disabled`.
+- **Order and cycles.** The writes run dependencies first in the graph the reset leaves (the
+  tenant's, with each written row's references as its packaged content holds them): a re-created
+  view before the route that targets it, a category before its routes. The engine judges guard
+  G5 (no cycle of required references) once against that graph, so no write re-reads the whole
+  tenant; a cycle refuses the reset with `422 reference` at the row. A full `admin-ui` reset of
+  every seeded setup route and view fits well inside its session
+  (`kn_core::authz_it::recovery::admin_reset_recreates_every_deleted_setup_row`).
 - **Fence.** It takes the tenant fence (export, UI input, metadata) before any row lock, and
-  publishes through the outbox.
+  publishes through the outbox. The tenant route's session (`Views::begin_write`) has a 30 s
+  deadline (`views::WRITE_BUDGET`); a reset still running then answers `503 DATABASE_BUSY` with
+  `Retry-After` and writes nothing, never a `500`
+  (`kn_core::authz_it::recovery::a_reset_out_of_time_is_busy`).
 - **Another tenant.** A platform admin (current `MANAGE_TENANTS`) uses
   `POST /{slug}/api/admin/tenants/{tenantId}/config/item-resets`, same body, limited to the seven
   `ui-*` types (any other type is `404`). It runs as `Actor::PlatformAdmin`: validators run,
