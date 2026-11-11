@@ -12,7 +12,7 @@ import {
   SEED_ROUTES,
   viewRender,
 } from '../../../../../../src/testing/shell.tsx';
-import { renderBlock, renderSetup } from '../../../testing.tsx';
+import { renderBlock, renderSetup, SETUP_CHROME_DEFINITION } from '../../../testing.tsx';
 import { applyBlock, readPlan } from './model.ts';
 import { Packages } from './Packages.tsx';
 
@@ -288,7 +288,7 @@ describe('the packages page on its setup route (kn-dev spec p2/41 R28)', () => {
   const renders = (requests: readonly ApiRequest[]) =>
     requests.filter((request) => request.path.endsWith('/render')).length;
 
-  async function appliedWithError() {
+  async function appliedWithError(api: Readonly<Record<string, (request: ApiRequest) => Response>> = {}) {
     const watches = liveWatches();
     const harness = renderSetup('/setup/packages', {
       rows: [...SEED_ROUTES, PACKAGES_ROUTE],
@@ -303,6 +303,7 @@ describe('the packages page on its setup route (kn-dev spec p2/41 R28)', () => {
         'POST /api/admin/config/plans': () => plan(),
         'POST /api/admin/config/applies': () =>
           jsonApi(201, { data: applyRow('partial'), meta: { outcome: 'seed-failed' } }),
+        ...api,
       },
     });
     const { user } = harness;
@@ -326,6 +327,40 @@ describe('the packages page on its setup route (kn-dev spec p2/41 R28)', () => {
     expect(screen.getByTestId('packages-result-error')).toBe(banner);
     expect(banner).toHaveTextContent('seed records failed');
   });
+
+  it('after a resync, a chrome view that answers 404 shows not-found, never the old tree', async () => {
+    let chrome: 'ok' | 'gone' = 'ok';
+    const { watches, banner } = await appliedWithError({
+      'GET /api/ui-views/core.chrome.setup/render': () =>
+        chrome === 'ok'
+          ? viewRender('core.chrome.setup', 'setup', SETUP_CHROME_DEFINITION)
+          : apiError(404, 'VIEW_NOT_FOUND'),
+    });
+    chrome = 'gone';
+
+    act(() => watches.close('resync'));
+
+    expect(await screen.findByTestId('not-found-page')).toBeInTheDocument();
+    expect(banner).not.toBeInTheDocument();
+    expect(screen.queryByTestId('setup-frame')).not.toBeInTheDocument();
+  });
+
+  it('after a resync, a chrome view that answers 503 mounts the fallback frame', async () => {
+    let chrome: 'ok' | 'busy' = 'ok';
+    const { watches } = await appliedWithError({
+      'GET /api/ui-views/core.chrome.setup/render': () =>
+        chrome === 'ok'
+          ? viewRender('core.chrome.setup', 'setup', SETUP_CHROME_DEFINITION)
+          : apiError(503, 'VIEW_UNAVAILABLE'),
+    });
+    chrome = 'busy';
+
+    act(() => watches.close('resync'));
+
+    // The client's read retries run first; then the chrome closes as a failed tick does (R24).
+    expect(await screen.findByTestId('setup-fallback-frame', {}, { timeout: 10_000 })).toBeInTheDocument();
+    expect(screen.queryByTestId('setup-frame')).not.toBeInTheDocument();
+  }, 20_000);
 
   it('access still unmounts the page at once, and it comes back empty', async () => {
     const { watches, banner } = await appliedWithError();

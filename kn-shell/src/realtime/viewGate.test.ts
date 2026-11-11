@@ -2,7 +2,7 @@ import type { AdmittedView, ViewRead } from '@kn/blocks/view-runtime';
 import { describe, expect, it, vi } from 'vitest';
 import { type FakeSocket, fakeSockets, ManualClock } from '../testing/realtime.ts';
 import { RealtimeClient, type RealtimeSink } from './client.ts';
-import { ACK_TIMEOUT_MS, recheckMs, ViewGate, type ViewGateDeps } from './viewGate.ts';
+import { ACK_TIMEOUT_MS, RESYNC_READ_MS, recheckMs, ViewGate, type ViewGateDeps } from './viewGate.ts';
 
 const LEASE = '00000000-0000-7000-8000-00000000000a';
 const OTHER_LEASE = '00000000-0000-7000-8000-00000000000b';
@@ -371,6 +371,46 @@ describe('setup views', () => {
     expect(gate.snapshot().kind).toBe('open');
     await answer(reads[1] as Read);
     expect(gate.snapshot().kind).toBe(kind);
+  });
+
+  it('resync_read_is_bounded', async () => {
+    // A fast tick must not restart the read: the bound holds from the resync, not from a tick.
+    const { gate, sockets, clock, reads } = await setup({ recheckMs: 1_000 });
+    const socket = sockets[0] as FakeSocket;
+    socket.serverOpen();
+    socket.serverSend(frame('view.invalidated', subscriptions(socket)[0], '1', { reason: 'resync' }));
+    clock.advance(RESYNC_READ_MS - 1);
+    expect(gate.snapshot().kind).toBe('open');
+    expect(reads).toHaveLength(2);
+    expect(reads[1]?.signal.aborted).toBe(false);
+    clock.advance(1);
+    expect(gate.snapshot().kind).toBe('error');
+    expect(reads[1]?.signal.aborted).toBe(true);
+    // A late 200 cannot paint behind the closed gate.
+    await reads[1]?.answer(admitted('setup'));
+    expect(gate.snapshot().kind).toBe('error');
+  });
+
+  it('an answered resync ends the bound, and the tick runs again', async () => {
+    const { gate, sockets, clock, reads } = await setup();
+    const socket = sockets[0] as FakeSocket;
+    socket.serverOpen();
+    socket.serverSend(frame('view.invalidated', subscriptions(socket)[0], '1', { reason: 'resync' }));
+    await reads[1]?.answer(admitted('setup'));
+    clock.advance(RESYNC_READ_MS);
+    expect(gate.snapshot().kind).toBe('open');
+    clock.advance(RECHECK - RESYNC_READ_MS);
+    expect(reads).toHaveLength(3);
+  });
+
+  it('after a resync, a new definition replaces the tree in place', async () => {
+    const { gate, sockets, reads } = await setup();
+    const socket = sockets[0] as FakeSocket;
+    socket.serverOpen();
+    socket.serverSend(frame('view.invalidated', subscriptions(socket)[0], '1', { reason: 'resync' }));
+    expect(gate.snapshot().kind).toBe('open');
+    await reads[1]?.answer(admitted('setup', 'b'.repeat(64)));
+    expect(gate.snapshot()).toMatchObject({ kind: 'open', view: { contentHash: 'b'.repeat(64) } });
   });
 
   it('after a resync, a denial on the new watch unmounts at once', async () => {

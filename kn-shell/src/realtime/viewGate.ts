@@ -9,15 +9,22 @@
 // A tick that does not answer 200 closes it. Its watch runs beside it: `refresh` and `resync`
 // re-read with the old tree in place, a lost socket costs nothing, and the other closing events
 // (`access`, `unavailable`, `denied`) unmount as above. `resync` says only that the replica lost its
-// proof of currency, nothing about the viewer's access, and the fresh render re-proves both: a 404
-// or a denial still unmounts at once, a 503 or a failure closes as a tick does. A setup route whose
-// render says `app` waits for the ack like any app view.
+// proof of currency, though a reload may hide a missed access change, so the fresh render re-proves
+// both within `RESYNC_READ_MS`: a 404 or a denial still unmounts at once, a 503, a failure or no
+// answer by the bound closes as a tick does. A setup route whose render says `app` waits for the ack
+// like any app view.
 import type { AdmittedView, ViewRead } from '@kn/blocks/view-runtime';
 import type { ViewWatchPort } from './provider.tsx';
 import type { ViewWatchEvent } from './viewFrames.ts';
 
 /** How long the loading state waits for an ack: the bound a healthy revocation must keep. */
 export const ACK_TIMEOUT_MS = 5_000;
+
+/**
+ * How long a setup view stays painted after a `resync` with no fresh answer (kn-dev spec p2/41 D10):
+ * the server's budget for the new watch's admission. Past it the gate closes as a failed tick does.
+ */
+export const RESYNC_READ_MS = 10_000;
 
 export const RECHECK_DEFAULT_SECONDS = 60;
 export const RECHECK_CEILING_SECONDS = 300;
@@ -68,6 +75,7 @@ export class ViewGate {
   private setup: boolean;
   private tick: unknown = null;
   private ackTimer: unknown = null;
+  private resyncTimer: unknown = null;
 
   constructor(private readonly deps: ViewGateDeps) {
     this.setup = deps.setupRoute;
@@ -119,6 +127,7 @@ export class ViewGate {
     this.endWatch();
     this.clearTick();
     this.clearAckTimer();
+    this.clearResyncTimer();
   }
 
   private close(state: ViewGateState): void {
@@ -137,6 +146,13 @@ export class ViewGate {
     if (this.tick !== null) {
       this.deps.clearTimeout(this.tick);
       this.tick = null;
+    }
+  }
+
+  private clearResyncTimer(): void {
+    if (this.resyncTimer !== null) {
+      this.deps.clearTimeout(this.resyncTimer);
+      this.resyncTimer = null;
     }
   }
 
@@ -222,9 +238,13 @@ export class ViewGate {
         return;
       case 'invalidated':
         // A setup view re-reads in place on these two (kn-dev spec p2/41 R28); `access` unmounts.
-        if (this.setup && (event.reason === 'refresh' || event.reason === 'resync')) {
+        if (this.setup && event.reason === 'refresh') {
           this.openWatch();
           this.read();
+          return;
+        }
+        if (this.setup && event.reason === 'resync') {
+          this.resynced();
           return;
         }
         this.reopen();
@@ -232,6 +252,26 @@ export class ViewGate {
       case 'unavailable':
         this.reopen();
         return;
+    }
+  }
+
+  /**
+   * Re-admits a setup view in place after a `resync`, within `RESYNC_READ_MS`. The tick waits for
+   * the answer: a tick would restart the read, and with it the read's retries.
+   */
+  private resynced(): void {
+    this.clearTick();
+    const generation = this.generation;
+    this.openWatch();
+    if (generation !== this.generation) {
+      return;
+    }
+    this.read();
+    if (this.resyncTimer === null) {
+      this.resyncTimer = this.deps.setTimeout(() => {
+        this.resyncTimer = null;
+        this.close({ kind: 'error' });
+      }, RESYNC_READ_MS);
     }
   }
 
@@ -251,6 +291,7 @@ export class ViewGate {
       (answer) => {
         if (current()) {
           this.reader = null;
+          this.clearResyncTimer();
           this.answered(answer);
         }
       },

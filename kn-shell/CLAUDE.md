@@ -214,8 +214,9 @@ the render read is the view's own check, so the two intersect.
   in the same generation; any closing event unmounts first and re-admits under a new id. Setup
   route: may paint on the read alone, re-admits every `ui.manifest.recheck-seconds` (default 60,
   ceiling 300), and any tick that does not answer 200 closes. `refresh` and `resync` re-read with
-  the tree in place (a `resync` is a replica's reload, not an access change): an equal hash changes
-  nothing, a 404 or `view.denied` unmounts, a 503 or failure closes as a tick does. `access`,
+  the tree in place (a `resync` is a replica's reload, which may hide a missed access change, so its
+  re-read is bounded: no answer within `RESYNC_READ_MS`, 10 s, closes, and no tick restarts it): an
+  equal hash changes nothing, a 404 or `view.denied` unmounts, a 503 or failure closes as a tick does. `access`,
   `unavailable` and `denied` unmount at once (kn-dev spec p2/41 R28). A setup route whose render
   says `app` waits for an ack like any app view.
 - `/app/views/:view` refuses a render of area `setup` and shows not-found.
