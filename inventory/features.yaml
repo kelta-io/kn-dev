@@ -3393,7 +3393,7 @@
     - "kn-acc:api/tests/endpoints/modules-modules.spec.ts › Endpoints: /api/modules (installed modules) › POST /api/modules/{moduleId}/enable"
     - "kn-acc:ui/tests/admin/integrations/modules.spec.ts"
   notes: |
-    planned: slice p4
+    planned: slice p4/09
 
 - id: core.modules.install-plan
   name: "Module install by URL: plan, consent, install, upgrade, uninstall plan"
@@ -3423,7 +3423,7 @@
     - "kn-acc:api/tests/endpoints/modules-modules.spec.ts › Endpoints: /api/modules (installed modules) › POST /api/modules/{moduleId}/upgrade"
     - "kn-acc:ui/tests/admin/integrations/modules.spec.ts › Modules › installs an external module by URL after reviewing its plan"
   notes: |
-    planned: slice p4
+    planned: slice p4/03
 
 - id: core.modules.signing-jwks
   name: "Module assertion signing and JWKS"
@@ -3443,7 +3443,7 @@
     ES256 assertions with body_sha256 + htm/htu; security path (never auto-merge).
     A flow step's actor carries `act.source` (initiator, run-as, owner fallback; kelta#2135).
     The JAR signing-key endpoints and `tenant_module_signing_key` went with the JAR path (slice 9g, kelta#2128/#2134); see `core.modules.jar-runtime`.
-    planned: slice p4
+    planned: slice p4/02
 
 - id: core.modules.invocation
   name: "Module invocation: remote actions, hooks, routes, webhooks, async tasks, credential reads"
@@ -3483,7 +3483,7 @@
     - "kn-acc:api/tests/endpoints/modules-modules.spec.ts › Endpoints: /api/modules (installed modules) › POST /api/modules/{moduleId}/x/**"
     - "kn-acc:api/tests/endpoints/modules-modules.spec.ts › Endpoints: /api/modules (installed modules) › PUT /api/modules/{moduleId}/x/**"
   notes: |
-    planned: slice p4
+    planned: slice p4/04
     finding: module routes declare no permission; the circuit breaker is per pod.
 
 - id: core.modules.event-delivery
@@ -3502,7 +3502,7 @@
     - "harness:ExternalModuleInstallScenarioTest#deliversEventsAndPinsTheUiBundle"
   notes: |
     finding: dead letters are neither listed nor replayable today.
-    planned: slice p4
+    planned: slice p4/05
 
 - id: core.modules.ui-bundles
   name: "Module UI bundles and plugins page"
@@ -3525,7 +3525,7 @@
     - "kn-acc:ui/tests/admin/plugins/plugins.spec.ts"
   notes: |
     finding: module UI is same-origin today (the JAR signature is the whole trust model).
-    planned: slice p4
+    planned: slice p4/08
     Phase 2 delivery (2026-11-02): first-party setup MFE and descriptor/catalog UI are merged (p2/09a, p2/09). Protocol catalog snapshot/config schemas kn-protocol#49/#50 are merged; core catalog kn-core#63 is merged after green CI; latest shell catalog snapshot alignment remains. Third-party module bundles remain Phase 4.
 
 
@@ -3576,7 +3576,7 @@
     - "harness:ModuleServicePrincipalScenarioTest#*"
   notes: |
     A SERVICE user per module install: not a seat, cannot sign in, confined to its profile's grants.
-    planned: slice p4
+    planned: slice p4/02
 
 - id: core.modules.marketplace
   name: "Module marketplace (\"Kelta Exchange\")"
@@ -5462,7 +5462,7 @@
     - "harness:BillingModuleScenarioTest#billingEndToEnd"
   notes: |
     finding: zero e2e coverage of billing (ROADMAP gap list); acceptance needs stripe-mock. Security — not auto-merged.
-    planned: slice p4
+    planned: slice p4/12
 
 - id: billing.entitlements-passes
   name: "Entitlements and passes"
@@ -5480,7 +5480,7 @@
   notes: |
     Actions `resolve-entitlements` and `expire-passes` (hourly module schedule) and the wildcard before-create quota hook of `module:kelta-billing`.
     The JAR-era findings (uncached entitlements, `appliesTo=PORTAL` rules skipped) are fixed in the Rust module (per-tenant TTL caches; portal rules hold for portal members).
-    planned: slice p4
+    planned: slice p4/13
 
 - id: billing.stripe-webhook
   name: "Stripe webhook processing"
@@ -5496,7 +5496,7 @@
   tests:
     - "harness:BillingModuleScenarioTest#billingEndToEnd"
   notes: |
-    planned: slice p4
+    planned: slice p4/12
     Stripe-signed webhooks reach the module through the platform proxy (`POST /api/modules/webhooks/{tenantId}/{moduleId}`, owned by `core.modules.invocation`); unsigned ones are refused.
 
 - id: billing.legacy-tables
