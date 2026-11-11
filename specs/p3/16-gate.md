@@ -222,3 +222,22 @@ pairs passing, merged into `reports/p3-gate.json`. Its tooling has these tests.
   v0.6.11, kn-notify v0.4.8, kn-shell v0.9.2, kn-sdk-web v0.8.2, with kn-sdk-rust v0.27.1, pingora
   0.9.0-kn.4 and the infrastructure unchanged; `gate.nodeSdk` is kn-sdk-web v0.8.2's Node
   candidate (run 42965130228, artifact 13831320686).
+- **Setup screens keep their tree while authorization converges, and the kn-shell re-pin.** Two
+  gate runs on that pin each failed on one topology, on a setup screen that unmounted mid-case.
+  Run 43023081834's split run 2 lost `/setup/packages`' apply result: a replica's reload ended
+  every view watch with `resync`, and the shell's setup gate unmounted on it. Its all-in-one run 1
+  read the UI manifest while the previous case's reset converged and got kn-core's busy `503`
+  (`acceptance/ui-runtime/support/admin.ts` reads it again for up to 15 s, kelta-io/kn-dev#502).
+  Run 43074360992's split run 1 lost `/views/:name/edit`'s builder: kn-core-2's authorization
+  converged for about 1.4 s, the new watch answered `view.unavailable` and the render read `503`,
+  and the gate unmounted the builder until the socket came back 13 s later. Its all-in-one run 2
+  stopped before `up` during a GitHub Actions incident ("Node SDK preparation failed"; its
+  artifact upload timed out too), not on the platform. A setup view now keeps its tree for at most
+  10 s on `resync`, `view.unavailable` or a transient `503`, timeout or network failure, re-reading
+  in place with a jittered backoff, one read at a time; `access`, a denial or a `404` still unmount
+  at once (spec p2/41 D10, accepted by Craig with its widened D8 bound in kelta-io/kn-dev#504 and
+  #509; kelta-io/kn-shell#101–#104, released as kn-shell v0.9.3). Earlier suite fixes on the same
+  pin: Phase 3's catalog walks fit their budgets and the Node probe waits out a stall (#500); the
+  sign-in flood waits for every replica, and route walks take the first `h1` (#501). Re-pinned
+  `phase-3` with kn-shell v0.9.3; every other pin and `gate.nodeSdk` (run 42965130228, artifact
+  13831320686, valid until 2026-12-11) are unchanged.
