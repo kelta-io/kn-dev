@@ -16,7 +16,7 @@
 //      is version 3.1 and every local `#/…` $ref in it resolves;
 //   5. errors.yaml validates against schemas/errors/error-catalog.v1.schema.json and lists each
 //      code once, a `notServed` code never also in `codes`;
-//   6. the system-module packages (below), and the seeded `edge.response-headers` values against
+//   6. the distribution modules' packages (below), and the seeded `edge.response-headers` values against
 //      their pattern, with the seeded `shell` CSP's `script-src 'self' 'wasm-unsafe-eval' {scriptHashes}` (spec p2/09a)
 //      and `img-src 'self' data: {imageOrigins}` (spec p2/05 D11);
 //   7. public-api/api-prefixes.yaml validates against its schema, is sorted by segment, names each
@@ -29,9 +29,18 @@
 //      x-kn- vocabulary is registered with ajv; a types/ file embeds the schemas it names) and
 //      are written in canonical pretty form, their file name matching their $id.
 //  10. collection type schemas (spec p2/10): every config type schema of step 9 is also a
-//      collection type schema, and the collection meta-schema's examples compile alone.
+//      collection type schema, and the collection meta-schema's examples compile alone;
+//  11. module manifests (kn-dev spec p4/01): every schemas/module/examples/valid/* passes the
+//      manifest schema, its code checks and its source's rules, and every invalid/* fails with
+//      the code, constraint and pointer its expectations.json names; every modules/<id>/ holds
+//      the canonical kn-package.json of its package/ and a seed-valid kn-module.json pinning
+//      its digest, modules/index.json lists exactly the directories, and a module whose files
+//      differ from origin/main's has a new version (scripts/module-packages.mjs).
 
 import { catalogProblems } from './component-catalog.mjs'
+import { manifestProblems } from './module-manifest.mjs'
+import { DOCUMENT, MANIFEST, MODULES, expected as expectedModules, moduleIds, sha256 as sha256Hex } from './module-packages.mjs'
+import { execFileSync } from 'node:child_process'
 import { compileStandalone } from './standalone-schema.mjs'
 import { inputSchemaOf, subsetProblems } from './event-input-schema.mjs'
 import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs'
@@ -299,14 +308,15 @@ if (existsSync(errorsFile)) {
   }
 }
 
-// 6. System-module packages (spec p1/10, spec p1/04 Q5): each `routes.json` validates against the
-// edge route schema's `routesFile`, with route ids unique across every file; each
-// `platform/setting-definitions.json` record against the setting definition schema, with its
-// key in the package's `settingNamespaces`.
-const packagesDir = join(root, 'packages/system-modules')
+// 6. The distribution modules' packages (spec p1/10, spec p1/04 Q5; kn-dev spec p4/01 C21): each
+// `routes.json` validates against the edge route schema's `routesFile`, with route ids unique
+// across every file; each `platform/setting-definitions.json` record (core's and the modules')
+// against the setting definition schema, with its key in the package's `settingNamespaces`.
+const modulesDir = join(root, 'modules')
+const packageOf = (id) => join(modulesDir, id, 'package')
 const routeIds = new Set()
 counts.packageFiles = 0
-for (const file of walk(packagesDir, (p) => p.endsWith('/routes.json'))) {
+for (const file of walk(modulesDir, (p) => p.endsWith('/package/routes.json'))) {
   counts.packageFiles++
   const doc = readData(file)
   const check = ajv.getSchema('https://schemas.kelta.io/kn-protocol/schemas/internal/edge-route.v1.schema.json#/$defs/routesFile')
@@ -317,7 +327,8 @@ for (const file of walk(packagesDir, (p) => p.endsWith('/routes.json'))) {
   }
 }
 // Core-owned and module-owned package examples use the same definition/namespace contract.
-for (const file of walk(join(root, 'packages'), (p) => p.endsWith('/platform/setting-definitions.json'))) {
+const definitionFiles = [join(root, 'packages'), modulesDir].flatMap((dir) => walk(dir, (p) => p.endsWith('/platform/setting-definitions.json')))
+for (const file of definitionFiles) {
   counts.packageFiles++
   const doc = readData(file)
   const manifest = readData(join(dirname(dirname(file)), 'package.json'))
@@ -333,7 +344,7 @@ for (const file of walk(join(root, 'packages'), (p) => p.endsWith('/platform/set
 // The seeded `shell` profile allows the shell's inline import map by its hash, which the edge fills
 // into {scriptHashes} from the shell's Kn-Script-Hashes response header (spec p2/09a C4, D3).
 {
-  const file = join(packagesDir, 'kn-edge/platform/setting-definitions.json')
+  const file = join(packageOf('kn-edge'), 'platform/setting-definitions.json')
   const record = (readData(file).records ?? []).find((r) => r.key === 'edge.response-headers')
   const csp = record?.default?.shell?.['Content-Security-Policy'] ?? ''
   if (!/(?:^|;\s*)script-src 'self' 'wasm-unsafe-eval' \{scriptHashes\};/.test(csp)) fail(rel(file), "the seeded shell CSP's script-src is not 'self' 'wasm-unsafe-eval' {scriptHashes}")
@@ -548,7 +559,7 @@ for (const [i, schema] of (byFile.get(join(root, 'schemas/metadata/collection-ty
 
 // P2.09: the exact generated shell catalog, validated as descriptors and canonical data.
 {
-  const file = join(packagesDir, 'kn-shell/components.json')
+  const file = join(root, 'packages/core/records/components.json')
   if (!existsSync(file)) fail(rel(file), 'missing component catalog')
   else {
     const doc = readData(file)
@@ -559,10 +570,93 @@ for (const [i, schema] of (byFile.get(join(root, 'schemas/metadata/collection-ty
   }
 }
 
+// 11. Module manifests and the distribution's modules (kn-dev spec p4/01 C1–C7, C21, Annex D).
+counts.moduleManifests = 0
+{
+  const validateManifest = ajv.getSchema('https://schemas.kelta.io/kn-protocol/schemas/module/manifest.v2.schema.json')
+  const validateDocument = ajv.getSchema('https://schemas.kelta.io/kn-protocol/schemas/module/package-document.v1.schema.json')
+  const examples = join(root, 'schemas/module/examples')
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
+  for (const kind of ['valid', 'invalid']) {
+    const dir = join(examples, kind)
+    const expectations = readData(join(dir, 'expectations.json'))
+    const files = readdirSync(dir).filter((name) => name.endsWith('.json') && name !== 'expectations.json')
+    for (const name of files) {
+      const fixture = name.replace(/\.json$/, '')
+      const where = `schemas/module/examples/${kind}/${name}`
+      const expectation = expectations[fixture]
+      counts.moduleManifests++
+      if (!expectation) {
+        fail(where, 'has no entry in expectations.json')
+        continue
+      }
+      const problems = manifestProblems(readData(join(dir, name)), expectation.source, validateManifest)
+      if (kind === 'valid') {
+        if (problems.length > 0) fail(where, `a valid manifest fails: ${JSON.stringify(problems)}`)
+        continue
+      }
+      const wanted = { code: expectation.code, ...(expectation.constraint ? { constraint: expectation.constraint } : {}), pointer: expectation.pointer }
+      if (!problems.some((p) => same(p, wanted))) fail(where, `expected ${JSON.stringify(wanted)}, got ${JSON.stringify(problems)}`)
+      if (problems.some((p) => p.code !== wanted.code)) fail(where, `every problem is ${wanted.code}: ${JSON.stringify(problems)}`)
+    }
+    for (const fixture of Object.keys(expectations)) {
+      if (!files.includes(`${fixture}.json`)) fail(`schemas/module/examples/${kind}/expectations.json`, `${fixture} has no file`)
+    }
+  }
+
+  // The distribution's modules: canonical documents, pinned digests, seed-valid manifests, the index.
+  const ids = moduleIds()
+  const index = readData(join(modulesDir, 'index.json'))
+  if (!same(index, { formatVersion: 1, modules: index.modules }) || !Array.isArray(index.modules)) fail('modules/index.json', 'is {"formatVersion": 1, "modules": [<id>…]}')
+  else if (!same([...index.modules].sort(), ids)) fail('modules/index.json', `lists ${index.modules.join(', ')}; the directories are ${ids.join(', ')}`)
+  else if (readFileSync(join(modulesDir, 'index.json'), 'utf8') !== `${JSON.stringify(index, null, 2)}\n`) fail('modules/index.json', 'is two-space JSON with a final newline')
+  for (const { id, document, manifest } of expectedModules()) {
+    const where = `modules/${id}`
+    counts.moduleManifests++
+    const documentText = readFileSync(join(modulesDir, id, DOCUMENT), 'utf8')
+    const manifestText = readFileSync(join(modulesDir, id, MANIFEST), 'utf8')
+    if (documentText !== document) fail(`${where}/${DOCUMENT}`, 'is not the canonical build of package/: run node scripts/module-packages.mjs')
+    if (manifestText !== manifest) fail(`${where}/${MANIFEST}`, 'does not pin kn-package.json\'s digest or is not two-space JSON: run node scripts/module-packages.mjs')
+    const parsed = JSON.parse(manifestText)
+    if (parsed.id !== id) fail(`${where}/${MANIFEST}`, `id ${parsed.id} is not its directory`)
+    if (parsed.package?.sha256 !== sha256Hex(documentText)) fail(`${where}/${MANIFEST}`, 'package.sha256 is not the digest of kn-package.json')
+    for (const problem of manifestProblems(parsed, 'seed', validateManifest)) fail(`${where}/${MANIFEST}`, JSON.stringify(problem))
+    const doc = JSON.parse(documentText)
+    if (!validateDocument(doc)) fail(`${where}/${DOCUMENT}`, formatErrors(validateDocument.errors))
+    const packageJson = doc.files?.find((f) => f.path === 'package.json')
+    if (!packageJson || JSON.parse(packageJson.content).id !== id) fail(`${where}/package/package.json`, `its id is not ${id}`)
+  }
+
+  // A changed module bumps its version against main (C21). CI fetches origin/main (ci.yaml); without
+  // it the check is skipped and says so.
+  const git = (...args) => execFileSync('git', ['-C', root, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
+  let main = null
+  try {
+    main = git('rev-parse', '--verify', '--quiet', 'origin/main^{commit}').trim()
+  } catch {
+    console.log('note: origin/main is not available; the module version-bump check is skipped')
+  }
+  if (main) {
+    for (const id of ids) {
+      let before
+      try {
+        before = { manifest: git('show', `${main}:modules/${id}/${MANIFEST}`), document: git('show', `${main}:modules/${id}/${DOCUMENT}`) }
+      } catch {
+        continue
+      }
+      const manifestNow = readFileSync(join(modulesDir, id, MANIFEST), 'utf8')
+      const documentNow = readFileSync(join(modulesDir, id, DOCUMENT), 'utf8')
+      if (manifestNow === before.manifest && documentNow === before.document) continue
+      const was = JSON.parse(before.manifest).version
+      if (JSON.parse(manifestNow).version === was) fail(`modules/${id}/${MANIFEST}`, `its files changed against main while its version stayed ${was}: bump it`)
+    }
+  }
+}
+
 if (failures.length > 0) {
   for (const f of failures) console.error(`FAIL ${f}`)
   process.exit(1)
 }
 console.log(
-  `ok: ${counts.schemas} schemas, ${counts.examples} examples, ${counts.catalogEntries} event types, ${counts.asyncapiRefs} asyncapi refs, ${counts.openapiRefs} openapi refs, ${counts.errorCodes} error codes, ${counts.packageFiles} package files, ${counts.apiPrefixes} api prefixes, ${counts.canonicalVectors} canonical vectors, ${counts.configTypes} config type schemas`,
+  `ok: ${counts.schemas} schemas, ${counts.examples} examples, ${counts.catalogEntries} event types, ${counts.asyncapiRefs} asyncapi refs, ${counts.openapiRefs} openapi refs, ${counts.errorCodes} error codes, ${counts.packageFiles} package files, ${counts.apiPrefixes} api prefixes, ${counts.canonicalVectors} canonical vectors, ${counts.configTypes} config type schemas, ${counts.moduleManifests} module manifests`,
 )

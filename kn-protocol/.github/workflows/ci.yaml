@@ -20,6 +20,9 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
+      # validate.mjs compares each changed module with main's (kn-dev spec p4/01 C21).
+      - run: git fetch --no-tags --depth=1 origin +refs/heads/main:refs/remotes/origin/main
+        timeout-minutes: 2
       - uses: actions/setup-node@v7
         with:
           node-version: 22

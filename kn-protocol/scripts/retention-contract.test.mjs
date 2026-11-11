@@ -19,7 +19,7 @@ const port = read('schemas/internal/job-run.v1.schema.json')
 ajv.addSchema(port)
 const request = ajv.getSchema(`${port.$id}#/$defs/request`)
 const answer = ajv.getSchema(`${port.$id}#/$defs/answer`)
-const notify = 'packages/system-modules/kn-notify'
+const notify = 'modules/kn-notify/package'
 
 // A schema's validating shape: annotations (title, description, examples, $id) left out.
 function shape(schema) {

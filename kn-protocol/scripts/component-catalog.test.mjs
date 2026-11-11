@@ -8,7 +8,7 @@ const schema = read('../schemas/ui/component.v1.schema.json')
 const ajv = new Ajv2020({strict: false})
 ajv.addSchema(read('../schemas/config/config-type-schema.v1.schema.json'))
 const validate = ajv.compile(schema)
-const catalog = read('../packages/system-modules/kn-shell/components.json')
+const catalog = read('../packages/core/records/components.json')
 
 test('the shell catalog validates against component.v1', () => {
   assert.deepEqual(catalogProblems(catalog, validate), [])

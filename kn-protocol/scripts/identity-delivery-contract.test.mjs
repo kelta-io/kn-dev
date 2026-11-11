@@ -40,7 +40,7 @@ test('private identity work events exclude credentials, recipients and mail cont
 })
 
 test('tenant Identity settings retain user-management write authority', () => {
- const definitions=read('packages/system-modules/kn-identity/platform/setting-definitions.json').records
+ const definitions=read('modules/kn-identity/package/platform/setting-definitions.json').records
  for (const definition of definitions.filter(row=>row.allowedScopes.includes('tenant'))) {
   assert.equal(definition.writePermission,'MANAGE_USERS',definition.key)
  }
@@ -55,7 +55,7 @@ test('coarse work admission is closed and cannot bind an issuance action or work
 })
 
 test('quarantine storage is independently bounded and never expires delivery evidence',()=>{
- const definitions=read('packages/system-modules/kn-identity/platform/setting-definitions.json').records
+ const definitions=read('modules/kn-identity/package/platform/setting-definitions.json').records
  const row=definitions.find(row=>row.key==='identity.delivery.quarantine-max-bytes')
  assert.deepEqual(row.schema,{type:'integer',minimum:1048576,maximum:268435456})
  assert.equal(row.default,16777216)

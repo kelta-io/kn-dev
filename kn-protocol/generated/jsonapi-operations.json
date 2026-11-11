@@ -403,6 +403,89 @@
     {
       "server": "/{tenantSlug}",
       "method": "GET",
+      "path": "/api/admin/module-versions",
+      "operationId": "listPlatformModuleVersions",
+      "caller": "platform",
+      "body": false,
+      "families": [
+        "fields",
+        "filter",
+        "page",
+        "sort"
+      ],
+      "familyParameters": [
+        "fields[module-versions]",
+        "filter[moduleId]",
+        "filter[source]",
+        "filter[tier]",
+        "filter[withdrawn]",
+        "page[number]",
+        "page[size]",
+        "sort"
+      ],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/module-versions.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/admin/module-versions",
+      "operationId": "registerModuleVersion",
+      "caller": "platform",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/module-versions.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/admin/module-versions/{id}",
+      "operationId": "getPlatformModuleVersion",
+      "caller": "platform",
+      "body": false,
+      "families": [
+        "fields"
+      ],
+      "familyParameters": [
+        "fields[module-versions]"
+      ],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/module-versions.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "PATCH",
+      "path": "/api/admin/module-versions/{id}",
+      "operationId": "updatePlatformModuleVersion",
+      "caller": "platform",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/module-versions.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "DELETE",
+      "path": "/api/admin/module-versions/{id}",
+      "operationId": "deletePlatformModuleVersion",
+      "caller": "platform",
+      "body": false,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 204,
+      "file": "openapi/core/module-versions.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
       "path": "/api/admin/platform-admins",
       "operationId": "listPlatformAdmins",
       "caller": "platform",
@@ -1977,6 +2060,75 @@
       "parameters": [],
       "success": 204,
       "file": "openapi/core/ui.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/module-versions",
+      "operationId": "listModuleVersions",
+      "caller": "admin",
+      "body": false,
+      "families": [
+        "fields",
+        "filter",
+        "page",
+        "sort"
+      ],
+      "familyParameters": [
+        "fields[module-versions]",
+        "filter[moduleId]",
+        "filter[source]",
+        "filter[tier]",
+        "page[number]",
+        "page[size]",
+        "sort"
+      ],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/module-versions.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/module-versions",
+      "operationId": "fetchModuleVersion",
+      "caller": "admin",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/module-versions.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/module-versions/{id}",
+      "operationId": "getModuleVersion",
+      "caller": "admin",
+      "body": false,
+      "families": [
+        "fields"
+      ],
+      "familyParameters": [
+        "fields[module-versions]"
+      ],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/module-versions.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "DELETE",
+      "path": "/api/module-versions/{id}",
+      "operationId": "deleteModuleVersion",
+      "caller": "admin",
+      "body": false,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 204,
+      "file": "openapi/core/module-versions.yaml"
     },
     {
       "server": "/{tenantSlug}",

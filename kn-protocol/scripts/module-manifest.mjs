@@ -1,0 +1,126 @@
+// The checks of a module manifest beyond its JSON Schema (kn-dev spec p4/01 C3, C7, Annex D), as
+// kn-core's `core_modules::manifest` runs them. validate.mjs runs them over
+// schemas/module/examples/ and every modules/<id>/kn-module.json; kn-core's tests run the same
+// vectors.
+//
+// Order: a `protocolVersion` that is an integer other than 2 is `UNSUPPORTED_PROTOCOL_VERSION` and
+// nothing else is checked; then the schema, each violation its own `INVALID_MANIFEST`; then, on a
+// manifest the schema accepts, the cross-references (`unique`, `wasmComponentUnknown`,
+// `baseUrlRequired`), each its own `INVALID_MANIFEST`; then, when those pass too, the source
+// rules: `TIER_NOT_ALLOWED`, `RUNTIME_NOT_ALLOWED`, `MODULE_ID_RESERVED`. Every problem is
+// `{code, pointer}` (a JSON pointer into the manifest, `meta.pointer` of the error), and an
+// `INVALID_MANIFEST` adds `constraint` (`meta.constraint`).
+
+/** The sources a version comes from: the distribution's seed, the operator, a tenant admin. */
+export const SOURCES = ['seed', 'registered', 'fetched']
+
+const escape = (segment) => String(segment).replace(/~/g, '~0').replace(/\//g, '~1')
+
+/** The constraint code of an ajv error's keyword (errors.yaml `constraints`). */
+const CONSTRAINTS = {
+  required: 'required',
+  pattern: 'pattern',
+  enum: 'enum',
+  const: 'enum',
+  maximum: 'maxValue',
+  exclusiveMaximum: 'maxValue',
+  minimum: 'minValue',
+  exclusiveMinimum: 'minValue',
+  additionalProperties: 'additionalProperties',
+  type: 'type',
+  minLength: 'minLength',
+  maxLength: 'maxLength',
+  minItems: 'minItems',
+  maxItems: 'maxItems',
+  uniqueItems: 'uniqueItems',
+  format: 'format',
+}
+
+/** One schema violation as kn-core reports it: an extra member is pointed at, a missing one at its object. */
+export function schemaProblem(error) {
+  const constraint = CONSTRAINTS[error.keyword] ?? error.keyword
+  const pointer =
+    error.keyword === 'additionalProperties'
+      ? `${error.instancePath}/${escape(error.params.additionalProperty)}`
+      : error.instancePath
+  return { code: 'INVALID_MANIFEST', constraint, pointer }
+}
+
+const CAPABILITY_LISTS = ['actions', 'jobs', 'subscriptions', 'hooks', 'validators']
+const KEYED_LISTS = ['wasmComponents', ...CAPABILITY_LISTS, 'credentials']
+
+/** Every capability entry of `manifest`: [pointer, entry], port operations included. */
+function capabilities(manifest) {
+  const out = []
+  for (const list of CAPABILITY_LISTS) {
+    for (const [i, entry] of (manifest[list] ?? []).entries()) out.push([`/${list}/${i}`, entry])
+  }
+  for (const [i, port] of (manifest.provides ?? []).entries()) {
+    for (const [j, op] of (port.operations ?? []).entries()) out.push([`/provides/${i}/operations/${j}`, op])
+  }
+  return out
+}
+
+function duplicates(entries, field, base, out) {
+  const seen = new Set()
+  for (const [i, entry] of entries.entries()) {
+    const value = entry?.[field]
+    if (seen.has(value)) out.push({ code: 'INVALID_MANIFEST', constraint: 'unique', pointer: `${base}/${i}/${field}` })
+    seen.add(value)
+  }
+}
+
+/** The cross-reference checks of a manifest the schema accepts. */
+export function crossReferenceProblems(manifest) {
+  const out = []
+  for (const list of KEYED_LISTS) duplicates(manifest[list] ?? [], 'key', `/${list}`, out)
+  duplicates(manifest.provides ?? [], 'port', '/provides', out)
+  duplicates(manifest.requires ?? [], 'port', '/requires', out)
+  for (const [i, port] of (manifest.provides ?? []).entries()) duplicates(port.operations ?? [], 'op', `/provides/${i}/operations`, out)
+  const components = new Set((manifest.wasmComponents ?? []).map((c) => c.key))
+  for (const list of ['hooks', 'validators']) {
+    for (const [i, entry] of (manifest[list] ?? []).entries()) {
+      if (entry.wasm && !components.has(entry.wasm.component)) {
+        out.push({ code: 'INVALID_MANIFEST', constraint: 'wasmComponentUnknown', pointer: `/${list}/${i}/wasm/component` })
+      }
+    }
+  }
+  if (manifest.baseUrl === undefined) {
+    for (const [pointer, entry] of capabilities(manifest)) {
+      if ((entry.runtime ?? 'http') === 'http') {
+        out.push({ code: 'INVALID_MANIFEST', constraint: 'baseUrlRequired', pointer: entry.runtime === undefined ? pointer : `${pointer}/runtime` })
+      }
+    }
+  }
+  return out
+}
+
+/** The source rules (C7). `registryIds` is the ids the platform registry holds (a tenant fetch only). */
+export function sourceProblems(manifest, source, registryIds = new Set()) {
+  if (!SOURCES.includes(source)) throw new Error(`unknown source ${source}`)
+  if (source === 'seed') return []
+  const out = []
+  const tier = manifest.tier ?? 'tenant'
+  const allowed = source === 'registered' ? ['platform', 'tenant'] : ['tenant']
+  if (!allowed.includes(tier)) out.push({ code: 'TIER_NOT_ALLOWED', pointer: '/tier' })
+  for (const [pointer, entry] of capabilities(manifest)) {
+    if (entry.runtime === 'native') out.push({ code: 'RUNTIME_NOT_ALLOWED', pointer: `${pointer}/runtime` })
+  }
+  if (source === 'fetched' && (manifest.id.startsWith('kn-') || registryIds.has(manifest.id))) {
+    out.push({ code: 'MODULE_ID_RESERVED', pointer: '/id' })
+  }
+  return out
+}
+
+/** Every problem of `manifest` (a parsed JSON value) for `source`; `validate` is the compiled manifest schema. */
+export function manifestProblems(manifest, source, validate, registryIds = new Set()) {
+  if (manifest === null || typeof manifest !== 'object' || Array.isArray(manifest)) {
+    return [{ code: 'INVALID_MANIFEST', constraint: 'type', pointer: '' }]
+  }
+  const protocol = manifest.protocolVersion
+  if (Number.isInteger(protocol) && protocol !== 2) return [{ code: 'UNSUPPORTED_PROTOCOL_VERSION', pointer: '/protocolVersion' }]
+  if (!validate(manifest)) return validate.errors.map(schemaProblem)
+  const references = crossReferenceProblems(manifest)
+  if (references.length > 0) return references
+  return sourceProblems(manifest, source, registryIds)
+}

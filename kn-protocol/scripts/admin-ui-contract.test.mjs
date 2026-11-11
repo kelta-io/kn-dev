@@ -104,7 +104,7 @@ test('every permission states setupGrade; the four ordinary ones are not setup-g
   const { setupGrade, ...without } = permission.examples[0]
   assert.equal(setupGrade, true)
   assert.equal(check(without), false)
-  const notify = read('packages/system-modules/kn-notify/records/permissions.json').records
+  const notify = read('modules/kn-notify/package/records/permissions.json').records
   assert.deepEqual(Object.fromEntries(notify.map((row) => [row.name, row.setupGrade])), { SEND_EMAIL: false, VIEW_EMAIL_LOG: true })
 })
 

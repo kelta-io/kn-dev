@@ -1,0 +1,94 @@
+{
+  "missing-id": {
+    "source": "fetched",
+    "code": "INVALID_MANIFEST",
+    "constraint": "required",
+    "pointer": ""
+  },
+  "bad-id": {
+    "source": "fetched",
+    "code": "INVALID_MANIFEST",
+    "constraint": "pattern",
+    "pointer": "/id"
+  },
+  "unknown-field": {
+    "source": "fetched",
+    "code": "INVALID_MANIFEST",
+    "constraint": "additionalProperties",
+    "pointer": "/metadata"
+  },
+  "bad-version": {
+    "source": "fetched",
+    "code": "INVALID_MANIFEST",
+    "constraint": "pattern",
+    "pointer": "/version"
+  },
+  "bad-digest": {
+    "source": "fetched",
+    "code": "INVALID_MANIFEST",
+    "constraint": "pattern",
+    "pointer": "/package/sha256"
+  },
+  "escaping-path": {
+    "source": "fetched",
+    "code": "INVALID_MANIFEST",
+    "constraint": "pattern",
+    "pointer": "/package/path"
+  },
+  "http-without-base-url": {
+    "source": "fetched",
+    "code": "INVALID_MANIFEST",
+    "constraint": "baseUrlRequired",
+    "pointer": "/actions/0/runtime"
+  },
+  "wasm-without-entry": {
+    "source": "fetched",
+    "code": "INVALID_MANIFEST",
+    "constraint": "required",
+    "pointer": "/hooks/0"
+  },
+  "wasm-unknown-component": {
+    "source": "fetched",
+    "code": "INVALID_MANIFEST",
+    "constraint": "wasmComponentUnknown",
+    "pointer": "/hooks/0/wasm/component"
+  },
+  "http-hook": {
+    "source": "fetched",
+    "code": "INVALID_MANIFEST",
+    "constraint": "enum",
+    "pointer": "/hooks/0/runtime"
+  },
+  "duplicate-action-key": {
+    "source": "fetched",
+    "code": "INVALID_MANIFEST",
+    "constraint": "unique",
+    "pointer": "/actions/1/key"
+  },
+  "action-timeout-too-long": {
+    "source": "fetched",
+    "code": "INVALID_MANIFEST",
+    "constraint": "maxValue",
+    "pointer": "/actions/0/timeoutMs"
+  },
+  "protocol-v1": {
+    "source": "fetched",
+    "code": "UNSUPPORTED_PROTOCOL_VERSION",
+    "pointer": "/protocolVersion"
+  },
+  "platform-tier": {
+    "source": "fetched",
+    "code": "TIER_NOT_ALLOWED",
+    "pointer": "/tier"
+  },
+  "native-action": {
+    "source": "fetched",
+    "code": "RUNTIME_NOT_ALLOWED",
+    "pointer": "/actions/0/runtime"
+  },
+  "kn-prefix": {
+    "source": "fetched",
+    "code": "MODULE_ID_RESERVED",
+    "pointer": "/id"
+  }
+}

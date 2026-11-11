@@ -27,7 +27,7 @@ const request = ajv.getSchema(`${port.$id}#/$defs/request`)
 const answer = ajv.getSchema(`${port.$id}#/$defs/answer`)
 const input = ajv.compile(tool.$defs.input)
 const output = ajv.compile(tool.$defs.output)
-const notify = 'packages/system-modules/kn-notify'
+const notify = 'modules/kn-notify/package'
 const errors = parse(text('errors.yaml'))
 
 const entry = () => read(`${notify}/records/flow-tools.json`).records.find((record) => record.key === 'notify.email')

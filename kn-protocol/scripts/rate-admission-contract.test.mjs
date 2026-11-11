@@ -41,8 +41,8 @@ test('a decision is coherent', () => {
 })
 
 test('every budget seeds unlimited', () => {
-  const edge = read('packages/system-modules/kn-edge/platform/setting-definitions.json').records
-  const identity = read('packages/system-modules/kn-identity/platform/setting-definitions.json').records
+  const edge = read('modules/kn-edge/package/platform/setting-definitions.json').records
+  const identity = read('modules/kn-identity/package/platform/setting-definitions.json').records
   const seeded = key => [...edge, ...identity].find(record => record.key === key)
   for (const key of ['edge.rate-limit.user-share', 'edge.rate-limit.pat-lookup-per-minute', 'identity.rate-limit.login-page-per-minute']) {
     assert.equal(seeded(key).default, null, key)

@@ -529,6 +529,70 @@ export type UiBundleManifest = {
 };
 
 /**
+ * Module manifest v2 (2.0.0-draft)
+ *
+ * A module version's manifest, `kn-module.json` (kn-dev spec p4/01 C1–C7, Annex A). Draft `2.0.0-draft` until the Phase 4 gate: a later Phase 4 slice may amend it, with its reason in its spec. The manifest holds only what the host must know before it calls the module: who it is (`id`, `version`, `tier`), the files it pins by `sha256` (`package`, `ui`, `wasmComponents`), its capabilities (`actions`, `jobs`, `subscriptions`, `hooks`, `validators`), its ports (`provides`, `requires`), the credentials it reads, its egress hosts and the grants its service principal asks for (`permissions`, spec p4/02 C15a). Everything a tenant can see or edit is in the package document (`package-document.v1`), never here (C2). The manifest is fetched unauthenticated: it holds no secret. Closed objects throughout. Rules JSON Schema does not state are kn-core's code checks, each with its own constraint code (`errors.yaml`): keys are unique within each list (`unique`, at the repeated key), a capability's `wasm.component` names a declared `wasmComponents[].key` (`wasmComponentUnknown`), and an `http` capability needs `baseUrl` (`baseUrlRequired`, at its `runtime`). The source rules (C7): a tenant admin's fetch accepts `tier: tenant` only (`TIER_NOT_ALLOWED`), no `native` runtime (`RUNTIME_NOT_ALLOWED`) and no `kn-` id or id the platform registry holds (`MODULE_ID_RESERVED`); the platform operator may register `platform` and `tenant`; `system` and `native` come only from the distribution's seed. A `protocolVersion` other than 2 is `UNSUPPORTED_PROTOCOL_VERSION`, checked before this schema. Every pinned path is relative to the manifest's URL, stays below its directory and is fetched once.
+ *
+ * Source: `schemas/module/manifest.v2.schema.json`.
+ */
+export type ModuleManifest = {
+  /** The module protocol's major version. The manifest format is part of the protocol, so there is no separate manifest version (C1). */
+  protocolVersion: 2;
+  id: ModuleManifestModuleId;
+  version: ModuleManifestVersion;
+  /** The display name. */
+  name: string;
+  description?: string;
+  /** Display only. */
+  author?: string;
+  /** Decides the module's scope (C4): `system` and `platform` are platform-scoped, `tenant` tenant-scoped. Where a version lives (the platform registry or a tenant's own store) is the version's `source`, not a manifest field. */
+  tier?: "system" | "platform" | "tenant";
+  /** The module service's `https` base, without userinfo, query or fragment. Required when any capability's runtime is `http` (`baseUrlRequired`). Stored as its WHATWG URL serialization without a trailing `/`: the audience spec p4/02 signs calls for. A wasm-only module has none. */
+  baseUrl?: string;
+  /** The package document (`package-document.v1`), relative to the manifest. */
+  package: ModuleManifestPinnedFile;
+  ui?: {
+    /** The bundle's `ui-manifest.json` (`ui-bundle-manifest.v1`), whose `name` is the module's `id` and `version` its `version`; its `files` pin each asset with an SRI `sha256-…`, relative to the `ui-manifest.json`. */
+    manifest: ModuleManifestPinnedFile;
+  };
+  /** The wasm code the version pins (spec p4/11). Keys are unique (`unique`). */
+  wasmComponents?: ModuleManifestWasmComponent[];
+  actions?: ModuleManifestAction[];
+  jobs?: ModuleManifestJob[];
+  subscriptions?: ModuleManifestSubscription[];
+  hooks?: ModuleManifestHook[];
+  validators?: ModuleManifestValidator[];
+  provides?: ModuleManifestProvided[];
+  requires?: ModuleManifestRequired[];
+  /** The named credentials the module reads (slice p4/04). Keys are unique (`unique`). */
+  credentials?: ModuleManifestCredential[];
+  egress?: {
+    /** Exact `host:port` names the module's HTTP code calls (slice p4/04). A wasm capability gets no network from it. */
+    hosts: string[];
+  };
+  permissions?: ModuleManifestPermissions;
+};
+
+/**
+ * Module version v1 (the module-versions resource)
+ *
+ * One stored module version as `/api/module-versions` (what a tenant may install: its own versions and the platform registry's) and `/api/admin/module-versions` (the platform registry) answer it (kn-dev spec p4/01 C9, C16, Annex C). A version is a manifest plus the files it pins, fetched once by its manifest's URL through `kn-egress`, every file checked against its digest, and never fetched again. Versions are immutable: every attribute is read-only except `withdrawn` on `/api/admin/module-versions/{id}` (`400 immutable` at any other attribute's pointer). `source` says where it lives: `platform` (the registry) or `tenant` (the tenant's own store, seen only by that tenant). `origin` says how it got there: `distribution` (seeded by `kn migrate`; `url` and `baseUrl` null; `PATCH` and `DELETE` are `409 MODULE_VERSION_READ_ONLY`), `registered` (the platform operator, by URL) or `fetched` (a tenant admin, by URL). A list leaves `manifest` out unless `fields[module-versions]` names it.
+ *
+ * Source: `schemas/module/module-version.v1.schema.json`.
+ */
+export type ModuleVersion = {
+  type: "module-versions";
+  id: string;
+  attributes: ModuleVersionAttributes;
+  relationships?: Record<string, unknown>;
+  links: {
+    self: string;
+    [key: string]: unknown;
+  };
+  meta?: Record<string, unknown>;
+};
+
+/**
  * Component v1 (a component descriptor)
  *
  * The attributes of a `components` record (kn-dev spec p2/09 → The descriptor): one entry of the component catalog, the descriptor of a UI component that metadata may name by `key` or that code may import. A config collection that only packages write (`readOnly`); every API caller reads it. Natural key `key`. Descriptors are written next to their components (kn-sdk-web `@kn/ui/descriptors`, `@kn/blocks/descriptors`; kn-shell's own pages and the setup bundle's) and generated into kn-shell's `catalog/components.json`, which `packages/system-modules/kn-shell/components.json` copies and kn-core's package installs. `propsSchema` holds only the serializable props a route or view may set; callbacks are `events`, React nodes are `slots`, and the common `testId` prop is described by `testIds`. Prop names are never `links` or `relationships` at any depth (JSON:API 1.1 forbids them inside a complex attribute value; `type` and `id` are forbidden only as top-level attribute names, which props never are). `version` is the component's own semver: any change to `propsSchema`, `events`, `slots`, `placements` or `testIds` changes it, and a removal or a newly required prop is a major change. The record API serves an unset optional field as `null` and adds the four audit attributes.
@@ -2491,6 +2555,271 @@ export type ViewRenderDocumentViewStamp = {
 
 /** Source: `schemas/ui/ui-bundle-manifest.v1.schema.json#/$defs/path`. */
 export type UiBundleManifestPath = string;
+
+/**
+ * Stable forever: the provenance key `module:<id>`. A `kn-` id is the platform's (C7).
+ *
+ * Source: `schemas/module/manifest.v2.schema.json#/$defs/moduleId`.
+ */
+export type ModuleManifestModuleId = string;
+
+/**
+ * A semantic version without build metadata, which has no order (`ui-bundle-manifest.v1`'s).
+ *
+ * Source: `schemas/module/manifest.v2.schema.json#/$defs/version`.
+ */
+export type ModuleManifestVersion = string;
+
+/**
+ * Lower-case hex SHA-256 of the bytes as fetched.
+ *
+ * Source: `schemas/module/manifest.v2.schema.json#/$defs/sha256`.
+ */
+export type ModuleManifestSha256 = string;
+
+/**
+ * Relative to the manifest's URL: segments of `[A-Za-z0-9._-]`, none `.` or `..`, no `?` or `#`, so the file is on the manifest's origin and below its directory (C6).
+ *
+ * Source: `schemas/module/manifest.v2.schema.json#/$defs/path`.
+ */
+export type ModuleManifestPath = string;
+
+/** Source: `schemas/module/manifest.v2.schema.json#/$defs/pinnedFile`. */
+export type ModuleManifestPinnedFile = {
+  path: ModuleManifestPath;
+  sha256: ModuleManifestSha256;
+};
+
+/**
+ * A capability, component or credential key; unique within its list.
+ *
+ * Source: `schemas/module/manifest.v2.schema.json#/$defs/key`.
+ */
+export type ModuleManifestKey = string;
+
+/** Source: `schemas/module/manifest.v2.schema.json#/$defs/collectionName`. */
+export type ModuleManifestCollectionName = string;
+
+/**
+ * A user collection name, or `*` alone: every user collection, later ones included (spec p4/11).
+ *
+ * Source: `schemas/module/manifest.v2.schema.json#/$defs/hookCollection`.
+ */
+export type ModuleManifestHookCollection = string;
+
+/** Source: `schemas/module/manifest.v2.schema.json#/$defs/fieldName`. */
+export type ModuleManifestFieldName = string;
+
+/** Source: `schemas/module/manifest.v2.schema.json#/$defs/wasm`. */
+export type ModuleManifestWasm = {
+  /** A `wasmComponents[].key` (`wasmComponentUnknown`). */
+  component: ModuleManifestKey;
+};
+
+/**
+ * `http`: the host calls `baseUrl` (`baseUrlRequired`). `native`: code linked into the platform binary, from the distribution's seed only (`RUNTIME_NOT_ALLOWED`). A wasm action, job or subscription waits for a world that defines one.
+ *
+ * Source: `schemas/module/manifest.v2.schema.json#/$defs/remoteRuntime`.
+ */
+export type ModuleManifestRemoteRuntime = "http" | "native";
+
+/** Source: `schemas/module/manifest.v2.schema.json#/$defs/wasmComponent`. */
+export type ModuleManifestWasmComponent = {
+  key: ModuleManifestKey;
+  path: ModuleManifestPath;
+  sha256: ModuleManifestSha256;
+  /** The WIT world the component implements (spec p4/11); its minor versions join the enum. */
+  world: "kn:extension/write@1.0.0";
+  /** A wasm component, or a JavaScript bundle the engine runs (spec p4/11). The host never guesses a kind from the bytes. */
+  type?: "component" | "javascript";
+  /** What the module asks for; the lowest of these, the platform's settings and its hard caps applies (spec p4/11). */
+  limits?: {
+    fuel?: number;
+    memoryMiB?: number;
+  };
+};
+
+/** Source: `schemas/module/manifest.v2.schema.json#/$defs/action`. */
+export type ModuleManifestAction = {
+  /** Its palette entry and schemas are the package's `flow-tools` row of kind `module` naming `<id>:<key>`. */
+  key: ModuleManifestKey;
+  runtime?: ModuleManifestRemoteRuntime;
+  timeoutMs?: number;
+  /** A long-running action (slice p4/04). */
+  async?: {
+    maxDurationSeconds: number;
+  };
+};
+
+/** Source: `schemas/module/manifest.v2.schema.json#/$defs/job`. */
+export type ModuleManifestJob = {
+  /** A package `job-types` key. */
+  key: ModuleManifestKey;
+  runtime?: ModuleManifestRemoteRuntime;
+  timeoutMs?: number;
+};
+
+/** Source: `schemas/module/manifest.v2.schema.json#/$defs/subscription`. */
+export type ModuleManifestSubscription = {
+  key: ModuleManifestKey;
+  runtime?: ModuleManifestRemoteRuntime;
+  timeoutMs?: number;
+  /** `event-types` names (slice p4/05). */
+  eventTypes: string[];
+  collections?: ModuleManifestCollectionName[];
+};
+
+/** Source: `schemas/module/manifest.v2.schema.json#/$defs/hook`. */
+export type ModuleManifestHook = {
+  key: ModuleManifestKey;
+  /** A sync hook never runs over HTTP (spec p4/11, design call 6). */
+  runtime: "wasm";
+  wasm: ModuleManifestWasm;
+  timeoutMs?: number;
+  collections: ModuleManifestHookCollection[];
+  events: ("beforeCreate" | "beforeUpdate" | "beforeDelete")[];
+  order?: number;
+  failurePolicy?: "fail" | "ignore";
+  reads?: ModuleManifestCollectionName[];
+  writes?: ModuleManifestFieldName[];
+};
+
+/** Source: `schemas/module/manifest.v2.schema.json#/$defs/validator`. */
+export type ModuleManifestValidator = {
+  key: ModuleManifestKey;
+  /** A validator never runs over HTTP (spec p4/11, design call 6). It always fails closed. */
+  runtime: "wasm";
+  wasm: ModuleManifestWasm;
+  timeoutMs?: number;
+  collections: ModuleManifestHookCollection[];
+  operations?: ("create" | "update")[];
+  fields?: ModuleManifestFieldName[];
+  reads?: ModuleManifestCollectionName[];
+};
+
+/** Source: `schemas/module/manifest.v2.schema.json#/$defs/port`. */
+export type ModuleManifestPort = string;
+
+/**
+ * A port the module serves (slice p4/07).
+ *
+ * Source: `schemas/module/manifest.v2.schema.json#/$defs/provided`.
+ */
+export type ModuleManifestProvided = {
+  port: ModuleManifestPort;
+  version: number;
+  /** Ops are unique within a port (`unique`). */
+  operations: {
+    op: ModuleManifestKey;
+    runtime?: ModuleManifestRemoteRuntime;
+    timeoutMs?: number;
+  }[];
+};
+
+/**
+ * A port the module needs (slices p4/03, p4/07).
+ *
+ * Source: `schemas/module/manifest.v2.schema.json#/$defs/required`.
+ */
+export type ModuleManifestRequired = {
+  port: ModuleManifestPort;
+  version: number;
+  optional?: boolean;
+};
+
+/** Source: `schemas/module/manifest.v2.schema.json#/$defs/credential`. */
+export type ModuleManifestCredential = {
+  key: ModuleManifestKey;
+  /** A `credential-types` key. */
+  type: string;
+};
+
+/**
+ * The grants the module's service principal asks for (spec p4/02 C15a). Slice p4/01 checks the shape; slice p4/03 resolves each name and bounds consent.
+ *
+ * Source: `schemas/module/manifest.v2.schema.json#/$defs/permissions`.
+ */
+export type ModuleManifestPermissions = {
+  /** System permission names. `API_ACCESS` is always granted. */
+  system?: string[];
+  objects?: ({
+    collection: ModuleManifestCollectionName;
+    actions: ("read" | "create" | "edit" | "delete")[];
+  })[];
+  fields?: ({
+    collection: ModuleManifestCollectionName;
+    field: ModuleManifestFieldName;
+    visibility: "READ_ONLY" | "HIDDEN";
+  })[];
+};
+
+/** Source: `schemas/module/module-version.v1.schema.json#/$defs/sha256`. */
+export type ModuleVersionSha256 = string;
+
+/** Source: `schemas/module/module-version.v1.schema.json#/$defs/file`. */
+export type ModuleVersionFile = {
+  kind: "manifest" | "package" | "ui-manifest" | "ui-asset" | "wasm";
+  /** Relative to the manifest's directory; the manifest's own entry is its file name (a seeded version's is `kn-module.json`). A UI asset's path is its `ui-manifest.json`'s directory plus the asset's path there. */
+  path: string;
+  /** Over the bytes as fetched and stored. */
+  sha256: ModuleVersionSha256;
+  bytes: number;
+};
+
+/** Source: `schemas/module/module-version.v1.schema.json#/$defs/attributes`. */
+export type ModuleVersionAttributes = {
+  moduleId: ModuleManifestModuleId;
+  version: ModuleManifestVersion;
+  name: string;
+  description: string | null;
+  author: string | null;
+  /** The manifest's `tier` (default `tenant`). */
+  tier: "system" | "platform" | "tenant";
+  source: "platform" | "tenant";
+  origin: "distribution" | "registered" | "fetched";
+  /** The manifest's URL as the caller gave it; null for a seeded version. */
+  url: string | null;
+  /** The manifest's `baseUrl`, normalized (WHATWG serialization, no trailing `/`); null when it has none. */
+  baseUrl: string | null;
+  manifestSha256: ModuleVersionSha256;
+  packageSha256: ModuleVersionSha256;
+  /** The UI manifest's digest; null without a UI bundle. */
+  uiSha256: string | null;
+  /** The sum of `files[].bytes`. */
+  bytes: number;
+  /** Every file the version pins, the manifest first. Two fetches are the same version exactly when every digest is equal. */
+  files: ModuleVersionFile[];
+  /** Only ever `true` for a platform version. A withdrawn version leaves `/api/module-versions`' list and stays readable by id. */
+  withdrawn: boolean;
+  createdAt: string;
+  /** The manifest as fetched. Only when `fields[module-versions]` asks for it on a list; always on a single read. */
+  manifest?: ModuleManifest;
+};
+
+/** Source: `schemas/module/module-version.v1.schema.json#/$defs/create`. */
+export type ModuleVersionCreate = {
+  data: {
+    type: "module-versions";
+    attributes: {
+      /** The manifest's own URL: absolute `https`, no userinfo, no query, no fragment, at most 2048 characters (else `400 format` at `/data/attributes/url`). Any path: a module service may serve `/.well-known/kn-module.json`, a static host works too. */
+      url: string;
+      /** Optional: the digest of the manifest the caller reviewed (`^[0-9a-f]{64}$`, else `400 format` at `/data/attributes/sha256`). A different manifest is `422 MODULE_DIGEST_MISMATCH` at `/data/attributes/sha256`, and nothing is stored. */
+      sha256?: string;
+    };
+  };
+};
+
+/** Source: `schemas/module/module-version.v1.schema.json#/$defs/update`. */
+export type ModuleVersionUpdate = {
+  data: {
+    type: "module-versions";
+    id: string;
+    /** Only `withdrawn`; any other attribute is `400 immutable` at its pointer. */
+    attributes: {
+      withdrawn?: boolean;
+    };
+  };
+};
 
 /**
  * `route`: a `ui-routes` target of kind `component` (a page). `record-action`: a key in `kn.record-detail`'s `actions` prop (a record action). `view`: a node of a `ui-views` definition (kn-dev spec p2/29): only components safe as declarative nodes, never a provider, a hook or a router-only component. `slot`: a `ui-slot-assignments` target of kind `component` (kn-dev spec p2/34 C2), opted into per component; it receives no token and no action power beyond its descriptor.

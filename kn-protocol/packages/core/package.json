@@ -5,6 +5,8 @@
     "bundle",
     "config",
     "export",
+    "modules",
+    "quota",
     "ui"
   ]
 }

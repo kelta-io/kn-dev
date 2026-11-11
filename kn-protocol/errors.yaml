@@ -386,7 +386,7 @@ codes:
     title: Service Unavailable
     detail: "The service is unavailable"
     since: p1/10
-    description: "Retryable, never a reason to sign in again: the edge is not ready, a key refresh, principal or PAT call failed, the revocation view is staler than `edge.revocation.max-stale-seconds`, or a route targets `kn-shell` without `KN_SHELL_URL` (spec p1/10 Edge errors). kn-identity answers it on the self-service password change when core is unreachable or too slow, or its hashing queue is full (then with `Retry-After: 1`) (spec p1/09b)."
+    description: "Retryable, never a reason to sign in again: the edge is not ready, a key refresh, principal or PAT call failed, the revocation view is staler than `edge.revocation.max-stale-seconds`, or a route targets `kn-shell` without `KN_SHELL_URL` (spec p1/10 Edge errors). kn-identity answers it on the self-service password change when core is unreachable or too slow, or its hashing queue is full (then with `Retry-After: 1`) (spec p1/09b). (kn-dev spec p4/01 C12) kn-core answers it, with `Retry-After`, to a module version fetch while every one of the process's `modules.fetch.max-concurrent` fetch slots is busy; nothing is fetched."
   - code: UPSTREAM_TIMEOUT
     status: 504
     title: Gateway Timeout
@@ -543,7 +543,7 @@ codes:
     title: Conflict
     detail: "Quota '<label>' allows <limit>; <used> in use"
     since: p2/06
-    description: "A create, update or restore that would add a row to a `count` quota's usage at or above the tenant's effective limit (kn-dev spec p2/06 → Enforcement: the quota stage, write stage 8b). `meta.quota` is the setting key, `meta.limit` and `meta.used` integers, `meta.parentId` the parent with a `per` quota. No `source`. Nothing was written; raise the limit (a platform admin) or remove rows. Also a `QuotaMeter::consume` that would pass a `period` quota."
+    description: "A create, update or restore that would add a row to a `count` quota's usage at or above the tenant's effective limit (kn-dev spec p2/06 → Enforcement: the quota stage, write stage 8b). `meta.quota` is the setting key, `meta.limit` and `meta.used` integers, `meta.parentId` the parent with a `per` quota. No `source`. Nothing was written; raise the limit (a platform admin) or remove rows. Also a `QuotaMeter::consume` that would pass a `period` quota. (kn-dev spec p4/01) A tenant fetch past `quota.module-versions` (its own versions), and a registration past `modules.registry.max-versions` (`meta.quota` is that key)."
   - code: TIER_IN_USE
     status: 409
     title: Conflict
@@ -883,13 +883,98 @@ codes:
     detail: "The module call's path is not valid"
     since: p4/02
     description: "A module call's outcome (kn-dev spec p4/02 C9): the path below the base URL has a `.` or `..` segment or an encoded `/` or `\\` (`%2F`, `%5C`), so it could leave the base path. The call is neither signed nor sent."
+  - code: DESTINATION_BLOCKED
+    status: 422
+    title: Unprocessable Content
+    detail: "The destination is not allowed"
+    since: p4/01
+    description: "A module version's fetch (`POST /api/module-versions`, `POST /api/admin/module-versions`, kn-dev spec p4/01 C11) to a destination `kn-egress` refuses: a port outside `net.egress.allowed-ports`, or a host that resolves to an address in `net.egress.denied-cidrs` (private, loopback, link-local and metadata addresses by default) unless its exact `host:port` is in `net.egress.allowed-hosts`. Nothing was sent and nothing is stored; the tenant's `module-version.fetch-failed` audit event names the host."
+  - code: MODULE_FETCH_FAILED
+    status: 502
+    title: Bad Gateway
+    detail: "The module's host did not answer with the file"
+    since: p4/01
+    description: "A module version's fetch (kn-dev spec p4/01 C10–C13, Annex B) failed at one file, and nothing is stored. `meta.file` is the file's path relative to the manifest's directory (the manifest's own is its file name). `meta.reason`: `CONNECT` (the host is unreachable, or did not answer readable HTTP), `TLS` (the certificate is not trusted for the host), `TIMEOUT` (one request passed `modules.fetch.timeout-ms`, the whole answer included, or its connection `modules.fetch.connect-timeout-ms`), `STATUS` (an answer other than `200`; `meta.status` is it), `REDIRECT` (a `3xx`: no redirect is followed), `CONTENT_TYPE` (the manifest, the package document or a `ui-manifest.json` is not `application/json`), `CONTENT_ENCODING` (any `Content-Encoding` but `identity`: core sends `Accept-Encoding: identity`), `TOO_LARGE` (past the file kind's byte cap, a declared `Content-Length` before the body is read, or past the version's `modules.version.max-bytes`), `DEADLINE` (the version's files passed `modules.fetch.deadline-ms`). Every reason is `502`: the module's host answered badly (Build note B3)."
+  - code: MODULE_DIGEST_MISMATCH
+    status: 422
+    title: Unprocessable Content
+    detail: "A fetched file differs from its pinned digest"
+    source: pointer
+    since: p4/01
+    description: "A module version's file whose SHA-256 is not the one its manifest pins (`package.sha256`, `ui.manifest.sha256`, a `wasmComponents[].sha256`) or, for a UI asset, the SRI `sha256-…` its `ui-manifest.json` lists (kn-dev spec p4/01 R8, C6, C9). `meta.file`, `meta.expected` and `meta.actual` (lower-case hex). Also the manifest itself when the caller pinned it with `sha256` (C14): then `source.pointer` is `/data/attributes/sha256`, else there is no `source`. Nothing is stored."
+  - code: INVALID_MANIFEST
+    status: 422
+    title: Unprocessable Content
+    detail: "The module manifest is invalid"
+    since: p4/01
+    description: "A fetched module manifest that is not JSON, is not an object, fails `schemas/module/manifest.v2.schema.json`, or fails a cross-reference check (kn-dev spec p4/01 R2, C1–C7, Annex D). One error per violation, each with `meta.pointer`, a JSON pointer into the manifest (at the member a rule refuses, or at the object that lacks a required member; empty for the root), and `meta.constraint`, the constraint code (`required`, `pattern`, `enum`, `type`, `maxValue`, `minValue`, `maxLength`, `minLength`, `additionalProperties`, `minItems`, `maxItems`, `uniqueItems`, `unique`, `baseUrlRequired`, `wasmComponentUnknown`). No `source`: it points into the request, not the fetched document. Nothing past the manifest is fetched and nothing is stored."
+  - code: UNSUPPORTED_PROTOCOL_VERSION
+    status: 422
+    title: Unprocessable Content
+    detail: "The manifest's protocol version is not supported"
+    since: p4/01
+    description: "A fetched manifest whose `protocolVersion` is an integer other than 2, the one version the platform runs (kn-dev spec p4/01 R3). `meta.pointer` is `/protocolVersion`. Checked before the schema; nothing is stored."
+  - code: TIER_NOT_ALLOWED
+    status: 422
+    title: Unprocessable Content
+    detail: "This source cannot add a module of this tier"
+    since: p4/01
+    description: "A manifest whose `tier` its source may not add (kn-dev spec p4/01 C7): a tenant admin's fetch accepts `tenant` only, the platform operator's registration `platform` and `tenant`; `system` comes only from the distribution's seed. `meta.pointer` is `/tier`."
+  - code: RUNTIME_NOT_ALLOWED
+    status: 422
+    title: Unprocessable Content
+    detail: "This source cannot add a capability of this runtime"
+    since: p4/01
+    description: "A fetched or registered manifest with a `native` capability: native code is linked into the platform binary and comes only from the distribution's seed (kn-dev spec p4/01 C7). `meta.pointer` is the capability's `runtime`."
+  - code: MODULE_ID_RESERVED
+    status: 422
+    title: Unprocessable Content
+    detail: "This module id is reserved"
+    since: p4/01
+    description: "A tenant admin's fetch of a manifest whose `id` is the platform's: a `kn-` id, or an id the platform registry holds (kn-dev spec p4/01 C7). An id is the provenance key `module:<id>`, so a tenant cannot shadow a registered or distribution module. `meta.pointer` is `/id`."
+  - code: INVALID_PACKAGE
+    status: 422
+    title: Unprocessable Content
+    detail: "The module's package document is invalid"
+    since: p4/01
+    description: "A module version's package document fails its checks (kn-dev spec p4/01 C8). `meta.file` is its path, `meta.problem`: `DOCUMENT` (not a `package-document.v1`), `STRUCTURE` (the package loader's structural check, check 1; `meta.entry` names the tree file at fault when one is), `ID_MISMATCH` (`package.json`'s `id` is not the manifest's), `PLATFORM_CONTENT_NOT_ALLOWED` (a `tenant`-tier package with `platform/` files or `route-policies.cedar`), `TOO_MANY_FILES` (past `modules.package.max-files`). Nothing is stored."
+  - code: INVALID_UI_BUNDLE
+    status: 422
+    title: Unprocessable Content
+    detail: "The module's UI bundle is invalid"
+    since: p4/01
+    description: "A module version's `ui-manifest.json` fails its checks (kn-dev spec p4/01 C6). `meta.file` is its path, `meta.problem`: `DOCUMENT` (fails `ui-bundle-manifest.v1`), `NAME_MISMATCH` (`name` is not the module id), `VERSION_MISMATCH` (`version` is not the module version), `TOO_MANY_FILES` (past `modules.ui.max-files`), `TOO_LARGE` (the assets and the manifest past `modules.ui.max-bytes`). Nothing is stored."
+  - code: MODULE_VERSION_EXISTS
+    status: 409
+    title: Conflict
+    detail: "Module '<id>' <version> is already stored with other content"
+    since: p4/01
+    description: "A fetch or registration of a module version whose `id` and `version` its store already holds with other digests (kn-dev spec p4/01 R10, C9). The same digests answer `200` with the stored version instead. Publish a new version."
+  - code: MODULE_VERSION_READ_ONLY
+    status: 409
+    title: Conflict
+    detail: "This module version cannot be changed here"
+    since: p4/01
+    description: "A `PATCH` or `DELETE` of a distribution version (`origin: distribution`; `kn migrate` seeds it and marks it withdrawn when the seed drops it), or a tenant's `DELETE /api/module-versions/{id}` of a platform registry version (kn-dev spec p4/01 C16)."
+  - code: MODULE_STORAGE_FULL
+    status: 409
+    title: Conflict
+    detail: "The tenant's module storage is full"
+    since: p4/01
+    description: "A tenant admin's fetch while the tenant's stored module bytes are at or past `modules.tenant.max-stored-bytes`, or would pass it with the fetched version (kn-dev spec p4/01 C12, C19). `meta.limit` and `meta.used` are bytes. Delete a version or ask the platform admin to raise the limit."
+  - code: MODULE_FETCH_TOO_SOON
+    status: 429
+    title: Too Many Requests
+    detail: "Too many module fetches; retry later"
+    since: p4/01
+    description: "A tenant admin's fetch past the tenant's `modules.fetch.max-per-minute` (every admitted fetch counts, failed ones too; kn-dev spec p4/01 C12, C19). `Retry-After` gives the seconds to wait. Nothing is fetched."
 constraints:
   - code: maxBytes
     since: p1/04
     description: "The value is larger than its byte limit as compact JSON: `settings.value-max-bytes` for a setting value, `flows.signal.max-payload-bytes` for a signal's `payload` (kn-dev spec p3/08 C8)."
   - code: format
     since: p1/04
-    description: A string fails the schema's `format` (`uri`, `email`, `hostname`, `ipv4`, `ipv6`, `cidr`).
+    description: A string fails the schema's `format` (`uri`, `email`, `hostname`, `ipv4`, `ipv6`, `cidr`). (kn-dev spec p4/01 C14, C17) A module version fetch whose `url` is not an absolute `https` URL, carries userinfo, a query or a fragment, or is longer than 2048 characters (pointer `/data/attributes/url`), or whose `sha256` is not 64 lower-case hex digits (pointer `/data/attributes/sha256`).
   - code: multipleOf
     since: p1/04
     description: A number is not a multiple of the schema's `multipleOf`.
@@ -940,10 +1025,10 @@ constraints:
     description: "A value that is not an option of the field's picklist: `Value '<v>' is not a valid picklist option` (spec p1/03 R9)."
   - code: unique
     since: p1/03
-    description: "A value another record of the collection holds, found by the validator: `Value must be unique` (spec p1/03 R9, R15). A duplicate only the database finds is `409` `UNIQUE_VIOLATION`. Also a collection write whose `uniqueConstraints` item the existing records already repeat, pointer `/data/attributes/uniqueConstraints/<i>`, detail `Fields '<a>', '<b>' have duplicate values; remove them before making them unique` (spec p2/05 → Unique constraints contract). (spec p2/04) A grant whose composite natural key (profile and permission, collection or field) another grant holds: pointer on the key's last field."
+    description: "A value another record of the collection holds, found by the validator: `Value must be unique` (spec p1/03 R9, R15). A duplicate only the database finds is `409` `UNIQUE_VIOLATION`. Also a collection write whose `uniqueConstraints` item the existing records already repeat, pointer `/data/attributes/uniqueConstraints/<i>`, detail `Fields '<a>', '<b>' have duplicate values; remove them before making them unique` (spec p2/05 → Unique constraints contract). (spec p2/04) A grant whose composite natural key (profile and permission, collection or field) another grant holds: pointer on the key's last field. (kn-dev spec p4/01 C7) In a module manifest (`INVALID_MANIFEST`, `meta.pointer`): a key repeated within one list (`wasmComponents`, `actions`, `jobs`, `subscriptions`, `hooks`, `validators`, `credentials`), a port repeated in `provides` or `requires`, or an op repeated in one port."
   - code: immutable
     since: p1/03
-    description: "An update that changes an immutable field to a different non-blank value: `Field is immutable and cannot be updated` (spec p1/03 R7). Also a tier `PATCH` with a different `code`, pointer `/data/attributes/code` (kn-dev spec p2/06)."
+    description: "An update that changes an immutable field to a different non-blank value: `Field is immutable and cannot be updated` (spec p1/03 R7). Also a tier `PATCH` with a different `code`, pointer `/data/attributes/code` (kn-dev spec p2/06). (kn-dev spec p4/01 C16) A `PATCH /api/admin/module-versions/{id}` of any attribute but `withdrawn`, pointer at it."
   - code: systemMaintained
     since: p1/03
     description: "Any supplied value of a system-maintained field, null or equal to the stored value included, by any caller, under kn-dev spec p2/24 (Q3): `Field '<f>' on collection '<c>' is system-maintained and cannot be written through the API` (spec p1/03 R6). Only a typed platform writer holding that field writes it. The four audit attributes are dropped from an API write before this check, never refused (spec p1/08 Q20)."
@@ -1097,6 +1182,12 @@ constraints:
   - code: userCollectionRequired
     since: p3/11
     description: "An `approval-processes` `collection` that is not a tenant's user collection (a system or package collection; kn-dev spec p3/11 C12). Pointer `/data/attributes/collection`."
+  - code: baseUrlRequired
+    since: p4/01
+    description: "A module manifest's capability whose runtime is `http` (the default of actions, jobs, subscriptions and port operations) while the manifest has no `baseUrl` (`INVALID_MANIFEST`, kn-dev spec p4/01 C7). `meta.pointer` is the capability's `runtime`, or the capability when it omits it."
+  - code: wasmComponentUnknown
+    since: p4/01
+    description: "A module manifest's hook or validator whose `wasm.component` names no `wasmComponents[].key` (`INVALID_MANIFEST`, kn-dev spec p4/01 C7). `meta.pointer` is `/<list>/<n>/wasm/component`."
 meta:
   - key: diagnostic
     since: p2/29
@@ -1145,10 +1236,10 @@ meta:
     description: The name of the rule on VALIDATION_RULE_FAILED and VALIDATION_RULE_ERROR.
   - key: limit
     since: p3/02
-    description: "The limit a `FLOW_LIMIT_EXCEEDED` (kn-dev spec p3/02 C12) or `FLOW_SIGNAL_BUFFER_FULL` (spec p3/08 C8) error is about."
+    description: "The limit a `FLOW_LIMIT_EXCEEDED` (kn-dev spec p3/02 C12) or `FLOW_SIGNAL_BUFFER_FULL` (spec p3/08 C8) error is about. (kn-dev spec p4/01) The byte limit of `MODULE_STORAGE_FULL`."
   - key: constraint
     since: p3/02
-    description: "The constraint code of the tool input schema's failing keyword (`FLOW_PARAMETERS_INVALID`, kn-dev spec p3/02 C3)."
+    description: "The constraint code of the tool input schema's failing keyword (`FLOW_PARAMETERS_INVALID`, kn-dev spec p3/02 C3). (kn-dev spec p4/01) The constraint code of a module manifest's violation (`INVALID_MANIFEST`)."
   - key: runId
     since: p3/01
     description: The run in progress that refused a run now (`JOB_RUN_IN_PROGRESS`, kn-dev spec p3/01 C8).
@@ -1167,6 +1258,33 @@ meta:
   - key: code
     since: p3/11
     description: "The write pipeline's code that refused an outcome's field updates (`APPROVAL_OUTCOME_REFUSED`, kn-dev spec p3/11 C9), e.g. `VALIDATION_RULE_FAILED` or `required`."
+  - key: file
+    since: p4/01
+    description: "The module version's file an error is about, relative to the manifest's directory (`MODULE_FETCH_FAILED`, `MODULE_DIGEST_MISMATCH`, `INVALID_PACKAGE`, `INVALID_UI_BUNDLE`; kn-dev spec p4/01)."
+  - key: reason
+    since: p4/01
+    description: "Why a module fetch failed (`MODULE_FETCH_FAILED`): `CONNECT`, `TLS`, `TIMEOUT`, `STATUS`, `REDIRECT`, `CONTENT_TYPE`, `CONTENT_ENCODING`, `TOO_LARGE` or `DEADLINE`."
+  - key: status
+    since: p4/01
+    description: "The HTTP status the module's host answered (`MODULE_FETCH_FAILED` `STATUS`)."
+  - key: expected
+    since: p4/01
+    description: "The digest a module file was pinned to, lower-case hex (`MODULE_DIGEST_MISMATCH`)."
+  - key: actual
+    since: p4/01
+    description: "The digest of the bytes fetched, lower-case hex (`MODULE_DIGEST_MISMATCH`)."
+  - key: pointer
+    since: p4/01
+    description: "A JSON pointer into a fetched module manifest (`INVALID_MANIFEST`, `UNSUPPORTED_PROTOCOL_VERSION`, `TIER_NOT_ALLOWED`, `RUNTIME_NOT_ALLOWED`, `MODULE_ID_RESERVED`; kn-dev spec p4/01): the fetched document is not the request, so it is not `source.pointer`, and `meta.path` stays the request path. Also a position in a config tree (spec p2/31 R4)."
+  - key: problem
+    since: p4/01
+    description: "What is wrong with a module version's package document or UI bundle (`INVALID_PACKAGE`, `INVALID_UI_BUNDLE`; kn-dev spec p4/01)."
+  - key: entry
+    since: p4/01
+    description: "The package document's tree file a `STRUCTURE` problem is about (`INVALID_PACKAGE`)."
+  - key: used
+    since: p4/01
+    description: "The bytes a tenant's module versions already store (`MODULE_STORAGE_FULL`), or a quota's usage (`QUOTA_EXCEEDED`)."
 notServed:
   - code: COLLECTION_REFERENCED
     status: 409

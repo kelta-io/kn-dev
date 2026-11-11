@@ -14,7 +14,7 @@ ajv.addSchema(read('schemas/metadata/picklist-options.v1.schema.json'))
 ajv.addSchema(read('schemas/metadata/formula.v1.schema.json'))
 ajv.addSchema(collectionSchema, 'package')
 const collection = ajv.compile({ $ref: 'package#/$defs/CollectionSpec' })
-const root = 'packages/system-modules/kn-notify'
+const root = 'modules/kn-notify/package'
 
 test('notify templates use the shared collection definition and separate permissions', () => {
   const definition = read(`${root}/collections/message-templates.json`)

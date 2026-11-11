@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 
-const definition = JSON.parse(readFileSync(new URL('../packages/system-modules/kn-edge/platform/setting-definitions.json', import.meta.url), 'utf8'))
+const definition = JSON.parse(readFileSync(new URL('../modules/kn-edge/package/platform/setting-definitions.json', import.meta.url), 'utf8'))
   .records.find(record => record.key === 'edge.response-headers')
 
 test('shell permits formula WASM while preserving script-origin, import-map and Trusted Types restrictions', () => {
