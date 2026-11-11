@@ -8,7 +8,7 @@ and skips until the stack under test has built that slice.
 
 **Status (2026-11-11):** the suite's scaffold, its module fixture, and slice p4/02's cases
 (`tests/service-principals.spec.ts`: 16, the 9 that need an install skip until p4/03 is built). The
-other slice extractors (p4/01, p4/11 first) add theirs to `tests/`. The suite is in no gate list:
+other slice extractors (p4/01 next) add theirs to `tests/`. The suite is in no gate list:
 earlier phases' gates leave later-phase cases out by rule, and slice p4/15 adds it to
 `acceptance/gate/p4.yaml` (with the gate runner image's `npm ci` of this suite and `env.sh`'s
 `kn-modules` variables).

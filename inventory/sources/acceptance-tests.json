@@ -1108,11 +1108,21 @@
   {
     "id": "kn-dev:acceptance/modules/tests/service-principals.spec.ts",
     "file": "acceptance/modules/README.md",
-    "line": 99,
+    "line": 108,
     "suite": "acceptance/modules",
     "rows": [
       "core.modules.service-principals",
       "core.modules.signing-jwks"
+    ],
+    "tags": []
+  },
+  {
+    "id": "kn-dev:acceptance/modules/tests/wasm-runtime.spec.ts",
+    "file": "acceptance/modules/README.md",
+    "line": 109,
+    "suite": "acceptance/modules",
+    "rows": [
+      "core.modules.invocation"
     ],
     "tags": []
   },
