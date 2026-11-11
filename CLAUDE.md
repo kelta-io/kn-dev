@@ -106,7 +106,11 @@ guide and the code disagree, trust the code and fix this guide in the same PR.
     kn-dev's `github-stand-in/certs/`, the CA the Phase 3 test stacks trust; inbound webhooks,
     spec p3/14: the receiver (kn-core `crates/kn-core/src/webhooks.rs`,
     `crates/core-flows/src/webhooks.rs` and its `signature.rs`) and the verify-only `flows.webhook`
-    capability (`crates/kn-core/src/vault/webhook.rs`, `crates/core-vault/src/capabilities.rs`)):
+    capability (`crates/kn-core/src/vault/webhook.rs`, `crates/core-vault/src/capabilities.rs`);
+    the module host, spec p4/02: kn-core `crates/core-modules/` (the signing rings, the module
+    call client, service principals and their token client) and `crates/core-wasm/` (spec p4/11),
+    kn-sdk-rust `crates/kn-jose/`, `crates/kn-service/src/assertion.rs` and `crates/kn-module/`
+    (spec p4/10)):
     CODEOWNERS +
     required human review, never auto-merge,
     although other kn-dev PRs are. Auto-merge has appeared on security PRs unasked before:
