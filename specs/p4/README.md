@@ -8,7 +8,9 @@ says which half each slice does.
 
 **Status (2026-11-11):** ⚪ Draft. Slice list, order and design calls written while Phase 3's
 gate runs (Phase 2's gate passed 2026-11-11; ROADMAP: Phase 4 can start after Phase 2). No slice
-spec is written yet. Questions Q1–Q3 wait for Craig (→ Questions for Craig).
+spec is written yet. Craig decided Q1–Q3 on 2026-11-11 (→ Decisions). Every Phase 4 spec is
+approved as written, and Phase 4 PRs merge on green, until the Phase 4 gate (Q2; CLAUDE.md
+rule 10, Phase 4 exception).
 
 **Scope.** Today's module jobs, each with the simplest design that does the job: a platform
 operator registers a module; a tenant admin installs it after reading what it adds and consenting
@@ -31,8 +33,9 @@ URL, 3. No module uses ingest, storage adapters, realtime channels, MCP exposure
 types, module flow triggers or wasm.
 
 **Gate:** every Phase 1–3 suite again, plus the Phase 4 suite `acceptance/modules/` (registry,
-install and consent, upgrade, uninstall, module flow tools, schedules, event delivery and its dead
-letter, module routes with SSE and WebSocket, module UI, a wasm hook) and each slice's cases in
+install from the registry and by URL with consent, upgrade, uninstall, module flow tools, schedules, event delivery and its dead
+letter, module routes with SSE and WebSocket, module UI same-origin and
+isolated, a wasm hook) and each slice's cases in
 the existing suites; `kn-conformance` green against kn-billing, kn-notify and the stub module;
 billing's slice tests against `stripe-mock`; green twice in a row on **both** topologies from
 fresh volumes, on one pinned `distribution.yaml` (→ The gate).
@@ -41,25 +44,26 @@ fresh volumes, on one pinned `distribution.yaml` (→ The gate).
 
 | # | Slice | Repo | Inventory rows | Depends on | Spec |
 |---|---|---|---|---|---|
-| 01 | Manifest v2 and the platform registry: the manifest schema (identity, version, `scope`, `tier`, base URL or wasm component, each capability's wire shape and `runtime`, required ports, egress hosts, credential reads, UI bundle digest, the package digest), `modules` as the platform registry (a module version registered by URL, its manifest, package and bundle fetched once and pinned by `sha256`), the distribution's modules (kn-notify, kn-identity, kn-edge, kn-shell) as seeded registry rows replacing the compiled `system_modules.rs` list; kn-protocol PR #1's v2 draft is the starting text, cut to what this phase builds | kn-protocol, kn-core, kn-dev | `core.modules.registry` (registry half) | — | — |
+| 01 | Manifest v2 and module versions: the manifest schema (identity, version, `scope`, `tier`, base URL or wasm component, each capability's wire shape and `runtime`, required ports, egress hosts, credential reads, UI bundle digest, the package digest), `module-versions` (a module version fetched once by URL through `kn-egress`, its manifest, package and bundle pinned by `sha256` and stored), the platform registry (versions the platform operator registered, which every tenant may install, trusted to run their UI same-origin), the distribution's modules (kn-notify, kn-identity, kn-edge, kn-shell) as seeded registry rows replacing the compiled `system_modules.rs` list; kn-protocol PR #1's v2 draft is the starting text, cut to what this phase builds | kn-protocol, kn-core, kn-dev | `core.modules.registry` (registry half) | — | — |
 | 02 | Service principals and signed calls (security): one `SERVICE` principal per install (spec p1/06 reserved the type; not a seat, cannot sign in) whose grants are the consented permissions; core's ES256 assertion on every call to a module (`body_sha256`, `htm`, `htu`, a short lifetime) and the module JWKS; a short-lived access token for the install's principal on every call, minted by kn-identity, which the module uses for the public API | kn-core, kn-identity, kn-protocol, kn-dev | `core.modules.signing-jwks`, `core.modules.service-principals` | — | — |
-| 03 | Install, consent, upgrade, uninstall (security): `tenant-modules` as a resource (install from a registry version, enable, disable, status); the install plan (what the package adds, the permissions the principal gets, egress hosts, credential reads, required ports, settings), consent, and apply through Phase 2's plan/apply engine with provenance `module:<id>@<version>`; an upgrade plans the new package against provenance and keeps every tenant edit, and asks consent again when grants widen; the uninstall plan (what is removed, what data stays) | kn-core, kn-protocol, kn-dev | `core.modules.install-plan`, `core.modules.registry` (tenant half) | 01, 02 | — |
+| 03 | Install, consent, upgrade, uninstall (security): `tenant-modules` as a resource (install a registered version or any module by URL (Q1), enable, disable, status); the install plan (what the package adds, the permissions the principal gets, egress hosts, credential reads, required ports, settings), consent, and apply through Phase 2's plan/apply engine with provenance `module:<id>@<version>`; an upgrade plans the new package against provenance and keeps every tenant edit, and asks consent again when grants widen; the uninstall plan (what is removed, what data stays) | kn-core, kn-protocol, kn-dev | `core.modules.install-plan`, `core.modules.registry` (tenant half) | 01, 02 | — |
 | 04 | Invocation: `actions[]` as `flow-tools` rows of kind `module` (spec p3 design call 4); async actions (`202` and a task token, the run waits on spec p3/08's signal); `schedules` as `scheduled-jobs` of a module job type (spec p3/01's job port, generalized); resolved settings sent on every call (spec p1/04 C21); credential reads declared in the manifest (spec p3/05); the per-module egress allowlist (`kn-egress`); enforced timeouts; health and a breaker whose state every replica shares (`DEGRADED`) | kn-core, kn-protocol, kn-dev | `core.modules.invocation` (calls half) | 03 | — |
 | 05 | Events to and from modules: an install's subscriptions to `event-types` entries and record events, delivered at least once by a work consumer per install with backoff, dead letters listed and replayed through `kn events dead`; events a module publishes become `event-types` entries owned by the module, so spec p3/09's triggers start flows on them | kn-core, kn-protocol, kn-dev | `core.modules.event-delivery` | 03 | — |
 | 06 | Module routes through the edge (security): a module's routes and inbound webhooks are `edge_route` rows owned by `module:<id>`, from its package, each with a declared permission or `public` (today's module routes declare none); the edge's upstreams come from the registry, not fixed fields (`kn-routes`' closed `Service` enum opens); SSE and WebSocket pass-through; the public webhook route hands the raw body and headers to the module, which verifies its provider's signature | kn-edge, kn-core, kn-sdk-rust, kn-dev | `core.modules.invocation` (routes half) | 01, 02 | — |
 | 07 | Ports between modules, and kn-notify on v2: `provides[]` / `requires[]` (install blocks on an unmet required port), core brokers a port call to its provider as the caller's principal; kn-notify gets a manifest and its package comes from it (no vendored copy in kn-core), `notify.send` and the `notify.email` tool become its declared port and action, and its internal calls move from `KN_INTERNAL_TOKEN` to signed calls (02); the shared token then serves only system modules | kn-core, kn-notify, kn-protocol, kn-dev | — (generalizes spec p3/10's port) | 04 | — |
-| 08 | Module UI (security, kn-shell `src/boot/**`): the bundle fetched at registration, `sha256`-checked and kept in a content-addressed blob store, served immutable at `/ui/modules/{id}/{sha}/`; module entries in the import map through `GET /api/ui/manifest`; `registerComponent` in `@kn/shell-api`, so module components join the component catalog with their descriptors and are placeable in views; `@kn/shell-api` and `@kn/mfe-vite` move to kn-sdk-web and are published for module authors | kn-shell, kn-sdk-web, kn-core, kn-protocol, kn-dev | `core.modules.ui-bundles`, `sdk.plugin-sdk` | 01, 03 | — |
+| 08 | Module UI (security, kn-shell `src/boot/**`): the bundle fetched with its version (01), `sha256`-checked and kept in a content-addressed blob store, served immutable at `/ui/modules/{id}/{sha}/`; a registered module's UI runs same-origin; module entries in the import map through `GET /api/ui/manifest`; `registerComponent` in `@kn/shell-api`, so module components join the component catalog with their descriptors and are placeable in views; `@kn/shell-api` and `@kn/mfe-vite` move to kn-sdk-web and are published for module authors | kn-shell, kn-sdk-web, kn-core, kn-protocol, kn-dev | `core.modules.ui-bundles`, `sdk.plugin-sdk` | 01, 03 | — |
 | 09 | Modules pages: the platform registry, the tenant's available and installed modules, the install plan and consent dialog, a module's detail (health, actions, provisioned resources, dead letters), enable, disable, upgrade and uninstall, all as seeded views of the setup bundle (spec p2/41) | kn-shell, kn-sdk-web, kn-core, kn-dev | `core.modules.registry` (UI) | 03, 05, 08 | — |
 | 10 | Module SDK and conformance: kn-sdk-rust `kn-module` (manifest types generated from kn-protocol, assertion checks against core's module JWKS, the call's principal token, typed handlers for actions, async tasks, events, routes, webhooks and schedules, settings per call) and `kn-conformance` (the protocol's black-box checks against any module URL, plus a stub module that passes them), run in each module repo's CI | kn-sdk-rust, kn-protocol, kn-dev | — | 04, 05, 06 | — |
 | 11 | The wasm runtime (security): kn-core `core-wasm` on wasmtime (fuel, memory cap, epoch deadline, a pre-initialized instance pool), the WIT world `kn:extension` in kn-protocol, `runtime: wasm` capabilities pinned by `sha256` (sync write hooks and validators first), host functions limited to what the capability declares; the Rust guest SDK (`wit-bindgen`) and the JS guest SDK (javy); a wasm stub in `kn-conformance` | kn-core, kn-protocol, kn-sdk-rust, kn-sdk-web, kn-dev | — (spike c; scripts build on it next, spec p3 Q2) | 01, 04 | — |
 | 12 | kn-billing: plans, subscriptions, checkout and the customer portal, the Stripe webhook; a new repo on `kn-module`, a tenant module whose UI is declarative views, tested against `stripe-mock` | kn-billing, kn-dev | `billing.plans-checkout`, `billing.stripe-webhook` | 03–06, 08, 10 | — |
 | 13 | kn-billing entitlements and passes: the `entitlements` port (`provides`), passes and their expiry as a module schedule, plan limits as spec p2/06 quotas that billing sets for the tenant (design call 6), never a hook on every create | kn-billing, kn-core, kn-dev | `billing.entitlements-passes` | 07, 12 | — |
-| 14 | Gate run: `acceptance/gate/p4.yaml`, the Phase 4 suites on both topologies, twice; parity report v4; kn-billing, `stripe-mock` and the stub module in the gate stacks; `kn-conformance` against each module | kn-dev | — | all | — |
+| 14 | Isolated module UI (security, kn-shell `src/boot/**`): a module installed by URL renders in a sandboxed iframe (an opaque origin, `sandbox="allow-scripts"`, a strict CSP), never same-origin; its components, pages and slot contributions reach the shell through a message bridge in `@kn/shell-api` that offers only what its consent grants, and the user's token never enters the frame; the platform operator registering a version is what makes it trusted | kn-shell, kn-sdk-web, kn-core, kn-protocol, kn-dev | — (Q1) | 08 | — |
+| 15 | Gate run: `acceptance/gate/p4.yaml`, the Phase 4 suites on both topologies, twice; parity report v4; kn-billing, `stripe-mock` and the stub module in the gate stacks; `kn-conformance` against each module | kn-dev | — | all | — |
 
-Security slices (02, 03, 06, 08, 11) get the reviewer bot on the spec, and their code PRs touch
+Security slices (02, 03, 06, 08, 11, 14) get the reviewer bot on the spec, and their code PRs touch
 security paths (kn-core authz and module-host paths, kn-identity, kn-edge, kn-shell `src/boot/**`,
 the sandbox). CLAUDE.md rule 10 gains the module host's paths (`core-modules`, `core-wasm`) in
-slice 02's PR. How their PRs merge is Q2.
+slice 02's PR. Their PRs merge on green under the Phase 4 exception (Q2).
 
 ## Order and waves
 
@@ -71,11 +75,11 @@ needs the wire shapes of 04–06; billing (12, 13) needs the SDK and every capab
 |---|---|---|
 | 1 | 01, 02, 11 (its WIT world and runtime need only 01's capability shape: start after 01's spec) | now |
 | 2 | 03 (01, 02), 06 (01, 02), 08 (01; its install step lands with 03) | as soon as its slices in brackets are built |
-| 3 | 04 (03), 05 (03), 09 (03, 05, 08) | as above |
+| 3 | 04 (03), 05 (03), 09 (03, 05, 08), 14 (08) | as above |
 | 4 | 07 (04), 10 (04, 05, 06) | as above |
 | 5 | 12 (03–06, 08, 10) | as above |
 | 6 | 13 (07, 12) | as above |
-| 7 | 14 | every other slice built |
+| 7 | 15 | every other slice built |
 
 The longest path is 01/02 → 03 → 04 → 10 → 12 → 13: start it first. A slice may start before its
 wave when its spec can be written against the contracts of the slices it needs; it lands after
@@ -110,11 +114,14 @@ reason.
    component), each capability's wire shape and runtime, required ports, egress hosts, credential
    reads, the UI bundle's digest and the package's digest. An upgrade is a plan of the new package
    against provenance, so a tenant edit survives it (spec p2/31's merge).
-2. **One registry, pinned by digest.** A module version enters the platform registry once: its
-   manifest, package and UI bundle are fetched, checked against their `sha256`, and stored. A
-   tenant installs a registry version, never a URL (Q1), so every tenant of a version runs the same
-   bytes. The distribution's own modules are seeded registry rows, so `system_modules.rs` and the
-   vendored package copies in kn-core go.
+2. **One fetch, pinned by digest.** A module version is fetched once by URL, through `kn-egress`
+   (the SSRF guard), whether the platform operator registers it or a tenant admin installs it by
+   URL (Q1). Its manifest, package and UI bundle are checked against their `sha256` and stored, and
+   an install points at that stored version. Nothing is fetched again at call time, and every
+   install of a version runs the same bytes. Versions the platform operator registers form the
+   platform registry, which every tenant may install from. A version fetched by a tenant admin is
+   that tenant's own. The distribution's modules are seeded registry rows, so `system_modules.rs`
+   and the vendored package copies in kn-core go.
 3. **A call to a module carries two proofs and no stored secret.** Core's ES256 assertion proves
    the call is core's (the module checks it against core's module JWKS); a short-lived access token
    for the install's service principal lets the module call the public API inside that call or
@@ -142,8 +149,10 @@ reason.
    keep).
 8. **Module UI is a pinned bundle served by the platform**, same-origin like the setup bundle
    (spec p2/09a), from a content-addressed blob store behind a port: a Postgres table first, kn-files'
-   object storage when Phase 5 brings it. Only registered modules have bundles (Q1), so no iframe
-   host in Phase 4.
+   object storage when Phase 5 brings it. Same-origin UI is for registered versions only, whose
+   code the platform operator vouches for. A module installed by URL renders in a sandboxed
+   iframe (slice 14), because its code may be anyone's and same-origin code acts with the user's
+   session.
 9. **Admin screens are views** (spec p3 design call 8): the registry, the module list, the install
    and consent dialog and the module detail are seeded `ui-views` rows of catalog blocks.
 10. **One sandbox.** `core-wasm` is the only place untrusted code runs in core: wasmtime with fuel,
@@ -158,7 +167,6 @@ reason.
 
 | Item (ROADMAP or inventory) | Done by | Why the job is still done |
 |---|---|---|
-| Install by URL with consent (`core.modules.install-plan`) | 01, 03 | a tenant installs a registered version (Q1); the platform operator registers by URL |
 | Plugins page and plugin extension points (`core.modules.ui-bundles`) | 08 | module components join the component catalog and are placed in views and slots (specs p2/09, p2/35) |
 | v1's per-install `settings` object | 01, 04 | module `settingDefinitions[]` in the package, resolved values on every call (spec p1/04) |
 | Module reconcile scheduler | 03, 04 | the install's state machine and a health job type |
@@ -179,7 +187,7 @@ module needs it; the seam that keeps it cheap is named.
 | Realtime channels from modules (`channels[]`) | `kn-telehealth` (Phase 6) | spec p2/02's channel authorization |
 | MCP exposure (`actions[].mcp`) | `kn-mcp` (Phase 5) | the action's `flow-tools` row and its schemas |
 | Module field types (wasm) | no module today | 11's sandbox and the `field-types` catalog |
-| Install by URL, iframe-isolated module UI, a marketplace | Phase 8 (marketplace) | 01's registry fetch and 08's bundle store (Q1) |
+| A marketplace: listing, publishers, reviews | Phase 8 | 01's platform registry |
 
 ## Carried from earlier phases
 
@@ -209,7 +217,7 @@ Stale lines that name Phase 3 for module work (spec p1/10's second route writer,
 
 ## The gate
 
-Slice 14 reuses the phase-generalized runner (specs p2/39, p3/16); nothing else about the gate
+Slice 15 reuses the phase-generalized runner (specs p2/39, p3/16); nothing else about the gate
 changes.
 
 - **The gate list** `acceptance/gate/p4.yaml`, with `env: { KN_PHASE: "4" }`: every Phase 3 entry
@@ -218,14 +226,15 @@ changes.
 - **Later-phase cases by rule** (Craig, 2026-11-02): a case tagged `forSlice('p5/…')` or later is
   out of the Phase 4 gate.
 - **The stacks**: kn-billing, `stripe-mock` and the stub module join both topologies through a
-  Phase 4 overlay; `kn-conformance` runs as gate probes against each module.
+  Phase 4 overlay. kn-billing is a registered version; the stub module is installed by URL, so its
+  UI runs isolated (slice 14); `kn-conformance` runs as gate probes against each module.
 - **Exit**: both topologies pass twice in a row on one `distribution.yaml` hash and one kn-dev
   commit; `reports/p4-gate.json` and `reports/p4-parity.md` committed; tag `phase-4`; ROADMAP's
   Phase 4 status. After this gate the billing tenants can move (ROADMAP → Phase 7).
 
 ## Questions for Craig
 
-Product calls only; each with a recommendation.
+Product calls only; each with a recommendation. Craig decided all three on 2026-11-11 (→ Decisions).
 
 - **Q1. Who may install a module: only versions the platform operator registered, or any URL?**
   Today a tenant admin installs by URL with consent (3 requests in 30 days), and both modules in
@@ -247,4 +256,16 @@ Product calls only; each with a recommendation.
 
 ## Decisions
 
-None yet.
+Craig's answers on 2026-11-11. The slices above follow them.
+
+- **Q1. A tenant admin may install any module by URL, with consent** (Craig chose "Any URL with
+  consent" over the recommendation). The platform registry stays, for the distribution's modules
+  and for versions the platform operator vouches for. Both paths share one fetch-and-pin step (design
+  call 2). Untrusted code's UI never runs same-origin: slice 14 renders it in a sandboxed iframe.
+- **Q2. Phase 4 is auto-approved** (Craig: "Auto-approve everything"). Until the Phase 4 gate,
+  every Phase 4 spec is approved as written (`🟡 Spec reviewed` with this quote), and every Phase 4
+  PR merges on green checks, security PRs included. Each PR body names the security paths it
+  touches, CODEOWNERS stays, and security specs still get the reviewer bot. `allow_auto_merge` stays
+  on for kn-identity and kn-edge until then. This is CLAUDE.md rule 10's Phase 4 exception.
+- **Q3. The tenant-built module is rebuilt by its owner on `kn-module`** after slice 10, as the
+  SDK's first outside user. Phase 4 does not port it.

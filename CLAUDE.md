@@ -132,8 +132,19 @@ guide and the code disagree, trust the code and fix this guide in the same PR.
     quote), and security PRs merge as under the Phase 2 exception: squash auto-merge once every
     required check is green, the PR body naming the security paths it touches, CODEOWNERS kept,
     and security slice specs still reviewed by the reviewer bot. `allow_auto_merge` stays on for
-    kn-identity and kn-edge after the Phase 2 gate until the Phase 3 gate passes; then turn it
-    off, and the rule above applies again.
+    kn-identity and kn-edge after the Phase 2 gate until the Phase 3 gate passes. The Phase 4
+    exception below then continues it.
+    **Exception (Craig, 2026-11-11): Phase 4.** Asked how Phase 4 specs and security PRs are
+    approved, Craig chose "Auto-approve everything". Until Phase 4's gate run passes (spec p4/15,
+    `specs/p4/README.md`), the Phase 3 exception's terms apply to Phase 4:
+    - Phase 4 slice specs are approved without Craig's review, marked `🟡 Spec reviewed` with this
+      quote.
+    - Security PRs merge by squash auto-merge once every required check is green.
+    - Each PR body names the security paths it touches, and CODEOWNERS stays.
+    - Security slice specs are still reviewed by the reviewer bot.
+
+    `allow_auto_merge` stays on for kn-identity and kn-edge until the Phase 4 gate passes. Then
+    turn it off, and the rule above applies again.
 
 ## Pitfalls carried over from the reference
 
