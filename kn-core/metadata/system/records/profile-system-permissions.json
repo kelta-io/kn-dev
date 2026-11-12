@@ -9,6 +9,7 @@
     {"profileId": "System Administrator", "permissionName": "MANAGE_DELEGATED_ADMINS"},
     {"profileId": "System Administrator", "permissionName": "MANAGE_GROUPS"},
     {"profileId": "System Administrator", "permissionName": "MANAGE_LISTVIEWS"},
+    {"profileId": "System Administrator", "permissionName": "MANAGE_MODULES"},
     {"profileId": "System Administrator", "permissionName": "MANAGE_SHARING"},
     {"profileId": "System Administrator", "permissionName": "MANAGE_USERS"},
     {"profileId": "System Administrator", "permissionName": "MANAGE_WORKFLOWS"},

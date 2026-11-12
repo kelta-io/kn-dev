@@ -917,7 +917,7 @@ async fn registry_loads_through_platform_tx(pool: PgPoolOptions, connect: PgConn
     let f = Fixture::new(pool, connect).await;
     let layers = core_settings::layers::load_platform(&f.db).await.unwrap();
     // The core package's definitions and the system modules' (kn-edge's, spec p1/04 Q5).
-    let modules: usize = crate::system_modules::packages(&crate::wiring::registry().unwrap())
+    let modules: usize = core_modules::seed::packages(&crate::wiring::registry().unwrap())
         .unwrap()
         .iter()
         .map(|p| core_settings::definitions::of_package(p).len())

@@ -6,8 +6,21 @@ use serde_json::json;
 use super::*;
 
 const CORE: &str = include_str!("../../../../metadata/system/records/credential-types.json");
-const NOTIFY: &str = include_str!("../../../../metadata/system-modules/kn-notify/records/credential-types.json");
 const LIMIT: usize = 1_000_000;
+
+/// A file of kn-notify's seeded package document (`metadata/modules/kn-notify/kn-package.json`).
+fn notify_file(path: &str) -> String {
+    let document: serde_json::Value =
+        serde_json::from_str(include_str!("../../../../metadata/modules/kn-notify/kn-package.json")).unwrap();
+    document["files"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|file| file["path"] == path)
+        .and_then(|file| file["content"].as_str())
+        .unwrap()
+        .to_owned()
+}
 
 fn records(text: &str) -> Vec<Map<String, Value>> {
     let file: Value = serde_json::from_str(text).unwrap();
@@ -20,7 +33,10 @@ fn records(text: &str) -> Vec<Map<String, Value>> {
 }
 
 fn catalog() -> CredentialTypes {
-    let all: Vec<Map<String, Value>> = records(CORE).into_iter().chain(records(NOTIFY)).collect();
+    let all: Vec<Map<String, Value>> = records(CORE)
+        .into_iter()
+        .chain(records(&notify_file("records/credential-types.json")))
+        .collect();
     CredentialTypes::from_records(all.iter(), LIMIT).unwrap()
 }
 

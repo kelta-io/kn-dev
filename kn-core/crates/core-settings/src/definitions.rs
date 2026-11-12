@@ -247,6 +247,20 @@ mod tests {
 
     use super::*;
 
+    /// A file of kn-notify's seeded package document (`metadata/modules/kn-notify/kn-package.json`).
+    fn notify_file(path: &str) -> String {
+        let document: serde_json::Value =
+            serde_json::from_str(include_str!("../../../metadata/modules/kn-notify/kn-package.json")).unwrap();
+        document["files"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|file| file["path"] == path)
+            .and_then(|file| file["content"].as_str())
+            .unwrap()
+            .to_owned()
+    }
+
     fn core() -> Package {
         core_model::package::core().unwrap()
     }
@@ -305,10 +319,7 @@ mod tests {
         }
         let p = referencing(json!(["platform"]));
         assert!(!p.iter().any(|p| p.contains(refused)), "{p:?}");
-        let notify: Value = serde_json::from_str(include_str!(
-            "../../../metadata/system-modules/kn-notify/platform/setting-definitions.json"
-        ))
-        .unwrap();
+        let notify: Value = serde_json::from_str(&notify_file("platform/setting-definitions.json")).unwrap();
         let credential = notify["records"]
             .as_array()
             .unwrap()

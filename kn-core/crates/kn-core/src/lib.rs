@@ -23,6 +23,7 @@ pub mod flow_records;
 pub mod flow_runs;
 mod lifecycle;
 pub mod migrate;
+pub mod module_seed;
 pub mod protection;
 pub mod quota;
 pub mod realtime;
@@ -32,7 +33,6 @@ pub mod schema;
 pub mod settings;
 mod startup;
 pub mod streams;
-pub mod system_modules;
 pub mod tenancy;
 pub mod ui_reset;
 pub mod vault;
@@ -451,6 +451,21 @@ pub(crate) fn service_observed(
         },
     );
     let git_windows = (db.clone(), vault_emitter.clone(), tenants.clone());
+    // Spec p4/01: module versions, fetched through kn-egress under core's outbound guard.
+    let module_egress = Arc::new(
+        kn_egress::Egress::new(&outbound.egress_roots).map_err(|e| format!("core's outbound TLS roots: {e}"))?,
+    );
+    let module_policy: core_modules::fetch::PolicySource = {
+        let settings = settings.clone();
+        Arc::new(move || vault::credential_test::policy(&settings.platform()))
+    };
+    let modules_state = core_modules::api::ModulesState::new(
+        records.clone(),
+        authz_state.clone(),
+        vault_emitter.clone(),
+        Arc::new(core_modules::fetch::Fetcher::new(module_egress, module_policy)),
+        Arc::new(core_modules::store::PgBlobs),
+    );
     // Spec p3/05 stage C: tests, platform credentials and the read capability.
     let vault_state = vault::VaultState::new(vault::VaultParts {
         records: records.clone(),
@@ -510,6 +525,7 @@ pub(crate) fn service_observed(
         vault_state,
         webhook_state,
         config_git,
+        modules_state,
     );
     let package_hash = registry.package().hash.clone();
     let body_limit = settings::body_limit(&settings, &tenants);
@@ -557,6 +573,7 @@ pub(crate) fn service_observed(
         .timings(settings::timings(&settings))
         .startup_task(startup::schema_check(db.clone(), migrate_command))
         .startup_task(startup::package_check(db.clone(), package_hash, migrate_command))
+        .startup_task(module_seed::seed_check(db.clone(), migrate_command))
         .startup_task(startup::outbox_partitions(db.clone(), outbox))
         .startup_task(startup::audit_outbox_partitions(db.clone(), audit_outbox))
         .startup_task(startup::stream_check(nats.clone(), migrate_command))

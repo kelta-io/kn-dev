@@ -21,13 +21,14 @@ p1/10): `routes.json` (core's own routes, owner `core`; kn-protocol `edge-route.
 leaves them out, and `kn_core::edge` reads them (see the `edge-routes` step in
 [`schema.md`](schema.md)).
 
-**System modules' packages** (spec p1/04 Q5): `metadata/system-modules/<id>/` holds copies of
-kn-protocol's `packages/system-modules/<id>/` (`scripts/vendor-system-modules.sh` refreshes
-them). A module may carry tenant collections/records and platform content. Core builds its
-checked registry from every compiled module, and its metadata loader installs tenant content
-with the original package identity. The `load-system-module-packages` step checks platform
-content against core's platform
-resources (`core_metadata::checks::platform_package_problems`) and applies it with
+**Seeded modules' packages** (spec p1/04 Q5, spec p4/01 C21): `metadata/modules/<id>/` holds
+copies of kn-protocol's `modules/<id>/` (`scripts/vendor-modules.sh` refreshes them): the module's
+manifest `kn-module.json` and its package document `kn-package.json`, whose `files` are the package
+tree. A module may carry tenant collections/records and platform content. Core builds its checked
+registry from every seeded module, and its metadata loader installs tenant content with the
+original package identity. The `seed-module-registry` step registers each seeded version in the
+platform registry, checks platform content against core's platform resources
+(`core_metadata::checks::platform_package_problems`) and applies it with
 `Loader::apply_package_platform_content` (provenance `package_key` = the module id, owner
 `module:<id>`). Its edge files feed the `edge-routes` and `edge-route-policies` steps.
 

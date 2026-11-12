@@ -61,10 +61,15 @@ pub use store::COMPUTED_ATTRIBUTES;
 pub fn embedded_types() -> &'static CredentialTypes {
     static TYPES: std::sync::LazyLock<CredentialTypes> = std::sync::LazyLock::new(|| {
         let mut rows: Vec<Map<String, Value>> = Vec::new();
-        for package in [
-            include_str!("../../../metadata/system/records/credential-types.json"),
-            include_str!("../../../metadata/system-modules/kn-notify/records/credential-types.json"),
-        ] {
+        // Core's own types, then each seeded module's (kn-notify's `smtp-login`).
+        let seeded = core_modules::seed::modules()
+            .unwrap_or(&[])
+            .iter()
+            .flat_map(|module| module.package.files.iter())
+            .filter(|file| file.path == "records/credential-types.json")
+            .map(|file| file.content.as_str());
+        let core = include_str!("../../../metadata/system/records/credential-types.json");
+        for package in std::iter::once(core).chain(seeded) {
             let document: Value = serde_json::from_str(package).unwrap_or(Value::Null);
             let records = document
                 .get("records")

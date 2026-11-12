@@ -13,6 +13,20 @@ mod tests {
 
     use crate::definitions::embedded;
 
+    /// A file of kn-notify's seeded package document (`metadata/modules/kn-notify/kn-package.json`).
+    fn notify_file(path: &str) -> String {
+        let document: serde_json::Value =
+            serde_json::from_str(include_str!("../../../metadata/modules/kn-notify/kn-package.json")).unwrap();
+        document["files"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|file| file["path"] == path)
+            .and_then(|file| file["content"].as_str())
+            .unwrap()
+            .to_owned()
+    }
+
     /// (key, default as JSON, scopes, exposure, protected): spec p1/04 → Seeded definitions.
     const SEEDED: &[(&str, &str, &str, &str, bool)] = &[
         ("db.tenant-tx.statement-timeout-ms", r#"30000"#, "P T N", "admin", true),
@@ -254,6 +268,8 @@ mod tests {
         ("quota.ui-slot-assignments", r#"1000"#, "P T N", "admin", true),
         // Spec p2/41 → Copy.
         ("quota.ui-messages", r#"5000"#, "P T N", "admin", true),
+        // Spec p4/01 C16.
+        ("quota.module-versions", r#"100"#, "P T N", "admin", true),
         // Spec p2/25 → Budget.
         ("quota.guest-api-calls-per-day", r#"null"#, "N", "admin", true),
         ("quota.guest-records-per-day", r#"null"#, "N", "admin", true),
@@ -418,6 +434,34 @@ mod tests {
         ("config.git.push.max-attempts", r#"3"#, "P", "platform", false),
         ("config.git.push.backoff-seconds", r#"30"#, "P", "platform", false),
         ("config.git.pushes.keep", r#"100"#, "P", "platform", false),
+        // Spec p4/01 C19.
+        ("modules.fetch.connect-timeout-ms", r#"5000"#, "P", "platform", false),
+        ("modules.fetch.timeout-ms", r#"15000"#, "P", "platform", false),
+        ("modules.fetch.deadline-ms", r#"60000"#, "P", "platform", false),
+        ("modules.fetch.max-concurrent", r#"4"#, "P", "platform", false),
+        ("modules.fetch.max-per-minute", r#"30"#, "P T N", "platform", true),
+        ("modules.manifest.max-bytes", r#"262144"#, "P", "platform", false),
+        ("modules.package.max-bytes", r#"4194304"#, "P", "platform", false),
+        ("modules.package.max-files", r#"10000"#, "P", "platform", false),
+        ("modules.ui.max-file-bytes", r#"5242880"#, "P", "platform", false),
+        ("modules.ui.max-bytes", r#"20971520"#, "P", "platform", false),
+        ("modules.ui.max-files", r#"500"#, "P", "platform", false),
+        (
+            "modules.wasm.max-component-bytes",
+            r#"4194304"#,
+            "P T N",
+            "platform",
+            true,
+        ),
+        ("modules.version.max-bytes", r#"67108864"#, "P", "platform", false),
+        ("modules.registry.max-versions", r#"1000"#, "P", "platform", false),
+        (
+            "modules.tenant.max-stored-bytes",
+            r#"268435456"#,
+            "P T N",
+            "platform",
+            true,
+        ),
     ];
 
     /// (key, lands, scopes as Appendix A writes them, default as Appendix A writes it): every
@@ -542,9 +586,7 @@ mod tests {
     /// open egress.
     #[test]
     fn notify_smtp_and_egress_settings_are_guards() {
-        const NOTIFY: &str =
-            include_str!("../../../metadata/system-modules/kn-notify/platform/setting-definitions.json");
-        let file: Value = serde_json::from_str(NOTIFY).unwrap();
+        let file: Value = serde_json::from_str(&notify_file("platform/setting-definitions.json")).unwrap();
         let notify: Vec<Definition> = file["records"]
             .as_array()
             .unwrap()

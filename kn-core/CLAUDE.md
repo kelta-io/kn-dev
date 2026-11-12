@@ -27,7 +27,7 @@ and `docs/query.md`. Migration0017 adds the field source and shared tenant table
 | `crates/core-events` | `emit_config_changed` / `emit_platform_config_changed`, and the `kn_nats::config` re-exports (`ConfigDispatcher`, `ConfigRegistry`, `ConfigDelivery`, `local_echo`) | p1/05 |
 | `crates/core-formula` | Pure P2.16 native/WASM formula engine: opaque compiled handles, schema typing, explicit environment, exact decimal boundary, pinned tzdb and resource limits. No collection/query/check-route integration yet. See its README. | p2/16 |
 | `crates/core-catalogs` | `document_schema` (shared document validator with local/external `$ref` resources and per-resource-set compiled regex reuse; cheap immutable document sharing, with attached resources isolated from the prepared base); `field_types`: `StorageType` (coerce, normalize, column type per storage type), `FieldTypeEntry`, `FieldTypeCatalog` (resolve a key or alias) | p1/03 |
-| `crates/core-modules` | **security path** (CODEOWNERS), the module host's core: spec p4/01 (manifest v2, module versions, the fetch through `kn-egress`, the platform registry and a tenant's own versions, the module seed) and spec p4/02 (service principals, the key ring, the signer). A skeleton until those slices land | p4/01, p4/02 |
+| `crates/core-modules` | **security path** (CODEOWNERS), the module host's core. Spec p4/01: `manifest` (manifest v2: kn-protocol's schema, the cross-references, the source rules `TIER_NOT_ALLOWED`, `RUNTIME_NOT_ALLOWED`, `MODULE_ID_RESERVED`), `package` (the package document, check 1, no platform content in a tenant tier), `ui` (the UI bundle's SRI pins), `fetch` (the fetch-and-pin of a version through `kn-egress`: per-file timeouts and caps, the version's deadline and byte budget, no redirect, no compression, no ambient credential; `Slots`), `store` (the platform registry `module_version*` in a `PlatformTx`, a tenant's own `tenant_module_*` in its `TenantTx`; content-addressed blobs behind `ModuleBlobs`), `api` (`/{slug}/api/module-versions` and `/{slug}/api/admin/module-versions`: rate, quota, storage, slots, audit and `kn.config.module-versions.changed` through the outbox), `seed` (the embedded `metadata/modules/` and its checks), `settings` (the `modules.*` limits, read live). Spec p4/02: service principals, the key ring, the signer | p4/01, p4/02 |
 | `crates/core-model` | `CollectionSpec`/`FieldSpec` (the package format, `schemars` → `schemas/metadata/`), `kernel` (the six kernel collections), `package` (the embedded `metadata/system/` and its parse), `SystemCollectionRegistry` (resolved collections, checks 1–6 and 9), `PlatformResource`, the content hash, `components` (descriptor validation and component/action placement package checks, p2/09); `ui_routes` (the shell's route rows and setup categories, their package checks, run by the registry build, `hub_entries` and its golden; `docs/ui-routes.md`); `registry::setup_grade_permissions` and `no_ordinary_profile_holds_a_setup_grade_permission` (p2/41) | p1/03, p1/11 |
 | `crates/core-metadata` | `Pipeline` (system-collection writes: screen, validate, hooks, store, history, events), `Actor`, `validate`, `store` (generic SQL per definition), `history` (versions, diff, revert), `provenance`, `hooks` + `guards`, `checks` (7, 8), `loader` (the `load-core-metadata-package` step and `Loader::install`) | p1/03 |
 | `crates/kn-core` | `wiring` (the registry, declared platform resources, every hook binding), the `package check` startup task | p1/03 |
@@ -39,7 +39,7 @@ and `docs/query.md`. Migration0017 adds the field source and shared tenant table
 | `crates/kn-core` | `tenancy` (`CoreSegments`, the reserved path segments from the route table, the edge route registry and the issuer base's path; the `warn-tenants-on-edge-segments` migrate step), `config` (the optional bootstrap value `KELTA_AUTH_ISSUER_URI`, `IssuerBase`) | p1/06, p1/10 |
 | `crates/kn-core` | `edge` (the route registry and route policies: the declared routes files, `top_level_segments`, `module_api_prefixes`, the `edge-routes` and `edge-route-policies` migrate steps), `edge::internal` (`GET /internal/edge-routes`, `GET /internal/edge-route-policies`) | p1/10 |
 | `crates/core-metadata` | `message_templates` (shared save/dispatch validator, immutable packaged secret roots across locales, bounded candidate reads with committed versions; public errors use the protocol constraint code, safe identifier-only detail, and syntax detail line plus `meta.line`) | p2/07 |
-| `crates/kn-core` | `system_modules` (the vendored system-module packages `metadata/system-modules/<id>/`, the Core/module tenant graph and provenance installs, and the `load-system-module-packages` platform-content migrate step) | p1/04 Q5, p1/10, p2/07 |
+| `crates/kn-core` | `module_seed` (the distribution's module seed `metadata/modules/<id>/`: the `seed-module-registry` migrate step, which registers each seeded version as `origin: distribution` and applies its package's platform content, and serve's startup task `module registry seed`; the Core/module tenant graph and provenance installs read the seed's packages) | p1/04 Q5, p1/10, p2/07, p4/01 |
 | `crates/core-storage` | user-collection storage (spec p1/07): `naming` (field name → column), `definition` (definition rows as storage reads them, the definition version), `plan` (definition → `kn_db::DdlOp`s), `engine` (applies a plan in the write's `TenantTx`; errors → `StorageError`), `registry` (`UserCollections`, changed only by `collections`/`fields` deliveries), `reconcile` (the `reconcile-collection-tables` step's diff, apply and report) | p1/07 |
 | `crates/core-metadata` | `definitions` (binds the user-definition hooks: `collections` and `fields` rules, effects, delete guards and effects; the error codes), `collections`, `fields`, `define` (`POST /api/collection-definitions`), `collection_schema` (the `collection-definitions` attributes; spec p2/10: `schema`, the generator's JSON Schema of any collection, user collections included, and `schemaHash`; `all`, every active collection's definition in three reads), `resource` (a record as a JSON:API resource, spec p1/08 R7) | p1/07 |
 | `crates/kn-core` | `collections` (`Scopes`, the registry's tenants; the `reconcile-collection-tables` migrate step) | p1/07 |
@@ -265,26 +265,30 @@ Everything goes through `service()` in `src/lib.rs`, explicitly:
   `.health_check(HealthCheck::new("name", || async { … }))`.
 - **Shutdown step:** `.shutdown_step(ShutdownStep::new("name", ShutdownPhase::Storage, …))`.
 
-## Edge routes and system modules
+## Edge routes and the module seed
 
-Spec p1/10 (X1). kn-edge, kn-identity and kn-shell (spec p1/11) have no `migrate` of their own
-in Phase 1, so `kn-core migrate` (and `kn migrate`, which runs these steps) is the one writer of
-their package data.
+Spec p1/10 (X1), spec p4/01 C21–C23. kn-edge, kn-identity, kn-notify and kn-shell have no
+registry writer of their own, so `kn-core migrate` (and `kn migrate`, which runs these steps) is
+the one writer of their package data.
 
 - **Where the data lives.** Core's own routes: `metadata/system/routes.json` (owner `core`; a
-  package's edge files are `core_model::package::EDGE_FILES`, not metadata documents). The system
-  modules: `metadata/system-modules/<id>/`, **copies** of kn-protocol's
-  `packages/system-modules/<id>/`: kn-edge's `package.json`, `platform/setting-definitions.json`,
-  `routes.json`, `route-policies.cedar`; kn-identity's `package.json`,
-  `platform/setting-definitions.json`, `routes.json`; kn-shell's `package.json` (no settings)
-  and `routes.json` (`shell.root` `/`, `shell.assets` `/ui/shell/**`, `shell.pages`
-  `/{slug}/**`; `ui` is therefore an edge segment). Never edit a copy: change
-  kn-protocol first, then run `scripts/vendor-system-modules.sh [<kn-protocol checkout>] [<ref>]`
-  and commit the diff. `system_modules::MODULES` lists every file (`modules_are_the_directory`
-  fails on a file it misses); a new module or file joins it.
-- **Migrate steps** (after `load-core-metadata-package`): `load-system-module-packages` applies
-  each module's platform content (owner `module:<id>`; Phase 1: the `edge` and `identity`
-  setting definitions),
+  package's edge files are `core_model::package::EDGE_FILES`, not metadata documents). The
+  distribution's module seed: `metadata/modules/`, **copies** of kn-protocol's `modules/`:
+  `index.json` lists the seeded ids, and each `<id>/` holds that module's `kn-module.json`
+  (manifest v2, tier `system`) and `kn-package.json` (the package document, whose files
+  are the package tree: `package.json`, `platform/setting-definitions.json`, `routes.json`,
+  `route-policies.cedar`, records). kn-shell's `routes.json` holds `shell.root` `/`,
+  `shell.assets` `/ui/shell/**` and `shell.pages` `/{slug}/**`; `ui` is therefore an edge
+  segment. Never edit a copy: change kn-protocol first, then run
+  `scripts/vendor-modules.sh [<kn-protocol checkout>] [<ref>]` and commit the diff.
+  `crates/core-modules/build.rs` embeds every listed directory, and `core_modules::seed`'s tests
+  check the index is the directory and each manifest pins its package document's bytes.
+- **Migrate steps** (after `load-core-metadata-package`): `seed-module-registry` checks every
+  seeded module, registers each version in the platform registry (`origin: distribution`, one
+  `PlatformTx` per module, `kn.config.module-versions.changed`; the same id and version with other
+  digests fails: bump the version; a version the seed dropped is withdrawn, never deleted), then
+  applies each package's platform content (owner `module:<id>`: the `edge`, `identity` and
+  `notify` setting definitions),
   `edge-routes` replaces each owner's routes in `edge_route` and validates the whole table with
   `kn_routes::validate` in one `PlatformTx` (a refused table commits nothing), and
   `edge-route-policies` compiles the Cedar set strictly and stores it. Each bumps its version and
@@ -347,7 +351,7 @@ Deep dive: [`.claude/docs/settings.md`](.claude/docs/settings.md). Spec p1/04.
   append-only rows. Every kind emits the record event.
 - **Seed rows** are a `records/<collection>.json` file keyed by natural key, never SQL: the
   loader applies them per tenant by the provenance rule and never overwrites a tenant's edit.
-  Every seeded record of core's and the system modules' packages must validate against the schema
+  Every seeded record of core's and the seeded modules' packages must validate against the schema
   its collection serves (`wiring::tests::every_seeded_record_validates_against_its_served_schema`):
   a JSON Schema value of a field whose `schema` is `settings/definition-schema.v1` (a trigger
   type's `runState`, a `configSchema`) uses only that subset, so no `format` beyond `uri`,

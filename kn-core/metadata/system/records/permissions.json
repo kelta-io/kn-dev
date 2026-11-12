@@ -3,6 +3,7 @@
   "records": [
     {"name": "VIEW_SETUP", "displayName": "View Setup", "description": "View the setup and configuration area", "category": "Application Setup", "sortOrder": 10, "setupGrade": true, "platformOnly": false, "dataActions": []},
     {"name": "CUSTOMIZE_APPLICATION", "displayName": "Customize Application", "description": "Modify application metadata, collections, and fields", "category": "Application Setup", "sortOrder": 20, "setupGrade": true, "platformOnly": false, "dataActions": []},
+    {"name": "MANAGE_MODULES", "displayName": "Manage Modules", "description": "Fetch, install, upgrade and remove modules. A module acts with the grants you consent to.", "category": "Application Setup", "sortOrder": 30, "setupGrade": true, "platformOnly": false, "dataActions": []},
     {"name": "MANAGE_USERS", "displayName": "Manage Users", "description": "Create, edit, and deactivate user accounts", "category": "User & Group Management", "sortOrder": 10, "setupGrade": true, "platformOnly": false, "dataActions": []},
     {"name": "MANAGE_GROUPS", "displayName": "Manage Groups", "description": "Create and manage public and private groups", "category": "User & Group Management", "sortOrder": 20, "setupGrade": true, "platformOnly": false, "dataActions": []},
     {"name": "MANAGE_SHARING", "displayName": "Manage Sharing", "description": "Configure organization-wide sharing defaults", "category": "User & Group Management", "sortOrder": 30, "setupGrade": true, "platformOnly": false, "dataActions": []},

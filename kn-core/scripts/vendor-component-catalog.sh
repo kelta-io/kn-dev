@@ -7,6 +7,6 @@ ref="${2:-origin/main}"
 if [[ "$ref" == origin/* ]]; then git -C "$protocol" fetch --quiet origin; fi
 catalog_tmp="$(mktemp)"
 trap 'rm -f "$catalog_tmp"' EXIT
-git -C "$protocol" show "$ref:packages/system-modules/kn-shell/components.json" > "$catalog_tmp"
+git -C "$protocol" show "$ref:packages/core/records/components.json" > "$catalog_tmp"
 cp "$catalog_tmp" metadata/system/records/components.json
 echo "copied component catalog from kn-protocol $(git -C "$protocol" rev-parse "$ref")"

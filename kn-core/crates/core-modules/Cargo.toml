@@ -11,3 +11,44 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+axum.workspace = true
+base64.workspace = true
+bytes.workspace = true
+core-api.workspace = true
+core-authz.workspace = true
+core-events.workspace = true
+core-metadata.workspace = true
+core-model.workspace = true
+core-outbox.workspace = true
+core-settings.workspace = true
+futures.workspace = true
+http.workspace = true
+jiff.workspace = true
+jsonschema.workspace = true
+kn-audit.workspace = true
+kn-db.workspace = true
+kn-egress.workspace = true
+kn-jsonapi.workspace = true
+kn-nats.workspace = true
+kn-outbox.workspace = true
+kn-service.workspace = true
+kn-settings.workspace = true
+semver.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+sqlx.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["sync", "time"] }
+tracing.workspace = true
+url.workspace = true
+uuid.workspace = true
+
+[build-dependencies]
+serde_json.workspace = true
+
+[dev-dependencies]
+rustls.workspace = true
+rustls-pki-types.workspace = true
+tokio = { workspace = true, features = ["macros", "rt", "net", "io-util", "test-util"] }
+tokio-rustls.workspace = true

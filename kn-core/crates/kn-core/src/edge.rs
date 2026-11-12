@@ -2,8 +2,9 @@
 //! Route check; X1).
 //!
 //! Routes are package data: core's own `metadata/system/routes.json` (owner `core`) and each
-//! system module's `routes.json` ([`crate::system_modules`]); the platform Cedar policy set is the
-//! modules' `route-policies.cedar` (Phase 1: kn-edge's). `migrate` is the one writer in Phase 1:
+//! seeded module's `routes.json` (its package document, [`core_modules::seed`], spec p4/01 C22); the
+//! platform Cedar policy set is the modules' `route-policies.cedar` (kn-edge's). `migrate` is the
+//! one writer:
 //!
 //! - [`ROUTES_STEP`] replaces each owner's set in `edge_route`, validates the whole resulting table
 //!   with kn-routes' validator (the one kn-edge runs on every table it fetches), and, when anything
@@ -53,13 +54,26 @@ pub const CORE_ROUTES: &str = include_str!("../../../metadata/system/routes.json
 /// The owner of core's routes.
 pub const CORE_OWNER: &str = core_model::package::CORE;
 
-/// Every declared routes file: (its source, its text), core's first, then the modules' in
-/// [`crate::system_modules::MODULES`] order.
+/// The seeded modules, or none when the seed does not check ([`routes_files`] reports why).
+fn seeded() -> &'static [core_modules::seed::SeedModule] {
+    core_modules::seed::modules().unwrap_or(&[])
+}
+
+/// Every declared routes file: (its source, its text), core's first, then the seeded modules' in
+/// `metadata/modules/index.json` order.
 pub fn route_sources() -> Vec<(String, &'static str)> {
     let mut sources = vec![("metadata/system/routes.json".to_owned(), CORE_ROUTES)];
-    for module in crate::system_modules::MODULES {
-        if let Some(text) = module.routes {
-            sources.push((format!("metadata/system-modules/{}/routes.json", module.id), text));
+    for module in seeded() {
+        if let Some(text) = module.routes() {
+            sources.push((
+                format!(
+                    "metadata/modules/{}/{} › {}",
+                    module.id,
+                    core_modules::seed::PACKAGE_FILE,
+                    core_modules::seed::ROUTES
+                ),
+                text,
+            ));
         }
     }
     sources
@@ -69,14 +83,14 @@ pub fn route_sources() -> Vec<(String, &'static str)> {
 /// for core's, the module id for a module's), and no owner may have two files. Every problem is
 /// listed.
 pub fn routes_files() -> Result<Vec<RoutesFile>, Vec<String>> {
+    let mut problems = core_modules::seed::modules().err().unwrap_or_default();
     let mut owners = vec![CORE_OWNER.to_owned()];
     owners.extend(
-        crate::system_modules::MODULES
+        seeded()
             .iter()
-            .filter(|m| m.routes.is_some())
+            .filter(|m| m.routes().is_some())
             .map(|m| m.id.to_owned()),
     );
-    let mut problems = Vec::new();
     let mut files = Vec::new();
     let mut seen = BTreeSet::new();
     for ((source, text), expected) in route_sources().into_iter().zip(owners) {
@@ -134,12 +148,12 @@ fn api_prefixes(routes: &[Route]) -> BTreeSet<String> {
         .collect()
 }
 
-/// The platform route policies: every system module's `route-policies.cedar`, in module order
-/// (Phase 1: kn-edge's alone).
+/// The platform route policies: every seeded module's `route-policies.cedar`, in index order
+/// (kn-edge's alone).
 pub fn route_policies() -> String {
-    crate::system_modules::MODULES
+    seeded()
         .iter()
-        .filter_map(|m| m.route_policies)
+        .filter_map(core_modules::seed::SeedModule::route_policies)
         .collect::<Vec<_>>()
         .join("\n")
 }
@@ -544,7 +558,8 @@ mod tests {
     /// The declared tables pass the validator the edge runs, and core's routes are the four of
     /// spec p1/10 → Sources, the realtime socket of spec p2/02 and spec p2/01's two mint routes
     /// (tag `credential-issuance`), spec p3/05 C11's platform credential routes (tag
-    /// `session-only`), and spec p3/14 C6's public webhook receiver.
+    /// `session-only`), spec p3/14 C6's public webhook receiver and spec p4/01 C16's module version
+    /// routes.
     #[test]
     fn declared_routes_pass_the_validator() {
         let routes = declared_routes().unwrap();
@@ -567,9 +582,18 @@ mod tests {
                 "core.config.applies.one",
                 "core.config.approvals",
                 "core.api.admin.platform-credentials",
-                "core.api.admin.platform-credential-tests"
+                "core.api.admin.platform-credential-tests",
+                "core.api.module-versions",
+                "core.api.admin.module-versions"
             ]
         );
+        // Spec p4/01 C16, C18, C19: a fetch may take every file's timeout within its deadline; the
+        // registry is a platform admin's on a session.
+        for route in core.iter().filter(|r| r.id.ends_with("module-versions")) {
+            assert_eq!(route.timeouts.read_ms, Some(135_000), "{}", route.id);
+            let admin = route.id.starts_with("core.api.admin.");
+            assert_eq!(route.tags.iter().any(|t| t == "session-only"), admin, "{}", route.id);
+        }
         for route in core {
             assert_eq!(route.base, Base::Root);
             assert!(route.tenant);

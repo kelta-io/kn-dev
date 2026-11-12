@@ -1,0 +1,14 @@
+{
+  "minimal": {
+    "source": "fetched"
+  },
+  "with-ui": {
+    "source": "fetched"
+  },
+  "wasm-hook": {
+    "source": "fetched"
+  },
+  "platform-http": {
+    "source": "registered"
+  }
+}

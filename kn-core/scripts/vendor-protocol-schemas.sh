@@ -67,6 +67,10 @@ files=(
   catalogs/flow-tools.v1.schema.json
   vault/credential-type-schema.v1.schema.json
   vault/envelope-vectors.json
+  module/manifest.v2.schema.json
+  module/package-document.v1.schema.json
+  module/module-version.v1.schema.json
+  ui/ui-bundle-manifest.v1.schema.json
 )
 
 if [[ "$ref" == origin/* ]]; then
@@ -80,6 +84,11 @@ rm -f schemas/config/types/*.v1.schema.json
 while IFS= read -r path; do
   files+=("${path#schemas/}")
 done < <(git -C "$protocol" ls-tree --name-only "$ref" schemas/config/types/ | grep '\.v1\.schema\.json$')
+# The manifest fixtures (spec p4/01 Annex D): core_modules::manifest's tests run each one.
+rm -rf schemas/module/examples
+while IFS= read -r path; do
+  files+=("${path#schemas/}")
+done < <(git -C "$protocol" ls-tree -r --name-only "$ref" schemas/module/examples/)
 
 for file in "${files[@]}"; do
   mkdir -p "schemas/$(dirname "$file")"

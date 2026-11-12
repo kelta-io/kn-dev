@@ -30,6 +30,7 @@ mod tests {
         let mut exceptions = history_exceptions(&[super::migrations()]);
         // The outbox's queue tables are keyed by (partition, seq), not a uuid (spec p1/05 Q29).
         exceptions.extend(kn_outbox::testing::catalog_exceptions());
+        exceptions.extend(crate::testing::module_store_exceptions());
         // The export fence is a lock target with no column and no row (spec p2/20).
         exceptions.extend(
             [Convention::Ids, Convention::Types, Convention::Names]
@@ -154,6 +155,7 @@ mod tests {
             "job_type",
             "list_view",
             "message_template",
+            "module_fetch_budget",
             "outbox",
             "outbox_dead",
             "package_install",
@@ -176,6 +178,9 @@ mod tests {
             "search_retry",
             "setting_value",
             "tenant",
+            "tenant_module_blob",
+            "tenant_module_version",
+            "tenant_module_version_file",
             "trigger_type",
             "ui_input_tenant_head",
             "ui_menu",
@@ -298,6 +303,10 @@ mod tests {
             "list_view",
             "message_template",
             "migrate_once_step",
+            "module_blob",
+            "module_fetch_budget",
+            "module_version",
+            "module_version_file",
             "outbox",
             "outbox_dead",
             "outbox_partition",
@@ -344,6 +353,9 @@ mod tests {
             "setting_platform_value",
             "setting_value",
             "tenant",
+            "tenant_module_blob",
+            "tenant_module_version",
+            "tenant_module_version_file",
             "tier",
             "trigger_type",
             "ui_input_head",
@@ -449,7 +461,7 @@ mod tests {
         };
         let (core_definitions, tiers) = (count("setting-definitions"), count("tiers"));
         let tier_values = count("setting-platform-values");
-        let module_definitions: i64 = crate::system_modules::packages(&crate::wiring::registry().unwrap())
+        let module_definitions: i64 = core_modules::seed::packages(&crate::wiring::registry().unwrap())
             .unwrap()
             .iter()
             .map(|p| core_settings::definitions::of_package(p).len() as i64)
@@ -457,16 +469,31 @@ mod tests {
         assert!(module_definitions > 0, "kn-edge's definitions");
         let definitions = core_definitions + module_definitions;
         let routes = crate::edge::declared_routes().unwrap().len() as i64;
+        // Spec p4/01 C22: one registry row per seeded module, with its files and their blobs.
+        let seed = core_modules::seed::modules().unwrap();
+        let module_versions = seed.len() as i64;
+        let module_files = seed.iter().map(|m| m.files.len() as i64).sum::<i64>();
+        let module_blobs = seed
+            .iter()
+            .flat_map(|m| m.files.iter().map(|f| f.sha256.clone()))
+            .collect::<std::collections::BTreeSet<_>>()
+            .len() as i64;
         let platform_content = [
             ("edge_route".to_owned(), routes),
             ("edge_route_policy".to_owned(), 1),
             ("edge_route_version".to_owned(), 1),
             ("migrate_once_step".to_owned(), 1),
+            ("module_blob".to_owned(), module_blobs),
+            ("module_version".to_owned(), module_versions),
+            ("module_version_file".to_owned(), module_files),
             (
                 "package_platform_resource".to_owned(),
                 definitions + tiers + tier_values,
             ),
-            ("platform_outbox".to_owned(), definitions + tiers + tier_values + 2),
+            (
+                "platform_outbox".to_owned(),
+                definitions + tiers + tier_values + 2 + module_versions,
+            ),
             ("setting_definition".to_owned(), definitions),
             ("setting_platform_value".to_owned(), tier_values),
             ("tier".to_owned(), tiers),

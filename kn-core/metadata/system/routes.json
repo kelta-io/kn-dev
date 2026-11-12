@@ -239,6 +239,38 @@
         "admin",
         "session-only"
       ]
+    },
+    {
+      "id": "core.api.module-versions",
+      "base": "root",
+      "tenant": true,
+      "path": "/api/module-versions/**",
+      "target": {
+        "service": "kn-core"
+      },
+      "auth": "required",
+      "permission": "API_ACCESS",
+      "timeouts": {
+        "readMs": 135000
+      }
+    },
+    {
+      "id": "core.api.admin.module-versions",
+      "base": "root",
+      "tenant": true,
+      "path": "/api/admin/module-versions/**",
+      "target": {
+        "service": "kn-core"
+      },
+      "auth": "required",
+      "permission": "API_ACCESS",
+      "tags": [
+        "admin",
+        "session-only"
+      ],
+      "timeouts": {
+        "readMs": 135000
+      }
     }
   ]
 }

@@ -307,6 +307,9 @@ fn raw_sql_reads_are_the_checked_list() {
             "core-metadata/src/search_index.rs",
             "core-metadata/src/store.rs",
             "core-metadata/src/unique_constraints.rs",
+            // Spec p4/01 C15: the module stores; `/api` serves a version only as the
+            // `module-versions` resource, which holds no tenant record field.
+            "core-modules/src/store.rs",
             "core-query/src/engine.rs",
             "core-search/src/api.rs",
             "core-search/src/backend.rs",

@@ -1,0 +1,554 @@
+//! Manifest v2 (spec p4/01 C1–C7, Annex A): the schema, the cross-references and the rules of
+//! the version's source, checked on the manifest's bytes alone.
+//!
+//! [`check`] runs, in order: JSON, the protocol version (`UNSUPPORTED_PROTOCOL_VERSION`), kn-protocol's
+//! `manifest.v2.schema.json` (one [`Problem::Invalid`] per violation, at its pointer, with the
+//! keyword's constraint code), the cross-references (`unique`, `wasmComponentUnknown`,
+//! `baseUrlRequired`, `baseUrl`'s form) and then [`Source`]'s rules (`TIER_NOT_ALLOWED`,
+//! `RUNTIME_NOT_ALLOWED`, `MODULE_ID_RESERVED`). The schema is the contract: this module reads only
+//! the members its rules need, so a later slice that amends the schema (p4/02 `permissions`, p4/11
+//! the hook and validator fields) changes no code here.
+
+use std::collections::BTreeSet;
+use std::sync::OnceLock;
+
+use serde_json::Value;
+use url::Url;
+
+/// The protocol version this platform runs.
+pub const PROTOCOL_VERSION: u64 = 2;
+
+/// kn-protocol's `schemas/module/manifest.v2.schema.json`, vendored.
+pub const SCHEMA: &str = include_str!("../../../schemas/module/manifest.v2.schema.json");
+
+/// The id prefix only the platform's versions may use (C7).
+pub const PLATFORM_PREFIX: &str = "kn-";
+
+/// The constraint code of an `http` capability without `baseUrl`.
+pub const BASE_URL_REQUIRED: &str = "baseUrlRequired";
+/// The constraint code of a `wasm.component` no `wasmComponents` entry declares.
+pub const WASM_COMPONENT_UNKNOWN: &str = "wasmComponentUnknown";
+
+/// Where a version comes from: what its manifest may declare (C7).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Source {
+    /// The distribution's seed (`kn migrate`): any tier, `native` allowed.
+    Seed,
+    /// The platform operator's registration: `platform` or `tenant`, a `kn-` id allowed.
+    Registered,
+    /// A tenant admin's fetch: `tenant` only, no `kn-` id.
+    Fetched,
+}
+
+/// A manifest's tier (C4).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Tier {
+    /// The distribution's own modules.
+    System,
+    /// A platform module.
+    Platform,
+    /// A tenant-scoped module.
+    Tenant,
+}
+
+impl Tier {
+    /// The wire form.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::System => "system",
+            Self::Platform => "platform",
+            Self::Tenant => "tenant",
+        }
+    }
+
+    /// The tier of `value`.
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "system" => Some(Self::System),
+            "platform" => Some(Self::Platform),
+            "tenant" => Some(Self::Tenant),
+            _ => None,
+        }
+    }
+
+    fn allowed(self, source: Source) -> bool {
+        match source {
+            Source::Seed => true,
+            Source::Registered => self != Self::System,
+            Source::Fetched => self == Self::Tenant,
+        }
+    }
+}
+
+/// A file the manifest pins: a path relative to the manifest's URL and its digest.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Pin {
+    /// The path, relative to the manifest's directory.
+    pub path: String,
+    /// Lower-case hex SHA-256.
+    pub sha256: String,
+}
+
+/// A `wasmComponents[]` entry.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WasmComponent {
+    /// Its key, which a capability's `wasm.component` names.
+    pub key: String,
+    /// The pinned file.
+    pub pin: Pin,
+}
+
+/// A manifest that passed every check.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Manifest {
+    /// `id`.
+    pub id: String,
+    /// `version`.
+    pub version: String,
+    /// `name`.
+    pub name: String,
+    /// `description`.
+    pub description: Option<String>,
+    /// `author`.
+    pub author: Option<String>,
+    /// `tier`.
+    pub tier: Tier,
+    /// `baseUrl`, normalized (C7): its WHATWG serialization without a trailing `/`.
+    pub base_url: Option<String>,
+    /// `package`.
+    pub package: Pin,
+    /// `ui.manifest`.
+    pub ui: Option<Pin>,
+    /// `wasmComponents`.
+    pub wasm_components: Vec<WasmComponent>,
+    /// The manifest as fetched, parsed.
+    pub document: Value,
+}
+
+/// One refusal of a manifest; its pointer is into the manifest.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Problem {
+    /// `422 INVALID_MANIFEST`: `constraint` at `pointer`.
+    Invalid {
+        /// The JSON pointer into the manifest.
+        pointer: String,
+        /// The constraint code (kn-protocol `errors.yaml` → constraints).
+        constraint: &'static str,
+        /// A static, value-free detail.
+        detail: String,
+    },
+    /// `422 UNSUPPORTED_PROTOCOL_VERSION` at `/protocolVersion`.
+    UnsupportedProtocol,
+    /// `422 TIER_NOT_ALLOWED` at `/tier`.
+    TierNotAllowed(Tier),
+    /// `422 RUNTIME_NOT_ALLOWED` at the capability's `/runtime`.
+    RuntimeNotAllowed {
+        /// The capability's `runtime` member.
+        pointer: String,
+    },
+    /// `422 MODULE_ID_RESERVED` at `/id`.
+    IdReserved,
+}
+
+impl Problem {
+    /// The error code.
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::Invalid { .. } => "INVALID_MANIFEST",
+            Self::UnsupportedProtocol => "UNSUPPORTED_PROTOCOL_VERSION",
+            Self::TierNotAllowed(_) => "TIER_NOT_ALLOWED",
+            Self::RuntimeNotAllowed { .. } => "RUNTIME_NOT_ALLOWED",
+            Self::IdReserved => "MODULE_ID_RESERVED",
+        }
+    }
+
+    /// The pointer into the manifest.
+    pub fn pointer(&self) -> &str {
+        match self {
+            Self::Invalid { pointer, .. } | Self::RuntimeNotAllowed { pointer } => pointer,
+            Self::UnsupportedProtocol => "/protocolVersion",
+            Self::TierNotAllowed(_) => "/tier",
+            Self::IdReserved => "/id",
+        }
+    }
+
+    /// The detail: static, never a value of the manifest.
+    pub fn detail(&self) -> String {
+        match self {
+            Self::Invalid { detail, .. } => detail.clone(),
+            Self::UnsupportedProtocol => {
+                format!("The manifest's protocolVersion is not {PROTOCOL_VERSION}, the version this platform runs")
+            }
+            Self::TierNotAllowed(tier) => format!("A module of tier {} cannot be added here", tier.as_str()),
+            Self::RuntimeNotAllowed { .. } => "The native runtime is the platform's own code".to_owned(),
+            Self::IdReserved => "This module id is reserved".to_owned(),
+        }
+    }
+
+    fn invalid(pointer: impl Into<String>, constraint: &'static str, detail: impl Into<String>) -> Self {
+        Self::Invalid {
+            pointer: pointer.into(),
+            constraint,
+            detail: detail.into(),
+        }
+    }
+}
+
+/// The capability lists and the runtimes each allows (C3). Each entry is `(list, key member,
+/// default runtime)`; a `None` default means `runtime` is required.
+const CAPABILITIES: [(&str, &str, Option<&str>); 5] = [
+    ("actions", "key", Some("http")),
+    ("jobs", "key", Some("http")),
+    ("subscriptions", "key", Some("http")),
+    ("hooks", "key", None),
+    ("validators", "key", None),
+];
+
+fn validator() -> Result<&'static jsonschema::Validator, &'static str> {
+    static VALIDATOR: OnceLock<Result<jsonschema::Validator, String>> = OnceLock::new();
+    VALIDATOR
+        .get_or_init(|| {
+            let schema: Value = serde_json::from_str(SCHEMA).map_err(|e| e.to_string())?;
+            jsonschema::draft202012::options()
+                .build(&schema)
+                .map_err(|e| e.to_string())
+        })
+        .as_ref()
+        .map_err(|_| "the vendored manifest schema does not compile")
+}
+
+/// The constraint code of a schema keyword (kn-protocol `errors.yaml` → constraints).
+fn constraint(kind: &jsonschema::error::ValidationErrorKind) -> &'static str {
+    use jsonschema::error::ValidationErrorKind as K;
+    match kind {
+        K::Required { .. } => "required",
+        K::AdditionalProperties { .. } | K::UnevaluatedProperties { .. } | K::FalseSchema => "additionalProperties",
+        K::Pattern { .. } => "pattern",
+        K::Enum { .. } | K::Constant { .. } => "enum",
+        K::Maximum { .. } | K::ExclusiveMaximum { .. } => "maxValue",
+        K::Minimum { .. } | K::ExclusiveMinimum { .. } => "minValue",
+        K::MaxLength { .. } => "maxLength",
+        K::MinLength { .. } => "minLength",
+        K::MaxItems { .. } => "maxItems",
+        K::MinItems { .. } => "minItems",
+        K::UniqueItems => "uniqueItems",
+        K::Format { .. } => "format",
+        K::MultipleOf { .. } => "multipleOf",
+        _ => "type",
+    }
+}
+
+fn escape(name: &str) -> String {
+    name.replace('~', "~0").replace('/', "~1")
+}
+
+/// The schema's violations of `document`, sorted by pointer, one per violation. An unexpected
+/// member is reported at the member itself (Annex D: `unknown-field` at `/metadata`).
+pub fn schema_problems(document: &Value) -> Vec<Problem> {
+    let validator = match validator() {
+        Ok(validator) => validator,
+        Err(detail) => return vec![Problem::invalid("", "type", detail)],
+    };
+    let mut problems: Vec<Problem> = Vec::new();
+    for error in validator.iter_errors(document) {
+        let at = error.instance_path().to_string();
+        let code = constraint(error.kind());
+        match error.kind() {
+            jsonschema::error::ValidationErrorKind::AdditionalProperties { unexpected } => {
+                for name in unexpected {
+                    problems.push(Problem::invalid(
+                        format!("{at}/{}", escape(name)),
+                        code,
+                        "The manifest has a member the schema does not allow",
+                    ));
+                }
+            }
+            jsonschema::error::ValidationErrorKind::Required { .. } => {
+                problems.push(Problem::invalid(at, code, "A required member is missing"));
+            }
+            _ => problems.push(Problem::invalid(at, code, "A value fails the manifest schema")),
+        }
+    }
+    problems.sort_by(|a, b| a.pointer().cmp(b.pointer()));
+    problems.dedup();
+    problems
+}
+
+fn text(document: &Value, name: &str) -> Option<String> {
+    document.get(name).and_then(Value::as_str).map(str::to_owned)
+}
+
+fn pin(value: Option<&Value>) -> Option<Pin> {
+    let value = value?;
+    Some(Pin {
+        path: value.get("path")?.as_str()?.to_owned(),
+        sha256: value.get("sha256")?.as_str()?.to_owned(),
+    })
+}
+
+/// `baseUrl` normalized (C7), or `None` when it is no `https` URL without userinfo, query or
+/// fragment.
+pub fn normalize_base_url(raw: &str) -> Option<String> {
+    let url = Url::parse(raw).ok()?;
+    if url.scheme() != "https"
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.query().is_some()
+        || url.fragment().is_some()
+        || url.host_str().is_none_or(str::is_empty)
+    {
+        return None;
+    }
+    let mut serialized = url.to_string();
+    while serialized.ends_with('/') {
+        serialized.pop();
+    }
+    Some(serialized)
+}
+
+/// A capability entry's runtime: its `runtime`, or the list's default.
+fn runtime<'a>(entry: &'a Value, default: Option<&'a str>) -> Option<&'a str> {
+    entry.get("runtime").and_then(Value::as_str).or(default)
+}
+
+/// Each capability entry with its pointer, its runtime and whether it has a `runtime` member.
+fn capabilities(document: &Value) -> Vec<(String, Option<&str>, bool, &Value)> {
+    let mut entries = Vec::new();
+    for (list, _, default) in CAPABILITIES {
+        for (i, entry) in document
+            .get(list)
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .enumerate()
+        {
+            entries.push((
+                format!("/{list}/{i}"),
+                runtime(entry, default),
+                entry.get("runtime").is_some(),
+                entry,
+            ));
+        }
+    }
+    for (p, port) in document
+        .get("provides")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .enumerate()
+    {
+        for (o, operation) in port
+            .get("operations")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .enumerate()
+        {
+            entries.push((
+                format!("/provides/{p}/operations/{o}"),
+                runtime(operation, Some("http")),
+                operation.get("runtime").is_some(),
+                operation,
+            ));
+        }
+    }
+    entries
+}
+
+/// The second occurrence of a key in `list` (by `member`), at its pointer.
+fn duplicates(document: &Value, list: &str, member: &str, problems: &mut Vec<Problem>) {
+    let mut seen = BTreeSet::new();
+    for (i, entry) in document
+        .get(list)
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .enumerate()
+    {
+        if let Some(key) = entry.get(member).and_then(Value::as_str)
+            && !seen.insert(key)
+        {
+            problems.push(Problem::invalid(
+                format!("/{list}/{i}/{member}"),
+                "unique",
+                "Another entry of this list has the same key",
+            ));
+        }
+    }
+}
+
+/// The cross-references of a schema-valid manifest (C7): unique keys per list, a `wasm.component`
+/// that a `wasmComponents` entry declares, `baseUrl` for an `http` capability, and `baseUrl`'s form.
+pub fn reference_problems(document: &Value) -> Vec<Problem> {
+    let mut problems = Vec::new();
+    for (list, member, _) in CAPABILITIES {
+        duplicates(document, list, member, &mut problems);
+    }
+    duplicates(document, "wasmComponents", "key", &mut problems);
+    duplicates(document, "credentials", "key", &mut problems);
+    duplicates(document, "provides", "port", &mut problems);
+    duplicates(document, "requires", "port", &mut problems);
+    for (p, port) in document
+        .get("provides")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .enumerate()
+    {
+        let mut seen = BTreeSet::new();
+        for (o, operation) in port
+            .get("operations")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .enumerate()
+        {
+            if let Some(op) = operation.get("op").and_then(Value::as_str)
+                && !seen.insert(op)
+            {
+                problems.push(Problem::invalid(
+                    format!("/provides/{p}/operations/{o}/op"),
+                    "unique",
+                    "Another operation of this port has the same op",
+                ));
+            }
+        }
+    }
+    let components: BTreeSet<&str> = document
+        .get("wasmComponents")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|c| c.get("key").and_then(Value::as_str))
+        .collect();
+    let base_url = document.get("baseUrl").and_then(Value::as_str);
+    if let Some(raw) = base_url
+        && normalize_base_url(raw).is_none()
+    {
+        problems.push(Problem::invalid(
+            "/baseUrl",
+            "format",
+            "baseUrl must be an https URL without userinfo, query or fragment",
+        ));
+    }
+    for (pointer, runtime, explicit, entry) in capabilities(document) {
+        if let Some(component) = entry.pointer("/wasm/component").and_then(Value::as_str)
+            && !components.contains(component)
+        {
+            problems.push(Problem::invalid(
+                format!("{pointer}/wasm/component"),
+                WASM_COMPONENT_UNKNOWN,
+                "No wasmComponents entry has this key",
+            ));
+        }
+        if runtime == Some("http") && base_url.is_none() {
+            let at = if explicit {
+                format!("{pointer}/runtime")
+            } else {
+                pointer
+            };
+            problems.push(Problem::invalid(
+                at,
+                BASE_URL_REQUIRED,
+                "An http capability needs the manifest's baseUrl",
+            ));
+        }
+    }
+    problems.sort_by(|a, b| a.pointer().cmp(b.pointer()));
+    problems
+}
+
+/// The rules of `source` (C7) on a manifest that passed the schema and its references.
+pub fn source_problems(document: &Value, source: Source) -> Vec<Problem> {
+    let mut problems = Vec::new();
+    let tier = text(document, "tier")
+        .as_deref()
+        .and_then(Tier::parse)
+        .unwrap_or(Tier::Tenant);
+    if !tier.allowed(source) {
+        problems.push(Problem::TierNotAllowed(tier));
+    }
+    if source != Source::Seed {
+        for (pointer, runtime, _, _) in capabilities(document) {
+            if runtime == Some("native") {
+                problems.push(Problem::RuntimeNotAllowed {
+                    pointer: format!("{pointer}/runtime"),
+                });
+            }
+        }
+    }
+    if source == Source::Fetched
+        && text(document, "id")
+            .as_deref()
+            .is_some_and(|id| id.starts_with(PLATFORM_PREFIX))
+    {
+        problems.push(Problem::IdReserved);
+    }
+    problems
+}
+
+/// Checks a fetched manifest's bytes for `source` (see the module docs). Every problem of the
+/// first failing stage is listed.
+pub fn check(bytes: &[u8], source: Source) -> Result<Manifest, Vec<Problem>> {
+    let document: Value =
+        serde_json::from_slice(bytes).map_err(|_| vec![Problem::invalid("", "type", "The manifest is not JSON")])?;
+    if !document.is_object() {
+        return Err(vec![Problem::invalid("", "type", "The manifest is not a JSON object")]);
+    }
+    if let Some(version) = document.get("protocolVersion").and_then(Value::as_u64)
+        && version != PROTOCOL_VERSION
+    {
+        return Err(vec![Problem::UnsupportedProtocol]);
+    }
+    let problems = schema_problems(&document);
+    if !problems.is_empty() {
+        return Err(problems);
+    }
+    let problems = reference_problems(&document);
+    if !problems.is_empty() {
+        return Err(problems);
+    }
+    let problems = source_problems(&document, source);
+    if !problems.is_empty() {
+        return Err(problems);
+    }
+    typed(document)
+}
+
+/// The typed manifest of a document that passed every check.
+fn typed(document: Value) -> Result<Manifest, Vec<Problem>> {
+    let missing = || vec![Problem::invalid("", "required", "A required member is missing")];
+    let package = pin(document.get("package")).ok_or_else(missing)?;
+    let ui = pin(document.pointer("/ui/manifest"));
+    let wasm_components = document
+        .get("wasmComponents")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|entry| {
+            Some(WasmComponent {
+                key: entry.get("key")?.as_str()?.to_owned(),
+                pin: pin(Some(entry))?,
+            })
+        })
+        .collect();
+    Ok(Manifest {
+        id: text(&document, "id").ok_or_else(missing)?,
+        version: text(&document, "version").ok_or_else(missing)?,
+        name: text(&document, "name").ok_or_else(missing)?,
+        description: text(&document, "description"),
+        author: text(&document, "author"),
+        tier: text(&document, "tier")
+            .as_deref()
+            .and_then(Tier::parse)
+            .unwrap_or(Tier::Tenant),
+        base_url: text(&document, "baseUrl").as_deref().and_then(normalize_base_url),
+        package,
+        ui,
+        wasm_components,
+        document,
+    })
+}
+
+#[cfg(test)]
+mod tests;

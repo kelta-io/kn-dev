@@ -2546,7 +2546,7 @@ async fn the_catalog_and_the_held_rows(pool: PgPoolOptions, connect: PgConnectOp
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
     let entries = body["data"].as_array().unwrap();
-    assert_eq!(entries.len(), 18);
+    assert_eq!(entries.len(), 19);
     let platform_only: Vec<&str> = entries
         .iter()
         .filter(|e| e["attributes"]["platformOnly"] == json!(true))
@@ -2568,7 +2568,7 @@ async fn the_catalog_and_the_held_rows(pool: PgPoolOptions, connect: PgConnectOp
             &h.b
         )
         .await,
-        31
+        32
     );
 }
 
@@ -2789,7 +2789,7 @@ async fn me_reports_the_access_model(pool: PgPoolOptions, connect: PgConnectOpti
     let (status, body) = h.get(&me(&h.b, "permissions"), &h.b, member).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     let system = body["data"]["attributes"]["systemPermissions"].as_object().unwrap();
-    assert_eq!(system.len(), 18, "17 grantable entries and MANAGE_TENANTS: {system:?}");
+    assert_eq!(system.len(), 19, "18 grantable entries and MANAGE_TENANTS: {system:?}");
     assert_eq!(system["VIEW_ALL_DATA"], json!(true));
     assert_eq!(system["MANAGE_USERS"], json!(false));
     let read = json!({"canCreate": false, "canRead": true, "canEdit": false, "canDelete": false});
@@ -3082,6 +3082,7 @@ mod config_git;
 mod config_plan;
 mod lifecycle_builds;
 mod message_templates;
+mod module_versions;
 
 mod identity_security;
 

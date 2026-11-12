@@ -1,9 +1,47 @@
 //! The module host's core (Phase 4). **Security path** (CODEOWNERS; kn-dev CLAUDE.md rule 10):
 //! module-host code.
 //!
-//! - Spec p4/01: manifest v2, the fetch of a module version through `kn-egress`, the platform
-//!   registry and a tenant's own versions, the `module-versions` routes and the distribution's
-//!   module seed.
+//! - Spec p4/01: manifest v2 ([`manifest`]), the package document ([`package`]) and the UI
+//!   bundle ([`ui`]) a version pins, the fetch of a version through `kn-egress` ([`fetch`]), the
+//!   platform registry and a tenant's own versions ([`store`]), the `module-versions` routes
+//!   ([`api`]), the distribution's module seed ([`seed`]) and the `modules.*` settings
+//!   ([`settings`]).
 //! - Spec p4/02: service principals, the key ring and the signer of module calls.
-//!
-//! This is the crate's skeleton: each slice adds its modules here.
+
+pub mod api;
+pub mod fetch;
+pub mod manifest;
+pub mod package;
+pub mod seed;
+pub mod settings;
+pub mod store;
+pub mod ui;
+
+use sha2::{Digest as _, Sha256};
+
+/// Lower-case hex of `bytes`.
+pub(crate) fn hex(bytes: &[u8]) -> String {
+    const DIGITS: &[u8; 16] = b"0123456789abcdef";
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        out.push(char::from(DIGITS[usize::from(byte >> 4)]));
+        out.push(char::from(DIGITS[usize::from(byte & 0x0f)]));
+    }
+    out
+}
+
+/// The lower-case hex SHA-256 of `bytes`: every digest of a module version (C9).
+pub fn sha256_hex(bytes: &[u8]) -> String {
+    hex(&Sha256::digest(bytes))
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn digests_are_lower_case_hex() {
+        assert_eq!(
+            super::sha256_hex(b""),
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        );
+    }
+}

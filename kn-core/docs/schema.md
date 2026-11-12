@@ -214,8 +214,8 @@ snake_case of its name with its storage type's column type; `migrate` checks bot
 8). The full mapping from today's tables, and what the converter does with each, is spec p1/03 →
 Tables. Nothing is seeded by a migration: the `load-core-metadata-package` step installs the core
 package and applies its platform content (the tiers and the setting definitions, spec p1/04);
-`load-system-module-packages`, `edge-routes` and `edge-route-policies` write the system modules'
-definitions, the route table and the route policies (spec p1/10).
+`seed-module-registry` (spec p4/01 C21), `edge-routes` and `edge-route-policies` write the seeded
+modules' versions and definitions, the route table and the route policies (spec p1/10).
 
 **User tables** (spec p1/07 → Storage contract). Each tenant's user collections live in its
 data schema (`tenant.data_schema`, `t_` and the id's 32 hex digits), one table per collection,
@@ -303,6 +303,24 @@ Migration 0064 (kn-dev spec p3/12 C9) adds `title_message`, `title_variant` and 
 `activity_source`: an `entries` source's title from copy, picked by an enum attribute, and its
 second line.
 
+### Module versions (migration 0066, kn-dev spec p4/01)
+
+| Table | Holds |
+|---|---|
+| `module_version` | the platform registry, one row per (`module_id`, `version`): the distribution's seed (`origin` `distribution`, no URL) and the operator's registrations (`registered`, with the manifest's URL); the tier, the manifest as JSON and its digests, the package's and the UI manifest's digests, the total bytes, `withdrawn` |
+| `module_version_file` | each version's files in fetch order (`ordinal`): kind (`manifest`, `package`, `ui-manifest`, `ui-asset`, `wasm`), path, `sha256` and bytes |
+| `module_blob` | the registry's file bytes, keyed by `sha256` |
+| `tenant_module_version`, `tenant_module_version_file`, `tenant_module_blob` | a tenant's own versions (`tier` `tenant` only), as above with `tenant_id` |
+| `module_fetch_budget` | a tenant's fetch window (`modules.fetch.max-per-minute`); its row also serializes the tenant's version writers, so the quota and the stored bytes stay bounded |
+
+The three platform tables have RLS enabled and forced with no policy: only a `PlatformTx` reads
+them, and a tenant's request reads the registry with a labelled platform read. The four tenant
+tables have the forced `tenant_isolation` policy. A blob belongs to one store (no blob is shared
+across tenants or with the platform) and is content-addressed: `module_blob` and the file tables
+are `check_catalog` exceptions to the id convention (`testing::module_store_exceptions`). A file
+row keeps its blob (`ON DELETE RESTRICT`); deleting a version deletes, in the same transaction,
+the blobs no other version of its store references.
+
 ### Security audit (migration 0021, spec p2/11)
 
 | Table | Holds |
@@ -373,7 +391,7 @@ Every tenant table has `tenant_id` → `tenant` `RESTRICT`, `UNIQUE (tenant_id, 
 `platform_user (tenant_id, id)` `RESTRICT`: a user with a credential, a link or a grant is never
 deleted (users are anonymized). The outbox tables are `check_catalog` exceptions through
 `kn_outbox::testing::catalog_exceptions_in`, as core's are. The identity settings are platform content of the kn-identity
-package, which `load-system-module-packages` installs (owner `module:kn-identity`).
+package, which `seed-module-registry` installs (owner `module:kn-identity`).
 
 ## Migrations
 
@@ -411,12 +429,19 @@ Post-migrate steps (`kn_core::migrate::steps(nats, binary, segments)`), in order
      hash differs (one `PlatformTx` per tenant; a failed tenant rolls back alone), then writes
      `package_state`. Its report is JSON lines on stdout; see
      [`metadata-package.md`](metadata-package.md).
-   - `load-system-module-packages` (spec p1/04 Q5; spec p1/10): checks each vendored system
-     module's package (`metadata/system-modules/<id>/`: platform content only; checks 9 and 7
-     against core's platform resources; no setting namespace owned twice), then applies its
-     platform content by the same rule (one `PlatformTx` per resource, provenance under the
-     module's `package_key`, owner `module:<id>`). Phase 1: kn-edge's setting definitions
-     (namespace `edge`). Report: the loader's JSON lines with this step's name.
+   - `seed-module-registry` (spec p4/01 C21–C23; it replaced spec p1/04 Q5's
+     `load-system-module-packages`): checks each module of the distribution's seed
+     (`metadata/modules/<id>/`: the manifest pins the package document's bytes, tier `system`),
+     then its package (platform content only; checks 9 and 7 against core's platform resources;
+     no setting namespace owned twice). In one `PlatformTx` per module it stores the
+     `module_version` row (`origin: distribution`, no URL), its `module_version_file` rows and
+     blobs, and enqueues `kn.config.module-versions.changed` when something changed; the same id
+     and version with other digests fails the step, and a distribution version the seed no
+     longer lists is withdrawn, never deleted. It then applies each package's platform content by
+     the same rule (one `PlatformTx` per resource, provenance under the module's `package_key`,
+     owner `module:<id>`): the `edge`, `identity` and `notify` setting definitions. Report: the
+     loader's JSON lines with this step's name. Serve's startup task `module registry seed` waits
+     until every seeded version is stored with equal digests.
    - `edge-routes` (spec p1/10 → Sources, Validation, Feed): in one `PlatformTx` that first
      takes `SHARE ROW EXCLUSIVE` on `edge_route` and `edge_route_version` (a concurrent
      `migrate` waits; readers do not), replaces each declared owner's set (`core`'s

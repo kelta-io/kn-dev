@@ -21,6 +21,7 @@ use crate::edge::internal::EdgeState;
 use crate::realtime::CoreRealtime;
 use crate::vault::VaultState;
 use crate::webhooks::WebhookState;
+use core_modules::api::ModulesState;
 use kn_service::{RouteEntry, Routes};
 
 /// The state core's handlers share: one part per route module.
@@ -40,6 +41,7 @@ pub struct CoreState {
     vault: VaultState,
     webhooks: WebhookState,
     config_git: crate::config_git::ConfigGit,
+    modules: ModulesState,
 }
 
 impl std::fmt::Debug for CoreState {
@@ -66,6 +68,7 @@ impl CoreState {
         vault: VaultState,
         webhooks: WebhookState,
         config_git: crate::config_git::ConfigGit,
+        modules: ModulesState,
     ) -> Self {
         Self {
             layers,
@@ -82,7 +85,14 @@ impl CoreState {
             vault,
             webhooks,
             config_git,
+            modules,
         }
+    }
+}
+
+impl FromRef<CoreState> for ModulesState {
+    fn from_ref(state: &CoreState) -> Self {
+        state.modules.clone()
     }
 }
 
@@ -187,6 +197,7 @@ fn table(routes: Routes<CoreState>) -> Routes<CoreState> {
     let routes = crate::config_git::add(routes);
     let routes = crate::flow_runs::add(routes);
     let routes = crate::webhooks::add(routes);
+    let routes = core_modules::api::add(routes);
     core_api::routes::add::<CoreState, RecordGate>(routes)
 }
 

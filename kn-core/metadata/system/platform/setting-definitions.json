@@ -4164,6 +4164,27 @@
       }
     },
     {
+      "key": "quota.module-versions",
+      "label": "Module versions",
+      "description": "P4/01 C16, P2/06: the most module versions a tenant keeps in its own store (registry versions do not count). Past it a fetch is 409 QUOTA_EXCEEDED. Empty (null) is unlimited. Counted by core-modules, not by the write engine: module versions are not a collection.",
+      "category": "quota",
+      "schema": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0
+      },
+      "default": 100,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "protected": true
+    },
+    {
       "key": "vault.test.timeout-ms",
       "label": "Credential test timeout",
       "description": "How long one credential test may take, connection included, before it fails TIMEOUT (spec p3/05 C17, C22).",
@@ -4334,6 +4355,255 @@
       ],
       "exposure": "platform",
       "guard": true
+    },
+    {
+      "key": "modules.fetch.connect-timeout-ms",
+      "label": "Module fetch connect timeout",
+      "description": "P4/01 C12: the connect timeout of one module file request through kn-egress; past it the fetch fails MODULE_FETCH_FAILED TIMEOUT.",
+      "category": "modules",
+      "schema": {
+        "type": "integer",
+        "minimum": 500,
+        "maximum": 30000
+      },
+      "default": 5000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "modules.fetch.timeout-ms",
+      "label": "Module fetch request timeout",
+      "description": "P4/01 C12: the total timeout of one module file request, the whole answer included; past it the fetch fails MODULE_FETCH_FAILED TIMEOUT.",
+      "category": "modules",
+      "schema": {
+        "type": "integer",
+        "minimum": 1000,
+        "maximum": 60000
+      },
+      "default": 15000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "modules.fetch.deadline-ms",
+      "label": "Module fetch deadline",
+      "description": "P4/01 C12: the deadline over all files of one module version; past it the fetch fails MODULE_FETCH_FAILED DEADLINE and nothing is stored.",
+      "category": "modules",
+      "schema": {
+        "type": "integer",
+        "minimum": 5000,
+        "maximum": 120000
+      },
+      "default": 60000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "modules.fetch.max-concurrent",
+      "label": "Module fetch slots",
+      "description": "P4/01 C12: concurrent module version fetches per process; a fetch while every slot is busy is 503 SERVICE_UNAVAILABLE with Retry-After.",
+      "category": "modules",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 32
+      },
+      "default": 4,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "modules.fetch.max-per-minute",
+      "label": "Module fetches per minute",
+      "description": "P4/01 C12: a tenant's module version fetches per minute; every admitted fetch counts, failed ones too. Past it: 429 MODULE_FETCH_TOO_SOON with Retry-After. Only the platform admin sets a tenant's value.",
+      "category": "modules",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 600
+      },
+      "default": 30,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "platform",
+      "protected": true
+    },
+    {
+      "key": "modules.manifest.max-bytes",
+      "label": "Module manifest max bytes",
+      "description": "P4/01 C12: the byte cap of a module manifest (kn-module.json); past it the fetch fails MODULE_FETCH_FAILED TOO_LARGE.",
+      "category": "modules",
+      "schema": {
+        "type": "integer",
+        "minimum": 4096,
+        "maximum": 1048576
+      },
+      "default": 262144,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "modules.package.max-bytes",
+      "label": "Module package max bytes",
+      "description": "P4/01 C12: the byte cap of a module's package document; past it the fetch fails MODULE_FETCH_FAILED TOO_LARGE.",
+      "category": "modules",
+      "schema": {
+        "type": "integer",
+        "minimum": 65536,
+        "maximum": 33554432
+      },
+      "default": 4194304,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "modules.package.max-files",
+      "label": "Module package max files",
+      "description": "P4/01 C8: the most files a module's package document may hold; past it INVALID_PACKAGE TOO_MANY_FILES.",
+      "category": "modules",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 40000
+      },
+      "default": 10000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "modules.ui.max-file-bytes",
+      "label": "Module UI file max bytes",
+      "description": "P4/01 C12: the byte cap of one UI bundle file (ui-manifest.json or an asset); past it the fetch fails MODULE_FETCH_FAILED TOO_LARGE.",
+      "category": "modules",
+      "schema": {
+        "type": "integer",
+        "minimum": 4096,
+        "maximum": 16777216
+      },
+      "default": 5242880,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "modules.ui.max-bytes",
+      "label": "Module UI max bytes",
+      "description": "P4/01 C6: the byte cap of a UI bundle, all assets plus ui-manifest.json; past it INVALID_UI_BUNDLE TOO_LARGE.",
+      "category": "modules",
+      "schema": {
+        "type": "integer",
+        "minimum": 65536,
+        "maximum": 104857600
+      },
+      "default": 20971520,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "modules.ui.max-files",
+      "label": "Module UI max files",
+      "description": "P4/01 C6: the most assets a UI bundle's ui-manifest.json may list; past it INVALID_UI_BUNDLE TOO_MANY_FILES.",
+      "category": "modules",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 2000
+      },
+      "default": 500,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "modules.wasm.max-component-bytes",
+      "label": "Module wasm component max bytes",
+      "description": "P4/01 C12, P4/11 install checks: the byte cap of one wasm component a module version pins; past it the fetch fails MODULE_FETCH_FAILED TOO_LARGE. Only the platform admin sets a tenant's value.",
+      "category": "modules",
+      "schema": {
+        "type": "integer",
+        "minimum": 4096,
+        "maximum": 67108864
+      },
+      "default": 4194304,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "platform",
+      "protected": true
+    },
+    {
+      "key": "modules.version.max-bytes",
+      "label": "Module version max bytes",
+      "description": "P4/01 C12: the byte cap of all files of one module version together; past it the fetch fails MODULE_FETCH_FAILED TOO_LARGE.",
+      "category": "modules",
+      "schema": {
+        "type": "integer",
+        "minimum": 65536,
+        "maximum": 268435456
+      },
+      "default": 67108864,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "modules.registry.max-versions",
+      "label": "Module registry max versions",
+      "description": "P4/01 C16: the most versions the platform registry holds; a registration past it is 409 QUOTA_EXCEEDED.",
+      "category": "modules",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 100000
+      },
+      "default": 1000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "modules.tenant.max-stored-bytes",
+      "label": "Tenant module storage max bytes",
+      "description": "P4/01 C12: the bytes a tenant's own module versions may store; a fetch at or past it is 409 MODULE_STORAGE_FULL. Only the platform admin sets a tenant's value.",
+      "category": "modules",
+      "schema": {
+        "type": "integer",
+        "minimum": 1048576,
+        "maximum": 17179869184
+      },
+      "default": 268435456,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "platform",
+      "protected": true
     }
   ]
 }

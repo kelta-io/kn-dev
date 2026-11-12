@@ -43,7 +43,8 @@ pub fn steps(nats: kn_config::Nats, binary: &'static str, segments: CoreSegments
 /// The steps that need only the database, each in its own transactions: slice p1/03's
 /// [`core_metadata::loader::STEP`], which installs the core package into every tenant, then
 /// spec p2/18's [`crate::quota::REMOVE_API_CALL_TIER_SEEDS`], then
-/// slice p1/10's [`crate::system_modules::LOAD_STEP`] (the system modules' platform content),
+/// spec p4/01's [`crate::module_seed::SEED_STEP`] (the seeded module versions, then their packages'
+/// platform content),
 /// [`crate::edge::ROUTES_STEP`] and [`crate::edge::POLICIES_STEP`] (one `PlatformTx` each), then
 /// slice p1/07's [`core_storage::reconcile::STEP`] (one `TenantTx` per tenant), then slice
 /// p1/08's [`crate::collections::RESERVED_NAMES_STEP`], then slice
@@ -54,7 +55,7 @@ pub fn database_steps(segments: CoreSegments) -> Vec<Step> {
     vec![
         load_core_metadata_package(),
         crate::quota::remove_api_call_tier_seeds_step(),
-        crate::system_modules::load_step(Arc::new(print_line)),
+        crate::module_seed::seed_step(Arc::new(print_line)),
         crate::edge::routes_step(Arc::new(print_line)),
         crate::edge::policies_step(Arc::new(print_line)),
         crate::collections::reconcile_step(Arc::new(print_line)),
@@ -496,7 +497,7 @@ mod tests {
                 PROVISION_STREAMS,
                 core_metadata::loader::STEP,
                 crate::quota::REMOVE_API_CALL_TIER_SEEDS,
-                crate::system_modules::LOAD_STEP,
+                crate::module_seed::SEED_STEP,
                 crate::edge::ROUTES_STEP,
                 crate::edge::POLICIES_STEP,
                 core_storage::reconcile::STEP,
@@ -531,7 +532,7 @@ mod tests {
                 PROVISION_STREAMS,
                 core_metadata::loader::STEP,
                 crate::quota::REMOVE_API_CALL_TIER_SEEDS,
-                crate::system_modules::LOAD_STEP,
+                crate::module_seed::SEED_STEP,
                 crate::edge::ROUTES_STEP,
                 crate::edge::POLICIES_STEP,
                 core_storage::reconcile::STEP,

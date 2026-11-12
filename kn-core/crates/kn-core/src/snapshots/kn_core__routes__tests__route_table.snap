@@ -145,6 +145,15 @@ POST /{slug}/api/flow-runs
 GET /{slug}/api/flow-runs/{id}/steps
 GET /{slug}/api/flow-runs/{id}/signals
 POST /{slug}/hooks/{*flow}
+GET /{slug}/api/module-versions
+POST /{slug}/api/module-versions
+GET /{slug}/api/module-versions/{id}
+DELETE /{slug}/api/module-versions/{id}
+GET /{slug}/api/admin/module-versions
+POST /{slug}/api/admin/module-versions
+GET /{slug}/api/admin/module-versions/{id}
+PATCH /{slug}/api/admin/module-versions/{id}
+DELETE /{slug}/api/admin/module-versions/{id}
 POST /{slug}/api/formula-checks
 GET /{slug}/api/{collection}
 POST /{slug}/api/{collection}

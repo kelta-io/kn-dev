@@ -94,7 +94,7 @@ pub fn registry_with(backtrack_limit: impl Into<Live<usize>>) -> Result<SystemCo
     }
 }
 
-/// The embedded core package and the system modules' packages.
+/// The embedded core package and the seeded modules' packages (`core_modules::seed`).
 type Packages = (Package, Vec<Package>);
 
 /// [`Packages`], parsed once per process.
@@ -103,10 +103,7 @@ fn packages() -> Result<Packages, Vec<String>> {
     PACKAGES
         .get_or_init(|| {
             let package = core_model::package::core()?;
-            let modules = crate::system_modules::MODULES
-                .iter()
-                .filter_map(|module| module.package())
-                .collect::<Result<Vec<_>, _>>()?;
+            let modules = core_modules::seed::metadata_packages()?;
             Ok((package, modules))
         })
         .clone()
@@ -188,7 +185,7 @@ fn bind_authorization(
     };
     let builder = references.bind_delete_guards(SystemDefinitionGuard::bind(builder), registry);
     let builder = core_settings::hooks::bind(builder, settings);
-    let modules: Vec<&'static str> = crate::system_modules::MODULES.iter().map(|module| module.id).collect();
+    let modules: Vec<&'static str> = core_modules::seed::index();
     // Kn-dev spec p3/12 C13: a flow.launch's author limit answers before the view's checks.
     let builder = core_authz::author::flow_launch_hooks(builder);
     let builder = core_authz::views::hooks(builder, &modules);
@@ -494,11 +491,7 @@ mod tests {
         let package = core_model::package::core().unwrap();
         let mut resources = platform_resources();
         resources.push(resource);
-        let modules = crate::system_modules::MODULES
-            .iter()
-            .filter_map(|module| module.package())
-            .collect::<Result<Vec<_>, _>>()
-            .unwrap();
+        let modules = core_modules::seed::metadata_packages().unwrap();
         let registry = SystemCollectionRegistry::build_with_modules(
             package,
             modules,

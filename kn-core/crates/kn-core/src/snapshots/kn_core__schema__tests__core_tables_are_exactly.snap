@@ -1,6 +1,5 @@
 ---
 source: crates/kn-core/src/schema.rs
-assertion_line: 55
 expression: "tables.join(\"\\n\")"
 ---
 _kn_migrations_core
@@ -54,6 +53,10 @@ kn_export_catalog_guard
 list_view
 message_template
 migrate_once_step
+module_blob
+module_fetch_budget
+module_version
+module_version_file
 outbox
 outbox_dead
 outbox_partition
@@ -101,6 +104,9 @@ setting_platform_value
 setting_value
 tenant
 tenant_db_role
+tenant_module_blob
+tenant_module_version
+tenant_module_version_file
 tier
 trigger_type
 ui_input_head

@@ -298,6 +298,111 @@ pub(crate) async fn https_server(answer: String) -> (u16, Arc<std::sync::Mutex<V
     (port, heads)
 }
 
+/// The catalog exceptions of the module stores (spec p4/01 C9, C15): a blob is content-addressed,
+/// keyed by its SHA-256 (with its tenant in a tenant's store), and a version's file rows are keyed
+/// by (version, ordinal) and reference their blob by digest. Every other id is a uuid.
+pub(crate) fn module_store_exceptions() -> Vec<kn_db::testing::Exception> {
+    use kn_db::testing::{Convention, Exception};
+    [
+        "module_blob",
+        "tenant_module_blob",
+        "module_version_file",
+        "tenant_module_version_file",
+    ]
+    .into_iter()
+    .map(|table| {
+        Exception::new(
+            table,
+            Convention::Ids,
+            "content-addressed: blobs are keyed by their SHA-256, file rows by (version, ordinal) (spec p4/01 C15)",
+        )
+    })
+    .collect()
+}
+
+/// One answer of [`https_routes`]: the status, the `Content-Type`, the body and a delay before
+/// the answer.
+#[derive(Clone, Debug)]
+pub(crate) struct Served {
+    pub(crate) status: u16,
+    pub(crate) content_type: &'static str,
+    pub(crate) body: Vec<u8>,
+    pub(crate) delay: Duration,
+}
+
+impl Served {
+    /// `200` with `body` as `application/json`.
+    pub(crate) fn json(body: Vec<u8>) -> Self {
+        Self {
+            status: 200,
+            content_type: "application/json",
+            body,
+            delay: Duration::ZERO,
+        }
+    }
+}
+
+/// The routes of [`https_routes`], by path; changed while it serves.
+pub(crate) type ServedRoutes = Arc<std::sync::Mutex<std::collections::HashMap<String, Served>>>;
+
+/// A local HTTPS server on `127.0.0.1` with the test-only `localhost` certificate that answers
+/// each request by its path from `routes` (`404` for any other), one request per connection
+/// (spec p4/01's module host stand-in). Returns its port and the paths it was asked for.
+pub(crate) async fn https_routes(routes: ServedRoutes) -> (u16, Arc<std::sync::Mutex<Vec<String>>>) {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let acceptor = localhost_acceptor();
+    let listener = TcpListener::bind("127.0.0.1:0")
+        .await
+        .unwrap_or_else(|e| panic!("bind: {e}"));
+    let port = listener.local_addr().unwrap_or_else(|e| panic!("addr: {e}")).port();
+    let asked = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let seen = asked.clone();
+    tokio::spawn(async move {
+        loop {
+            let Ok((tcp, _)) = listener.accept().await else {
+                return;
+            };
+            let (acceptor, routes, seen) = (acceptor.clone(), routes.clone(), seen.clone());
+            tokio::spawn(async move {
+                let Ok(mut tls) = acceptor.accept(tcp).await else {
+                    return;
+                };
+                let mut head = Vec::new();
+                let mut buf = [0u8; 1024];
+                while !head.windows(4).any(|w| w == b"\r\n\r\n") {
+                    match tls.read(&mut buf).await {
+                        Ok(0) | Err(_) => return,
+                        Ok(n) => head.extend_from_slice(&buf[..n]),
+                    }
+                }
+                let head = String::from_utf8_lossy(&head).into_owned();
+                let path = head.split_whitespace().nth(1).unwrap_or_default().to_owned();
+                let served = routes.lock().ok().and_then(|routes| routes.get(&path).cloned());
+                if let Ok(mut seen) = seen.lock() {
+                    seen.push(path);
+                }
+                let served = served.unwrap_or(Served {
+                    status: 404,
+                    content_type: "application/json",
+                    body: b"{}".to_vec(),
+                    delay: Duration::ZERO,
+                });
+                tokio::time::sleep(served.delay).await;
+                let answer = format!(
+                    "HTTP/1.1 {} X\r\ncontent-type: {}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
+                    served.status,
+                    served.content_type,
+                    served.body.len()
+                );
+                let _ = tls.write_all(answer.as_bytes()).await;
+                let _ = tls.write_all(&served.body).await;
+                let _ = tls.shutdown().await;
+            });
+        }
+    });
+    (port, asked)
+}
+
 /// The in-memory GitHub of `core_config_git::testing` behind a local HTTPS server (the test-only
 /// `localhost` certificate), so a push goes through core's real egress (spec p3/15 §6: "a local
 /// stand-in"). One request per connection, answered with `connection: close`. Returns its port
