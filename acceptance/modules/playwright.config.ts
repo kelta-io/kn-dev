@@ -1,7 +1,8 @@
 // The acceptance/modules/ suite: black-box specs for Kelta Next's Phase 4 module host (spec
 // p4/README.md). Kelta Next only; see README.md for the environment. One worker: the module
 // fixture (support/module-fixture.mjs) listens on one fixed port that the stack fetches from, and
-// the specs share tenant A and the platform registry.
+// the specs share tenant A and the platform registry. The module UI cases (spec p4/08) drive a
+// browser; UI_SECURE_ORIGINS works as in acceptance/ui-runtime.
 import { defineConfig } from "@playwright/test";
 
 export default defineConfig({
@@ -15,5 +16,11 @@ export default defineConfig({
   reporter: process.env.CI ? [["list"], ["html", { open: "never" }], ["junit"]] : [["list"]],
   use: {
     trace: "retain-on-failure",
+    ...(process.env.UI_SECURE_ORIGINS === "1"
+      ? {
+          channel: "chromium",
+          launchOptions: { args: [`--unsafely-treat-insecure-origin-as-secure=${process.env.UI_BASE_URL}`] },
+        }
+      : {}),
   },
 });

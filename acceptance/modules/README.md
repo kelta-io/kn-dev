@@ -6,7 +6,7 @@ module routes, module UI and the wasm sandbox. Kelta Next only. Every case is de
 `forSlice('p4/NN')` (`support/slices.ts`, the same file as every suite's), so it is tagged `@p4-NN`
 and skips until the stack under test has built that slice.
 
-**Status (2026-11-11):** the module fixture and the cases of four specified slices, which skip
+**Status (2026-11-11):** the module fixture and the cases of five specified slices, which skip
 until each is built. Slice p4/01's 47 ([`specs/p4/01-manifest-registry.md`](../../specs/p4/01-manifest-registry.md),
 §6): `tests/module-versions.spec.ts` (a tenant admin's fetch by URL) and
 `tests/platform-registry.spec.ts` (the platform registry). p4/01 is built, and its 47 passed on a
@@ -14,7 +14,10 @@ local all-in-one Phase 4 test stack (`KN_PHASE=4 KN_SLICES=p4/01`). Slice p4/02'
 (`tests/service-principals.spec.ts`; the 9 that need an install also wait for p4/03). Slice p4/03's
 37 ([`specs/p4/03-install-consent.md`](../../specs/p4/03-install-consent.md), §6):
 `tests/install-consent.spec.ts` (the plan, consent and apply; lifecycle notices; enable, disable,
-upgrade and uninstall). Slice p4/11's 19, below. The other slice extractors add theirs to `tests/`. The suite is in no gate list:
+upgrade and uninstall). Slice p4/11's 19, below. Slice p4/08's 19 ([`specs/p4/08-module-ui.md`](../../specs/p4/08-module-ui.md),
+§6): `tests/module-ui.spec.ts` (module UI files served from the app origin, the plan's UI checks,
+module components in the catalog and the UI manifest, and five browser cases). The other slice
+extractors add theirs to `tests/`. The suite is in no gate list:
 earlier phases' gates leave later-phase cases out by rule, and slice p4/15 adds it to
 `acceptance/gate/p4.yaml` (with the gate runner image's `npm ci` of this suite and `env.sh`'s
 `kn-modules` variables).
@@ -41,6 +44,11 @@ plus `/api/modules`, [`support/module-call.ts`](support/module-call.ts)) and `OI
 A's issuer, `{issuer base}/{tenant A slug}`, as `acceptance/platform/identity-first-access.sh`
 prints it; the public token endpoint, discovery and userinfo checks skip without it,
 [`support/principals.ts`](support/principals.ts)).
+
+Slice p4/08's browser cases (`(browser)` in their titles) read `UI_BASE_URL`, `UI_TENANT_SLUG`,
+`UI_USERNAME` and `UI_PASSWORD` (tenant A's admin, the `API_TOKEN` user), and optionally
+`UI_MEMBER_USERNAME` with `UI_MEMBER_PASSWORD` (the `MEMBER_TOKEN` user) and `UI_SECURE_ORIGINS`, as
+[`support/browser.ts`](support/browser.ts) documents. They skip without the first four.
 
 ## Signed calls (slice p4/02)
 
@@ -72,6 +80,22 @@ scratch field from the System Administrator profile for the case's length (spec 
 the grant afterwards. A permission a case's module defines is named in that module's namespace
 (`ACC_<HEX>__…`, spec p4/03 C7). The install and apply lists are generic record reads, so they filter
 with `filter[moduleId][eq]`.
+
+## Module UI (slice p4/08)
+
+`tests/module-ui.spec.ts` writes each module bundle by hand with
+[`support/ui.ts`](support/ui.ts), as `knModule` would build it (spec p4/08 Annex E): one ES module
+that imports `registerComponent` from `@kn/shell-api`, `useState` from `react` and `jsx` from
+`react/jsx-runtime`, its `ui-manifest.json` with every file pinned, and the package's `components`
+rows. Its options make one fault at a time for the plan's UI checks (spec Annex D). A block renders
+`<p data-testid="acc-module-text">` and calls a hook, so it renders only on the shell's own React.
+`publishModule`'s `uiBundle` option serves such a bundle in place of the default one.
+
+Same-origin UI is for registered versions only (spec p4/08 C1), so most cases need `PLATFORM_*`:
+they register the version in the platform registry, install it in tenant A and remove both
+afterwards. The file route is tenantless (`/ui/modules/{id}/{uiSha256}/`), so the cases request it
+at `API_BASE_URL`'s origin with no credentials. The tampered-file case swaps the asset's bytes in the
+browser (`page.route`), since the stack serves only bytes it pinned.
 
 ## The module fixture
 
@@ -142,3 +166,4 @@ reads this table as `kn-dev:acceptance/modules/<test>`.
 | `tests/service-principals.spec.ts` | `core.modules.signing-jwks`, `core.modules.service-principals` |
 | `tests/install-consent.spec.ts` | `core.modules.install-plan`, `core.modules.registry` |
 | `tests/wasm-runtime.spec.ts` | `core.modules.invocation` |
+| `tests/module-ui.spec.ts` | `core.modules.ui-bundles`, `sdk.plugin-sdk` |
