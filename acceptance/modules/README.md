@@ -14,9 +14,10 @@ local all-in-one Phase 4 test stack (`KN_PHASE=4 KN_SLICES=p4/01`). Slice p4/02'
 (`tests/service-principals.spec.ts`; the 9 that need an install also wait for p4/03). Slice p4/03's
 37 ([`specs/p4/03-install-consent.md`](../../specs/p4/03-install-consent.md), §6):
 `tests/install-consent.spec.ts` (the plan, consent and apply; lifecycle notices; enable, disable,
-upgrade and uninstall). Slice p4/11's 19, below. Slice p4/08's 19 ([`specs/p4/08-module-ui.md`](../../specs/p4/08-module-ui.md),
+upgrade and uninstall). Slice p4/11's 19, below. Slice p4/08's 20 ([`specs/p4/08-module-ui.md`](../../specs/p4/08-module-ui.md),
 §6): `tests/module-ui.spec.ts` (module UI files served from the app origin, the plan's UI checks,
-module components in the catalog and the UI manifest, and five browser cases). The other slice
+the module namespace, module components in the catalog and the UI manifest, and five browser
+cases). The other slice
 extractors add theirs to `tests/`. The suite is in no gate list:
 earlier phases' gates leave later-phase cases out by rule, and slice p4/15 adds it to
 `acceptance/gate/p4.yaml` (with the gate runner image's `npm ci` of this suite and `env.sh`'s
@@ -95,7 +96,8 @@ Same-origin UI is for registered versions only (spec p4/08 C1), so most cases ne
 they register the version in the platform registry, install it in tenant A and remove both
 afterwards. The file route is tenantless (`/ui/modules/{id}/{uiSha256}/`), so the cases request it
 at `API_BASE_URL`'s origin with no credentials. The tampered-file case swaps the asset's bytes in the
-browser (`page.route`), since the stack serves only bytes it pinned.
+browser (`page.route`), since the stack serves only bytes it pinned. The namespace cases use a
+tenant version with no UI, so they need no `PLATFORM_*`.
 
 ## The module fixture
 

@@ -6,7 +6,7 @@
  * `components` rows) and serves it from the module fixture. Same-origin UI is for registered
  * versions only (spec C1), so most cases register the version in the platform registry as the
  * platform admin (`PLATFORM_*`) and install it in tenant A. Each case removes what it made: the
- * install, its views, then the registry and tenant versions.
+ * rows it wrote (views, routes, messages), the install, then the registry and tenant versions.
  *
  * The browser cases (`(browser)` in the title) also need the `UI_*` variables of
  * support/browser.ts and skip without them. One worker runs the file in order
@@ -33,6 +33,7 @@ import { browserConfigured, memberConfigured, recordCspViolations, recordRequest
 import { forSlice } from '../support/slices';
 import { expect } from '../support/test';
 import {
+  DISCLOSURE,
   UI_MODULES,
   appOrigin,
   descriptorOf,
@@ -55,7 +56,7 @@ import {
 /** What one case made, removed after it in reverse order; any outcome is accepted. */
 class Made {
   private readonly installs: string[] = [];
-  private readonly views: string[] = [];
+  private readonly rows: { readonly path: string; readonly client: Client }[] = [];
   private readonly versions: string[] = [];
   private readonly registered: string[] = [];
 
@@ -64,8 +65,13 @@ class Made {
     return id;
   }
 
-  view(id: string): string {
-    this.views.push(id);
+  /** A row the case wrote through the API at `path` (`/api/<type>/<id>`), as `client`. */
+  row(path: string, client: Client = admin): void {
+    this.rows.push({ path, client });
+  }
+
+  view(id: string, client: Client = admin): string {
+    this.row(`/api/ui-views/${id}`, client);
     return id;
   }
 
@@ -80,8 +86,8 @@ class Made {
   }
 
   async drop(request: APIRequestContext): Promise<void> {
-    // Views first: an install whose component a view places cannot be uninstalled (spec C18).
-    for (const id of this.views.splice(0).reverse()) await call(request, admin, 'DELETE', `/api/ui-views/${id}`);
+    // Rows first: an install whose component a view places cannot be uninstalled (spec C18).
+    for (const { path, client } of this.rows.splice(0).reverse()) await call(request, client, 'DELETE', path);
     for (const id of this.installs.splice(0).reverse()) await uninstallQuietly(request, admin, id);
     for (const id of this.versions.splice(0).reverse()) await dropVersionQuietly(request, admin, id);
     if (platformAdmin !== null) {
@@ -118,9 +124,11 @@ interface Registered {
   readonly published: Published;
   readonly ui: ModuleUi;
   readonly versionId: string;
+  /** The registration's document `meta` (spec C2: `disclosure`). */
+  readonly meta: Record<string, unknown>;
 }
 
-type PublishOptions = UiOptions & { readonly packageFiles?: readonly TreeFile[]; readonly name?: string; readonly withComponents?: boolean };
+type PublishOptions = UiOptions & { readonly packageFiles?: readonly TreeFile[]; readonly name?: string };
 
 /** Serves a version of module `id` with a hand-written UI and registers it (spec p4/01 C18). */
 async function register(
@@ -134,7 +142,7 @@ async function register(
   const { published, ui } = publishUi(fixture, id, version, { label: 'p408-registered', ...options });
   const result = await fetchVersion(request, platform, published.url, undefined, REGISTRY);
   const versionId = made.registryVersion(storedOf(result).id);
-  return { published, ui, versionId };
+  return { published, ui, versionId, meta: isRecord(result.body.meta) ? result.body.meta : {} };
 }
 
 /** Installs `versionId` in tenant A and waits until it is active; returns the install's id. */
@@ -180,14 +188,16 @@ function viewName(prefix = 'acc'): string {
   return `${prefix}.${uniqueName('p408').replaceAll('_', '-')}`;
 }
 
-/** `POST /api/ui-views` as `client`; asserts nothing. */
-function postView(request: APIRequestContext, client: Client, name: string, nodes: readonly Json[]): Promise<ApiResult> {
-  return call(request, client, 'POST', '/api/ui-views', {
+/** `POST /api/ui-views` as `client`; asserts nothing, and hands a view it created to cleanup. */
+async function postView(request: APIRequestContext, client: Client, name: string, nodes: readonly Json[]): Promise<ApiResult> {
+  const result = await call(request, client, 'POST', '/api/ui-views', {
     data: {
       type: 'ui-views',
       attributes: { name, displayName: 'Acceptance module UI', active: true, published: true, requiredPermission: null, definition: definition(nodes) },
     },
   });
+  if (result.status === 201) made.view(resourceOf(result).id, client);
+  return result;
 }
 
 /** Creates a published view of tenant A holding `nodes`; returns its id and name. */
@@ -195,7 +205,22 @@ async function createView(request: APIRequestContext, nodes: readonly Json[]): P
   const name = viewName();
   const result = await postView(request, admin, name, nodes);
   expect(result.status, show(result)).toBe(201);
-  return { id: made.view(resourceOf(result).id), name };
+  return { id: resourceOf(result).id, name };
+}
+
+/** A `ui-views` package row: a published view holding only the heading. */
+function packageView(name: string): Json {
+  return { name, displayName: 'Acceptance module view', active: true, published: true, requiredPermission: null, definition: definition([]) };
+}
+
+/** A `ui-routes` row (spec p2/33) that opens view `view` at `path`. */
+function packageRoute(name: string, path: string, view: string): Json {
+  return { name, path, area: 'app', chrome: 'app', title: 'Acceptance module page', enabled: true, sortOrder: 0, target: { kind: 'view', ref: view } };
+}
+
+/** A `ui-messages` row (spec p2/41) of app copy. */
+function packageMessage(key: string): Json {
+  return { key, locale: 'en', area: 'app', text: 'Acceptance copy' };
 }
 
 /** Asserts a `422 VIEW_INVALID` with `meta.diagnostic` (spec p2/29). */
@@ -325,24 +350,33 @@ test.describe('P4.08 module UI', forSlice('p4/08'), () => {
   });
 
   test("a tenant version's UI has no URL on the app origin", async ({ request, moduleFixture }) => {
-    // spec C1 (a), C3
+    // spec C1 (a), C3. The registered version is the control: the route serves it, so the 404s
+    // below are the tenant digest refused, not a route that serves nothing.
+    const origin = appOrigin(admin);
+    const registered = await register(request, moduleFixture, operator(), moduleId());
+    const control = await fetchFile(request, `${origin}${uiDirectory(registered.published)}ui-manifest.json`);
+    expect(control.status, 'the registered version is served').toBe(200);
+
     const id = moduleId();
     const { published, ui } = publishUi(moduleFixture, id, '1.0.0', { label: 'p408-tenant' });
     const stored = storedOf(await fetchVersion(request, admin, published.url));
     made.version(stored.id);
     expect(stored.attributes.source).toBe('tenant');
     expect(stored.attributes.uiSha256).toBe(published.uiSha256);
-    const base = `${appOrigin(admin)}${UI_MODULES}${id}/${published.uiSha256}/`;
-    for (const path of ['ui-manifest.json', ui.bundle.assets[0].path]) {
-      const answer = await fetchFile(request, `${base}${path}`);
-      expect(answer.status, path).toBe(404);
-      expect(answer.body, path).toBe('');
+    expect(published.uiSha256).not.toBe(registered.published.uiSha256);
+    // Under its own id, and under the registered module's id.
+    for (const directory of [`${UI_MODULES}${id}/${published.uiSha256}/`, `${UI_MODULES}${registered.published.id}/${published.uiSha256}/`]) {
+      for (const path of ['ui-manifest.json', ui.bundle.assets[0].path]) {
+        const answer = await fetchFile(request, `${origin}${directory}${path}`);
+        expect(answer.status, `${directory}${path}`).toBe(404);
+        expect(answer.body, `${directory}${path}`).toBe('');
+      }
     }
   });
 
-  test('module ids kn, core and shell are reserved', async ({ request, moduleFixture }) => {
+  test('module ids kn, core, shell, tenant and label are reserved', async ({ request, moduleFixture }) => {
     // spec C24
-    for (const id of ['kn', 'core', 'shell']) {
+    for (const id of ['kn', 'core', 'shell', 'tenant', 'label']) {
       const published = publishModule(moduleFixture, { id, ui: false, label: `p408-${id}` });
       const fetched = await fetchVersion(request, admin, published.url);
       if (fetched.status === 201) made.version(resourceOf(fetched).id);
@@ -364,12 +398,15 @@ test.describe('P4.08 module UI', forSlice('p4/08'), () => {
     const platform = operator();
     const id = moduleId();
     const registered = await register(request, moduleFixture, platform, id);
+    // Registration is the trust decision for every tenant (C2): the operator is told its reach.
+    expect(registered.meta.disclosure).toBe(DISCLOSURE);
     const plan = await planOf(request, admin, { operation: 'install', versionId: registered.versionId });
     expect(blockersOf(plan), show(plan)).toEqual([]);
     expect(section(plan, 'consent').ui).toMatchObject({
       sha256: registered.published.uiSha256,
       runs: 'same-origin',
       components: [{ key: `${id}.widget`, displayName: `Acceptance ${id}.widget`, placements: ['view'] }],
+      disclosure: DISCLOSURE,
     });
 
     const tenantId = moduleId();
@@ -381,7 +418,7 @@ test.describe('P4.08 module UI', forSlice('p4/08'), () => {
   });
 
   test('a bundle that does not fit the shell is a blocker for each problem', async ({ request, moduleFixture }) => {
-    // spec C14, C15, Annex D U1–U7
+    // spec C14, C15, Annex D U1–U9
     const platform = operator();
 
     const bundleId = moduleId();
@@ -426,7 +463,7 @@ test.describe('P4.08 module UI', forSlice('p4/08'), () => {
     const fine = descriptorBlockers.filter((finding) => finding.meta?.key === `${descriptorId}.widget`);
     expect(fine, 'the valid widget has no blocker').toEqual([]);
 
-    // Components with no UI at all, from a tenant's own version (U5 applies to either source).
+    // Components with no UI at all, from a tenant's own version (U7 applies to either source).
     const bare = moduleId();
     const published = publishModule(moduleFixture, {
       id: bare,
@@ -445,34 +482,67 @@ test.describe('P4.08 module UI', forSlice('p4/08'), () => {
     const id = moduleId();
     const own = `${id}.home`;
     const foreign = viewName('acc');
-    const view = (name: string): Json => ({
-      name,
-      displayName: 'Acceptance module view',
-      active: true,
-      published: true,
-      requiredPermission: null,
-      definition: definition([]),
-    });
-    const message = (key: string): Json => ({ key, locale: 'en', area: 'app', text: 'Acceptance copy' });
+    const foreignRoute = `tenant.${id}`;
+    const elsewhere = `${id}.elsewhere`;
     const published = publishModule(moduleFixture, {
       id,
       ui: false,
       label: 'p408-names',
       packageFiles: [
-        records('ui-views', [view(own), view(foreign)]),
-        records('ui-messages', [message(`module.${id}.title`), message('tenant.acc-title')]),
+        records('ui-views', [packageView(own), packageView(foreign)]),
+        records('ui-routes', [packageRoute(own, `/m/${id}`, own), packageRoute(foreignRoute, `/m/${id}/x`, own), packageRoute(elsewhere, `/acc-${id}`, own)]),
+        records('ui-messages', [packageMessage(`module.${id}.title`), packageMessage('tenant.acc-title')]),
         records('components', [descriptorOf('kn.acc-stolen')]),
       ],
     });
     const stored = made.version(storedOf(await fetchVersion(request, admin, published.url)).id);
     const blockers = blockersOf(await planOf(request, admin, { operation: 'install', versionId: stored }));
     expectFinding(blockers, 'MODULE_NAME_NOT_ALLOWED', { type: 'ui-views', key: foreign, file: 'records/ui-views.json' });
+    expectFinding(blockers, 'MODULE_NAME_NOT_ALLOWED', { type: 'ui-routes', key: foreignRoute, file: 'records/ui-routes.json' });
+    expectFinding(blockers, 'MODULE_NAME_NOT_ALLOWED', { type: 'ui-routes', key: elsewhere, file: 'records/ui-routes.json' });
     expectFinding(blockers, 'MODULE_NAME_NOT_ALLOWED', { type: 'ui-messages', key: 'tenant.acc-title', file: 'records/ui-messages.json' });
     expectFinding(blockers, 'MODULE_NAME_NOT_ALLOWED', { type: 'components', key: 'kn.acc-stolen', file: 'records/components.json' });
     for (const key of [own, `module.${id}.title`]) {
       expect(blockers.filter((finding) => finding.meta?.key === key), `${key} is in the namespace`).toEqual([]);
     }
     expect(blockers.filter((finding) => finding.code === 'PACKAGE_TYPE_NOT_ALLOWED'), 'ui types are package-writable').toEqual([]);
+  });
+
+  test("a module's apply writes its namespace, and the tenant's own writes there are refused", async ({ request, moduleFixture }) => {
+    // spec C13, R12: the module's page is its view at its route, and its copy is its messages.
+    const id = moduleId();
+    const home = `${id}.home`;
+    const title = `module.${id}.title`;
+    const published = publishModule(moduleFixture, {
+      id,
+      ui: false,
+      label: 'p408-namespace',
+      packageFiles: [
+        records('ui-views', [packageView(home)]),
+        records('ui-routes', [packageRoute(home, `/m/${id}`, home)]),
+        records('ui-messages', [packageMessage(title)]),
+      ],
+    });
+    const stored = made.version(storedOf(await fetchVersion(request, admin, published.url)).id);
+    await install(request, stored);
+
+    const messages = await call(request, admin, 'GET', `/api/ui-messages?filter[key][eq]=${encodeURIComponent(title)}`);
+    expect(messages.status, show(messages)).toBe(200);
+    expect(resourcesOf(messages).map((row) => row.attributes.text)).toEqual(['Acceptance copy']);
+    const routes = await call(request, admin, 'GET', `/api/ui-routes?filter[name][eq]=${encodeURIComponent(home)}`);
+    expect(routes.status, show(routes)).toBe(200);
+    expect(resourcesOf(routes).map((row) => row.attributes.path)).toEqual([`/m/${id}`]);
+
+    const message = await call(request, admin, 'POST', '/api/ui-messages', {
+      data: { type: 'ui-messages', attributes: { key: `module.${id}.mine`, locale: 'en', text: 'Mine' } },
+    });
+    if (message.status === 201) made.row(`/api/ui-messages/${resourceOf(message).id}`);
+    expectError(message, 400, 'messageKeyReserved', '/data/attributes/key');
+    const route = await call(request, admin, 'POST', '/api/ui-routes', {
+      data: { type: 'ui-routes', attributes: packageRoute(`${id}.mine`, `/m/${id}/mine`, home) },
+    });
+    if (route.status === 201) made.row(`/api/ui-routes/${resourceOf(route).id}`);
+    expectError(route, 400, 'routeNameReserved', '/data/attributes/name');
   });
 
   // ---------------------------------------------------------------------------------------------
@@ -565,8 +635,8 @@ test.describe('P4.08 module UI', forSlice('p4/08'), () => {
     }
   });
 
-  test('an upgrade that breaks a kept component is blocked, and a new key is not', async ({ request, moduleFixture }) => {
-    // spec C17
+  test('an upgrade that breaks a kept component is blocked, and one that adds a key shows the new bundle', async ({ request, moduleFixture }) => {
+    // spec C17, R2
     const platform = operator();
     const id = moduleId();
     const first = await register(request, moduleFixture, platform, id, '1.0.0');
@@ -610,6 +680,12 @@ test.describe('P4.08 module UI', forSlice('p4/08'), () => {
     });
     const plan = await planOf(request, admin, { operation: 'upgrade', installId, versionId: newKey.versionId });
     expect(blockersOf(plan), show(plan)).toEqual([]);
+    // R2: the plan shows the bundle changed (spec p4/03 C25: a new UI bundle is a widening).
+    expect(newKey.published.uiSha256).not.toBe(first.published.uiSha256);
+    const consent = section(plan, 'consent');
+    expect(isRecord(consent.ui) ? consent.ui.sha256 : null).toBe(newKey.published.uiSha256);
+    const widened = Array.isArray(consent.widened) ? consent.widened.filter(isRecord) : [];
+    expect(widened.some((entry) => entry.kind === 'ui'), JSON.stringify(consent.widened)).toBe(true);
   });
 
   test("an uninstall is blocked while a tenant view places the module's component", async ({ request, moduleFixture }) => {
@@ -701,9 +777,12 @@ test.describe('P4.08 module UI', forSlice('p4/08'), () => {
     const view = await createView(request, []);
     await signIn(page, true);
     const urls = recordRequests(page);
+    // The shell has the module's ref (the manifest names it), renders the page, and goes quiet.
+    const manifestRead = page.waitForResponse((reply) => new URL(reply.url()).pathname.endsWith('/api/ui/manifest') && reply.status() === 200);
     await page.goto(viewPath(view.name));
+    await manifestRead;
     await expect(page.getByTestId('view-node-heading')).toBeVisible();
-    await page.waitForTimeout(3_000);
+    await page.waitForLoadState('networkidle');
     const paths = urls.map((url) => new URL(url).pathname);
     expect(paths.filter((path) => path.startsWith(UI_MODULES))).toEqual([]);
     expect(paths.filter((path) => path.includes('/shared-module-'))).toEqual([]);
@@ -733,13 +812,15 @@ test.describe('P4.08 module UI', forSlice('p4/08'), () => {
     await expect(page.getByTestId('view-node-mod-module-unavailable')).toHaveAttribute('role', 'status');
     await expect(page.getByTestId('view-node-heading')).toBeVisible();
     await expect(page.getByTestId('view-node-mod-module-retry')).toBeVisible();
-    await page.waitForTimeout(3_000);
+    await page.waitForLoadState('networkidle');
     expect(documents.count(), 'no reload by itself').toBe(1);
     expect(await page.evaluate(() => (globalThis as unknown as { __accTampered?: boolean }).__accTampered)).toBeUndefined();
 
+    // The ref is unchanged, so Retry reloads the document once (spec C10).
     await page.unroute(tampered);
     await page.getByTestId('view-node-mod-module-retry').click();
     await expect(page.getByTestId('view-node-mod').getByTestId('acc-module-text')).toHaveText(`${installed.key} from the view`);
+    expect(documents.count(), 'Retry reloaded once').toBe(2);
   });
 
   test("(browser) the component catalog shows a module's component and where it comes from", async ({ page, request, moduleFixture }) => {

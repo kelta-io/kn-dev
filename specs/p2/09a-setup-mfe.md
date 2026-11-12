@@ -625,8 +625,9 @@ release notes say so, and the edge logs a warning, once per profile, when an ups
     `modulepreload`.
   - Facades and shell chunks rely on content-hashed names, as in Phase 1.
   - For first-party bundles, file SRI duplicates the content-hashed names. It is kept because
-    Phase 4 module bundles, served from object storage, have only the hash as their pin, and the
-    same tested path serves both.
+    Phase 4 module bundles, served from the platform registry's blobs in Postgres (spec p4/08 C3;
+    object storage is Phase 5), have only the hash as their pin, and the same tested path serves
+    both.
 - **D8. Failure: one reload through Phase 1's guard, then `bundle-unavailable` with Retry.**
   Rollout skew of any kind (a range, a missing file, a hash mismatch between pods) heals on
   reload. A persistent failure stops at the notice, with no loop.
@@ -637,7 +638,8 @@ release notes say so, and the edge logs a warning, once per profile, when an ups
     and says why.
   - Setup code never raises it: B1 fails first.
 - **D10. The same kn-shell image serves the bundle under `/ui/setup/`**, behind one new edge route,
-  which parallels Phase 4's `/ui/modules/{moduleId}/{version}/`. Staging takes no new image.
+  which parallels Phase 4's `/ui/modules/{moduleId}/{uiSha256}/` (spec p4/08 C3, served by
+  kn-core). Staging takes no new image.
 - **D11. `shell.setup-hub` becomes `core.setup-hub`.** A `shell.` key is a page built into the
   shell, and the hub no longer is one. A key's first segment names the package that owns the
   page (`kn.` the catalog, `shell.` the shell, `core.` core); where its code lives is the bundle

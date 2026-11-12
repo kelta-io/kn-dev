@@ -25,6 +25,10 @@ export const SURFACE_RANGE = '^1.0';
 /** The file route's prefix (spec C3). */
 export const UI_MODULES = '/ui/modules/';
 
+/** What same-origin module code can reach, as the plan's `consent.ui` and the registration say it (spec C2). */
+export const DISCLOSURE =
+  "This module's screens run inside Kelta with the full access of whoever opens them, in every workspace that person is signed in to, platform administration included.";
+
 /** One component of a hand-written module bundle. */
 export interface UiComponent {
   /** The key's part after `<moduleId>.` (default key `<moduleId>.<name>`). */
@@ -35,11 +39,11 @@ export interface UiComponent {
   readonly key?: string;
   /** The expose's `kind`, in place of `kind` (a `page` expose, U1). */
   readonly exposeKind?: string;
-  /** False: no expose and no code for it (a descriptor with no expose, U5). Default true. */
+  /** False: no expose and no code for it (a descriptor with no expose, U7). Default true. */
   readonly exposed?: boolean;
-  /** False: no descriptor row for it (an expose with no descriptor, U4). Default true. */
+  /** False: no descriptor row for it (an expose with no descriptor, U6). Default true. */
   readonly described?: boolean;
-  /** Changes its descriptor row (U6, U7, a breaking change, C17). */
+  /** Changes its descriptor row (U8, U9, a breaking change, C17). */
   readonly descriptor?: (row: Json) => Json;
   /** What the block renders before its `label` prop (default: the key). */
   readonly text?: string;
@@ -48,7 +52,7 @@ export interface UiComponent {
 export interface UiOptions {
   /** Default: one block `widget`. */
   readonly components?: readonly UiComponent[];
-  /** Changes the UI manifest's `shared` (U3). */
+  /** Changes the UI manifest's `shared` (U3–U5). */
   readonly shared?: (shared: Json) => Json;
 }
 
@@ -159,21 +163,15 @@ export interface PublishedUi {
   readonly ui: ModuleUi;
 }
 
-/**
- * Serves a version of module `id` with a hand-written UI bundle and, unless `components: false`,
- * its `components` rows in the package (plus `packageFiles`).
- */
+/** Serves a version of module `id` with a hand-written UI bundle, its `components` rows in the package, and `packageFiles`. */
 export function publishUi(
   fixture: ModuleFixture,
   id: string,
   version: string,
-  options: UiOptions & { readonly packageFiles?: readonly TreeFile[]; readonly name?: string; readonly label?: string; readonly withComponents?: boolean } = {},
+  options: UiOptions & { readonly packageFiles?: readonly TreeFile[]; readonly name?: string; readonly label?: string } = {},
 ): PublishedUi {
   const ui = moduleUi(id, version, options);
-  const packageFiles = [
-    ...(options.withComponents === false || ui.descriptors.length === 0 ? [] : [records('components', ui.descriptors)]),
-    ...(options.packageFiles ?? []),
-  ];
+  const packageFiles = [...(ui.descriptors.length === 0 ? [] : [records('components', ui.descriptors)]), ...(options.packageFiles ?? [])];
   const moduleOptions: ModuleOptions = {
     id,
     version,
