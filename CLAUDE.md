@@ -133,17 +133,15 @@ guide and the code disagree, trust the code and fix this guide in the same PR.
     `reports/p2-parity.md`). The Phase 3 exception below took over without a gap, so
     `allow_auto_merge` stays on for kn-identity and kn-edge. `kelta-io/pingora` has no required
     check, so its PRs are merged by hand once their checks pass.
-    **Exception (Craig, 2026-11-09): Phase 3.** "keep going until phase 3 is complete. auto
-    approve everything". Until Phase 3's gate run passes (spec p3/16, `specs/p3/README.md`),
-    Phase 3 slice specs are approved without Craig's review (marked `🟡 Spec reviewed` with this
-    quote), and security PRs merge as under the Phase 2 exception: squash auto-merge once every
-    required check is green, the PR body naming the security paths it touches, CODEOWNERS kept,
-    and security slice specs still reviewed by the reviewer bot. `allow_auto_merge` stays on for
-    kn-identity and kn-edge after the Phase 2 gate until the Phase 3 gate passes. The Phase 4
-    exception below then continues it.
+    **The Phase 3 exception has ended.** It (Craig, 2026-11-09: "keep going until phase 3 is
+    complete. auto approve everything") approved Phase 3 specs without Craig's review and let
+    security PRs merge as under the Phase 2 exception until Phase 3 was complete. Craig closed
+    Phase 3 on 2026-11-12 without a passing gate run ("just pass phase 3 gate as complete. we
+    will catch anything in phase 4"; spec p3/16 §9). The Phase 4 exception below took over
+    without a gap, so `allow_auto_merge` stays on for kn-identity and kn-edge.
     **Exception (Craig, 2026-11-11): Phase 4.** Asked how Phase 4 specs and security PRs are
     approved, Craig chose "Auto-approve everything". Until Phase 4's gate run passes (spec p4/15,
-    `specs/p4/README.md`), the Phase 3 exception's terms apply to Phase 4:
+    `specs/p4/README.md`), the ended Phase 3 exception's terms apply to Phase 4:
     - Phase 4 slice specs are approved without Craig's review, marked `🟡 Spec reviewed` with this
       quote.
     - Security PRs merge by squash auto-merge once every required check is green.
@@ -785,6 +783,8 @@ phase's filenames, rows and visible spec changes accumulate through n, and later
 must identify the exact kn-dev tests commit. The default Phase 1 report remains byte-stable.
 The parity workflow checks every committed phase report/gate and rejects an orphan report.
 Phase 2's gate passed on 2026-11-11 (run 42879191033): `reports/p2-gate.json`, `p2-parity.md`.
+Phase 3 was closed by Craig's decision on 2026-11-12 without a passing gate run: there is no
+`reports/p3-*` file, and the Phase 4 gate re-runs every Phase 3 case (spec p3/16 §9).
 
 The Phase 1 gate (spec p1/12): the gate list `acceptance/gate/p1.yaml` against
 `distribution.yaml`'s platform, both topologies, twice in a row each. The suites are this

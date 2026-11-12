@@ -917,6 +917,13 @@ first, plain git over HTTPS later (spec p2 → Decisions, Q4).
   flows (`record.query`); record retention, legal hold and erasure wait for a tenant that needs
   them; the git connector starts with a fine-grained PAT; OAuth credentials join with their first
   consumer.
+- **Status: closed 2026-11-12 by Craig's decision, without a passing gate run.** Craig: "just pass phase 3 gate as complete. we will catch anything in phase 4".
+  Every slice is built and every Phase 3 case ran in the gate on both topologies. The best runs:
+  all-in-one run 1 passed 1927 of 1927 twice (runs 43074360992 and
+  [43122099218](https://github.com/kelta-io/kn-dev/actions/runs/43122099218)), and split run 1
+  passed 1928 of 1928 once (run 43023081834). No run passed twice in a row on both topologies, so
+  Phase 3 has no parity report. The Phase 4 gate re-runs every Phase 3 case; the open defects are
+  Phase 4 follow-ups (spec [p3/16](specs/p3/16-gate.md) §9).
 
 **Phase 4 — Module host v2 + SDKs**: everything in protocol v2 incl. the **wasm runtime mode**
 (WIT world `kn:extension`, Rust + JS guest SDKs), edge module routing incl.
