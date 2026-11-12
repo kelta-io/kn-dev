@@ -1,6 +1,7 @@
 # P4.06 — Module routes through the edge
 
-> **Status:** 🟡 Spec reviewed (Craig, 2026-11-11: "Auto-approve everything"; drafted 2026-11-11).
+> **Status:** 🔵 Building (2026-11-12: code PRs are open in kn-protocol, kn-sdk-rust, kn-core and kn-edge; none
+> is released or pinned yet). Spec reviewed (Craig, 2026-11-11: "Auto-approve everything"; drafted 2026-11-11).
 > Security slice: the reviewer bot reviewed the spec, and its findings and answers are in §9. Code
 > PRs touch security paths: all of kn-edge (module routes in the tenant document, the
 > `module-routes` handler, the `module` header profile, `cexp`/`cjti` on `sse` routes); kn-sdk-rust
@@ -13,7 +14,7 @@
 > input, the permission check). They merge on green under rule 10's Phase 4 exception, and each
 > PR body names the security paths it touches.
 > **Repos:** kn-core, kn-edge, kn-sdk-rust, kn-protocol, kn-dev (`acceptance/modules/`) ·
-> **Extractor session:** the p4/06 extractor session, 2026-11-11 · **Implementer session:** —
+> **Extractor session:** the p4/06 extractor session, 2026-11-11 · **Implementer session:** the p4/06 implementer session, 2026-11-12
 > **Reference:** `kelta-io/kelta` at `f0d4278`. Trust the code at that SHA over any doc. It shows
 > the jobs, not the shapes: Java compatibility is dropped (Craig, 2026-11-02).
 
