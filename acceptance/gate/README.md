@@ -387,8 +387,8 @@ Budgets are list data (spec p3/16 C6, D4): `timeouts.run` is the minutes one run
 step included. `gate.yml`'s `plan` job reads the selected list and gives each Run step `run`
 minutes and the topology job `2 × run + 45` (preflight and prepare). `verdict.mjs validate`
 requires `run` in a gate list; a milestone's selection leaves it out. `p1.yaml` and `p2.yaml` keep
-the earlier fixed 270; `p3.yaml`'s value and `kn-automation`'s `timeout` are set from its
-diagnostic runs (→ spec p3/16 §9).
+the earlier fixed 270; `p3.yaml` keeps 270 and `kn-automation`'s `timeout` 3600: every
+measured Phase 3 run fit them (→ spec p3/16 §9, Budgets).
 
 ### Phase-aware stack resolution
 

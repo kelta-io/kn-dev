@@ -1,9 +1,11 @@
 # P3.16 — The Phase 3 gate: the cumulative list, the automation suite and its stack, parity v3
 
-> **Status:** 🟡 Spec reviewed (Craig, 2026-11-09: "auto approve everything"); drafted 2026-11-09.
-> Implementation in progress (2026-11-10): the list, the runner and workflow changes and parity
-> (C1–C3, C6, the C7 tooling), the automation suite's secrets (C2, kelta-io/kn-dev#478), the
-> stand-in overlays and `pin --phase` (C4, C5), the Phase 3 pin. Not yet: the gate runs and the exit (→ §9).
+> **Status:** ✅ Closed 2026-11-12 by Craig's decision, without a passing gate run: "just pass phase 3 gate as complete. we will catch anything in phase 4".
+> Spec reviewed (Craig, 2026-11-09: "auto approve everything"); drafted 2026-11-09. Built: the list,
+> the runner and workflow changes and parity (C1–C3, C6, the C7 tooling), the automation suite's
+> secrets (C2, kelta-io/kn-dev#478), the stand-in overlays and `pin --phase` (C4, C5), the Phase 3
+> pin. No Phase 3 run passed twice on both topologies, so no `reports/p3-*` file exists (→ §9, The
+> gate runs and the close).
 > Not a security slice: no path of CLAUDE.md rule 10 changes. Its exit ends the Phase 3 security
 > auto-merge exception. The Phase 4 exception (Craig, 2026-11-11) continues it until the Phase 4 gate.
 > **Repos:** kn-dev (`acceptance/gate/`, `scripts/gate.sh`, `scripts/distribution.py`,
@@ -241,3 +243,40 @@ pairs passing, merged into `reports/p3-gate.json`. Its tooling has these tests.
   sign-in flood waits for every replica, and route walks take the first `h1` (#501). Re-pinned
   `phase-3` with kn-shell v0.9.3; every other pin and `gate.nodeSdk` (run 42965130228, artifact
   13831320686, valid until 2026-12-11) are unchanged.
+- **The gate runs and the close.** Every Phase 3 run on the `phase-3` pins, by `gate.yml` run:
+
+  | Run | all-in-one | split |
+  |---|---|---|
+  | 42792937911 (pin push) | stopped before `up`: Node SDK preparation | the same |
+  | 42942791189 (diagnostic) | run 1 1887 of 1926 | run 1 1897 of 1927 |
+  | 42976224571 (#499 push) | run 1 1925 of 1927 | run 1 1925 of 1927 |
+  | 42999834205 (`a950483`) | run 1 1926 of 1927 | run 1 1927 of 1928 |
+  | 43023081834 (`8153141`) | run 1 1925 of 1927 | run 1 passed, run 2 1927 of 1928 |
+  | 43074360992 (`2375fd1`) | run 1 passed, run 2 stopped: GitHub Actions incident | run 1 1927 of 1928 |
+  | 43122099218 (#511 push, kn-shell v0.9.3) | run 1 passed 1927 of 1927, run 2 1924 of 1927 | run 1 1925 of 1928 |
+
+  After the diagnostic run, each failing run failed on one to three cases. Most causes found were
+  fixed in the suites (#496, #500, #501, #502, kelta-io/kn-dev#516) or in released services
+  (kn-core v0.49.0, kn-shell v0.9.2 and v0.9.3). Run 43122099218 attempt 2 was
+  cancelled when Craig closed the phase. The last run's failures:
+  - Split: the edge answered `503` to every tenant API call for 87 s. Its config backstop reloaded
+    the tenant policies, then one settings read to a slow kn-core replica failed. kn-sdk-rust
+    v0.27.1's backstop then calls the edge's invalidation, which closes every tenant's follower
+    until the next backstop period or config event (`crates/kn-nats/src/config.rs`; kn-edge
+    `TenantPolicies::load_all`).
+  - All-in-one: a sign-in met `503` for about 8 s while `rate_authority FOR UPDATE` waited 7.6 s.
+    That wait recurs every ~22 min 42 s. The run monitor's filter was also lost while the shell
+    re-read the manifest five times in 6 s.
+
+  By then `main`'s `kn/Cargo.toml` pinned Phase 4 releases (kelta-io/kn-dev#514), so no Phase 3
+  product fix could reach the gate's pins. Craig closed the phase on 2026-11-12: "just pass phase 3 gate as complete. we will catch anything in phase 4". The
+  Phase 4 gate list is cumulative and runs every Phase 3 case again. The three defects above are
+  Phase 4 follow-ups: retry a failed config backstop instead of closing authorization for a whole
+  period; find what holds `rate_authority` for 7 s; keep a list's filter across a manifest re-read.
+  The parity tool's Phase 3 reader (C7) stays, and no `reports/p3-gate.json`, frozen mapping or
+  `p3-parity.md` is committed: `parity.py --exit` and the `parity` workflow refuse a gate that did
+  not pass, and the Phase 3 rows turn green with the Phase 4 report.
+- **Budgets (C6) as measured.** Run 42976224571's run 1 took 160.5 min (all-in-one) and 165.1 min
+  (split); `kn-automation` took 1481 s and 1422 s. The rule's values would be 248 min and 2222 s.
+  Every measured run fits the list's current 270 min and 3600 s, so `p3.yaml` keeps them: no gate
+  run validated a change.
