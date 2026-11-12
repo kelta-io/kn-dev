@@ -581,23 +581,28 @@ async fn work_lookup_binds_exact_id_and_malformed_paths_use_no_id_collection_adm
     assert_eq!(bad.json()["errors"][0]["source"]["parameter"], "tenantId");
 }
 
+/// A PAT's or a module principal's token (kn-dev spec p4/02 C18: `amr` `service`) issues no claim
+/// link, invitation or password reset, and reads no delivery work: kn-identity admits `oidc` only.
 #[sqlx::test(migrations = false)]
-async fn signed_pat_origin_is_refused_before_core_or_target_on_every_issuance_and_work_route(
+async fn signed_pat_or_service_origin_is_refused_before_core_or_target_on_every_issuance_and_work_route(
     pool: PgPoolOptions,
     connect: PgConnectOptions,
 ) {
     let s = stack(pool, connect).await;
     let caller = fixture_command_manager(&s).await;
     s.h.core.track_principal_reads(0);
-    for (method, path, kind) in [
+    for ((method, path, kind), amr) in [
         ("POST", "/acme/user-invitations", Some("user-invitations")),
         ("POST", "/acme/admin-password-resets", Some("admin-password-resets")),
         ("POST", "/acme/claim-links", Some("claim-links")),
         ("GET", "/acme/user-delivery-work/bad", None),
-    ] {
+    ]
+    .into_iter()
+    .flat_map(|route| ["pat", "service"].map(|amr| (route, amr)))
+    {
         let signed = s.h.assertion(s.tenant, Some(caller.user_id), method, path);
         let mut claims = claims_of(&signed);
-        claims["amr"] = json!("pat");
+        claims["amr"] = json!(amr);
         let signed = s.h.signer.sign_claims(&claims);
         let mut request = s
             .http
@@ -608,7 +613,7 @@ async fn signed_pat_origin_is_refused_before_core_or_target_on_every_issuance_an
                 .header("content-type", "application/vnd.api+json")
                 .body(json!({"data":{"type":kind,"attributes":{"userId":Uuid::now_v7()}}}).to_string());
         }
-        assert_eq!(request.send().await.unwrap().status(), 403);
+        assert_eq!(request.send().await.unwrap().status(), 403, "{amr} {method} {path}");
     }
     assert!(s.h.core.security_requests().is_empty());
     assert_eq!(s.h.core.peak_principal_reads(), 0);
