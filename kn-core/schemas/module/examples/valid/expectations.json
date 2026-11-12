@@ -10,5 +10,8 @@
   },
   "platform-http": {
     "source": "registered"
+  },
+  "with-permissions": {
+    "source": "fetched"
   }
 }

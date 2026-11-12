@@ -64,7 +64,11 @@ fn expectations(kind: &str) -> serde_json::Map<String, Value> {
 #[test]
 fn annex_d_fixtures() {
     let invalid = expectations("invalid");
-    assert_eq!(invalid.len(), 16, "Annex D lists 16 fixtures");
+    assert_eq!(
+        invalid.len(),
+        19,
+        "Annex D lists 16 fixtures; spec p4/02 C15a adds the three permissions ones"
+    );
     for (name, want) in &invalid {
         let raw = std::fs::read(examples("invalid").join(format!("{name}.json"))).unwrap();
         let source = source_of(want["source"].as_str().unwrap());
@@ -307,5 +311,114 @@ fn protocol_and_shape_come_first() {
     // A detail never quotes the manifest.
     for problem in &found {
         assert!(!problem.detail().contains("Bad"), "{problem:?}");
+    }
+}
+
+/// Spec p4/02 C15a: `permissions` is closed and bounded by the schema, and the code checks refuse
+/// `API_ACCESS` in `system`, a second `objects` entry for a collection and a second `fields` entry
+/// for a field; a manifest without `permissions` asks for none.
+#[test]
+fn permissions_shape() {
+    let with = |permissions: Value| {
+        let mut document = base("tenant");
+        document["permissions"] = permissions;
+        problems(&document, Source::Fetched)
+    };
+    assert!(problems(&base("tenant"), Source::Fetched).is_empty());
+    assert!(with(json!({})).is_empty());
+    let granted = json!({
+        "system": ["VIEW_SETUP", "MANAGE_DATA"],
+        "objects": [
+            { "collection": "gadgets", "actions": ["read", "create", "edit", "delete"] },
+            { "collection": "widgets", "actions": ["read"] }
+        ],
+        "fields": [
+            { "collection": "gadgets", "field": "cost", "visibility": "READ_ONLY" },
+            { "collection": "widgets", "field": "cost", "visibility": "HIDDEN" }
+        ]
+    });
+    assert!(with(granted).is_empty());
+    let many = |n: usize, entry: &dyn Fn(usize) -> Value| Value::Array((0..n).map(entry).collect());
+    for (permissions, pointer, constraint) in [
+        (
+            json!({ "system": ["API_ACCESS"] }),
+            "/permissions/system/0",
+            API_ACCESS_IMPLIED,
+        ),
+        (
+            json!({ "system": ["VIEW_SETUP", "VIEW_SETUP"] }),
+            "/permissions/system",
+            "uniqueItems",
+        ),
+        (json!({ "system": ["view_setup"] }), "/permissions/system/0", "pattern"),
+        (json!({ "system": ["*"] }), "/permissions/system/0", "pattern"),
+        (
+            json!({ "system": many(51, &|i| json!(format!("P_{i}"))) }),
+            "/permissions/system",
+            "maxItems",
+        ),
+        (json!({ "roles": [] }), "/permissions/roles", "additionalProperties"),
+        (
+            json!({ "objects": [{ "collection": "gadgets", "actions": [] }] }),
+            "/permissions/objects/0/actions",
+            "minItems",
+        ),
+        (
+            json!({ "objects": [{ "collection": "gadgets", "actions": ["read", "read"] }] }),
+            "/permissions/objects/0/actions",
+            "uniqueItems",
+        ),
+        (
+            json!({ "objects": [{ "collection": "gadgets", "actions": ["all"] }] }),
+            "/permissions/objects/0/actions/0",
+            "enum",
+        ),
+        (
+            json!({ "objects": [{ "collection": "*", "actions": ["read"] }] }),
+            "/permissions/objects/0/collection",
+            "pattern",
+        ),
+        (
+            json!({ "objects": [
+                { "collection": "gadgets", "actions": ["read"] },
+                { "collection": "gadgets", "actions": ["edit"] }
+            ] }),
+            "/permissions/objects/1/collection",
+            "unique",
+        ),
+        (
+            json!({ "objects": many(201, &|i| json!({ "collection": format!("c{i}"), "actions": ["read"] })) }),
+            "/permissions/objects",
+            "maxItems",
+        ),
+        (
+            json!({ "fields": [{ "collection": "gadgets", "field": "cost", "visibility": "VISIBLE" }] }),
+            "/permissions/fields/0/visibility",
+            "enum",
+        ),
+        (
+            json!({ "fields": [{ "collection": "gadgets", "field": "cost" }] }),
+            "/permissions/fields/0",
+            "required",
+        ),
+        (
+            json!({ "fields": [
+                { "collection": "gadgets", "field": "cost", "visibility": "READ_ONLY" },
+                { "collection": "gadgets", "field": "cost", "visibility": "HIDDEN" }
+            ] }),
+            "/permissions/fields/1/field",
+            "unique",
+        ),
+        (
+            json!({ "fields": many(501, &|i| json!({ "collection": "gadgets", "field": format!("f{i}"), "visibility": "HIDDEN" })) }),
+            "/permissions/fields",
+            "maxItems",
+        ),
+    ] {
+        let found = with(permissions.clone());
+        assert!(
+            invalid_at(&found, pointer, constraint),
+            "{permissions}: want {constraint} at {pointer}, got {found:?}"
+        );
     }
 }

@@ -90,5 +90,23 @@
     "source": "fetched",
     "code": "MODULE_ID_RESERVED",
     "pointer": "/id"
+  },
+  "permissions-api-access": {
+    "source": "fetched",
+    "code": "INVALID_MANIFEST",
+    "constraint": "apiAccessImplied",
+    "pointer": "/permissions/system/1"
+  },
+  "permissions-duplicate-collection": {
+    "source": "fetched",
+    "code": "INVALID_MANIFEST",
+    "constraint": "unique",
+    "pointer": "/permissions/objects/1/collection"
+  },
+  "permissions-duplicate-field": {
+    "source": "fetched",
+    "code": "INVALID_MANIFEST",
+    "constraint": "unique",
+    "pointer": "/permissions/fields/1/field"
   }
 }

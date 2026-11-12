@@ -4,7 +4,8 @@
 //! [`check`] runs, in order: JSON, the protocol version (`UNSUPPORTED_PROTOCOL_VERSION`), kn-protocol's
 //! `manifest.v2.schema.json` (one [`Problem::Invalid`] per violation, at its pointer, with the
 //! keyword's constraint code), the cross-references (`unique`, `wasmComponentUnknown`,
-//! `baseUrlRequired`, `baseUrl`'s form) and then [`Source`]'s rules (`TIER_NOT_ALLOWED`,
+//! `baseUrlRequired`, `baseUrl`'s form, and spec p4/02 C15a's `permissions` keys: `unique`,
+//! `apiAccessImplied`) and then [`Source`]'s rules (`TIER_NOT_ALLOWED`,
 //! `RUNTIME_NOT_ALLOWED`, `MODULE_ID_RESERVED`). The schema is the contract: this module reads only
 //! the members its rules need, so a later slice that amends the schema (p4/02 `permissions`, p4/11
 //! the hook and validator fields) changes no code here.
@@ -28,6 +29,11 @@ pub const PLATFORM_PREFIX: &str = "kn-";
 pub const BASE_URL_REQUIRED: &str = "baseUrlRequired";
 /// The constraint code of a `wasm.component` no `wasmComponents` entry declares.
 pub const WASM_COMPONENT_UNKNOWN: &str = "wasmComponentUnknown";
+/// The constraint code of `API_ACCESS` in `permissions.system` (spec p4/02 C15a): every service
+/// principal holds it, so it is never declared.
+pub const API_ACCESS_IMPLIED: &str = "apiAccessImplied";
+/// The permission every service principal holds (spec p4/02 C15a).
+const API_ACCESS: &str = "API_ACCESS";
 
 /// Where a version comes from: what its manifest may declare (C7).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -377,13 +383,68 @@ fn duplicates(document: &Value, list: &str, member: &str, problems: &mut Vec<Pro
     }
 }
 
+/// The `permissions` keys (spec p4/02 C15a): no `API_ACCESS` in `system`, one `objects` entry per
+/// collection and one `fields` entry per field of a collection.
+fn permission_problems(document: &Value, problems: &mut Vec<Problem>) {
+    let Some(permissions) = document.get("permissions") else {
+        return;
+    };
+    let list = |name: &str| {
+        permissions
+            .get(name)
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .enumerate()
+    };
+    for (i, name) in list("system") {
+        if name.as_str() == Some(API_ACCESS) {
+            problems.push(Problem::invalid(
+                format!("/permissions/system/{i}"),
+                API_ACCESS_IMPLIED,
+                "API_ACCESS is always granted and is never listed",
+            ));
+        }
+    }
+    let mut collections = BTreeSet::new();
+    for (i, grant) in list("objects") {
+        if let Some(collection) = grant.get("collection").and_then(Value::as_str)
+            && !collections.insert(collection)
+        {
+            problems.push(Problem::invalid(
+                format!("/permissions/objects/{i}/collection"),
+                "unique",
+                "Another objects entry names this collection",
+            ));
+        }
+    }
+    let mut fields = BTreeSet::new();
+    for (i, grant) in list("fields") {
+        let key = (
+            grant.get("collection").and_then(Value::as_str),
+            grant.get("field").and_then(Value::as_str),
+        );
+        if let (Some(_), Some(_)) = key
+            && !fields.insert(key)
+        {
+            problems.push(Problem::invalid(
+                format!("/permissions/fields/{i}/field"),
+                "unique",
+                "Another fields entry names this field",
+            ));
+        }
+    }
+}
+
 /// The cross-references of a schema-valid manifest (C7): unique keys per list, a `wasm.component`
-/// that a `wasmComponents` entry declares, `baseUrl` for an `http` capability, and `baseUrl`'s form.
+/// that a `wasmComponents` entry declares, `baseUrl` for an `http` capability, `baseUrl`'s form,
+/// and the `permissions` keys (spec p4/02 C15a).
 pub fn reference_problems(document: &Value) -> Vec<Problem> {
     let mut problems = Vec::new();
     for (list, member, _) in CAPABILITIES {
         duplicates(document, list, member, &mut problems);
     }
+    permission_problems(document, &mut problems);
     duplicates(document, "wasmComponents", "key", &mut problems);
     duplicates(document, "credentials", "key", &mut problems);
     duplicates(document, "provides", "port", &mut problems);
