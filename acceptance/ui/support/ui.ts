@@ -197,7 +197,8 @@ export async function submitSignInForm(page: Page, who: Credentials): Promise<vo
     throw new Error('UI_USERNAME and UI_PASSWORD are required (see README.md)');
   }
   // kn-identity answers the form 503 while it is busy; the refused attempt changed nothing, so
-  // sign-in starts again, as a person would. Two more tries; any other answer goes on.
+  // sign-in starts again, as a person would, backing off 1, 2, then 4 s for five more tries (about
+  // 15 s): kn-identity stayed busy for 8 s in gate 43122099218 (all-in-one). Any other answer goes on.
   for (let attempt = 1; ; attempt++) {
     // The login page's own start can meet the same busy 503 at the authorize endpoint (gate
     // 42808228438, split: a database stall); the browser then stays on that answer, so sign-in
@@ -222,9 +223,9 @@ export async function submitSignInForm(page: Page, who: Credentials): Promise<vo
       .first()
       .waitFor({ state: 'visible', timeout: 45_000 })
       .then(() => 'shown' as const);
-    if ((await Promise.race([shown, busy])) === 'busy' && attempt < 3) {
+    if ((await Promise.race([shown, busy])) === 'busy' && attempt < 6) {
       shown.catch(() => undefined);
-      await new Promise((resolve) => setTimeout(resolve, 1000));
+      await new Promise((resolve) => setTimeout(resolve, Math.min(1000 * 2 ** (attempt - 1), 4000)));
       continue;
     }
     await shown;
@@ -239,8 +240,8 @@ export async function submitSignInForm(page: Page, who: Credentials): Promise<vo
       { timeout: 60_000 },
     );
     await page.locator('#submit').click();
-    if ((await answered).status() !== 503 || attempt === 3) break;
-    await new Promise((resolve) => setTimeout(resolve, 1000));
+    if ((await answered).status() !== 503 || attempt === 6) break;
+    await new Promise((resolve) => setTimeout(resolve, Math.min(1000 * 2 ** (attempt - 1), 4000)));
   }
 }
 
