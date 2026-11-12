@@ -742,9 +742,10 @@ a test checks it (§6).
 - **The cache needs no invalidation.** Its keys are content digests: a new version has a new
   digest, and an unused entry ages out. Rule 3 governs the bindings, not this cache.
 - **Bindings are configuration, and they follow rule 3.**
-  - Slice 03's apply writes one row per wasm capability of an enabled install, in the install's
-    `TenantTx`: table `module_wasm_binding` (tenant-scoped, RLS forced), with provenance
-    `module:<id>@<version>`. Enable, disable, upgrade and uninstall rewrite or delete the rows.
+  - Slice 03's apply writes one row per wasm capability of an `active` or `pending` install, in
+    the install's `TenantTx`: table `module_wasm_binding` (tenant-scoped, RLS forced), with
+    provenance `module:<id>@<version>`. Enable, disable, upgrade, a settle that fails the install
+    (spec p4/03 C21) and uninstall rewrite or delete the rows.
   - The same transaction bumps the `current_version` of every user collection the rows bind
     (`definition::bump_version`). For `*`, that is every user collection of the tenant.
   - A user collection's resolved definition carries its bindings, as it carries its validation

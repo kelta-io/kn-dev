@@ -26,7 +26,6 @@ import {
   resourceOf,
   resourcesOf,
   show,
-  sleep,
   tenantB,
   uniqueName,
   until,
@@ -114,9 +113,14 @@ function permissionRow(name: string, extra: Json = {}): Json {
   };
 }
 
-/** A permission name no other case or run uses. */
-function permissionName(): string {
-  return `ACC_P403_${Math.random().toString(36).slice(2, 10).toUpperCase()}`;
+/** A fresh random suffix of upper-case letters and digits. */
+function suffix(): string {
+  return Math.random().toString(36).slice(2, 10).toUpperCase();
+}
+
+/** A permission name no other case or run uses, in module `module`'s namespace (spec C7: `ACC_X__`). */
+function permissionName(module: string): string {
+  return `${module.toUpperCase().replace(/-/g, '_')}__${suffix()}`;
 }
 
 /** A user collection name no other case or run uses. */
@@ -349,17 +353,19 @@ test.describe('P4.03 install, consent, upgrade, uninstall', forSlice('p4/03'), (
 
   test('a plan lists the grants, egress hosts, credential reads and package steps and writes nothing', async ({ request, moduleFixture }) => {
     // spec R1, C2, C5
+    const id = moduleId();
     const collection = collectionName();
-    const permission = permissionName();
+    const permission = permissionName(id);
     const base = moduleSpace(moduleFixture, 'p403-plan');
     const served = await serve(request, moduleFixture, base, {
+      id,
       packageFiles: [
         records('collections', [collectionRow(collection)]),
         records('fields', [fieldRow(collection, 'title')]),
         records('permissions', [permissionRow(permission)]),
       ],
       grants: [{ collection, actions: ['read', 'create'] }],
-      system: [permission],
+      system: [permission, 'VIEW_ALL_DATA'],
       manifest: (manifest) => ({
         ...manifest,
         egress: { hosts: ['api.example.com:443'] },
@@ -377,6 +383,7 @@ test.describe('P4.03 install, consent, upgrade, uninstall', forSlice('p4/03'), (
     const grants = consent.grants as { system: Json[]; objects: Json[] };
     expect(grants.system).toContainEqual(expect.objectContaining({ name: 'API_ACCESS' }));
     expect(grants.system).toContainEqual(expect.objectContaining({ name: permission, own: true }));
+    expect(grants.system).toContainEqual(expect.objectContaining({ name: 'VIEW_ALL_DATA', setupGrade: true, dataWide: true, own: false }));
     expect(grants.objects).toContainEqual(expect.objectContaining({ collection, actions: ['read', 'create'], own: true }));
     const origin = new URL(baseUrlOf(base));
     const egress = consent.egress as string[];
@@ -392,9 +399,9 @@ test.describe('P4.03 install, consent, upgrade, uninstall', forSlice('p4/03'), (
 
     // a plan writes nothing
     expect(await collectionNamed(request, collection)).toBeNull();
-    const installs = await call(request, admin, 'GET', `${INSTALLS}?filter[moduleId]=${served.id}`);
+    const installs = await call(request, admin, 'GET', `${INSTALLS}?filter[moduleId][eq]=${served.id}`);
     expect(resourcesOf(installs)).toEqual([]);
-    const applies = await call(request, admin, 'GET', `${APPLIES}?filter[moduleId]=${served.id}`);
+    const applies = await call(request, admin, 'GET', `${APPLIES}?filter[moduleId][eq]=${served.id}`);
     expect(resourcesOf(applies)).toEqual([]);
     expect(noticesOf(base)).toEqual([]);
   });
@@ -411,6 +418,23 @@ test.describe('P4.03 install, consent, upgrade, uninstall', forSlice('p4/03'), (
     expect(first.headers.location).toBeUndefined();
     const read = await call(request, admin, 'GET', `${PLANS}/${digest}`);
     expect([404, 405], show(read)).toContain(read.status);
+  });
+
+  test('the install resource takes only enabled, and plans and applies are its only writers', async ({ request, moduleFixture }) => {
+    // spec C1, C3: read-only system collections with one dedicated write route each
+    const served = await serve(request, moduleFixture, null);
+    const { applied } = await planAndApply(request, admin, { operation: 'install', versionId: served.versionId });
+    const installId = made.install(installIdOf(applied));
+
+    const other = await call(request, admin, 'PATCH', `${INSTALLS}/${installId}`, {
+      data: { type: 'tenant-modules', id: installId, attributes: { version: '9.9.9' } },
+    });
+    expect(other.status, show(other)).toBe(400);
+    expect(errorsOf(other).some((error) => error.source?.pointer === '/data/attributes/version'), show(other)).toBe(true);
+    expectError(await create(request, admin, INSTALLS, 'tenant-modules', { moduleId: served.id }), 403, 'READ_ONLY_COLLECTION');
+    expectError(await call(request, admin, 'DELETE', `${INSTALLS}/${installId}`), 403, 'READ_ONLY_COLLECTION');
+    expectError(await call(request, admin, 'DELETE', `${APPLIES}/${resourceOf(applied).id}`), 403, 'READ_ONLY_COLLECTION');
+    expect(resourceOf(await readInstall(request, admin, installId)).attributes).toMatchObject({ version: '1.0.0', enabled: true });
   });
 
   test('a member cannot plan, apply or change an install, and anonymous is 401', async ({ request, moduleFixture }) => {
@@ -441,7 +465,7 @@ test.describe('P4.03 install, consent, upgrade, uninstall', forSlice('p4/03'), (
     expect(plan.status, show(plan)).toBe(200);
     const refused = await applyOf(request, pat, planned, digestOf(plan));
     expect(refused.status, show(refused)).toBe(403);
-    expect((await call(request, admin, 'GET', `${INSTALLS}?filter[moduleId]=${served.id}`)).body.data).toEqual([]);
+    expect((await call(request, admin, 'GET', `${INSTALLS}?filter[moduleId][eq]=${served.id}`)).body.data).toEqual([]);
 
     const installId = await install(request, served.versionId);
     const disabled = await patchEnabled(request, pat, installId, false);
@@ -466,14 +490,42 @@ test.describe('P4.03 install, consent, upgrade, uninstall', forSlice('p4/03'), (
     }
   });
 
+  test('an upgrade to another module, an unresolved reference, an unsupported list and a missing port are refused', async ({ request, moduleFixture }) => {
+    // spec C2 (MODULE_ID_MISMATCH), C6 (REFERENCE_UNRESOLVED), C10 (MODULE_CAPABILITY_UNSUPPORTED), C12
+    const first = await serve(request, moduleFixture, null);
+    const installId = await install(request, first.versionId);
+    const other = await serve(request, moduleFixture, null, { version: '2.0.0' });
+    expectError(await planOf(request, admin, { operation: 'upgrade', installId, versionId: other.versionId }), 422, 'MODULE_ID_MISMATCH');
+
+    const missing = collectionName();
+    const served = await serve(request, moduleFixture, null, {
+      ui: true,
+      packageFiles: [records('fields', [fieldRow(missing, 'title')])],
+      manifest: (manifest) => ({
+        ...manifest,
+        requires: [
+          { port: 'acc-p403.none', version: 1 },
+          { port: 'acc-p403.maybe', version: 1, optional: true },
+        ],
+      }),
+    });
+    const plan = await planOf(request, admin, { operation: 'install', versionId: served.versionId });
+    const blockers = blockersOf(plan);
+    expectFinding(blockers, 'REFERENCE_UNRESOLVED', { meta: { file: 'records/fields.json' } });
+    expectFinding(blockers, 'MODULE_CAPABILITY_UNSUPPORTED', { pointer: '/ui' });
+    expectFinding(blockers, 'PORT_UNAVAILABLE', { pointer: '/requires/0' });
+    expectFinding(warningsOf(plan), 'PORT_UNAVAILABLE', { pointer: '/requires/1' });
+    expect(blockers.filter((found) => found.pointer === '/requires/1')).toEqual([]);
+  });
+
   test('an unknown or ungrantable name, and a write on a system collection, are blockers at their pointers', async ({ request, moduleFixture }) => {
-    // spec C9 (spec p4/02 C15a)
+    // spec C4 (the catalog flags), C9 (the grantable rule; spec p4/02 C15a)
     const scratch = await scratchWithField(request);
     const served = await serve(request, moduleFixture, null, {
       manifest: (manifest) => ({
         ...manifest,
         permissions: {
-          system: ['ACC_P403_NO_SUCH_PERMISSION', 'MANAGE_USERS', 'MANAGE_MODULES'],
+          system: ['ACC_P403_NO_SUCH_PERMISSION', 'MANAGE_USERS', 'MANAGE_MODULES', 'MODIFY_ALL_DATA'],
           objects: [
             { collection: 'acc_p403_no_such_collection', actions: ['read'] },
             { collection: 'users', actions: ['read', 'edit'] },
@@ -486,8 +538,10 @@ test.describe('P4.03 install, consent, upgrade, uninstall', forSlice('p4/03'), (
     const plan = await planOf(request, admin, { operation: 'install', versionId: served.versionId });
     const blockers = blockersOf(plan);
     expectFinding(blockers, 'PERMISSION_UNKNOWN', { pointer: '/permissions/system/0' });
-    expectFinding(blockers, 'PERMISSION_NOT_GRANTABLE', { pointer: '/permissions/system/1' });
-    expectFinding(blockers, 'PERMISSION_NOT_GRANTABLE', { pointer: '/permissions/system/2' });
+    expectFinding(blockers, 'PERMISSION_NOT_GRANTABLE', { pointer: '/permissions/system/1', meta: { reason: 'catalog' } });
+    expectFinding(blockers, 'PERMISSION_NOT_GRANTABLE', { pointer: '/permissions/system/2', meta: { reason: 'catalog' } });
+    // MODIFY_ALL_DATA writes the grant rows (their `writePermission`) and has write data actions
+    expectFinding(blockers, 'PERMISSION_NOT_GRANTABLE', { pointer: '/permissions/system/3', meta: { reason: 'system-write' } });
     expectFinding(blockers, 'COLLECTION_UNKNOWN', { pointer: '/permissions/objects/0/collection' });
     expectFinding(blockers, 'SYSTEM_COLLECTION_WRITE', { pointer: '/permissions/objects/1/actions' });
     expectFinding(blockers, 'FIELD_UNKNOWN', { pointer: '/permissions/fields/0/field' });
@@ -517,6 +571,22 @@ test.describe('P4.03 install, consent, upgrade, uninstall', forSlice('p4/03'), (
     expect(codes(blockersOf(allowed))).not.toContain('CONSENT_EXCEEDS_CALLER');
   });
 
+  test("an adopted collection is the tenant's, so the consent bound applies to it", async ({ request, moduleFixture }) => {
+    // spec C8, C9: only rows this install creates are its own; an adopted one is bounded
+    const scratch = await scratchWithField(request);
+    await hideFromAdmin(request, scratch.fieldId);
+    const served = await serve(request, moduleFixture, null, {
+      packageFiles: [records('collections', [collectionRow(scratch.name)])],
+      grants: [{ collection: scratch.name, actions: ['read', 'edit'] }],
+    });
+    const plan = await planOf(request, admin, { operation: 'install', versionId: served.versionId });
+    expect(stepFor(stepsOf(plan), 'collections', scratch.name)).toMatchObject({ decision: 'adopt' });
+    const grants = section(plan, 'consent').grants as { objects: Json[] };
+    expect(grants.objects).toContainEqual(expect.objectContaining({ collection: scratch.name, own: false }));
+    const exceeds = expectFinding(blockersOf(plan), 'CONSENT_EXCEEDS_CALLER');
+    expect(JSON.stringify(exceeds.meta ?? {})).toContain('label');
+  });
+
   test('a package of a system collection or of record data is not allowed', async ({ request, moduleFixture }) => {
     // spec C7
     const scratch = await scratchWithField(request);
@@ -533,28 +603,35 @@ test.describe('P4.03 install, consent, upgrade, uninstall', forSlice('p4/03'), (
     expectFinding(blockers, 'PACKAGE_TYPE_NOT_ALLOWED', { meta: { file: `records/${scratch.name}.json` } });
   });
 
-  test('a module permission with data actions and a grant of a core permission are blockers', async ({ request, moduleFixture }) => {
-    // spec C7
-    const permission = permissionName();
+  test('a module permission outside its rules, a package flow and a package grant row are blockers', async ({ request, moduleFixture }) => {
+    // spec C7: the module's name prefix, no data actions, and the `moduleWrite` allowlist
+    const id = moduleId();
+    const withData = permissionName(id);
+    const unprefixed = `ACC_P403_${suffix()}`;
     const served = await serve(request, moduleFixture, null, {
+      id,
       packageFiles: [
-        records('permissions', [permissionRow(permission, { dataActions: ['read'] })]),
-        records('profile-system-permissions', [{ profileId: 'System Administrator', permissionName: 'VIEW_ALL_DATA' }]),
+        records('permissions', [permissionRow(withData, { dataActions: ['read'] }), permissionRow(unprefixed)]),
+        records('flows', [{ name: uniqueName('acc_p403_flow'), displayName: 'A packaged flow' }]),
+        records('profile-system-permissions', [{ profileId: 'System Administrator', permissionName: withData }]),
       ],
     });
     const plan = await planOf(request, admin, { operation: 'install', versionId: served.versionId });
     const blockers = blockersOf(plan);
-    expectFinding(blockers, 'MODULE_PERMISSION_NOT_ALLOWED', { meta: { file: 'records/permissions.json', key: permission } });
-    expectFinding(blockers, 'MODULE_GRANT_NOT_OWN', { meta: { file: 'records/profile-system-permissions.json' } });
+    expectFinding(blockers, 'MODULE_PERMISSION_NOT_ALLOWED', { meta: { file: 'records/permissions.json', key: withData } });
+    expectFinding(blockers, 'MODULE_PERMISSION_NOT_ALLOWED', { meta: { file: 'records/permissions.json', key: unprefixed } });
+    expectFinding(blockers, 'PACKAGE_TYPE_NOT_ALLOWED', { meta: { file: 'records/flows.json' } });
+    expectFinding(blockers, 'PACKAGE_TYPE_NOT_ALLOWED', { meta: { file: 'records/profile-system-permissions.json' } });
   });
 
   test('a row another package owns is a conflict', async ({ request, moduleFixture }) => {
-    // spec C8
-    const served = await serve(request, moduleFixture, null, {
-      packageFiles: [records('permissions', [permissionRow('VIEW_SETUP')])],
-    });
-    const plan = await planOf(request, admin, { operation: 'install', versionId: served.versionId });
-    expectFinding(blockersOf(plan), 'MODULE_PACKAGE_CONFLICT', { meta: { key: 'VIEW_SETUP', owner: 'core' } });
+    // spec C8: another module's collection is never adopted
+    const shared = collectionName();
+    const first = await serve(request, moduleFixture, null, { packageFiles: [records('collections', [collectionRow(shared)])] });
+    await install(request, first.versionId);
+    const second = await serve(request, moduleFixture, null, { packageFiles: [records('collections', [collectionRow(shared)])] });
+    const plan = await planOf(request, admin, { operation: 'install', versionId: second.versionId });
+    expectFinding(blockersOf(plan), 'MODULE_PACKAGE_CONFLICT', { meta: { type: 'collections', key: shared, owner: `module:${first.id}` } });
   });
 
   // ---------------------------------------------------------------------------------------------
@@ -569,7 +646,7 @@ test.describe('P4.03 install, consent, upgrade, uninstall', forSlice('p4/03'), (
     const stale = await applyOf(request, admin, planned, ZERO_DIGEST);
     expectError(stale, 409, 'PLAN_STALE');
     expect(metaOf(stale, 'PLAN_STALE').currentPlanDigest).toBe(digest);
-    expect((await call(request, admin, 'GET', `${INSTALLS}?filter[moduleId]=${served.id}`)).body.data).toEqual([]);
+    expect((await call(request, admin, 'GET', `${INSTALLS}?filter[moduleId][eq]=${served.id}`)).body.data).toEqual([]);
   });
 
   test('an apply of a blocked plan is PLAN_BLOCKED', async ({ request, moduleFixture }) => {
@@ -585,10 +662,12 @@ test.describe('P4.03 install, consent, upgrade, uninstall', forSlice('p4/03'), (
 
   test('an install creates the install, its principal, its package rows and its consent record', async ({ request, moduleFixture }) => {
     // spec R5, R6, C3, C14, C16, C17
+    const id = moduleId();
     const collection = collectionName();
-    const permission = permissionName();
+    const permission = permissionName(id);
     const base = moduleSpace(moduleFixture, 'p403-install');
     const served = await serve(request, moduleFixture, base, {
+      id,
       packageFiles: [records('collections', [collectionRow(collection)]), records('permissions', [permissionRow(permission)])],
       grants: [{ collection, actions: ['read', 'create'] }],
       system: [permission],
@@ -606,11 +685,12 @@ test.describe('P4.03 install, consent, upgrade, uninstall', forSlice('p4/03'), (
       fromVersion: null,
       toVersion: '1.0.0',
       planDigest: digestOf(plan),
-      widened: false,
+      widened: [],
       allowDestructive: false,
     });
     expect(JSON.stringify(record.attributes.grants)).toContain(permission);
-    const logged = await call(request, admin, 'GET', `${APPLIES}?filter[moduleId]=${served.id}`);
+    expect(record.attributes.manifestSha256).toMatch(/^[0-9a-f]{64}$/);
+    const logged = await call(request, admin, 'GET', `${APPLIES}?filter[moduleId][eq]=${served.id}`);
     expect(resourcesOf(logged).map((row) => row.id)).toEqual([record.id]);
 
     const installed = await awaitActive(request, installId);
@@ -685,7 +765,7 @@ test.describe('P4.03 install, consent, upgrade, uninstall', forSlice('p4/03'), (
     const again = await planOf(request, admin, planned);
     expectError(again, 409, 'MODULE_ALREADY_INSTALLED');
     expect(metaOf(again, 'MODULE_ALREADY_INSTALLED').tenantModule).toBe(installId);
-    const listed = await call(request, admin, 'GET', `${INSTALLS}?filter[moduleId]=${served.id}`);
+    const listed = await call(request, admin, 'GET', `${INSTALLS}?filter[moduleId][eq]=${served.id}`);
     expect(resourcesOf(listed)).toHaveLength(1);
   });
 
@@ -738,6 +818,9 @@ test.describe('P4.03 install, consent, upgrade, uninstall', forSlice('p4/03'), (
     const failed = await awaitInstall(request, admin, installId, (a) => a.status === 'failed');
     expect(failed.attributes).toMatchObject({ enabled: true, acknowledgedVersion: null });
     expect(failed.attributes.lastError).toMatchObject({ code: 'MODULE_NOTICE_REFUSED' });
+    // a failed install does no work: its principal is suspended (C21)
+    const principalPath = `/api/users/${relatedId(failed, 'principal')}`;
+    expect(resourceOf(await call(request, admin, 'GET', principalPath)).attributes.status).toBe('INACTIVE');
     const refusedCount = noticesOf(base).filter((n) => n.event === 'installed').length;
     expect(refusedCount).toBe(1);
 
@@ -747,6 +830,7 @@ test.describe('P4.03 install, consent, upgrade, uninstall', forSlice('p4/03'), (
     expect(resourceOf(retried).attributes.lastError).toBeNull();
     await awaitActive(request, installId);
     expect(noticesOf(base).filter((n) => n.event === 'installed').length).toBe(refusedCount + 1);
+    expect(resourceOf(await call(request, admin, 'GET', principalPath)).attributes.status).toBe('ACTIVE');
   });
 
   test('disable is immediate and sends a disabled notice without a token', async ({ request, moduleFixture }) => {
@@ -887,19 +971,43 @@ test.describe('P4.03 install, consent, upgrade, uninstall', forSlice('p4/03'), (
     expect(widened.length).toBeGreaterThan(0);
     expect(JSON.stringify(widened)).toContain(scratch.name);
 
-    // the old grants hold until the upgrade applies
-    await sleep(2_000);
+    // the old grants hold until the upgrade applies: a plan writes nothing (C2)
     expect((await call(request, principal, 'GET', `/api/${scratch.name}`)).status).toBe(403);
 
     const applied = await applyOf(request, admin, upgrading, digestOf(plan));
     expect(applied.status, show(applied)).toBe(201);
-    expect(resourceOf(applied).attributes.widened).toBe(true);
+    expect(JSON.stringify(resourceOf(applied).attributes.widened)).toContain(scratch.name);
     const reads = await until(
       () => call(request, principal, 'GET', `/api/${scratch.name}`),
       (result) => result.status === 200,
       30_000,
     );
     expect(reads.status, show(reads)).toBe(200);
+  });
+
+  test("every upgrade is bound by the applying admin's grants", async ({ request, moduleFixture }) => {
+    // spec C25, D9: an upgrade with the same grants that moves the base URL is bounded like an install
+    const scratch = await scratchWithField(request);
+    const id = moduleId();
+    const grants: ObjectGrant[] = [{ collection: scratch.name, actions: ['read'] }];
+    const first = moduleSpace(moduleFixture, 'p403-bound-one');
+    const v1 = await serve(request, moduleFixture, first, { id, grants });
+    const installId = await install(request, v1.versionId);
+    await awaitActive(request, installId);
+    await hideFromAdmin(request, scratch.fieldId);
+
+    const moved = moduleSpace(moduleFixture, 'p403-bound-two');
+    const v2 = await serve(request, moduleFixture, moved, { id, version: '1.0.1', grants });
+    const upgrading: PlanRequest = { operation: 'upgrade', installId, versionId: v2.versionId };
+    const plan = await planOf(request, admin, upgrading);
+    expect(JSON.stringify(section(plan, 'consent').widened)).toContain('baseUrl');
+    expectFinding(blockersOf(plan), 'CONSENT_EXCEEDS_CALLER');
+    expectError(await applyOf(request, admin, upgrading, digestOf(plan)), 409, 'PLAN_BLOCKED');
+    expect(noticesOf(moved)).toEqual([]);
+    expect(resourceOf(await readInstall(request, admin, installId)).attributes).toMatchObject({
+      version: '1.0.0',
+      baseUrl: baseUrlOf(first),
+    });
   });
 
   test('a downgrade is a blocker and the same version is an empty plan', async ({ request, moduleFixture }) => {
@@ -918,7 +1026,7 @@ test.describe('P4.03 install, consent, upgrade, uninstall', forSlice('p4/03'), (
     const applied = await applyOf(request, admin, same, digestOf(plan));
     expect(applied.status, show(applied)).toBe(200);
     expect(applied.body.meta).toMatchObject({ outcome: 'no-changes' });
-    const logged = await call(request, admin, 'GET', `${APPLIES}?filter[moduleId]=${id}`);
+    const logged = await call(request, admin, 'GET', `${APPLIES}?filter[moduleId][eq]=${id}`);
     expect(resourcesOf(logged)).toHaveLength(1);
   });
 
@@ -1006,10 +1114,12 @@ test.describe('P4.03 install, consent, upgrade, uninstall', forSlice('p4/03'), (
 
   test('uninstall removes the package rows, retires the principal and sends a tokenless uninstalled notice', async ({ request, moduleFixture }) => {
     // spec R14, R15, C29
+    const id = moduleId();
     const collection = collectionName();
-    const permission = permissionName();
+    const permission = permissionName(id);
     const base = moduleSpace(moduleFixture, 'p403-uninstall');
     const served = await serve(request, moduleFixture, base, {
+      id,
       packageFiles: [records('collections', [collectionRow(collection)]), records('permissions', [permissionRow(permission)])],
       grants: [{ collection, actions: ['read'] }],
       system: [permission],
@@ -1108,8 +1218,8 @@ test.describe('P4.03 install, consent, upgrade, uninstall', forSlice('p4/03'), (
 
     expect((await readInstall(request, other, installId)).status).toBe(404);
     expect((await call(request, other, 'GET', `${APPLIES}/${resourceOf(applied).id}`)).status).toBe(404);
-    expect(resourcesOf(await call(request, other, 'GET', `${INSTALLS}?filter[moduleId]=${served.id}`))).toEqual([]);
-    expect(resourcesOf(await call(request, other, 'GET', `${APPLIES}?filter[moduleId]=${served.id}`))).toEqual([]);
+    expect(resourcesOf(await call(request, other, 'GET', `${INSTALLS}?filter[moduleId][eq]=${served.id}`))).toEqual([]);
+    expect(resourcesOf(await call(request, other, 'GET', `${APPLIES}?filter[moduleId][eq]=${served.id}`))).toEqual([]);
     expect((await planOf(request, other, { operation: 'install', versionId: served.versionId })).status).toBe(404);
     expect((await patchEnabled(request, other, installId, false)).status).toBe(404);
   });

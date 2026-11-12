@@ -238,14 +238,17 @@ Hand-offs to other slices (each slice's spec answers its own):
   and gives every module call path that value. Module ids are not unique across versions fetched
   by URL (C8).
 - **X2. Slice 03** calls C16's functions in the install's `TenantTx`. `create` runs at install
-  apply, `set_grants` at upgrade apply, `suspend` at disable, `resume` at enable and `retire` at
-  uninstall. Slice 03 shows the version's declared `permissions` (C15a) for consent and applies them all or
-  none (with `API_ACCESS` always), refuses what C15a refuses, bounds them by what the consenting
-  user holds, at install and again at an upgrade that widens them, and adds the foreign key from
-  `tenant-modules` to the principal. Its consent dialog flags setup-grade permissions
-  (`setupGrade`) and `VIEW_ALL_DATA` / `MODIFY_ALL_DATA`. Its lifecycle notices to the module
+  apply, `set_grants` at upgrade apply, `suspend` at disable and when the install fails, `resume`
+  at enable and `retire` at uninstall. Slice 03 shows the version's declared `permissions` (C15a)
+  for consent and applies them all or none (with `API_ACCESS` always), refuses what C15a refuses
+  and what writes a system collection (slice 03 C9), bounds them by what the consenting user
+  holds, at install, at enable and at every upgrade (slice 03 C9, C25), and adds the foreign key
+  from `tenant-modules` to the principal. Its consent dialog flags setup-grade permissions
+  (`setupGrade`) and data-wide ones (`dataWide`: `VIEW_ALL_DATA`; `MODIFY_ALL_DATA` is not
+  grantable). Its lifecycle notices to the module
   (installed, enabled, disabled, upgraded, uninstalled) are module calls (C11). The `disabled`
-  and `uninstalled` notices are sent before `suspend` and `retire`, and carry no token.
+  and `uninstalled` notices carry no token, and are sent after the commit that suspends or retires
+  the principal (slice 03 C22).
 - **X3. Slice 04** sends every action, schedule run and health check through C11's client, with
   no token on a health check. It fills `caller` on actions (`source` from the run, spec p3/03),
   and checks the install before every call. Since the principal's grants, not the caller's, reach

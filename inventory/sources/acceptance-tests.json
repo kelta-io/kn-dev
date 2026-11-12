@@ -1108,7 +1108,7 @@
   {
     "id": "kn-dev:acceptance/modules/tests/install-consent.spec.ts",
     "file": "acceptance/modules/README.md",
-    "line": 133,
+    "line": 135,
     "suite": "acceptance/modules",
     "rows": [
       "core.modules.install-plan",
@@ -1119,7 +1119,7 @@
   {
     "id": "kn-dev:acceptance/modules/tests/module-versions.spec.ts",
     "file": "acceptance/modules/README.md",
-    "line": 130,
+    "line": 132,
     "suite": "acceptance/modules",
     "rows": [
       "core.modules.registry"
@@ -1129,7 +1129,7 @@
   {
     "id": "kn-dev:acceptance/modules/tests/platform-registry.spec.ts",
     "file": "acceptance/modules/README.md",
-    "line": 131,
+    "line": 133,
     "suite": "acceptance/modules",
     "rows": [
       "core.modules.registry"
@@ -1139,7 +1139,7 @@
   {
     "id": "kn-dev:acceptance/modules/tests/service-principals.spec.ts",
     "file": "acceptance/modules/README.md",
-    "line": 132,
+    "line": 134,
     "suite": "acceptance/modules",
     "rows": [
       "core.modules.service-principals",
@@ -1150,7 +1150,7 @@
   {
     "id": "kn-dev:acceptance/modules/tests/wasm-runtime.spec.ts",
     "file": "acceptance/modules/README.md",
-    "line": 134,
+    "line": 136,
     "suite": "acceptance/modules",
     "rows": [
       "core.modules.invocation"

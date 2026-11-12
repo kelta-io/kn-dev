@@ -11,7 +11,7 @@ until each is built. Slice p4/01's 47 ([`specs/p4/01-manifest-registry.md`](../.
 §6): `tests/module-versions.spec.ts` (a tenant admin's fetch by URL) and
 `tests/platform-registry.spec.ts` (the platform registry). Slice p4/02's 16
 (`tests/service-principals.spec.ts`; the 9 that need an install also wait for p4/03). Slice p4/03's
-33 ([`specs/p4/03-install-consent.md`](../../specs/p4/03-install-consent.md), §6):
+37 ([`specs/p4/03-install-consent.md`](../../specs/p4/03-install-consent.md), §6):
 `tests/install-consent.spec.ts` (the plan, consent and apply; lifecycle notices; enable, disable,
 upgrade and uninstall). Slice p4/11's 19, below. The other slice extractors add theirs to `tests/`. The suite is in no gate list:
 earlier phases' gates leave later-phase cases out by rule, and slice p4/15 adds it to
@@ -66,9 +66,11 @@ run's secret inventory through [`support/run-secrets.ts`](support/run-secrets.ts
 by URL. A module with a base URL is a space of its own whose `lifecycle` path answers the stack's
 notices (`noticesOf(space)` reads what it received, `awaitNotice` waits for one). Package files are
 `records/<type>.json` config items (spec p4/03 C6). Two cases need optional clients: the registry
-withdrawal case needs `PLATFORM_*`, and the isolation case needs `TENANT_B_*`. Two cases hide a
+withdrawal case needs `PLATFORM_*`, and the isolation case needs `TENANT_B_*`. Four cases hide a
 scratch field from the System Administrator profile for the case's length (spec p4/03 C9) and remove
-the grant afterwards.
+the grant afterwards. A permission a case's module defines is named in that module's namespace
+(`ACC_<HEX>__…`, spec p4/03 C7). The install and apply lists are generic record reads, so they filter
+with `filter[moduleId][eq]`.
 
 ## The module fixture
 

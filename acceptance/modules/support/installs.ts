@@ -130,9 +130,9 @@ export async function planAndApply(
   return { plan, applied };
 }
 
-/** The install id of a committed apply (its `tenantModuleId`, spec Annex A). */
+/** The install id of a committed apply (its `tenantModule` relationship, spec Annex A). */
 export function installIdOf(applied: ApiResult): string {
-  const id = resourceOf(applied).attributes.tenantModuleId;
+  const id = relatedId(resourceOf(applied), 'tenantModule');
   expect(typeof id, show(applied)).toBe('string');
   return id as string;
 }

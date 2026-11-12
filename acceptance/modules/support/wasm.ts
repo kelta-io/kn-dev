@@ -306,7 +306,7 @@ export async function setEnabled(request: APIRequestContext, client: Client, ins
 
 /** The tenant's installs of module `moduleId`. */
 export async function installsOf(request: APIRequestContext, client: Client, moduleId: string): Promise<unknown[]> {
-  const listed = await call(request, client, 'GET', `${INSTALLS}?filter[moduleId]=${encodeURIComponent(moduleId)}`);
+  const listed = await call(request, client, 'GET', `${INSTALLS}?filter[moduleId][eq]=${encodeURIComponent(moduleId)}`);
   expect(listed.status, show(listed)).toBe(200);
   return Array.isArray(listed.body.data) ? listed.body.data : [];
 }
