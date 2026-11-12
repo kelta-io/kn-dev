@@ -13655,7 +13655,7 @@
         {
           "audit": true,
           "category": "vault",
-          "description": "A capability opened the secret for use. Coalesced per credential, capability and principal over `vault.read-audit-window-seconds`.",
+          "description": "A capability opened the secret for use. Coalesced per credential, capability and principal over `vault.read-audit-window-seconds`. A module's read (`modules.credential`, kn-dev spec p4/04 C24) has the install's service principal as the actor, `consumer` `module:<id>`, and `tenantModule`, `moduleId` and `purpose`.",
           "detailsSchema": {
             "additionalProperties": false,
             "properties": {
@@ -13704,13 +13704,26 @@
                 "type": "object"
               },
               "consumer": {
-                "maxLength": 50,
-                "pattern": "^kn-[a-z0-9-]+$",
+                "maxLength": 70,
+                "pattern": "^(kn-[a-z0-9-]+|module:[a-z][a-z0-9-]{1,62})$",
+                "type": "string"
+              },
+              "moduleId": {
+                "maxLength": 63,
+                "pattern": "^[a-z][a-z0-9-]{1,62}$",
+                "type": "string"
+              },
+              "purpose": {
+                "pattern": "^[A-Za-z0-9_.:-]{1,64}$",
                 "type": "string"
               },
               "repeats": {
                 "minimum": 0,
                 "type": "integer"
+              },
+              "tenantModule": {
+                "format": "uuid",
+                "type": "string"
               }
             },
             "required": [
@@ -15275,6 +15288,469 @@
           "since": "p4/03",
           "stream": "KN_AUDIT",
           "subject": "kn.audit.<tenantId>.tenant-module.disabled"
+        },
+        {
+          "audit": true,
+          "category": "module",
+          "description": "An install's breaker opened: its calls kept failing, so the platform stops calling it and probes its health until it recovers (kn-dev spec p4/04 C28-C31). The target is the install.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "code": {
+                "maxLength": 100,
+                "pattern": "^[A-Z][A-Z0-9_]*$",
+                "type": "string"
+              },
+              "consecutiveFailures": {
+                "minimum": 1,
+                "type": "integer"
+              },
+              "moduleId": {
+                "maxLength": 63,
+                "pattern": "^[a-z][a-z0-9-]{1,62}$",
+                "type": "string"
+              },
+              "version": {
+                "maxLength": 64,
+                "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.-]+)?$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "moduleId",
+              "version",
+              "code",
+              "consecutiveFailures"
+            ],
+            "type": "object"
+          },
+          "displayName": "Module degraded",
+          "inputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "actor": {
+                "additionalProperties": false,
+                "properties": {
+                  "login": {
+                    "description": "Only on `sign-in.failed`: the login as submitted, control characters replaced by U+FFFD; null on an aggregate window.",
+                    "maxLength": 320,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "tenantId": {
+                    "description": "Set only for a platform admin on a platform event.",
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "type": {
+                    "description": "`user`: a user of the event's tenant (`userId` set). `platform-admin`: on a tenant event no ids; on a platform event `userId` and `tenantId` set. `operator`: `kn bootstrap`. `system`: the platform's own work. `anonymous`: nobody signed in.",
+                    "enum": [
+                      "user",
+                      "platform-admin",
+                      "operator",
+                      "system",
+                      "anonymous"
+                    ]
+                  },
+                  "userId": {
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "type",
+                  "userId",
+                  "tenantId",
+                  "login"
+                ],
+                "type": "object"
+              },
+              "client": {
+                "additionalProperties": false,
+                "description": "Null for work with no request (`kn bootstrap`, a sweep). A later `edge.geo` adds `geo` here.",
+                "properties": {
+                  "ip": {
+                    "description": "The edge's resolved client address (one value).",
+                    "maxLength": 45,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "userAgent": {
+                    "description": "At most 512 bytes, cut at a character boundary; null on a closed window event.",
+                    "maxLength": 512,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "ip",
+                  "userAgent"
+                ],
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "details": {
+                "additionalProperties": false,
+                "properties": {
+                  "code": {
+                    "maxLength": 100,
+                    "pattern": "^[A-Z][A-Z0-9_]*$",
+                    "type": "string"
+                  },
+                  "consecutiveFailures": {
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "moduleId": {
+                    "maxLength": 63,
+                    "pattern": "^[a-z][a-z0-9-]{1,62}$",
+                    "type": "string"
+                  },
+                  "version": {
+                    "maxLength": 64,
+                    "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.-]+)?$",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "moduleId",
+                  "version",
+                  "code",
+                  "consecutiveFailures"
+                ],
+                "type": "object"
+              },
+              "target": {
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "name": {
+                    "maxLength": 320,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "type": {
+                    "enum": [
+                      "pat",
+                      "claim-link",
+                      "oauth-client",
+                      "grant",
+                      "route",
+                      "tenant",
+                      "user",
+                      "credential",
+                      "platform-credential",
+                      "config-git-push",
+                      "module-version",
+                      "tenant-module"
+                    ]
+                  }
+                },
+                "required": [
+                  "type",
+                  "id",
+                  "name"
+                ],
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "user": {
+                "description": "The account the event is about (spec p2/11 → Terms), or null when unknown.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "actor",
+              "user",
+              "target",
+              "client",
+              "details"
+            ],
+            "type": "object"
+          },
+          "lane": "ordinary",
+          "name": "tenant-module.degraded",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "readPermission": "VIEW_SETUP",
+          "scope": "tenant",
+          "severity": "warning",
+          "since": "p4/04",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.tenant-module.degraded",
+          "triggerable": true
+        },
+        {
+          "audit": true,
+          "category": "module",
+          "description": "A healthy probe closed an install's breaker: the platform calls the module again (kn-dev spec p4/04 C30, C31). The target is the install.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "moduleId": {
+                "maxLength": 63,
+                "pattern": "^[a-z][a-z0-9-]{1,62}$",
+                "type": "string"
+              },
+              "version": {
+                "maxLength": 64,
+                "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.-]+)?$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "moduleId",
+              "version"
+            ],
+            "type": "object"
+          },
+          "displayName": "Module recovered",
+          "inputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "actor": {
+                "additionalProperties": false,
+                "properties": {
+                  "login": {
+                    "description": "Only on `sign-in.failed`: the login as submitted, control characters replaced by U+FFFD; null on an aggregate window.",
+                    "maxLength": 320,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "tenantId": {
+                    "description": "Set only for a platform admin on a platform event.",
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "type": {
+                    "description": "`user`: a user of the event's tenant (`userId` set). `platform-admin`: on a tenant event no ids; on a platform event `userId` and `tenantId` set. `operator`: `kn bootstrap`. `system`: the platform's own work. `anonymous`: nobody signed in.",
+                    "enum": [
+                      "user",
+                      "platform-admin",
+                      "operator",
+                      "system",
+                      "anonymous"
+                    ]
+                  },
+                  "userId": {
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "type",
+                  "userId",
+                  "tenantId",
+                  "login"
+                ],
+                "type": "object"
+              },
+              "client": {
+                "additionalProperties": false,
+                "description": "Null for work with no request (`kn bootstrap`, a sweep). A later `edge.geo` adds `geo` here.",
+                "properties": {
+                  "ip": {
+                    "description": "The edge's resolved client address (one value).",
+                    "maxLength": 45,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "userAgent": {
+                    "description": "At most 512 bytes, cut at a character boundary; null on a closed window event.",
+                    "maxLength": 512,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "ip",
+                  "userAgent"
+                ],
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "details": {
+                "additionalProperties": false,
+                "properties": {
+                  "moduleId": {
+                    "maxLength": 63,
+                    "pattern": "^[a-z][a-z0-9-]{1,62}$",
+                    "type": "string"
+                  },
+                  "version": {
+                    "maxLength": 64,
+                    "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.-]+)?$",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "moduleId",
+                  "version"
+                ],
+                "type": "object"
+              },
+              "target": {
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "name": {
+                    "maxLength": 320,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "type": {
+                    "enum": [
+                      "pat",
+                      "claim-link",
+                      "oauth-client",
+                      "grant",
+                      "route",
+                      "tenant",
+                      "user",
+                      "credential",
+                      "platform-credential",
+                      "config-git-push",
+                      "module-version",
+                      "tenant-module"
+                    ]
+                  }
+                },
+                "required": [
+                  "type",
+                  "id",
+                  "name"
+                ],
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "user": {
+                "description": "The account the event is about (spec p2/11 → Terms), or null when unknown.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "actor",
+              "user",
+              "target",
+              "client",
+              "details"
+            ],
+            "type": "object"
+          },
+          "lane": "ordinary",
+          "name": "tenant-module.recovered",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "readPermission": "VIEW_SETUP",
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p4/04",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.tenant-module.recovered",
+          "triggerable": true
+        },
+        {
+          "audit": true,
+          "category": "module",
+          "description": "An admin replaced an install's settings (kn-dev spec p4/04 C20): the keys whose value changed, never a value. The target is the install.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "keys": {
+                "items": {
+                  "maxLength": 100,
+                  "type": "string"
+                },
+                "maxItems": 100,
+                "type": "array",
+                "uniqueItems": true
+              },
+              "moduleId": {
+                "maxLength": 63,
+                "pattern": "^[a-z][a-z0-9-]{1,62}$",
+                "type": "string"
+              },
+              "version": {
+                "maxLength": 64,
+                "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.-]+)?$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "moduleId",
+              "version",
+              "keys"
+            ],
+            "type": "object"
+          },
+          "displayName": "Module settings changed",
+          "lane": "ordinary",
+          "name": "tenant-module.settings-changed",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p4/04",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.tenant-module.settings-changed"
         },
         {
           "audit": true,
@@ -28930,7 +29406,7 @@
       ]
     },
     {
-      "description": "What a scheduled job can run (spec p3/01 C2): key, parameter and output schemas, timeout, retry, scopes and the principal it runs as. Only packages write it.",
+      "description": "What a scheduled job can run (spec p3/01 C2): key, parameter and output schemas, timeout, retry, scopes and the principal it runs as. Only packages write it: core's, a system module's, and an installed module's job types (kn-dev spec p4/04 C15).",
       "displayField": "displayName",
       "displayName": "Job types",
       "fields": [
@@ -29029,6 +29505,7 @@
       "immutableFields": [
         "key"
       ],
+      "moduleWrite": "host",
       "name": "job-types",
       "naturalKey": [
         "key"
@@ -29615,6 +30092,7 @@
           }
         }
       ],
+      "moduleWrite": "user",
       "name": "scheduled-jobs",
       "naturalKey": [
         "name"
@@ -30257,7 +30735,7 @@
       ]
     },
     {
-      "description": "What a flow's task state can call (spec p3/02 C10, C11): core tools and module ports from packages, and a tenant's subflow tools (kind flow), the only rows a tenant writes.",
+      "description": "What a flow's task state can call (spec p3/02 C10, C11): core tools, module ports and module actions (kind module, kn-dev spec p4/04 C1) from packages, and a tenant's subflow tools (kind flow), the only rows a tenant writes.",
       "displayField": "displayName",
       "displayName": "Flow tools",
       "fields": [
@@ -30300,7 +30778,7 @@
           }
         },
         {
-          "description": "How it runs: core, a kn-core handler; port, a system module's port; flow, a tenant subflow. module, api-operation and script are reserved. A tenant writes only flow rows. Immutable.",
+          "description": "How it runs: core, a kn-core handler; port, a system module's port; flow, a tenant subflow; module, an installed module's action (kn-dev spec p4/04 C1). api-operation and script are reserved. A tenant writes only flow rows. Immutable.",
           "enum": [
             "core",
             "port",
@@ -30413,6 +30891,7 @@
         "key",
         "kind"
       ],
+      "moduleWrite": "host",
       "name": "flow-tools",
       "naturalKey": [
         "key"
@@ -32695,6 +33174,96 @@
       "table": "approval_assignment"
     },
     {
+      "description": "One async module action call waiting for its outcome (kn-dev spec p4/04 C10, C15a). Written by the flow engine and the task routes only.",
+      "displayName": "Module tasks",
+      "fields": [
+        {
+          "description": "The manifest action's key.",
+          "name": "action",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100
+          }
+        },
+        {
+          "description": "PENDING, SUCCEEDED, FAILED, EXPIRED or CANCELLED.",
+          "name": "status",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 10
+          }
+        },
+        {
+          "description": "A SUCCEEDED task's output.",
+          "name": "output",
+          "type": "JSON"
+        },
+        {
+          "description": "A FAILED task's error: {name, cause}.",
+          "name": "error",
+          "type": "JSON"
+        },
+        {
+          "column": "expires_at",
+          "description": "The task's deadline; a heartbeat never extends it.",
+          "name": "expiresAt",
+          "required": true,
+          "type": "DATETIME"
+        },
+        {
+          "column": "last_heartbeat_at",
+          "description": "The newest heartbeat.",
+          "name": "lastHeartbeatAt",
+          "type": "DATETIME"
+        },
+        {
+          "column": "completed_at",
+          "description": "When the task became final.",
+          "name": "completedAt",
+          "type": "DATETIME"
+        },
+        {
+          "column": "tenant_module_id",
+          "description": "The install.",
+          "name": "tenantModule",
+          "reference": {
+            "collection": "tenant-modules"
+          },
+          "required": true,
+          "type": "LOOKUP"
+        },
+        {
+          "column": "run_id",
+          "description": "The flow run.",
+          "name": "run",
+          "reference": {
+            "collection": "flow-runs"
+          },
+          "required": true,
+          "type": "LOOKUP"
+        },
+        {
+          "column": "step_id",
+          "description": "The waiting step.",
+          "name": "step",
+          "reference": {
+            "collection": "flow-run-steps"
+          },
+          "required": true,
+          "type": "LOOKUP"
+        }
+      ],
+      "kind": "log",
+      "name": "module-tasks",
+      "readOnly": true,
+      "readPermission": [
+        "VIEW_SETUP"
+      ],
+      "table": "module_task"
+    },
+    {
       "description": "The consent record of every committed module install, upgrade and uninstall (kn-dev spec p4/03 C3). Written by the apply route only, never updated or purged.",
       "displayName": "Module applies",
       "fields": [
@@ -32976,6 +33545,12 @@
         {
           "description": "The service principal's current grants, API_ACCESS included: {system, objects, fields}.",
           "name": "grants",
+          "required": true,
+          "type": "JSON"
+        },
+        {
+          "description": "The install's own setting values by key (kn-dev spec p4/04 C20); the read also shows resolvedSettings and health.",
+          "name": "settings",
           "required": true,
           "type": "JSON"
         },
@@ -33804,6 +34379,198 @@
           "schema": {
             "maximum": 60,
             "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "modules",
+          "default": 2000,
+          "description": "P4/04 C4: the connection deadline of a call to a module (an action, a job, a health check).",
+          "exposure": "platform",
+          "guard": true,
+          "key": "modules.calls.connect-timeout-ms",
+          "label": "Module call connect timeout",
+          "schema": {
+            "maximum": 10000,
+            "minimum": 500,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "modules",
+          "default": 1048576,
+          "description": "P4/04 C4, C12: the most bytes of an action's answer and of a task completion's output.",
+          "exposure": "platform",
+          "guard": true,
+          "key": "modules.actions.max-response-bytes",
+          "label": "Module action answer size",
+          "schema": {
+            "maximum": 4194304,
+            "minimum": 1024,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "modules",
+          "default": 86400,
+          "description": "P4/04 C10: the longest a module task may wait, whatever its action declares.",
+          "exposure": "platform",
+          "guard": true,
+          "key": "modules.tasks.max-duration-seconds",
+          "label": "Module task duration",
+          "schema": {
+            "maximum": 604800,
+            "minimum": 60,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "modules",
+          "default": 1000,
+          "description": "P4/04 C10: the most pending tasks one install may hold; past it an async action raises Module.Unavailable.",
+          "exposure": "platform",
+          "guard": true,
+          "key": "modules.tasks.max-pending-per-install",
+          "label": "Pending module tasks per install",
+          "schema": {
+            "maximum": 100000,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "modules",
+          "default": 16384,
+          "description": "P4/04 C19: the most bytes of a module's serialized setting defaults.",
+          "exposure": "platform",
+          "guard": true,
+          "key": "modules.settings.max-bytes",
+          "label": "Module settings size",
+          "schema": {
+            "maximum": 262144,
+            "minimum": 1024,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "modules",
+          "default": 60,
+          "description": "P4/04 C24: the most credential reads one install may make in a minute.",
+          "exposure": "platform",
+          "guard": true,
+          "key": "modules.credential-reads.max-per-minute",
+          "label": "Module credential reads per minute",
+          "schema": {
+            "maximum": 6000,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "modules",
+          "default": 2000,
+          "description": "P4/04 C30: the deadline of one health check (GET {baseUrl}/health).",
+          "exposure": "platform",
+          "guard": true,
+          "key": "modules.health.timeout-ms",
+          "label": "Module health check timeout",
+          "schema": {
+            "maximum": 10000,
+            "minimum": 500,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "modules",
+          "default": 12,
+          "description": "P4/04 C32: the most health checks on demand for one install in a minute.",
+          "exposure": "platform",
+          "guard": true,
+          "key": "modules.health.checks-per-minute",
+          "label": "Module health checks per minute",
+          "schema": {
+            "maximum": 600,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "modules",
+          "default": 5,
+          "description": "P4/04 C28: the consecutive counted failures that open an install's breaker.",
+          "exposure": "platform",
+          "guard": true,
+          "key": "modules.breaker.failure-threshold",
+          "label": "Module breaker threshold",
+          "schema": {
+            "maximum": 100,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "modules",
+          "default": 30,
+          "description": "P4/04 C28, C30: how long an opened breaker waits before its first health probe; each failed probe doubles the wait, up to modules.breaker.max-open-seconds.",
+          "exposure": "platform",
+          "guard": true,
+          "key": "modules.breaker.open-seconds",
+          "label": "Module breaker first wait",
+          "schema": {
+            "maximum": 3600,
+            "minimum": 5,
+            "type": "integer",
+            "x-kn-check": {
+              "atLeast": 5,
+              "name": "window-of",
+              "sibling": "max-open-seconds"
+            }
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "modules",
+          "default": 300,
+          "description": "P4/04 C30: the longest wait between an open breaker's health probes.",
+          "exposure": "platform",
+          "guard": true,
+          "key": "modules.breaker.max-open-seconds",
+          "label": "Module breaker longest wait",
+          "schema": {
+            "maximum": 86400,
+            "minimum": 30,
             "type": "integer"
           }
         },
