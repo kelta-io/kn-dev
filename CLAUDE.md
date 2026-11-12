@@ -112,7 +112,7 @@ guide and the code disagree, trust the code and fix this guide in the same PR.
     rotation and `kn modules keys` runner `crates/kn-core/src/module_signing.rs` and
     `module_signing/`, their protection commands `crates/kn-core/src/protection/module_keys.rs`,
     `crates/core-identity-data/src/signin.rs`, `users.rs` and `pats.rs` (`SERVICE` rows, the
-    sign-in lookup, PAT issuance) and `crates/core-wasm/` (spec p4/11), module routes (spec p4/06:
+    sign-in lookup, PAT issuance), and the wasm sandbox, spec p4/11: kn-core `crates/core-wasm/` and kn-protocol `wit/**`, module routes (spec p4/06:
     kn-core `crates/kn-core/src/module_routes.rs`, `module_routes/` and
     `crates/kn-core/src/edge/internal.rs`, kn-sdk-rust `crates/kn-routes/`), kn-sdk-rust `crates/kn-jose/`, `crates/kn-service/src/assertion.rs` and `crates/kn-module/`
     (spec p4/10)):

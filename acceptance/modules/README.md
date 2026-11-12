@@ -32,7 +32,8 @@ earlier phases' gates leave later-phase cases out by rule, and slice p4/15 adds 
 
 p4/11's 19 cases (`tests/wasm-runtime.spec.ts`, spec [p4/11](../../specs/p4/11-wasm-runtime.md)) are
 written: a module's wasm hook and validator in a write, their limits, and the install refusals of
-code. They typecheck and list; none has run, since nothing is built. Besides p4/11 they need slices
+code. They typecheck and list; none has run: the sandbox crate is built, the bindings that run a
+hook in a write are not (spec p4/11 §10). Besides p4/11 they need slices
 p4/01, p4/02 and p4/03, because each case fetches the stub module by URL and installs it
 ([`support/wasm.ts`](support/wasm.ts): the fetch is p4/01's route; its install helpers wrap spec
 p4/03's, in [`support/installs.ts`](support/installs.ts)), and the stub builds vendored in
