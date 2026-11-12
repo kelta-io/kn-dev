@@ -71,6 +71,7 @@ files=(
   module/package-document.v1.schema.json
   module/module-version.v1.schema.json
   ui/ui-bundle-manifest.v1.schema.json
+  modules/module-plan-vectors.json
 )
 
 if [[ "$ref" == origin/* ]]; then

@@ -104,11 +104,12 @@ const ATTRIBUTES: [&str; 18] = [
 /// The routes' state.
 #[derive(Clone)]
 pub struct ModulesState {
-    records: core_api::RecordsState<RecordGate>,
-    authz: core_authz::AuthzState,
-    emitter: core_outbox::Emitter,
+    pub(crate) records: core_api::RecordsState<RecordGate>,
+    pub(crate) authz: core_authz::AuthzState,
+    pub(crate) emitter: core_outbox::Emitter,
     fetcher: Arc<Fetcher>,
-    blobs: Arc<dyn ModuleBlobs>,
+    pub(crate) blobs: Arc<dyn ModuleBlobs>,
+    pub(crate) installs: Option<Arc<crate::installs::api::InstallParts>>,
 }
 
 impl std::fmt::Debug for ModulesState {
@@ -133,14 +134,22 @@ impl ModulesState {
             emitter,
             fetcher,
             blobs,
+            installs: None,
         }
     }
 
-    fn db(&self) -> &kn_db::Db {
+    /// The state with the install routes' parts (kn-dev spec p4/03).
+    #[must_use]
+    pub fn with_installs(mut self, parts: crate::installs::api::InstallParts) -> Self {
+        self.installs = Some(Arc::new(parts));
+        self
+    }
+
+    pub(crate) fn db(&self) -> &kn_db::Db {
         self.records.db()
     }
 
-    fn settings(&self) -> &kn_settings::Settings {
+    pub(crate) fn settings(&self) -> &kn_settings::Settings {
         self.records.settings()
     }
 }
@@ -237,11 +246,31 @@ fn admin_actor(caller: &Caller) -> Actor {
 // ---------------------------------------------------------------------------------------------
 // Errors.
 
-fn internal(cause: &dyn std::fmt::Display) -> ApiError {
+pub(crate) fn internal(cause: &dyn std::fmt::Display) -> ApiError {
     ApiError::internal(cause)
 }
 
-fn not_found(id: &str) -> ApiError {
+/// `409 MODULE_VERSION_IN_USE` (kn-dev spec p4/03 C26).
+fn version_in_use() -> ApiError {
+    ApiError::new(
+        StatusCode::CONFLICT,
+        "MODULE_VERSION_IN_USE",
+        "An install uses this version",
+    )
+}
+
+fn install_meta(install: Uuid) -> Map<String, Value> {
+    let mut meta = Map::new();
+    meta.insert("tenantModule".to_owned(), json!(install));
+    meta
+}
+
+/// A `RESTRICT` foreign key refused the delete.
+fn is_restricted(error: &sqlx::Error) -> bool {
+    matches!(error, sqlx::Error::Database(e) if e.code().as_deref() == Some("23503"))
+}
+
+pub(crate) fn not_found(id: &str) -> ApiError {
     ApiError::not_found(format!("Module version '{id}' not found"))
 }
 
@@ -276,7 +305,7 @@ fn exists(module_id: &str, version: &str) -> ApiError {
     )
 }
 
-fn quota(key: &str, limit: u64, used: u64) -> ApiError {
+pub(crate) fn quota(key: &str, limit: u64, used: u64) -> ApiError {
     ApiError::new(
         StatusCode::CONFLICT,
         "QUOTA_EXCEEDED",
@@ -806,14 +835,14 @@ fn target(version_id: Uuid, module_id: &str, version: &str) -> Option<Target> {
     ))
 }
 
-fn audit_queue(state: &ModulesState) -> Result<&kn_audit::AuditQueue, ApiError> {
+pub(crate) fn audit_queue(state: &ModulesState) -> Result<&kn_audit::AuditQueue, ApiError> {
     state
         .emitter
         .audit()
         .ok_or_else(|| internal(&"the module routes need the audit queue"))
 }
 
-async fn tenant_audit<T: serde::Serialize>(
+pub(crate) async fn tenant_audit<T: serde::Serialize>(
     state: &ModulesState,
     tx: &mut TenantTx<'_>,
     caller: (&Actor, Option<&kn_audit::Client>),
@@ -869,14 +898,14 @@ fn changed(id: Uuid, change: ConfigChange, fields: &[&str]) -> ConfigChanged {
     }
 }
 
-fn context(request_id: &RequestId, user: Option<Uuid>) -> EventContext {
+pub(crate) fn context(request_id: &RequestId, user: Option<Uuid>) -> EventContext {
     EventContext {
         correlation_id: Some(request_id.as_str().to_owned()),
         user_id: user,
     }
 }
 
-async fn tenant_changed(
+pub(crate) async fn tenant_changed(
     state: &ModulesState,
     tx: &mut TenantTx<'_>,
     request_id: &RequestId,
@@ -906,7 +935,11 @@ async fn platform_changed(
     .map_err(|e| internal(&e))
 }
 
-async fn commit_tenant(state: &ModulesState, tx: TenantTx<'_>, pending: Vec<PendingReceipt>) -> Result<(), ApiError> {
+pub(crate) async fn commit_tenant(
+    state: &ModulesState,
+    tx: TenantTx<'_>,
+    pending: Vec<PendingReceipt>,
+) -> Result<(), ApiError> {
     state
         .emitter
         .outbox()
@@ -1039,7 +1072,7 @@ async fn list_tenant(
 }
 
 /// The version `id` the tenant can see: its own, else a registry version (withdrawn ones too).
-async fn visible(
+pub(crate) async fn visible(
     state: &ModulesState,
     tx: &mut TenantTx<'_>,
     id: Uuid,
@@ -1096,7 +1129,19 @@ async fn delete_tenant(
         let held = visible(&state, &mut tx, uuid, false).await?;
         return Err(if held.is_some() { read_only() } else { not_found(&id) });
     };
-    tenant::delete(&mut tx, state.blobs.as_ref(), &version).await?;
+    // Kn-dev spec p4/03 C26: an install's version stays; the foreign key decides a race.
+    if let Some(install) = crate::installs::store::using_tenant_version(&mut tx, uuid).await? {
+        return Err(version_in_use().with_meta(install_meta(install)));
+    }
+    tenant::delete(&mut tx, state.blobs.as_ref(), &version)
+        .await
+        .map_err(|error| {
+            if is_restricted(&error) {
+                version_in_use()
+            } else {
+                error.into()
+            }
+        })?;
     let details = ModuleVersionDeleted {
         module_id: version.module_id.clone(),
         version: version.version.clone(),
@@ -1503,7 +1548,16 @@ async fn delete_admin(
     if version.origin == Origin::Distribution {
         return Err(read_only());
     }
-    platform::delete(&mut tx, state.blobs.as_ref(), &version).await?;
+    // Kn-dev spec p4/03 C26: the foreign key decides, so no read crosses tenants (rule 4).
+    platform::delete(&mut tx, state.blobs.as_ref(), &version)
+        .await
+        .map_err(|error| {
+            if is_restricted(&error) {
+                version_in_use()
+            } else {
+                error.into()
+            }
+        })?;
     let user = caller.principal.user_id;
     let details = PlatformModuleVersionDeleted {
         module_id: version.module_id.clone(),

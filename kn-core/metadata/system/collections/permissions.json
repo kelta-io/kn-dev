@@ -5,6 +5,7 @@
   "table": "permission",
   "fieldGrants": false,
   "readOnly": true,
+  "moduleWrite": "host",
   "naturalKey": [
     "name"
   ],

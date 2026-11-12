@@ -468,6 +468,20 @@ impl Principals {
     }
 
     /// The principal's stored user row: a `SERVICE` row holding its profile.
+    /// The principal whose `SERVICE` user is `user_id` (an install's `principal_id`), with its
+    /// profile.
+    pub async fn of(&self, tx: &mut TenantTx<'_>, user_id: Uuid) -> Result<Principal, PrincipalError> {
+        let users = self.collection(USERS)?;
+        let row = store::find(&mut Tx::Tenant(tx), users, user_id, false)
+            .await?
+            .filter(|row| text(row, "userType") == Some(SERVICE))
+            .ok_or(PrincipalError::NotFound)?;
+        let profile_id = text(&row, "profileId")
+            .and_then(|id| Uuid::parse_str(id).ok())
+            .ok_or(PrincipalError::NotFound)?;
+        Ok(Principal { user_id, profile_id })
+    }
+
     async fn stored(&self, tx: &mut TenantTx<'_>, principal: &Principal) -> Result<Record, PrincipalError> {
         let users = self.collection(USERS)?;
         let row = store::find(&mut Tx::Tenant(tx), users, principal.user_id, false)

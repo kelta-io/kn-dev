@@ -38,6 +38,14 @@ pub const REGISTRY_MAX_VERSIONS: &str = "modules.registry.max-versions";
 pub const TENANT_MAX_STORED_BYTES: &str = "modules.tenant.max-stored-bytes";
 /// `quota.module-versions` (per tenant): the tenant's own versions.
 pub const QUOTA_VERSIONS: &str = "quota.module-versions";
+/// `quota.module-installs` (kn-dev spec p4/03 C20).
+pub const QUOTA_INSTALLS: &str = "quota.module-installs";
+/// `modules.notices.timeout-ms` (kn-dev spec p4/03 C22).
+pub const NOTICE_TIMEOUT_MS: &str = "modules.notices.timeout-ms";
+/// `modules.notices.max-attempts`.
+pub const NOTICE_MAX_ATTEMPTS: &str = "modules.notices.max-attempts";
+/// `modules.notices.backoff-seconds`.
+pub const NOTICE_BACKOFF_SECONDS: &str = "modules.notices.backoff-seconds";
 
 /// Every `modules.*` key and `quota.module-versions`, in C19's order.
 pub const KEYS: [&str; 16] = [
@@ -131,6 +139,36 @@ pub fn tenant_max_stored_bytes(tenant: &View) -> u64 {
 }
 
 /// `quota.module-versions` of a tenant; `None` is no limit (an empty value).
+/// `quota.module-installs` (kn-dev spec p4/03 C20): the most installs a tenant may hold; `None`
+/// for no limit.
+pub fn quota_installs(tenant: &View) -> Option<u64> {
+    tenant.get::<Option<u64>>(QUOTA_INSTALLS).unwrap_or(Some(25))
+}
+
+/// The lifecycle notices' policy (kn-dev spec p4/03 C22, Annex E): the call's deadline, the
+/// attempts and the first backoff, which doubles per attempt.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Notices {
+    /// `modules.notices.timeout-ms`.
+    pub timeout: Duration,
+    /// `modules.notices.max-attempts`.
+    pub max_attempts: u32,
+    /// `modules.notices.backoff-seconds`.
+    pub backoff: Duration,
+}
+
+impl Notices {
+    /// The policy from the platform's settings, each within its range.
+    pub fn read(platform: &View) -> Self {
+        Self {
+            timeout: Duration::from_millis(platform.u64_or(NOTICE_TIMEOUT_MS, 10_000).clamp(500, 30_000)),
+            max_attempts: u32::try_from(platform.u64_or(NOTICE_MAX_ATTEMPTS, 8).clamp(1, 12)).unwrap_or(8),
+            backoff: Duration::from_secs(platform.u64_or(NOTICE_BACKOFF_SECONDS, 5).clamp(1, 60)),
+        }
+    }
+}
+
+/// `quota.module-versions`: the tenant's own versions (spec p4/01 C14).
 pub fn quota_versions(tenant: &View) -> Option<u64> {
     tenant.get::<Option<u64>>(QUOTA_VERSIONS).unwrap_or(Some(100))
 }

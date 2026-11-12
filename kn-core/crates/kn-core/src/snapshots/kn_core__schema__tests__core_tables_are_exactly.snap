@@ -106,7 +106,10 @@ setting_platform_value
 setting_value
 tenant
 tenant_db_role
+tenant_module
+tenant_module_apply
 tenant_module_blob
+tenant_module_notice
 tenant_module_version
 tenant_module_version_file
 tier

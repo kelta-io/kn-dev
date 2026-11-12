@@ -47,6 +47,11 @@ pub fn reserved_segments() -> Vec<String> {
     // `/api/flow-runs` and its `/{id}/steps` and `/{id}/signals` (spec p3/03 C1, C18; p3/08 C13)
     // are that package collection's.
     kernel.insert(core_flow_runs::FLOW_RUNS.to_owned());
+    // `/api/tenant-modules/{id}` (`PATCH`) and `/api/tenant-module-applies` (`POST`, kn-dev spec
+    // p4/03 C1, C23) are those package collections' own routes: their reads stay the generic
+    // record routes.
+    kernel.insert(core_modules::installs::TYPE.to_owned());
+    kernel.insert(core_modules::installs::APPLIES.to_owned());
     let table = crate::routes::route_table();
     core_api::routes::reserved_names(
         table.iter().map(|route| route.path),

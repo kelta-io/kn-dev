@@ -284,6 +284,7 @@ impl UserCollection {
             description: None,
             table: self.name.clone(),
             read_only: false,
+            module_write: None,
             field_grants: true,
             tenancy: Tenancy::Tenant,
             kind: Kind::Data,

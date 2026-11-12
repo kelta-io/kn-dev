@@ -68,7 +68,7 @@ pub(crate) const ADMIN_DEADLINE: &str = "config.apply.admin-deadline-seconds";
 /// `config.apply.approval-ttl-seconds`.
 pub(crate) const APPROVAL_TTL: &str = "config.apply.approval-ttl-seconds";
 const LOCK_TIMEOUT: &str = "config.apply.lock-timeout-ms";
-const DEADLINE: &str = "config.apply.deadline-seconds";
+pub(crate) const DEADLINE: &str = "config.apply.deadline-seconds";
 const DESTRUCTIVE_BY_PAT: &str = "config.apply.destructive-by-pat";
 const DDL_LOCK_TIMEOUT: &str = "metadata.ddl.lock-timeout-ms";
 
@@ -87,7 +87,7 @@ pub(crate) const LOG_POLICY: Policy = Policy::new().page();
 const REQUIRED: &str = "Planning the config needs the VIEW_SETUP permission";
 const APPLY_REQUIRED: &str = "Applying the config needs the VIEW_SETUP and CUSTOMIZE_APPLICATION permissions";
 
-const INSTALLS: &str =
+pub(crate) const INSTALLS: &str =
     "SELECT package_key, version, package_hash FROM package_install WHERE tenant_id = $1 ORDER BY package_key";
 const ACTOR: &str = "SELECT u.status, u.user_type, u.profile_id, a.revision, t.status FROM platform_user u \
      JOIN authz_revision a ON a.tenant_id = u.tenant_id JOIN tenant t ON t.id = u.tenant_id \
@@ -148,8 +148,8 @@ struct TreeRequest {
 /// `config.managed-by-git`.
 use crate::hooks::{CONFIG_MANAGED_BY_GIT, MANAGED_BY_GIT};
 /// A seed record's provenance `resource_type` is this and its collection (R17).
-const SEED_TYPE_PREFIX: &str = "seed:";
-const BUNDLE_PROVENANCE: &str = "SELECT resource_type, natural_key, resource_id, ownership, content_hash \
+pub(crate) const SEED_TYPE_PREFIX: &str = "seed:";
+pub(crate) const BUNDLE_PROVENANCE: &str = "SELECT resource_type, natural_key, resource_id, ownership, content_hash \
      FROM package_resource WHERE tenant_id = $1 AND package_key = $2";
 const MARK_PARTIAL: &str =
     "UPDATE config_apply SET outcome = 'partial', error_code = $3 WHERE tenant_id = $1 AND id = $2";
@@ -221,7 +221,7 @@ fn problem(code: &str, detail: impl Into<String>) -> ApiError {
     ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, code, detail)
 }
 
-fn conflict(code: &str, detail: impl Into<String>) -> ApiError {
+pub(crate) fn conflict(code: &str, detail: impl Into<String>) -> ApiError {
     ApiError::new(StatusCode::CONFLICT, code, detail)
 }
 
@@ -295,7 +295,7 @@ fn limit_error(limit: &str) -> ApiError {
     .with_meta(meta(&[("limit", json!(limit))]))
 }
 
-fn schema_busy() -> ApiError {
+pub(crate) fn schema_busy() -> ApiError {
     ApiError::new(
         StatusCode::SERVICE_UNAVAILABLE,
         core_metadata::definitions::SCHEMA_BUSY,
@@ -304,7 +304,7 @@ fn schema_busy() -> ApiError {
     .with_retry_after(RETRY_AFTER_SECS)
 }
 
-fn lock_error(error: DbError) -> ApiError {
+pub(crate) fn lock_error(error: DbError) -> ApiError {
     match error {
         DbError::LockTimeout => schema_busy(),
         other => ApiError::busy(&other),
@@ -312,7 +312,7 @@ fn lock_error(error: DbError) -> ApiError {
 }
 
 /// The packaged content of a row: the embedded package, by natural key.
-struct Embedded<'a>(&'a SystemCollectionRegistry);
+pub(crate) struct Embedded<'a>(pub(crate) &'a SystemCollectionRegistry);
 
 impl Packages for Embedded<'_> {
     fn content(&self, package: &str, node: &NodeId) -> Option<Packaged> {
@@ -336,7 +336,7 @@ impl Packages for Embedded<'_> {
 
 /// R11: the caller may read every item the plan compares, or the whole plan is refused. A hidden
 /// row must never read as a delete.
-fn check_visibility(
+pub(crate) fn check_visibility(
     inputs: &AccessInputs,
     types: &ConfigTypes,
     snapshot: &Snapshot,
@@ -556,10 +556,14 @@ async fn read_installed(
         .find(|(k, _, _)| *k == key)
         .map(|(_, version, hash)| (version.clone(), hash.clone()));
     Ok(Installed {
+        key,
         bundle: bundle.clone(),
         install,
         provenance,
         seed,
+        keep: std::collections::BTreeSet::new(),
+        host_types: std::collections::BTreeSet::new(),
+        grants_follow: false,
     })
 }
 
@@ -629,7 +633,7 @@ async fn compute_plan(
 }
 
 /// The record counts of a plan's drops, for information only (R18).
-async fn annotate_counts(tx: &mut TenantTx<'_>, plan: &mut Plan) -> Result<(), ApiError> {
+pub(crate) async fn annotate_counts(tx: &mut TenantTx<'_>, plan: &mut Plan) -> Result<(), ApiError> {
     for step in &mut plan.steps {
         for line in &mut step.ddl {
             let Some(table) = line.table.clone() else { continue };
@@ -753,14 +757,18 @@ fn no_store(mut response: Response) -> Response {
     response
 }
 
-async fn active_principal(tx: &mut TenantTx<'_>, caller: &Caller, platform_admin: bool) -> Result<Principal, ApiError> {
+pub(crate) async fn active_principal(
+    tx: &mut TenantTx<'_>,
+    caller: &Caller,
+    platform_admin: bool,
+) -> Result<Principal, ApiError> {
     principal::read(tx, caller.principal.user_id, platform_admin)
         .await?
         .filter(|p| p.status == "ACTIVE")
         .ok_or_else(ApiError::unauthorized)
 }
 
-fn bounds(state: &AuthzState) -> Result<(Duration, Duration), ApiError> {
+pub(crate) fn bounds(state: &AuthzState) -> Result<(Duration, Duration), ApiError> {
     let platform = state.settings.platform();
     let lock = platform.get::<u64>(LOCK_TIMEOUT).map_err(|e| ApiError::busy(&e))?;
     let deadline = platform.get::<u64>(DEADLINE).map_err(|e| ApiError::busy(&e))?;
@@ -805,7 +813,7 @@ pub(crate) async fn plan(
     Ok(no_store(document(StatusCode::OK, body)))
 }
 
-async fn plan_facts(
+pub(crate) async fn plan_facts(
     prepared: &mut kn_db::ExportPreparingRead<'_>,
     tenant: Uuid,
     user: Uuid,
@@ -868,7 +876,7 @@ struct Admitted<'a> {
 /// The definitions an apply froze: the export's facts, and the registry `setting-access` and the
 /// value validator read (R30).
 #[derive(Debug)]
-struct FrozenApply {
+pub(crate) struct FrozenApply {
     facts: Arc<Frozen>,
     registry: Arc<kn_settings::Registry>,
 }
@@ -906,7 +914,7 @@ struct Started {
 
 /// Whether the caller is not on a signed-in session: a PAT, a service principal's token (spec
 /// p4/02 C18) or a caller whose method is unknown.
-fn is_pat(caller: &Caller) -> bool {
+pub(crate) fn is_pat(caller: &Caller) -> bool {
     !matches!(caller.amr, Some(kn_service::assertion::Amr::Oidc))
 }
 
@@ -1023,7 +1031,7 @@ async fn record(
     Ok(())
 }
 
-fn write_error(error: WriteError) -> ApiError {
+pub(crate) fn write_error(error: WriteError) -> ApiError {
     error.into()
 }
 
@@ -1292,6 +1300,211 @@ async fn seed(
 }
 
 /// `POST /api/admin/config/applies`.
+/// What an apply's admission holds (R30): the narrowed transaction, under every lock of the apply
+/// program, and the caller's facts and evidence read under them.
+pub(crate) struct Admission<'db> {
+    pub(crate) tx: TenantTx<'db>,
+    pub(crate) frozen: Arc<Frozen>,
+    pub(crate) platform_admins: Vec<Uuid>,
+    pub(crate) definitions: Arc<FrozenApply>,
+    pub(crate) principal: Principal,
+    pub(crate) evidence: Arc<dyn core_metadata::UserAuthorization>,
+    pub(crate) admissions: core_metadata::Admissions,
+}
+
+/// Why an admission did not admit.
+pub(crate) enum Refusal {
+    /// The tenant's served bundle is not the one at the authorization revision read under the
+    /// locks (`head`), or is being rebuilt: an apply that just committed changed it.
+    Behind(i64),
+    /// Any other refusal, as answered.
+    Api(ApiError),
+}
+
+impl From<ApiError> for Refusal {
+    fn from(error: ApiError) -> Self {
+        Self::Api(error)
+    }
+}
+
+impl From<DbError> for Refusal {
+    fn from(error: DbError) -> Self {
+        Self::Api(error.into())
+    }
+}
+
+impl From<sqlx::Error> for Refusal {
+    fn from(error: sqlx::Error) -> Self {
+        Self::Api(error.into())
+    }
+}
+
+/// R30's admission, shared by the config apply and the module apply (kn-dev spec p4/03 C14): the
+/// apply transaction in the universal lock order, the caller read again under those locks
+/// (active, internal, its tenant active, its authorization revision current, then `admitted`),
+/// the transaction narrowed keeping DDL, the DDL lock, and the caller's write evidence for
+/// `written`, every type the apply may write. A bundle behind the revision is `503`.
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn admit<'db>(
+    state: &'db AuthzState,
+    caller: &Caller,
+    types: &ConfigTypes,
+    written: impl IntoIterator<Item = String>,
+    waits: (Duration, tokio::time::Instant),
+    touches: bool,
+    admitted: impl Fn(&Principal) -> bool,
+    refusal: &'static str,
+) -> Result<Admission<'db>, ApiError> {
+    let written: Vec<String> = written.into_iter().collect();
+    match admit_once(state, caller, types, &written, waits, touches, &admitted, refusal).await {
+        Ok(admission) => Ok(admission),
+        Err(Refusal::Behind(_)) => Err(ApiError::busy(&"authorization revision changed")),
+        Err(Refusal::Api(error)) => Err(error),
+    }
+}
+
+/// [`admit`] that waits out a bundle behind the revision (kn-dev spec p4/03 C30): it rolls the
+/// attempt back, waits for the tenant's bundle to reach the revision it read (spec p2/14 →
+/// Read-your-writes across replicas) and admits again, until `deadline`. So the second of two
+/// applies that serialized on the tenant guard recomputes against the first's result, as C30
+/// says, rather than answering `503` while the first's `ConfigChanged` compiles.
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn admit_converged<'db>(
+    state: &'db AuthzState,
+    caller: &Caller,
+    types: &ConfigTypes,
+    written: impl IntoIterator<Item = String>,
+    (lock_budget, deadline): (Duration, tokio::time::Instant),
+    touches: bool,
+    admitted: impl Fn(&Principal) -> bool,
+    refusal: &'static str,
+) -> Result<Admission<'db>, ApiError> {
+    let written: Vec<String> = written.into_iter().collect();
+    let tenant = caller.tenant.scope().id();
+    loop {
+        let head = match admit_once(
+            state,
+            caller,
+            types,
+            &written,
+            (lock_budget, deadline),
+            touches,
+            &admitted,
+            refusal,
+        )
+        .await
+        {
+            Ok(admission) => return Ok(admission),
+            Err(Refusal::Api(error)) => return Err(error),
+            Err(Refusal::Behind(head)) => head,
+        };
+        let left = deadline.saturating_duration_since(tokio::time::Instant::now());
+        let authorization = state
+            .authorization
+            .as_ref()
+            .ok_or_else(|| ApiError::busy(&"authorization unavailable"))?;
+        if left.is_zero() || !authorization.at_least(tenant, head, left).await {
+            return Err(ApiError::busy(&"authorization revision changed"));
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn admit_once<'db>(
+    state: &'db AuthzState,
+    caller: &Caller,
+    types: &ConfigTypes,
+    written: &[String],
+    (lock_budget, deadline): (Duration, tokio::time::Instant),
+    touches: bool,
+    admitted: &impl Fn(&Principal) -> bool,
+    refusal: &'static str,
+) -> Result<Admission<'db>, Refusal> {
+    let authority = state
+        .preparation
+        .as_ref()
+        .ok_or_else(|| ApiError::busy(&"security preparation unavailable"))?;
+    let scope = caller.tenant.scope();
+    let tenant = scope.id();
+    let user = caller.principal.user_id;
+    let mut preparing = authority
+        .begin_apply(&scope, lock_budget, deadline)
+        .await
+        .map_err(lock_error)?;
+    {
+        let platform = preparing.platform();
+        platform.security_metadata_exclusive(tenant).await.map_err(lock_error)?;
+    }
+    let mixed = UserWritePlan::for_apply(&mut preparing, tenant, written.iter().cloned(), touches)
+        .await
+        .map_err(|error| {
+            if error.is_busy() {
+                schema_busy()
+            } else {
+                write_error(error)
+            }
+        })?;
+    let actor: Option<(String, String, Option<Uuid>, i64, String)> = sqlx::query_as(ACTOR)
+        .bind(tenant.as_uuid())
+        .bind(user)
+        .fetch_optional(preparing.conn())
+        .await?;
+    let Some((status, kind, Some(profile), head_revision, tenant_status)) = actor else {
+        return Err(ApiError::unauthorized().into());
+    };
+    if status != "ACTIVE" || kind != "INTERNAL" || tenant_status != "ACTIVE" {
+        return Err(ApiError::unauthorized().into());
+    }
+    let frozen: Frozen = apply_facts(&mut preparing, tenant.as_uuid(), user).await?;
+    // Read here: the narrowed transaction cannot see the grant, and R50 rechecks an approver.
+    let platform_admins: Vec<Uuid> = sqlx::query_scalar(crate::records::GRANTEES)
+        .bind(tenant.as_uuid())
+        .fetch_all(preparing.conn())
+        .await?;
+    let frozen = Arc::new(frozen);
+    let layers = core_settings::layers::read_platform(preparing.platform())
+        .await
+        .map_err(|e| ApiError::busy(&e))?;
+    let definitions = Arc::new(FrozenApply {
+        facts: frozen.clone(),
+        registry: Arc::new(kn_settings::Registry::from_layers(layers)),
+    });
+    let authorization = state
+        .authorization
+        .as_ref()
+        .ok_or_else(|| ApiError::busy(&"authorization unavailable"))?;
+    let Some((version, _)) = authorization.identity_security_write(tenant, profile, PROFILES) else {
+        return Err(Refusal::Behind(head_revision));
+    };
+    if i64::try_from(version.generation).ok() != Some(head_revision) {
+        return Err(Refusal::Behind(head_revision));
+    }
+    let mut tx = preparing.narrow_for_apply().await?;
+    let principal = active_principal(&mut tx, caller, frozen.platform_admin).await?;
+    if principal.user_type == "PORTAL" || !admitted(&principal) {
+        tx.rollback().await?;
+        return Err(ApiError::forbidden(refusal).into());
+    }
+    let lock = state.settings.platform().millis_or(DDL_LOCK_TIMEOUT, lock_budget);
+    core_storage::engine::lock(&mut tx, lock)
+        .await
+        .map_err(|_| schema_busy())?;
+    let evidence = crate::records::apply_evidence(&principal, version, caller.amr, mixed);
+    let collections: Vec<&core_model::Collection> = written.iter().filter_map(|name| types.collection(name)).collect();
+    let Some(admissions) = authorization.admissions_of(&principal, version, &collections) else {
+        return Err(Refusal::Behind(head_revision));
+    };
+    Ok(Admission {
+        tx,
+        frozen,
+        platform_admins,
+        definitions,
+        principal,
+        evidence,
+        admissions,
+    })
+}
+
 pub(crate) async fn apply(
     State(state): State<AuthzState>,
     head: RequestHead,
@@ -1322,83 +1535,30 @@ pub(crate) async fn apply(
     } else {
         budget
     };
-    let authority = state
-        .preparation
-        .as_ref()
-        .ok_or_else(|| ApiError::busy(&"security preparation unavailable"))?;
     let deadline = tokio::time::Instant::now() + budget;
     let scope = caller.tenant.scope();
-    let tenant = scope.id();
     let user = caller.principal.user_id;
     let types = state.config_types.get(&state);
-    let mut preparing = authority
-        .begin_apply(&scope, lock_budget, deadline)
-        .await
-        .map_err(lock_error)?;
-    {
-        let platform = preparing.platform();
-        platform.security_metadata_exclusive(tenant).await.map_err(lock_error)?;
-    }
-    // Every type a tree can write; a plan is smaller. `users` is no config type.
-    let mixed = UserWritePlan::for_apply(&mut preparing, tenant, types.names().map(str::to_owned), touches)
-        .await
-        .map_err(|error| {
-            if error.is_busy() {
-                schema_busy()
-            } else {
-                write_error(error)
-            }
-        })?;
-    let actor: Option<(String, String, Option<Uuid>, i64, String)> = sqlx::query_as(ACTOR)
-        .bind(tenant.as_uuid())
-        .bind(user)
-        .fetch_optional(preparing.conn())
-        .await?;
-    let Some((status, kind, Some(profile), head_revision, tenant_status)) = actor else {
-        return Err(ApiError::unauthorized());
-    };
-    if status != "ACTIVE" || kind != "INTERNAL" || tenant_status != "ACTIVE" {
-        return Err(ApiError::unauthorized());
-    }
-    let frozen: Frozen = apply_facts(&mut preparing, tenant.as_uuid(), user).await?;
-    // Read here: the narrowed transaction cannot see the grant, and R50 rechecks an approver.
-    let platform_admins: Vec<Uuid> = sqlx::query_scalar(crate::records::GRANTEES)
-        .bind(tenant.as_uuid())
-        .fetch_all(preparing.conn())
-        .await?;
-    let frozen = Arc::new(frozen);
-    let layers = core_settings::layers::read_platform(preparing.platform())
-        .await
-        .map_err(|e| ApiError::busy(&e))?;
-    let definitions = Arc::new(FrozenApply {
-        facts: frozen.clone(),
-        registry: Arc::new(kn_settings::Registry::from_layers(layers)),
-    });
-    let authorization = state
-        .authorization
-        .as_ref()
-        .ok_or_else(|| ApiError::busy(&"authorization unavailable"))?;
-    let (version, _) = authorization
-        .identity_security_write(tenant, profile, PROFILES)
-        .ok_or_else(|| ApiError::busy(&"authorization unavailable"))?;
-    if i64::try_from(version.generation).ok() != Some(head_revision) {
-        return Err(ApiError::busy(&"authorization revision changed"));
-    }
-    let mut tx = preparing.narrow_for_apply().await?;
-    let principal = active_principal(&mut tx, &caller, frozen.platform_admin).await?;
-    if principal.user_type == "PORTAL" || !principal.has(VIEW_SETUP) || !principal.has(CUSTOMIZE_APPLICATION) {
-        tx.rollback().await?;
-        return Err(ApiError::forbidden(APPLY_REQUIRED));
-    }
-    let lock = state.settings.platform().millis_or(DDL_LOCK_TIMEOUT, lock_budget);
-    core_storage::engine::lock(&mut tx, lock)
-        .await
-        .map_err(|_| schema_busy())?;
-    let evidence = crate::records::apply_evidence(&principal, version, caller.amr, mixed);
-    let written: Vec<&core_model::Collection> = types.names().filter_map(|name| types.collection(name)).collect();
-    let admissions = authorization
-        .admissions_of(&principal, version, &written)
-        .ok_or_else(|| ApiError::busy(&"authorization unavailable"))?;
+    let admission = admit(
+        &state,
+        &caller,
+        &types,
+        types.names().map(str::to_owned),
+        (lock_budget, deadline),
+        touches,
+        |principal| principal.has(VIEW_SETUP) && principal.has(CUSTOMIZE_APPLICATION),
+        APPLY_REQUIRED,
+    )
+    .await?;
+    let Admission {
+        mut tx,
+        frozen,
+        platform_admins,
+        definitions,
+        principal,
+        evidence,
+        admissions,
+    } = admission;
     let admitted = Admitted {
         platform_admins,
         admissions,
@@ -1479,7 +1639,7 @@ fn past_deadline(error: ApiError, deadline: tokio::time::Instant) -> ApiError {
     }
 }
 
-async fn apply_facts(
+pub(crate) async fn apply_facts(
     preparing: &mut kn_db::SecurityPreparingTx<'_>,
     tenant: Uuid,
     user: Uuid,

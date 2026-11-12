@@ -287,9 +287,13 @@ pub struct ProvenanceRow {
     pub hash: Option<String>,
 }
 
-/// What the plan reads of a bundle's install, besides the request.
+/// What the plan reads of a bundle's install, besides the request. A module install (kn-dev
+/// spec p4/03 C6) is planned the same way: `key` is `module:<id>`, `bundle` holds its version and
+/// package digest and no seed records.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Installed {
+    /// The provenance key: [`package_key`] of the bundle's name, or `module:<id>`.
+    pub key: String,
     /// The request.
     pub bundle: Bundle,
     /// `package_install` of the bundle before this plan: `(version, hash)`.
@@ -298,6 +302,16 @@ pub struct Installed {
     pub provenance: BTreeMap<NodeId, ProvenanceRow>,
     /// The seed decisions, read in the plan's transaction.
     pub seed: SeedPlan,
+    /// Rows the new version lacks that the installer keeps whatever `provenance::removal` says
+    /// (kn-dev spec p4/03 C27: `has-data`, `in-use`): orphaned, so they become the tenant's.
+    pub keep: BTreeSet<NodeId>,
+    /// Read-only types the installer writes as the module host (kn-dev spec p4/03 C7:
+    /// `moduleWrite: host`); empty for a bundle.
+    pub host_types: BTreeSet<String>,
+    /// A removed row takes with it the grant rows (a `grants` collection's) that name it by a
+    /// restricting reference, as cascade members (kn-dev spec p4/03 C27: a module's removed
+    /// permission takes its grant rows). `false` for a bundle, whose removal such a grant keeps.
+    pub grants_follow: bool,
 }
 
 impl Installed {

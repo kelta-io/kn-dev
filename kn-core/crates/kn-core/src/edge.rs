@@ -559,8 +559,8 @@ mod tests {
     /// spec p1/10 → Sources, the realtime socket of spec p2/02 and spec p2/01's two mint routes
     /// (tag `credential-issuance`), spec p3/05 C11's platform credential routes (tag
     /// `session-only`), spec p3/14 C6's public webhook receiver, spec p4/01 C16's module version
-    /// routes, and spec p4/02's module JWKS (C5) and module signing key routes (C3, C4, tag
-    /// `session-only`).
+    /// routes, kn-dev spec p4/03's install routes (C1, the apply tagged `session-only`), and spec
+    /// p4/02's module JWKS (C5) and module signing key routes (C3, C4, tag `session-only`).
     #[test]
     fn declared_routes_pass_the_validator() {
         let routes = declared_routes().unwrap();
@@ -586,6 +586,9 @@ mod tests {
                 "core.api.admin.platform-credential-tests",
                 "core.api.module-versions",
                 "core.api.admin.module-versions",
+                "core.tenant-modules",
+                "core.tenant-module-plans",
+                "core.tenant-module-applies",
                 "core.modules.jwks",
                 "core.api.admin.module-signing-keys",
                 "core.api.admin.module-signing-key-rotations"

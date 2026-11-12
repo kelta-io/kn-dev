@@ -41,8 +41,8 @@ pub use registry::{
 pub const VALIDATION_RULES: &str = "validation-rules";
 pub use spec::{
     Access, AccessWhen, AutoNumberSpec, Classification, CollectionSpec, FieldSpec, FlowAccess, FormulaReturnType,
-    FormulaSpec, Kind, OnDelete, OwnerScope, OwnerSpec, ReferenceSpec, RollupCondition, RollupFunction, RollupSpec,
-    SchemaFromSpec, SidecarSpec, Tenancy, Within,
+    FormulaSpec, Kind, ModuleWrite, OnDelete, OwnerScope, OwnerSpec, ReferenceSpec, RollupCondition, RollupFunction,
+    RollupSpec, SchemaFromSpec, SidecarSpec, Tenancy, Within,
 };
 
 /// Picklist configuration and validation (p2/15).

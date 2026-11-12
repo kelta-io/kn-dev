@@ -232,7 +232,30 @@ impl<L: Lookup> Lookup for NeverLocal<L> {
 
 /// The guarded client of module calls: `roots` and the system resolver behind [`NeverLocal`].
 pub fn egress(roots: &kn_egress::Roots) -> Result<Egress, rustls::Error> {
-    Ok(Egress::new(roots)?.with_lookup(NeverLocal(kn_egress::SystemLookup)))
+    egress_with(roots, kn_egress::SystemLookup)
+}
+
+/// The guarded client of module calls with `lookup` as its resolver, always behind
+/// [`NeverLocal`]: a process passes the system resolver, a test one that names a local
+/// non-loopback address.
+pub fn egress_with(roots: &kn_egress::Roots, lookup: impl Lookup) -> Result<Egress, rustls::Error> {
+    Ok(Egress::new(roots)?.with_lookup(NeverLocal(lookup)))
+}
+
+/// A shared resolver, as the process's wiring holds it.
+#[derive(Clone)]
+pub struct SharedLookup(pub std::sync::Arc<dyn Lookup>);
+
+impl Lookup for SharedLookup {
+    fn lookup(&self, host: String, port: u16) -> BoxFuture<'static, std::io::Result<Vec<IpAddr>>> {
+        self.0.lookup(host, port)
+    }
+}
+
+impl std::fmt::Debug for SharedLookup {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("SharedLookup")
+    }
 }
 
 /// The egress policy of the platform's `net.egress.*` values; `None` when they do not parse.

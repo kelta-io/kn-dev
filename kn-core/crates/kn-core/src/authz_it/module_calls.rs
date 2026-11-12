@@ -155,8 +155,13 @@ async fn read_request<S: AsyncReadExt + Unpin>(stream: &mut S) -> Option<Seen> {
 
 /// A recording HTTPS module on `127.0.0.1` with the test-only `localhost` certificate.
 pub(super) async fn https_module(answer: Answer) -> StandIn {
+    https_module_on(IpAddr::V4(Ipv4Addr::LOCALHOST), answer).await
+}
+
+/// A recording HTTPS module on `ip` with the test-only `localhost` certificate.
+pub(super) async fn https_module_on(ip: IpAddr, answer: Answer) -> StandIn {
     let acceptor = testing::localhost_acceptor();
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let listener = TcpListener::bind((ip, 0)).await.unwrap();
     let stand_in = StandIn {
         port: listener.local_addr().unwrap().port(),
         seen: Arc::default(),

@@ -51,6 +51,8 @@ audit fields first, R2). How they are defined, checked and installed:
 | [`approval-processes`](#approval-processes) | `approval_process` | core package | `config` |
 | [`approval-requests`](#approval-requests) | `approval_request` | core package | `log` |
 | [`approval-assignments`](#approval-assignments) | `approval_assignment` | core package | `log` |
+| [`tenant-module-applies`](#tenant-module-applies) | `tenant_module_apply` | core package | `log` |
+| [`tenant-modules`](#tenant-modules) | `tenant_module` | core package | `log` |
 | [`message-templates`](#message-templates) | `message_template` | kn-notify package | `config` |
 
 ## `tenants`
@@ -1130,6 +1132,74 @@ Approval assignments · table `approval_assignment` · core package · kind `log
 | `submittedBy` | `LOOKUP` → `users` | `submitted_by` | required, system-maintained | The request's submitter. |
 | `comment` | `STRING` | `comment` | ≤ 10000 chars | The decision's comment. |
 | `decidedAt` | `DATETIME` | `decided_at` | system-maintained | When its approver decided. |
+
+## `tenant-module-applies`
+
+The consent record of every committed module install, upgrade and uninstall (kn-dev spec p4/03 C3). Written by the apply route only, never updated or purged.
+
+Module applies · table `tenant_module_apply` · core package · kind `log` · tenancy `tenant` · read-only
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `operation` | `STRING` | `operation` | required, ≤ 10 chars | install, upgrade or uninstall. |
+| `moduleId` | `STRING` | `module_id` | required, ≤ 64 chars | The module id. |
+| `fromVersion` | `STRING` | `from_version` | ≤ 64 chars | The version before the apply; null for an install. |
+| `toVersion` | `STRING` | `to_version` | ≤ 64 chars | The version after the apply; null for an uninstall. |
+| `manifestSha256` | `STRING` | `manifest_sha256` | required, ≤ 64 chars | The target (or removed) version's manifest digest. |
+| `packageSha256` | `STRING` | `package_sha256` | required, ≤ 64 chars | The target (or removed) version's package digest. |
+| `planDigest` | `STRING` | `plan_digest` | required, ≤ 64 chars | The digest of the plan consented to. |
+| `widened` | `JSON` | `widened` | required | The upgrade's widenings: {kind, pointer, before, after}; [] when nothing widened. |
+| `removeData` | `BOOLEAN` | `remove_data` |  | Whether an uninstall removed the module's data. |
+| `allowDestructive` | `BOOLEAN` | `allow_destructive` |  | Whether the apply allowed destructive steps. |
+| `grants` | `JSON` | `grants` | required | The consented grants: {system, objects, fields}. |
+| `egress` | `JSON` | `egress` | required | The consented egress hosts. |
+| `credentials` | `JSON` | `credentials` | required | The consented credential reads: {key, type}. |
+| `capabilities` | `JSON` | `capabilities` | required | The consented capabilities: {kind, key}. |
+| `counts` | `JSON` | `counts` | required | The package steps per decision: create, update, adopt, delete, keep, orphan. |
+| `requestId` | `STRING` | `request_id` | ≤ 200 chars | The request's id. |
+| `moduleVersionType` | `STRING` | `module_version_type` | required, ≤ 20 chars | The type of the moduleVersion relationship: module-versions. |
+| `actor` | `LOOKUP` → `users` | `actor_id` |  | The user who applied. |
+| `tenantModule` | `LOOKUP` → `tenant-modules` | `tenant_module_id` |  | The install; it may be gone (an uninstall). |
+| `moduleVersion` | `LOOKUP` | `module_version_id` |  | The target (or removed) version; it may be gone. |
+
+## `tenant-modules`
+
+The tenant's module installs (kn-dev spec p4/03 C1): one per module, with the version it runs, its service principal and its lifecycle state. Written only by the install, upgrade and uninstall applies and by PATCH /api/tenant-modules/{id} (enabled).
+
+Modules · table `tenant_module` · core package · kind `log` · tenancy `tenant` · read-only · natural key `name`
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `moduleId` | `STRING` | `module_id` | required, ≤ 64 chars | The module id. |
+| `name` | `STRING` | `name` | required, ≤ 120 chars | The installed version's name. |
+| `version` | `STRING` | `version` | required, ≤ 64 chars | The installed version. |
+| `tier` | `STRING` | `tier` | required, ≤ 10 chars | The installed version's tier: tenant. |
+| `source` | `STRING` | `source` | required, ≤ 10 chars | Where the installed version is stored: tenant (the tenant's own store) or platform (the registry). |
+| `origin` | `STRING` | `origin` | required, ≤ 20 chars | How the installed version arrived: fetched, registered or distribution. |
+| `url` | `STRING` | `url` | ≤ 2048 chars | The installed version's manifest URL; null for a distribution version. |
+| `baseUrl` | `STRING` | `base_url` | ≤ 2048 chars | The installed version's base URL; null for a module without one. |
+| `enabled` | `BOOLEAN` | `enabled` | required | Whether the install runs; the one attribute PATCH changes. |
+| `status` | `STRING` | `status` | required, ≤ 10 chars | active, pending, failed or disabled, derived from enabled, lastError, baseUrl and acknowledgedVersion (C21). |
+| `lastError` | `JSON` | `last_error` |  | Why the install failed: {code, detail, at}; null otherwise. |
+| `acknowledgedVersion` | `STRING` | `acknowledged_version` | ≤ 64 chars | The last version the module acknowledged. |
+| `noticeSequence` | `INTEGER` | `notice_sequence` | required | The sequence of the install's last lifecycle notice. |
+| `deliveredSequence` | `INTEGER` | `delivered_sequence` | required | The sequence of the last notice settled. |
+| `grants` | `JSON` | `grants` | required | The service principal's current grants, API_ACCESS included: {system, objects, fields}. |
+| `installedAt` | `DATETIME` | `installed_at` | required | When the install was applied. |
+| `upgradedAt` | `DATETIME` | `upgraded_at` |  | When the last upgrade was applied. |
+| `moduleVersionType` | `STRING` | `module_version_type` | required, ≤ 20 chars | The type of the moduleVersion relationship: module-versions. |
+| `moduleVersion` | `LOOKUP` | `module_version_ref` |  | The installed version, in the tenant's store or the registry (source says which). |
+| `principal` | `LOOKUP` → `users` | `principal_id` |  | The install's service principal (spec p4/02 C16). |
+| `installedBy` | `LOOKUP` → `users` | `installed_by` |  | The user who applied the install. |
+| `lastApply` | `LOOKUP` → `tenant-module-applies` | `last_apply_id` |  | The install's last apply. |
 
 ## `message-templates`
 

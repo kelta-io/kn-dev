@@ -111,12 +111,17 @@ fn platform_writers_are_used_only_by_their_owners() {
             &["core-approvals/src/lib.rs", "core-metadata/src/pipeline.rs"],
         ),
         // Kn-dev spec p4/02 C14, C15: the service principals' lifecycle, and the two guards that
-        // admit only it on a SERVICE user and a service profile.
+        // admit only it on a SERVICE user and a service profile. Kn-dev spec p4/03 C7, C22: a
+        // package's `moduleWrite: host` rows, the pipeline's guard that closes its scope, and the
+        // lifecycle notices' audit actor.
         (
             concat!("PlatformWriter::", "MODULE_HOST"),
             &[
+                "core-authz/src/package_apply.rs",
                 "core-authz/src/profiles.rs",
                 "core-identity-data/src/users.rs",
+                "core-metadata/src/pipeline.rs",
+                "core-modules/src/installs/notices.rs",
                 "core-modules/src/principals.rs",
             ],
         ),
@@ -154,6 +159,9 @@ fn request_caller_is_used_only_by_the_access_stage() {
             "core-authz/src/collections.rs",
             "core-authz/src/config_plan.rs",
             "core-authz/src/config_reset.rs",
+            // Kn-dev spec p4/03 C7: a module package's `user` rows are written as the consenting
+            // admin with the admin's request evidence, as a config apply's are.
+            "core-authz/src/package_apply.rs",
             "core-authz/src/personal.rs",
             "core-settings/src/service.rs",
         ])
@@ -270,6 +278,9 @@ fn raw_sql_reads_are_the_checked_list() {
             "core-authz/src/identity_security.rs",
             "core-authz/src/list_views.rs",
             "core-authz/src/loader.rs",
+            // Kn-dev spec p4/03 C14: an install apply's tenant and installs guards and the record
+            // counts of its delete steps; nothing is served.
+            "core-authz/src/package_apply.rs",
             "core-authz/src/pats.rs",
             "core-authz/src/principal.rs",
             "core-authz/src/profiles.rs",
@@ -321,10 +332,17 @@ fn raw_sql_reads_are_the_checked_list() {
             "core-metadata/src/store.rs",
             "core-metadata/src/unique_constraints.rs",
             // Spec p4/02 C2: the module signing key rows, a platform table no `/api` route serves.
+            // Kn-dev spec p4/03 C1, C22: the installs, applies and notices; `/api` serves them only
+            // through the `tenant-modules` and `tenant-module-applies` collections' generic
+            // reads.
+            "core-modules/src/installs/store.rs",
             "core-modules/src/keys.rs",
             // Spec p4/01 C15: the module stores; `/api` serves a version only as the
             // `module-versions` resource, which holds no tenant record field.
             "core-modules/src/store.rs",
+            // Kn-dev spec p4/03 C27: whether a delete step's collection holds records or history;
+            // a yes or no, never a row.
+            "core-modules/src/uninstall.rs",
             "core-query/src/engine.rs",
             "core-search/src/api.rs",
             "core-search/src/backend.rs",

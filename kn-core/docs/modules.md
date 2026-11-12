@@ -1,9 +1,12 @@
-# Modules: signed calls, principal tokens and service principals
+# Modules: signed calls, principal tokens, service principals and installs
 
-The module host's core is the crate `core-modules` (kn-dev specs p4/01, p4/02; **security
+The module host's core is the crate `core-modules` (kn-dev specs p4/01, p4/02, p4/03; **security
 path**). This page covers what spec p4/02 builds: the signing rings, the module JWKS, the signed
-call, the principal token and the service principal. The rings' operations (rotation, emergency
-rotation, `kn protection`) are in [`runbooks/module-signing.md`](runbooks/module-signing.md).
+call, the principal token and the service principal; and what spec p4/03 builds: the install, the
+consent, the upgrade, the uninstall and the lifecycle notices. The rings' operations (rotation,
+emergency rotation, `kn protection`) are in [`runbooks/module-signing.md`](runbooks/module-signing.md);
+a failed install, a stuck notice and an uninstall that keeps rows are in
+[`runbooks/modules.md`](runbooks/modules.md).
 
 ## The signing rings
 
@@ -106,3 +109,70 @@ never change (`PrincipalError::Retired`). A principal is never deleted.
   refuses a `SERVICE` owner), hold the platform-admin grant (the grant's validator and the
   `platform_admin_not_service` trigger), or open the realtime socket (core accepts a socket's
   credential claims only with `amr` `oidc`; the edge answers `403`).
+
+## Installs (kn-dev spec p4/03)
+
+A tenant installs a stored module version (spec p4/01) by planning it and consenting to the plan's
+digest. The routes are core-modules' `installs::api` (one router entry each, `kn_core::routes`):
+
+| Route | Does |
+|---|---|
+| `POST /api/tenant-module-plans` | the plan (`200`, never stored, `id` = digest, `Cache-Control: private, no-store`); `VIEW_SETUP` |
+| `POST /api/tenant-module-applies` | the apply of one digest (`201` + `Location`, the consent record); `MANAGE_MODULES` and `CUSTOMIZE_APPLICATION`, a signed-in session (`403 MODULE_CONSENT_NEEDS_SESSION`; the edge route is `session-only` too) |
+| `GET /api/tenant-module-applies[/{id}]` | the consent records, through the generic record read |
+| `GET /api/tenant-modules[/{id}]` | the installs, through the generic record read |
+| `PATCH /api/tenant-modules/{id}` | `enabled` only; enable needs a session, disable admits a PAT (the kill switch) |
+
+`tenant-modules` (table `tenant_module`) and `tenant-module-applies` (`tenant_module_apply`) are
+read-only system collections of core's package (`readPermission: [VIEW_SETUP]`), so every answer
+goes through the generic read and its field security. Both names are reserved route segments.
+
+**The plan** (`installs::api::assemble`) runs inside spec p2/31's engine
+(`core_authz::package_apply::PlanSession`, the snapshot program, no write): the version's package
+tree is compared, merged, with the rows of package key `module:<id>`
+(`core_config::plan::compute` with a module `Installed`). What a package may write is data: a
+collection definition's `moduleWrite` (`user` for `collections` and `fields`, `host` for
+`permissions`); any other `records/<type>.json` is `PACKAGE_TYPE_NOT_ALLOWED`. Module permissions
+are named `<MODULE_ID>__…` and have no data actions or copies. Grants are checked
+(`installs::grants`: unknown names, the grantable rule, the consenting admin's own access as the
+bound) and capabilities go through `contributors()` (`MODULE_CAPABILITY_UNSUPPORTED` for every list
+whose slice is not built; spec p4/11's wasm lists are blockers until it is). The digest
+(`plan::digest`, kn-protocol `module-plan-vectors.json`) leaves out the caller-bound blockers,
+the warnings and the record counts.
+
+**The apply** (`installs::api::apply_in`) is one `ApplySession` transaction: spec p2/31's locks,
+the install row `FOR UPDATE`, the recompute (its own refusals win over `PLAN_STALE`), the blockers,
+the destructive check, then the writes: the package steps (user types as the admin, host types as
+`PlatformWriter::MODULE_HOST`, every history row `APPLY` with the apply's id), the principal
+(`Principals::create` after the package rows, before the install row; `set_grants` on upgrade;
+`set_grants([])` + `retire` on uninstall), the install row, the contributors' hooks, the notice row,
+the `tenant-module-applies` row, the audit entry and `kn.config.tenant-modules.changed.<tenantId>`.
+A unique violation on `(tenant_id, module_id)` maps to `409 MODULE_ALREADY_INSTALLED`.
+`quota.module-installs` bounds the installs (`409 QUOTA_EXCEEDED`).
+
+**Status** is the generated column `tenant_module.status` (`status::EXPRESSION`): `disabled`,
+`failed` (`last_error` set), `active` (no base URL, or a version acknowledged) or `pending`.
+
+**Lifecycle notices** (`installs::notices`). Each change of an install with a base URL increments
+`notice_sequence` and inserts a `tenant_module_notice` row in its transaction. The job
+`modules.lifecycle-notice {noticeId}` is enqueued only when no notice of the install is ahead, so
+one job per install runs at a time, and every settle enqueues the next. The handler reads the row,
+commits, calls `POST {baseUrl}/lifecycle` through the call client with no lock held
+(`Idempotency-Key` = the notice id; the principal token only for `installed`, `upgraded`,
+`enabled`), then settles in a new transaction under the install row's lock: `2xx` acknowledges
+(a compare-and-set of `acknowledged_version` that never touches `enabled`); `408`, `425`, `429`,
+`5xx`, a timeout or no connection is retried (`modules.notices.max-attempts`, backoff
+`modules.notices.backoff-seconds` doubling); anything else refuses. A refused or undelivered
+`installed` or `upgraded` fails the install: `last_error` (`MODULE_NOTICE_REFUSED` with
+`meta.status`, or `MODULE_NOTICE_UNDELIVERED`), the principal suspended, the contributors' disable
+hook, `tenant-module.failed`. Any other failed notice is audited as `tenant-module.notice-failed`.
+A notice of a disabled install is held until it is enabled; an uninstall supersedes the earlier
+notices.
+
+**Held grants follow the catalog** (`core_authz::service_grants`): every compile withholds from a
+`servicePrincipal` profile what the grantable rule no longer admits, with no write, and counts it.
+
+Metrics: `kn_module_applies_total{operation,outcome}`,
+`kn_module_lifecycle_notices_total{event,outcome}`, `kn_module_grants_withheld_total`; no tenant
+label. Audit (category `module`): `tenant-module.installed`, `.upgraded`, `.enabled`, `.disabled`,
+`.uninstalled`, `.failed`, `.notice-failed`, `.apply-refused` (best effort).

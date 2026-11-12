@@ -341,6 +341,30 @@ enum Class {
     Replace,
 }
 
+/// Kn-dev spec p4/03 C27: for each row of `removed` (a package's removals) and each member of its
+/// cascade set, the grant rows that name it by a restricting reference. They go with it as cascade
+/// members, and the access section lists them; a grant row is no package's row, so without this a
+/// removed permission would be in use by every profile that holds it.
+fn grant_followers(
+    inputs: &Inputs<'_>,
+    graph: &Graph,
+    removed: &BTreeSet<NodeId>,
+) -> BTreeMap<NodeId, BTreeSet<NodeId>> {
+    let members: BTreeSet<NodeId> = removed.iter().flat_map(|node| graph.cascade_set(node)).collect();
+    let mut out: BTreeMap<NodeId, BTreeSet<NodeId>> = BTreeMap::new();
+    for edge in graph
+        .edges()
+        .iter()
+        .filter(|e| e.between_nodes() && e.on_delete == OnDelete::Restrict)
+        .filter(|e| members.contains(&e.to) && !members.contains(&e.from))
+    {
+        if inputs.types.collection(&edge.from.kind).is_some_and(|c| c.spec.grants) {
+            out.entry(edge.to.clone()).or_default().insert(edge.from.clone());
+        }
+    }
+    out
+}
+
 /// A removal root: the root and what it takes with it, itself included.
 #[derive(Clone, Debug)]
 struct Root {
@@ -374,7 +398,9 @@ fn check_writable(inputs: &Inputs<'_>) -> Result<(), PlanError> {
             .get(node)
             .is_some_and(|item| item.personal || item.provenance == config::PLATFORM);
         let managed = inputs.platform.platform_managed(&node.kind, file);
-        if collection.is_none_or(|c| c.spec.read_only) || personal || platform || managed {
+        // kn-dev spec p4/03 C7: a module writes its `moduleWrite: host` types as the module host.
+        let host = inputs.bundle.is_some_and(|b| b.host_types.contains(&node.kind));
+        if collection.is_none_or(|c| c.spec.read_only && !host) || personal || platform || managed {
             refused.push(node.clone());
         }
     }
@@ -930,7 +956,7 @@ enum Decision {
 /// `provenance::decide` on the tree form (R6): R12's comparison is the "content differs" test,
 /// since a tree form has no `provenance::content_hash`.
 fn bundle_decision(installed: &Installed, node: &NodeId, stored: Option<&Item>, class: Class) -> Decision {
-    let own = crate::bundle::package_key(&installed.bundle.manifest.name);
+    let own = installed.key.as_str();
     match (stored, installed.provenance.get(node)) {
         // Another package's row: p2/31's comparison.
         (Some(item), None) if item.provenance != config::TENANT && item.provenance != own => Decision::Write(None),
@@ -1025,6 +1051,7 @@ pub fn compute(inputs: &Inputs<'_>) -> Result<Plan, PlanError> {
     // p2/36 R7: what the installed version had and this one lacks.
     let mut orphans: Vec<NodeId> = Vec::new();
     let mut stale: Vec<NodeId> = Vec::new();
+    let mut removed: BTreeSet<NodeId> = BTreeSet::new();
     if let Some(bundle) = inputs.bundle {
         for (node, row) in bundle
             .provenance
@@ -1036,8 +1063,10 @@ pub fn compute(inputs: &Inputs<'_>) -> Result<Plan, PlanError> {
             let recorded = row.hash.as_deref();
             let current = current_matches.then_some(recorded).flatten();
             match core_metadata::provenance::removal(row.ownership, item.is_some(), recorded, current) {
+                core_metadata::provenance::Removal::Remove if bundle.keep.contains(node) => orphans.push(node.clone()),
                 core_metadata::provenance::Removal::Remove => {
                     deletes.insert(node.clone());
+                    removed.insert(node.clone());
                 }
                 core_metadata::provenance::Removal::Keep(_) => orphans.push(node.clone()),
                 core_metadata::provenance::Removal::Nothing => stale.push(node.clone()),
@@ -1070,7 +1099,18 @@ pub fn compute(inputs: &Inputs<'_>) -> Result<Plan, PlanError> {
     // The contents the plan leaves.
     let mut contents: BTreeMap<NodeId, Map<String, Value>> = BTreeMap::new();
     let mut changed: BTreeSet<NodeId> = BTreeSet::new();
-    for item in snapshot.items.values().filter(|i| !deletes.contains(&i.node)) {
+    // Kn-dev spec p4/03 C27: the grant rows that name a removed row go with it.
+    let followers = if inputs.bundle.is_some_and(|b| b.grants_follow) {
+        grant_followers(inputs, &snapshot.graph, &removed)
+    } else {
+        BTreeMap::new()
+    };
+    let following: BTreeSet<&NodeId> = followers.values().flatten().collect();
+    for item in snapshot
+        .items
+        .values()
+        .filter(|i| !deletes.contains(&i.node) && !following.contains(&i.node))
+    {
         contents.insert(item.node.clone(), item.content.clone());
     }
     for (node, packaged) in &resets {
@@ -1100,7 +1140,12 @@ pub fn compute(inputs: &Inputs<'_>) -> Result<Plan, PlanError> {
     let mut gone: BTreeSet<NodeId> = BTreeSet::new();
     let mut sets: BTreeMap<NodeId, BTreeSet<NodeId>> = BTreeMap::new();
     for node in &removing {
-        let set = graph.cascade_set(node);
+        let mut set = graph.cascade_set(node);
+        for member in set.clone() {
+            for follower in followers.get(&member).into_iter().flatten() {
+                set.extend(graph.cascade_set(follower));
+            }
+        }
         gone.extend(set.iter().cloned());
         sets.insert(node.clone(), set);
     }

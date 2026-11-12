@@ -273,6 +273,70 @@
       }
     },
     {
+      "id": "core.tenant-modules",
+      "base": "root",
+      "tenant": true,
+      "path": "/api/tenant-modules/*",
+      "methods": [
+        "PATCH"
+      ],
+      "target": {
+        "service": "kn-core"
+      },
+      "auth": "required",
+      "permission": "API_ACCESS",
+      "tags": [
+        "admin"
+      ],
+      "timeouts": {
+        "readMs": 135000
+      },
+      "maxBodyBytes": 65536
+    },
+    {
+      "id": "core.tenant-module-plans",
+      "base": "root",
+      "tenant": true,
+      "path": "/api/tenant-module-plans",
+      "methods": [
+        "POST"
+      ],
+      "target": {
+        "service": "kn-core"
+      },
+      "auth": "required",
+      "permission": "API_ACCESS",
+      "tags": [
+        "admin"
+      ],
+      "timeouts": {
+        "readMs": 3660000
+      },
+      "maxBodyBytes": 65536
+    },
+    {
+      "id": "core.tenant-module-applies",
+      "base": "root",
+      "tenant": true,
+      "path": "/api/tenant-module-applies",
+      "methods": [
+        "POST"
+      ],
+      "target": {
+        "service": "kn-core"
+      },
+      "auth": "required",
+      "permission": "API_ACCESS",
+      "tags": [
+        "admin",
+        "session-only"
+      ],
+      "timeouts": {
+        "readMs": 3660000
+      },
+      "maxBodyBytes": 65536
+    },
+    {
       "id": "core.modules.jwks",
       "base": "root",
       "tenant": false,

@@ -290,3 +290,21 @@ The JWKS routes are not JSON:API: `GET /api/modules/.well-known/jwks.json` answe
 Set (`application/jwk-set+json`) and `304` to a matching `If-None-Match`;
 `GET /internal/modules/principal-grant-jwks` answers `401` without the internal token. No answer
 carries a private member or an envelope.
+
+## Module installs (kn-dev spec p4/03, `docs/modules.md` → Installs)
+
+| Status | Code | When |
+|---|---|---|
+| 409 | `MODULE_ALREADY_INSTALLED` (`meta.tenantModule`) | A plan or apply of an install of a module the tenant has; also a lost race on the unique index |
+| 422 | `MODULE_ID_MISMATCH` | An upgrade to another module's version |
+| 409 | `MODULE_VERSION_WITHDRAWN` | An install of, or upgrade to, a withdrawn registry version |
+| 409 | `MODULE_VERSION_IN_USE` (`meta.tenantModule` for a tenant version) | `DELETE` of a version an install uses |
+| 403 | `MODULE_CONSENT_NEEDS_SESSION` | An apply, or an enable, without `amr: oidc` |
+| 409 | `MODULE_ENABLE_BLOCKED` (`meta.blockers`) | An enable whose tenant checks fail |
+| 422 | `TIER_NOT_ALLOWED` | A `system`- or `platform`-tier version |
+| 409 | `PLAN_STALE` (`meta.currentPlanDigest`), `PLAN_BLOCKED` (`meta.blockers`), `DESTRUCTIVE_NOT_ALLOWED` (`meta.steps`), `QUOTA_EXCEEDED` | As spec p2/31 and p2/06 |
+| 503 | `SCHEMA_BUSY` (`Retry-After`) | spec p2/31's lock budget: an apply, or an enable or disable, that waits past `config.apply.lock-timeout-ms` for the tenant guard (kn-dev spec p4/03 C23) |
+| 400 | `INVALID_PAYLOAD` / `immutable` | A `PATCH` of any attribute but `enabled` |
+
+Plan blockers and warnings, and `lastError`'s notice codes (`MODULE_NOTICE_REFUSED` with
+`meta.status`, `MODULE_NOTICE_UNDELIVERED`), are kn-dev spec p4/03 Annex D's.

@@ -237,7 +237,10 @@ fn index_of(table: &str) -> &'static str {
 
 /// C4: each type's selects, as planned with their parameters, go through the table's age index.
 /// The cutoff is a day back, older than every row, as a sweep's is: with the tables analyzed, a
-/// cutoff that every row precedes plans a scan of the tenant's rows instead.
+/// cutoff that every row precedes plans a scan of the tenant's rows instead. The batch is
+/// `retention.batch-size`'s minimum, below the config versions a new tenant's seed writes, as a
+/// sweep's batch is below a real tenant's rows: the history cap pass reads every version from the
+/// cutoff on, and with a batch above the tenant's rows a sort of them is the cheaper plan.
 #[sqlx::test(migrations = false)]
 async fn each_predicate_uses_its_index(pool: PgPoolOptions, connect: PgConnectOptions) {
     let h = Harness::new(pool, connect).await;
@@ -272,7 +275,7 @@ async fn each_predicate_uses_its_index(pool: PgPoolOptions, connect: PgConnectOp
                     .bind(cutoff)
                     .bind(0_i64)
                     .bind(Uuid::nil())
-                    .bind(1000_i64);
+                    .bind(100_i64);
                 let query = match (&extra, table.extra) {
                     (Extra::Int(value), true) => query.bind(*value),
                     (Extra::Texts(values), true) => query.bind(values.clone()),

@@ -8,22 +8,31 @@
 //!   ([`settings`]).
 //! - Spec p4/02: the two signing rings in the vault ([`ring`], [`keys`], [`signing`]), the
 //!   signer and client of module calls ([`call`]) and the principal-token client ([`token`]);
-//!   service principals follow.
+//!   service principals ([`principals`]).
+//! - Spec p4/03: a tenant's installs ([`installs`]), the plan of an install, upgrade or uninstall
+//!   ([`plan`]), the uninstall's removals ([`uninstall`]), the derived status ([`status`]), the
+//!   contributors ([`contributors`]) and the install instruments ([`metrics`]).
 
 pub mod api;
 pub mod call;
+pub mod contributors;
 pub mod fetch;
+pub mod installs;
 pub mod keys;
 pub mod manifest;
+pub mod metrics;
 pub mod package;
+pub mod plan;
 pub mod principals;
 pub mod ring;
 pub mod seed;
 pub mod settings;
 pub mod signing;
+pub mod status;
 pub mod store;
 pub mod token;
 pub mod ui;
+pub mod uninstall;
 
 use sha2::{Digest as _, Sha256};
 

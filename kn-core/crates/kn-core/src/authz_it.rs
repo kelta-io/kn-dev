@@ -221,17 +221,47 @@ impl Harness {
         } else {
             tdb.db()
         };
-        Self::on(tdb, db, private, notify).await
+        Self::on(tdb, db, private, crate::testing::outbound(notify), None).await
+    }
+
+    /// With platform settings and the module call client on, kn-identity's grant route at
+    /// `identity` and `lookup` as its resolver (kn-dev spec p4/03's lifecycle notices). The
+    /// startup task `module signing keys` fills both rings.
+    async fn with_module_calls(
+        pool: PgPoolOptions,
+        connect: PgConnectOptions,
+        platform: &[(&str, &str)],
+        identity: url::Url,
+        lookup: core_modules::call::SharedLookup,
+    ) -> Self {
+        let tdb = provisioned(pool, connect, platform).await;
+        // Two concurrent applies (C30) each hold more than one connection beside the
+        // background tasks': the default pool of 10 answers one of them `503 DATABASE_BUSY`.
+        let mut configuration = tdb.database();
+        configuration.pool_max = 30;
+        let db = tdb.db_for(&configuration);
+        let mut outbound = crate::testing::outbound(None);
+        outbound.principal_tokens = Some(crate::config::PrincipalTokens {
+            identity_internal_url: identity,
+            issuer_base: module_calls::ISSUER_BASE.to_owned(),
+        });
+        Self::on(tdb, db, false, outbound, Some(lookup)).await
     }
 
     /// Every connection through PgBouncer in transaction mode.
     async fn through_pgbouncer(pool: PgPoolOptions, connect: PgConnectOptions) -> Self {
         let tdb = provisioned(pool, connect, &[]).await;
         let db = tdb.db_for(&tdb.database_via_pgbouncer());
-        Self::on(tdb, db, false, None).await
+        Self::on(tdb, db, false, crate::testing::outbound(None), None).await
     }
 
-    async fn on(tdb: TestDatabase, db: Db, private: bool, notify: Option<url::Url>) -> Self {
+    async fn on(
+        tdb: TestDatabase,
+        db: Db,
+        private: bool,
+        outbound: crate::config::Outbound,
+        module_lookup: Option<core_modules::call::SharedLookup>,
+    ) -> Self {
         let (registry, emitter, grants, pipeline, _) = Parts::on(&db).await;
         let a = provisioned_tenant(&tdb, "tenant-a").await;
         let b = provisioned_tenant(&tdb, "tenant-b").await;
@@ -243,8 +273,8 @@ impl Harness {
         let tenants = TenantRegistry::new(served.clone());
         let settings = crate::settings::over(&served, &tenants);
         timeouts.bind(settings.clone());
-        let outbound = crate::testing::outbound(notify);
-        let running = Running::start_outbound(served, nats.clone(), settings, tenants, outbound).await;
+        let running =
+            Running::start_with_lookup(served, nats.clone(), settings, tenants, outbound, module_lookup).await;
         running.wait_ready().await;
         Self {
             tdb,
@@ -3091,6 +3121,7 @@ mod list_views;
 mod menus;
 mod messages;
 mod module_calls;
+mod module_installs;
 mod module_principals;
 mod module_signing;
 mod module_tokens;

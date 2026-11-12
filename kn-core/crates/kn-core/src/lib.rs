@@ -145,6 +145,7 @@ pub fn service(
             segments,
             field_keys,
             outbound,
+            module_lookup: core_modules::call::SharedLookup(Arc::new(kn_egress::SystemLookup)),
         },
         migrate_command,
     )
@@ -175,6 +176,9 @@ pub(crate) struct Wiring {
     pub(crate) field_keys: Arc<core_protection::FieldKeys>,
     /// The roots of core's outbound TLS: webpki plus `KN_TLS_EXTRA_CA_FILE` (spec p3/05 C22).
     pub(crate) outbound: config::Outbound,
+    /// The resolver of module calls, always behind `NeverLocal` (kn-dev spec p4/02 C11): the
+    /// system's; a test names a local non-loopback address.
+    pub(crate) module_lookup: core_modules::call::SharedLookup,
 }
 
 /// The core service on a given pool, NATS connection and settings: not ready until the schema
@@ -207,6 +211,7 @@ pub(crate) fn service_observed(
         segments,
         field_keys,
         outbound,
+        module_lookup,
     } = wiring;
     let authorization = Arc::new(core_authz::runtime::TenantAuthorization::new(
         db.clone(),
@@ -327,6 +332,7 @@ pub(crate) fn service_observed(
         &module_rings,
         &settings,
         &outbound,
+        module_lookup,
         &internal_token,
         &nats,
         settings::broadcast(&settings),
@@ -442,6 +448,29 @@ pub(crate) fn service_observed(
         )),
         clock: Arc::new(core_config_git::client::SystemClock),
     });
+    // Spec p4/01: module versions, fetched through kn-egress under core's outbound guard.
+    let module_egress = Arc::new(
+        kn_egress::Egress::new(&outbound.egress_roots).map_err(|e| format!("core's outbound TLS roots: {e}"))?,
+    );
+    let module_policy: core_modules::fetch::PolicySource = {
+        let settings = settings.clone();
+        Arc::new(move || vault::credential_test::policy(&settings.platform()))
+    };
+    let modules_state = core_modules::api::ModulesState::new(
+        records.clone(),
+        authz_state.clone(),
+        vault_emitter.clone(),
+        Arc::new(core_modules::fetch::Fetcher::new(module_egress, module_policy)),
+        Arc::new(core_modules::store::PgBlobs),
+    )
+    // Kn-dev spec p4/03: the install routes and the lifecycle notices, on the workers' queue so an
+    // apply that enqueues a notice wakes them.
+    .with_installs(core_modules::installs::api::InstallParts::new(
+        pipeline.clone(),
+        job_queue.clone(),
+    ));
+    let module_notices =
+        core_modules::installs::notices::NoticeHandler::new(modules_state.clone(), module_calls.clone());
     let job_workers = core_jobs::engine::workers_with(
         db.clone(),
         tenants.clone(),
@@ -464,25 +493,11 @@ pub(crate) fn service_observed(
             handlers: vec![
                 (core_flow_runs::STEP_KIND, Arc::new(flow_engine)),
                 (config_git::PUSH_KIND, config_git.push_handler()),
+                (core_modules::installs::NOTICE_KIND, Arc::new(module_notices)),
             ],
         },
     );
     let git_windows = (db.clone(), vault_emitter.clone(), tenants.clone());
-    // Spec p4/01: module versions, fetched through kn-egress under core's outbound guard.
-    let module_egress = Arc::new(
-        kn_egress::Egress::new(&outbound.egress_roots).map_err(|e| format!("core's outbound TLS roots: {e}"))?,
-    );
-    let module_policy: core_modules::fetch::PolicySource = {
-        let settings = settings.clone();
-        Arc::new(move || vault::credential_test::policy(&settings.platform()))
-    };
-    let modules_state = core_modules::api::ModulesState::new(
-        records.clone(),
-        authz_state.clone(),
-        vault_emitter.clone(),
-        Arc::new(core_modules::fetch::Fetcher::new(module_egress, module_policy)),
-        Arc::new(core_modules::store::PgBlobs),
-    );
     let module_signing = module_signing::state(
         module_rings.clone(),
         authz_state.clone(),

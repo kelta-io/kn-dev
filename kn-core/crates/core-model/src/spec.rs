@@ -73,6 +73,26 @@ impl Kind {
     }
 }
 
+/// Who writes a module package's rows of a config type (kn-dev spec p4/03 C7).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum ModuleWrite {
+    /// The consenting admin, as `Actor::User` with the admin's request evidence.
+    User,
+    /// The module host (the platform writer `MODULE_HOST`): a read-only catalog's rows.
+    Host,
+}
+
+impl ModuleWrite {
+    /// `user` or `host`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ModuleWrite::User => "user",
+            ModuleWrite::Host => "host",
+        }
+    }
+}
+
 /// Which record tools of a flow may use a collection's records (spec p3/06 C12).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
@@ -693,6 +713,12 @@ pub struct CollectionSpec {
     /// Every API write is refused (R4); platform writers still write.
     #[serde(default, skip_serializing_if = "is_false")]
     pub read_only: bool,
+    /// Whether a module package may write this config type, and as whom (kn-dev spec p4/03 C7):
+    /// `user` rows are written as the consenting admin, `host` rows (a read-only catalog) as
+    /// the platform writer `MODULE_HOST`. Absent: a package file of this type is refused
+    /// `PACKAGE_TYPE_NOT_ALLOWED`, so a type added later is closed until its slice marks it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub module_write: Option<ModuleWrite>,
     /// False: a field grant on this collection is refused `400 fieldGrantsClosed`, because a route
     /// reads or writes its rows with no read scope to enforce one (spec p2/24). Absent: true.
     #[serde(default = "field_grants_default", skip_serializing_if = "is_true")]

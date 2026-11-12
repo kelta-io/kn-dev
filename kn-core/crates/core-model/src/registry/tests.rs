@@ -61,7 +61,9 @@ fn built_from_embedded_package_without_db() {
             "config-git-pushes",
             "approval-processes",
             "approval-requests",
-            "approval-assignments"
+            "approval-assignments",
+            "tenant-module-applies",
+            "tenant-modules",
         ]
     );
     assert_eq!(registry.package().key(), "core");
@@ -241,8 +243,9 @@ fn modules_cannot_collide_on_collections_or_record_natural_keys() {
 }
 
 /// Kn-dev spec p4/02 C15a: `serviceGrantable` is a catalog attribute, default `true`, and the
-/// core seed sets it `false` on exactly the six entries that would let a principal reach beyond
-/// its install.
+/// core seed sets it `false` on exactly the entries that would let a principal reach beyond its
+/// install: spec p4/02's six, and kn-dev spec p4/03 C4's four (`MANAGE_MODULES` and the three that
+/// gate access-model writes in code).
 #[test]
 fn service_grantable_defaults_and_seeds() {
     let core = package::core_without_platform();
@@ -254,9 +257,13 @@ fn service_grantable_defaults_and_seeds() {
     assert_eq!(
         refused.iter().map(String::as_str).collect::<Vec<_>>(),
         [
+            "CUSTOMIZE_APPLICATION",
             "MANAGE_CONNECTED_APPS",
             "MANAGE_CREDENTIALS",
             "MANAGE_DELEGATED_ADMINS",
+            "MANAGE_GROUPS",
+            "MANAGE_MODULES",
+            "MANAGE_SHARING",
             "MANAGE_TENANTS",
             "MANAGE_USERS",
             "MANAGE_WORKFLOWS",
@@ -269,5 +276,18 @@ fn service_grantable_defaults_and_seeds() {
         let name = record["name"].as_str().unwrap();
         let flag = record.get("serviceGrantable").and_then(serde_json::Value::as_bool);
         assert_eq!(flag.unwrap_or(true), !refused.contains(name), "{name}");
+    }
+}
+
+/// Kn-dev spec p4/03 C7: a module's permission names carry `<MODULE_ID>__`, so no core permission
+/// name holds `__` and no module can name a core permission.
+#[test]
+fn core_permission_names_hold_no_double_underscore() {
+    let core = package::core_without_platform();
+    let records = &core.records_of(PERMISSIONS).unwrap().records;
+    assert!(!records.is_empty());
+    for record in records {
+        let name = record["name"].as_str().unwrap();
+        assert!(!name.contains("__"), "{name}");
     }
 }

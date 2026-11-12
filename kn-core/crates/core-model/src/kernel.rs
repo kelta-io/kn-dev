@@ -10,7 +10,7 @@
 use core_catalogs::{StorageType, ValidationRules};
 use serde_json::{Value, json};
 
-use crate::spec::{CollectionSpec, FieldSpec, FlowAccess, Kind, ReferenceSpec, Tenancy};
+use crate::spec::{CollectionSpec, FieldSpec, FlowAccess, Kind, ModuleWrite, ReferenceSpec, Tenancy};
 
 /// `tenants`, the self-scoped collection of tenants.
 pub const TENANTS: &str = "tenants";
@@ -141,6 +141,7 @@ fn collection(name: &str, display_name: &str, table: &str, kind: Kind, fields: V
         description: None,
         table: table.to_owned(),
         read_only: false,
+        module_write: None,
         field_grants: true,
         tenancy: Tenancy::Tenant,
         kind,
@@ -356,6 +357,8 @@ fn profiles() -> CollectionSpec {
 /// `collections` (table `collection`).
 fn collections_collection() -> CollectionSpec {
     CollectionSpec {
+        // Kn-dev spec p4/03 C7: a module package defines user collections as the admin.
+        module_write: Some(ModuleWrite::User),
         display_field: Some("name".into()),
         write_permission: names(&CUSTOMIZE),
         ..collection(
@@ -443,6 +446,8 @@ fn collections_collection() -> CollectionSpec {
 /// p1/07 Q6).
 fn fields() -> CollectionSpec {
     CollectionSpec {
+        // Kn-dev spec p4/03 C7: and their fields.
+        module_write: Some(ModuleWrite::User),
         display_field: Some("name".into()),
         natural_key: Some(vec!["collectionId".into(), "name".into()]),
         natural_key_separator: Some(".".into()),

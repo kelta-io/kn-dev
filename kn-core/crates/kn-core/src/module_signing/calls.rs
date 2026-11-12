@@ -28,6 +28,7 @@ pub fn client(
     rings: &Rings,
     settings: &Settings,
     outbound: &Outbound,
+    lookup: core_modules::call::SharedLookup,
     internal_token: &Secret<String>,
     nats: &Nats,
     broadcast: Live<BroadcastSettings>,
@@ -44,7 +45,7 @@ pub fn client(
         Metrics::global(),
     )
     .map_err(BoxError::from)?;
-    let egress = core_modules::call::egress(&outbound.egress_roots).map_err(BoxError::from)?;
+    let egress = core_modules::call::egress_with(&outbound.egress_roots, lookup).map_err(BoxError::from)?;
     let calls = CallClient::new(Arc::new(egress), rings.clone(), tokens.clone(), settings.clone());
     let nats = nats.clone();
     let task = BackgroundTask::critical(TOKEN_INVALIDATIONS, move |cancel| {

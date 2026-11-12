@@ -689,6 +689,57 @@
       "guard": true
     },
     {
+      "key": "modules.notices.timeout-ms",
+      "label": "Module notice timeout",
+      "description": "P4/03 C22: the deadline of one lifecycle notice call (POST {baseUrl}/lifecycle); past it the call is retried.",
+      "category": "modules",
+      "schema": {
+        "type": "integer",
+        "minimum": 500,
+        "maximum": 30000
+      },
+      "default": 10000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "modules.notices.max-attempts",
+      "label": "Module notice attempts",
+      "description": "P4/03 C22: the most attempts of one lifecycle notice; the last failed attempt settles it as undelivered.",
+      "category": "modules",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 12
+      },
+      "default": 8,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "modules.notices.backoff-seconds",
+      "label": "Module notice backoff",
+      "description": "P4/03 C22: the wait before a lifecycle notice's second attempt, doubling per attempt.",
+      "category": "modules",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 60
+      },
+      "default": 5,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
       "key": "ui.http.timeout-ms",
       "label": "Shell request timeout",
       "description": "How long the shell waits for an API or issuer answer before it shows a retry (spec p1/11). Until the shell has read the settings it uses the default.",
@@ -4262,6 +4313,28 @@
         "minimum": 0
       },
       "default": 100,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "protected": true
+    },
+    {
+      "key": "quota.module-installs",
+      "label": "Module installs",
+      "description": "P4/03 C20, P2/06: the most module installs a tenant has. Past it an install plan has the blocker QUOTA_EXCEEDED and its apply is 409 QUOTA_EXCEEDED. Empty (null) is unlimited. Counted by core-modules: one per tenant-modules row.",
+      "category": "quota",
+      "schema": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0,
+        "maximum": 1000
+      },
+      "default": 25,
       "allowedScopes": [
         "platform",
         "tier",

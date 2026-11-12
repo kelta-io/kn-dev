@@ -2,7 +2,7 @@
 //! READ ONLY transaction; callers cannot accidentally supply an ordinary READ COMMITTED tx.
 //! No cache mutation or SQL is part of the pure compiler itself.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::future::Future;
 
 use core_model::SystemCollectionRegistry;
@@ -13,6 +13,7 @@ use uuid::Uuid;
 
 use crate::access::{Action, CatalogEntry, CollectionAccess, Crud, Visibility};
 use crate::compiler::{CollectionInput, FieldRow, Input, OwnerRule, ProfileInput, Refused};
+use crate::service_grants::{self, Grantable};
 use crate::snapshot::Generation;
 
 /// Complete compiler inputs plus the user registry metadata read in that identical snapshot.
@@ -34,10 +35,10 @@ fn refused(error: impl std::fmt::Display) -> Refused {
 }
 
 const REVISION: &str = "SELECT revision FROM authz_revision WHERE tenant_id = $1";
-const PROFILES: &str = "SELECT id FROM profile WHERE tenant_id = $1 ORDER BY id";
+const PROFILES: &str = "SELECT id, service_principal FROM profile WHERE tenant_id = $1 ORDER BY id";
 const GUEST: &str = "SELECT id FROM profile WHERE tenant_id = $1 AND name = 'Guest' AND is_system IS TRUE";
 const SYSTEM: &str = "SELECT profile_id, permission_name FROM profile_system_permission WHERE tenant_id = $1 ORDER BY profile_id, permission_name";
-const CATALOG: &str = "SELECT name, platform_only, data_actions, coalesce(copies, '[]'::jsonb) FROM permission WHERE tenant_id = $1 ORDER BY name";
+const CATALOG: &str = "SELECT name, platform_only, data_actions, coalesce(copies, '[]'::jsonb), service_grantable FROM permission WHERE tenant_id = $1 ORDER BY name";
 const COLLECTIONS: &str = "SELECT id, name, coalesce(system_collection, false) FROM collection WHERE tenant_id = $1 AND coalesce(active, true) ORDER BY id";
 const OBJECTS: &str = "SELECT g.profile_id, g.collection_id, g.can_create, g.can_read, g.can_edit, g.can_delete \
     FROM profile_object_permission g JOIN collection c ON c.tenant_id = g.tenant_id AND c.id = g.collection_id \
@@ -104,27 +105,34 @@ where
         .map_err(refused)?;
     let status = status.parse().map_err(refused)?;
     after_revision().await;
-    let profile_ids: Vec<Uuid> = sqlx::query_scalar(PROFILES)
+    let profile_rows: Vec<(Uuid, bool)> = sqlx::query_as(PROFILES)
         .bind(id)
         .fetch_all(tx.conn())
         .await
         .map_err(refused)?;
+    let service_profiles: BTreeSet<Uuid> = profile_rows
+        .iter()
+        .filter(|(_, service)| *service)
+        .map(|(id, _)| *id)
+        .collect();
+    let profile_ids = profile_rows.into_iter().map(|(id, _)| id);
     let guest_profile: Option<Uuid> = sqlx::query_scalar(GUEST)
         .bind(id)
         .fetch_optional(tx.conn())
         .await
         .map_err(refused)?;
-    let mut profiles: BTreeMap<Uuid, ProfileInput> = profile_ids
-        .into_iter()
-        .map(|id| (id, ProfileInput::default()))
-        .collect();
-    let catalog_rows: Vec<(String, bool, Value, Value)> = sqlx::query_as(CATALOG)
+    let mut profiles: BTreeMap<Uuid, ProfileInput> = profile_ids.map(|id| (id, ProfileInput::default())).collect();
+    let catalog_rows: Vec<(String, bool, Value, Value, bool)> = sqlx::query_as(CATALOG)
         .bind(id)
         .fetch_all(tx.conn())
         .await
         .map_err(refused)?;
     let mut catalog = Vec::new();
-    for (name, platform_only, actions, copies) in catalog_rows {
+    let mut flagged = BTreeSet::new();
+    for (name, platform_only, actions, copies, service_grantable) in catalog_rows {
+        if !service_grantable {
+            flagged.insert(name.clone());
+        }
         let actions = actions
             .as_array()
             .ok_or_else(|| refused("catalog dataActions is not an array"))?;
@@ -268,6 +276,15 @@ where
         fields.insert(id, json!({"stored": metadata, "served": descriptor}));
     }
     tx.rollback().await.map_err(refused)?;
+    // Kn-dev spec p4/03 C9: a service profile holds a grant only while it is grantable.
+    let grantable = Grantable::of(&catalog, &flagged, &collections);
+    let mut withheld = 0;
+    for profile in &service_profiles {
+        if let Some(input) = profiles.get_mut(profile) {
+            withheld += grantable.withhold(input);
+        }
+    }
+    service_grants::count(withheld);
     Ok(Loaded {
         served,
         status,

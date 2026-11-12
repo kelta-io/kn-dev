@@ -209,6 +209,10 @@ mod tests {
         ("modules.assertion.lifetime-seconds", r#"30"#, "P", "platform", false),
         ("modules.jwks.max-age-seconds", r#"300"#, "P", "platform", false),
         ("modules.principal-token.timeout-ms", r#"2000"#, "P", "platform", false),
+        // Kn-dev spec p4/03 C33: the lifecycle notices.
+        ("modules.notices.timeout-ms", r#"10000"#, "P", "platform", false),
+        ("modules.notices.max-attempts", r#"8"#, "P", "platform", false),
+        ("modules.notices.backoff-seconds", r#"5"#, "P", "platform", false),
         // Spec p1/11 → Settings this slice reads or adds (X18).
         ("ui.http.timeout-ms", r#"30000"#, "P T", "client", false),
         ("ui.manifest.recheck-seconds", r#"60"#, "P T N", "client", false),
@@ -282,6 +286,8 @@ mod tests {
         ("quota.ui-messages", r#"5000"#, "P T N", "admin", true),
         // Spec p4/01 C16.
         ("quota.module-versions", r#"100"#, "P T N", "admin", true),
+        // Spec p4/03 C20.
+        ("quota.module-installs", r#"25"#, "P T N", "admin", true),
         // Spec p2/25 → Budget.
         ("quota.guest-api-calls-per-day", r#"null"#, "N", "admin", true),
         ("quota.guest-records-per-day", r#"null"#, "N", "admin", true),
@@ -836,5 +842,27 @@ mod tests {
         }
         let issuer = find(&defs, "platform.public-base-url").unwrap();
         assert!(issuer.guard, "platform.public-base-url is a guard setting");
+    }
+
+    /// Kn-dev spec p4/03 C33, Annex E: the lifecycle notice settings are platform-only guard
+    /// settings with their ranges and defaults, and `quota.module-installs` is a quota.
+    #[test]
+    fn module_notice_settings_are_guards() {
+        let defs = embedded();
+        for (key, min, max, default) in [
+            ("modules.notices.timeout-ms", 500, 30000, 10000),
+            ("modules.notices.max-attempts", 1, 12, 8),
+            ("modules.notices.backoff-seconds", 1, 60, 5),
+        ] {
+            let d = find(&defs, key).unwrap_or_else(|| panic!("{key} is not defined"));
+            assert!(d.guard, "{key} is a guard setting");
+            assert_eq!(sorted(d), [Scope::Platform], "{key} scopes");
+            assert_eq!(d.default, Value::from(default), "{key} default");
+            assert_eq!(d.schema["minimum"], Value::from(min), "{key} minimum");
+            assert_eq!(d.schema["maximum"], Value::from(max), "{key} maximum");
+        }
+        let quota = find(&defs, "quota.module-installs").unwrap();
+        assert_eq!(quota.default, Value::from(25));
+        assert_eq!(quota.schema["maximum"], Value::from(1000));
     }
 }

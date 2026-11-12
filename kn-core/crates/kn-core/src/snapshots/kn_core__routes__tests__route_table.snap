@@ -154,6 +154,12 @@ POST /{slug}/api/admin/module-versions
 GET /{slug}/api/admin/module-versions/{id}
 PATCH /{slug}/api/admin/module-versions/{id}
 DELETE /{slug}/api/admin/module-versions/{id}
+POST /{slug}/api/tenant-module-plans
+POST /{slug}/api/tenant-module-applies
+GET /{slug}/api/tenant-module-applies
+PATCH /{slug}/api/tenant-modules/{id}
+GET /{slug}/api/tenant-modules/{id}
+DELETE /{slug}/api/tenant-modules/{id}
 GET /api/modules/.well-known/jwks.json
 GET /internal/modules/principal-grant-jwks
 GET /{slug}/api/admin/module-signing-keys

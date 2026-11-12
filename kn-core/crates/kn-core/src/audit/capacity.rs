@@ -174,7 +174,10 @@ mod tests {
                 "pat.revoked",
                 "user.status-changed",
                 "module-principal.suspended",
-                "module-principal.retired"
+                "module-principal.retired",
+                "tenant-module.disabled",
+                "tenant-module.uninstalled",
+                "tenant-module.failed"
             ]
         );
     }

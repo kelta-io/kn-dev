@@ -392,6 +392,40 @@ pub async fn record_install(
     Ok(())
 }
 
+/// Forgets a package (kn-dev spec p4/03 C29): its `package_install` row and every provenance row
+/// left under its key, so the rows an uninstall keeps become the tenant's.
+pub async fn drop_install(tx: &mut Tx<'_, '_>, package_key: &str) -> Result<(), WriteError> {
+    let tenant = tx
+        .tenant()
+        .ok_or_else(|| WriteError::Internal("an install is written in a tenant transaction".into()))?;
+    let rows = sqlx::query("DELETE FROM package_resource WHERE tenant_id = $1 AND package_key = $2")
+        .bind(tenant.as_uuid())
+        .bind(package_key);
+    on_conn!(tx, |conn| rows.execute(conn).await)?;
+    let install = sqlx::query("DELETE FROM package_install WHERE tenant_id = $1 AND package_key = $2")
+        .bind(tenant.as_uuid())
+        .bind(package_key);
+    on_conn!(tx, |conn| install.execute(conn).await)?;
+    Ok(())
+}
+
+/// Moves every provenance row of a package to `version`, each recorded hash unchanged (kn-dev spec
+/// p4/03 C24): a row an upgrade kept still shows the tenant's edit at the next upgrade.
+pub async fn move_version(tx: &mut Tx<'_, '_>, package_key: &str, version: &str) -> Result<(), WriteError> {
+    let tenant = tx
+        .tenant()
+        .ok_or_else(|| WriteError::Internal("provenance is written in a tenant transaction".into()))?;
+    let query = sqlx::query(
+        "UPDATE package_resource SET package_version = $3, updated_at = now() \
+         WHERE tenant_id = $1 AND package_key = $2 AND package_version IS DISTINCT FROM $3",
+    )
+    .bind(tenant.as_uuid())
+    .bind(package_key)
+    .bind(version);
+    on_conn!(tx, |conn| query.execute(conn).await)?;
+    Ok(())
+}
+
 // ---- Tree membership (spec p2/08) ------------------------------------------------------------
 
 /// The package of core's config types (kernel and core package).

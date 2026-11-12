@@ -2,6 +2,8 @@
 //! the plan's order, and the convergence pass over what the writes left. The coordinator holds
 //! the locks, decides consent and commits.
 
+use std::collections::BTreeSet;
+
 use core_catalogs::FieldTypeCatalog;
 use core_metadata::apply::ApplyContext;
 use core_metadata::config::{self, ConfigTypes, PlatformRows};
@@ -106,6 +108,28 @@ pub async fn writes(
     plan: &Plan,
     apply: &ApplyContext,
 ) -> Result<Vec<PendingReceipt>, WriteError> {
+    writes_by(pipeline, tx, request, None, types, plan, apply).await
+}
+
+/// [`writes`] with a second writer (kn-dev spec p4/03 C7, C29): each op on a type of `host`'s set
+/// runs with `host`'s request (a module package's read-only catalogs, as the module host), every
+/// other op with `request` (the consenting admin). Both carry `apply`, so history reads `APPLY`.
+///
+/// # Errors
+/// As [`writes`].
+pub async fn writes_by(
+    pipeline: &Pipeline,
+    tx: &mut Tx<'_, '_>,
+    user: &Request<'_>,
+    host: Option<(&Request<'_>, &BTreeSet<String>)>,
+    types: &ConfigTypes,
+    plan: &Plan,
+    apply: &ApplyContext,
+) -> Result<Vec<PendingReceipt>, WriteError> {
+    let writer = |node: &NodeId| match host {
+        Some((request, kinds)) if kinds.contains(&node.kind) => request,
+        _ => user,
+    };
     let mut pending = Vec::new();
     let id_of = |node: &NodeId| {
         apply
@@ -118,7 +142,7 @@ pub async fn writes(
                 let collection = collection_of(types, node)?;
                 provenance::drop_provenance(tx, &node.kind, &node.key).await?;
                 let record = stored_form(collection, apply, body)?;
-                let written = pipeline.create(tx, request, collection, record).await?;
+                let written = pipeline.create(tx, writer(node), collection, record).await?;
                 apply.stored(node.clone(), row_id(&written.record)?);
                 pending.extend(written.pending);
                 if node.kind == COLLECTIONS {
@@ -128,13 +152,15 @@ pub async fn writes(
             Op::Update { node, body } => {
                 let collection = collection_of(types, node)?;
                 let record = stored_form(collection, apply, body)?;
-                let written = pipeline.update(tx, request, collection, id_of(node)?, record).await?;
+                let written = pipeline
+                    .update(tx, writer(node), collection, id_of(node)?, record)
+                    .await?;
                 pending.extend(written.pending);
             }
             Op::Remove { node, destructive } => {
                 let collection = collection_of(types, node)?;
                 let written = pipeline
-                    .delete(tx, request, collection, id_of(node)?, *destructive)
+                    .delete(tx, writer(node), collection, id_of(node)?, *destructive)
                     .await?;
                 pending.extend(written.pending);
             }
@@ -147,7 +173,7 @@ pub async fn writes(
                 let collection = collection_of(types, node)?;
                 let id = id_of(node)?;
                 let record = stored_form(collection, apply, body)?;
-                let written = pipeline.update(tx, request, collection, id, record).await?;
+                let written = pipeline.update(tx, writer(node), collection, id, record).await?;
                 let hash = provenance::content_hash(collection, &written.record);
                 provenance::record_reset(tx, package, &node.kind, id, version, &hash).await?;
                 pending.extend(written.pending);

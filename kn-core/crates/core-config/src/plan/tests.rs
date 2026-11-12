@@ -592,10 +592,14 @@ mod bundles {
             );
         }
         Installed {
+            key: bundle::package_key("crm"),
             bundle: request,
             install: install.map(|(v, h)| (v.to_owned(), h.to_owned())),
             provenance,
             seed: SeedPlan::default(),
+            keep: std::collections::BTreeSet::new(),
+            host_types: std::collections::BTreeSet::new(),
+            grants_follow: false,
         }
     }
 
@@ -733,6 +737,63 @@ mod bundles {
             .unwrap();
         assert_eq!(edited.action, Action::Orphan);
         assert_eq!(plan.bundle.unwrap().orphans, vec![node("fields", "accounts.edited")]);
+    }
+
+    /// Kn-dev spec p4/03 C27: a module package's removed permission takes the grant rows that name
+    /// it, as its cascade members, into the access section; a bundle's removal is in use instead.
+    #[test]
+    fn a_module_package_removal_takes_its_grant_rows() {
+        let mut target = World::new();
+        crm(&mut target);
+        target.row(
+            "permissions",
+            "CRM_USE",
+            json!({"name": "CRM_USE", "displayName": "Use CRM", "category": "CRM"}),
+        );
+        target.package("permissions", "CRM_USE", "bundle:crm", false);
+        let profile = target.row("profiles", "sales", json!({"name": "sales"}));
+        target.row(
+            "profile-system-permissions",
+            "sales:CRM_USE",
+            json!({"profileId": profile.to_string(), "permissionName": "CRM_USE"}),
+        );
+        let permission = node("permissions", "CRM_USE");
+        let grant = target
+            .snapshot()
+            .of_type("profile-system-permissions")
+            .next()
+            .unwrap()
+            .node
+            .clone();
+        let mut tree = tree_of(&target);
+        tree.remove(&permission);
+        tree.remove(&grant);
+        tree.remove(&node("profiles", "sales"));
+        let mut module = installed(&target, "2.0.0", Some(("1.0.0", "h")));
+
+        let refused = target.plan_bundle(tree.clone(), &module).unwrap_err();
+        assert!(
+            matches!(&refused, crate::plan::PlanError::InUse { node, dependants } if *node == permission && *dependants == vec![grant.clone()]),
+            "{refused:?}"
+        );
+
+        module.grants_follow = true;
+        let plan = target.plan_bundle(tree, &module).unwrap();
+        let removed = plan.steps.iter().find(|s| s.node == permission).unwrap();
+        assert_eq!(removed.action, Action::Delete);
+        assert_eq!(plan.cascades[&permission], vec![grant.clone()]);
+        assert!(
+            plan.access
+                .iter()
+                .any(|entry| entry.node == grant && entry.change == "removed"),
+            "{:?}",
+            plan.access
+        );
+        assert!(!plan.expected.contains_key(&grant));
+        assert!(
+            !plan.steps.iter().any(|s| s.node == grant),
+            "a member, not a step of its own"
+        );
     }
 
     /// R8: a downgrade or a re-install is planned the same way; only `package_install` moves.

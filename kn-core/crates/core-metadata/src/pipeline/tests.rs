@@ -1143,3 +1143,18 @@ async fn workflow_lift_bounds(pool: PgPoolOptions, connect: PgConnectOptions) {
     assert!(matches!(refused, WriteError::Forbidden(_)), "{refused:?}");
     tx.rollback().await.unwrap();
 }
+
+/// kn-dev spec p4/03 C7: `MODULE_HOST`'s scope is closed. It writes `moduleWrite: host` types and
+/// the service principal's collections only; a write of any other collection as the module host
+/// is refused, whichever path reached the pipeline.
+#[sqlx::test(migrations = false)]
+async fn module_host_writes_nothing_else(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    let host = Actor::Platform(crate::PlatformWriter::MODULE_HOST);
+    let refused = f.create(&host, "tools", json!({"name": "t"})).await.unwrap_err();
+    assert!(
+        matches!(&refused, WriteError::Forbidden(message) if message.contains("tools")),
+        "{refused:?}"
+    );
+    assert!(f.create(&Actor::MIGRATE, "tools", json!({"name": "t"})).await.is_ok());
+}

@@ -539,6 +539,19 @@ impl Running {
         tenants: core_tenancy::TenantRegistry,
         outbound: crate::config::Outbound,
     ) -> Self {
+        Self::start_with_lookup(db, nats, settings, tenants, outbound, None).await
+    }
+
+    /// [`Self::start_outbound`] with `module_lookup` as the module calls' resolver (still behind
+    /// `NeverLocal`; kn-dev spec p4/03's lifecycle notices to a module on a local address).
+    pub(crate) async fn start_with_lookup(
+        db: Db,
+        nats: Nats,
+        settings: kn_settings::Settings,
+        tenants: core_tenancy::TenantRegistry,
+        outbound: crate::config::Outbound,
+        module_lookup: Option<core_modules::call::SharedLookup>,
+    ) -> Self {
         let timings = Timings {
             drain_delay: Duration::ZERO,
             backoff_initial: Duration::from_millis(100),
@@ -565,6 +578,8 @@ impl Running {
                 segments: crate::tenancy::CoreSegments::new(None),
                 field_keys: test_field_keys(),
                 outbound,
+                module_lookup: module_lookup
+                    .unwrap_or_else(|| core_modules::call::SharedLookup(Arc::new(kn_egress::SystemLookup))),
             },
             crate::schema::MIGRATE_COMMAND,
         );
