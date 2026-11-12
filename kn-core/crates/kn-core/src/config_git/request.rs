@@ -125,9 +125,11 @@ pub(super) async fn create(
     let caller = export_caller(&state.authz, &head).await?;
     let title = parse(&bytes)?;
     let user = caller.principal.user_id;
+    // `via` names the credential: a session, or a token. A service principal's token is a token
+    // (spec p4/02 C18); the actor's `userType` says it is a service.
     let via = match caller.amr {
-        Some(Amr::Pat) => "pat",
-        _ => "session",
+        Some(Amr::Oidc) => "session",
+        _ => "pat",
     };
     let limits = state.limits();
     let mut tx = state.db.begin_tenant(&caller.tenant.scope()).await?;

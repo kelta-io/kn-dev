@@ -14,6 +14,12 @@ use std::collections::BTreeMap;
 use tokio::time::Instant;
 
 const CONSENT: &str = "config.apply.destructive-by-pat";
+
+/// A PAT's `amr`.
+pub(super) const PAT: &str = "pat";
+
+/// A service principal's `amr` (spec p4/02 C18, C23).
+pub(super) const SERVICE: &str = "service";
 const NEEDS_SESSION: &str = "DESTRUCTIVE_NEEDS_SESSION";
 
 /// `path` called with a PAT's assertion.
@@ -25,10 +31,24 @@ pub(super) async fn pat(
     user: Uuid,
     body: Option<Value>,
 ) -> (StatusCode, Value) {
+    with_amr(h, PAT, method, path, tenant, user, body).await
+}
+
+/// `path` called with an assertion whose `amr` is `amr` (`pat`, or a service principal's
+/// `service`, spec p4/02 C18).
+pub(super) async fn with_amr(
+    h: &Harness,
+    amr: &str,
+    method: Method,
+    path: &str,
+    tenant: &T,
+    user: Uuid,
+    body: Option<Value>,
+) -> (StatusCode, Value) {
     let now = jiff::Timestamp::now().as_second();
     let assertion = h.running.signer.sign_claims(&json!({
         "iss": kn_service::assertion::ISSUER, "aud": crate::AUDIENCE, "iat": now, "exp": now + 30,
-        "tid": tenant.uuid(), "sub": user, "amr": "pat", "htm": method.as_str(), "htu": path,
+        "tid": tenant.uuid(), "sub": user, "amr": amr, "htm": method.as_str(), "htu": path,
     }));
     let mut request = h
         .http

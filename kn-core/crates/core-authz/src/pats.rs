@@ -45,6 +45,11 @@ pub const MANAGE_USERS_REQUIRED: &str = "Insufficient permissions: MANAGE_USERS 
 /// The `403` of a grant holder's tokens for a caller that is not a platform admin (C12).
 pub const PLATFORM_ADMINS_DETAIL: &str = "Platform admins are managed by platform admins";
 
+/// The `403` of a mint by a caller that is not on a signed-in session: a PAT or a service
+/// principal's token (spec p2/01; spec p4/02 C18). The edge refuses them first
+/// (`pat-no-credential-issuance`); core checks again.
+pub const MINT_NEEDS_SESSION_DETAIL: &str = "A personal access token is issued only on a signed-in session";
+
 /// The routes of this module.
 pub fn add<S>(routes: Routes<S>) -> Routes<S>
 where
@@ -220,6 +225,9 @@ fn mint_attributes(body: &Bytes) -> Result<Map<String, Value>, ApiError> {
 
 /// Mint steps 3 to 7 for `scope.owner`, after the route's own checks.
 async fn mint(state: &AuthzState, scope: &Scope, attributes: &Map<String, Value>) -> Result<Response, ApiError> {
+    if scope.caller.amr != Some(kn_service::assertion::Amr::Oidc) {
+        return Err(ApiError::forbidden(MINT_NEEDS_SESSION_DETAIL));
+    }
     let view = state
         .settings
         .tenant(scope.caller.tenant.id)

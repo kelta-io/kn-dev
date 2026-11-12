@@ -156,7 +156,8 @@ mod tests {
     }
 
     /// The lane holds exactly these entries, and `token.reuse-detected` is the only one with no
-    /// user to name: every other needs an account it is about.
+    /// user to name: every other needs an account it is about (a module principal's, spec p4/02
+    /// C25, for `module-principal.*`).
     #[test]
     fn only_reuse_is_anonymous_in_containment() {
         let containment: Vec<&str> = kn_audit::catalog::ENTRIES
@@ -171,7 +172,9 @@ mod tests {
                 "password.changed",
                 "claim-link.revoked",
                 "pat.revoked",
-                "user.status-changed"
+                "user.status-changed",
+                "module-principal.suspended",
+                "module-principal.retired"
             ]
         );
     }

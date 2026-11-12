@@ -100,6 +100,18 @@ fn on_session(context: &HookContext<'_>) -> bool {
         .is_some_and(|evidence| evidence.is_user(*tenant_id, *user_id) && evidence.amr_of() == Amr::Oidc)
 }
 
+/// Whether the write's caller is a service principal (spec p4/02 C18), by the gate's own
+/// evidence for this actor: the tenant's PAT opt-in never extends to it.
+fn on_service_token(context: &HookContext<'_>) -> bool {
+    let Actor::User { tenant_id, user_id } = context.actor else {
+        return false;
+    };
+    context
+        .user_authorization
+        .and_then(trusted_evidence)
+        .is_some_and(|evidence| evidence.is_user(*tenant_id, *user_id) && evidence.amr_of() == Amr::Service)
+}
+
 /// What a write asks of [`PatConsent`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Consent {
@@ -187,7 +199,7 @@ impl PatConsent {
     /// transaction wrote counts, and an unreadable value is off.
     async fn require(&self, context: &HookContext<'_>, tx: &mut Tx<'_, '_>) -> Result<(), WriteError> {
         let view = core_settings::hooks::view_for_tx(&self.0, tx).await?;
-        if view.get::<bool>(DESTRUCTIVE_BY_PAT).unwrap_or(false) {
+        if view.get::<bool>(DESTRUCTIVE_BY_PAT).unwrap_or(false) && !on_service_token(context) {
             return Ok(());
         }
         Err(needs_session(&format!(

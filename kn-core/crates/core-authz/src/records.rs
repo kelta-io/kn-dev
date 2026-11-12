@@ -785,6 +785,9 @@ impl Gate for RecordGate {
         match identity.amr? {
             kn_service::assertion::Amr::Oidc => Some(core_events::invitations::Initiator::Oidc { tenant_id, user_id }),
             kn_service::assertion::Amr::Pat => Some(core_events::invitations::Initiator::Pat { tenant_id, user_id }),
+            // A service principal creates no user, so it starts no invitation (spec p4/02 C15a,
+            // C18): the create is refused.
+            kn_service::assertion::Amr::Service => None,
         }
     }
 
@@ -1113,6 +1116,7 @@ impl core_metadata::UserAuthorization for VerifiedUser {
     fn amr(&self) -> core_metadata::Amr {
         match self.amr {
             Some(kn_service::assertion::Amr::Oidc) => core_metadata::Amr::Oidc,
+            Some(kn_service::assertion::Amr::Service) => core_metadata::Amr::Service,
             Some(kn_service::assertion::Amr::Pat) | None => core_metadata::Amr::Pat,
         }
     }

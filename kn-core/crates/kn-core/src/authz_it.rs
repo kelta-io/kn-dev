@@ -3089,6 +3089,7 @@ mod admin_views;
 mod list_views;
 mod menus;
 mod messages;
+mod modules;
 mod record_tools;
 mod recovery;
 mod routes;

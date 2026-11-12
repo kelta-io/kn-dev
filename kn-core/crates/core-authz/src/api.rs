@@ -1070,6 +1070,11 @@ async fn create_tenant(
     let initiator = match caller.amr {
         Some(kn_service::assertion::Amr::Oidc) => core_events::invitations::Initiator::Oidc { tenant_id, user_id },
         Some(kn_service::assertion::Amr::Pat) => core_events::invitations::Initiator::Pat { tenant_id, user_id },
+        // A service principal never provisions a tenant (spec p4/02 C18: it holds no
+        // platform-admin grant and reaches no session-only route).
+        Some(kn_service::assertion::Amr::Service) => {
+            return Err(ApiError::forbidden("A service principal cannot provision a tenant"));
+        }
         None => return Err(ApiError::busy(&"verified provision provenance unavailable")),
     };
     let context = kn_nats::EventContext {

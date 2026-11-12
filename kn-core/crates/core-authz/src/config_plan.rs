@@ -881,6 +881,8 @@ struct Started {
     installed: Option<Installed>,
 }
 
+/// Whether the caller is not on a signed-in session: a PAT, a service principal's token (spec
+/// p4/02 C18) or a caller whose method is unknown.
 fn is_pat(caller: &Caller) -> bool {
     !matches!(caller.amr, Some(kn_service::assertion::Amr::Oidc))
 }
@@ -941,7 +943,9 @@ async fn consent(
         .await
         .map_err(|e| ApiError::busy(&e))?
         .get_or(DESTRUCTIVE_BY_PAT, false);
-    if by_pat && !guards {
+    // The tenant's opt-in is for PATs: it never extends to a service principal's token (spec
+    // p4/02 C18).
+    if by_pat && !guards && admitted.caller.amr == Some(kn_service::assertion::Amr::Pat) {
         return Ok(None);
     }
     Err(ApiError::new(

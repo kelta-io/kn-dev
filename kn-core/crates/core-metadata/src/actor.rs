@@ -27,6 +27,9 @@ pub enum Amr {
     Oidc,
     /// A personal access token, or a caller whose assertion named no method: `amr` fails closed.
     Pat,
+    /// A module's service principal token (spec p4/02 C18, C23). Every rule that refuses or
+    /// limits [`Amr::Pat`] binds it too: write each check as `amr != Amr::Oidc`.
+    Service,
 }
 
 /// Immutable evidence bound by the verified HTTP caller to its request's pipeline clone.

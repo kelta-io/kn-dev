@@ -1160,6 +1160,11 @@ impl Harness {
     }
 
     async fn apply_on_pat(&self, tenant: &T, user: Uuid, tree: &Tree, plan: &Value) -> (StatusCode, Value) {
+        self.apply_on(super::apply_prereqs::PAT, tenant, user, tree, plan).await
+    }
+
+    /// The apply of `plan` with an assertion whose `amr` is `amr`.
+    async fn apply_on(&self, amr: &str, tenant: &T, user: Uuid, tree: &Tree, plan: &Value) -> (StatusCode, Value) {
         let plan = &plan["data"]["attributes"];
         let body = document(
             "config-applies",
@@ -1171,7 +1176,7 @@ impl Harness {
                 "allowDestructive": true,
             }),
         );
-        pat(self, Method::POST, &applies(tenant), tenant, user, Some(body)).await
+        super::apply_prereqs::with_amr(self, amr, Method::POST, &applies(tenant), tenant, user, Some(body)).await
     }
 
     async fn approve(&self, tenant: &T, user: Uuid, tree: &Tree, plan: &Value) -> (StatusCode, Value) {
@@ -1410,6 +1415,31 @@ mod approval {
             (StatusCode::FORBIDDEN, NEEDS_SESSION),
             "{refused}"
         );
+    }
+
+    /// Spec p4/02 C18: the tenant's `config.apply.destructive-by-pat` lets a PAT apply a
+    /// destructive plan, never a service principal's token.
+    #[sqlx::test(migrations = false)]
+    async fn the_pat_opt_in_never_extends_to_a_service_token(pool: PgPoolOptions, connect: PgConnectOptions) {
+        let h = Harness::new(pool, connect).await;
+        // The opt-in first: a setting write changes the tenant, so a plan made before it is stale.
+        let route = format!("/{}/api/admin/setting-values", h.b.slug);
+        let opt_in = json!({"data": {"type": "setting-values", "attributes": {
+            "scope": "tenant", "key": "config.apply.destructive-by-pat", "value": true}}});
+        let (status, body) = h.call(Method::POST, &route, &h.b, Some(h.b.admin), Some(opt_in)).await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        let (tree, plan) = h.destructive_plan(&h.b).await;
+
+        let (status, refused) = h
+            .apply_on(super::super::apply_prereqs::SERVICE, &h.b, h.b.admin, &tree, &plan)
+            .await;
+        assert_eq!(
+            (status, code(&refused)),
+            (StatusCode::FORBIDDEN, NEEDS_SESSION),
+            "{refused}"
+        );
+        let (status, applied) = h.apply_on_pat(&h.b, h.b.admin, &tree, &plan).await;
+        assert_eq!(status, StatusCode::CREATED, "the opt-in serves a PAT: {applied}");
     }
 
     #[sqlx::test(migrations = false)]

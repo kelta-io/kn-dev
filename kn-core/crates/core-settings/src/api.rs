@@ -234,11 +234,12 @@ pub(crate) fn forbidden() -> ErrorObject {
     error(StatusCode::FORBIDDEN, "FORBIDDEN", authz::FORBIDDEN_DETAIL)
 }
 
-/// A guard setting written by a platform admin on a PAT (spec p2/31 R49): break-glass needs a
-/// signed-in session. The routes that write as `Actor::PlatformAdmin` run this themselves, since
-/// that actor passes the access hook.
+/// A guard setting written by a platform admin on anything but a signed-in session (spec p2/31
+/// R49; a PAT, a service principal's token (spec p4/02 C18) or a caller whose method is unknown):
+/// break-glass needs a session. The routes that write as `Actor::PlatformAdmin` run this
+/// themselves, since that actor passes the access hook.
 pub(crate) fn guard_refused(call: &Call, definition: &Definition) -> Result<(), Errors> {
-    if definition.guard && call.amr == Some(Amr::Pat) {
+    if definition.guard && call.amr != Some(Amr::Oidc) {
         return Err(call.fail(error(
             StatusCode::FORBIDDEN,
             DESTRUCTIVE_NEEDS_SESSION,

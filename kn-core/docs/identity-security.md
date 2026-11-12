@@ -20,7 +20,9 @@ Identity shortens that bound to its original request deadline.
 source user and outbox. Identity must compare its generation/origin/verified initiator to the
 event before recognizing automatic work. Claimed event producer headers/bodies are not proof.
 Core preserves signed assertion.amr before Actor conversion: PAT remains PAT even for an
-administrator. No callback from Core writes Identity tables or depends on Notify availability.
+administrator. A service principal's `service` (spec p4/02 C18) binds every rule a PAT does:
+each check reads `amr != Oidc`, and a service caller starts no invitation. No callback from Core
+writes Identity tables or depends on Notify availability.
 Ordinary user201 exposes `data.meta.identityWork`; runtime provision201 adds document
 `meta.adminIdentityWork` alongside adminUserId. Offline Provisioner/CLI emits no runtime work.
 

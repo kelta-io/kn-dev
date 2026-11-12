@@ -1110,6 +1110,91 @@
         "platform"
       ],
       "exposure": "platform"
+    },
+    {
+      "key": "identity.service-tokens.ttl-seconds",
+      "label": "Service token lifetime",
+      "description": "The lifetime of a module install's service principal token, minted by the internal JWT bearer grant (kn-dev spec p4/02 C21). Read at each mint.",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 300,
+        "maximum": 3600
+      },
+      "default": 900,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "identity.service-tokens.audit-window-seconds",
+      "label": "Service token audit window",
+      "description": "The window over which kn-identity coalesces the audit entry `service-token.issued` per principal, with `repeats` (kn-dev spec p4/02 C25).",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 60,
+        "maximum": 86400
+      },
+      "default": 3600,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "identity.service-tokens.retention-hours",
+      "label": "Service token row retention",
+      "description": "How long after a service token's expiry the background task `service token cleanup` keeps its `grant_token` row (kn-dev spec p4/02 C21).",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 720
+      },
+      "default": 24,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "identity.core-keys.refresh-interval-seconds",
+      "label": "Core grant key refresh",
+      "description": "The backstop interval at which kn-identity re-reads core's `principal-grant` keys; a `ConfigChanged` for `module-signing-keys` refetches at once (kn-dev spec p4/02 C20).",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 30,
+        "maximum": 3600
+      },
+      "default": 300,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "identity.core-keys.min-refresh-interval-seconds",
+      "label": "Core grant key refresh floor",
+      "description": "The least time between two refreshes of core's `principal-grant` keys that an unknown `kid` starts (kn-dev spec p4/02 C20).",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 3600
+      },
+      "default": 10,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
     }
   ]
 }

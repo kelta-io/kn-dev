@@ -48,7 +48,8 @@ the edge).
 | 403 | `READ_ONLY_COLLECTION` | `Collection '<name>' is read-only` | R25 |
 | 401 | `UNAUTHORIZED` | `Authentication required` | step 2 |
 | 403 | `FORBIDDEN` | `Insufficient permissions for <action> on <collection>` | the access stage (C34) |
-| 403 | `DESTRUCTIVE_NEEDS_SESSION` | A PAT asked for a delete of a config item, a grant write, an access attribute change, or a guard setting: the change needs a signed-in session or an approved plan | spec p2/31 R49 |
+| 403 | `DESTRUCTIVE_NEEDS_SESSION` | A PAT or a service principal's token (spec p4/02 C18) asked for a delete of a config item, a grant write, an access attribute change, or a guard setting: the change needs a signed-in session or an approved plan | spec p2/31 R49 |
+| 403 | `FORBIDDEN` (`A personal access token is issued only on a signed-in session`) | `POST /{slug}/api/me/tokens` or `POST /{slug}/api/admin/users/{id}/tokens` on a PAT, a service principal's token or a missing `amr` (kn-edge's `pat-no-credential-issuance` refuses it first) | spec p2/01, spec p4/02 C18 |
 | 404 | `NOT_FOUND` | `Collection '<name>' not found`; `Record '<id>' not found in collection '<name>'`; `Version '<n>' of record '<id>' not found in collection '<name>'`; `No handler for <METHOD> <path>` | R2, R5, spec p1/03 history, R3 |
 | 404 | `TENANT_NOT_FOUND` | `Tenant not found: <slug>` | step 2 |
 | 405 | `METHOD_NOT_ALLOWED` | `Method <METHOD> is not supported for this endpoint` | R3 |

@@ -383,8 +383,9 @@ Deep dive: [`.claude/docs/tenancy.md`](.claude/docs/tenancy.md). Spec p1/06.
   core-authz's (security path). Both run as pipeline stage 1a (`AccessHook`), right after the
   read-only stage.
 - **PAT consent** (spec p2/31 R49): core-authz's `hooks::PatConsent` holds a PAT
-  (`UserAuthorization::amr`, a missing `amr` is a PAT) away from every delete of a config item, a
-  write of a `grants` type and a change of an `access` attribute unless the tenant sets
+  (`UserAuthorization::amr`, a missing `amr` is a PAT; a service principal's `Amr::Service`, spec
+  p4/02 C18, binds every PAT rule, and the opt-in below never extends to it) away from every
+  delete of a config item, a write of a `grants` type and a change of an `access` attribute unless the tenant sets
   `config.apply.destructive-by-pat`, each `403 DESTRUCTIVE_NEEDS_SESSION`. `hooks::bind` runs in
   production wiring only, beside `CedarPermission`: they read the gate's evidence. Under
   `Pipeline::with_apply` the coordinator decided consent, and every hook decides on the principal

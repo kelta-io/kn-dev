@@ -12,7 +12,7 @@ protocol="${1:-../kn-protocol}"
 ref="${2:-origin/main}"
 dest="metadata/system-modules"
 
-# Every vendored file, as a path below kn-protocol's packages/system-modules/.
+# Every vendored file, as <module>/<path below kn-protocol's modules/<module>/package/>.
 files=(
   kn-edge/package.json
   kn-edge/routes.json
@@ -43,6 +43,6 @@ fi
 git -C "$protocol" rev-parse --verify "$ref^{commit}" >/dev/null
 for file in "${files[@]}"; do
   mkdir -p "$dest/$(dirname "$file")"
-  git -C "$protocol" show "$ref:packages/system-modules/$file" > "$dest/$file"
+  git -C "$protocol" show "$ref:modules/${file%%/*}/package/${file#*/}" > "$dest/$file"
 done
 echo "copied ${#files[@]} files from kn-protocol $(git -C "$protocol" rev-parse --short "$ref")"
