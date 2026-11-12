@@ -860,6 +860,85 @@ async fn sse_streams_without_buffering() {
     );
 }
 
+/// kn-dev spec p4/06 C9–C11, C18: a derived module `sse` route through the listener. Core gets
+/// the request without the caller's token and with the edge's assertion; each event passes as it
+/// comes; the `module` profile replaces what the upstream sent.
+#[tokio::test]
+async fn module_sse_route_streams_under_the_module_profile() {
+    let chunk = |text: &str| format!("{:x}\r\n{text}\r\n", text.len()).into_bytes();
+    let mut first = b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: public, max-age=60\r\n\
+        Content-Security-Policy: script-src *\r\nKn-Internal: x\r\nTransfer-Encoding: chunked\r\n\r\n"
+        .to_vec();
+    first.extend(chunk("data: one\n\n"));
+    let parts = vec![
+        (Duration::ZERO, first),
+        (Duration::from_millis(1500), chunk("data: two\n\n")),
+        (Duration::ZERO, b"0\r\n\r\n".to_vec()),
+    ];
+    let upstream = Upstream::start(move |_| Action::Stream(parts.clone())).await;
+    let builder = EdgeBuilder::new();
+    builder
+        .core
+        .set_module_routes(builder.tenant, Some(kn_edge_core::testing::module_routes()));
+    let edge = Running::start_with(builder, upstream.addr, common::test_routes(), &[], Duration::ZERO).await;
+    let token = edge.token();
+    let mut client = edge.connect().await;
+    let started = Instant::now();
+    client
+        .write(&request(
+            "GET",
+            "/acme/modules/acc-x/events?since=4",
+            &[
+                ("Authorization", &format!("Bearer {token}")),
+                ("Accept", "text/event-stream"),
+                ("Last-Event-ID", "4"),
+            ],
+            b"",
+        ))
+        .await;
+    let head = tokio::time::timeout(Duration::from_secs(1), client.reader.until(b"\r\n\r\n"))
+        .await
+        .expect("the response head before the second event")
+        .unwrap()
+        .unwrap();
+    let head = String::from_utf8_lossy(&head).to_ascii_lowercase();
+    assert!(head.starts_with("http/1.1 200"), "{head}");
+    assert!(
+        head.contains("content-security-policy: sandbox; default-src 'none'; frame-ancestors 'none'"),
+        "{head}"
+    );
+    assert!(head.contains("cache-control: no-store"), "{head}");
+    assert!(head.contains("content-type: text/event-stream"), "{head}");
+    assert!(
+        !head.contains("public, max-age") && !head.contains("script-src") && !head.contains("kn-internal"),
+        "{head}"
+    );
+    let one = tokio::time::timeout(Duration::from_secs(1), client.reader.until(b"data: one"))
+        .await
+        .expect("the first event before the second was sent")
+        .unwrap();
+    assert!(one.is_some());
+    let first_at = started.elapsed();
+    let two = tokio::time::timeout(PATIENCE, client.reader.until(b"data: two"))
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(two.is_some());
+    assert!(started.elapsed() - first_at >= Duration::from_millis(1000));
+
+    let seen = upstream.wait_for(1).await;
+    let core = &seen[0];
+    assert_eq!(core.target(), b"/acme/modules/acc-x/events?since=4");
+    assert!(!core.has_header("authorization"));
+    assert!(core.has_header("kn-assertion"));
+    assert_eq!(core.header("last-event-id").as_deref(), Some("4"));
+    let raw = upstream.raw().concat();
+    assert!(
+        !raw.windows(token.len()).any(|w| w == token.as_bytes()),
+        "the token reached core"
+    );
+}
+
 /// The upstream closes its pooled connection when the second request arrives on it.
 async fn stale_pool_upstream() -> Upstream {
     Upstream::start(|seen| {

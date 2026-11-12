@@ -157,6 +157,52 @@ socket).
   ambient, so a cross-site page cannot open it as the user), no CORS (it does not apply to
   WebSockets), and no per-tenant or per-user socket limit (core owns them).
 
+## Module routes
+
+kn-dev spec p4/06 (C8–C12). A tenant's installed modules serve routes under
+`/{slug}/modules/{moduleId}/…`. They are not rows of the route table: each tenant document
+(`GET /internal/tenants/{id}/edge-route-policies`) carries the tenant's served routes in
+`moduleRoutes`, as `edge-route.v1` routes that core derived from each install's
+`module-routes.json` (kn-sdk-rust `kn_routes::module::compile`).
+
+- **The handler.** Core's table has one row, `core.modules.routes` (`/modules/**`, tenant, public,
+  `target: {handler: module-routes}`). A request that matches it is decided at step 7 against the
+  tenant's `moduleRoutes`, held in memory, and the matched derived route is the route for every
+  later step: its `auth`, `permission`, `kind`, `maxBodyBytes`, `timeouts` and the `module`
+  profile. A derived route always targets `kn-core`, which makes the signed module call: the
+  edge resolves no module, connects to none and signs for none.
+- **The order** (`Edge::module_route`): (a) a CORS preflight is answered by step 8 on
+  `core.modules.routes`, before any match, from the CORS settings; (b) a request with no
+  credential (no `Authorization`, no `kn.bearer.` entry) that no `public` route matches by path
+  and method is `401`; (c) no match is `404`, a method miss included: no `405` and no `Allow`
+  under the module prefix. An anonymous caller so learns only a tenant's public routes.
+- **A miss with a credential** first verifies the credential as a `required` `http` route
+  would, matches again, then asks core's `authz-head` once and, behind it, reloads the document
+  and matches a last time (kn-dev spec p2/14's refresh). A signed-in caller reaches a route as
+  soon as its install's apply commits. A request without a verified credential never drives a
+  call to core; an anonymous caller may meet the old set until the reload.
+- **Reloads.** `tenant-modules` is one of `tenant_policies::INPUT_NAMES`, so
+  `kn.config.tenant-modules.changed.<tenantId>` and every `reloaded` delivery reload the tenant's
+  document (rule 3). The match reads the last loaded document even while the snapshot is closed;
+  a `required` route is then decided by the route check, which needs a usable snapshot, and core
+  reads the install again before it calls the module.
+- **A refused member.** The edge runs `kn_routes::module::check_document` on `moduleRoutes`. A
+  member it refuses is refused on its own: the rest of the document loads, every request under
+  that tenant's module prefix (preflights aside) answers `503 SERVICE_UNAVAILABLE`, a `warn` names
+  the route ids, `kn_edge_module_routes_refused_total` counts it, and each reload checks the member
+  again. A document without the member (a core older than this edge) loads as no routes.
+- **Credentials.** A `required` route checks the credential and the route's permission; a
+  module's own principal token (`amr` `service`) is `403` on every derived route. A `public`
+  route reads no credential. `Authorization` and `Cookie` never reach core. A `ws` route is
+  admitted as the realtime socket is (above). An `sse` route takes access tokens only (a `klt_`
+  token is `401` before any lookup), and its assertion carries `cexp` and `cjti` as a `ws`
+  route's does, so core ends the stream with the credential.
+- **Admission and counting.** Preauth runs before the tenant is known and sees only
+  `core.modules.routes`; a `klt_` token there spends `pat-ip` on every module path. The module
+  prefix is an API target: the edge's own errors are JSON:API documents, and a verified caller's
+  request takes the tenant's rate admission. API call counting counts `required` derived routes
+  only. Metrics, spans and logs name every derived route `module`, never a module id or a key.
+
 ## Reserved top-level segments
 
 The first literal segments of the tenantless `root` routes (Phase 1: `actuator`, `api`,

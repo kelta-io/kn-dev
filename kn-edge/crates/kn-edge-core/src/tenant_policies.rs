@@ -18,7 +18,9 @@ use crate::authz::{self, Policies};
 use crate::clients::{CallError, CoreApi};
 use crate::errors::EdgeError;
 use crate::guest;
+use crate::metrics::metrics;
 use crate::principal::Principal;
+use crate::registry::CompiledTable;
 
 /// The durable authorization invalidation resource.
 pub const AUTHZ_GENERATIONS: &str = "authz-generations";
@@ -30,7 +32,7 @@ const RETRY_ATTEMPTS: u32 = 10;
 const RETRY_FIRST: Duration = Duration::from_millis(250);
 const RETRY_LAST: Duration = Duration::from_secs(4);
 /// Every compiler input followed by the edge, with tenant lifecycle changes.
-pub const INPUT_NAMES: [&str; 10] = [
+pub const INPUT_NAMES: [&str; 11] = [
     AUTHZ_GENERATIONS,
     "tenants",
     "profiles",
@@ -41,7 +43,11 @@ pub const INPUT_NAMES: [&str; 10] = [
     "fields",
     "field-types",
     "global-picklists",
+    // A tenant's module routes travel in its document (kn-dev spec p4/06 C8).
+    TENANT_MODULES,
 ];
+/// The config resource of a tenant's module installs (`kn.config.tenant-modules.changed.<tenantId>`).
+pub const TENANT_MODULES: &str = "tenant-modules";
 
 /// The internal-only immutable document served by Core.
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -63,6 +69,51 @@ pub struct TenantPolicyDoc {
     /// deploys first, so a document without it must load.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub guest: Option<GuestDoc>,
+    /// The tenant's served module routes (kn-dev spec p4/06 C8): `edge-route.v1` routes derived
+    /// from its active installs, sorted by id. Absent means none: the edge deploys first, so a
+    /// document without the member must load. It is kept raw here because the member is checked
+    /// and refused on its own ([`ModuleRoutes`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub module_routes: Option<Value>,
+}
+
+/// The `moduleRoutes` member of one loaded document (kn-dev spec p4/06 C8).
+#[derive(Clone, Debug)]
+pub enum ModuleRoutes {
+    /// The checked set (`kn_routes::module::check_set`), compiled for matching.
+    Served(Arc<CompiledTable>),
+    /// The member was refused on its own: the rest of the document loaded, and every request
+    /// under the tenant's module prefix answers `503` until a reload brings a set that passes.
+    Refused,
+}
+
+impl ModuleRoutes {
+    /// Checks and compiles the member. A missing member is the empty set.
+    fn compile(member: Option<Value>) -> Self {
+        let checked = match member {
+            None => Ok(Vec::new()),
+            Some(member) => serde_json::from_value::<Vec<Route>>(member)
+                .map_err(|error| format!("does not match the schema: {error}"))
+                .and_then(|routes| {
+                    match kn_routes::module::check_document(&routes, kn_routes::ApiPrefixes::contract()) {
+                        Ok(()) => Ok(routes),
+                        Err(refused) => Err(crate::registry::refused_ids(&refused)),
+                    }
+                }),
+        };
+        let compiled = checked.and_then(|routes| {
+            CompiledTable::of_module_routes(routes).map_err(|refused| crate::registry::refused_ids(&refused))
+        });
+        match compiled {
+            Ok(table) => ModuleRoutes::Served(Arc::new(table)),
+            Err(reason) => {
+                // The reason names route ids and rules, never a tenant's data.
+                tracing::warn!(reason = %reason.chars().take(1024).collect::<String>(), "module routes refused; the tenant's module prefix answers 503");
+                metrics().module_routes_refused();
+                ModuleRoutes::Refused
+            }
+        }
+    }
 }
 
 /// `guest` of a [`TenantPolicyDoc`]: the grant fact only. No setting reaches this document; the
@@ -108,6 +159,8 @@ struct Compiled {
     profiles: BTreeMap<Uuid, Profile>,
     /// The `Guest` profile, when guests are enabled.
     guest: Option<Uuid>,
+    /// The tenant's module routes (kn-dev spec p4/06 C8).
+    modules: ModuleRoutes,
 }
 
 impl Compiled {
@@ -207,6 +260,8 @@ impl Compiled {
         if guest.is_some_and(|profile| !profiles.contains_key(&profile)) {
             return Err(refused("guest profile missing from tenant policy entities"));
         }
+        // Last: every other member passed, so a refusal here is the member's own.
+        let modules = ModuleRoutes::compile(doc.module_routes);
         Ok(Self {
             tenant: expected,
             generation: doc.generation,
@@ -215,6 +270,7 @@ impl Compiled {
             tenant_entity: tenant_entity.ok_or_else(|| refused("missing bound tenant entity"))?,
             profiles,
             guest,
+            modules,
         })
     }
 
@@ -948,6 +1004,20 @@ impl TenantPolicies {
         }
     }
 
+    /// The tenant's module routes for step 7's match (kn-dev spec p4/06 C9), from the last
+    /// document this replica loaded. `None`: no document was ever loaded here.
+    ///
+    /// It never waits and never calls core, and it answers from a closed snapshot too: the
+    /// match only picks the route. A `required` route is then decided by [`Self::check`], which
+    /// needs a usable snapshot, and core reads the install again before it calls the module, so
+    /// a set that lags a disable admits nothing. An anonymous caller, who never drives a
+    /// refresh, may meet the old set until the reload (spec C6).
+    pub fn module_routes(&self, tenant: Uuid) -> Option<ModuleRoutes> {
+        let state = self.state.read().ok()?;
+        let compiled = state.tenants.get(&tenant)?.compiled.as_ref()?;
+        Some(compiled.modules.clone())
+    }
+
     /// Diagnostic generation/fingerprint; it cannot authorize or expose a policy handle.
     pub fn version(&self, tenant: Uuid) -> Option<(u64, String)> {
         let state = self.state.read().ok()?;
@@ -1026,6 +1096,7 @@ pub(crate) fn test_document(
         policies,
         entities: Value::Array(entities),
         guest: None,
+        module_routes: None,
     }
 }
 
@@ -1931,5 +2002,153 @@ mod tests {
         assert!(task.await.unwrap().is_err());
         assert!(check(&a).is_err());
         assert!(check(&b).is_err(), "a real follower loss still closes every tenant");
+    }
+
+    // Module routes in the tenant document (kn-dev spec p4/06 C8).
+
+    fn served(policies: &TenantPolicies, tenant: Uuid) -> Vec<String> {
+        match policies.module_routes(tenant) {
+            Some(ModuleRoutes::Served(table)) => table.routes().map(|route| route.route.id.clone()).collect(),
+            other => panic!("not served: {other:?}"),
+        }
+    }
+
+    /// A member `check_set` refuses: a route outside its own module's prefix.
+    fn refused_member() -> Value {
+        let mut routes = testing::module_routes();
+        routes[0]["path"] = serde_json::json!("/modules/other/plans");
+        routes
+    }
+
+    /// The edge deploys first: a document from a core that does not serve the member loads.
+    #[tokio::test]
+    async fn a_document_without_module_routes_loads_empty() {
+        let fixture = Fixture::new().await;
+        let doc = serde_json::to_value(fixture.doc(5, &["API_ACCESS", "SYNTHETIC_ROUTE"])).unwrap();
+        assert!(doc.get("moduleRoutes").is_none());
+        let doc: TenantPolicyDoc = serde_json::from_value(doc).unwrap();
+        fixture.core.set_tenant_policy_document(fixture.tenant, doc);
+        fixture.policies.reload(fixture.tenant).await.unwrap();
+        assert!(served(&fixture.policies, fixture.tenant).is_empty());
+        assert_eq!(fixture.check(), Ok(()));
+        // The member, when core serves it, is the tenant's set.
+        let mut doc = fixture.doc(6, &["API_ACCESS", "SYNTHETIC_ROUTE"]);
+        doc.module_routes = Some(testing::module_routes());
+        let wire = serde_json::to_value(&doc).unwrap();
+        assert_eq!(wire["moduleRoutes"].as_array().unwrap().len(), 5);
+        fixture.core.set_tenant_policy_document(fixture.tenant, doc);
+        fixture.policies.reload(fixture.tenant).await.unwrap();
+        assert_eq!(
+            served(&fixture.policies, fixture.tenant),
+            [
+                "module.acc-x.checkout",
+                "module.acc-x.events",
+                "module.acc-x.hook",
+                "module.acc-x.live",
+                "module.acc-x.plans"
+            ]
+        );
+        // A tenant this replica never loaded has no set.
+        assert!(fixture.policies.module_routes(Uuid::now_v7()).is_none());
+    }
+
+    /// Finding M8: a module route set this edge's kn-routes refuses must not close the tenant's
+    /// own API. Module paths answer `503`; everything else is served.
+    #[tokio::test]
+    async fn a_refused_module_route_set_keeps_the_rest_of_the_document() {
+        use crate::pipeline::{Decision, Phase};
+        for member in [
+            refused_member(),
+            // Not the schema at all.
+            serde_json::json!({"routes": []}),
+            serde_json::json!([{"id": "module.acc-x.plans"}]),
+        ] {
+            let builder = testing::EdgeBuilder::new();
+            builder.core.set_module_routes(builder.tenant, Some(member));
+            let edge = builder.build_loaded().await;
+            assert!(matches!(
+                edge.tenant_policies().module_routes(builder.tenant),
+                Some(ModuleRoutes::Refused)
+            ));
+            let api = testing::authorized(&builder, "GET", "/acme/api/users", &[]);
+            assert!(matches!(edge.decide(&api, Phase::Ready).await, Decision::Forward(_)));
+            for head in [
+                testing::authorized(&builder, "GET", "/acme/modules/acc-x/plans", &[]),
+                testing::authorized(&builder, "GET", "/acme/modules/none", &[]),
+                testing::head("POST", "/acme/modules/acc-x/webhooks/stripe", &[]),
+            ] {
+                let Decision::Reply(reply) = edge.decide(&head, Phase::Ready).await else {
+                    panic!("a refused set forwarded a module path");
+                };
+                assert_eq!(reply.status, http::StatusCode::SERVICE_UNAVAILABLE);
+                let body: Value = serde_json::from_slice(&reply.body).unwrap();
+                assert_eq!(body["errors"][0]["code"], "SERVICE_UNAVAILABLE");
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn a_refused_module_route_set_is_checked_again_on_reload() {
+        let fixture = Fixture::new().await;
+        let mut doc = fixture.doc(5, &["API_ACCESS", "SYNTHETIC_ROUTE"]);
+        doc.module_routes = Some(refused_member());
+        fixture.core.set_tenant_policy_document(fixture.tenant, doc.clone());
+        let (_, logs) = testing::capture_logs_async(async {
+            fixture.policies.reload(fixture.tenant).await.unwrap();
+        })
+        .await;
+        assert!(logs.contains("module routes refused"), "{logs}");
+        assert!(matches!(
+            fixture.policies.module_routes(fixture.tenant),
+            Some(ModuleRoutes::Refused)
+        ));
+        assert_eq!(fixture.check(), Ok(()), "the rest of the document decides");
+        // The same member again is refused again, and a set that passes is served.
+        doc.generation = 6;
+        fixture.core.set_tenant_policy_document(fixture.tenant, doc.clone());
+        fixture.policies.reload(fixture.tenant).await.unwrap();
+        assert!(matches!(
+            fixture.policies.module_routes(fixture.tenant),
+            Some(ModuleRoutes::Refused)
+        ));
+        doc.generation = 7;
+        doc.module_routes = Some(testing::module_routes());
+        fixture.core.set_tenant_policy_document(fixture.tenant, doc);
+        fixture.policies.reload(fixture.tenant).await.unwrap();
+        assert_eq!(served(&fixture.policies, fixture.tenant).len(), 5);
+    }
+
+    /// Rule 3: the set changes only through the follower, on the install's own config event.
+    #[tokio::test]
+    async fn tenant_modules_changed_reloads_the_tenant() {
+        let fixture = Fixture::new().await;
+        warm(&fixture, 5).await;
+        assert!(INPUT_NAMES.contains(&TENANT_MODULES));
+        let mut doc = fixture.doc(6, &["API_ACCESS", "SYNTHETIC_ROUTE"]);
+        doc.module_routes = Some(testing::module_routes());
+        fixture.core.set_tenant_policy_document(fixture.tenant, doc);
+        let event = kn_nats::testing::config_delivery(
+            TENANT_MODULES,
+            Some(kn_db::TenantId::from_uuid(fixture.tenant).unwrap()),
+            Uuid::now_v7(),
+            kn_nats::config::ConfigChange::Updated,
+        );
+        let loads = fixture.core.tenant_policy_calls();
+        // The event closes the snapshot before its handler runs, and the handler reloads it.
+        fixture.policies.observe(&event).unwrap();
+        assert!(fixture.check().is_err());
+        fixture.policies.apply(&event).await.unwrap();
+        assert_eq!(fixture.core.tenant_policy_calls(), loads + 1);
+        assert_eq!(served(&fixture.policies, fixture.tenant).len(), 5);
+        assert_eq!(fixture.check(), Ok(()));
+        // Another tenant's event leaves this one alone.
+        let other = kn_nats::testing::config_delivery(
+            TENANT_MODULES,
+            Some(kn_db::TenantId::from_uuid(Uuid::now_v7()).unwrap()),
+            Uuid::now_v7(),
+            kn_nats::config::ConfigChange::Updated,
+        );
+        fixture.policies.observe(&other).unwrap();
+        assert_eq!(fixture.check(), Ok(()));
     }
 }

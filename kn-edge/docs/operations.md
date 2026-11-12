@@ -116,6 +116,17 @@ An installation that customized its shell response-header profile must add
 `'wasm-unsafe-eval'` to that profile to use formula previews. Custom profiles are preserved.
 Exact packaged-WASM browser/CSP evidence is required separately from Edge header tests.
 
+**The `module` profile** (kn-dev spec p4/06 C11) is the one every module route answers under:
+`Content-Security-Policy: sandbox; default-src 'none'; frame-ancestors 'none'`, `nosniff`,
+`X-Frame-Options: DENY`, `Cross-Origin-Resource-Policy: same-origin`, `Referrer-Policy:
+no-referrer`, `Cache-Control: no-store`, `Pragma: no-cache`, and the `api` profile's
+`Strict-Transport-Security` and `Permissions-Policy`. A module answers on the platform's origin,
+beside the user's session in the shell, so whatever it sends cannot run script as that origin, be
+framed, be read from another site or be cached. **An install with a stored
+`edge.response-headers` value keeps its own profiles**, and an unknown profile falls back to
+`api`, whose policy has no `sandbox`: add the `module` profile above to the stored value before
+any tenant installs a module with routes. `kn migrate` warns while a stored value has none.
+
 The edge removes every `Kn-*` header (any case) from every upstream response, on every route:
 `Kn-` is the edge's namespace in both directions, and a request's `Kn-*` headers are stripped
 too (step 3).
@@ -312,6 +323,10 @@ best-effort: a denial answers the same whatever happens to its report, and its l
   event), not logged as an error. A client that closes in the middle of its request head is
   still logged by Pingora at `ERROR` (docs/pingora.md → Residuals).
 - Upstream failures log one `warn` with the route id and the failure kind.
+- Every derived module route is the one route `module` in `kn_edge_requests_total`, spans and
+  logs (kn-dev spec p4/06 C21): no label carries a tenant, a module id or a route key.
+  `kn_edge_module_routes_refused_total` counts tenant documents whose `moduleRoutes` member this
+  edge refused (docs/routes.md → Module routes); it should stay at zero.
 
 
 P2/13: `edge.robots-txt` changes the next robots response; `edge.upstream.dns-ttl-seconds`
@@ -333,6 +348,19 @@ pending increment; object grants do not bypass existing platform or PAT route ch
 
 Spec: kn-dev `specs/p2/18-rate-limits.md`. Every budget defaults to unlimited, and an unlimited
 path never calls core.
+
+- **Module routes** (kn-dev spec p4/06 C10). A tenant's module routes, its `public` webhook
+  routes included, have no address budget by default, as every budget here. One rule of
+  `edge.rate-limit.ip-path-budgets` limits every tenant's module routes per client address (the
+  path is slug-relative), for example:
+
+  ```json
+  [{"surface": "app", "pathPrefix": "/modules", "requestsPerMinute": 600, "burst": 100}]
+  ```
+
+  Without it, core's `modules.routes.max-in-flight-public-per-tenant` alone keeps anonymous
+  traffic from taking a tenant's other route calls on each core replica. A `klt_` token on a
+  module path spends `pat-ip` like on any route that authenticates one.
 
 - A finite policy needs the clock provider and `kn rate-admission install`; until then that path
   answers `503 RATE_LIMIT_UNAVAILABLE` with `Retry-After: 1`. Readiness and unlimited paths are not

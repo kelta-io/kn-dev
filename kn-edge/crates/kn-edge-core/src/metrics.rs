@@ -46,6 +46,13 @@ pub const AUDIT_REPORTED: &str = "kn_edge_audit_reported_total";
 /// `kn_edge_audit_windows_evicted_total`: windows closed early by `edge.audit.max-open-windows`.
 pub const AUDIT_WINDOWS_EVICTED: &str = "kn_edge_audit_windows_evicted_total";
 
+/// `kn_edge_module_routes_refused_total`: tenant documents whose `moduleRoutes` member the edge
+/// refused on its own (kn-dev spec p4/06 C8). No tenant label.
+pub const MODULE_ROUTES_REFUSED: &str = "kn_edge_module_routes_refused_total";
+/// The one `route` label of every derived module route (kn-dev spec p4/06 C21): no label carries
+/// a module id or a route key.
+pub const MODULE_ROUTE_LABEL: &str = "module";
+
 /// The edge's counters.
 #[derive(Debug)]
 pub struct Metrics {
@@ -64,6 +71,7 @@ pub struct Metrics {
     audit_dropped: Counter<u64>,
     audit_reported: Counter<u64>,
     audit_windows_evicted: Counter<u64>,
+    module_routes_refused: Counter<u64>,
 }
 
 /// The process's counters on the global meter.
@@ -87,6 +95,7 @@ pub fn metrics() -> &'static Metrics {
             audit_dropped: meter.u64_counter(AUDIT_DROPPED).build(),
             audit_reported: meter.u64_counter(AUDIT_REPORTED).build(),
             audit_windows_evicted: meter.u64_counter(AUDIT_WINDOWS_EVICTED).build(),
+            module_routes_refused: meter.u64_counter(MODULE_ROUTES_REFUSED).build(),
         }
     })
 }
@@ -106,6 +115,11 @@ impl Metrics {
     /// One refused credential.
     pub fn auth_refused(&self, reason: &'static str) {
         self.auth_refused.add(1, &[KeyValue::new("reason", reason)]);
+    }
+
+    /// One refused `moduleRoutes` member.
+    pub fn module_routes_refused(&self) {
+        self.module_routes_refused.add(1, &[]);
     }
 
     /// One refused route table.
@@ -199,11 +213,13 @@ mod tests {
             AUDIT_DROPPED,
             AUDIT_REPORTED,
             AUDIT_WINDOWS_EVICTED,
+            MODULE_ROUTES_REFUSED,
         ] {
             assert!(name.starts_with("kn_edge_"), "{name}");
         }
         // Recording without a provider is a no-op, never a panic.
         metrics().request("core.api", 200);
         metrics().auth_refused("signature");
+        metrics().module_routes_refused();
     }
 }

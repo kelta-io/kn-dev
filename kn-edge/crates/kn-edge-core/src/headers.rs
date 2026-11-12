@@ -344,6 +344,75 @@ mod tests {
         );
     }
 
+    /// kn-dev spec p4/06 C11: the seed holds the `module` profile, the `api` headers with a
+    /// sandboxed policy and `Cross-Origin-Resource-Policy`.
+    #[test]
+    fn seeded_module_profile() {
+        let seeded = seeded();
+        let module = seeded["module"].as_object().unwrap();
+        let api = seeded["api"].as_object().unwrap();
+        assert_eq!(
+            module["Content-Security-Policy"],
+            "sandbox; default-src 'none'; frame-ancestors 'none'"
+        );
+        assert_eq!(module["Cross-Origin-Resource-Policy"], "same-origin");
+        for (name, value) in [
+            ("X-Content-Type-Options", "nosniff"),
+            ("X-Frame-Options", "DENY"),
+            ("Referrer-Policy", "no-referrer"),
+            ("Cache-Control", "no-store"),
+            ("Pragma", "no-cache"),
+        ] {
+            assert_eq!(module[name], value, "{name}");
+        }
+        for name in ["Strict-Transport-Security", "Permissions-Policy"] {
+            assert_eq!(module[name], api[name], "{name}");
+        }
+        assert_eq!(module.len(), 9);
+    }
+
+    /// kn-dev spec p4/06 C11: whatever a module sends, its answer is sandboxed, not sniffed, not
+    /// framed and not cached; the headers core let through stay.
+    #[test]
+    fn module_profile_replaces_upstream_headers() {
+        let profiles = Profiles::parse(&seeded(), &issuer_only()).unwrap();
+        let mut headers = HeaderMap::new();
+        headers.insert("content-security-policy", HeaderValue::from_static("script-src *"));
+        headers.insert("cache-control", HeaderValue::from_static("public, max-age=600"));
+        headers.append("x-frame-options", HeaderValue::from_static("ALLOWALL"));
+        headers.insert("x-content-type-options", HeaderValue::from_static("sniff"));
+        headers.insert("cross-origin-resource-policy", HeaderValue::from_static("cross-origin"));
+        headers.insert("content-type", HeaderValue::from_static("text/csv"));
+        headers.insert(
+            "content-disposition",
+            HeaderValue::from_static("attachment; filename=\"a.csv\""),
+        );
+        profiles.apply("module", &mut headers);
+        assert_eq!(
+            headers["content-security-policy"],
+            "sandbox; default-src 'none'; frame-ancestors 'none'"
+        );
+        assert_eq!(headers["cache-control"], "no-store");
+        assert_eq!(headers["pragma"], "no-cache");
+        assert_eq!(headers.get_all("x-frame-options").iter().count(), 1);
+        assert_eq!(headers["x-frame-options"], "DENY");
+        assert_eq!(headers["x-content-type-options"], "nosniff");
+        assert_eq!(headers["cross-origin-resource-policy"], "same-origin");
+        assert_eq!(headers["referrer-policy"], "no-referrer");
+        assert_eq!(headers["content-type"], "text/csv");
+        assert_eq!(headers["content-disposition"], "attachment; filename=\"a.csv\"");
+        // A stored value without the profile falls back to `api`, whose policy has no sandbox.
+        let mut stored = seeded();
+        stored.as_object_mut().unwrap().remove("module");
+        let profiles = Profiles::parse(&stored, &issuer_only()).unwrap();
+        let mut headers = HeaderMap::new();
+        profiles.apply("module", &mut headers);
+        assert_eq!(
+            headers["content-security-policy"],
+            "default-src 'none'; frame-ancestors 'none'"
+        );
+    }
+
     #[test]
     fn profile_replaces_upstream_value() {
         let profiles = Profiles::parse(&seeded(), &issuer_only()).unwrap();

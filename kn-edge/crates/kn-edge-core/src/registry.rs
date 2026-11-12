@@ -138,6 +138,28 @@ impl CompiledTable {
         }
     }
 
+    /// Compiles one tenant's derived module routes (kn-dev spec p4/06 C8). The caller ran
+    /// `kn_routes::module::check_set` on them; this only parses the patterns. Every route is a
+    /// tenant route of the root base, so [`Self::find`] is asked with `Base::Root`, `tenant`.
+    pub fn of_module_routes(routes: Vec<Route>) -> Result<Self, Refused> {
+        let mut problems = Vec::new();
+        let mut compiled = Vec::with_capacity(routes.len());
+        for route in routes {
+            match Pattern::parse(&route.path) {
+                Ok(pattern) => compiled.push(CompiledRoute { route, pattern }),
+                Err(e) => problems.push(problem(&route.id, e)),
+            }
+        }
+        if problems.is_empty() {
+            Ok(Self {
+                version: 0,
+                routes: compiled,
+            })
+        } else {
+            Err(Refused(problems))
+        }
+    }
+
     /// The table's version.
     pub fn version(&self) -> i64 {
         self.version
@@ -672,6 +694,7 @@ mod tests {
             "core.api.me.tokens.mint Root tenant=true /api/me/tokens POST -> kn-core Required api",
             "core.api.tenants Root tenant=true /api/tenants GET,HEAD -> kn-core Optional api",
             "core.api.tenants.one Root tenant=true /api/tenants/* GET,HEAD -> kn-core Optional api",
+            "core.modules.routes Root tenant=true /modules/** * -> ModuleRoutes Public api",
             "edge.actuator Root tenant=false /actuator/** * -> NotFound Public api",
             "edge.api Root tenant=false /api/** * -> NotFound Public api",
             "edge.internal Root tenant=false /internal/** * -> NotFound Public api",

@@ -252,7 +252,8 @@ pub fn wants_json_api(headers: &HeaderMap) -> bool {
 }
 
 /// `true` when the request target's path is an API path: its first segment is `api` (the
-/// tenantless `/api/**`), or its second is (`/{slug}/api/**`). An absolute-form target is read
+/// tenantless `/api/**`), or its second is (`/{slug}/api/**`), or its second is `modules` (a
+/// tenant's module routes, `/{slug}/modules/**`, kn-dev spec p4/06 C10). An absolute-form target is read
 /// by its path. The query is ignored.
 pub fn is_api_target(target: &[u8]) -> bool {
     let target = target.split(|b| *b == b'?').next().unwrap_or_default();
@@ -269,7 +270,7 @@ pub fn is_api_target(target: &[u8]) -> bool {
     let mut segments = path.split(|b| *b == b'/').skip(1);
     let first = segments.next();
     let second = segments.next();
-    first == Some(b"api".as_slice()) || second == Some(b"api".as_slice())
+    first == Some(b"api".as_slice()) || second == Some(b"api".as_slice()) || second == Some(b"modules".as_slice())
 }
 
 /// `true` when the edge answers `application/vnd.api+json` (spec p2/40 A24): an API path or an

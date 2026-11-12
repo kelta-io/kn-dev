@@ -684,4 +684,206 @@ mod tests {
             assert_eq!(status(&edge, "GET", path, &[]).await, StatusCode::NOT_FOUND, "{path}");
         }
     }
+
+    // Module routes (kn-dev spec p4/06 C9): step 7 under the `module-routes` handler.
+
+    async fn module_edge(builder: &testing::EdgeBuilder) -> crate::Edge {
+        builder
+            .core
+            .set_module_routes(builder.tenant, Some(testing::module_routes()));
+        builder.build_loaded().await
+    }
+
+    fn forwarded(decision: Decision) -> crate::pipeline::ForwardPlan {
+        match decision {
+            Decision::Forward(plan) => *plan,
+            other => panic!("not forwarded: {other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn module_routes_handler_matches_the_tenant_set() {
+        let builder = testing::EdgeBuilder::new();
+        let edge = module_edge(&builder).await;
+        let plan = forwarded(
+            edge.decide(
+                &testing::authorized(&builder, "GET", "/acme/modules/acc-x/plans?page=2", &[]),
+                Phase::Ready,
+            )
+            .await,
+        );
+        // The derived route is the route for every later step: core is the upstream, under the
+        // `module` profile, the declared body cap and the one metrics label.
+        assert_eq!(plan.service, kn_routes::Service::Core);
+        assert_eq!(plan.target, b"/acme/modules/acc-x/plans?page=2");
+        assert_eq!(plan.response.profile, "module");
+        assert_eq!(plan.max_body_bytes, 262_144);
+        assert_eq!(plan.route_id, crate::metrics::MODULE_ROUTE_LABEL);
+        assert_eq!(plan.timeouts.read, std::time::Duration::from_millis(35_000));
+        assert!(plan.remove.contains(&http::header::AUTHORIZATION));
+        // A tenant without the install matches nothing.
+        let beta = builder.core.add_tenant("beta", "ACTIVE");
+        let user = builder.core.add_principal(beta, "ACTIVE", &["API_ACCESS"]);
+        let edge = builder.build_loaded().await;
+        let token = builder.token_with(|claims| {
+            claims["iss"] = serde_json::json!("https://auth.example.test/beta");
+            claims["aud"] = serde_json::json!("https://auth.example.test/beta/api");
+            claims["tenant_id"] = serde_json::json!(beta.to_string());
+            claims["sub"] = serde_json::json!(user.to_string());
+        });
+        let bearer = format!("Bearer {token}");
+        assert_eq!(
+            status(&edge, "GET", "/beta/modules/acc-x/plans", &[("authorization", &bearer)]).await,
+            StatusCode::NOT_FOUND
+        );
+    }
+
+    #[tokio::test]
+    async fn a_path_or_method_miss_is_404() {
+        let builder = testing::EdgeBuilder::new();
+        let edge = module_edge(&builder).await;
+        let bearer = format!("Bearer {}", builder.token());
+        for (method, target) in [
+            ("GET", "/acme/modules/acc-x/nope"),
+            ("GET", "/acme/modules/other/plans"),
+            ("GET", "/acme/modules"),
+            ("GET", "/acme/modules/acc-x"),
+            // A method miss: no `405` and no `Allow` under the module prefix (R2).
+            ("POST", "/acme/modules/acc-x/plans"),
+            ("DELETE", "/acme/modules/acc-x/webhooks/stripe"),
+        ] {
+            let decision = edge
+                .decide(
+                    &testing::head(method, target, &[("authorization", &bearer)]),
+                    Phase::Ready,
+                )
+                .await;
+            let Decision::Reply(reply) = decision else {
+                panic!("{method} {target} forwarded");
+            };
+            assert_eq!(reply.status, StatusCode::NOT_FOUND, "{method} {target}");
+            assert!(reply.headers.get(http::header::ALLOW).is_none(), "{method} {target}");
+        }
+    }
+
+    #[tokio::test]
+    async fn an_anonymous_request_is_401_unless_a_public_route_matches() {
+        let builder = testing::EdgeBuilder::new();
+        let edge = module_edge(&builder).await;
+        for (method, target) in [
+            ("GET", "/acme/modules/acc-x/plans"),
+            ("GET", "/acme/modules/acc-x/nope"),
+            ("GET", "/acme/modules/other/x"),
+            // The public route's path with another method tells an anonymous caller nothing.
+            ("GET", "/acme/modules/acc-x/webhooks/stripe"),
+        ] {
+            assert_eq!(
+                status(&edge, method, target, &[]).await,
+                StatusCode::UNAUTHORIZED,
+                "{method} {target}"
+            );
+        }
+        let plan = forwarded(
+            edge.decide(
+                &testing::head("POST", "/acme/modules/acc-x/webhooks/stripe", &[]),
+                Phase::Ready,
+            )
+            .await,
+        );
+        assert_eq!(plan.service, kn_routes::Service::Core);
+        // No anonymous request reads a principal or drives a call to core.
+        assert_eq!(builder.core.principal_calls(), 0);
+        assert_eq!(builder.core.authz_head_calls(), 0);
+    }
+
+    #[tokio::test]
+    async fn a_preflight_under_the_module_prefix_is_answered_before_the_match() {
+        let builder = testing::EdgeBuilder::new();
+        builder.layers.set_platform_value(
+            crate::settings::CORS_ORIGINS,
+            serde_json::json!(["https://*.example.test"]),
+        );
+        let edge = module_edge(&builder).await;
+        let preflight = [
+            ("origin", "https://spa.example.test"),
+            ("access-control-request-method", "POST"),
+            ("access-control-request-headers", "authorization, content-type"),
+        ];
+        // A path a route has and one no route has answer alike: the answer comes from the CORS
+        // settings, so it reveals no install.
+        for target in ["/acme/modules/acc-x/checkout-sessions", "/acme/modules/none/at/all"] {
+            let decision = edge
+                .decide(&testing::head("OPTIONS", target, &preflight), Phase::Ready)
+                .await;
+            let Decision::Reply(reply) = decision else {
+                panic!("{target} forwarded");
+            };
+            assert_eq!(reply.status, StatusCode::NO_CONTENT, "{target}");
+            assert_eq!(
+                reply.headers["access-control-allow-origin"], "https://spa.example.test",
+                "{target}"
+            );
+        }
+        // An origin the settings do not allow is refused, with or without a route.
+        let refused = [
+            ("origin", "https://evil.example.org"),
+            ("access-control-request-method", "POST"),
+        ];
+        assert_eq!(
+            status(&edge, "OPTIONS", "/acme/modules/acc-x/plans", &refused).await,
+            StatusCode::FORBIDDEN
+        );
+        assert_eq!(builder.core.principal_calls(), 0);
+    }
+
+    #[tokio::test]
+    async fn a_miss_refreshes_once_only_after_the_credential_verifies() {
+        let builder = testing::EdgeBuilder::new();
+        let edge = builder.build_loaded().await;
+        // An install commits on another replica: core's head moves, and this edge has not yet
+        // seen the config event.
+        builder
+            .core
+            .set_module_routes(builder.tenant, Some(testing::module_routes()));
+        let head = builder.core.bump_tenant_policy(builder.tenant);
+        builder.core.set_authz_head(builder.tenant, head);
+        let loads = builder.core.tenant_policy_calls();
+        // No credential, and a credential that does not verify: `401`, and nothing asks core.
+        assert_eq!(
+            status(&edge, "GET", "/acme/modules/acc-x/plans", &[]).await,
+            StatusCode::UNAUTHORIZED
+        );
+        assert_eq!(
+            status(
+                &edge,
+                "GET",
+                "/acme/modules/acc-x/plans",
+                &[("authorization", "Bearer not-even-a-jwt")]
+            )
+            .await,
+            StatusCode::UNAUTHORIZED
+        );
+        assert_eq!(builder.core.authz_head_calls(), 0);
+        assert_eq!(builder.core.tenant_policy_calls(), loads);
+        // A verified caller's miss asks the head once, refreshes and is matched on the new set.
+        let plan = forwarded(
+            edge.decide(
+                &testing::authorized(&builder, "GET", "/acme/modules/acc-x/plans", &[]),
+                Phase::Ready,
+            )
+            .await,
+        );
+        assert_eq!(plan.response.profile, "module");
+        assert_eq!(builder.core.authz_head_calls(), 1);
+        assert_eq!(builder.core.tenant_policy_calls(), loads + 1);
+        // At the head, a miss is a `404` after one head call and no reload.
+        tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+        let bearer = format!("Bearer {}", builder.token());
+        assert_eq!(
+            status(&edge, "GET", "/acme/modules/acc-x/nope", &[("authorization", &bearer)]).await,
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(builder.core.authz_head_calls(), 2);
+        assert_eq!(builder.core.tenant_policy_calls(), loads + 1);
+    }
 }

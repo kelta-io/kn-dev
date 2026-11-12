@@ -18,7 +18,7 @@ paths. Restore the ordinary human-review/auto-merge restriction when the Phase 2
 | `bootstrap` | `EdgeConfig` (`NAMES`, `VARS`, `Topology`): exit `78`, one line per variable, never a value; `IssuerBase`, `UpstreamUrl`, `Upstreams` | Bootstrap config |
 | `framing`, `health` | step 1's HTTP/1.1 framing check; which requests go to kn-service's health router | Limits → Framing; Listeners and trust |
 | `strip`, `client_ip`, `trace` | steps 3–4: the stripped headers, the client address and public scheme, a client `traceparent` as a link only | Forwarding → Stripped headers; Listeners and trust |
-| `routing`, `tenant`, `registry` | steps 5–7: path hygiene, `Host` normalization, the base, the slug; the tenant registry; the route table (`kn_routes` validator + the address check) | Route registry contract; Tenant resolution |
+| `routing`, `tenant`, `registry` | steps 5–7: path hygiene, `Host` normalization, the base, the slug; the tenant registry; the route table (`kn_routes` validator + the address check); a tenant's module routes are matched from its document (kn-dev p4/06, below) | Route registry contract; Tenant resolution |
 | `cors`, `limits` | steps 8–9; the upstream timeouts and the retry rule | CORS; Limits |
 | `jwks`, `jwt`, `revocation` | step 10: kn-identity's JWKS (`/internal/jwks`), access-token checks (`auth_method` `internal` or `service`, `jwt::AuthMethod`: the token's `amr` is taken from it, never assumed; `service` needs a `SERVICE` principal and `internal` an `INTERNAL` or `PORTAL` one, else `401`; a `ws` route refuses `service` with `403`, kn-dev spec p4/02 C18, C23), the `KN_REVOCATIONS` view (`kn_revocation::RevocationView`) | Credentials |
 | `upgrade`, `credential`, `forward` | `ws` routes: step 7a's WebSocket upgrade check (`400` before the credential); the credential from `Authorization` or one `kn.bearer.` entry of `Sec-WebSocket-Protocol` (`Offered`, never in `Debug`); the forwarded handshake (`Upgrade`/`Connection` set again, the protocols without the bearer entry, no `Sec-WebSocket-Extensions`) | kn-dev p2/02 E2–E10; [`docs/routes.md`](docs/routes.md) → `ws` routes |
@@ -27,7 +27,7 @@ paths. Restore the ordinary human-review/auto-merge restriction when the Phase 2
 | `admission` | rate admission (kn-dev spec p2/18): the context supervisor, sequences, the deny memo, the five-echo reply check and the rate headers; [`docs/operations.md`](docs/operations.md) → Rate admission | kn-dev p2/18 |
 | `guest` | guest admission's budgets (kn-dev spec p2/25): the strict `quota.guest-*` reads, the per-tenant in-flight slots, and `GuestLedger`, implemented by `admission::LedgerGuests`; [`docs/operations.md`](docs/operations.md) → Guest admission | kn-dev p2/25 → Budget |
 | `principal`, `authz` | steps 11–12: the principal cache and its invalidations; the Cedar route check (`kn_routes::policies`) in the context `{amr}` (`oidc`, `pat`, `service` for a module's service principal, or `none` for a guest; `Policies::check_as`); a route tagged `session-only` (kn-dev spec p3/05 C11: the platform credentials) answers only `oidc`, by the seeded policy `pat-no-session-only`, and a route tagged `credential-issuance` only `oidc` too, by `pat-no-credential-issuance` (`amr != "oidc"`, kn-dev spec p4/02 C18) | Principal; Route check |
-| `assertion`, `headers`, `errors` | step 13's `Kn-Assertion` (ES256, kid = RFC 7638 thumbprint; `amr` `oidc`, `pat` or `service`, from the credential; `cip` the resolved client address, canonical, on every assertion, kn-dev p2/11 C16; on a `ws` route also `cexp`/`cjti`, the token's `exp`/`jti`); step 14's response-header profiles, their placeholders `{issuerOrigin}` and `{scriptHashes}`, the response's `Kn-*` strip; the error document (kn-sdk-rust `kn-jsonapi`) and its media type | Forwarding; Responses; kn-dev p2/09a |
+| `assertion`, `headers`, `errors` | step 13's `Kn-Assertion` (ES256, kid = RFC 7638 thumbprint; `amr` `oidc`, `pat` or `service`, from the credential; `cip` the resolved client address, canonical, on every assertion, kn-dev p2/11 C16; on a `ws` or `sse` route also `cexp`/`cjti`, the token's `exp`/`jti`, kn-dev p2/02 E10, p4/06 C10); step 14's response-header profiles, their placeholders `{issuerOrigin}` and `{scriptHashes}`, the response's `Kn-*` strip; the error document (kn-sdk-rust `kn-jsonapi`) and its media type | Forwarding; Responses; kn-dev p2/09a |
 | `settings`, `clients`, `cache`, `audit`, `metrics` | the `edge.*` definitions and typed readers; core's and kn-identity's internal clients; the TTL cache; security events; meters | Settings; Internal calls; Observability |
 | `audit::coalesce`, `audit::reporter` | `access.denied` (kn-dev spec p2/11): the volatile windows (first and closed events, a window opens only with a buffer slot; `authMethod` `jwt`, `pat` or `service`); the buffer, the `audit reports` task and the shutdown flush to `POST /internal/audit-events` (retry once, drop new); [`docs/operations.md`](docs/operations.md) → Audit reports | kn-dev p2/11 → Edge reports, Coalescing |
 | `crates/kn-edge-core/package/` | the kn-edge system package: `routes.json`, `route-policies.cedar`, `platform/setting-definitions.json` (compiled in as the settings fallback). The protocol copy is kn-protocol `packages/system-modules/kn-edge/`; change both together | Route registry contract; Settings |
@@ -306,6 +306,31 @@ errors, timeout exhaustion and genuine follower loss retain fail-closed recovery
 Keep one SDK SourceID throughout Edge and its composed consumers (kn-sdk-rust v0.19.0 at P2/25).
 This source update does not establish Identity/Core17 runtime acceptance; the earlier
 SDK486678 Edge68a1088 artifact remains a distinct qualified source for the repair cohort.
+
+## P4/06 module routes
+
+kn-dev spec p4/06 C8–C12; [`docs/routes.md`](docs/routes.md) → Module routes.
+
+- `TenantPolicyDoc.module_routes` is the tenant document's `moduleRoutes`: optional (the edge
+  deploys first), kept raw, then checked with `kn_routes::module::check_document` and compiled
+  last in `Compiled::compile` (`tenant_policies::ModuleRoutes`). A refused member is `Refused` on
+  its own: the document still loads, module paths answer `503`, and
+  `kn_edge_module_routes_refused_total` counts it. `tenant-modules` is in `INPUT_NAMES`.
+- Step 7: `Edge::module_route` runs when the table's match is the `module-routes` handler
+  (`core.modules.routes`). Keep its order: preflight to step 8, anonymous `401` unless a `public`
+  route matches, `404` for any miss, and the one refresh only after the credential verifies.
+  `TenantPolicies::module_routes` never waits and never calls core: do not route an anonymous
+  request through `settled` or `confirm_behind`.
+- The derived route is then the route of every later step. `is_module_route` (owner
+  `module:<id>`) refuses `amr` `service`. `Kind::Sse` refuses a PAT and signs `cexp`/`cjti`, as
+  `Kind::Ws` does. `pat_claim` treats the handler's match as a route that authenticates a PAT.
+  `errors::is_api_target` takes a second segment `modules`; `ApiCalls` skips `public` derived
+  routes; `ForwardPlan.route_id` and the metrics label are `metrics::MODULE_ROUTE_LABEL`.
+- The `module` response-header profile is in the package seed. There is no module upstream:
+  `kn_routes::Service` stays closed, and a derived route targets `kn-core`.
+- Tests: `testing::module_routes()` and `FakeCore::set_module_routes`;
+  `routing::tests` (the match), `pipeline::tests` (each step), `tenant_policies::tests` (the
+  member), `proxy_it::module_sse_route_streams_under_the_module_profile`.
 
 ## P2/25 guest admission
 

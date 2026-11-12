@@ -48,7 +48,7 @@ use crate::headers::{self, DEFAULT_PROFILE};
 use crate::jwks::Jwks;
 use crate::jwt::{self, AuthMethod, Expected, Refusal};
 pub use crate::limits::UpstreamTimeouts;
-use crate::metrics::metrics;
+use crate::metrics::{MODULE_ROUTE_LABEL, metrics};
 use crate::pat::{self, Pats};
 use crate::principal::{PLATFORM_ADMINS, PROFILE_SYSTEM_PERMISSIONS, Principals};
 use crate::registry::{self, CompiledRoute, CompiledTable, EDGE_ROUTES, Found, RouteRegistry};
@@ -60,7 +60,7 @@ use crate::settings::{
     REVOCATION_MAX_STALE, UPSTREAM_IDLE_TIMEOUT, Values, WRITE_IDLE_TIMEOUT,
 };
 use crate::tenant::{TENANTS, TenantDoc, Tenants};
-use crate::tenant_policies::GuestGate;
+use crate::tenant_policies::{GuestGate, ModuleRoutes};
 use crate::trace::ClientTrace;
 use crate::upgrade::{self, UpgradeRefusal};
 use crate::usage::ApiCalls;
@@ -1102,9 +1102,52 @@ impl Edge {
             }
             Found::NotFound => return self.refuse(&answer, &not_found),
         };
-        let route = &compiled.route;
+        // 7 (module routes, kn-dev spec p4/06 C9): a request that matches the `module-routes`
+        // handler is decided against the tenant document's `moduleRoutes`, and the matched derived
+        // route is the route for every later step. A preflight keeps the platform route, whose
+        // step 8 answers it before any match.
+        let derived = if compiled.route.target == Target::Handler(Handler::ModuleRoutes) {
+            answer.profile.clone_from(&compiled.route.response_headers);
+            answer.route_id.clone_from(&compiled.route.id);
+            let Some(tenant) = tenant.as_ref() else {
+                // The route validator requires `tenant: true`.
+                return self.refuse(&answer, &not_found);
+            };
+            let caller = Caller {
+                method: &head.method,
+                client,
+                user_agent: headers.get(USER_AGENT).map(HeaderValue::as_bytes),
+                request_id: &answer.request_id,
+            };
+            match self
+                .module_route(
+                    &compiled.route,
+                    tenant,
+                    head,
+                    &headers,
+                    &rest,
+                    method,
+                    &platform,
+                    &caller,
+                )
+                .await
+            {
+                Ok(derived) => derived,
+                Err(ModuleMiss::NotFound) => return self.refuse(&answer, &not_found),
+                Err(ModuleMiss::Refused(error)) => return self.refuse(&answer, &error),
+            }
+        } else {
+            None
+        };
+        let module_route = derived.is_some();
+        let route = derived.as_ref().unwrap_or(&compiled.route);
         answer.profile.clone_from(&route.response_headers);
-        answer.route_id.clone_from(&route.id);
+        if module_route {
+            // One label for every derived route (spec p4/06 C21).
+            MODULE_ROUTE_LABEL.clone_into(&mut answer.route_id);
+        } else {
+            answer.route_id.clone_from(&route.id);
+        }
         // 7a. A `ws` route forwards only a WebSocket upgrade, checked before the credential
         // (kn-dev spec p2/02 E7).
         if route.kind == Kind::Ws
@@ -1214,7 +1257,9 @@ impl Edge {
                     robots(method, self.settings().platform().get::<String>(settings::ROBOTS_TXT)),
                 );
             }
-            Target::Handler(Handler::NotFound) => return self.refuse(&answer, &not_found),
+            // Only a preflight that step 8 did not answer gets here (no `Origin`-less request is a
+            // preflight, so in practice nothing does): no derived route was matched.
+            Target::Handler(Handler::NotFound | Handler::ModuleRoutes) => return self.refuse(&answer, &not_found),
             Target::Service(service) => service,
         };
         let Some(address) = registry::address(&self.inner.upstreams, service) else {
@@ -1241,7 +1286,9 @@ impl Edge {
                 now: Timestamp::now().as_second(),
                 credential: verified
                     .as_ref()
-                    .filter(|_| route.kind == Kind::Ws)
+                    // A stream ends with its credential: `ws` (kn-dev spec p2/02 E10) and `sse`
+                    // routes (spec p4/06 C10) carry `cexp` and `cjti`.
+                    .filter(|_| matches!(route.kind, Kind::Ws | Kind::Sse))
                     .map(|v| (v.expires_at, v.jti.as_str())),
             };
             let Some(assertion) = self
@@ -1284,14 +1331,21 @@ impl Edge {
             admission::allowance_headers(allowance, Timestamp::now().as_second(), &mut response.set);
         }
         // A guest request spends the guest budget, never the tenant's (kn-dev spec p2/25, C23).
+        // An anonymous call of a `public` module route is not the tenant's use of the API (kn-dev
+        // spec p4/06 C10): only `required` derived routes are counted.
         if let Some((_, doc)) = &tenant
             && is_api_target(&head.target)
             && guest_slot.is_none()
+            && !(module_route && route.auth == Auth::Public)
         {
             self.inner.api_calls.record(doc.id, Timestamp::now());
         }
         Decision::Forward(Box::new(ForwardPlan {
-            route_id: route.id.clone(),
+            route_id: if module_route {
+                MODULE_ROUTE_LABEL.to_owned()
+            } else {
+                route.id.clone()
+            },
             service,
             upstream: address.authority(),
             method: head.method.clone(),
@@ -1472,7 +1526,11 @@ impl Edge {
         location: &routing::Location,
         headers: &HeaderMap,
     ) -> Option<pat::LookupClaim> {
-        if route.route.auth == Auth::Public || route.route.kind == Kind::Ws {
+        // A match of the `module-routes` handler counts as a route that authenticates a PAT
+        // (kn-dev spec p4/06 C10): the tenant's module routes are not known before the tenant is,
+        // so a `klt_` token spends `pat-ip` on every module path.
+        let module_routes = route.route.target == Target::Handler(Handler::ModuleRoutes);
+        if (route.route.auth == Auth::Public && !module_routes) || route.route.kind == Kind::Ws {
             return None;
         }
         let Scope::Tenant { slug, .. } = &location.scope else {
@@ -1627,8 +1685,9 @@ impl Edge {
             }
         };
         let pat = token.starts_with(pat::TOKEN_PREFIX);
-        if pat && ws {
-            // A `ws` route takes access tokens only (kn-dev spec p2/02 E3).
+        if pat && (ws || route.kind == Kind::Sse) {
+            // A `ws` route takes access tokens only (kn-dev spec p2/02 E3), and so does an `sse`
+            // route (spec p4/06 C10): a stream ends with its access token.
             return Err(refused("pat", EdgeError::InvalidJwt));
         }
         let Some((slug, doc)) = tenant else {
@@ -1673,6 +1732,11 @@ impl Edge {
             // spec p4/02 C18).
             return Err(refused("service-ws", EdgeError::AccessDenied));
         }
+        if auth_method == AuthMethod::Service && is_module_route(route) {
+            // A module reaches another module only through consented ports, never through its
+            // routes with its own principal token (kn-dev spec p4/06 C10).
+            return Err(refused("service-module-route", EdgeError::AccessDenied));
+        }
         // Spec 09b X19: a token issued before the tenant's status changed.
         if token.issued_at < doc.status_changed_at.as_second() {
             return Err(refused(Refusal::Revoked.reason(), EdgeError::InvalidJwt));
@@ -1708,6 +1772,90 @@ impl Edge {
             jti: token.jti,
             amr,
         }))
+    }
+
+    /// Step 7 under the `module-routes` handler (kn-dev spec p4/06 C9): the derived route of the
+    /// tenant's `moduleRoutes` that `rest` and `method` match. `Ok(None)` for a CORS preflight,
+    /// which step 8 answers on the platform route before any match.
+    ///
+    /// A request with no credential is `401` unless a `public` route matches it, so an anonymous
+    /// caller learns only a tenant's public routes; it never waits and never drives a call to
+    /// core. A miss is `404`, a method miss included. A miss with a credential first verifies
+    /// the credential, as a `required` `http` route would, then matches once more (the wait for
+    /// a pending refresh may have published the route), then asks core's head once and, behind
+    /// it, refreshes and matches a last time.
+    #[allow(clippy::too_many_arguments)]
+    async fn module_route(
+        &self,
+        handler: &Route,
+        tenant: &(String, TenantDoc),
+        head: &RequestHead,
+        headers: &HeaderMap,
+        rest: &[&str],
+        method: Method,
+        platform: &Values,
+        caller: &Caller<'_>,
+    ) -> Result<Option<Route>, ModuleMiss> {
+        if cors::is_preflight(&head.method, headers) {
+            return Ok(None);
+        }
+        let id = tenant.1.id;
+        let find = || -> Result<Option<Route>, ModuleMiss> {
+            match self.inner.tenant_policies.module_routes(id) {
+                // No document was ever loaded here: nothing can be matched yet.
+                None => Err(ModuleMiss::Refused(EdgeError::ServiceUnavailable {
+                    retry_after: Some(1),
+                })),
+                Some(ModuleRoutes::Refused) => Err(ModuleMiss::Refused(EdgeError::UNAVAILABLE)),
+                Some(ModuleRoutes::Served(table)) => Ok(match table.find(Base::Root, true, false, rest, method) {
+                    Found::Route(found) => Some(found.route.clone()),
+                    Found::MethodNotAllowed(_) | Found::NotFound => None,
+                }),
+            }
+        };
+        let found = find()?;
+        // An unreadable `Sec-WebSocket-Protocol` counts as a credential: the route's own
+        // credential step then refuses it.
+        let credential = headers.contains_key(AUTHORIZATION)
+            || Offered::read(headers).map_or(true, |offered| !matches!(offered.token(), Ok(None)));
+        if !credential {
+            return match found {
+                Some(route) if route.auth == Auth::Public => Ok(Some(route)),
+                _ => {
+                    metrics().auth_refused("missing");
+                    audit::auth_refused("missing", &handler.id, Some(id));
+                    Err(ModuleMiss::Refused(EdgeError::MissingAuthorization))
+                }
+            };
+        }
+        if found.is_some() {
+            return Ok(found);
+        }
+        // The miss of a request with a credential. Nothing below runs for a request whose
+        // credential does not verify, so no anonymous request drives an `authz-head` call.
+        let required = Route {
+            auth: Auth::Required,
+            kind: Kind::Http,
+            permission: None,
+            ..handler.clone()
+        };
+        self.authenticate(&required, Some(tenant), headers, platform, caller)
+            .await
+            .map_err(ModuleMiss::Refused)?;
+        if let Some(route) = find()? {
+            return Ok(Some(route));
+        }
+        if self.inner.tenant_policies.confirm_behind(id).await {
+            self.inner
+                .tenant_policies
+                .settled(id, platform.millis(settings::TENANT_POLICY_REFRESH_WAIT))
+                .await
+                .map_err(ModuleMiss::Refused)?;
+            if let Some(route) = find()? {
+                return Ok(Some(route));
+            }
+        }
+        Err(ModuleMiss::NotFound)
     }
 
     /// Records the route check's final answer when it is a decision against `user` (kn-dev spec
@@ -1917,6 +2065,20 @@ impl Edge {
         };
         self.plan_reply(plan, &error)
     }
+}
+
+/// Why step 7 found no derived module route.
+enum ModuleMiss {
+    /// `404 NOT_FOUND`.
+    NotFound,
+    /// Any other refusal.
+    Refused(EdgeError),
+}
+
+/// `true` for a derived module route (kn-dev spec p4/06 C3): its owner is `module:<moduleId>`,
+/// and no other owner takes a colon.
+fn is_module_route(route: &Route) -> bool {
+    route.owner.starts_with("module:")
 }
 
 /// `/robots.txt`: `200 text/plain`; `HEAD` gets the headers only.
@@ -2967,6 +3129,301 @@ mod tests {
             );
             assert_eq!(refused.status, StatusCode::UNAUTHORIZED);
         }
+    }
+
+    /// An edge whose tenant `acme` serves [`testing::module_routes`].
+    async fn with_modules(builder: &EdgeBuilder) -> Edge {
+        builder
+            .core
+            .set_module_routes(builder.tenant, Some(testing::module_routes()));
+        builder.build_loaded().await
+    }
+
+    fn bearer_of(builder: &EdgeBuilder) -> String {
+        format!("Bearer {}", builder.token())
+    }
+
+    /// kn-dev spec p4/06 C10: a `required` derived route checks the credential and its permission.
+    #[tokio::test]
+    async fn a_module_route_checks_its_permission() {
+        let builder = EdgeBuilder::new();
+        let edge = with_modules(&builder).await;
+        let bearer = bearer_of(&builder);
+        let checkout = testing::head(
+            "POST",
+            "/acme/modules/acc-x/checkout-sessions",
+            &[("authorization", &bearer)],
+        );
+        let refused = reply(edge.decide(&checkout, Phase::Ready).await);
+        assert_eq!(refused.status, StatusCode::FORBIDDEN);
+        assert_eq!(code(&refused), "FORBIDDEN");
+        // `API_ACCESS` alone reaches the route that names it.
+        let plans = testing::head("GET", "/acme/modules/acc-x/plans", &[("authorization", &bearer)]);
+        plan(edge.decide(&plans, Phase::Ready).await);
+        // A holder of the permission is forwarded, with the route's body cap.
+        let builder = EdgeBuilder::new();
+        builder
+            .core
+            .set_principal_permissions(builder.user, &["API_ACCESS", "ACC_X__CHECKOUT"]);
+        let edge = with_modules(&builder).await;
+        let bearer = bearer_of(&builder);
+        let checkout = testing::head(
+            "POST",
+            "/acme/modules/acc-x/checkout-sessions",
+            &[("authorization", &bearer)],
+        );
+        let forwarded = plan(edge.decide(&checkout, Phase::Ready).await);
+        assert_eq!(forwarded.max_body_bytes, 4096);
+        assert_eq!(forwarded.service, Service::Core);
+        let claims = assertion_claims(&forwarded);
+        assert_eq!(claims["sub"], builder.user.to_string());
+        // Over the cap: `413` before anything is forwarded.
+        let large = testing::head(
+            "POST",
+            "/acme/modules/acc-x/checkout-sessions",
+            &[("authorization", &bearer), ("content-length", "4097")],
+        );
+        assert_eq!(reply_status(&edge, &large).await, 413);
+    }
+
+    /// kn-dev spec p4/06 C10 (finding M2): preauth sees only `core.modules.routes`, and treats
+    /// the handler's match as a route that authenticates a PAT.
+    #[tokio::test]
+    async fn a_pat_on_a_module_route_spends_pat_ip() {
+        use kn_rate::policy::{AUTHORITY_INSTALLED, PAT_LOOKUP_PER_MINUTE};
+        use kn_rate::wire::Admission;
+        let builder = EdgeBuilder::new();
+        builder.layers.set_platform_value(AUTHORITY_INSTALLED, json!(true));
+        builder.layers.set_platform_value(PAT_LOOKUP_PER_MINUTE, json!(5));
+        let expires = Timestamp::now() + jiff::SignedDuration::from_hours(1);
+        let token = builder.core.add_pat(builder.tenant, builder.user, expires).0;
+        let edge = with_modules(&builder).await;
+        edge.admission().tick().await;
+        let authorization = format!("Bearer {token}");
+        // The public route too: the token is never looked up there, and still spends.
+        let hook = testing::head(
+            "POST",
+            "/acme/modules/acc-x/webhooks/stripe",
+            &[("authorization", &authorization)],
+        );
+        plan(edge.decide(&hook, Phase::Ready).await);
+        let preauths = |builder: &EdgeBuilder| -> Vec<kn_rate::wire::Preauth> {
+            builder
+                .core
+                .rate_admits()
+                .into_iter()
+                .filter_map(|admission| match admission {
+                    Admission::Preauth(body) => Some(body),
+                    _ => None,
+                })
+                .collect()
+        };
+        let sent = preauths(&builder);
+        assert_eq!(sent.len(), 1);
+        assert!(sent[0].pat_lookup);
+        assert_eq!(sent[0].path, "/modules/acc-x/webhooks/stripe");
+        // A path no route has spends as well: the tenant's set is not known at preauth.
+        let miss = testing::head("GET", "/acme/modules/none/x", &[("authorization", &authorization)]);
+        assert_eq!(reply_status(&edge, &miss).await, 404);
+        assert_eq!(preauths(&builder).len(), 2);
+        // An access token spends nothing.
+        let plans = testing::head(
+            "GET",
+            "/acme/modules/acc-x/plans",
+            &[("authorization", &bearer_of(&builder))],
+        );
+        plan(edge.decide(&plans, Phase::Ready).await);
+        assert_eq!(preauths(&builder).len(), 2);
+    }
+
+    /// kn-dev spec p4/06 C10 (finding M5): a module's principal token reaches no derived route.
+    #[tokio::test]
+    async fn a_service_token_on_a_module_route_is_refused() {
+        let builder = EdgeBuilder::new();
+        builder.core.set_principal_type(builder.user, "SERVICE");
+        let edge = with_modules(&builder).await;
+        let bearer = format!(
+            "Bearer {}",
+            builder.token_with(|claims| {
+                claims["auth_method"] = json!("service");
+                claims["client_id"] = json!("kn-module-host");
+                claims["user_type"] = json!("SERVICE");
+                claims["scope"] = json!([]);
+            })
+        );
+        for (method, path) in [
+            ("GET", "/acme/modules/acc-x/plans"),
+            ("GET", "/acme/modules/acc-x/events"),
+        ] {
+            let refused = reply(
+                edge.decide(
+                    &testing::head(method, path, &[("authorization", &bearer)]),
+                    Phase::Ready,
+                )
+                .await,
+            );
+            assert_eq!(refused.status, StatusCode::FORBIDDEN, "{path}");
+            assert_eq!(code(&refused), "FORBIDDEN", "{path}");
+        }
+        let mut socket = ws_head(&[("authorization", bearer.as_str())]);
+        socket.target = b"/acme/modules/acc-x/live".to_vec();
+        assert_eq!(reply_status(&edge, &socket).await, 403);
+        // The same token on an ordinary API route is forwarded.
+        let api = testing::head("GET", "/acme/api/users", &[("authorization", &bearer)]);
+        plan(edge.decide(&api, Phase::Ready).await);
+    }
+
+    /// kn-dev spec p4/06 C10: a `public` derived route reads no credential and forwards none;
+    /// only the address budgets of preauth apply to it.
+    #[tokio::test]
+    async fn a_public_module_route_strips_credentials_and_takes_public_admission() {
+        use kn_rate::policy::{API_CALLS_PER_DAY, AUTHORITY_INSTALLED, IP_PATH_BUDGETS};
+        use kn_rate::wire::Admission;
+        let builder = EdgeBuilder::new();
+        builder.layers.set_platform_value(AUTHORITY_INSTALLED, json!(true));
+        // The operator guide's rule: every tenant's module routes, per client address.
+        builder.layers.set_platform_value(
+            IP_PATH_BUDGETS,
+            json!([{"surface": "app", "pathPrefix": "/modules", "requestsPerMinute": 60, "burst": 10}]),
+        );
+        builder
+            .layers
+            .set_tenant_value(builder.tenant, API_CALLS_PER_DAY, json!(1000));
+        // A policy set that denies everyone, and keys that are down: neither is consulted.
+        builder
+            .core
+            .set_policies(1, "forbid (principal, action == Action::\"route\", resource);");
+        let edge = with_modules(&builder).await;
+        edge.admission().tick().await;
+        builder.keys.fail(true);
+        let hook = testing::head(
+            "POST",
+            "/acme/modules/acc-x/webhooks/stripe?x=1",
+            &[
+                ("authorization", "Bearer not-even-a-jwt"),
+                ("cookie", "a=b"),
+                ("stripe-signature", "t=1,v1=abc"),
+            ],
+        );
+        let forwarded = plan(edge.decide(&hook, Phase::Ready).await);
+        assert_eq!(forwarded.service, Service::Core);
+        assert_eq!(forwarded.target, b"/acme/modules/acc-x/webhooks/stripe?x=1");
+        assert!(forwarded.remove.contains(&AUTHORIZATION) && forwarded.remove.contains(&COOKIE));
+        assert!(!forwarded.remove.iter().any(|name| name == "stripe-signature"));
+        assert_eq!(builder.core.principal_calls(), 0);
+        // The assertion names the tenant and the client address, and no caller.
+        let claims = assertion_claims(&forwarded);
+        assert!(claims.get("sub").is_none());
+        assert_eq!(claims["cip"], "127.0.0.1");
+        // One preauth bundle (the address rule), and no tenant bundle.
+        let admits = builder.core.rate_admits();
+        assert_eq!(admits.len(), 1);
+        assert!(matches!(&admits[0], Admission::Preauth(body) if body.path == "/modules/acc-x/webhooks/stripe"));
+    }
+
+    /// kn-dev spec p4/06 C10: the edge's own errors under the module prefix are JSON:API error
+    /// documents, whatever `Accept` says, and a derived route's carry the `module` profile.
+    #[tokio::test]
+    async fn module_route_errors_are_json_api() {
+        let builder = EdgeBuilder::new();
+        let edge = with_modules(&builder).await;
+        let bearer = bearer_of(&builder);
+        let media = |reply: &Reply| reply.headers[CONTENT_TYPE].to_str().unwrap().to_owned();
+        for head in [
+            testing::head("GET", "/acme/modules/acc-x/plans", &[("accept", "text/html")]),
+            testing::head("GET", "/acme/modules/acc-x/nope", &[("authorization", &bearer)]),
+        ] {
+            let refused = reply(edge.decide(&head, Phase::Ready).await);
+            assert_eq!(media(&refused), "application/vnd.api+json");
+            let body: Value = serde_json::from_slice(&refused.body).unwrap();
+            assert!(body["errors"][0]["code"].is_string());
+        }
+        let checkout = testing::head(
+            "POST",
+            "/acme/modules/acc-x/checkout-sessions",
+            &[("authorization", &bearer)],
+        );
+        let refused = reply(edge.decide(&checkout, Phase::Ready).await);
+        assert_eq!(refused.status, StatusCode::FORBIDDEN);
+        assert_eq!(media(&refused), "application/vnd.api+json");
+        assert_eq!(
+            refused.headers["content-security-policy"],
+            "sandbox; default-src 'none'; frame-ancestors 'none'"
+        );
+    }
+
+    /// kn-dev spec p4/06 C10 (finding m9): an anonymous call of a `public` route is not the
+    /// tenant's use of the API.
+    #[tokio::test]
+    async fn only_required_module_routes_are_counted() {
+        let builder = EdgeBuilder::new();
+        let edge = with_modules(&builder).await;
+        let bearer = bearer_of(&builder);
+        let plans = testing::head("GET", "/acme/modules/acc-x/plans", &[("authorization", &bearer)]);
+        plan(edge.decide(&plans, Phase::Ready).await);
+        assert_eq!(edge.api_calls().pending(), 1);
+        let hook = testing::head("POST", "/acme/modules/acc-x/webhooks/stripe", &[]);
+        plan(edge.decide(&hook, Phase::Ready).await);
+        let refused = testing::head("GET", "/acme/modules/acc-x/plans", &[]);
+        assert_eq!(reply_status(&edge, &refused).await, 401);
+        let miss = testing::head("GET", "/acme/modules/acc-x/nope", &[("authorization", &bearer)]);
+        assert_eq!(reply_status(&edge, &miss).await, 404);
+        assert_eq!(edge.api_calls().pending(), 1);
+    }
+
+    /// kn-dev spec p4/06 C10: an `sse` route takes access tokens only, and its assertion carries
+    /// the token's `exp` and `jti`, as a `ws` route's does; a `ws` derived route is admitted as
+    /// the realtime socket is.
+    #[tokio::test]
+    async fn an_sse_route_refuses_a_pat_and_signs_cexp_and_cjti() {
+        let builder = EdgeBuilder::new();
+        let expires = Timestamp::now() + jiff::SignedDuration::from_hours(1);
+        let pat = builder.core.add_pat(builder.tenant, builder.user, expires).0;
+        let edge = with_modules(&builder).await;
+        let with_pat = testing::head(
+            "GET",
+            "/acme/modules/acc-x/events",
+            &[("authorization", &format!("Bearer {pat}"))],
+        );
+        assert_eq!(reply_status(&edge, &with_pat).await, 401);
+        assert_eq!(builder.core.pat_calls(), 0, "no lookup");
+        let token = builder.token();
+        let events = testing::head(
+            "GET",
+            "/acme/modules/acc-x/events",
+            &[("authorization", &format!("Bearer {token}")), ("last-event-id", "7")],
+        );
+        let forwarded = plan(edge.decide(&events, Phase::Ready).await);
+        let claims = assertion_claims(&forwarded);
+        assert!(claims["cexp"].is_i64());
+        assert!(claims["cjti"].is_string());
+        assert!(forwarded.deny_upgrades);
+        // The edge's idle timeout sits above core's stream limits (C3).
+        assert_eq!(forwarded.timeouts.idle, Some(Duration::from_millis(86_400_000)));
+        // An `http` derived route carries neither claim.
+        let plans = testing::head(
+            "GET",
+            "/acme/modules/acc-x/plans",
+            &[("authorization", &format!("Bearer {token}"))],
+        );
+        let claims = assertion_claims(&plan(edge.decide(&plans, Phase::Ready).await));
+        assert!(claims.get("cexp").is_none() && claims.get("cjti").is_none());
+        // The socket: the credential from a `kn.bearer.` entry, the upgrade allowed, the claims
+        // signed, the bearer entry never forwarded.
+        let entry = format!("kn.bearer.{token}, acc.v1");
+        let mut socket = ws_head(&[("sec-websocket-protocol", entry.as_str())]);
+        socket.target = b"/acme/modules/acc-x/live".to_vec();
+        let forwarded = plan(edge.decide(&socket, Phase::Ready).await);
+        assert!(!forwarded.deny_upgrades);
+        assert!(assertion_claims(&forwarded)["cjti"].is_string());
+        assert_eq!(forwarded.set["sec-websocket-protocol"], "acc.v1");
+        // Not an upgrade: refused before the credential.
+        let plain = testing::head(
+            "GET",
+            "/acme/modules/acc-x/live",
+            &[("authorization", &format!("Bearer {token}"))],
+        );
+        assert_eq!(reply_status(&edge, &plain).await, 400);
     }
 
     #[tokio::test]

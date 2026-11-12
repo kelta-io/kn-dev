@@ -321,6 +321,8 @@ pub fn route_feed(version: i64) -> Value {
         json!({"id": "realtime.socket", "owner": "kn-core", "base": "root", "tenant": true,
             "path": "/ws/realtime", "methods": ["GET"], "target": {"service": "kn-core"},
             "auth": "required", "permission": "API_ACCESS", "kind": "ws"}),
+        json!({"id": "core.modules.routes", "owner": "kn-core", "base": "root", "tenant": true,
+            "path": "/modules/**", "target": {"handler": "module-routes"}, "auth": "public"}),
         json!({"id": "identity.tenant", "owner": "kn-identity", "base": "issuer", "tenant": true,
             "path": "/**", "target": {"service": "kn-identity"}, "auth": "public",
             "forwardCredentials": true, "cors": "upstream", "responseHeaders": "identity"}),
@@ -342,6 +344,28 @@ pub fn route_feed(version: i64) -> Value {
             "responseHeaders": "shell"}),
     ]);
     json!({"version": version, "routes": routes})
+}
+
+/// The derived routes (kn-dev spec p4/06 C3) of module `acc-x`, as core serves them in a tenant
+/// document's `moduleRoutes`: `plans` (`GET`, `API_ACCESS`), `checkout` (`POST`,
+/// `ACC_X__CHECKOUT`, a 4096-byte body cap), `events` (`sse`), `live` (`ws`) and the `public`
+/// `hook` (`POST /webhooks/stripe`).
+pub fn module_routes() -> Value {
+    let file = kn_routes::module::check_value(&json!({
+        "formatVersion": 1,
+        "routes": [
+            {"key": "plans", "path": "/plans", "methods": ["GET"], "auth": "required", "permission": "API_ACCESS"},
+            {"key": "checkout", "path": "/checkout-sessions", "methods": ["POST"], "auth": "required",
+             "permission": "ACC_X__CHECKOUT", "maxBodyBytes": 4096},
+            {"key": "events", "path": "/events", "methods": ["GET"], "auth": "required",
+             "permission": "API_ACCESS", "kind": "sse"},
+            {"key": "live", "path": "/live", "methods": ["GET"], "auth": "required",
+             "permission": "API_ACCESS", "kind": "ws"},
+            {"key": "hook", "path": "/webhooks/stripe", "methods": ["POST"], "auth": "public"},
+        ]
+    }))
+    .unwrap();
+    serde_json::to_value(kn_routes::module::compile("acc-x", &file)).unwrap()
 }
 
 /// The exact Notify route contract from protocol source ea1b39d, appended to the ordinary feed.
@@ -455,6 +479,8 @@ struct CoreState {
     policies: PolicyDoc,
     tenant_policy_versions: HashMap<Uuid, u64>,
     tenant_policy_docs: HashMap<Uuid, crate::tenant_policies::TenantPolicyDoc>,
+    /// Tenant → the `moduleRoutes` member of its generated document.
+    module_routes: HashMap<Uuid, Value>,
     /// User → (the tenant core serves it under, the principal).
     principals: HashMap<Uuid, (Uuid, Principal)>,
     /// (tenant, sha256) → the token.
@@ -528,6 +554,7 @@ impl Default for FakeCore {
                 },
                 tenant_policy_versions: HashMap::new(),
                 tenant_policy_docs: HashMap::new(),
+                module_routes: HashMap::new(),
                 principals: HashMap::new(),
                 pats: HashMap::new(),
                 last_used: Vec::new(),
@@ -707,6 +734,25 @@ impl FakeCore {
             let tenant = entry.1.tenant_id;
             *state.tenant_policy_versions.entry(tenant).or_default() += 1;
         }
+    }
+
+    /// The `moduleRoutes` member of `tenant`'s generated document from now on (kn-dev spec p4/06
+    /// C8); `None` serves a document without the member. Nothing is announced: a test reloads
+    /// the tenant or delivers the config event itself.
+    pub fn set_module_routes(&self, tenant: Uuid, routes: Option<Value>) {
+        let mut state = self.state();
+        match routes {
+            Some(routes) => state.module_routes.insert(tenant, routes),
+            None => state.module_routes.remove(&tenant),
+        };
+    }
+
+    /// Advances `tenant`'s document generation, as a change of an authorization input does.
+    pub fn bump_tenant_policy(&self, tenant: Uuid) -> u64 {
+        let mut state = self.state();
+        let version = state.tenant_policy_versions.entry(tenant).or_default();
+        *version += 1;
+        *version
     }
 
     /// Explicit malformed/delayed document fixture; no production policy editing API exists.
@@ -969,11 +1015,13 @@ impl CoreApi for FakeCore {
                         })
                     })
                     .collect();
-                crate::tenant_policies::test_document(
+                let mut doc = crate::tenant_policies::test_document(
                     tenant,
                     state.tenant_policy_versions.get(&tenant).copied().unwrap_or(0),
                     profiles,
-                )
+                );
+                doc.module_routes = state.module_routes.get(&tenant).cloned();
+                doc
             });
             if doc.generation < minimum {
                 return Err(CallError::Unavailable("tenant policy revision below minimum".into()));
