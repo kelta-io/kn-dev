@@ -15641,6 +15641,12 @@
           "description": "Qualified fields (`<collection>.<field>`) whose values this permission's route serves as stored copies. A profile with any of them HIDDEN loses the permission (kn-dev spec p2/24 → Copies). Refused on a permission a collection names in readPermission or writePermission.",
           "name": "copies",
           "type": "JSON"
+        },
+        {
+          "default": true,
+          "description": "False: a module's service principal is never granted it, so a module's consent cannot ask for it (kn-dev spec p4/02 C15a). False on the permissions that would let a principal create a credential or an identity, change another user, or act as one. Code reads the flag from the embedded catalog, never from this row.",
+          "name": "serviceGrantable",
+          "type": "BOOLEAN"
         }
       ],
       "immutableFields": [
@@ -15693,6 +15699,7 @@
           "displayName": "Manage Users",
           "name": "MANAGE_USERS",
           "platformOnly": false,
+          "serviceGrantable": false,
           "setupGrade": true,
           "sortOrder": 10
         },
@@ -15723,6 +15730,7 @@
           "displayName": "Manage Delegated Admins",
           "name": "MANAGE_DELEGATED_ADMINS",
           "platformOnly": false,
+          "serviceGrantable": false,
           "setupGrade": true,
           "sortOrder": 40
         },
@@ -15733,6 +15741,7 @@
           "displayName": "Manage Workflows",
           "name": "MANAGE_WORKFLOWS",
           "platformOnly": false,
+          "serviceGrantable": false,
           "setupGrade": true,
           "sortOrder": 10
         },
@@ -15789,6 +15798,7 @@
           "displayName": "Manage Connected Apps",
           "name": "MANAGE_CONNECTED_APPS",
           "platformOnly": false,
+          "serviceGrantable": false,
           "setupGrade": true,
           "sortOrder": 10
         },
@@ -15809,6 +15819,7 @@
           "displayName": "Manage Credentials",
           "name": "MANAGE_CREDENTIALS",
           "platformOnly": false,
+          "serviceGrantable": false,
           "setupGrade": true,
           "sortOrder": 30
         },
@@ -15829,6 +15840,7 @@
           "displayName": "Manage Tenants",
           "name": "MANAGE_TENANTS",
           "platformOnly": true,
+          "serviceGrantable": false,
           "setupGrade": true,
           "sortOrder": 10
         }
@@ -25057,6 +25069,12 @@
           "key": "core.wizard.title",
           "locale": "en",
           "text": "New collection"
+        },
+        {
+          "area": "setup",
+          "key": "module.actor",
+          "locale": "en",
+          "text": "Module: {name}"
         },
         {
           "area": "setup",
