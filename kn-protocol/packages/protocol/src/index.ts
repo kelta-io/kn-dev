@@ -856,7 +856,8 @@ export type ErrorDocument = {
  * Source: `schemas/core/principal.v1.schema.json`.
  */
 export type Principal = {
-  email: string;
+  /** Null exactly for a `SERVICE` caller, a module install's service principal (kn-dev spec p4/02 C14). */
+  email: string | null;
   /** `firstName` and `lastName` joined by one space and trimmed, or the email when both are blank. */
   displayName: string;
   userType: "INTERNAL" | "PORTAL" | "SERVICE";

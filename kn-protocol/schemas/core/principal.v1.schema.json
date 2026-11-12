@@ -14,9 +14,10 @@
   "additionalProperties": false,
   "properties": {
     "email": {
-      "type": "string",
+      "type": ["string", "null"],
       "minLength": 1,
-      "maxLength": 320
+      "maxLength": 320,
+      "description": "Null exactly for a `SERVICE` caller, a module install's service principal (kn-dev spec p4/02 C14)."
     },
     "displayName": {
       "type": "string",
@@ -250,6 +251,13 @@
       "email": "member@example.com",
       "displayName": "member@example.com",
       "userType": "PORTAL",
+      "status": "ACTIVE",
+      "platformAdmin": false
+    },
+    {
+      "email": null,
+      "displayName": "Sample Sync",
+      "userType": "SERVICE",
       "status": "ACTIVE",
       "platformAdmin": false
     }
