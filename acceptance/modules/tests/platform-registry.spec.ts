@@ -67,7 +67,7 @@ test.describe('P4.01 platform registry', forSlice('p4/01'), () => {
     const system = publishModule(moduleFixture, { tier: 'system' });
     const refused = await fetchVersion(request, platform, system.url, undefined, REGISTRY);
     versions.add(platform, refused, REGISTRY);
-    expect(metaOf(expectError(refused, 422, 'TIER_NOT_ALLOWED')).path).toBe('/tier');
+    expect(metaOf(expectError(refused, 422, 'TIER_NOT_ALLOWED')).pointer).toBe('/tier');
   });
 
   test('a tenant fetch of an id the registry holds is 422 MODULE_ID_RESERVED', async ({ request, moduleFixture }) => {
@@ -78,7 +78,7 @@ test.describe('P4.01 platform registry', forSlice('p4/01'), () => {
 
     const result = await fetchVersion(request, admin, newer.url);
     versions.add(admin, result);
-    expect(metaOf(expectError(result, 422, 'MODULE_ID_RESERVED')).path).toBe('/id');
+    expect(metaOf(expectError(result, 422, 'MODULE_ID_RESERVED')).pointer).toBe('/id');
     expect((await versionsOf(request, admin, registered.id)).map((v) => v.attributes.source)).toEqual(['platform']);
   });
 

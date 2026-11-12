@@ -1,0 +1,17 @@
+# Phase 4 split gate overlay (spec p4/01 C24), layered last, after compose.split.p4.test.yaml, in
+# place of compose.p4.gate.yaml:
+#
+#   python3 scripts/distribution.py --file <phase 4 file> stack-files split --phase 4
+#
+# The split counterpart of compose.p4.gate.yaml: both kn-core replicas lose the test overlay's
+# `module-fixture` host entry (in the gate the runner container is `module-fixture` on the stack's
+# network), and the CA bundle comes by content from KN_GATE_TEST_CA_BUNDLE.
+x-kn-phase: 4
+
+services:
+  kn-core:
+    extra_hosts: !reset []
+
+configs:
+  test-ca-bundle: !override
+    environment: KN_GATE_TEST_CA_BUNDLE

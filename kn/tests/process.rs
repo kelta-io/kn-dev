@@ -7,7 +7,8 @@
 //! run as `kn` (spec p1/05, C12, C15, C23); kn-core tests what they do, these tests that `kn`
 //! wires them. kn-identity's own outbox and relay run in `kn serve` next to core's: a revocation
 //! reaches `KN_REVOCATIONS` (spec p1/09b, C18), and the edge in front of them refuses the revoked
-//! token (spec p1/10 → Revocation view). Every request goes through the edge on `SERVER_PORT`.
+//! token (spec p1/10 → Revocation view). Serve also waits for the distribution's module seed in the
+//! platform registry (spec p4/01 C23). Every request goes through the edge on `SERVER_PORT`.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, missing_docs)]
 
@@ -72,6 +73,41 @@ async fn serve_names_kn_migrate_until_migrated(pool: PgPoolOptions, connect: PgC
     let migrated = migrate(&url, &nats);
     assert!(migrated.status.success(), "{}", migrated.status);
     wait_for("readiness after kn migrate", Duration::from_secs(90), || {
+        status(port, "/actuator/health/readiness") == Some(200)
+    });
+    serve.stop();
+}
+
+/// Spec p4/01 C23: `kn serve` is not ready while a version of the distribution's module seed is
+/// missing from the platform registry. Core's startup task `module registry seed` names
+/// `kn migrate`, and a rerun of `kn migrate` registers the version again.
+#[sqlx::test(migrations = false)]
+async fn serve_waits_for_the_module_seed(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let tdb = TestDatabase::provision(pool, connect).await;
+    let url = database_url(&tdb);
+    let nats = NatsServer::start();
+    let migrated = migrate(&url, &nats);
+    assert!(migrated.status.success(), "{}", migrated.status);
+    let mut admin = tdb.admin().await;
+    let removed = sqlx::query("DELETE FROM module_version WHERE module_id = 'kn-shell'")
+        .execute(&mut admin)
+        .await
+        .unwrap();
+    assert_eq!(removed.rows_affected(), 1, "the seed registers kn-shell once");
+
+    let port = free_port();
+    let mut serve = Serve::start(&url, &nats, port, "info");
+    let behind = "module registry behind: run `kn migrate` (module kn-shell ";
+    serve.wait_for_log("the module seed check failure", Duration::from_secs(60), |lines| {
+        lines
+            .iter()
+            .any(|line| line.contains(kn_core::module_seed::SEED_TASK) && line.contains(behind))
+    });
+    assert_eq!(status(port, "/actuator/health/readiness"), Some(503));
+
+    let migrated = migrate(&url, &nats);
+    assert!(migrated.status.success(), "{}", migrated.status);
+    wait_for("readiness once the seed is stored", Duration::from_secs(90), || {
         status(port, "/actuator/health/readiness") == Some(200)
     });
     serve.stop();

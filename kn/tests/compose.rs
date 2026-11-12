@@ -42,6 +42,25 @@ const PHASE_THREE_TEST_OVERLAYS: [(&str, &str); 2] = [
 const PHASE_THREE_GATE_OVERLAY: &str = "compose.p3.gate.yaml";
 const STAND_IN_CA_CONTENT: &str = "KN_GATE_GITHUB_STAND_IN_CA";
 
+/// Spec p4/01 C24: the module fixture's test-only CA, and the bundle of the two test CAs the Phase 4
+/// test overlays trust (the stand-in's, then the fixture's).
+const FIXTURE_CA: &str = "acceptance/modules/support/certs/ca.test-only.pem";
+const TEST_CA_BUNDLE: &str = "compose/test-ca-bundle.test-only.pem";
+/// The module fixture's one host and the host entry that resolves it on a local test stack.
+const FIXTURE_HOST: &str = "module-fixture";
+const FIXTURE_HOST_ENTRY: &str = "module-fixture:host-gateway";
+/// The Phase 4 test overlays and gate overlays, with the service that runs core in each topology,
+/// and the variable `scripts/gate.sh` hands the bundle over in, by content.
+const PHASE_FOUR_TEST_OVERLAYS: [(&str, &str); 2] = [
+    ("compose.p4.test.yaml", "kn"),
+    ("compose.split.p4.test.yaml", "kn-core"),
+];
+const PHASE_FOUR_GATE_OVERLAYS: [(&str, &str); 2] = [
+    ("compose.p4.gate.yaml", "kn"),
+    ("compose.split.p4.gate.yaml", "kn-core"),
+];
+const TEST_CA_BUNDLE_CONTENT: &str = "KN_GATE_TEST_CA_BUNDLE";
+
 /// Every compose file of the stacks: the all-in-one stack, its test and gate overrides, the
 /// infrastructure both topologies include, and the split stack with its overrides (spec p1/12).
 const FILES: [&str; 7] = [
@@ -933,8 +952,9 @@ fn phase_three_test_overlays_run_the_stand_in_and_core_trusts_its_ca() {
 }
 
 /// Spec p3/15 C18: a dev stack used with a real token never trusts a test CA. No compose file but
-/// the Phase 3 test overlays sets `KN_TLS_EXTRA_CA_FILE`, names the stand-in's CA (a config, a
-/// volume or a secret), includes the stand-in or defines it: not `compose.yaml`,
+/// the Phase 3 test overlays (and the Phase 4 ones, which trust a bundle that holds it, spec p4/01
+/// C24) sets `KN_TLS_EXTRA_CA_FILE`, names the stand-in's CA (a config, a volume or a secret),
+/// includes the stand-in or defines it: not `compose.yaml`,
 /// `compose.split.yaml`, the Phase 1 and 2 test overlays, nor any gate or phase overlay (the
 /// Phase 3 gate overlay only closes the stand-in's port, spec p3/16 C4).
 #[test]
@@ -950,6 +970,14 @@ fn only_the_phase_three_test_overlays_trust_the_stand_ins_ca() {
         let file = load(name);
         let test_overlay = PHASE_THREE_TEST_OVERLAYS.iter().find(|(overlay, _)| overlay == name);
         let ca = service_settings(&file, EXTRA_CA_FILE);
+        if let Some((_, core)) = PHASE_FOUR_TEST_OVERLAYS.iter().find(|(overlay, _)| overlay == name) {
+            // Spec p4/01 C24: a Phase 4 test overlay trusts the bundle that holds the stand-in's
+            // CA (phase_four_test_overlays_trust_the_bundle_and_resolve_the_fixture); the Phase 3
+            // test overlay it follows runs the stand-in.
+            assert_eq!(set_on(&ca), [*core], "{name}");
+            assert!(!includes(&file).contains(&STAND_IN_FILE.to_owned()), "{name}");
+            continue;
+        }
         let named = mentions_of(&file, STAND_IN_CA)
             .into_iter()
             .chain(mentions_of(&file, "ca.test-only.pem"))
@@ -1069,6 +1097,107 @@ fn the_phase_three_gate_overlay_publishes_nothing_and_passes_the_ca_by_content()
                 name.ends_with(".test.yaml") || name.ends_with(".gate.yaml"),
                 "{name} runs the stand-in: only test and gate stacks do"
             );
+        }
+    }
+}
+
+/// Spec p4/01 C24: each Phase 4 test overlay gives core's service the bundle of the two test-only
+/// CAs as a compose config, with `KN_TLS_EXTRA_CA_FILE` naming the mounted file, and resolves the
+/// module fixture's one host to this machine. The bundle is exactly the stand-in's CA, then the
+/// fixture's, each permitting one name; neither key is committed.
+#[test]
+fn phase_four_test_overlays_trust_the_bundle_and_resolve_the_fixture() {
+    let stand_in = std::fs::read_to_string(root().join(STAND_IN_CA)).unwrap();
+    let fixture = std::fs::read_to_string(root().join(FIXTURE_CA)).unwrap();
+    let bundle = std::fs::read_to_string(root().join(TEST_CA_BUNDLE)).unwrap();
+    assert_eq!(
+        bundle,
+        format!("{stand_in}{fixture}"),
+        "{TEST_CA_BUNDLE} is {STAND_IN_CA} then {FIXTURE_CA} (compose.p4.test.yaml says how to rebuild it)"
+    );
+    assert_eq!(
+        bundle.matches("-----BEGIN CERTIFICATE-----").count(),
+        2,
+        "{TEST_CA_BUNDLE}"
+    );
+    assert!(
+        !bundle.contains("PRIVATE KEY"),
+        "{TEST_CA_BUNDLE}: no CA key is committed"
+    );
+
+    for (overlay, core) in PHASE_FOUR_TEST_OVERLAYS {
+        let file = load(overlay);
+        assert_eq!(file["x-kn-phase"], serde_json::json!(4), "{overlay}");
+        assert!(includes(&file).is_empty(), "{overlay} includes nothing");
+        assert_eq!(services(&file), [core], "{overlay} changes only {core}");
+        let target = env(&file, core, EXTRA_CA_FILE);
+        let source = stand_in_ca_config(overlay, &file, core);
+        assert_eq!(
+            file["configs"][&source]["file"]
+                .as_str()
+                .map(|f| f.trim_start_matches("./")),
+            Some(TEST_CA_BUNDLE),
+            "{overlay}: {core} trusts the bundle at {target}"
+        );
+        assert_eq!(
+            file["services"][core]["extra_hosts"],
+            serde_json::json!([FIXTURE_HOST_ENTRY]),
+            "{overlay}: {core} resolves {FIXTURE_HOST} to this machine"
+        );
+        assert!(
+            file["services"][core].get("volumes").is_none(),
+            "{overlay}: the bundle is a config, which a gate overlay can hand over by content"
+        );
+    }
+}
+
+/// Spec p4/01 C24: no install resolves the module fixture or trusts the bundle. Only the Phase 4
+/// test overlays name `module-fixture` or the bundle; the Phase 4 gate overlays only reset the
+/// host entry and hand the bundle over by content.
+#[test]
+fn only_the_phase_four_test_overlays_add_the_module_fixture() {
+    for name in compose_files() {
+        let file = load(&name);
+        let named: Vec<_> = mentions_of(&file, FIXTURE_HOST)
+            .into_iter()
+            .chain(mentions_of(&file, "test-ca-bundle.test-only.pem"))
+            .collect();
+        if PHASE_FOUR_TEST_OVERLAYS.iter().any(|(overlay, _)| *overlay == name) {
+            assert!(!named.is_empty(), "{name}");
+        } else {
+            assert!(
+                named.is_empty(),
+                "{name} names the module fixture or the bundle: {named:?}"
+            );
+        }
+    }
+}
+
+/// Spec p4/01 C24: in the gate the runner container is `module-fixture` on the stack's network, so
+/// each topology's Phase 4 gate overlay resets core's host entry and takes the bundle by content
+/// from `KN_GATE_TEST_CA_BUNDLE`; it changes nothing else. The split stack layers its own in place
+/// of the all-in-one's, which changes `kn` (`distribution.py stack-files`).
+#[test]
+fn the_phase_four_gate_overlays_reset_the_fixture_name_and_pass_the_bundle_by_content() {
+    for ((gate_name, core), (overlay, test_core)) in PHASE_FOUR_GATE_OVERLAYS.into_iter().zip(PHASE_FOUR_TEST_OVERLAYS)
+    {
+        assert_eq!(core, test_core);
+        let gate = load(gate_name);
+        assert_eq!(gate["x-kn-phase"], serde_json::json!(4), "{gate_name}");
+        assert!(includes(&gate).is_empty(), "{gate_name} includes nothing");
+        assert_eq!(
+            gate["services"],
+            serde_json::json!({ core: { "extra_hosts": [] } }),
+            "{gate_name} only resets {core}'s host entry"
+        );
+        let source = stand_in_ca_config(overlay, &load(overlay), core);
+        assert_eq!(
+            gate["configs"],
+            serde_json::json!({ source: { "environment": TEST_CA_BUNDLE_CONTENT } }),
+            "{gate_name}: the bundle {overlay} gives {core} comes by content, and nothing else"
+        );
+        for key in ["secrets", "volumes", "networks"] {
+            assert!(gate.get(key).is_none(), "{gate_name} has {key}");
         }
     }
 }

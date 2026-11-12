@@ -41,6 +41,8 @@
 #                    values. 2: the disposable Mailpit sink in the notify.* values. 3: on a Phase 3
 #                    test stack, `github-stand-in:443` in net.egress.allowed-hosts, so kn-core
 #                    reaches the GitHub stand-in (compose/github-stand-in.yaml, spec p3/15 C18).
+#                    4: `module-fixture:8443` there too, so kn-core fetches module versions from
+#                    the module fixture (compose.p4.test.yaml, spec p4/01 C24).
 #
 # Needs bash 4.4+, curl, jq, openssl, GNU sed.
 set -euo pipefail
@@ -236,18 +238,26 @@ done
 say "configured the disposable Mailpit notification sink"
 fi
 
+# allow_egress <host:port>: adds the destination to net.egress.allowed-hosts, keeping the entries
+# the value holds; a value that lists it is not written.
+allow_egress() {
+  read_setting net.egress.allowed-hosts "$WORK/egress"
+  if jq -e --arg h "$1" '.data.attributes.value | index($h)' "$WORK/egress" >/dev/null; then
+    say "net.egress.allowed-hosts already lists $1"
+  else
+    jq -c --arg h "$1" '(.data.attributes.value // []) + [$h]' "$WORK/egress" >"$WORK/egress.next"
+    write_setting net.egress.allowed-hosts "$WORK/egress.next"
+    say "added $1 to net.egress.allowed-hosts"
+  fi
+}
+
+# The GitHub stand-in's and the module fixture's addresses are private, so kn-egress refuses them
+# unless the host and port are listed (spec p3/05 C18, C22; spec p4/01 C24).
 if ((KN_PHASE >= 3)); then
-# The GitHub stand-in's address is private, so kn-egress refuses it unless the host and port are
-# listed (spec p3/05 C18, C22). The entries the value holds are kept.
-stand_in=github-stand-in:443
-read_setting net.egress.allowed-hosts "$WORK/egress"
-if jq -e --arg h "$stand_in" '.data.attributes.value | index($h)' "$WORK/egress" >/dev/null; then
-  say "net.egress.allowed-hosts already lists $stand_in"
-else
-  jq -c --arg h "$stand_in" '(.data.attributes.value // []) + [$h]' "$WORK/egress" >"$WORK/egress.next"
-  write_setting net.egress.allowed-hosts "$WORK/egress.next"
-  say "added $stand_in to net.egress.allowed-hosts"
+  allow_egress github-stand-in:443
 fi
+if ((KN_PHASE >= 4)); then
+  allow_egress module-fixture:8443
 fi
 
 # 4. kn-identity has the redirect once its authorize endpoint redirects instead of the 400 page.

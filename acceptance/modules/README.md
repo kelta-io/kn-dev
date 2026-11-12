@@ -9,7 +9,8 @@ and skips until the stack under test has built that slice.
 **Status (2026-11-11):** the module fixture and the cases of four specified slices, which skip
 until each is built. Slice p4/01's 47 ([`specs/p4/01-manifest-registry.md`](../../specs/p4/01-manifest-registry.md),
 §6): `tests/module-versions.spec.ts` (a tenant admin's fetch by URL) and
-`tests/platform-registry.spec.ts` (the platform registry). Slice p4/02's 16
+`tests/platform-registry.spec.ts` (the platform registry). p4/01 is built, and its 47 passed on a
+local all-in-one Phase 4 test stack (`KN_PHASE=4 KN_SLICES=p4/01`). Slice p4/02's 16
 (`tests/service-principals.spec.ts`; the 9 that need an install also wait for p4/03). Slice p4/03's
 37 ([`specs/p4/03-install-consent.md`](../../specs/p4/03-install-consent.md), §6):
 `tests/install-consent.spec.ts` (the plan, consent and apply; lifecycle notices; enable, disable,
@@ -100,8 +101,15 @@ p4/11 share it; no case reaches the internet.
   and in the gate to the runner container (its network alias on the stack's network). The fixture's
   address is private, so `acceptance/gate/fixtures.sh` and `scripts/stack-origin.sh` with
   `KN_PHASE=4` add `module-fixture:8443` to the platform setting `net.egress.allowed-hosts` (spec
-  p3/05 C22), as they add the GitHub stand-in. Slice p4/01 builds this wiring; until then a case that
-  fetches from the fixture cannot run.
+  p3/05 C22), as they add the GitHub stand-in. Slice p4/01 built this wiring.
+- **A host firewall in the way** (local runs only). `host-gateway` sends the stack's fetch to this
+  machine's Docker bridge address. A firewall that drops incoming traffic from the bridge networks
+  (ufw's `deny (incoming)` default without a rule for 8443) makes every fetch `502
+  MODULE_FETCH_FAILED` `TIMEOUT`. Run the fixture on a port the firewall allows
+  (`MODULE_FIXTURE_PORT`; the origin keeps 8443). In a local compose override, reset `extra_hosts`
+  on core's service (`!reset []`). Then run a TCP forwarder on the stack's network with the network
+  alias `module-fixture`, from 8443 to that port on the bridge address. The gate needs neither: the
+  fixture is on the stack's network there.
 
 [`support/modules.ts`](support/modules.ts) builds on it. `publishModule(moduleFixture, options)`
 serves one module version in a fresh space: `kn-module.json`, the package document `kn-package.json`
