@@ -425,18 +425,16 @@ async fn run_bounded(
         if !current.active_password_user() {
             return Err(Unchanged::Unauthorized);
         }
+        let Some(recipient) = current.recipient() else {
+            return Err(Unchanged::Unauthorized);
+        };
         if !admitted.current(ctx.id(), current.now) {
             return Err(Unchanged::Unavailable);
         }
         admitted
             .bind_deadline(&mut tx, current.now, current.clock_started)
             .map_err(|_| Unchanged::Unavailable)?;
-        let broken = policy::violations(
-            &admitted.rules(),
-            new.expose(),
-            &current.row.email,
-            &current.row.display_name,
-        );
+        let broken = policy::violations(&admitted.rules(), new.expose(), recipient, &current.row.display_name);
         if !broken.is_empty() {
             return Err(Unchanged::Rules(broken));
         }

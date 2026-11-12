@@ -100,6 +100,9 @@ async fn run(
         if !current.active_internal() {
             return Err(Failure::Ineligible);
         }
+        let Some(recipient) = current.recipient() else {
+            return Err(Failure::Ineligible);
+        };
         if sql::has_credential(&mut tx, target.user)
             .await
             .map_err(|_| Failure::Unavailable)?
@@ -125,7 +128,7 @@ async fn run(
                 row: sql::NewLink {
                     user_id: target.user,
                     token_hash: &token.hash,
-                    login: &current.row.email,
+                    login: recipient,
                     expires_at,
                     created_by_tenant_id: Some(actor.0),
                     created_by_user_id: Some(actor.1),

@@ -206,7 +206,10 @@ async fn run(
         if let Some(name) = current.row.first_name.as_deref().filter(|name| !name.trim().is_empty()) {
             variables.insert("firstName", name);
         }
-        let request = FrozenRequest::freeze(identity, &current.row.email, variables, controls.max_request_bytes)
+        let Some(recipient) = current.recipient() else {
+            return Err(Unavailable);
+        };
+        let request = FrozenRequest::freeze(identity, recipient, variables, controls.max_request_bytes)
             .map_err(|_| Unavailable)?;
         let envelope = state.delivery_key.seal(identity, &request).map_err(|_| Unavailable)?;
         let actor = trigger.actor();
@@ -218,7 +221,7 @@ async fn run(
                 row: sql::NewLink {
                     user_id: trigger.user(),
                     token_hash: &token.hash,
-                    login: &current.row.email,
+                    login: recipient,
                     expires_at,
                     created_by_tenant_id: actor.map(|v| v.0),
                     created_by_user_id: actor.map(|v| v.1),

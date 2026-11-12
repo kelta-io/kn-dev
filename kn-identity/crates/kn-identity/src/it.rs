@@ -207,6 +207,24 @@ impl Stack {
         user
     }
 
+    /// A module install's `ACTIVE` `SERVICE` principal in the database and in core: no email
+    /// (kn-dev spec p4/02 C14).
+    pub(crate) async fn service_user(&self) -> Uuid {
+        let id = Uuid::now_v7();
+        let mut admin = self.tdb.admin().await;
+        sqlx::query(
+            "INSERT INTO platform_user (id, tenant_id, user_type, status, updated_at) \
+             VALUES ($1, $2, 'SERVICE', 'ACTIVE', now())",
+        )
+        .bind(id)
+        .bind(self.tenant)
+        .execute(&mut admin)
+        .await
+        .unwrap();
+        self.h.core.put_service(self.tenant, id);
+        id
+    }
+
     pub(crate) fn tenant_id(&self) -> TenantId {
         TenantId::from_uuid(self.tenant).unwrap()
     }

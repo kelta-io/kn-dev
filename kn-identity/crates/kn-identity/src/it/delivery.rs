@@ -619,6 +619,34 @@ async fn signed_pat_or_service_origin_is_refused_before_core_or_target_on_every_
     assert_eq!(s.h.core.peak_principal_reads(), 0);
 }
 
+/// kn-dev spec p4/02 C14: a `SERVICE` row has no email, so no invitation, reset or claim link
+/// reaches one. Each command answers the ineligible-target error, and nothing is stored.
+#[sqlx::test(migrations = false)]
+async fn no_invitation_reset_or_claim_link_reaches_a_service_principal(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let s = stack(pool, connect).await;
+    let caller = fixture_command_manager(&s).await;
+    let service = s.service_user().await;
+    for kind in ["user-invitations", "admin-password-resets", "claim-links"] {
+        let answer = command(&s, caller.user_id, service, kind).await;
+        assert_eq!(answer.status, 400, "{kind}: {}", answer.body);
+        assert!(
+            answer.body.contains("INVALID_PAYLOAD") && answer.body.contains("/data/attributes/userId"),
+            "{kind}: {}",
+            answer.body
+        );
+    }
+    let mut admin = s.tdb.admin().await;
+    let stored: i64 = sqlx::query_scalar(
+        "SELECT (SELECT count(*) FROM identity.delivery_intent WHERE user_id = $1) \
+              + (SELECT count(*) FROM identity.claim_link WHERE user_id = $1)",
+    )
+    .bind(service)
+    .fetch_one(&mut admin)
+    .await
+    .unwrap();
+    assert_eq!(stored, 0, "nothing is stored for a service principal");
+}
+
 #[sqlx::test(migrations = false)]
 async fn work_get_is_secret_free_historical_read_and_retention_keeps_dedup_row(
     pool: PgPoolOptions,

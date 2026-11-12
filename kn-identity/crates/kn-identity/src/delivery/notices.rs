@@ -32,6 +32,9 @@ pub async fn enqueue(
     if current.row.tenant_id != tx.tenant() || current.row.user_id != lock.user() || !current.active_password_user() {
         return Err(store::Error::Invalid);
     }
+    let Some(recipient) = current.recipient() else {
+        return Err(store::Error::Invalid);
+    };
     let (purpose, key, at) = match transition {
         Transition::PasswordChanged(at) => (Purpose::PasswordChanged, "changedAt", at),
         Transition::AccountLocked(at) => (Purpose::AccountLocked, "unlockAt", at),
@@ -46,7 +49,7 @@ pub async fn enqueue(
     }
     let request = FrozenRequest::freeze(
         identity,
-        &current.row.email,
+        recipient,
         variables,
         state.settings.platform().delivery().max_request_bytes,
     )

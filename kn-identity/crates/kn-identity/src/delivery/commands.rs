@@ -246,6 +246,9 @@ impl Plan<'_> {
         if !current.active_internal() {
             return Err(Failure::Ineligible);
         }
+        let Some(recipient) = current.recipient() else {
+            return Err(Failure::Ineligible);
+        };
         let has = sql::has_credential(&mut tx, self.user)
             .await
             .map_err(|_| Failure::Unavailable)?;
@@ -296,8 +299,8 @@ impl Plan<'_> {
         if let Some(name) = current.row.first_name.as_deref().filter(|name| !name.trim().is_empty()) {
             variables.insert("firstName", name);
         }
-        let request = FrozenRequest::freeze(identity, &current.row.email, variables, self.limit)
-            .map_err(|_| Failure::Unavailable)?;
+        let request =
+            FrozenRequest::freeze(identity, recipient, variables, self.limit).map_err(|_| Failure::Unavailable)?;
         let envelope = self
             .state
             .delivery_key
@@ -312,7 +315,7 @@ impl Plan<'_> {
                 row: sql::NewLink {
                     user_id: self.user,
                     token_hash: &token.hash,
-                    login: &current.row.email,
+                    login: recipient,
                     expires_at,
                     created_by_tenant_id: Some(actor.0),
                     created_by_user_id: Some(actor.1),

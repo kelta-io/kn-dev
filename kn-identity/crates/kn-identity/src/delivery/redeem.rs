@@ -137,7 +137,7 @@ async fn run(
             .map_err(|_| Unavailable)?;
         if !current.active_internal()
             || current.generation != generation
-            || current.row.email != link.login
+            || current.recipient() != Some(link.login.as_str())
             || (current.protected && !link.minted_by_platform_admin)
         {
             let reason = if current.protected && !link.minted_by_platform_admin {
@@ -167,12 +167,10 @@ async fn run(
         }
         // Display-name changes need not alter the semantic subject tuple. Cheap personal-data
         // checks therefore use CURRENT same-transaction fields after the expensive hash too.
-        let errors = policy::violations(
-            &policy.rules(),
-            password.expose(),
-            &current.row.email,
-            &current.row.display_name,
-        );
+        let Some(recipient) = current.recipient() else {
+            return Err(Unavailable);
+        };
+        let errors = policy::violations(&policy.rules(), password.expose(), recipient, &current.row.display_name);
         if !errors.is_empty() {
             tx.rollback().await.map_err(|_| Unavailable)?;
             return Ok(Outcome::Invalid(errors));

@@ -71,6 +71,12 @@ impl Current {
     pub fn active_internal(&self) -> bool {
         self.row.tenant_active && self.row.status == "ACTIVE" && self.row.user_type == "INTERNAL"
     }
+    /// The stored recipient, which is also the login. Only a `SERVICE` row has none (kn-dev spec
+    /// p4/02 C14), and neither check above admits one: a caller refuses on `None` as it does on
+    /// an ineligible target, never sends to or compares against an empty address.
+    pub fn recipient(&self) -> Option<&str> {
+        self.row.email.as_deref()
+    }
 }
 /// Reads only through Core's already-guarded projection and compares the complete semantic
 /// generation/coordination to the external privileged observation. None is a deleted target;

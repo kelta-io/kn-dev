@@ -145,7 +145,10 @@ pub async fn mint(
     let current = core_identity_data::security::target(tx, user)
         .await?
         .ok_or_else(|| sqlx::Error::Protocol("claim target unavailable".into()))?;
-    if !current.tenant_active || current.status != "ACTIVE" || current.user_type != "INTERNAL" || current.email != login
+    if !current.tenant_active
+        || current.status != "ACTIVE"
+        || current.user_type != "INTERNAL"
+        || current.email.as_deref() != Some(login)
     {
         return Err(MintError::Db(sqlx::Error::Protocol("claim target changed".into())));
     }

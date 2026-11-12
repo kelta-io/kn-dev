@@ -374,6 +374,9 @@ async fn submit_bounded(
         if !current.active_password_user() {
             return Err(Unchanged::Conflict);
         }
+        let Some(recipient) = current.recipient() else {
+            return Err(Unchanged::Conflict);
+        };
         if !admitted.current(ctx.id(), current.now) {
             return Err(Unchanged::Unavailable);
         }
@@ -383,7 +386,7 @@ async fn submit_bounded(
         let broken = policy::violations(
             &admitted.rules(),
             form.new.expose(),
-            &current.row.email,
+            recipient,
             &current.row.display_name,
         );
         if !broken.is_empty() {
