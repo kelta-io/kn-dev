@@ -272,3 +272,20 @@ documents holding only `type` (`about:blank`), `title` (the reason phrase), `sta
 `400`, `errors: [{pointer, code}]` (a pointer into the body, a constraint code). `202` has no
 body. `401` carries `WWW-Authenticate: StandardWebhooks` for every reason; `503` carries
 `Retry-After`. [`flows.md`](flows.md) → Webhook flows has the order of checks.
+
+## Module signing keys (kn-dev spec p4/02, `docs/runbooks/module-signing.md`)
+
+| Status | Code | When |
+|---|---|---|
+| 403 | `FORBIDDEN` (`Module signing keys need a signed-in session`) | A `module-signing-keys` or `module-signing-key-rotations` route called with a PAT, a principal token or without `amr: oidc` (C5; the edge refuses it first, route tag `session-only`) |
+| 403 | `FORBIDDEN` | The caller is not a platform admin |
+| 400 | `INVALID_PAYLOAD` (pointer `/data/attributes/<name>`) | A rotation body without `purpose`, with a `purpose` other than `module-call` or `principal-grant`, a non-boolean `emergency`, a `reason` over 500 characters, or any other attribute |
+| 409 | `TYPE_MISMATCH` (pointer `/data/type`) | A rotation document whose type is not `module-signing-key-rotations` |
+| 403 | `CLIENT_ID_UNSUPPORTED` (pointer `/data/id`) | A rotation document with an `id` |
+| 409 | `ROTATION_TOO_SOON` | A non-emergency rotation less than `modules.signing.min-rotation-interval-seconds` after the ring's last rotation of any kind (C3); nothing changes |
+| 503 | (no body, `Retry-After: 1`) | `GET /api/modules/.well-known/jwks.json` or the grant JWKS before the replica's rings loaded (the startup task `module signing keys`) |
+
+The JWKS routes are not JSON:API: `GET /api/modules/.well-known/jwks.json` answers an RFC 7517 JWK
+Set (`application/jwk-set+json`) and `304` to a matching `If-None-Match`;
+`GET /internal/modules/principal-grant-jwks` answers `401` without the internal token. No answer
+carries a private member or an envelope.

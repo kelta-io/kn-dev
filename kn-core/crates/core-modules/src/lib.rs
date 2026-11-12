@@ -6,14 +6,18 @@
 //!   platform registry and a tenant's own versions ([`store`]), the `module-versions` routes
 //!   ([`api`]), the distribution's module seed ([`seed`]) and the `modules.*` settings
 //!   ([`settings`]).
-//! - Spec p4/02: service principals, the key ring and the signer of module calls.
+//! - Spec p4/02: the two signing rings in the vault ([`ring`], [`keys`], [`signing`]); service
+//!   principals and the signer of module calls follow.
 
 pub mod api;
 pub mod fetch;
+pub mod keys;
 pub mod manifest;
 pub mod package;
+pub mod ring;
 pub mod seed;
 pub mod settings;
+pub mod signing;
 pub mod store;
 pub mod ui;
 

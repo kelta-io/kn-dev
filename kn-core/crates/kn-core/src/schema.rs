@@ -251,7 +251,8 @@ mod tests {
         // `ui_route` and `ui_setup_category` are tenant tables. Spec p2/06's `quota_usage` is a
         // tenant table. Spec p2/09's `component` is a tenant table too, and so are spec p3/01's
         // `job_*` tables and `scheduled_job` (a worker's claim reads the queue in a `PlatformTx`).
-        // Kn-dev spec p3/11's `approval_*` tables are tenant tables.
+        // Kn-dev spec p3/11's `approval_*` tables are tenant tables. Kn-dev spec p4/02's
+        // `module_signing_key` and `module_signing_key_rotation` are platform tables.
         let tables = [
             "activity_source",
             "approval_assignment",
@@ -305,6 +306,8 @@ mod tests {
             "migrate_once_step",
             "module_blob",
             "module_fetch_budget",
+            "module_signing_key",
+            "module_signing_key_rotation",
             "module_version",
             "module_version_file",
             "outbox",

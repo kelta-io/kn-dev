@@ -271,6 +271,50 @@
       "timeouts": {
         "readMs": 135000
       }
+    },
+    {
+      "id": "core.modules.jwks",
+      "base": "root",
+      "tenant": false,
+      "path": "/api/modules/.well-known/jwks.json",
+      "methods": [
+        "GET",
+        "HEAD"
+      ],
+      "target": {
+        "service": "kn-core"
+      },
+      "auth": "public"
+    },
+    {
+      "id": "core.api.admin.module-signing-keys",
+      "base": "root",
+      "tenant": true,
+      "path": "/api/admin/module-signing-keys/**",
+      "target": {
+        "service": "kn-core"
+      },
+      "auth": "required",
+      "permission": "API_ACCESS",
+      "tags": [
+        "admin",
+        "session-only"
+      ]
+    },
+    {
+      "id": "core.api.admin.module-signing-key-rotations",
+      "base": "root",
+      "tenant": true,
+      "path": "/api/admin/module-signing-key-rotations/**",
+      "target": {
+        "service": "kn-core"
+      },
+      "auth": "required",
+      "permission": "API_ACCESS",
+      "tags": [
+        "admin",
+        "session-only"
+      ]
     }
   ]
 }

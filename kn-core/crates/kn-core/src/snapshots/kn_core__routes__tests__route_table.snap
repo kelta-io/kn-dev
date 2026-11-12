@@ -154,6 +154,13 @@ POST /{slug}/api/admin/module-versions
 GET /{slug}/api/admin/module-versions/{id}
 PATCH /{slug}/api/admin/module-versions/{id}
 DELETE /{slug}/api/admin/module-versions/{id}
+GET /api/modules/.well-known/jwks.json
+GET /internal/modules/principal-grant-jwks
+GET /{slug}/api/admin/module-signing-keys
+GET /{slug}/api/admin/module-signing-keys/{id}
+GET /{slug}/api/admin/module-signing-key-rotations
+POST /{slug}/api/admin/module-signing-key-rotations
+GET /{slug}/api/admin/module-signing-key-rotations/{id}
 POST /{slug}/api/formula-checks
 GET /{slug}/api/{collection}
 POST /{slug}/api/{collection}

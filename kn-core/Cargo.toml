@@ -37,6 +37,7 @@ kn-settings = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.28.0"
 kn-telemetry = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.28.0" }
 kn-template = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.28.0" }
 kn-rate = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.28.0" }
+kn-jose = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.28.0" }
 
 core-api = { path = "crates/core-api" }
 core-config = { path = "crates/core-config" }

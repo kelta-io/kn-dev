@@ -24,6 +24,7 @@ pub mod flow_runs;
 mod lifecycle;
 pub mod migrate;
 pub mod module_seed;
+pub mod module_signing;
 pub mod protection;
 pub mod quota;
 pub mod realtime;
@@ -317,6 +318,10 @@ pub(crate) fn service_observed(
         &realtime,
     );
     let dispatcher = webhook_registry.follow(dispatcher);
+    // Kn-dev spec p4/02 C4: the module signing rings, loaded by the startup task and changed only
+    // by `ConfigChanged` on `module-signing-keys`.
+    let module_rings = core_modules::signing::Rings::new(db.clone(), field_keys.clone());
+    let dispatcher = module_rings.follow(dispatcher);
     let admission_token = internal_token.clone();
     let records = RecordsState::new(
         RecordGate::new(auth.clone(), db.clone())
@@ -466,6 +471,20 @@ pub(crate) fn service_observed(
         Arc::new(core_modules::fetch::Fetcher::new(module_egress, module_policy)),
         Arc::new(core_modules::store::PgBlobs),
     );
+    let module_signing = module_signing::state(
+        module_rings.clone(),
+        authz_state.clone(),
+        db.clone(),
+        vault_emitter.clone(),
+        settings.clone(),
+        internal_token.clone(),
+    );
+    let module_rotation = module_signing::rotation_task(
+        module_rings.clone(),
+        vault_emitter.clone(),
+        settings.clone(),
+        module_signing::Metrics::global(),
+    );
     // Spec p3/05 stage C: tests, platform credentials and the read capability.
     let vault_state = vault::VaultState::new(vault::VaultParts {
         records: records.clone(),
@@ -526,6 +545,7 @@ pub(crate) fn service_observed(
         webhook_state,
         config_git,
         modules_state,
+        module_signing,
     );
     let package_hash = registry.package().hash.clone();
     let body_limit = settings::body_limit(&settings, &tenants);
@@ -579,6 +599,8 @@ pub(crate) fn service_observed(
         .startup_task(startup::stream_check(nats.clone(), migrate_command))
         .startup_task(startup::audit_stream_check(nats.clone(), migrate_command))
         .startup_task(settings_load)
+        .startup_task(module_signing::startup(module_rings))
+        .background_task(module_rotation)
         .background_task(BackgroundTask::critical(OUTBOX_RELAY, move |cancel| {
             let relay = relay.clone();
             async move { relay.run(cancel).await.map_err(BoxError::from) }

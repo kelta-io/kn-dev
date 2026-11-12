@@ -3090,6 +3090,7 @@ mod admin_views;
 mod list_views;
 mod menus;
 mod messages;
+mod module_signing;
 mod modules;
 mod record_tools;
 mod recovery;

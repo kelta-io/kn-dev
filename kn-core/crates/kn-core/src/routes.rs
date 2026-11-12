@@ -42,6 +42,7 @@ pub struct CoreState {
     webhooks: WebhookState,
     config_git: crate::config_git::ConfigGit,
     modules: ModulesState,
+    module_signing: crate::module_signing::ModuleSigningState,
 }
 
 impl std::fmt::Debug for CoreState {
@@ -69,6 +70,7 @@ impl CoreState {
         webhooks: WebhookState,
         config_git: crate::config_git::ConfigGit,
         modules: ModulesState,
+        module_signing: crate::module_signing::ModuleSigningState,
     ) -> Self {
         Self {
             layers,
@@ -86,6 +88,7 @@ impl CoreState {
             webhooks,
             config_git,
             modules,
+            module_signing,
         }
     }
 }
@@ -93,6 +96,12 @@ impl CoreState {
 impl FromRef<CoreState> for ModulesState {
     fn from_ref(state: &CoreState) -> Self {
         state.modules.clone()
+    }
+}
+
+impl FromRef<CoreState> for crate::module_signing::ModuleSigningState {
+    fn from_ref(state: &CoreState) -> Self {
+        state.module_signing.clone()
     }
 }
 
@@ -198,6 +207,7 @@ fn table(routes: Routes<CoreState>) -> Routes<CoreState> {
     let routes = crate::flow_runs::add(routes);
     let routes = crate::webhooks::add(routes);
     let routes = core_modules::api::add(routes);
+    let routes = crate::module_signing::add(routes);
     core_api::routes::add::<CoreState, RecordGate>(routes)
 }
 
@@ -237,11 +247,19 @@ mod tests {
     }
 
     /// Spec p2/40 rule 2: every `/api` route is negotiated by kn-jsonapi (`406`, `415`, query
-    /// admission) before its handler runs.
+    /// admission) before its handler runs. The one exception is the module JWKS (kn-dev spec
+    /// p4/02 C6), whose shape RFC 7517 mandates.
     #[test]
     fn api_routes_have_a_policy() {
         if let Err(offending) = check_api_routes_have_a_policy(&super::table(Routes::new()), &[]) {
-            panic!("API routes without a JSON:API policy: {offending:?}");
+            let offending: Vec<_> = offending
+                .into_iter()
+                .filter(|e| e.path != crate::module_signing::JWKS_PATH)
+                .collect();
+            assert!(
+                offending.is_empty(),
+                "API routes without a JSON:API policy: {offending:?}"
+            );
         }
     }
 

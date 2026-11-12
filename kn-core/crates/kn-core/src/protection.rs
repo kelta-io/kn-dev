@@ -67,30 +67,51 @@ pub enum ProtectionCommand {
         #[arg(long, default_value_t = 500)]
         batch_size: i64,
     },
-    /// Empty one column of one record whose value is lost, or remove one vault secret that
-    /// does not open (`--credential`, with `--tenant` or `--platform`).
+    /// Empty one column of one record whose value is lost, remove one vault secret that does
+    /// not open (`--credential`, with `--tenant` or `--platform`), or remove one module signing
+    /// key that does not open and fill its ring (`--module-signing-key`).
     Clear {
         /// The tenant's slug.
-        #[arg(long, required_unless_present = "platform", conflicts_with = "platform")]
+        #[arg(
+            long,
+            required_unless_present_any = ["platform", "module_signing_key"],
+            conflicts_with_all = ["platform", "module_signing_key"]
+        )]
         tenant: Option<String>,
         /// A platform credential's secret (with `--credential`).
         #[arg(long, requires = "credential")]
         platform: bool,
         /// The collection's id.
-        #[arg(long, required_unless_present = "credential", conflicts_with = "credential")]
+        #[arg(
+            long,
+            required_unless_present_any = ["credential", "module_signing_key"],
+            conflicts_with_all = ["credential", "module_signing_key"]
+        )]
         collection: Option<Uuid>,
         /// The field's id.
-        #[arg(long, required_unless_present = "credential", conflicts_with = "credential")]
+        #[arg(
+            long,
+            required_unless_present_any = ["credential", "module_signing_key"],
+            conflicts_with_all = ["credential", "module_signing_key"]
+        )]
         field: Option<Uuid>,
         /// The companion suffix; omitted for the field's own column.
-        #[arg(long, default_value = "", conflicts_with = "credential")]
+        #[arg(long, default_value = "", conflicts_with_all = ["credential", "module_signing_key"])]
         part: String,
         /// The record's id.
-        #[arg(long, required_unless_present = "credential", conflicts_with = "credential")]
+        #[arg(
+            long,
+            required_unless_present_any = ["credential", "module_signing_key"],
+            conflicts_with_all = ["credential", "module_signing_key"]
+        )]
         record: Option<Uuid>,
         /// The credential whose vault secret to remove (spec p3/05 C6).
-        #[arg(long)]
+        #[arg(long, conflicts_with = "module_signing_key")]
         credential: Option<Uuid>,
+        /// The module signing key to remove (kn-dev spec p4/02 C2): its row id, as the admin
+        /// route `module-signing-keys` lists it.
+        #[arg(long)]
+        module_signing_key: Option<Uuid>,
         /// The exact key id of a value whose key is outside the ring.
         #[arg(long)]
         unmatched_kid: Option<String>,
@@ -139,6 +160,17 @@ pub fn protection_with(command: ProtectionCommand, declared: &[ServiceVars]) -> 
                 batch_size,
             } => rewrap(&db, &catalog, &keys, &to_kid, tenant.as_deref(), batch_size, out).await,
             ProtectionCommand::Clear {
+                module_signing_key: Some(key),
+                unmatched_kid,
+                ..
+            } => {
+                let outbox = crate::audit::outbox();
+                outbox.load(&db).await?;
+                let emitter = core_outbox::Emitter::new(kn_outbox::Outbox::connect(&db).await?, || None)
+                    .with_audit(crate::audit::queue(outbox));
+                module_keys::clear(&db, &keys, &emitter, key, unmatched_kid.as_deref(), out).await
+            }
+            ProtectionCommand::Clear {
                 tenant,
                 platform: _,
                 collection,
@@ -146,6 +178,7 @@ pub fn protection_with(command: ProtectionCommand, declared: &[ServiceVars]) -> 
                 part,
                 record,
                 credential,
+                module_signing_key: None,
                 unmatched_kid,
             } => match (credential, tenant, collection, field, record) {
                 (Some(credential), tenant, ..) => {
@@ -210,7 +243,7 @@ fn run_refusable(command: impl Future<Output = Result<Outcome, BoxError>>) -> Ex
     }
 }
 
-fn ring_from_env() -> Result<FieldKeys, kn_config::ConfigErrors> {
+pub(crate) fn ring_from_env() -> Result<FieldKeys, kn_config::ConfigErrors> {
     let current = std::env::var(ENCRYPTION_KEY)
         .ok()
         .as_deref()
@@ -642,6 +675,7 @@ pub async fn clear(
     Ok(Outcome::Done)
 }
 
+pub mod module_keys;
 pub mod vault;
 
 #[cfg(test)]

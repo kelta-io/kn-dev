@@ -76,6 +76,12 @@ pub enum Command {
         #[command(subcommand)]
         command: crate::protection::ProtectionCommand,
     },
+    /// Module signing keys (kn-dev spec p4/02 C3).
+    Modules {
+        /// What to do.
+        #[command(subcommand)]
+        command: crate::module_signing::cli::ModulesCommand,
+    },
     /// The admin screens' recovery (spec p2/41 R22).
     Ui {
         /// What to do.
@@ -258,6 +264,7 @@ pub fn main() -> ExitCode {
         Command::RateAdmission { command } => rate_admission_with(command, &[crate::config::VARS]),
         Command::Events { command } => events(crate::BUILD.name, command),
         Command::Protection { command } => crate::protection::protection(command),
+        Command::Modules { command } => crate::module_signing::cli::modules(command),
         Command::Ui { command } => ui(command),
         Command::Config { command } => config(command),
     }
@@ -896,6 +903,16 @@ mod tests {
         );
         let barrier = relay.capture_startup().await.unwrap();
         relay.drain_startup(barrier).await.unwrap();
+        // Kn-dev spec p4/02 C4: an install's first serve fills the module signing rings, the one
+        // write a start makes, and only while a ring lacks a key. Fill them while writable; the
+        // read-only start below still loads them, under the same locks.
+        for purpose in core_modules::ring::Purpose::ALL {
+            let mut tx = db.begin_platform("test: fill the module signing rings").await.unwrap();
+            core_modules::keys::fill(&mut tx, &crate::testing::test_field_keys(), purpose)
+                .await
+                .unwrap();
+            tx.commit().await.unwrap();
+        }
         let mut admin = tdb.admin().await;
         sqlx::raw_sql(
             "DO $$ BEGIN \
@@ -1193,6 +1210,99 @@ mod tests {
         assert_eq!(issuer_segment.as_deref(), Some("login-base"));
         let refused_migrate = crate::migrate::run(crate::BUILD, vec![crate::schema::migrations()], |_, _| Vec::new());
         assert_eq!(refused_migrate, refused);
+    }
+
+    /// Kn-dev spec p4/02 C3 (c): `modules keys rotate` exits `0` when it rotated, `1` when a ring
+    /// rotated too recently, `2` on usage and `78` without a field key. The command reads the
+    /// process environment, so the checks run in child processes (`modules_keys_rotate_child`)
+    /// with an environment of their own.
+    #[sqlx::test(migrations = false)]
+    async fn modules_keys_rotate_exit_codes(pool: PgPoolOptions, connect: PgConnectOptions) {
+        use base64::Engine as _;
+        let tdb = migrated(pool, connect).await;
+        let child = |mode: &str, key: Option<String>| {
+            let mut command = std::process::Command::new(std::env::current_exe().unwrap());
+            command
+                .args([
+                    "--exact",
+                    "cli::tests::modules_keys_rotate_child",
+                    "--ignored",
+                    "--nocapture",
+                ])
+                .env_clear()
+                .env("DATABASE_URL", tdb.database().connect_url().expose().to_string())
+                .env("KN_LOG", "warn")
+                .env("MODULES_KEYS_CHILD", mode);
+            if let Some(key) = key {
+                command.env("KELTA_ENCRYPTION_KEY", key);
+            }
+            command.output().unwrap()
+        };
+        let key = base64::engine::general_purpose::STANDARD.encode(crate::testing::FIELD_KEY);
+        for (mode, key) in [("with-key", Some(key)), ("without-key", None)] {
+            let output = child(mode, key);
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            assert!(
+                output.status.success(),
+                "{mode}: {stdout}\n{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            assert!(
+                stdout.contains("1 passed"),
+                "{mode}: the child ran the checks: {stdout}"
+            );
+            assert!(!stdout.contains("pkcs8"), "{stdout}");
+        }
+        let mut admin = tdb.admin().await;
+        let rotations: Vec<(String, bool, String)> = sqlx::query_as(
+            "SELECT purpose, emergency, trigger FROM module_signing_key_rotation ORDER BY created_at, id",
+        )
+        .fetch_all(&mut admin)
+        .await
+        .unwrap();
+        assert_eq!(rotations.len(), 3, "{rotations:?}");
+        assert!(rotations.iter().all(|(_, _, trigger)| trigger == "command"));
+        assert_eq!(rotations.iter().filter(|(_, emergency, _)| *emergency).count(), 1);
+        // Usage: clap's exit code.
+        let error = Cli::try_parse_from(["kn-core", "modules", "keys", "rotate", "--purpose", "other"]).unwrap_err();
+        assert_eq!(error.exit_code(), 2);
+    }
+
+    #[test]
+    #[ignore = "run by modules_keys_rotate_exit_codes in a child process with its own environment"]
+    fn modules_keys_rotate_child() {
+        use crate::module_signing::cli::{KeysCommand, ModulesCommand, modules};
+        let rotate = |purpose: Option<&str>, emergency: bool, reason: Option<String>| ModulesCommand::Keys {
+            command: KeysCommand::Rotate {
+                purpose: purpose.map(str::to_owned),
+                emergency,
+                reason,
+            },
+        };
+        match std::env::var("MODULES_KEYS_CHILD").as_deref() {
+            Ok("with-key") => {
+                // A fresh install: the command fills both rings, then rotates them.
+                assert_eq!(modules(rotate(None, false, None)), ExitCode::SUCCESS);
+                assert_eq!(
+                    modules(rotate(Some("module-call"), false, None)),
+                    ExitCode::FAILURE,
+                    "too soon"
+                );
+                assert_eq!(
+                    modules(rotate(Some("module-call"), true, Some("drill".to_owned()))),
+                    ExitCode::SUCCESS
+                );
+                assert_eq!(
+                    modules(rotate(Some("module-call"), false, Some("x".repeat(501)))),
+                    ExitCode::from(2)
+                );
+            }
+            Ok("without-key") => {
+                assert_eq!(modules(rotate(None, false, None)), ExitCode::from(EXIT_CONFIG));
+            }
+            // Not in a child (a run of every ignored test): nothing to check.
+            _ => {}
+        }
     }
 
     /// Spec p1/05 C15, Q33: `streams sync` puts a stream back to its current values without a

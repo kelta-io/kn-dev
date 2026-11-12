@@ -967,14 +967,18 @@ dependencies = [
  "core-metadata",
  "core-model",
  "core-outbox",
+ "core-protection",
  "core-settings",
+ "core-vault",
  "futures",
  "http",
  "jiff",
  "jsonschema",
  "kn-audit",
+ "kn-config",
  "kn-db",
  "kn-egress",
+ "kn-jose",
  "kn-jsonapi",
  "kn-nats",
  "kn-outbox",
@@ -2660,6 +2664,7 @@ dependencies = [
  "kn-db",
  "kn-egress",
  "kn-jobs",
+ "kn-jose",
  "kn-jsonapi",
  "kn-nats",
  "kn-outbox",
@@ -2741,6 +2746,22 @@ dependencies = [
  "tokio-util",
  "tracing",
  "uuid",
+]
+
+[[package]]
+name = "kn-jose"
+version = "0.28.0"
+source = "git+https://github.com/kelta-io/kn-sdk-rust?tag=v0.28.0#34a222df1ab21cf1898e2fec2de2702d895351e3"
+dependencies = [
+ "aws-lc-rs",
+ "base64 0.22.1",
+ "kn-config",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tokio",
+ "tracing",
+ "url",
 ]
 
 [[package]]

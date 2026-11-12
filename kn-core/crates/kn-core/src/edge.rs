@@ -558,8 +558,9 @@ mod tests {
     /// The declared tables pass the validator the edge runs, and core's routes are the four of
     /// spec p1/10 → Sources, the realtime socket of spec p2/02 and spec p2/01's two mint routes
     /// (tag `credential-issuance`), spec p3/05 C11's platform credential routes (tag
-    /// `session-only`), spec p3/14 C6's public webhook receiver and spec p4/01 C16's module version
-    /// routes.
+    /// `session-only`), spec p3/14 C6's public webhook receiver, spec p4/01 C16's module version
+    /// routes, and spec p4/02's module JWKS (C5) and module signing key routes (C3, C4, tag
+    /// `session-only`).
     #[test]
     fn declared_routes_pass_the_validator() {
         let routes = declared_routes().unwrap();
@@ -584,7 +585,10 @@ mod tests {
                 "core.api.admin.platform-credentials",
                 "core.api.admin.platform-credential-tests",
                 "core.api.module-versions",
-                "core.api.admin.module-versions"
+                "core.api.admin.module-versions",
+                "core.modules.jwks",
+                "core.api.admin.module-signing-keys",
+                "core.api.admin.module-signing-key-rotations"
             ]
         );
         // Spec p4/01 C16, C18, C19: a fetch may take every file's timeout within its deadline; the
@@ -596,8 +600,19 @@ mod tests {
         }
         for route in core {
             assert_eq!(route.base, Base::Root);
-            assert!(route.tenant);
             assert_eq!(route.target, Target::Service(Service::Core));
+            if route.id == "core.modules.jwks" {
+                // Spec p4/02 C5: one platform key set, public and tenantless, read only.
+                assert!(!route.tenant);
+                assert_eq!(route.auth, Auth::Public);
+                assert_eq!(route.permission, None);
+                assert_eq!(
+                    route.methods,
+                    Some(vec![kn_routes::Method::Get, kn_routes::Method::Head])
+                );
+                continue;
+            }
+            assert!(route.tenant);
             if route.id == "flows.webhook" {
                 // Spec p3/14 C6: a sender holds no token; the receiver authenticates the
                 // signature. The edge forwards no credential and caps the body at the

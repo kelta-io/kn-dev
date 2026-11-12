@@ -32794,14 +32794,100 @@
           ],
           "category": "platform",
           "default": "",
-          "description": "The public origin and base path for service links. Blank means no public base URL; claim links fall back here when platform.ui-base-url is blank (p2/13).",
+          "description": "The public origin and base path for service links. Blank means no public base URL; claim links fall back here when platform.ui-base-url is blank (p2/13). It is the module issuer too (p4/02 C8), so a PAT or a service token cannot change it.",
           "exposure": "platform",
+          "guard": true,
           "key": "platform.public-base-url",
           "label": "Platform public base URL",
           "schema": {
             "maxLength": 2048,
             "pattern": "^$|^https?://[^\\s/?#@]+(/[^\\s?#]*)?$",
             "type": "string"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "modules",
+          "default": 30,
+          "description": "P4/02 C3: the background task rotates a module signing ring whose current key became current more than this many days ago.",
+          "exposure": "platform",
+          "guard": true,
+          "key": "modules.signing.rotation-days",
+          "label": "Module signing rotation period",
+          "schema": {
+            "maximum": 365,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "modules",
+          "default": 60,
+          "description": "P4/02 C3: a non-emergency rotation less than this many seconds after the ring's last rotation answers 409 ROTATION_TOO_SOON.",
+          "exposure": "platform",
+          "guard": true,
+          "key": "modules.signing.min-rotation-interval-seconds",
+          "label": "Module signing minimum rotation interval",
+          "schema": {
+            "maximum": 3600,
+            "minimum": 10,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "modules",
+          "default": 30,
+          "description": "P4/02 C12: exp minus iat of a module call's signed assertion.",
+          "exposure": "platform",
+          "guard": true,
+          "key": "modules.assertion.lifetime-seconds",
+          "label": "Module call assertion lifetime",
+          "schema": {
+            "maximum": 60,
+            "minimum": 10,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "modules",
+          "default": 300,
+          "description": "P4/02 C6: the Cache-Control max-age of GET /api/modules/.well-known/jwks.json.",
+          "exposure": "platform",
+          "guard": true,
+          "key": "modules.jwks.max-age-seconds",
+          "label": "Module JWKS max age",
+          "schema": {
+            "maximum": 3600,
+            "minimum": 60,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "modules",
+          "default": 2000,
+          "description": "P4/02 C22: the deadline of core's grant request to kn-identity for an install's service token.",
+          "exposure": "platform",
+          "guard": true,
+          "key": "modules.principal-token.timeout-ms",
+          "label": "Module principal token timeout",
+          "schema": {
+            "maximum": 10000,
+            "minimum": 500,
+            "type": "integer"
           }
         },
         {

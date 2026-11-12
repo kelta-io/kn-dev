@@ -9,7 +9,9 @@ envelope names its key by `kid`, the first 8 bytes of a one-way hash of the key.
 The vault's secrets (spec p3/05, `docs/vault.md`) use the same ring under their own key domain
 (`kn-core/vault/v1`): each `credential_secret` row (any tenant, decommissioned ones included) and
 each `platform_credential_secret` row is a `KV` envelope bound to its owner, credential, type and
-binding. The commands below cover them with the fields, so one rotation moves both.
+binding. The commands below cover them with the fields, so one rotation moves both. The module
+signing keys (kn-dev spec p4/02 C2, `module-signing.md`) are sealed with the vault's platform
+envelope too, and the commands cover them without `--tenant`.
 
 The commands below are `kn-core`'s. On an all-in-one install run the same ones with `kn`
 (`kn protection status`). Their output holds ids and counts, never a value, ciphertext or key.
@@ -20,6 +22,7 @@ The commands below are `kn-core`'s. On an all-in-one install run the same ones w
 | `protection status [--tenant <slug>] [--json]` | Rows per `kid` of every protected column, in tenants of any status. | `0` every row is on the current key, `1` otherwise |
 | `protection rewrap --to-kid <kid> [--tenant <slug>] [--batch-size <n>]` | Seals every row off the current key under it. No `updatedAt`, version or event. Refuses a `kid` other than the current key's. Resumes after a crash: rerun it. | `0` nothing left, `1` rows remain |
 | `protection clear --tenant <slug> --collection <id> --field <id> [--part <suffix>] --record <id> [--unmatched-kid <kid>]` | Empties one column of one record whose value is lost. Refuses a value that opens and a plain field. A value under a key outside the ring needs the exact `kid`. | `0`, `1` |
+| `protection clear --module-signing-key <id> [--unmatched-kid <kid>]` | Removes one module signing key that does not open or whose public half differs from its private key, fills its ring again, broadcasts `module-signing-keys` and audits `platform-credential.secret-cleared` (reason `unopenable`, target `module-signing-key`), in one transaction under the ring's lock. Refuses a key that opens and matches. | `0`, `1` |
 | `protection clear (--tenant <slug> \| --platform) --credential <id> [--unmatched-kid <kid>]` | Removes one credential's secret that is lost, and audits `vault-credential.secret-cleared` or `platform-credential.secret-cleared` (reason `unopenable`, actor system) in the same transaction. Same refusals as a field. The credential keeps its properties; its `secretSet` is then `false`. | `0`, `1` |
 
 `status --json` prints `protection-status-line.v1` (kn-protocol). `known: false` is a `kid` outside
@@ -34,6 +37,11 @@ printed `unreadable: vault <owner> credential <id> reason <reason>`, where the r
 failure, or `unknown-type` when no embedded credential type has the row's type. A lost secret is
 resolved like a lost field value (below): a credential manager sets a new secret through the API,
 or the operator runs `clear --credential`.
+
+The module signing keys print `vault platform purpose module-signing key <kid> known <bool> rows
+<n>` (JSON: `"purpose":"module-signing"`, `tenantId` null). `rewrap` re-seals them under each ring's
+lock; neither half of a signing key changes, so no replica reloads. A key it cannot open is printed
+`unreadable: module-signing <purpose> key <id> kid <kid> reason <reason>`.
 
 ## Alerts
 

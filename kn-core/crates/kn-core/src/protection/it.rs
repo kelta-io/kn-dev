@@ -1120,3 +1120,236 @@ async fn clear_removes_only_an_unopenable_vault_secret(pool: PgPoolOptions, conn
             .all(|p| !p.contains("clearLost") && !p.contains("clearSpoiled"))
     );
 }
+
+/// Kn-dev spec p4/02 C2: fills `purpose`'s ring (a fresh `current` and `next`) sealed under `keys`.
+async fn module_ring(f: &Fixture, keys: &FieldKeys, purpose: core_modules::ring::Purpose) {
+    let mut tx = f.db.begin_platform("test: module signing keys").await.unwrap();
+    let added = core_modules::keys::fill(&mut tx, keys, purpose).await.unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(added.len(), 2);
+}
+
+/// Every stored module signing key, as the protection commands read them.
+async fn module_keys(f: &Fixture) -> Vec<core_modules::keys::KeyRow> {
+    let mut tx = f.db.begin_platform("test: module signing keys").await.unwrap();
+    let rows = core_modules::keys::all(&mut tx).await.unwrap();
+    tx.commit().await.unwrap();
+    rows
+}
+
+fn module_key(
+    rows: &[core_modules::keys::KeyRow],
+    purpose: core_modules::ring::Purpose,
+    state: core_modules::ring::State,
+) -> core_modules::keys::KeyRow {
+    rows.iter()
+        .find(|row| row.purpose == purpose && row.state == state)
+        .cloned()
+        .unwrap()
+}
+
+/// Kn-dev spec p4/02 C2: `status` counts the module signing keys per key id with `purpose:
+/// module-signing`, only without `--tenant`.
+#[sqlx::test(migrations = false)]
+async fn status_counts_module_signing_keys(pool: PgPoolOptions, connect: PgConnectOptions) {
+    use core_modules::ring::Purpose;
+    let f = Fixture::new(pool, connect).await;
+    let (old, new) = (ring(1, &[]), ring(2, &[1]));
+    module_ring(&f, &old, Purpose::ModuleCall).await;
+    module_ring(&f, &new, Purpose::PrincipalGrant).await;
+
+    let (outcome, lines) = f.status(&new).await;
+    assert_eq!(outcome, Outcome::Remaining, "{lines:?}");
+    let signing: Vec<&Value> = lines
+        .iter()
+        .filter(|line| line["purpose"] == json!("module-signing"))
+        .collect();
+    assert_eq!(signing.len(), 2, "{lines:?}");
+    for key in [kid(1), kid(2)] {
+        let line = signing.iter().find(|line| line["keyId"] == json!(key)).unwrap();
+        assert_eq!(
+            **line,
+            json!({"scope": "vault", "tenantId": null, "purpose": "module-signing", "keyId": key, "known": true, "rows": 2})
+        );
+    }
+    // A credential line has no `purpose`.
+    vault_row(&f, &new, true, "relay", "moduleStatusSecret").await;
+    let (_, lines) = f.status(&new).await;
+    let credential = vault_lines(&lines)
+        .into_iter()
+        .find(|line| line.get("purpose").is_none())
+        .unwrap();
+    assert_eq!(credential["tenantId"], Value::Null, "{credential}");
+    // The text form names the purpose; `--tenant` leaves the keys out.
+    let mut out = Vec::new();
+    status(&f.db, &f.base, &new, None, false, &mut out).await.unwrap();
+    let text = String::from_utf8(out).unwrap();
+    assert!(
+        text.contains(&format!(
+            "vault platform purpose module-signing key {} known true rows 2",
+            kid(1)
+        )),
+        "{text}"
+    );
+    let mut out = Vec::new();
+    status(&f.db, &f.base, &new, Some(SLUG), false, &mut out).await.unwrap();
+    let text = String::from_utf8(out).unwrap();
+    assert!(!text.contains("module-signing"), "{text}");
+}
+
+/// Kn-dev spec p4/02 C2: `rewrap` seals every module signing key off the current field key again
+/// under it, keeps both halves of each key, emits nothing, and reports a key it cannot open.
+#[sqlx::test(migrations = false)]
+async fn rewrap_reseals_module_signing_keys(pool: PgPoolOptions, connect: PgConnectOptions) {
+    use core_modules::ring::Purpose;
+    let f = Fixture::new(pool, connect).await;
+    let (old, new) = (ring(1, &[]), ring(2, &[1]));
+    module_ring(&f, &old, Purpose::PrincipalGrant).await;
+    // Sealed under a field key outside the ring.
+    module_ring(&f, &ring(3, &[]), Purpose::ModuleCall).await;
+    let before = module_keys(&f).await;
+    let platform_events = || async {
+        let mut admin = f.tdb.admin().await;
+        let count: i64 = sqlx::query_scalar("SELECT count(*) FROM platform_outbox")
+            .fetch_one(&mut admin)
+            .await
+            .unwrap();
+        count
+    };
+    let emitted = (f.emitted().await, platform_events().await);
+
+    let (outcome, out) = f.rewrap(&new, 500).await;
+
+    assert_eq!(outcome, Outcome::Remaining, "{out}");
+    let after = module_keys(&f).await;
+    for row in &after {
+        let was = before.iter().find(|was| was.id == row.id).unwrap();
+        assert_eq!((&row.kid, &row.public_jwk), (&was.kid, &was.public_jwk));
+        match row.purpose {
+            Purpose::PrincipalGrant => {
+                assert_eq!(core_vault::claimed_kid(&row.envelope), Some(new.current()));
+                let opened = core_modules::ring::open(&new, row.stored()).unwrap();
+                assert_eq!(opened.kid(), row.kid);
+            }
+            Purpose::ModuleCall => {
+                assert_eq!(row.envelope, was.envelope);
+                assert!(
+                    out.contains(&format!(
+                        "unreadable: module-signing module-call key {} kid {} reason unknown-key",
+                        row.id, row.kid
+                    )),
+                    "{out}"
+                );
+            }
+        }
+    }
+    assert_eq!(
+        (f.emitted().await, platform_events().await),
+        emitted,
+        "a rewrap changes no key a replica holds"
+    );
+    assert!(!out.contains("pkcs8"), "{out}");
+}
+
+/// Kn-dev spec p4/02 C2: `clear --module-signing-key` removes a key only when it does not open
+/// (an exact key id for a field key outside the ring), fills the ring in the same transaction
+/// and broadcasts it; a key whose public half differs from its private key goes too.
+#[sqlx::test(migrations = false)]
+async fn clear_deletes_an_unopenable_key_and_refills_the_ring(pool: PgPoolOptions, connect: PgConnectOptions) {
+    use core_modules::ring::{Purpose, State};
+    let f = Fixture::new(pool, connect).await;
+    let keys = ring(2, &[1]);
+    module_ring(&f, &ring(3, &[]), Purpose::ModuleCall).await;
+    module_ring(&f, &keys, Purpose::PrincipalGrant).await;
+    let rows = module_keys(&f).await;
+    let lost = module_key(&rows, Purpose::ModuleCall, State::Current);
+    let lost_next = module_key(&rows, Purpose::ModuleCall, State::Next);
+    let opens = module_key(&rows, Purpose::PrincipalGrant, State::Current);
+    let spoiled = module_key(&rows, Purpose::PrincipalGrant, State::Next);
+    let emitter = crate::testing::emitter_on(&f.db).await;
+    let run = |id: Uuid, unmatched: Option<String>| {
+        let (db, keys, emitter) = (f.db.clone(), &keys, &emitter);
+        async move {
+            let mut out = Vec::new();
+            let outcome = module_keys::clear(&db, keys, emitter, id, unmatched.as_deref(), &mut out)
+                .await
+                .unwrap();
+            (outcome, String::from_utf8(out).unwrap())
+        }
+    };
+    let platform_outbox = || async {
+        let mut admin = f.tdb.admin().await;
+        let rows: Vec<String> =
+            sqlx::query_scalar("SELECT convert_from(payload, 'UTF8') FROM platform_outbox ORDER BY seq")
+                .fetch_all(&mut admin)
+                .await
+                .unwrap();
+        rows
+    };
+    let before = platform_outbox().await.len();
+
+    // A key that opens stays; so does one outside the ring without its exact key id.
+    assert_eq!(run(opens.id, None).await.0, Outcome::Remaining);
+    assert_eq!(run(lost.id, None).await.0, Outcome::Remaining);
+    assert_eq!(run(lost.id, Some(kid(1))).await.0, Outcome::Remaining);
+    assert_eq!(run(Uuid::now_v7(), None).await.0, Outcome::Remaining);
+    assert_eq!(module_keys(&f).await.len(), 4);
+    assert_eq!(platform_outbox().await.len(), before);
+
+    // With it, the key goes and the ring gets a fresh `current`.
+    let (outcome, out) = run(lost.id, Some(kid(3))).await;
+    assert_eq!(outcome, Outcome::Done, "{out}");
+    let rows = module_keys(&f).await;
+    let current = module_key(&rows, Purpose::ModuleCall, State::Current);
+    assert_ne!(current.id, lost.id);
+    assert!(core_modules::ring::open(&keys, current.stored()).is_ok());
+    assert_eq!(module_key(&rows, Purpose::ModuleCall, State::Next).id, lost_next.id);
+    assert!(
+        out.contains(&format!("cleared: module-signing module-call key {}", lost.id)),
+        "{out}"
+    );
+    assert!(
+        out.contains(&format!("filled: module-signing module-call kid {}", current.kid)),
+        "{out}"
+    );
+
+    // A public half that differs from its private key is unopenable too.
+    f.tdb
+        .run_as_platform(&format!(
+            "UPDATE module_signing_key SET public_jwk = \
+             (SELECT public_jwk FROM module_signing_key WHERE id = '{}') WHERE id = '{}'",
+            opens.id, spoiled.id
+        ))
+        .await;
+    let (outcome, out) = run(spoiled.id, None).await;
+    assert_eq!(outcome, Outcome::Done, "{out}");
+    let rows = module_keys(&f).await;
+    let next = module_key(&rows, Purpose::PrincipalGrant, State::Next);
+    assert_ne!(next.id, spoiled.id);
+    assert_eq!(module_key(&rows, Purpose::PrincipalGrant, State::Current).id, opens.id);
+
+    // Each clear broadcasts `module-signing-keys` and audits `platform-credential.secret-cleared`.
+    let emitted = platform_outbox().await;
+    let changed = emitted[before..]
+        .iter()
+        .filter(|payload| payload.contains("module-signing-keys"))
+        .count();
+    assert_eq!(changed, 2, "{emitted:?}");
+    let mut admin = f.tdb.admin().await;
+    let audited: Vec<String> =
+        sqlx::query_scalar("SELECT convert_from(payload, 'UTF8') FROM audit_queue.platform_outbox ORDER BY seq")
+            .fetch_all(&mut admin)
+            .await
+            .unwrap();
+    let cleared: Vec<&String> = audited
+        .iter()
+        .filter(|payload| payload.contains("platform-credential.secret-cleared"))
+        .collect();
+    assert_eq!(cleared.len(), 2, "{audited:?}");
+    for (payload, key) in cleared.iter().zip([&lost, &spoiled]) {
+        assert!(payload.contains("module-signing-key"), "{payload}");
+        assert!(payload.contains(&key.id.to_string()), "{payload}");
+        assert!(payload.contains("unopenable"), "{payload}");
+        assert!(!payload.contains("pkcs8"), "{payload}");
+    }
+}

@@ -4,8 +4,9 @@
 //! the current key without touching `secretUpdatedAt` (the row's `updated_at`), and `clear`
 //! removes one secret only when it does not open, auditing `*.secret-cleared` with reason
 //! `unopenable`. The slot's binding comes from the embedded credential types
-//! ([`crate::vault::embedded_types`]): every tenant catalog row is seeded from them. Output holds
-//! ids, key ids and counts, never a value, envelope or key.
+//! ([`crate::vault::embedded_types`]): every tenant catalog row is seeded from them. Without
+//! `--tenant`, `status` and `rewrap` also cover the module signing keys ([`super::module_keys`],
+//! kn-dev spec p4/02 C2). Output holds ids, key ids and counts, never a value, envelope or key.
 
 use std::io::Write;
 
@@ -39,6 +40,10 @@ pub struct VaultStatusLine {
     pub scope: &'static str,
     /// The tenant; `None` for the platform's rows.
     pub tenant_id: Option<Uuid>,
+    /// `module-signing` for the module signing keys (kn-dev spec p4/02 C2); absent for
+    /// credential secrets.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub purpose: Option<&'static str>,
     /// The key id the rows were sealed under.
     pub key_id: String,
     /// Whether this ring holds the key id.
@@ -51,9 +56,11 @@ impl VaultStatusLine {
     /// The plain-text line.
     pub fn text(&self) -> String {
         format!(
-            "vault {} key {} known {} rows {}",
+            "vault {}{} key {} known {} rows {}",
             self.tenant_id
                 .map_or_else(|| "platform".to_owned(), |tenant| format!("tenant {tenant}")),
+            self.purpose
+                .map_or_else(String::new, |purpose| format!(" purpose {purpose}")),
             self.key_id,
             self.known,
             self.rows
@@ -132,11 +139,15 @@ pub async fn status_lines(db: &Db, keys: &FieldKeys, slug: Option<&str>) -> Resu
             lines.push(VaultStatusLine {
                 scope: "vault",
                 tenant_id: owner.tenant_id(),
+                purpose: None,
                 key_id,
                 known,
                 rows,
             });
         }
+    }
+    if slug.is_none() {
+        lines.extend(super::module_keys::status_lines(db, keys).await?);
     }
     Ok(lines)
 }
@@ -206,6 +217,9 @@ pub async fn rewrap(
             }
         }
         remaining += within!(db, &owner, |tx| store::count_off_current(tx, &current.0).await?);
+    }
+    if slug.is_none() {
+        remaining += super::module_keys::rewrap(db, keys, out).await?;
     }
     Ok(remaining)
 }

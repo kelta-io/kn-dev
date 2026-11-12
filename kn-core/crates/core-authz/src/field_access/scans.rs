@@ -307,6 +307,8 @@ fn raw_sql_reads_are_the_checked_list() {
             "core-metadata/src/search_index.rs",
             "core-metadata/src/store.rs",
             "core-metadata/src/unique_constraints.rs",
+            // Spec p4/02 C2: the module signing key rows, a platform table no `/api` route serves.
+            "core-modules/src/keys.rs",
             // Spec p4/01 C15: the module stores; `/api` serves a version only as the
             // `module-versions` resource, which holds no tenant record field.
             "core-modules/src/store.rs",
@@ -345,6 +347,8 @@ fn raw_sql_reads_are_the_checked_list() {
             "kn-core/src/config_git/store.rs",
             "kn-core/src/edge.rs",
             "kn-core/src/edge/internal.rs",
+            // Spec p4/02 C3, C4: the key list and the rotation lock; neither serves a record field.
+            "kn-core/src/module_signing.rs",
             "kn-core/src/protection.rs",
             "kn-core/src/quota.rs",
             // Kn-dev spec p3/11 C15: `approval.submit` resolves a process name to its id; the

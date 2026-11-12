@@ -55,6 +55,8 @@ message_template
 migrate_once_step
 module_blob
 module_fetch_budget
+module_signing_key
+module_signing_key_rotation
 module_version
 module_version_file
 outbox
