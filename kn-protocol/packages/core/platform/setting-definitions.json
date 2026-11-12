@@ -882,6 +882,91 @@
       ],
       "exposure": "admin",
       "protected": true
+    },
+    {
+      "key": "modules.signing.rotation-days",
+      "label": "Module signing rotation period",
+      "description": "P4/02 C3: the background task rotates a module signing ring whose current key became current more than this many days ago.",
+      "category": "modules",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 365
+      },
+      "default": 30,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "modules.signing.min-rotation-interval-seconds",
+      "label": "Module signing minimum rotation interval",
+      "description": "P4/02 C3: a non-emergency rotation less than this many seconds after the ring's last rotation answers 409 ROTATION_TOO_SOON.",
+      "category": "modules",
+      "schema": {
+        "type": "integer",
+        "minimum": 10,
+        "maximum": 3600
+      },
+      "default": 60,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "modules.assertion.lifetime-seconds",
+      "label": "Module call assertion lifetime",
+      "description": "P4/02 C12: exp minus iat of a module call's signed assertion.",
+      "category": "modules",
+      "schema": {
+        "type": "integer",
+        "minimum": 10,
+        "maximum": 60
+      },
+      "default": 30,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "modules.jwks.max-age-seconds",
+      "label": "Module JWKS max age",
+      "description": "P4/02 C6: the Cache-Control max-age of GET /api/modules/.well-known/jwks.json.",
+      "category": "modules",
+      "schema": {
+        "type": "integer",
+        "minimum": 60,
+        "maximum": 3600
+      },
+      "default": 300,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "modules.principal-token.timeout-ms",
+      "label": "Module principal token timeout",
+      "description": "P4/02 C22: the deadline of core's grant request to kn-identity for an install's service token.",
+      "category": "modules",
+      "schema": {
+        "type": "integer",
+        "minimum": 500,
+        "maximum": 10000
+      },
+      "default": 2000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
     }
   ]
 }
