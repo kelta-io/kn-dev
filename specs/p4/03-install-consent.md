@@ -2,7 +2,7 @@
 
 > **Status:** ✅ Built 2026-11-12: kelta-io/kn-protocol#189 and #190 (the contracts);
 > kelta-io/kn-sdk-rust#76 (v0.28.1) and #77 (v0.28.2: the bounded tenant guard, B4);
-> kelta-io/kn-core#228 (unreleased: the next kn-core release carries it); the black-box case fixes
+> kelta-io/kn-core#228, first released in kn-core v0.53.0; the black-box case fixes
 > and this status in this spec's kn-dev PR. The 37 cases of `install-consent.spec.ts` and the
 > install-dependent cases of p4/02 passed on a local all-in-one Phase 4 test stack built from the
 > slice's kn-core (B12). Spec reviewed (Craig, 2026-11-11: "Auto-approve everything"; drafted
