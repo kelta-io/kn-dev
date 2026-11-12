@@ -94,6 +94,26 @@ has and writes the same line.
 3. If the cleared key was `current`, modules meet a new `kid`. They refetch the JWKS once on an
    unknown `kid` (M3), so calls continue.
 
+## Module calls and principal tokens
+
+Every module call is signed with the `module-call` ring's `current` key right before it is sent
+(`docs/modules.md`). A call that may use the API also carries the install's principal token, which
+core requests from kn-identity's internal listener with a grant request signed by the
+`principal-grant` ring (C19–C22).
+
+- `kn-core serve` needs `KN_IDENTITY_INTERNAL_URL` (kn-identity's internal listener, the one that
+  serves `GET /internal/jwks` to the edge) and `KELTA_AUTH_ISSUER_URI`; without either it exits `78`.
+  The all-in-one `kn serve` uses its loopback listener and refuses the variable.
+- A call fails with `MODULE_TOKEN_UNAVAILABLE` (transient: slices 04 and 05 retry it) when
+  kn-identity refuses, fails or does not answer within `modules.principal-token.timeout-ms`.
+  The call is never sent without its token. A `security` line `module_token.refused` names the
+  install, the principal and kn-identity's status.
+- `MODULE_SIGNING_UNAVAILABLE`: `platform.public-base-url` is blank (it is the assertion's
+  issuer), or the replica has no rings loaded.
+- Each replica caches a token until half its lifetime is left. It drops the token when the
+  principal changes (`kn.inval.principal.<userId>`, the background task `module token
+  invalidations`), when its NATS connection is lost, and on any `401` from kn-identity.
+
 ## Alerts
 
 | Signal | Means |
@@ -102,6 +122,7 @@ has and writes the same line.
 | `kn_module_signing_rotations_total{trigger="admin"}` or `{trigger="command"}` | A person rotated; the audit entry `module-signing-key.rotated` names them and the reason |
 | `security` line `module_signing.key_mismatch` | A row is refused; see above |
 | `security` line `module_signing.rotated` with `emergency=true` | An emergency rotation ran; check the incident |
+| `kn_module_principal_tokens_total{outcome="failed"}` rising | kn-identity refuses or does not answer the grant; check `module_token.refused` and kn-identity's `service_token.refused` |
 
 ## Settings
 

@@ -242,9 +242,31 @@ pub fn main() -> ExitCode {
                 Ok(url) => url,
                 Err(errors) => return config_errors(&errors),
             };
+            // Kn-dev spec p4/02 C22: a split serve requests principal tokens from kn-identity's
+            // internal listener, for the issuer of the principal's tenant.
+            let principal_tokens = match (crate::config::identity_internal_url_from_env(), issuer.as_ref()) {
+                (Ok(Some(identity_internal_url)), Some(issuer)) => crate::config::PrincipalTokens {
+                    identity_internal_url,
+                    issuer_base: issuer.as_str().to_owned(),
+                },
+                (Err(errors), _) => return config_errors(&errors),
+                (Ok(None), _) => {
+                    return config_errors(&crate::config::key_problem(
+                        crate::config::IDENTITY_INTERNAL_URL,
+                        "is required by serve".to_owned(),
+                    ));
+                }
+                (Ok(Some(_)), None) => {
+                    return config_errors(&crate::config::key_problem(
+                        crate::config::ISSUER_URI,
+                        "is required by serve".to_owned(),
+                    ));
+                }
+            };
             let outbound = crate::config::Outbound {
                 egress_roots,
                 notify_internal_url,
+                principal_tokens: Some(principal_tokens),
             };
             let segments = CoreSegments::new(issuer.as_ref().map(IssuerBase::path));
             kn_service::serve(crate::BUILD, &bootstrap, |b| {

@@ -231,13 +231,14 @@ pub(crate) fn outbound(notify: Option<url::Url>) -> crate::config::Outbound {
         Ok(roots) => crate::config::Outbound {
             egress_roots: Arc::new(roots),
             notify_internal_url: notify,
+            principal_tokens: None,
         },
         Err(e) => panic!("the test CA: {e}"),
     }
 }
 
 /// A TLS acceptor with the test-only `localhost` certificate (kn-egress's approach).
-fn localhost_acceptor() -> tokio_rustls::TlsAcceptor {
+pub(crate) fn localhost_acceptor() -> tokio_rustls::TlsAcceptor {
     use rustls_pki_types::pem::PemObject;
     let certs: Vec<rustls_pki_types::CertificateDer<'static>> =
         rustls_pki_types::CertificateDer::pem_slice_iter(include_bytes!("../tests/fixtures/localhost.test-only.pem"))

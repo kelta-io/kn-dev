@@ -322,6 +322,18 @@ pub(crate) fn service_observed(
     // by `ConfigChanged` on `module-signing-keys`.
     let module_rings = core_modules::signing::Rings::new(db.clone(), field_keys.clone());
     let dispatcher = module_rings.follow(dispatcher);
+    // Kn-dev spec p4/02 C11, C22: the module call client and its principal-token cache.
+    let (module_calls, module_token_invalidations) = match module_signing::calls::client(
+        &module_rings,
+        &settings,
+        &outbound,
+        &internal_token,
+        &nats,
+        settings::broadcast(&settings),
+    )? {
+        Some((calls, task)) => (Some(calls), Some(task)),
+        None => (None, None),
+    };
     let admission_token = internal_token.clone();
     let records = RecordsState::new(
         RecordGate::new(auth.clone(), db.clone())
@@ -478,7 +490,8 @@ pub(crate) fn service_observed(
         vault_emitter.clone(),
         settings.clone(),
         internal_token.clone(),
-    );
+    )
+    .with_calls(module_calls);
     let module_rotation = module_signing::rotation_task(
         module_rings.clone(),
         vault_emitter.clone(),
@@ -706,6 +719,9 @@ pub(crate) fn service_observed(
         service = service.startup_task(task);
     }
     for task in realtime_background {
+        service = service.background_task(task);
+    }
+    if let Some(task) = module_token_invalidations {
         service = service.background_task(task);
     }
     for step in lifecycle::shutdown_steps(db, nats) {

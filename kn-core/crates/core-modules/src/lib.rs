@@ -6,10 +6,12 @@
 //!   platform registry and a tenant's own versions ([`store`]), the `module-versions` routes
 //!   ([`api`]), the distribution's module seed ([`seed`]) and the `modules.*` settings
 //!   ([`settings`]).
-//! - Spec p4/02: the two signing rings in the vault ([`ring`], [`keys`], [`signing`]); service
-//!   principals and the signer of module calls follow.
+//! - Spec p4/02: the two signing rings in the vault ([`ring`], [`keys`], [`signing`]), the
+//!   signer and client of module calls ([`call`]) and the principal-token client ([`token`]);
+//!   service principals follow.
 
 pub mod api;
+pub mod call;
 pub mod fetch;
 pub mod keys;
 pub mod manifest;
@@ -19,6 +21,7 @@ pub mod seed;
 pub mod settings;
 pub mod signing;
 pub mod store;
+pub mod token;
 pub mod ui;
 
 use sha2::{Digest as _, Sha256};

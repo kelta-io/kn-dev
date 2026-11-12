@@ -44,6 +44,7 @@ use serde_json::{Map, Value, json};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
+pub mod calls;
 pub mod cli;
 
 /// The module JWKS (C6).
@@ -97,6 +98,17 @@ pub struct ModuleSigningState {
     pub(crate) emitter: Emitter,
     pub(crate) settings: Settings,
     pub(crate) token: Secret<String>,
+    /// The process's module call client (C11, C22); `None` without kn-identity's address.
+    #[allow(dead_code)] // slices p4/03 to p4/05 send their calls through it
+    pub(crate) calls: Option<core_modules::call::CallClient>,
+}
+
+impl ModuleSigningState {
+    /// The state with `calls` as the process's module call client.
+    pub fn with_calls(mut self, calls: Option<core_modules::call::CallClient>) -> Self {
+        self.calls = calls;
+        self
+    }
 }
 
 impl std::fmt::Debug for ModuleSigningState {
@@ -742,6 +754,7 @@ pub fn state(
         emitter,
         settings,
         token,
+        calls: None,
     }
 }
 

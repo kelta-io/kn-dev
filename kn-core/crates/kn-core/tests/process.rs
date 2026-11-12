@@ -34,6 +34,8 @@ fn valid_env(command: &mut Command, port: u16) -> &mut Command {
         )
         .env("SERVER_PORT", port.to_string())
         .env("KN_LOG", "warn")
+        .env("KELTA_AUTH_ISSUER_URI", "http://localhost:1/auth")
+        .env("KN_IDENTITY_INTERNAL_URL", "http://127.0.0.1:1")
 }
 
 /// The app role's `DATABASE_URL` for a test database.
@@ -191,6 +193,36 @@ fn a_malformed_issuer_base_alone_exits_78() {
         "{stderr}"
     );
     assert!(!stderr.contains("sekrit"), "printed a value:\n{stderr}");
+}
+
+/// Kn-dev spec p4/02 C22: a split serve needs kn-identity's internal listener and the issuer
+/// base, which the principal grant's `aud` names; without either it exits 78 and names it.
+#[test]
+fn serve_without_the_identity_url_or_the_issuer_exits_78() {
+    for (missing, line) in [
+        (
+            "KN_IDENTITY_INTERNAL_URL",
+            "config error: KN_IDENTITY_INTERNAL_URL: is required by serve",
+        ),
+        (
+            "KELTA_AUTH_ISSUER_URI",
+            "config error: KELTA_AUTH_ISSUER_URI: is required by serve",
+        ),
+    ] {
+        let mut command = kn_core();
+        valid_env(&mut command, free_port()).env_remove(missing);
+        let Output { status, stderr, .. } = command.output().unwrap();
+        let stderr = String::from_utf8(stderr).unwrap();
+        assert_eq!(status.code(), Some(78), "{missing}: {stderr}");
+        assert_eq!(
+            stderr
+                .lines()
+                .filter(|l| l.starts_with("config error: "))
+                .collect::<Vec<_>>(),
+            [line],
+            "{stderr}"
+        );
+    }
 }
 
 /// R15: a failure (here, a wrong password) exits non-zero; a config problem exits 78.

@@ -34,7 +34,11 @@ pub const ISSUER_URI: &str = "KELTA_AUTH_ISSUER_URI";
 /// accept them; the all-in-one `kn` lists them in its `DECLARED_VARS`.
 pub const VARS: ServiceVars = ServiceVars {
     service: "kn-core",
-    vars: &[kn_egress::EXTRA_CA_VAR, NOTIFY_INTERNAL_URL_VAR],
+    vars: &[
+        kn_egress::EXTRA_CA_VAR,
+        NOTIFY_INTERNAL_URL_VAR,
+        IDENTITY_INTERNAL_URL_VAR,
+    ],
 };
 
 /// The extra CA file's variable.
@@ -52,21 +56,48 @@ pub const NOTIFY_INTERNAL_URL_VAR: kn_config::VarSpec = kn_config::VarSpec {
     format: "private http:// or https:// URL of kn-notify's internal listener; in kn, its loopback listener",
 };
 
-/// The outbound values core reads once at startup (spec p3/05 C17, C22).
+/// kn-identity's internal listener, where core requests module principal tokens (kn-dev spec
+/// p4/02 C22). kn-identity's own `KN_IDENTITY_INTERNAL_PORT` names the port it listens on.
+pub const IDENTITY_INTERNAL_URL: &str = "KN_IDENTITY_INTERNAL_URL";
+
+/// [`IDENTITY_INTERNAL_URL`]: required by `kn-core serve` (missing exits `78`); the all-in-one
+/// `kn serve` hands over its loopback listener and refuses the variable.
+pub const IDENTITY_INTERNAL_URL_VAR: kn_config::VarSpec = kn_config::VarSpec {
+    name: IDENTITY_INTERNAL_URL,
+    required: false,
+    secret: false,
+    default: None,
+    format: "private http:// or https:// URL of kn-identity's internal listener; in kn, its loopback listener",
+};
+
+/// Where core requests module principal tokens (kn-dev spec p4/02 C20, C22).
+#[derive(Clone, Debug)]
+pub struct PrincipalTokens {
+    /// kn-identity's internal listener (`KN_IDENTITY_INTERNAL_URL`, or `kn serve`'s loopback).
+    pub identity_internal_url: Url,
+    /// The issuer base (`KELTA_AUTH_ISSUER_URI`): the grant's `aud` is `{it}/{slug}`.
+    pub issuer_base: String,
+}
+
+/// The outbound values core reads once at startup (spec p3/05 C17, C22; p4/02 C22).
 #[derive(Clone, Debug)]
 pub struct Outbound {
     /// The roots of every outbound TLS connection ([`egress_roots_from_env`]).
     pub egress_roots: std::sync::Arc<EgressRoots>,
     /// kn-notify's internal listener; `None` when this install runs no kn-notify.
     pub notify_internal_url: Option<Url>,
+    /// kn-identity's grant route and the issuer base; `None` in a process that makes no module
+    /// call, where every call that needs a token fails with `MODULE_TOKEN_UNAVAILABLE`.
+    pub principal_tokens: Option<PrincipalTokens>,
 }
 
 impl Outbound {
-    /// The webpki roots and no notify address.
+    /// The webpki roots, no notify address and no token client.
     pub fn webpki() -> Self {
         Self {
             egress_roots: std::sync::Arc::new(EgressRoots::webpki()),
             notify_internal_url: None,
+            principal_tokens: None,
         }
     }
 }
@@ -75,6 +106,25 @@ impl Outbound {
 /// `http`/`https` URL with a host and without userinfo, query or fragment. The problem never
 /// carries the value.
 pub fn notify_internal_url_from(value: Option<&str>) -> Result<Option<Url>, ConfigErrors> {
+    internal_url_from(NOTIFY_INTERNAL_URL, value)
+}
+
+/// `KN_IDENTITY_INTERNAL_URL` from `value`, by [`notify_internal_url_from`]'s rules.
+pub fn identity_internal_url_from(value: Option<&str>) -> Result<Option<Url>, ConfigErrors> {
+    internal_url_from(IDENTITY_INTERNAL_URL, value)
+}
+
+/// [`identity_internal_url_from`] on the process environment.
+pub fn identity_internal_url_from_env() -> Result<Option<Url>, ConfigErrors> {
+    match std::env::var(IDENTITY_INTERNAL_URL) {
+        Ok(value) => identity_internal_url_from(Some(&value)),
+        Err(VarError::NotPresent) => Ok(None),
+        Err(VarError::NotUnicode(_)) => Err(key_problem(IDENTITY_INTERNAL_URL, "is not valid UTF-8".to_owned())),
+    }
+}
+
+/// An internal listener's URL named `name`, from `value`.
+fn internal_url_from(name: &'static str, value: Option<&str>) -> Result<Option<Url>, ConfigErrors> {
     let Some(value) = value.map(str::trim).filter(|v| !v.is_empty()) else {
         return Ok(None);
     };
@@ -90,7 +140,7 @@ pub fn notify_internal_url_from(value: Option<&str>) -> Result<Option<Url>, Conf
             Ok(Some(url))
         }
         _ => Err(key_problem(
-            NOTIFY_INTERNAL_URL,
+            name,
             "must be a private http:// or https:// URL without userinfo, query or fragment".to_owned(),
         )),
     }
@@ -109,6 +159,7 @@ pub fn notify_internal_url_from_env() -> Result<Option<Url>, ConfigErrors> {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct IssuerBase {
     url: Url,
+    value: String,
 }
 
 impl IssuerBase {
@@ -136,7 +187,15 @@ impl IssuerBase {
         if value.ends_with('/') {
             return Err("must not end with a slash".into());
         }
-        Ok(Self { url })
+        Ok(Self {
+            url,
+            value: value.to_owned(),
+        })
+    }
+
+    /// The base as configured: the issuer of a tenant is `{it}/{slug}` (spec p1/09a).
+    pub fn as_str(&self) -> &str {
+        &self.value
     }
 
     /// The base's path, `""` when it has none (`https://auth.example.test`), else e.g. `/auth`.
@@ -371,6 +430,29 @@ mod tests {
         }
     }
 
+    /// Spec p4/02 C22: `KN_IDENTITY_INTERNAL_URL` (kn-identity's internal listener, for the
+    /// principal-token grant) is read like `KN_NOTIFY_INTERNAL_URL`; `serve` requires it.
+    #[test]
+    fn the_identity_internal_url_is_checked() {
+        assert_eq!(identity_internal_url_from(None).unwrap(), None);
+        assert_eq!(identity_internal_url_from(Some(" ")).unwrap(), None);
+        assert_eq!(
+            identity_internal_url_from(Some("http://kn-identity:8081"))
+                .unwrap()
+                .map(String::from),
+            Some("http://kn-identity:8081/".to_owned())
+        );
+        for bad in [
+            "kn-identity:8081",
+            "http://user:sekrit@kn-identity",
+            "http://kn-identity/?sekrit",
+        ] {
+            let errors = identity_internal_url_from(Some(bad)).unwrap_err();
+            assert_eq!(errors.0[0].variable, IDENTITY_INTERNAL_URL, "{bad}");
+            assert!(!errors.to_string().contains("sekrit"), "printed the value: {errors}");
+        }
+    }
+
     /// Spec p3/05 C22: `KN_TLS_EXTRA_CA_FILE` is a declared variable of kn-core; unset or blank
     /// gives the webpki roots; a file that cannot be read or holds no CA certificate refuses to
     /// start (`78`) naming the variable, never the path or the content.
@@ -379,7 +461,11 @@ mod tests {
         assert_eq!(kn_config::check_declared(&[VARS]), Vec::<String>::new());
         assert_eq!(
             VARS.vars.iter().map(|v| v.name).collect::<Vec<_>>(),
-            ["KN_TLS_EXTRA_CA_FILE", "KN_NOTIFY_INTERNAL_URL"]
+            [
+                "KN_TLS_EXTRA_CA_FILE",
+                "KN_NOTIFY_INTERNAL_URL",
+                "KN_IDENTITY_INTERNAL_URL"
+            ]
         );
         egress_roots_from(None).unwrap();
         egress_roots_from(Some("  ")).unwrap();
