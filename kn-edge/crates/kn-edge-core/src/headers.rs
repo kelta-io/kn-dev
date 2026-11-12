@@ -315,6 +315,35 @@ mod tests {
         assert!(!identity.contains(&"content-security-policy") && !identity.contains(&"referrer-policy"));
     }
 
+    /// kn-dev spec p4/02 C6: `cacheable` is the `api` profile without its caching headers, so a
+    /// public response (the module JWKS) keeps its own `Cache-Control`.
+    #[test]
+    fn cacheable_profile_leaves_caching_to_the_upstream() {
+        let profiles = Profiles::parse(&seeded(), &issuer_only()).unwrap();
+        let names = |profile: &str| -> Vec<String> {
+            let mut names: Vec<String> = profiles.headers(profile).iter().map(|(n, _)| n.to_string()).collect();
+            names.sort();
+            names
+        };
+        let api: Vec<String> = names("api")
+            .into_iter()
+            .filter(|n| n != "cache-control" && n != "pragma")
+            .collect();
+        assert_eq!(names("cacheable"), api);
+        let mut headers = HeaderMap::new();
+        headers.insert("cache-control", HeaderValue::from_static("public, max-age=300"));
+        headers.insert("etag", HeaderValue::from_static("\"k1\""));
+        profiles.apply("cacheable", &mut headers);
+        assert_eq!(headers["cache-control"], "public, max-age=300");
+        assert_eq!(headers["etag"], "\"k1\"");
+        assert!(headers.get("pragma").is_none());
+        assert_eq!(headers["x-content-type-options"], "nosniff");
+        assert_eq!(
+            headers["content-security-policy"],
+            "default-src 'none'; frame-ancestors 'none'"
+        );
+    }
+
     #[test]
     fn profile_replaces_upstream_value() {
         let profiles = Profiles::parse(&seeded(), &issuer_only()).unwrap();
