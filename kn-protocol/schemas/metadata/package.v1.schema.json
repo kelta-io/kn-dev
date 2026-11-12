@@ -32298,6 +32298,7 @@
       "immutableFields": [
         "key"
       ],
+      "moduleWrite": "host",
       "name": "credential-types",
       "naturalKey": [
         "key"
