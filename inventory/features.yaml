@@ -3494,8 +3494,9 @@
     - "kn-acc:api/tests/endpoints/modules-modules.spec.ts › Endpoints: /api/modules (installed modules) › PUT /api/modules/{moduleId}/x/**"
     - "kn-dev:acceptance/modules/tests/wasm-runtime.spec.ts"
     - "kn-dev:acceptance/modules/tests/module-routes.spec.ts"
+    - "kn-dev:acceptance/modules/tests/invocation.spec.ts"
   notes: |
-    planned: slice p4/04
+    planned: slice p4/04 (spec written 2026-11-12: actions as `flow-tools` rows of kind `module`, module tasks, module job types, install-scoped settings, the `modules.credential` read capability, one shared breaker per install)
     planned: slice p4/06
     planned: slice p4/11
     finding: module routes declare no permission; the circuit breaker is per pod.
