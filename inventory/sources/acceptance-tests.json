@@ -1108,7 +1108,7 @@
   {
     "id": "kn-dev:acceptance/modules/tests/install-consent.spec.ts",
     "file": "acceptance/modules/README.md",
-    "line": 188,
+    "line": 209,
     "suite": "acceptance/modules",
     "rows": [
       "core.modules.install-plan",
@@ -1117,9 +1117,19 @@
     "tags": []
   },
   {
+    "id": "kn-dev:acceptance/modules/tests/invocation.spec.ts",
+    "file": "acceptance/modules/README.md",
+    "line": 213,
+    "suite": "acceptance/modules",
+    "rows": [
+      "core.modules.invocation"
+    ],
+    "tags": []
+  },
+  {
     "id": "kn-dev:acceptance/modules/tests/module-routes.spec.ts",
     "file": "acceptance/modules/README.md",
-    "line": 191,
+    "line": 212,
     "suite": "acceptance/modules",
     "rows": [
       "core.modules.invocation"
@@ -1129,7 +1139,7 @@
   {
     "id": "kn-dev:acceptance/modules/tests/module-ui.spec.ts",
     "file": "acceptance/modules/README.md",
-    "line": 190,
+    "line": 211,
     "suite": "acceptance/modules",
     "rows": [
       "core.modules.ui-bundles",
@@ -1140,7 +1150,7 @@
   {
     "id": "kn-dev:acceptance/modules/tests/module-versions.spec.ts",
     "file": "acceptance/modules/README.md",
-    "line": 185,
+    "line": 206,
     "suite": "acceptance/modules",
     "rows": [
       "core.modules.registry"
@@ -1150,7 +1160,7 @@
   {
     "id": "kn-dev:acceptance/modules/tests/platform-registry.spec.ts",
     "file": "acceptance/modules/README.md",
-    "line": 186,
+    "line": 207,
     "suite": "acceptance/modules",
     "rows": [
       "core.modules.registry"
@@ -1160,7 +1170,7 @@
   {
     "id": "kn-dev:acceptance/modules/tests/service-principals.spec.ts",
     "file": "acceptance/modules/README.md",
-    "line": 187,
+    "line": 208,
     "suite": "acceptance/modules",
     "rows": [
       "core.modules.service-principals",
@@ -1171,7 +1181,7 @@
   {
     "id": "kn-dev:acceptance/modules/tests/wasm-runtime.spec.ts",
     "file": "acceptance/modules/README.md",
-    "line": 189,
+    "line": 210,
     "suite": "acceptance/modules",
     "rows": [
       "core.modules.invocation"

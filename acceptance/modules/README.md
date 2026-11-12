@@ -21,7 +21,9 @@ four files). Slice p4/06's 24 ([`specs/p4/06-module-routes.md`](../../specs/p4/0
 §6): `tests/module-routes.spec.ts` (module routes through the edge), below. Slice p4/11's 19, below. Slice p4/08's 20 ([`specs/p4/08-module-ui.md`](../../specs/p4/08-module-ui.md),
 §6): `tests/module-ui.spec.ts` (module UI files served from the app origin, the plan's UI checks,
 the module namespace, module components in the catalog and the UI manifest, and five browser
-cases). The other slice
+cases). Slice p4/04's 29 ([`specs/p4/04-invocation.md`](../../specs/p4/04-invocation.md), §6):
+`tests/invocation.spec.ts` (module actions in flows, async tasks, module jobs, settings, credential
+reads and health), below. The other slice
 extractors add theirs to `tests/`. The suite is in no gate list:
 earlier phases' gates leave later-phase cases out by rule, and slice p4/15 adds it to
 `acceptance/gate/p4.yaml` (with the gate runner image's `npm ci` of this suite and `env.sh`'s
@@ -176,6 +178,23 @@ npx playwright test --list           # the cases and their tags
 npx playwright test                  # against a Phase 4 test stack, with the variables above
 ```
 
+## Invocation (slice p4/04)
+
+`tests/invocation.spec.ts` installs a fixture module whose manifest declares `actions` and `jobs`
+and whose package holds their `flow-tools` and `job-types` rows, keyed `<moduleId>.<key>`
+([`support/invocation.ts`](support/invocation.ts): `publishInvocation`, `installInvocation`,
+`toolRow`, `jobTypeRow`, `settingsFile`). An action call reaches the module at
+`{base URL}/actions/{key}`, a job call at `{base URL}/jobs/{key}` and a health probe at
+`{base URL}/health`, so a case serves those paths in its install's space and reads what arrived with
+`actionCallsOf`, `jobCallsOf` and `healthCallsOf`; calls are verified with `support/module-call.ts`.
+`runTask` creates a manual flow of one task of the module's tool, launches it and returns the final
+run. The async cases answer `202`, wait until the run is `WAITING`, and complete the task as the
+install's principal, with the `Kn-Access-Token` the action call carried (`principalOf`). The
+credential cases create `github-token` credentials in tenant A (their secrets are run secrets) and
+read them with the token of the `installed` notice. The breaker case relies on the default
+`modules.breaker.failure-threshold` (5) and `modules.breaker.open-seconds` (30). They typecheck and
+list; none has run, since slice p4/04 is not built. The isolation case needs `TENANT_B_*`.
+
 ## Inventory rows
 
 Row ids from [`kn-dev/inventory/features.yaml`](https://github.com/kelta-io/kn-dev/blob/main/inventory/features.yaml)
@@ -191,3 +210,4 @@ reads this table as `kn-dev:acceptance/modules/<test>`.
 | `tests/wasm-runtime.spec.ts` | `core.modules.invocation` |
 | `tests/module-ui.spec.ts` | `core.modules.ui-bundles`, `sdk.plugin-sdk` |
 | `tests/module-routes.spec.ts` | `core.modules.invocation` |
+| `tests/invocation.spec.ts` | `core.modules.invocation` |
