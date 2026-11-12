@@ -590,9 +590,16 @@ test.describe('P4.03 install, consent, upgrade, uninstall', forSlice('p4/03'), (
   test('a package of a system collection or of record data is not allowed', async ({ request, moduleFixture }) => {
     // spec C7
     const scratch = await scratchWithField(request);
+    // A complete definition, so the version passes spec p4/01's structural check and the plan
+    // refuses the type.
+    const defined = collectionName();
     const definition: TreeFile = {
-      path: `collections/${collectionName()}.json`,
-      content: `${JSON.stringify({ name: 'acc_p403_system', fields: [] }, null, 2)}\n`,
+      path: `collections/${defined}.json`,
+      content: `${JSON.stringify(
+        { name: defined, displayName: 'A packaged definition', table: defined, fields: [{ name: 'label', type: 'STRING' }] },
+        null,
+        2,
+      )}\n`,
     };
     const served = await serve(request, moduleFixture, null, {
       packageFiles: [definition, records(scratch.name, [{ label: 'seeded' }])],
@@ -986,7 +993,9 @@ test.describe('P4.03 install, consent, upgrade, uninstall', forSlice('p4/03'), (
   });
 
   test("every upgrade is bound by the applying admin's grants", async ({ request, moduleFixture }) => {
-    // spec C25, D9: an upgrade with the same grants that moves the base URL is bounded like an install
+    // spec C25, D9: an upgrade with the same grants that moves the base URL is bounded like an
+    // install. Both spaces are on the fixture's one origin, so nothing widens (C25 counts an origin
+    // change only): the bound applies to every upgrade, widening or not.
     const scratch = await scratchWithField(request);
     const id = moduleId();
     const grants: ObjectGrant[] = [{ collection: scratch.name, actions: ['read'] }];
@@ -1000,7 +1009,8 @@ test.describe('P4.03 install, consent, upgrade, uninstall', forSlice('p4/03'), (
     const v2 = await serve(request, moduleFixture, moved, { id, version: '1.0.1', grants });
     const upgrading: PlanRequest = { operation: 'upgrade', installId, versionId: v2.versionId };
     const plan = await planOf(request, admin, upgrading);
-    expect(JSON.stringify(section(plan, 'consent').widened)).toContain('baseUrl');
+    expect(baseUrlOf(moved)).not.toBe(baseUrlOf(first));
+    expect(section(plan, 'consent').widened).toEqual([]);
     expectFinding(blockersOf(plan), 'CONSENT_EXCEEDS_CALLER');
     expectError(await applyOf(request, admin, upgrading, digestOf(plan)), 409, 'PLAN_BLOCKED');
     expect(noticesOf(moved)).toEqual([]);
