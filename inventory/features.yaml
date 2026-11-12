@@ -3497,6 +3497,7 @@
     - "kn-dev:acceptance/modules/tests/invocation.spec.ts"
   notes: |
     planned: slice p4/04 (spec written 2026-11-12: actions as `flow-tools` rows of kind `module`, module tasks, module job types, install-scoped settings, the `modules.credential` read capability, one shared breaker per install)
+    built: slice p4/04, the calls half (kn-core `core-modules` actions, jobs, tasks, settings, admission, health; `core-flow-runs` module tasks; `vault::module_read`). Not yet in a kn-core release; its black-box cases run in the Phase 4 gate. Left: spec p4/04 C16's uninstall rule.
     planned: slice p4/06
     planned: slice p4/11
     finding: module routes declare no permission; the circuit breaker is per pod.
