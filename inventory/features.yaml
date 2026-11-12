@@ -3533,6 +3533,7 @@
     - "harness:ExternalModuleInstallScenarioTest#deliversEventsAndPinsTheUiBundle"
     - "kn-acc:api/tests/endpoints/modules-modules.spec.ts › Endpoints: /api/modules (installed modules) › GET /api/modules/{moduleId}/ui-bundle.js"
     - "kn-acc:ui/tests/admin/plugins/plugins.spec.ts"
+    - "kn-dev:acceptance/modules/tests/module-ui.spec.ts"
   notes: |
     finding: module UI is same-origin today (the JAR signature is the whole trust model).
     planned: slice p4/08
@@ -7390,9 +7391,10 @@
   usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs:
     - "docs/authoring/api-plugin-sdk.md"
-  tests: []
+  tests:
+    - "kn-dev:acceptance/modules/tests/module-ui.spec.ts"
   notes: |
-    untestable: library surface; conformance is checked by kn-conformance against a stub module.
+    planned: slice p4/08
 
 - id: platform-ops.health-shutdown
   name: "Health endpoints and graceful shutdown"

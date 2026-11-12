@@ -184,7 +184,9 @@ code keeps calling `t(key)`.
 
 Reads need `VIEW_SETUP`, writes `CUSTOMIZE_APPLICATION` or `MODIFY_ALL_DATA`, like the other `ui-*`
 types. It is `kind: config`, with history, provenance, `ConfigChanged`, a JSON Schema and the round
-trip. Tenant-created keys start `tenant.` or `label.` (`message_key_reserved`). A tenant may edit a
+trip. Tenant-created keys start `tenant.` or `label.` (`message_key_reserved`); a module's own
+package apply may also create keys under `module.<moduleId>.`, with placeholders from its
+package (spec p4/08 C13). A tenant may edit a
 packaged row and may add a locale variant of a packaged key, as for `message-templates`. Count is a
 quota, `quota.ui-messages`, default 5,000.
 

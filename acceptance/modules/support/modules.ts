@@ -4,7 +4,8 @@
  *
  * `publishModule` serves one module version in a fresh space of the module fixture
  * (./module-fixture.mjs): its manifest `kn-module.json`, its package document `kn-package.json` and,
- * unless `ui: false`, a UI bundle `ui/ui-manifest.json` with one asset, every digest correct.
+ * unless `ui: false`, a UI bundle `ui/ui-manifest.json` with one asset (or the `uiBundle` a case
+ * wrote, support/ui.ts), every digest correct.
  * Options change what is served, so a case can make each fault of the spec's test map. The route
  * helpers below fetch, list and delete versions, and `Versions` deletes what a case stored.
  */
@@ -39,6 +40,15 @@ export interface TreeFile {
 
 export type FileKind = 'manifest' | 'package' | 'ui-manifest' | 'ui-asset';
 
+/**
+ * A UI bundle as a module serves it under `ui/` (spec p4/08: support/ui.ts writes them): its
+ * `ui-manifest.json` bytes and each asset, at a path relative to `ui/` (`assets/<name>.js`).
+ */
+export interface UiBundle {
+  readonly manifest: string;
+  readonly assets: readonly { readonly path: string; readonly body: string }[];
+}
+
 export interface ModuleOptions {
   /** The module id (default: a fresh `acc-…`). */
   readonly id?: string;
@@ -53,6 +63,8 @@ export interface ModuleOptions {
   readonly ui?: boolean;
   /** The UI manifest's `name` (default: the module id). */
   readonly uiName?: string;
+  /** Serves this UI bundle in place of the default one (spec p4/08; `uiName` is then unused). */
+  readonly uiBundle?: UiBundle;
   /** Changes the manifest after its digests are filled in, before it is served. */
   readonly manifest?: (manifest: Json) => Json;
   /** Replaces what a file answers. The manifest still pins the honest file's digest. */
@@ -114,6 +126,25 @@ export function packageDocument(id: string, files: readonly TreeFile[] = []): st
   return JSON.stringify({ formatVersion: 1, files: [packageJson, ...files] });
 }
 
+/** The default UI bundle: one block asset that imports nothing (spec p4/01's cases). */
+function defaultUiBundle(id: string, version: string, name: string): UiBundle {
+  const asset = `export function Widget() {\n  return null;\n}\n// ${id} ${version}\n`;
+  const assetFile = `assets/widget-${sha256Hex(asset).slice(0, 8)}.js`;
+  const manifest = JSON.stringify({
+    name,
+    version,
+    shared: {},
+    exposes: { [`${id}.widget`]: { kind: 'block', file: assetFile, export: 'Widget', imports: [] } },
+    files: { [assetFile]: sri(asset) },
+  });
+  return { manifest, assets: [{ path: assetFile, body: asset }] };
+}
+
+/** The SRI form of `bytes` (`ui-bundle-manifest.v1` `files`). */
+export function sriOf(bytes: string): string {
+  return sri(bytes);
+}
+
 /** Serves one module version in a fresh space of `fixture`. */
 export function publishModule(fixture: ModuleFixture, options: ModuleOptions = {}): Published {
   const id = options.id ?? moduleId();
@@ -129,20 +160,14 @@ export function publishModule(fixture: ModuleFixture, options: ModuleOptions = {
   let uiSha256: string | null = null;
   let ui: Json | undefined;
   if (options.ui !== false) {
-    const asset = `export function Widget() {\n  return null;\n}\n// ${id} ${version}\n`;
-    const assetFile = `assets/widget-${sha256Hex(asset).slice(0, 8)}.js`;
-    const uiManifest = JSON.stringify({
-      name: options.uiName ?? id,
-      version,
-      shared: {},
-      exposes: { [`${id}.widget`]: { kind: 'block', file: assetFile, export: 'Widget', imports: [] } },
-      files: { [assetFile]: sri(asset) },
-    });
-    uiSha256 = sha256Hex(uiManifest);
-    files.push({ kind: 'ui-manifest', path: UI_MANIFEST_PATH, sha256: uiSha256, bytes: size(uiManifest) });
-    files.push({ kind: 'ui-asset', path: `ui/${assetFile}`, sha256: sha256Hex(asset), bytes: size(asset) });
-    space.serve(UI_MANIFEST_PATH, options.serve?.['ui-manifest'] ?? { body: uiManifest });
-    space.serve(`ui/${assetFile}`, options.serve?.['ui-asset'] ?? { body: asset });
+    const bundle = options.uiBundle ?? defaultUiBundle(id, version, options.uiName ?? id);
+    uiSha256 = sha256Hex(bundle.manifest);
+    files.push({ kind: 'ui-manifest', path: UI_MANIFEST_PATH, sha256: uiSha256, bytes: size(bundle.manifest) });
+    space.serve(UI_MANIFEST_PATH, options.serve?.['ui-manifest'] ?? { body: bundle.manifest });
+    for (const asset of bundle.assets) {
+      files.push({ kind: 'ui-asset', path: `ui/${asset.path}`, sha256: sha256Hex(asset.body), bytes: size(asset.body) });
+      space.serve(`ui/${asset.path}`, options.serve?.['ui-asset'] ?? { body: asset.body });
+    }
     ui = { manifest: { path: UI_MANIFEST_PATH, sha256: uiSha256 } };
   }
 
