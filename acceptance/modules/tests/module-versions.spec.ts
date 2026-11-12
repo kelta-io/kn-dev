@@ -382,7 +382,7 @@ test.describe('P4.01 module versions', forSlice('p4/01'), () => {
       versions.add(admin, result);
       expect(result.status, show(result)).toBe(422);
       const errors = (Array.isArray(result.body.errors) ? result.body.errors : []) as { code?: string; meta?: Record<string, unknown> }[];
-      const match = errors.find((e) => e.code === 'INVALID_MANIFEST' && metaOf(e).path === invalid.path);
+      const match = errors.find((e) => e.code === 'INVALID_MANIFEST' && metaOf(e).pointer === invalid.path);
       expect(match, `INVALID_MANIFEST at "${invalid.path}" in ${show(result)}`).toBeDefined();
       expect(metaOf(match ?? {}).constraint).toBe(invalid.constraint);
       expect(published.space.requests().map((r) => r.path), 'nothing past the manifest is fetched').toEqual([
@@ -396,7 +396,7 @@ test.describe('P4.01 module versions', forSlice('p4/01'), () => {
     const published = publishModule(moduleFixture, { manifest: (m) => ({ ...m, protocolVersion: 1 }) });
     const result = await fetchVersion(request, admin, published.url);
     versions.add(admin, result);
-    expect(metaOf(expectError(result, 422, 'UNSUPPORTED_PROTOCOL_VERSION')).path).toBe('/protocolVersion');
+    expect(metaOf(expectError(result, 422, 'UNSUPPORTED_PROTOCOL_VERSION')).pointer).toBe('/protocolVersion');
   });
 
   test('a tenant fetch of a platform or system tier is 422 TIER_NOT_ALLOWED', async ({ request, moduleFixture }) => {
@@ -404,7 +404,7 @@ test.describe('P4.01 module versions', forSlice('p4/01'), () => {
       const published = publishModule(moduleFixture, { tier });
       const result = await fetchVersion(request, admin, published.url);
       versions.add(admin, result);
-      expect(metaOf(expectError(result, 422, 'TIER_NOT_ALLOWED')).path, tier).toBe('/tier');
+      expect(metaOf(expectError(result, 422, 'TIER_NOT_ALLOWED')).pointer, tier).toBe('/tier');
       expect(await versionsOf(request, admin, published.id)).toEqual([]);
     }
   });
@@ -413,14 +413,14 @@ test.describe('P4.01 module versions', forSlice('p4/01'), () => {
     const published = publishModule(moduleFixture, { manifest: (m) => ({ ...m, actions: [{ key: 'go', runtime: 'native' }] }) });
     const result = await fetchVersion(request, admin, published.url);
     versions.add(admin, result);
-    expect(metaOf(expectError(result, 422, 'RUNTIME_NOT_ALLOWED')).path).toBe('/actions/0/runtime');
+    expect(metaOf(expectError(result, 422, 'RUNTIME_NOT_ALLOWED')).pointer).toBe('/actions/0/runtime');
   });
 
   test('a kn- id is 422 MODULE_ID_RESERVED', async ({ request, moduleFixture }) => {
     const published = publishModule(moduleFixture, { id: moduleId('kn') });
     const result = await fetchVersion(request, admin, published.url);
     versions.add(admin, result);
-    expect(metaOf(expectError(result, 422, 'MODULE_ID_RESERVED')).path).toBe('/id');
+    expect(metaOf(expectError(result, 422, 'MODULE_ID_RESERVED')).pointer).toBe('/id');
     expect(await versionsOf(request, admin, published.id)).toEqual([]);
   });
 

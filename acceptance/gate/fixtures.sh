@@ -29,7 +29,10 @@
 # 2: tenant C (empty), Mailpit as the notification sink, short audit windows, tenant A's limited
 # author and PORTAL user. Phase 3 (spec p3/15 C18, §6 → Environment): the git tenant, which no
 # other case writes (its admin signs in at suite start, ./env.sh kn-automation), and
-# `github-stand-in:443` in net.egress.allowed-hosts, so kn-core reaches the GitHub stand-in.
+# `github-stand-in:443` in net.egress.allowed-hosts, so kn-core reaches the GitHub stand-in. Phase
+# 4 (spec p4/01 C24): `module-fixture:8443` there too, so kn-core fetches module versions from the
+# module fixture (acceptance/modules/support/module-fixture.mjs), and modules.fetch.max-per-minute
+# 600 (C24 (4)), so the suite's fetches stay under the per-tenant rate.
 #
 # Every password is random (16 bytes of /dev/urandom). The file is written once, at the end; a
 # failed step leaves no file and exits 1.
@@ -76,6 +79,7 @@ TENANT_C=gate-c
 TENANT_GIT=gate-git
 # Phase 3: the GitHub stand-in's API as kn-core reaches it (compose/github-stand-in.yaml).
 GITHUB_STAND_IN_HOST=github-stand-in:443
+MODULE_FIXTURE_HOST=module-fixture:8443
 A_LOGIN_NAME=gate-a-admin
 MEMBER_EMAIL=gate-member@example.test
 MINIMUM_EMAIL=gate-minimum@example.test
@@ -381,6 +385,12 @@ put_setting edge.audit.coalesce-seconds 10
 fi
 if ((KN_PHASE >= 3)); then
   allow_egress_host "$GITHUB_STAND_IN_HOST"
+fi
+if ((KN_PHASE >= 4)); then
+  allow_egress_host "$MODULE_FIXTURE_HOST"
+  # Spec p4/01 C24 (4): acceptance/modules fetches about 45 versions as one tenant in under a
+  # minute, past the seeded 30 a minute. Its rate case sets that tenant's own value to 1.
+  put_setting modules.fetch.max-per-minute 600
 fi
 put_setting edge.cors.allowed-origin-patterns "$(jq -cn --arg o "$CORS_ORIGIN" '[$o]')"
 status="$(api platform "$WORK/clients" GET "$PLATFORM_BASE" /api/admin/settings/identity.clients)"

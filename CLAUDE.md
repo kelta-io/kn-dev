@@ -373,14 +373,19 @@ spec p1/10) runs the edge in front of core and identity:
   settings (kn-core vendors the kn-edge package) and provision `KN_REVOCATIONS`.
 - Readiness waits for every startup task: core's, identity's and the edge's eight (settings,
   NATS subscriptions, tenants, route table, JWKS, revocation view, route policies, PROXY
-  settings). `kn::serve`'s tests check the edge's internal calls are served on the loopback
+  settings). Core's include `module registry seed` (spec p4/01 C23): not done until every version
+  of the distribution's module seed is in the platform registry with equal digests, and it names
+  `kn migrate` until then (`kn/tests/process.rs › serve_waits_for_the_module_seed`). `kn::serve`'s tests check the edge's internal calls are served on the loopback
   listener and its tasks are registered; `kn/tests/listeners.rs` checks all three listeners
   report the process's readiness and that the health listener serves nothing else.
 
 `kn migrate` is the all-in-one schema and stream writer (spec p1/02, p1/05): it applies
 `kn::migrations()` (core first, then each module in dependency order) and runs
 `kn::steps(nats)` in the same order (core's `provision-streams`, then
-`load-core-metadata-package`, `reconcile-collection-tables`,
+`load-core-metadata-package`, `seed-module-registry` (spec p4/01 C22: the distribution's module
+seed, kn-core `metadata/modules/`, as `origin: distribution` platform registry versions, then their
+packages' platform content; it replaced `load-system-module-packages`), `edge-routes`,
+`edge-route-policies`, `reconcile-collection-tables`,
 `warn-tenants-on-edge-segments` and `enqueue-search-reindex`, then identity's
 `provision-identity-buckets`), reading only the
 `DATABASE_*` and `NATS_*` values through `kn_core::migrate::run`. A service with a schema joins
@@ -706,6 +711,35 @@ docker compose -f compose.split.yaml -f compose.split.test.yaml -f compose.p2.ya
   and sources the config `github-stand-in-ca` from `KN_GATE_GITHUB_STAND_IN_CA`, which `gate.sh`
   reads from `github-stand-in/certs/ca.test-only.pem` from phase 3 and forwards to compose and the
   runner, as the role script and edge key are.
+
+## Phase 4 test stacks (`compose.p4.test.yaml`, `compose.split.p4.test.yaml`)
+
+Spec p4/01 C24: the module host's cases fetch module versions from the module fixture
+(`acceptance/modules/support/module-fixture.mjs`), an HTTPS server the Playwright worker runs for
+the one host `module-fixture` on port 8443. The overlays (`x-kn-phase: 4`) follow the Phase 3 test
+overlays:
+
+```bash
+GH_TOKEN=$(gh auth token) docker compose -f compose.yaml -f compose.test.yaml -f compose.p2.yaml \
+  -f compose.p3.test.yaml -f compose.p4.test.yaml up --build --wait
+docker compose -f compose.split.yaml -f compose.split.test.yaml -f compose.p2.yaml \
+  -f compose.split.p2.yaml -f compose.split.p3.yaml -f compose.split.p3.test.yaml \
+  -f compose.split.p4.test.yaml up --wait
+```
+
+- **Trust**: core's service (`kn`, both `kn-core` replicas) gets `KN_TLS_EXTRA_CA_FILE` naming the
+  compose config `test-ca-bundle`, `compose/test-ca-bundle.test-only.pem`: the GitHub stand-in's
+  CA, then the fixture's (`acceptance/modules/support/certs/ca.test-only.pem`), each permitting one
+  name. `kn/tests/compose.rs` checks the bundle is exactly those two files.
+- **Name**: `extra_hosts: ["module-fixture:host-gateway"]` on core's service, so the fixture on
+  this machine answers. In the gate, `compose.p4.gate.yaml` (all-in-one) and
+  `compose.split.p4.gate.yaml` (split, which `distribution.py stack-files` layers in place of the
+  shared gate overlay) reset it and take the bundle by content from `KN_GATE_TEST_CA_BUNDLE`; the
+  runner container joins the stack's network as `module-fixture` (spec p4/15 wires both in
+  `gate.sh`).
+- **Address**: `KN_PHASE=4` makes `scripts/stack-origin.sh` and `acceptance/gate/fixtures.sh` add
+  `module-fixture:8443` to `net.egress.allowed-hosts`, an exact host and port, keeping its entries.
+- No other compose file names `module-fixture` or the bundle (`kn/tests/compose.rs`).
 
 ## Gate stacks (`compose.gate.yaml`, `compose.split.gate.yaml`)
 

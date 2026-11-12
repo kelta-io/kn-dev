@@ -381,8 +381,10 @@ def gate_stack_files(root: Path, topology: str, phase: int) -> list[str]:
     last. From phase 3 (spec p3/16 C4) the phase's test overlay joins before its gate overlay:
     `compose.p<m>.test.yaml` (all-in-one) or `compose.split.p<m>.test.yaml` (split), so a test
     service such as the GitHub stand-in runs in the gate and never in a dev stack. Phase 2's
-    overlays are required; a later phase's are each optional. Every overlay present declares
-    `x-kn-phase: m`."""
+    overlays are required; a later phase's are each optional. A split stack layers
+    `compose.split.p<m>.gate.yaml` in place of the shared gate overlay when it exists (spec p4/01
+    C24: a gate overlay that changes a service only one topology runs). Every overlay present
+    declares `x-kn-phase: m`."""
     if topology not in ("all-in-one", "split") or type(phase) is not int or phase < 1:
         raise Problem("gate stack requires a known topology and positive phase")
     prefix = "compose" if topology == "all-in-one" else "compose.split"
@@ -393,7 +395,10 @@ def gate_stack_files(root: Path, topology: str, phase: int) -> list[str]:
             overlays.append(f"compose.split.p{minimum}.yaml")
         if minimum >= 3:
             overlays.append(f"{prefix}.p{minimum}.test.yaml")
-        overlays.append(f"compose.p{minimum}.gate.yaml")
+        gate = f"compose.p{minimum}.gate.yaml"
+        if topology == "split" and minimum >= 3 and (root / f"compose.split.p{minimum}.gate.yaml").exists():
+            gate = f"compose.split.p{minimum}.gate.yaml"
+        overlays.append(gate)
         for name in overlays:
             path = root / name
             if not path.exists() and minimum > 2:

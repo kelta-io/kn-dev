@@ -130,6 +130,32 @@ class ComposePhaseTest(unittest.TestCase):
             'compose.p2.yaml', 'compose.split.p2.yaml', 'compose.p2.gate.yaml',
             'compose.split.p3.yaml', 'compose.split.p3.test.yaml', 'compose.p3.gate.yaml'])
 
+    def test_a_split_gate_overlay_replaces_the_shared_one_in_the_split_stack(self):
+        # Spec p4/01 C24: compose.p4.gate.yaml changes `kn`, which the split stack does not run, so
+        # the split stack layers compose.split.p4.gate.yaml in its place.
+        self.phase_three_overlays()
+        for name in ('compose.p4.test.yaml', 'compose.split.p4.test.yaml', 'compose.p4.gate.yaml',
+                     'compose.split.p4.gate.yaml'):
+            (self.root / name).write_text('x-kn-phase: 4\nservices: {}\n')
+        self.assertEqual(d.gate_stack_files(self.root, 'all-in-one', 4)[7:],
+                         ['compose.p4.test.yaml', 'compose.p4.gate.yaml'])
+        self.assertEqual(d.gate_stack_files(self.root, 'split', 4)[9:],
+                         ['compose.split.p4.test.yaml', 'compose.split.p4.gate.yaml'])
+        # Without it, the split stack takes the shared one, as in phases 2 and 3.
+        (self.root / 'compose.split.p4.gate.yaml').unlink()
+        self.assertEqual(d.gate_stack_files(self.root, 'split', 4)[9:],
+                         ['compose.split.p4.test.yaml', 'compose.p4.gate.yaml'])
+        (self.root / 'compose.split.p4.gate.yaml').write_text('x-kn-phase: 3\nservices: {}\n')
+        with self.assertRaisesRegex(d.Problem, 'compose.split.p4.gate.yaml: phase overlay must declare x-kn-phase: 4'):
+            d.gate_stack_files(self.root, 'split', 4)
+
+    def test_this_checkouts_phase_4_stacks_are_the_specs(self):
+        self.assertEqual(d.gate_stack_files(d.ROOT, 'all-in-one', 4)[5:], [
+            'compose.p3.test.yaml', 'compose.p3.gate.yaml', 'compose.p4.test.yaml', 'compose.p4.gate.yaml'])
+        self.assertEqual(d.gate_stack_files(d.ROOT, 'split', 4)[6:], [
+            'compose.split.p3.yaml', 'compose.split.p3.test.yaml', 'compose.p3.gate.yaml',
+            'compose.split.p4.test.yaml', 'compose.split.p4.gate.yaml'])
+
     def test_a_phase_overlay_without_its_marker_is_refused(self):
         self.phase_three_overlays()
         for name in ('compose.p3.test.yaml', 'compose.split.p3.test.yaml', 'compose.p3.gate.yaml'):
