@@ -2,6 +2,7 @@
 // acceptance workflow runs. No stack: the fixture listens on loopback on a free port, and each
 // check connects with the test-only CA and the server name `module-fixture`.
 import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
 import { request } from 'node:https';
 import { after, before, describe, test } from 'node:test';
 
@@ -32,6 +33,57 @@ function get(urlPath, { method = 'GET', headers = {}, body } = {}) {
     req.on('error', reject);
     if (body !== undefined) req.write(body);
     req.end();
+  });
+}
+
+/** One masked client frame (RFC 6455 §5.3). */
+function clientFrame(opcode, payload) {
+  const mask = randomBytes(4);
+  const masked = Buffer.from(payload);
+  for (let i = 0; i < masked.length; i += 1) masked[i] ^= mask[i % 4];
+  return Buffer.concat([Buffer.from([0x80 | opcode, 0x80 | masked.length]), mask, masked]);
+}
+
+/** Opens a WebSocket to the fixture; resolves with the handshake's status, headers and socket. */
+function openSocket(urlPath, protocols) {
+  return new Promise((resolve, reject) => {
+    const req = request({
+      host: '127.0.0.1',
+      port: fixture.port,
+      path: urlPath,
+      servername: 'module-fixture',
+      ca: fixture.caPem,
+      headers: {
+        Connection: 'Upgrade',
+        Upgrade: 'websocket',
+        'Sec-WebSocket-Version': '13',
+        'Sec-WebSocket-Key': randomBytes(16).toString('base64'),
+        'Sec-WebSocket-Protocol': protocols.join(', '),
+      },
+    });
+    req.on('upgrade', (res, socket) => resolve({ status: res.statusCode, headers: res.headers, socket }));
+    req.on('response', (res) => {
+      res.resume();
+      resolve({ status: res.statusCode, headers: res.headers, socket: null });
+    });
+    req.on('error', reject);
+    req.end();
+  });
+}
+
+/** The next whole server frame on `socket`: its opcode and payload. */
+function nextFrame(socket) {
+  return new Promise((resolve) => {
+    let buffered = Buffer.alloc(0);
+    const onData = (chunk) => {
+      buffered = Buffer.concat([buffered, chunk]);
+      if (buffered.length < 2) return;
+      const length = buffered[1] & 0x7f;
+      if (buffered.length < 2 + length) return;
+      socket.off('data', onData);
+      resolve({ opcode: buffered[0] & 0x0f, payload: buffered.subarray(2, 2 + length) });
+    };
+    socket.on('data', onData);
   });
 }
 
@@ -142,5 +194,33 @@ describe('the fixture', () => {
     assert.equal(res.headers['content-type'], 'application/wasm');
     assert.equal(res.headers['content-length'], '4');
     assert.equal(res.body.length, 0);
+  });
+
+  test('accepts a WebSocket with the subprotocol it is told to pick and echoes messages', async () => {
+    const space = fixture.space('socket');
+    space.serveSocket('routes/live', { protocol: 'echo.v1' });
+    const opened = await openSocket(`${space.prefix}routes/live?x=1`, ['other.v1', 'echo.v1']);
+    assert.equal(opened.status, 101);
+    assert.equal(opened.headers['sec-websocket-protocol'], 'echo.v1');
+    const [recorded] = space.requests();
+    assert.equal(recorded.path, `${space.prefix}routes/live`);
+    assert.equal(recorded.query, '?x=1');
+    assert.equal(recorded.headers['sec-websocket-protocol'], 'other.v1, echo.v1');
+    opened.socket.write(clientFrame(0x1, Buffer.from('hello', 'utf8')));
+    const echoed = await nextFrame(opened.socket);
+    assert.equal(echoed.opcode, 0x1);
+    assert.equal(echoed.payload.toString('utf8'), 'hello');
+    opened.socket.write(clientFrame(0x8, Buffer.from([0x03, 0xe8])));
+    const closed = await nextFrame(opened.socket);
+    assert.equal(closed.opcode, 0x8);
+    assert.deepEqual([...closed.payload], [0x03, 0xe8]);
+    opened.socket.destroy();
+  });
+
+  test('refuses a handshake on a path that takes none, or when told to', async () => {
+    const space = fixture.space('no-socket');
+    space.serveSocket('routes/closed', { status: 403 });
+    assert.equal((await openSocket(`${space.prefix}routes/missing`, ['echo.v1'])).status, 404);
+    assert.equal((await openSocket(`${space.prefix}routes/closed`, ['echo.v1'])).status, 403);
   });
 });

@@ -6,7 +6,7 @@ module routes, module UI and the wasm sandbox. Kelta Next only. Every case is de
 `forSlice('p4/NN')` (`support/slices.ts`, the same file as every suite's), so it is tagged `@p4-NN`
 and skips until the stack under test has built that slice.
 
-**Status (2026-11-11):** the module fixture and the cases of five specified slices, which skip
+**Status (2026-11-11):** the module fixture and the cases of six specified slices, which skip
 until each is built. Slice p4/01's 47 ([`specs/p4/01-manifest-registry.md`](../../specs/p4/01-manifest-registry.md),
 §6): `tests/module-versions.spec.ts` (a tenant admin's fetch by URL) and
 `tests/platform-registry.spec.ts` (the platform registry). p4/01 is built, and its 47 passed on a
@@ -14,7 +14,9 @@ local all-in-one Phase 4 test stack (`KN_PHASE=4 KN_SLICES=p4/01`). Slice p4/02'
 (`tests/service-principals.spec.ts`; the 9 that need an install also wait for p4/03). Slice p4/03's
 37 ([`specs/p4/03-install-consent.md`](../../specs/p4/03-install-consent.md), §6):
 `tests/install-consent.spec.ts` (the plan, consent and apply; lifecycle notices; enable, disable,
-upgrade and uninstall). Slice p4/11's 19, below. Slice p4/08's 20 ([`specs/p4/08-module-ui.md`](../../specs/p4/08-module-ui.md),
+upgrade and uninstall). Slice p4/06's 24 ([`specs/p4/06-module-routes.md`](../../specs/p4/06-module-routes.md),
+§6): `tests/module-routes.spec.ts` (module routes through the edge; the 23 that need an install also
+wait for p4/03), below. Slice p4/11's 19, below. Slice p4/08's 20 ([`specs/p4/08-module-ui.md`](../../specs/p4/08-module-ui.md),
 §6): `tests/module-ui.spec.ts` (module UI files served from the app origin, the plan's UI checks,
 the module namespace, module components in the catalog and the UI manifest, and five browser
 cases). The other slice
@@ -35,8 +37,8 @@ p4/03's, in [`support/installs.ts`](support/installs.ts)), and the stub builds v
 
 As [`support/api.ts`](support/api.ts) documents: `API_BASE_URL` and `API_TOKEN` (a tenant A admin
 without the platform-admin grant), optionally `MEMBER_TOKEN`, `TENANT_B_BASE_URL` with
-`TENANT_B_TOKEN`, `PLATFORM_BASE_URL` with `PLATFORM_TOKEN` (a platform admin's session), and
-`KN_PHASE` / `KN_SLICES` (`support/slices.ts`). The module fixture reads `MODULE_FIXTURE_ORIGIN`,
+`TENANT_B_TOKEN`, `PLATFORM_BASE_URL` with `PLATFORM_TOKEN` (a platform admin's session),
+`CORS_ORIGIN` (slice p4/06's preflight case), and `KN_PHASE` / `KN_SLICES` (`support/slices.ts`). The module fixture reads `MODULE_FIXTURE_ORIGIN`,
 `MODULE_FIXTURE_PORT` and `MODULE_FIXTURE_BIND` (below).
 
 Slice p4/02's cases (`tests/service-principals.spec.ts`) also read, optionally, `MODULE_ISSUER` (the
@@ -99,19 +101,36 @@ at `API_BASE_URL`'s origin with no credentials. The tampered-file case swaps the
 browser (`page.route`), since the stack serves only bytes it pinned. The namespace cases use a
 tenant version with no UI, so they need no `PLATFORM_*`.
 
+## Module routes (slice p4/06)
+
+`tests/module-routes.spec.ts` installs a fixture module whose package holds a `module-routes.json`
+([`support/routes.ts`](support/routes.ts): `routesFile`, `installRoutesModule`). A route call reaches
+the module at `{base URL}/routes{rest}` (spec p4/06 C14), so a case serves `routes/…` in its install's
+space and reads what arrived with `routeCallsOf(space)`; every received call is verified with
+`support/module-call.ts` (M1–M12) and its `route` claim checked. `routeCall` sends one request to
+`{API_BASE_URL}/modules/<moduleId>{rest}` through the edge and follows no redirect; `readStream`
+reads an `sse` route chunk by chunk with each chunk's arrival time; `openRouteSocket` opens a `ws`
+route as a browser does, the access token as the `kn.bearer.` subprotocol entry (spec p2/02 E2).
+The module fixture answers WebSocket handshakes on the paths a case gives `serveSocket` and echoes
+messages. The permission case needs `MEMBER_TOKEN`, the isolation case `TENANT_B_*`, and the preflight
+case `CORS_ORIGIN` (an origin the stack's CORS settings allow for tenant A, as `acceptance/edge/`).
+`errorMetaOf` reads an error's `meta` (`reason`).
+
 ## The module fixture
 
 [`support/module-fixture.mjs`](support/module-fixture.mjs) is a small HTTPS server in the Playwright
 worker's own process. It serves the files of the module versions the cases make (a manifest, a
 package, a UI bundle, a wasm component, any file) at URLs the stack fetches, and records every
-request it receives, so a case can check what the stack sent and how often. Slices p4/01, p4/02 and
-p4/11 share it; no case reaches the internet.
+request it receives, so a case can check what the stack sent and how often. Slices p4/01, p4/02,
+p4/03, p4/06 and p4/11 share it; no case reaches the internet.
 
 - **Use it** through the worker fixture `moduleFixture` of [`support/test.ts`](support/test.ts): a
   case takes `moduleFixture.space('<label>')`, a path prefix no other case or run uses, and serves
   files (`FixtureResponse`) or handlers below it. A response can also carry a fault: a status, a
   content type (or none), a redirect, a delay, a trickled body, a body of any size that is never
-  held in memory, a missing `Content-Length`. Every other path answers `404`. Types:
+  held in memory, a missing `Content-Length`. `serveSocket` accepts a WebSocket handshake on a path
+  (with the subprotocol a case picks, or a refusal) and echoes each message, ping and close. Every
+  other path answers `404`. Types:
   [`support/module-fixture.d.mts`](support/module-fixture.d.mts).
 - **TLS.** The fixture serves the committed test-only leaf for the one host `module-fixture`
   (`support/certs/`). Its CA's name constraint permits only that name, and its private key was
@@ -169,3 +188,4 @@ reads this table as `kn-dev:acceptance/modules/<test>`.
 | `tests/install-consent.spec.ts` | `core.modules.install-plan`, `core.modules.registry` |
 | `tests/wasm-runtime.spec.ts` | `core.modules.invocation` |
 | `tests/module-ui.spec.ts` | `core.modules.ui-bundles`, `sdk.plugin-sdk` |
+| `tests/module-routes.spec.ts` | `core.modules.invocation` |

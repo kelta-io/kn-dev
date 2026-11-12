@@ -72,7 +72,7 @@ Out of scope, owned elsewhere:
   guest access (`core.authz.guest-access`), the tenant-compiled Cedar policy sets (the policy
   compiler).
 - **Later:** custom domains (`edge.custom-domain-routing`), geo enrichment (`edge.geo`), module
-  routes (the module host, Phase 3), TLS termination in the edge (Q9).
+  routes (Phase 4: spec [p4/06](../p4/06-module-routes.md), per tenant in the tenant document, routed to core), TLS termination in the edge (Q9).
 - **Slice 09b:** the markers kn-identity writes (`j.<jti>` in `KN_REVOCATIONS`, through the
   outbox; Q5 as decided). (review 2026-11-01, finding 26) This slice declares the bucket.
 - **Slice 11:** the shell's own routes and its CSP profile values (What other slices get).
@@ -171,8 +171,8 @@ it as a slug) and makes a slug-less API call `404` `NOT_FOUND` (C4).
 
 `kn migrate` applies each system package's `routes` like its settings (spec 04 Q5): it
 replaces the owner's set in the platform table `edge_route` (X1) and emits one platform event,
-`kn.config.edge-routes.changed` (spec 05 C27). In Phase 1, `migrate` is the only writer. The
-module host becomes the second writer in Phase 3. (review 2026-11-01, finding 9) After it
+`kn.config.edge-routes.changed` (spec 05 C27). `migrate` is the only writer: module routes are not `edge_route` rows. They are
+per install, in the edge's tenant document, and target `kn-core` (spec [p4/06](../p4/06-module-routes.md) C8, C12). (review 2026-11-01, finding 9) After it
 replaces the owner's set, and in the same transaction, `migrate` runs the table validator
 (Validation) on the whole resulting table and bumps the table's `version` (Feed). A refused
 table fails the migration and commits nothing, so no edge pod can meet a table it would
@@ -190,7 +190,7 @@ The JSON Schema is `kn-protocol/schemas/internal/edge-route.v1.json` (§7).
 | `tenant` | boolean | `true`: the first segment after the base is the slug. |
 | `path` | string | The pattern after the base and the slug. Segments are literals or `*` (one segment); a final `**` matches any rest, none included. `/` alone matches only the empty rest. |
 | `methods` | array of methods, or absent | Absent: `GET`, `HEAD`, `POST`, `PUT`, `PATCH`, `DELETE`, `OPTIONS`. |
-| `target` | `{service}` or `{handler}` | `service`: an upstream name; (review 2026-11-01, finding 9) an enum of the schema (Phase 1: `kn-core`, `kn-identity`, (spec 11 review 2026-11-01, X20) `kn-shell`; the module host widens it in Phase 3). `handler`: an edge-local handler, also an enum (`robots`, `not-found`; (spec 11 review 2026-11-01) `root` is gone with `/`). |
+| `target` | `{service}` or `{handler}` | `service`: an upstream name; (review 2026-11-01, finding 9) an enum of the schema (Phase 1: `kn-core`, `kn-identity`, (spec 11 review 2026-11-01, X20) `kn-shell`; closed: module routes target `kn-core`, which calls the module (spec [p4/06](../p4/06-module-routes.md))). `handler`: an edge-local handler, also an enum (`robots`, `not-found`; (spec 11 review 2026-11-01) `root` is gone with `/`). |
 | `auth` | `public` \| `optional` \| `required` \| `guest` (spec p2/25) | Credentials. |
 | `permission` | string or absent | The system permission a principal needs (Route check). Not allowed on a `public` route. |
 | `tags` | array of strings | Inputs to the route policies (Phase 1: `admin`). |
@@ -296,7 +296,7 @@ no address is a deployment fault, and it keeps the edge not ready (startup task 
 - `GET /internal/edge-routes` on core (`KN_INTERNAL_TOKEN`, spec 04 Q6) answers
   `{"version": <int>, "routes": [ … ]}`. `version` grows with every change to `edge_route`.
   (review 2026-11-01, finding 9) It is a counter in the one-row platform table
-  `edge_route_version`, bumped in `migrate`'s transaction (and in the module host's, Phase 3)
+  `edge_route_version`, bumped in `migrate`'s transaction
   together with the change it counts.
 - The edge loads it at startup (a startup task). On every `kn.config.edge-routes.>` delivery
   and on `reloaded` it loads the whole table again. The handler is the only place the route
