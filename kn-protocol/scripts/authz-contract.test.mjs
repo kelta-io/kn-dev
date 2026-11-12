@@ -157,9 +157,15 @@ test('owner, guest and portal policies validate strictly against the record sche
 
 test('guest route policy document field is optional, closed and names a profile', async () => {
   const doc = JSON.parse(await readFile(new URL('../schemas/internal/tenant-edge-route-policies.v1.schema.json', import.meta.url)));
-  const check = ajv.compile({ ...doc, $id: undefined, examples: undefined });
-  const example = doc.examples[0];
-  assert.equal(check(example), true, 'an old document without guest stays valid');
+  // `moduleRoutes` (kn-dev spec p4/06 C8) names the edge route schema, so that schema is loaded
+  // and the document is compiled without its `$id` through the absolute reference.
+  const edgeRoute = JSON.parse(await readFile(new URL('../schemas/internal/edge-route.v1.schema.json', import.meta.url)));
+  if (!ajv.getSchema(edgeRoute.$id)) ajv.addSchema(edgeRoute);
+  const anonymous = JSON.stringify({ ...doc, $id: undefined, examples: undefined }).replaceAll('"edge-route.v1.schema.json#', `"${edgeRoute.$id}#`);
+  const check = ajv.compile(JSON.parse(anonymous));
+  const { moduleRoutes, ...example } = doc.examples[0];
+  assert.equal(check(example), true, 'an old document without guest or moduleRoutes stays valid');
+  assert.equal(check({ ...example, moduleRoutes }), true);
   const guest = { enabled: true, profileId: example.tenantId };
   assert.equal(check({ ...example, guest }), true);
   assert.equal(check({ ...example, guest: { enabled: true } }), false);

@@ -207,6 +207,23 @@
         "disclosure": { "type": ["string", "null"], "maxLength": 2000, "description": "Spec p4/11's disclosure for a capability with `reads` (\"This module's messages may include what it reads from: …\"), and for `*` that it covers every user collection, including ones added later; null otherwise." }
       }
     },
+    "routeCapability": {
+      "type": "object",
+      "required": ["kind", "key", "path", "methods", "routeKind", "auth", "permission"],
+      "additionalProperties": false,
+      "description": "One module route the install serves (kn-dev spec p4/06 C5, Annex B): an entry of the version's `module-routes.json`, registered by the routes contributor. The admin consents to each: its callers make the module act with the principal's grants.",
+      "properties": {
+        "kind": { "const": "route" },
+        "key": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,55}$", "description": "The entry's `key`." },
+        "path": { "type": "string", "maxLength": 512, "description": "The public path below the tenant's slug: `/modules/<moduleId>` followed by the entry's path." },
+        "methods": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "enum": ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"] } },
+        "routeKind": { "enum": ["http", "sse", "ws"] },
+        "auth": { "enum": ["required", "public"] },
+        "permission": { "type": ["string", "null"], "pattern": "^[A-Z][A-Z0-9_]{0,99}$", "description": "The permission a caller needs; null on a `public` route. One that resolves in neither the tenant's catalog nor the package is the blocker `PERMISSION_UNKNOWN` (`meta.file` `module-routes.json`, `pointer` `/routes/<n>/permission`)." },
+        "disclosure": { "type": "string", "maxLength": 2000, "description": "On a `public` route: \"Anyone can call this route without signing in. The module answers it with its own grants, and receives each caller's address and request headers.\" On a route whose permission is `API_ACCESS`: \"Every user who can use the API can call this route. The module answers it with its own grants.\" Absent otherwise." }
+      }
+    },
+    "capabilityKind": { "enum": ["hook", "validator", "action", "job", "route"], "description": "The kinds an apply row's `capabilities` name (`tenant-module-apply.v1`)." },
     "setting": {
       "type": "object",
       "required": ["key", "displayName", "default", "set", "value", "dropped"],
@@ -263,7 +280,8 @@
       "description": "One way an upgrade gives the module more than the installed version had (C25).",
       "properties": {
         "kind": { "enum": ["system", "object", "field", "capability", "egress", "credential", "requires", "ui", "baseUrl", "source"] },
-        "pointer": { "$ref": "#/$defs/pointer", "description": "Into the new version's manifest." },
+        "pointer": { "$ref": "#/$defs/pointer", "description": "Into the new version's manifest, or into `file` when the widening names one." },
+        "file": { "const": "module-routes.json", "description": "(kn-dev spec p4/06 C6) Present on a route's widening (`kind: capability`, `pointer` `/routes/<n>` into the new version's `module-routes.json`): an added route, a route that becomes `public`, a changed `permission`, an added method, a changed `kind` or a changed `path`. `before` and `after` hold the members that changed (`before` null for an added route). A removed route or method and a changed `timeoutMs` or `maxBodyBytes` do not widen." },
         "before": { "description": "The installed version's value (null when it had none)." },
         "after": { "description": "The new version's value (null when it has none)." }
       }
@@ -285,7 +303,7 @@
             "fields": { "type": "array", "items": { "$ref": "#/$defs/fieldGrant" } }
           }
         },
-        "capabilities": { "type": "array", "items": { "$ref": "#/$defs/capability" } },
+        "capabilities": { "type": "array", "items": { "oneOf": [{ "$ref": "#/$defs/capability" }, { "$ref": "#/$defs/routeCapability" }] }, "description": "Each capability a contributor registers: spec p4/11's hooks and validators, kn-dev spec p4/04's actions and jobs, and kn-dev spec p4/06's routes (`kind: route`)." },
         "egress": {
           "type": "array",
           "uniqueItems": true,

@@ -32,6 +32,7 @@
   "https://schemas.kelta.io/kn-protocol/schemas/metadata/picklist-options.v1.schema.json": "PicklistOptions",
   "https://schemas.kelta.io/kn-protocol/schemas/metadata/rollup.v1.schema.json": "RollupDefinition",
   "https://schemas.kelta.io/kn-protocol/schemas/module/manifest.v2.schema.json": "ModuleManifest",
+  "https://schemas.kelta.io/kn-protocol/schemas/module/module-routes.v1.schema.json": "ModuleRoutesFile",
   "https://schemas.kelta.io/kn-protocol/schemas/module/module-version.v1.schema.json": "ModuleVersion",
   "https://schemas.kelta.io/kn-protocol/schemas/modules/lifecycle-notice.v1.schema.json": "LifecycleNotice",
   "https://schemas.kelta.io/kn-protocol/schemas/modules/tenant-module-apply.v1.schema.json": "TenantModuleApply",

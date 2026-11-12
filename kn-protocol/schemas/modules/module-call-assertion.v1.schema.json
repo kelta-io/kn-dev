@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/modules/module-call-assertion.v1.schema.json",
   "title": "Module call assertion v1 (header and claims)",
-  "description": "The JWT core signs for one module call and sends as `Authorization: Bearer` (kn-dev spec p4/02 C7, C8): a compact JWS whose JOSE header is `$defs/header` and whose payload is `$defs/claims`, signed ES256 with the `module-call` ring's `current` key and verifiable against `{iss}/.well-known/jwks.json`. A new assertion is signed for each call (a retry is a new call). A module verifies it with the checks M1–M13 of `module/openapi.yaml` → Authenticating the platform, in order; `schemas/modules/module-call-vectors.json` carries a fixed key, requests, assertions and the expected result of each check. Not the edge's internal `Kn-Assertion`.",
+  "description": "The JWT core signs for one module call and sends as `Authorization: Bearer` (kn-dev spec p4/02 C7, C8): a compact JWS whose JOSE header is `$defs/header` and whose payload is `$defs/claims`, signed ES256 with the `module-call` ring's `current` key and verifiable against `{iss}/.well-known/jwks.json`. A new assertion is signed for each call (a retry is a new call). A module verifies it with the checks M1–M14 of `module/openapi.yaml` → Authenticating the platform, in order (M14, kn-dev spec p4/06 C15: the `route` claim is present exactly on a call at or below `{base path}/routes`); `schemas/modules/module-call-vectors.json` carries a fixed key, requests, assertions and the expected result of each check. Not the edge's internal `Kn-Assertion`.",
   "type": "object",
   "required": ["header", "claims"],
   "additionalProperties": false,
@@ -24,13 +24,24 @@
     },
     "caller": {
       "type": "object",
-      "description": "The user whose action caused the call (C8): information for the module, no authority. The call's token is the principal's whoever caused it. Slices p4/04–p4/07 decide which calls set it.",
+      "description": "The user whose action caused the call (C8): information for the module, no authority. The call's token is the principal's whoever caused it. Slices p4/04–p4/07 decide which calls set it. On a route call (kn-dev spec p4/06 C14) it is set on a `required` route, as `{sub, user_type}` with no `source`, and absent on a `public` one.",
       "required": ["sub", "user_type"],
       "additionalProperties": false,
       "properties": {
         "sub": { "type": "string", "format": "uuid" },
         "user_type": { "enum": ["INTERNAL", "PORTAL", "SERVICE"] },
         "source": { "type": "string", "pattern": "^[a-z][a-z0-9_-]{0,31}$", "description": "An open set: `initiator`, `run_as`, `owner` on a flow's action; absent off a flow." }
+      }
+    },
+    "route": {
+      "type": "object",
+      "description": "On a route call and only there (kn-dev spec p4/06 C14, C15): the call core makes for one request to a module route, whose path is `{base path}/routes` or below it. A module checks that binding as M14: a call on such a path without `route`, or a call with `route` on any other path, is `401`. On a route call the body, query and headers are the caller's input: on a `public` route, anyone's.",
+      "required": ["key", "url"],
+      "additionalProperties": false,
+      "properties": {
+        "key": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,55}$", "description": "The matched entry's `key` in the version's `module-routes.json`." },
+        "url": { "type": "string", "format": "uri", "maxLength": 16384, "description": "The public URL the caller used: `{platform.public-base-url}` followed by the request target (`/{slug}/modules/{moduleId}{rest}` and `?` and the raw query when there is one). For signature schemes that sign the URL." },
+        "client": { "type": "string", "maxLength": 64, "description": "The client address the edge resolved. Only on a `public` route, where the claims carry no `caller`; a `required` route's module never gets the user's address." }
       }
     },
     "claims": {
@@ -53,7 +64,8 @@
         "iat": { "type": "integer", "minimum": 0 },
         "exp": { "type": "integer", "minimum": 0, "description": "`iat + modules.assertion.lifetime-seconds` (10–60, default 30)." },
         "jti": { "type": "string", "format": "uuid", "description": "A random UUIDv4, new for each call." },
-        "caller": { "$ref": "#/$defs/caller" }
+        "caller": { "$ref": "#/$defs/caller" },
+        "route": { "$ref": "#/$defs/route" }
       }
     }
   },
@@ -75,6 +87,26 @@
         "iat": 1762851600,
         "exp": 1762851630,
         "jti": "5b0c1e8a-3d2f-4a6b-9c7e-1f2a3b4c5d6e"
+      }
+    },
+    {
+      "header": { "alg": "ES256", "kid": "oKIywvGUpTVTyxMQ3bwIIeQUudfr_CkLMjCE19ECD-U", "typ": "kn-module-call+jwt" },
+      "claims": {
+        "iss": "https://app.example.com/api/modules",
+        "aud": "https://modules.example.com/example/api",
+        "sub": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0806",
+        "tenant_id": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0701",
+        "tenant_slug": "acme",
+        "kpv": 2,
+        "htm": "POST",
+        "htu": "https://modules.example.com/example/api/routes/webhooks/stripe?x=1",
+        "body_sha256": "47DEQpj8HBSa-_TImW-5JCeuQeRkm5NMpJWZG3hSuFU",
+        "hct": "application/json",
+        "ath": "fUHyO2r2Z3DZ53EsNrWBb0xWXoaNy59IiKCAqksmQEo",
+        "iat": 1762851600,
+        "exp": 1762851630,
+        "jti": "7d1e2f3a-4b5c-4d6e-8f70-112233445566",
+        "route": { "key": "stripe-webhook", "url": "https://app.example.com/acme/modules/example/webhooks/stripe?x=1", "client": "203.0.113.7" }
       }
     }
   ]

@@ -78,7 +78,7 @@
             "required": ["kind", "key"],
             "additionalProperties": false,
             "properties": {
-              "kind": { "$ref": "tenant-module-plan.v1.schema.json#/$defs/capability/properties/kind" },
+              "kind": { "$ref": "tenant-module-plan.v1.schema.json#/$defs/capabilityKind" },
               "key": { "$ref": "../module/manifest.v2.schema.json#/$defs/key" }
             }
           }

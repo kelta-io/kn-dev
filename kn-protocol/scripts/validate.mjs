@@ -35,10 +35,16 @@
 //      the code, constraint and pointer its expectations.json names; every modules/<id>/ holds
 //      the canonical kn-package.json of its package/ and a seed-valid kn-module.json pinning
 //      its digest, modules/index.json lists exactly the directories, and a module whose files
-//      differ from origin/main's has a new version (scripts/module-packages.mjs).
+//      differ from origin/main's has a new version (scripts/module-packages.mjs);
+//  12. module routes files (kn-dev spec p4/06 C1–C3): every
+//      schemas/module/examples/module-routes/valid/* passes the schema and the checks of
+//      scripts/module-routes.mjs, and compiles to the derived routes its expectations.json
+//      names, each a valid edge route; every invalid/* fails with exactly the constraint and
+//      pointer named there; no distribution module's package holds a module-routes.json.
 
 import { catalogProblems } from './component-catalog.mjs'
 import { manifestProblems } from './module-manifest.mjs'
+import { FILE as MODULE_ROUTES_FILE, compile as compileModuleRoutes, moduleRoutesProblems } from './module-routes.mjs'
 import { DOCUMENT, MANIFEST, MODULES, expected as expectedModules, moduleIds, sha256 as sha256Hex } from './module-packages.mjs'
 import { execFileSync } from 'node:child_process'
 import { compileStandalone } from './standalone-schema.mjs'
@@ -658,10 +664,56 @@ counts.moduleManifests = 0
   }
 }
 
+// 12. Module routes files (kn-dev spec p4/06 C1–C3).
+counts.moduleRoutes = 0
+{
+  const validateFile = ajv.getSchema('https://schemas.kelta.io/kn-protocol/schemas/module/module-routes.v1.schema.json')
+  const validateRoute = ajv.getSchema('https://schemas.kelta.io/kn-protocol/schemas/internal/edge-route.v1.schema.json#/$defs/route')
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
+  const examples = join(root, 'schemas/module/examples/module-routes')
+  for (const kind of ['valid', 'invalid']) {
+    const dir = join(examples, kind)
+    const expectations = readData(join(dir, 'expectations.json'))
+    const files = readdirSync(dir).filter((name) => name.endsWith('.json') && name !== 'expectations.json')
+    for (const name of files) {
+      const fixture = name.replace(/\.json$/, '')
+      const where = `schemas/module/examples/module-routes/${kind}/${name}`
+      const expectation = expectations[fixture]
+      counts.moduleRoutes++
+      if (!expectation) {
+        fail(where, 'has no entry in expectations.json')
+        continue
+      }
+      const file = readData(join(dir, name))
+      const problems = moduleRoutesProblems(file, validateFile)
+      if (kind === 'invalid') {
+        if (!same(problems, [expectation])) fail(where, `expected ${JSON.stringify([expectation])}, got ${JSON.stringify(problems)}`)
+        continue
+      }
+      if (problems.length > 0) {
+        fail(where, `a valid file fails: ${JSON.stringify(problems)}`)
+        continue
+      }
+      const derived = compileModuleRoutes(expectation.moduleId, file)
+      if (!same(derived, expectation.derived)) fail(where, `its derived routes are not expectations.json's: ${JSON.stringify(derived)}`)
+      for (const route of derived) {
+        if (!validateRoute(route)) fail(where, `derived route ${route.id}: ${formatErrors(validateRoute.errors)}`)
+      }
+    }
+    for (const fixture of Object.keys(expectations)) {
+      if (!files.includes(`${fixture}.json`)) fail(`schemas/module/examples/module-routes/${kind}/expectations.json`, `${fixture} has no file`)
+    }
+  }
+  // C2: a distribution module's routes are the edge's `routes.json`; it holds no module routes file.
+  for (const id of moduleIds()) {
+    if (existsSync(join(packageOf(id), MODULE_ROUTES_FILE))) fail(`modules/${id}/package/${MODULE_ROUTES_FILE}`, 'a distribution module holds no module-routes.json: its routes are routes.json')
+  }
+}
+
 if (failures.length > 0) {
   for (const f of failures) console.error(`FAIL ${f}`)
   process.exit(1)
 }
 console.log(
-  `ok: ${counts.schemas} schemas, ${counts.examples} examples, ${counts.catalogEntries} event types, ${counts.asyncapiRefs} asyncapi refs, ${counts.openapiRefs} openapi refs, ${counts.errorCodes} error codes, ${counts.packageFiles} package files, ${counts.apiPrefixes} api prefixes, ${counts.canonicalVectors} canonical vectors, ${counts.configTypes} config type schemas, ${counts.moduleManifests} module manifests`,
+  `ok: ${counts.schemas} schemas, ${counts.examples} examples, ${counts.catalogEntries} event types, ${counts.asyncapiRefs} asyncapi refs, ${counts.openapiRefs} openapi refs, ${counts.errorCodes} error codes, ${counts.packageFiles} package files, ${counts.apiPrefixes} api prefixes, ${counts.canonicalVectors} canonical vectors, ${counts.configTypes} config type schemas, ${counts.moduleManifests} module manifests, ${counts.moduleRoutes} module routes files`,
 )

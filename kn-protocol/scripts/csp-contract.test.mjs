@@ -26,3 +26,23 @@ test('cacheable is the api profile without its caching headers, so the upstream 
   assert.equal(cacheable['Cache-Control'], undefined)
   assert.equal(cacheable.Pragma, undefined)
 })
+
+test('module is the sandboxed, uncached profile of every module route (kn-dev spec p4/06 C11)', () => {
+  const { api, module } = definition.default
+  assert.deepEqual(module, {
+    'Content-Security-Policy': "sandbox; default-src 'none'; frame-ancestors 'none'",
+    'X-Content-Type-Options': 'nosniff',
+    'X-Frame-Options': 'DENY',
+    'Strict-Transport-Security': api['Strict-Transport-Security'],
+    'Referrer-Policy': 'no-referrer',
+    'Permissions-Policy': api['Permissions-Policy'],
+    'Cross-Origin-Resource-Policy': 'same-origin',
+    'Cache-Control': 'no-store',
+    Pragma: 'no-cache',
+  })
+  // A sandbox with no allow-* token: no script, no same-origin, no forms, no top navigation.
+  const [sandbox] = module['Content-Security-Policy'].split(';')
+  assert.equal(sandbox.trim(), 'sandbox')
+  // The profile names exist as route `responseHeaders` values.
+  assert.match('module', /^[a-z][a-z0-9-]{0,63}$/)
+})

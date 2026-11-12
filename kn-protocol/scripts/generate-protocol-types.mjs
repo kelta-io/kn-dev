@@ -81,6 +81,7 @@ const TYPES = [
   ['UiBundleManifest', 'schemas/ui/ui-bundle-manifest.v1.schema.json', ''],
   ['ModuleManifest', 'schemas/module/manifest.v2.schema.json', ''],
   ['ModuleVersion', 'schemas/module/module-version.v1.schema.json', ''],
+  ['ModuleRoutesFile', 'schemas/module/module-routes.v1.schema.json', ''],
   ['TenantModule', 'schemas/modules/tenant-module.v1.schema.json', ''],
   ['TenantModulePlan', 'schemas/modules/tenant-module-plan.v1.schema.json', ''],
   ['TenantModuleApply', 'schemas/modules/tenant-module-apply.v1.schema.json', ''],

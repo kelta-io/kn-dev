@@ -326,7 +326,7 @@ codes:
     title: Bad Request
     detail: "The request path is not in canonical form"
     since: p1/10
-    description: "A request target that is not origin-form, or a path with a percent-encoded unreserved character, a dot or empty segment, `;`, `\\`, or a control character (spec p1/10 Matching 6, C21). Answered by the edge."
+    description: "A request target that is not origin-form, or a path with a percent-encoded unreserved character, a dot or empty segment, `;`, `\\`, or a control character (spec p1/10 Matching 6, C21). Answered by the edge. (kn-dev spec p4/06 C13, C17) Core answers it on a module route whose path below the module prefix holds `%2F` or `%5C`, in either case, and for a route call `kn-jose` refuses to sign (`MODULE_CALL_INVALID`)."
   - code: BAD_REQUEST
     status: 400
     title: Bad Request
@@ -362,7 +362,7 @@ codes:
     title: Payload Too Large
     detail: "The request body is larger than <n> bytes"
     since: p1/10
-    description: "The body passes the route's `maxBodyBytes` or `edge.request.max-body-bytes` (spec p1/10 Limits, C15)."
+    description: "The body passes the route's `maxBodyBytes` or `edge.request.max-body-bytes` (spec p1/10 Limits, C15). (kn-dev spec p4/06 C13) On a module route core applies the smaller of the route's `maxBodyBytes` and `modules.routes.max-body-bytes` again: a declared `Content-Length` over it is refused before a byte is read, and the module is not called."
   - code: REQUEST_HEADERS_TOO_LARGE
     status: 431
     title: Request Header Fields Too Large
@@ -386,7 +386,7 @@ codes:
     title: Service Unavailable
     detail: "The service is unavailable"
     since: p1/10
-    description: "Retryable, never a reason to sign in again: the edge is not ready, a key refresh, principal or PAT call failed, the revocation view is staler than `edge.revocation.max-stale-seconds`, or a route targets `kn-shell` without `KN_SHELL_URL` (spec p1/10 Edge errors). kn-identity answers it on the self-service password change when core is unreachable or too slow, or its hashing queue is full (then with `Retry-After: 1`) (spec p1/09b). (kn-dev spec p4/01 C12) kn-core answers it, with `Retry-After`, to a module version fetch while every one of the process's `modules.fetch.max-concurrent` fetch slots is busy; nothing is fetched."
+    description: "Retryable, never a reason to sign in again: the edge is not ready, a key refresh, principal or PAT call failed, the revocation view is staler than `edge.revocation.max-stale-seconds`, or a route targets `kn-shell` without `KN_SHELL_URL` (spec p1/10 Edge errors). kn-identity answers it on the self-service password change when core is unreachable or too slow, or its hashing queue is full (then with `Retry-After: 1`) (spec p1/09b). (kn-dev spec p4/01 C12) kn-core answers it, with `Retry-After`, to a module version fetch while every one of the process's `modules.fetch.max-concurrent` fetch slots is busy; nothing is fetched. (kn-dev spec p4/06 C8) The edge answers it to every request under a tenant's module prefix (`/{slug}/modules/…`) while it refuses that tenant's `moduleRoutes` set; the tenant's other routes are served."
   - code: UPSTREAM_TIMEOUT
     status: 504
     title: Gateway Timeout
@@ -882,7 +882,55 @@ codes:
     title: Unprocessable Entity
     detail: "The module call's path is not valid"
     since: p4/02
-    description: "A module call's outcome (kn-dev spec p4/02 C9): the path below the base URL has a `.` or `..` segment or an encoded `/` or `\\` (`%2F`, `%5C`), so it could leave the base path. The call is neither signed nor sent."
+    description: "A module call's outcome (kn-dev spec p4/02 C9): the path below the base URL has a `.` or `..` segment or an encoded `/` or `\\` (`%2F`, `%5C`), so it could leave the base path. The call is neither signed nor sent. On a module route (kn-dev spec p4/06 C13, C17) the caller's answer is `400 INVALID_PATH`."
+  - code: CONTENT_ENCODING_UNSUPPORTED
+    status: 415
+    title: Unsupported Media Type
+    detail: "A request body with a content encoding is not accepted"
+    since: p4/06
+    description: "A request to a module route (`/{slug}/modules/{moduleId}/…`) whose `Content-Encoding` is anything but absent or `identity` (kn-dev spec p4/06 C13): the route call signs and sends the body's bytes as received, so core never decodes one. The module is not called."
+  - code: REQUEST_TIMEOUT
+    status: 408
+    title: Request Timeout
+    detail: "The request body did not arrive in time"
+    since: p4/06
+    description: "A request to a module route whose body was not read within the route's `timeoutMs` (kn-dev spec p4/06 C13): a slow upload never holds a replica's buffer budget past the route's deadline. The module is not called."
+  - code: MODULE_BUSY
+    status: 503
+    title: Service Unavailable
+    detail: "The module's routes are busy; try again"
+    since: p4/06
+    description: "A request to a module route past one of core's per-replica caps (kn-dev spec p4/06 C13, C17), with `Retry-After: 1`: `modules.routes.max-in-flight`, `modules.routes.max-in-flight-per-tenant`, `modules.routes.max-in-flight-public-per-tenant` (a tenant's `public` route calls), `modules.routes.max-streams`, `modules.routes.max-streams-per-tenant` (open `sse` and `ws` streams) or `modules.routes.max-buffered-bytes` (request bodies being read and held). The caps are taken before the install is read and the body is, and the module is not called."
+  - code: MODULE_TIMEOUT
+    status: 504
+    title: Gateway Timeout
+    detail: "The module did not answer in time"
+    since: p4/06
+    description: "A route call that passed the route's `timeoutMs` before the module's status line, or a stream or socket whose status line or handshake did (kn-dev spec p4/06 C17). After the status line an `http` answer that passes the deadline is aborted, never completed."
+  - code: MODULE_UNREACHABLE
+    status: 502
+    title: Bad Gateway
+    detail: "The module could not be reached"
+    since: p4/06
+    description: "A route call that could not be made (kn-dev spec p4/06 C17). `meta.reason`: `CONNECT` (no connection, or no readable HTTP), `TLS` (the certificate is not trusted for the host), `BLOCKED` (`kn-egress` refused the address or the host), `RESET` (the connection ended before the status line). The answer never carries the module's address."
+  - code: MODULE_ERROR
+    status: 502
+    title: Bad Gateway
+    detail: "The module answered with an error"
+    since: p4/06
+    description: "A route call the module answered with a `5xx` (kn-dev spec p4/06 C16). `meta.status` is the module's status; its body and headers are dropped."
+  - code: MODULE_RESPONSE_INVALID
+    status: 502
+    title: Bad Gateway
+    detail: "The module's answer cannot be passed on"
+    since: p4/06
+    description: "A route call's answer that breaks the answer rules (kn-dev spec p4/06 C16, C19). `meta.reason`: `STATUS` (a `1xx` other than a socket's `101`, or a `3xx`: no redirect is followed or passed on), `CONTENT_TYPE` (a non-empty body whose `Content-Type` essence is missing or not in `modules.routes.response-media-types`; an `sse` route's `2xx` that is not `text/event-stream`, or `text/event-stream` on any other answer), `CONTENT_ENCODING` (any `Content-Encoding` but `identity`), `TOO_LARGE` (a `Content-Length` past `modules.routes.max-response-bytes`, before anything is sent), `HANDSHAKE` (a `ws` route's `101` with a wrong `Sec-WebSocket-Accept`, a subprotocol the caller did not offer, or an extension). Nothing of the module's answer reaches the caller."
+  - code: MODULE_CALL_REFUSED
+    status: 502
+    title: Bad Gateway
+    detail: "The module refused the platform's call"
+    since: p4/06
+    description: "A `required` module route whose module answered `401` (kn-dev spec p4/06 C16): the module refused the platform's signed call, not the user. A `401` to the caller would sign the user out of the shell, so it is never passed on. A `public` route's `401` passes as the module sent it."
   - code: DESTINATION_BLOCKED
     status: 422
     title: Unprocessable Content
@@ -937,7 +985,7 @@ codes:
     title: Unprocessable Content
     detail: "The module's package document is invalid"
     since: p4/01
-    description: "A module version's package document fails its checks (kn-dev spec p4/01 C8). `meta.file` is its path, `meta.problem`: `DOCUMENT` (not a `package-document.v1`), `STRUCTURE` (the package loader's structural check, check 1; `meta.entry` names the tree file at fault when one is), `ID_MISMATCH` (`package.json`'s `id` is not the manifest's), `PLATFORM_CONTENT_NOT_ALLOWED` (a `tenant`-tier package with `platform/` files or `route-policies.cedar`), `TOO_MANY_FILES` (past `modules.package.max-files`). Nothing is stored."
+    description: "A module version's package document fails its checks (kn-dev spec p4/01 C8). `meta.file` is its path, `meta.problem`: `DOCUMENT` (not a `package-document.v1`), `STRUCTURE` (the package loader's structural check, check 1; `meta.entry` names the tree file at fault when one is), `ID_MISMATCH` (`package.json`'s `id` is not the manifest's), `PLATFORM_CONTENT_NOT_ALLOWED` (a `tenant`-tier package with `platform/` files; or, in any fetched or registered version whatever its tier, the edge's `routes.json` or `route-policies.cedar`, which only `kn migrate` reads from the distribution's seed: `meta.entry` names the file; kn-dev spec p4/06 C2), `TOO_MANY_FILES` (past `modules.package.max-files`), `ROUTES` (kn-dev spec p4/06 C2: the package's `module-routes.json` fails `schemas/module/module-routes.v1.schema.json` or `kn_routes::module::check`; `meta.entry` is `module-routes.json`, `meta.pointer` a JSON pointer into it and `meta.constraint` the check when one entry is at fault; or the package holds the file while the manifest has no `baseUrl`, with no pointer and the detail `Routes need a base URL`). Nothing is stored."
   - code: INVALID_UI_BUNDLE
     status: 422
     title: Unprocessable Content
@@ -1306,7 +1354,7 @@ meta:
     description: "The limit a `FLOW_LIMIT_EXCEEDED` (kn-dev spec p3/02 C12) or `FLOW_SIGNAL_BUFFER_FULL` (spec p3/08 C8) error is about. (kn-dev spec p4/01) The byte limit of `MODULE_STORAGE_FULL`."
   - key: constraint
     since: p3/02
-    description: "The constraint code of the tool input schema's failing keyword (`FLOW_PARAMETERS_INVALID`, kn-dev spec p3/02 C3). (kn-dev spec p4/01) The constraint code of a module manifest's violation (`INVALID_MANIFEST`)."
+    description: "The constraint code of the tool input schema's failing keyword (`FLOW_PARAMETERS_INVALID`, kn-dev spec p3/02 C3). (kn-dev spec p4/01) The constraint code of a module manifest's violation (`INVALID_MANIFEST`). (kn-dev spec p4/06 C2) The check a `module-routes.json` entry fails (`INVALID_PACKAGE` `ROUTES`): a schema keyword's code, `notAllowed` (a `permission` on a `public` route), `unique` (a `key` used twice), `path` (a dot segment) or `ambiguous` (two routes a request could match with equal specificity)."
   - key: runId
     since: p3/01
     description: The run in progress that refused a run now (`JOB_RUN_IN_PROGRESS`, kn-dev spec p3/01 C8).
@@ -1330,10 +1378,10 @@ meta:
     description: "The module version's file an error is about, relative to the manifest's directory (`MODULE_FETCH_FAILED`, `MODULE_DIGEST_MISMATCH`, `INVALID_PACKAGE`, `INVALID_UI_BUNDLE`; kn-dev spec p4/01)."
   - key: reason
     since: p4/01
-    description: "Why a module fetch failed (`MODULE_FETCH_FAILED`): `CONNECT`, `TLS`, `TIMEOUT`, `STATUS`, `REDIRECT`, `CONTENT_TYPE`, `CONTENT_ENCODING`, `TOO_LARGE` or `DEADLINE`."
+    description: "Why a module fetch failed (`MODULE_FETCH_FAILED`): `CONNECT`, `TLS`, `TIMEOUT`, `STATUS`, `REDIRECT`, `CONTENT_TYPE`, `CONTENT_ENCODING`, `TOO_LARGE` or `DEADLINE`. Why a route call could not be made (`MODULE_UNREACHABLE`: `CONNECT`, `TLS`, `BLOCKED`, `RESET`) or its answer not passed on (`MODULE_RESPONSE_INVALID`: `STATUS`, `CONTENT_TYPE`, `CONTENT_ENCODING`, `TOO_LARGE`, `HANDSHAKE`; kn-dev spec p4/06 C16, C17)."
   - key: status
     since: p4/01
-    description: "The HTTP status the module's host answered (`MODULE_FETCH_FAILED` `STATUS`)."
+    description: "The HTTP status the module's host answered (`MODULE_FETCH_FAILED` `STATUS`), or the module's `5xx` on a route call (`MODULE_ERROR`, kn-dev spec p4/06 C16)."
   - key: expected
     since: p4/01
     description: "The digest a module file was pinned to, lower-case hex (`MODULE_DIGEST_MISMATCH`)."
@@ -1342,13 +1390,13 @@ meta:
     description: "The digest of the bytes fetched, lower-case hex (`MODULE_DIGEST_MISMATCH`)."
   - key: pointer
     since: p4/01
-    description: "A JSON pointer into a fetched module manifest (`INVALID_MANIFEST`, `UNSUPPORTED_PROTOCOL_VERSION`, `TIER_NOT_ALLOWED`, `RUNTIME_NOT_ALLOWED`, `MODULE_ID_RESERVED`; kn-dev spec p4/01): the fetched document is not the request, so it is not `source.pointer`, and `meta.path` stays the request path. Also a position in a config tree (spec p2/31 R4)."
+    description: "A JSON pointer into a fetched module manifest (`INVALID_MANIFEST`, `UNSUPPORTED_PROTOCOL_VERSION`, `TIER_NOT_ALLOWED`, `RUNTIME_NOT_ALLOWED`, `MODULE_ID_RESERVED`; kn-dev spec p4/01), or into the package's `module-routes.json` (`INVALID_PACKAGE` `ROUTES`, with `meta.entry`; kn-dev spec p4/06 C2): the fetched document is not the request, so it is not `source.pointer`, and `meta.path` stays the request path. Also a position in a config tree (spec p2/31 R4)."
   - key: problem
     since: p4/01
     description: "What is wrong with a module version's package document or UI bundle (`INVALID_PACKAGE`, `INVALID_UI_BUNDLE`; kn-dev spec p4/01)."
   - key: entry
     since: p4/01
-    description: "The package document's tree file a `STRUCTURE` problem is about (`INVALID_PACKAGE`)."
+    description: "The package document's tree file a `STRUCTURE`, `ROUTES` (`module-routes.json`) or `PLATFORM_CONTENT_NOT_ALLOWED` (`routes.json`, `route-policies.cedar`) problem is about (`INVALID_PACKAGE`; kn-dev spec p4/06 C2)."
   - key: used
     since: p4/01
     description: "The bytes a tenant's module versions already store (`MODULE_STORAGE_FULL`), or a quota's usage (`QUOTA_EXCEEDED`)."
@@ -1381,7 +1429,7 @@ findings:
     kinds: [blocker]
     detail: "Permission '<name>' does not exist"
     since: p4/03
-    description: "A declared system permission that resolves in neither the tenant's `permissions` catalog nor the package's own rows (kn-dev spec p4/03 C9). `pointer` is the name's, into the manifest."
+    description: "A declared system permission that resolves in neither the tenant's `permissions` catalog nor the package's own rows (kn-dev spec p4/03 C9). `pointer` is the name's, into the manifest. Also a `required` module route's `permission` (kn-dev spec p4/06 C5): `meta.file` is `module-routes.json` and `pointer` is `/routes/<n>/permission`, into that file."
   - code: PERMISSION_NOT_GRANTABLE
     kinds: [blocker]
     detail: "Permission '<name>' cannot be granted to a module"
@@ -1421,7 +1469,7 @@ findings:
     kinds: [blocker]
     detail: "This platform does not run the module's '<list>' yet"
     since: p4/03
-    description: "A manifest list whose contributor is not built yet, at the list's `pointer` (`/subscriptions`, `/provides`, `/ui`; `/actions` and `/jobs` until kn-dev spec p4/04), or the package's `routes.json` (`meta.file`) (kn-dev spec p4/03 C10). Each later slice lifts its list's blocker."
+    description: "A manifest list whose contributor is not built yet, at the list's `pointer` (`/subscriptions`, `/provides`, `/ui`; `/actions` and `/jobs` until kn-dev spec p4/04), or the package's `module-routes.json` (`meta.file`) (kn-dev spec p4/03 C10, amended by kn-dev spec p4/06 C5: the file was `routes.json`, which no fetched version may hold). Each later slice lifts its list's blocker; slice p4/06's routes contributor lifts the routes file's."
   - code: PORT_UNAVAILABLE
     kinds: [blocker, warning]
     detail: "No enabled install provides port '<port>' <version>"

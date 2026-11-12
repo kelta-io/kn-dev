@@ -2,7 +2,7 @@
 # implements (the platform is the client) and the rules a module follows when it calls the
 # platform back. kn-protocol PR #1 stays the reference draft; each Phase 4 slice lands its part
 # here: kn-dev spec p4/02 the authentication below, p4/03 the lifecycle notice, p4/04 actions, jobs
-# and health, p4/05 and p4/06 the other endpoints.
+# and health, p4/06 the route call, p4/05 the other endpoints.
 openapi: 3.1.0
 info:
   title: Kelta Next module protocol
@@ -18,7 +18,7 @@ info:
     ## Authenticating the platform
 
     Every call the platform makes to a module (an action, an event delivery, a lifecycle notice,
-    a schedule run, a health check) carries a short-lived assertion as `Authorization: Bearer`:
+    a schedule run, a route call, a health check) carries a short-lived assertion as `Authorization: Bearer`:
     a compact JWS with header `typ` `kn-module-call+jwt`, `alg` `ES256` and `kid`
     (`schemas/modules/module-call-assertion.v1.schema.json`). It is signed for that one call,
     binds its method, URL, body and the headers that change its meaning, and names the install
@@ -45,17 +45,21 @@ info:
     | M11 | `kpv` is `2`. |
     | M12 | `jti` has not been seen. The module keeps each `jti` until `exp` plus skew. A module with several replicas accepts that each replica may admit one replay inside that window, and makes each operation idempotent on `Idempotency-Key`. |
     | M13 | `tenant_id` and `sub` name an install the module knows, except on the `installed` notice, which introduces one. A module that trusts several platforms keys installs by `(iss, sub)`. It scopes everything it stores by the install. |
+    | M14 | The `route` claim is present exactly when the request path is `{base path}/routes` or below it (kn-dev spec p4/06 C15): a call on such a path without `route`, and a call with `route` on any other path, both fail. A library checks it right after M12, before the module's own M13. It keeps a module's router from taking a route call, whose content a caller chose, for a lifecycle notice or an action, and the reverse. |
 
     `caller` (`{sub, user_type, source}`), when present, names the user whose action caused the
     call. It is information only and adds no authority.
+    On a route call (below) it is set on a `required` route and absent on a `public` one.
 
     ## Calling the platform
 
     A call that may use the platform's API (an action, a schedule run, an event delivery, a
-    `provides` operation, and the `installed`, `enabled` and `upgraded` notices) also carries
+    `provides` operation, an `http` or `sse` route call, and the `installed`, `enabled` and
+    `upgraded` notices) also carries
     `Kn-Access-Token`: an access token for the install's service principal, a `SERVICE` user
     that holds only the grants the version's manifest declared (`permissions`) and the admin
-    consented to. A health check and the `disabled` and `uninstalled` notices carry none. The
+    consented to. A health check, a `ws` route's handshake and the `disabled` and `uninstalled`
+    notices carry none. The
     module uses the token only as `Authorization: Bearer` toward
     `{platform.public-base-url}/{tenant_slug}/api/…`. It never parses the token to decide
     anything, never sends it elsewhere, and never keeps it past the call (or past the task, for an
@@ -74,6 +78,83 @@ info:
     `schemas/modules/lifecycle-notice.v1.schema.json`; it carries no settings and no data purge
     instruction (the v1 path `/kelta/v1/lifecycle`, the draft's `/kelta/v2/lifecycle` and their
     `settings` and `purgeData` members are gone).
+
+    ## Routes
+
+    A module version's package may hold `module-routes.json`
+    (`schemas/module/module-routes.v1.schema.json`, kn-dev spec p4/06): the HTTP routes, event
+    streams, sockets and inbound webhooks it serves. Each entry has a `key`, a `path` below the
+    module's public prefix `{platform.public-base-url}/{slug}/modules/{moduleId}`, its `methods`,
+    and either `auth: required` with a `permission`, or `auth: public`. The routes need a
+    `baseUrl`. The admin consents to each route at install, and an upgrade that adds a route,
+    opens one to the public, or changes its permission, methods, kind or path asks again.
+
+    The platform's edge matches the request, checks the caller's credential and the permission
+    (and `API_ACCESS`), and the platform's core checks the install and the route again, then
+    makes one route call for the request: the request's method to `{baseUrl}/routes{rest}`, where
+    `rest` is the raw request path below the module prefix (empty for the prefix itself), then
+    `?` and the raw query when there is one, byte for byte. The body is the caller's bytes as
+    received, never decoded or re-encoded. The assertion carries the claim `route`:
+    `{key, url}` (the matched entry's key and the public URL the caller used) and, on a `public`
+    route, `client` (the caller's address). A module MUST check M14, and treats a route call's
+    body, query and headers as its caller's input: on a `public` route, as anyone's.
+
+    | | `required` route | `public` route |
+    |---|---|---|
+    | Caller | A signed-in user or a personal access token holding `API_ACCESS` and the route's `permission`. A module's own principal token is refused. | Anyone. The platform reads no credential and verifies nothing: the module verifies its provider's signature over the raw body. |
+    | `caller` claim | `{sub, user_type}` | absent |
+    | `route.client` | absent | the client address |
+    | Request headers passed on | Only `Content-Type`, `Accept`, `Accept-Language`, `If-Match`, `Idempotency-Key` and `Last-Event-ID` (and a socket's subprotocols). | Every end-to-end header except `Authorization`, `Cookie`, `Host`, `Forwarded`, `X-Forwarded-*`, `X-Real-IP`, `X-Request-Id`, `Kn-*`, `traceparent`, `tracestate`, `Content-Length`, `Transfer-Encoding`, `Expect`, `Accept-Encoding`, `TE`, `Trailer`, `Upgrade`, `Connection` and the headers it names, `Keep-Alive`, `Proxy-*`, `Range`, `If-Range`, `If-None-Match`, `If-Modified-Since` and `Sec-WebSocket-*`. A provider's signature headers pass as received. |
+
+    The platform then adds its own headers: the assertion, `Kn-Access-Token` (on `http` and `sse`
+    calls), `traceparent`, `Accept-Encoding: identity`, and the caller's `Idempotency-Key` when
+    there is one (bound as `idk`). The caller's own token and cookies never reach the module.
+
+    **The answer.** The caller gets the module's status, body and a few headers, under a
+    sandboxing header profile (`Content-Security-Policy: sandbox; default-src 'none';
+    frame-ancestors 'none'`, `nosniff`, `no-store`):
+
+    - Status: `2xx` and `4xx` pass. A `401` on a `required` route becomes `502
+      MODULE_CALL_REFUSED` (it would sign the user out). A `5xx` becomes `502 MODULE_ERROR` and
+      its body is dropped. `1xx` (but a socket's `101`) and `3xx` become `502
+      MODULE_RESPONSE_INVALID` (`STATUS`). The platform follows no redirect.
+    - Headers: only `Content-Type`, `Content-Length`, `Content-Disposition`, `Content-Language`
+      and `Retry-After` pass. `Set-Cookie`, `Location`, `Access-Control-*` and `Cache-Control` are
+      dropped.
+    - Media type: a non-empty body needs a `Content-Type` in the platform's
+      `modules.routes.response-media-types` (by default JSON and `+json` types, `text/plain`,
+      `text/csv`, `application/pdf`, `application/octet-stream`, PNG, JPEG, GIF, WebP, and
+      `text/event-stream` on an `sse` route), else `502 MODULE_RESPONSE_INVALID`
+      (`CONTENT_TYPE`). HTML, XML, SVG, JavaScript and CSS can never be allowed. Every type but
+      JSON, `text/plain`, `text/event-stream` and the images is sent as an attachment, with the
+      module's `filename` when it gave one.
+    - Encoding and size: answer with no `Content-Encoding` (the call asks for `identity`), within
+      `modules.routes.max-response-bytes` (default 16 MiB): `502 MODULE_RESPONSE_INVALID`
+      (`CONTENT_ENCODING`, `TOO_LARGE`), and a body that passes the cap while streaming is cut.
+    - Time: the route's `timeoutMs` (default 30 s) bounds the whole `http` call, else `504
+      MODULE_TIMEOUT`; a module that cannot be reached is `502 MODULE_UNREACHABLE`.
+
+    **Event streams** (`kind: sse`). The module answers `2xx` with `Content-Type:
+    text/event-stream` within `timeoutMs`, and the platform passes each chunk on as it arrives.
+    The platform ends the stream when the module closes it, after
+    `modules.routes.stream-idle-timeout-ms` (default 5 min) without a byte, after
+    `modules.routes.stream-max-seconds` (default 1 h), or when the caller's credential, grant, the
+    install or the route no longer admits it. The client reconnects with `Last-Event-ID`, which
+    is passed on. Send a comment line as a heartbeat inside the idle timeout.
+
+    **WebSockets** (`kind: ws`, `GET` only). The platform opens the module's socket first: a `GET`
+    handshake to `{baseUrl}/routes{rest}` (RFC 6455; over `https`, so the module serves `wss`),
+    with the assertion in `Authorization` (`htm` `GET`, `htu` with the base URL's `https` scheme,
+    the empty body's hash, `route` and `caller`), no `Kn-Access-Token`, no extension, and the
+    caller's subprotocols in `Sec-WebSocket-Protocol`. The module answers `101` with a correct
+    `Sec-WebSocket-Accept`, at most one of the offered subprotocols and no extension; anything
+    else is `502 MODULE_RESPONSE_INVALID` (`HANDSHAKE`) to the caller, and a non-`101` answer is
+    mapped as above. The platform then relays messages both ways, each leg with its own framing,
+    pings and pongs, and passes each side's close code and reason to the other. A message over
+    `modules.routes.ws-max-message-bytes` (default 1 MiB) closes both legs with `1009`. The
+    socket ends as an event stream does; the platform closes the module's leg with `1001` when
+    the install or route no longer admits it and with `1012` when it shuts down. A socket gets no
+    token: a module that needs the platform's API while one is open does that work in its actions.
 servers:
 - url: '{baseUrl}'
   description: The installed version's `baseUrl`, normalized (kn-dev spec p4/02 C9).
@@ -276,10 +357,76 @@ paths:
                 $ref: ../schemas/modules/health.v1.schema.json
         default:
           description: Not healthy.
+  /routes/{rest}:
+    parameters:
+    - name: rest
+      in: path
+      required: true
+      description: The raw request path below the module's public prefix, as the caller sent it (it may hold several segments; the route whose path is `/` is called at `/routes` itself). Never holds a dot segment, `%2F` or `%5C`.
+      schema:
+        type: string
+    - name: Kn-Access-Token
+      in: header
+      required: false
+      description: An access token of the install's service principal, on `http` and `sse` route calls; absent on a `ws` handshake. Bound by the assertion's `ath` (M10).
+      schema:
+        type: string
+    - name: Idempotency-Key
+      in: header
+      required: false
+      description: The caller's, when the caller sent one. Bound by the assertion's `idk` (M10).
+      schema:
+        type: string
+    get:
+      operationId: receiveRouteCall
+      summary: A route call for one request to a module route (any declared method).
+      description: |
+        "Routes" above. The platform calls with the caller's method: `GET`, `HEAD`, `POST`,
+        `PUT`, `PATCH` or `DELETE`, as the route's `methods` declare; this operation stands for
+        all of them. The assertion carries the `route` claim (M14). An `sse` route answers
+        `text/event-stream`; a `ws` route answers `101` to the WebSocket handshake.
+      security:
+      - platformAssertion: []
+      responses:
+        '101':
+          description: A `ws` route's handshake answer (RFC 6455), with at most one offered subprotocol and no extension.
+        2XX:
+          description: Passed to the caller with the allowed headers, when its media type is allowed.
+          content:
+            '*/*':
+              schema: {}
+        4XX:
+          description: Passed to the caller as `2XX` is. A `401` on a `required` route is `502 MODULE_CALL_REFUSED` to the caller.
+        5XX:
+          description: '`502 MODULE_ERROR` to the caller; the body is dropped.'
+    post:
+      operationId: receiveRouteCallWithBody
+      summary: A route call that carries the caller's body.
+      description: |
+        As `receiveRouteCall`. The body is the caller's bytes as received, with the caller's
+        `Content-Type` (bound as `hct`), at most the route's `maxBodyBytes`. On a `public` route
+        the module verifies its provider's signature over these raw bytes before it parses them.
+      security:
+      - platformAssertion: []
+      requestBody:
+        required: false
+        content:
+          '*/*':
+            schema: {}
+      responses:
+        2XX:
+          description: Passed to the caller with the allowed headers, when its media type is allowed. A `public` route's caller gets the body too, so a module can answer a provider's verification challenge.
+          content:
+            '*/*':
+              schema: {}
+        4XX:
+          description: Passed to the caller as `2XX` is. A `401` on a `required` route is `502 MODULE_CALL_REFUSED` to the caller.
+        5XX:
+          description: '`502 MODULE_ERROR` to the caller; the body is dropped.'
 components:
   securitySchemes:
     platformAssertion:
       type: http
       scheme: bearer
       bearerFormat: JWT
-      description: The module-call assertion (`schemas/modules/module-call-assertion.v1.schema.json`), verified against `{iss}/.well-known/jwks.json` by the checks M1–M13 above.
+      description: The module-call assertion (`schemas/modules/module-call-assertion.v1.schema.json`), verified against `{iss}/.well-known/jwks.json` by the checks M1–M14 above.

@@ -1,9 +1,14 @@
 // The module-call assertion (kn-dev spec p4/02 C7–C10) and the reference verifier of the checks a
-// module makes, M1–M12, in order (module/openapi.yaml → Authenticating the platform). M13 is the
-// module's own data, so no vector covers it. schemas/modules/module-call-vectors.json is built
+// module makes, M1–M12 and M14, in order (module/openapi.yaml → Authenticating the platform). M13
+// is the module's own data, so no vector covers it. M14 (kn-dev spec p4/06 C15) binds the `route`
+// claim to the path: present exactly on a call at or below `{base path}/routes`. schemas/modules/module-call-vectors.json is built
 // with `sign` and checked with `verifyCall` (scripts/module-call-vectors.test.mjs):
 //
-//   node scripts/module-call.mjs --write   # regenerates the vectors with the fixed test key
+//   node scripts/module-call.mjs --write         # adds the vectors the file lacks
+//   node scripts/module-call.mjs --write --all   # signs every vector again
+//
+// An ECDSA signature is random, so `--write` keeps each committed vector as it is, by name, and
+// signs only the new ones; a vector whose definition changed needs `--all`.
 //
 // The vector key is test-only: it signs nothing outside the vectors.
 
@@ -99,7 +104,7 @@ const BOUND = [
 ]
 
 /**
- * M1–M12 on one request, in order. `request` is `{method, url, headers, body}` (`url` the full
+ * M1–M12 and M14 on one request, in order. `request` is `{method, url, headers, body}` (`url` the full
  * request URL as received, `body` a Buffer); `context` is `{issuer, audience, keys, now, skew,
  * seen}`. Answers `{ok: true}` or `{ok: false, check, reason}`.
  */
@@ -144,7 +149,14 @@ export function verifyCall(request, context) {
   if (typeof claims.jti !== 'string' || claims.jti === '') return fail('M12', 'jti missing')
   if (context.seen?.has(claims.jti)) return fail('M12', 'jti replayed')
   context.seen?.add(claims.jti)
+  if (isRoutePath(request.url, context.audience) !== (claims.route !== undefined)) return fail('M14', 'route claim and path')
   return { ok: true }
+}
+
+/** M14: `url`'s path is `{base path}/routes` or below it (`base` the module's own base URL). */
+export function isRoutePath(url, base) {
+  const path = url.split('?')[0]
+  return path === `${base}/routes` || path.startsWith(`${base}/routes/`)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -259,10 +271,57 @@ export function buildVectors() {
   add('idempotency-key-removed', post, { mutate: (r) => ({ ...r, headers: Object.fromEntries(Object.entries(r.headers).filter(([k]) => k !== 'idempotency-key')) }), expect: { ok: false, check: 'M10' }, description: 'A bound claim whose header is missing.' })
   add('token-changed', post, { mutate: (r) => ({ ...r, headers: { ...r.headers, 'kn-access-token': 'a.b.c' } }), expect: { ok: false, check: 'M10' } })
   add('kpv-1', post, { claims: { kpv: 1 }, expect: { ok: false, check: 'M11' } })
+  const route = { key: 'stripe-webhook', url: 'https://platform.example.com/acme/modules/example/webhooks/stripe?x=1' }
+  const publicRoute = {
+    method: 'POST',
+    url: `${BASE}/routes/webhooks/stripe?x=1`,
+    headers: { 'content-type': 'application/json; charset=utf-8', 'kn-access-token': TOKEN, 'stripe-signature': 't=1762851600,v1=5257a869e7ecebeda32affa62cdca3fa51cad7e77a0e56ff536d0ce8e108d8bd' },
+    body: Buffer.from([0x7b, 0x22, 0x69, 0x64, 0x22, 0x3a, 0x22, 0x65, 0x76, 0x74, 0x5f, 0x31, 0x22, 0x2c, 0x22, 0x62, 0x22, 0x3a, 0x22, 0xff, 0xfe, 0x00, 0x22, 0x7d]).toString('base64'),
+  }
+  const requiredRoute = { method: 'GET', url: `${BASE}/routes/plans?page%5Bsize%5D=2`, headers: { accept: 'application/json', 'kn-access-token': TOKEN }, body: '' }
+  const rootRoute = { method: 'GET', url: `${BASE}/routes`, headers: { 'kn-access-token': TOKEN }, body: '' }
+  const socket = { method: 'GET', url: `${BASE}/routes/live`, headers: { 'sec-websocket-protocol': 'chat.v1' }, body: '' }
+  const user = { sub: '019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0a01', user_type: 'INTERNAL' }
+  const m14 = 'c1d2e3f4-0000-4000-8000-0000000014'
+  add('route-public-with-raw-body', publicRoute, {
+    claims: { jti: `${m14}01`, route: { ...route, client: '203.0.113.7' } },
+    expect: { ok: true },
+    description: 'A `public` route call (kn-dev spec p4/06 C14): the body is the caller\'s bytes as received (not UTF-8 here), `route` carries the public URL and the client address, and there is no `caller`.',
+  })
+  add('route-required-with-caller', requiredRoute, {
+    claims: { jti: `${m14}02`, route: { key: 'plans', url: 'https://platform.example.com/acme/modules/example/plans?page%5Bsize%5D=2' }, caller: user },
+    expect: { ok: true },
+    description: 'A `required` route call: `caller` names the signed-in user, `route` has no `client`, and the query is the caller\'s, byte for byte.',
+  })
+  add('route-at-the-prefix', rootRoute, {
+    claims: { jti: `${m14}03`, route: { key: 'root', url: 'https://platform.example.com/acme/modules/example' }, caller: user },
+    expect: { ok: true },
+    description: 'The route whose path is `/`: the call\'s path is `{base path}/routes` itself.',
+  })
+  add('route-socket-handshake-without-token', socket, {
+    claims: { jti: `${m14}04`, route: { key: 'live', url: 'https://platform.example.com/acme/modules/example/live' }, caller: user },
+    expect: { ok: true },
+    description: 'A `ws` route\'s handshake (C19): a `GET` with the empty body\'s hash and no `Kn-Access-Token`, so no `ath`.',
+  })
+  add('route-path-without-route-claim', requiredRoute, {
+    claims: { jti: `${m14}05`, caller: user },
+    expect: { ok: false, check: 'M14' },
+    description: 'A call at or below `{base path}/routes` without a `route` claim (M14): every other check passes.',
+  })
+  add('route-claim-on-a-lifecycle-path', post, {
+    claims: { jti: `${m14}06`, route },
+    expect: { ok: false, check: 'M14' },
+    description: 'A `route` claim on a call whose path is not at or below `{base path}/routes` (M14): a route call is never taken for a lifecycle notice or an action.',
+  })
+  add('route-claim-on-a-routes-lookalike-path', { ...get, url: `${BASE}/routesx/plans` }, {
+    claims: { jti: `${m14}07`, route },
+    expect: { ok: false, check: 'M14' },
+    description: '`/routesx` is not below `/routes`: the prefix ends at a segment boundary.',
+  })
   add('jti-replayed', post, { seen: ['5b0c1e8a-3d2f-4a6b-9c7e-1f2a3b4c5d6e'], expect: { ok: false, check: 'M12' }, description: 'A `jti` the module already admitted (it keeps each until `exp` plus skew).' })
   return {
     description:
-      'Module-call verification vectors (kn-dev spec p4/02 C7–C13, M1–M12; module/openapi.yaml → Authenticating the platform). `key` is a fixed TEST-ONLY P-256 key: it signs nothing outside this file. Each vector is a request as the module receives it (`url` the full request URL, `body` base64), the verifier context (`issuer`, `audience`, `jwks`, `skew` and the vector\'s `now` and already-`seen` `jti`s), and the expected result: `ok`, or the first check that fails. `normalization` lists C9 base URLs with their stored form (null: refused); M6 compares `aud` with the module\'s own base URL in that form. `pathEscapes` lists paths below the base URL that core refuses to sign (`MODULE_CALL_INVALID`). scripts/module-call-vectors.test.mjs checks every entry; `node scripts/module-call.mjs --write` regenerates the file.',
+      'Module-call verification vectors (kn-dev spec p4/02 C7–C13, M1–M12, and kn-dev spec p4/06 C15, M14; module/openapi.yaml → Authenticating the platform). `key` is a fixed TEST-ONLY P-256 key: it signs nothing outside this file. Each vector is a request as the module receives it (`url` the full request URL, `body` base64), the verifier context (`issuer`, `audience`, `jwks`, `skew` and the vector\'s `now` and already-`seen` `jti`s), and the expected result: `ok`, or the first check that fails. M14 runs after M12: a call whose path is `audience + "/routes"` or below it carries a `route` claim, and no other call does. `normalization` lists C9 base URLs with their stored form (null: refused); M6 compares `aud` with the module\'s own base URL in that form. `pathEscapes` lists paths below the base URL that core refuses to sign (`MODULE_CALL_INVALID`). scripts/module-call-vectors.test.mjs checks every entry; `node scripts/module-call.mjs --write` regenerates the file.',
     key: TEST_KEY,
     issuer: ISSUER,
     audience: BASE,
@@ -298,7 +357,12 @@ export function buildVectors() {
 }
 
 if (process.argv.includes('--write')) {
-  writeFileSync(VECTORS_FILE, `${JSON.stringify(buildVectors(), null, 2)}\n`)
+  const built = buildVectors()
+  if (!process.argv.includes('--all')) {
+    const committed = new Map(readVectors().vectors.map((vector) => [vector.name, vector]))
+    built.vectors = built.vectors.map((vector) => committed.get(vector.name) ?? vector)
+  }
+  writeFileSync(VECTORS_FILE, `${JSON.stringify(built, null, 2)}\n`)
   console.log(`wrote ${VECTORS_FILE}`)
 }
 

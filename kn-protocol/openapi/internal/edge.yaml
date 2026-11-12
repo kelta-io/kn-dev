@@ -51,6 +51,14 @@ paths:
         diagnostic, unexpected residual, mismatched tenant, older generation or obsolete
         follower epoch denies. No platform-only or last-good fallback. Follower loss/gap
         immediately invalidates snapshots at its observed health transition.
+
+        (kn-dev spec p4/06 C8) The document also carries `moduleRoutes`, the derived routes of the
+        tenant's `active` installs' `module-routes.json` files, sorted by id and `[]` when there
+        are none; `inputHash` covers it, and the transactions that change the served set advance
+        the tenant's authorization revision. The edge matches requests under
+        `/{slug}/modules/**` against it, reloads the document on
+        `kn.config.tenant-modules.changed.<tenantId>`, and refuses an invalid member on its own:
+        the rest of the document loads and the tenant's module paths answer `503`.
       security:
         - internalToken: []
       parameters:

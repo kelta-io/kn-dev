@@ -593,6 +593,18 @@ export type ModuleVersion = {
 };
 
 /**
+ * Module routes file v1 (module-routes.json)
+ *
+ * The file `module-routes.json` of a module version's package (kn-dev spec p4/06 C1): the HTTP routes, streams, sockets and inbound webhooks the module serves below its prefix `/{slug}/modules/{moduleId}`. Each entry declares its methods and either `auth: required` with a `permission`, or `auth: public` (an inbound webhook, which the module verifies itself). Nothing else is declared: the platform derives the edge route from each entry (C3: id `module.<moduleId>.<key>`, owner `module:<moduleId>`, target kn-core, CORS at the edge, the `module` response-header profile, no forwarded credentials, `timeouts.readMs` `timeoutMs + 5000`), and core makes the module call `{baseUrl}/routes{rest}` (`module/openapi.yaml` → Routes). Beyond this schema, kn-sdk-rust's `kn_routes::module::check` (and `scripts/module-routes.mjs` here) refuses a `key` used twice (`unique`), a path with a dot segment (`path`), and two routes a request could match with equal specificity (`ambiguous`, the route table's rule). A version whose package holds this file needs a manifest `baseUrl`. A distribution module's package never holds it; a fetched or registered version never holds the edge's `routes.json` or `route-policies.cedar` (C2). Not `edge-route.v1`'s `routesFile`, which only `kn migrate` reads from the distribution's seed. `schemas/module/examples/module-routes/` holds valid and invalid vectors with their expected problem and, for the valid ones, their derived routes.
+ *
+ * Source: `schemas/module/module-routes.v1.schema.json`.
+ */
+export type ModuleRoutesFile = {
+  formatVersion: 1;
+  routes: ModuleRoutesFileRoute[];
+};
+
+/**
  * Tenant module v1 (the tenant-modules resource)
  *
  * One tenant's install of one module, at one version (kn-dev spec p4/03 C1, Annex A): a row of the system collection `tenant-modules` (`readOnly`, `readPermission: [VIEW_SETUP]`), read through the generic record routes (`openapi/core/records.yaml`: sorted by `moduleId`, `filter[moduleId]`, `filter[status]` and `filter[enabled]` with spec p2/40's operators, paging, sparse fieldsets). A tenant has at most one install per module id. Generic writes are `403 READ_ONLY_COLLECTION`: an install, an upgrade and an uninstall go through a plan and an apply (`tenant-module-plan.v1`, `tenant-module-apply.v1`). The one write route is `PATCH /api/tenant-modules/{id}` (`openapi/core/tenant-modules.yaml`), which takes `enabled` and `settings` (kn-dev spec p4/04 C20). The name, tier, source, origin, URL and base URL are the installed version's; `grants` is the principal's current grants, `API_ACCESS` included. Every attribute but `enabled` and `settings` is read-only.
@@ -2901,6 +2913,26 @@ export type ModuleVersionUpdate = {
   };
 };
 
+/** Source: `schemas/module/module-routes.v1.schema.json#/$defs/route`. */
+export type ModuleRoutesFileRoute = {
+  /** Unique in the file. The derived route's id is `module.<moduleId>.<key>`, and a route call's `route.key` claim names it. */
+  key: string;
+  /** A kn-routes pattern relative to the module prefix: literal segments, `*` (one segment) and a final `**` (any rest, none included). `/` is the prefix itself. No `.` or `..` segment. */
+  path: string;
+  /** No `OPTIONS`: the edge answers CORS preflights under the module prefix (C9). A method the route does not list is `404`. */
+  methods: ("GET" | "HEAD" | "POST" | "PUT" | "PATCH" | "DELETE")[];
+  /** `required`: a signed-in caller who holds `API_ACCESS` and `permission`. `public`: no credential is read; the module gets the raw body and the caller's headers and verifies its provider's signature. */
+  auth: "required" | "public";
+  /** Required exactly when `auth` is `required`: a permission of the tenant's catalog or of the package's own rows (else the plan's blocker `PERMISSION_UNKNOWN`). `API_ACCESS` admits every API user, and the consent says so. */
+  permission?: string;
+  /** `sse`: the module answers `text/event-stream` and core passes it on unbuffered (C18). `ws`: core relays a WebSocket (C19). Both take access tokens only and end with the credential, the grant, the install or the route that admitted them (C20). */
+  kind?: "http" | "sse" | "ws";
+  /** The call's deadline (C17): the whole answer of an `http` call, the status line or handshake of a stream. */
+  timeoutMs?: number;
+  /** The request body cap; core also applies `modules.routes.max-body-bytes`. */
+  maxBodyBytes?: number;
+} & unknown & unknown & unknown & unknown;
+
 /**
  * C21, one stored generated expression: `disabled` when `enabled` is false; otherwise `failed` when `lastError` is set; otherwise `active` when the version has no `baseUrl` or `acknowledgedVersion` is set; otherwise `pending`. `active` runs everything. `pending` runs the wasm bindings and keeps the principal active, but no module call is made yet. `failed` and `disabled` run nothing: no bindings, no calls, the principal suspended.
  *
@@ -3197,6 +3229,33 @@ export type TenantModulePlanCapability = {
 } & unknown & unknown & unknown;
 
 /**
+ * One module route the install serves (kn-dev spec p4/06 C5, Annex B): an entry of the version's `module-routes.json`, registered by the routes contributor. The admin consents to each: its callers make the module act with the principal's grants.
+ *
+ * Source: `schemas/modules/tenant-module-plan.v1.schema.json#/$defs/routeCapability`.
+ */
+export type TenantModulePlanRouteCapability = {
+  kind: "route";
+  /** The entry's `key`. */
+  key: string;
+  /** The public path below the tenant's slug: `/modules/<moduleId>` followed by the entry's path. */
+  path: string;
+  methods: ("GET" | "HEAD" | "POST" | "PUT" | "PATCH" | "DELETE")[];
+  routeKind: "http" | "sse" | "ws";
+  auth: "required" | "public";
+  /** The permission a caller needs; null on a `public` route. One that resolves in neither the tenant's catalog nor the package is the blocker `PERMISSION_UNKNOWN` (`meta.file` `module-routes.json`, `pointer` `/routes/<n>/permission`). */
+  permission: string | null;
+  /** On a `public` route: "Anyone can call this route without signing in. The module answers it with its own grants, and receives each caller's address and request headers." On a route whose permission is `API_ACCESS`: "Every user who can use the API can call this route. The module answers it with its own grants." Absent otherwise. */
+  disclosure?: string;
+};
+
+/**
+ * The kinds an apply row's `capabilities` name (`tenant-module-apply.v1`).
+ *
+ * Source: `schemas/modules/tenant-module-plan.v1.schema.json#/$defs/capabilityKind`.
+ */
+export type TenantModulePlanCapabilityKind = "hook" | "validator" | "action" | "job" | "route";
+
+/**
  * One module setting in a plan (spec p4/04 C20).
  *
  * Source: `schemas/modules/tenant-module-plan.v1.schema.json#/$defs/setting`.
@@ -3249,8 +3308,10 @@ export type TenantModulePlanUi = ({
  */
 export type TenantModulePlanWidening = {
   kind: "system" | "object" | "field" | "capability" | "egress" | "credential" | "requires" | "ui" | "baseUrl" | "source";
-  /** Into the new version's manifest. */
+  /** Into the new version's manifest, or into `file` when the widening names one. */
   pointer: TenantModulePlanPointer;
+  /** (kn-dev spec p4/06 C6) Present on a route's widening (`kind: capability`, `pointer` `/routes/<n>` into the new version's `module-routes.json`): an added route, a route that becomes `public`, a changed `permission`, an added method, a changed `kind` or a changed `path`. `before` and `after` hold the members that changed (`before` null for an added route). A removed route or method and a changed `timeoutMs` or `maxBodyBytes` do not widen. */
+  file?: "module-routes.json";
   /** The installed version's value (null when it had none). */
   before: unknown;
   /** The new version's value (null when it has none). */
@@ -3269,7 +3330,8 @@ export type TenantModulePlanConsent = {
     objects: TenantModulePlanObjectGrant[];
     fields: TenantModulePlanFieldGrant[];
   };
-  capabilities: TenantModulePlanCapability[];
+  /** Each capability a contributor registers: spec p4/11's hooks and validators, kn-dev spec p4/04's actions and jobs, and kn-dev spec p4/06's routes (`kind: route`). */
+  capabilities: ((TenantModulePlanCapability | TenantModulePlanRouteCapability))[];
   /** Exact `host:port` names: the base URL's host first, then the manifest's `egress.hosts`. */
   egress: string[];
   credentials: TenantModulePlanCredential[];
@@ -3445,10 +3507,10 @@ export type TenantModuleApplyAttributes = {
     key: ModuleManifestKey;
     type: string;
   }[];
-  capabilities: ({
-    kind: "hook" | "validator" | "action" | "job";
+  capabilities: {
+    kind: TenantModulePlanCapabilityKind;
     key: ModuleManifestKey;
-  })[];
+  }[];
   /** The package steps by decision: `keep` counts `keep`, `keep-modified` and `keep-deleted`. */
   counts: {
     create: TenantModuleApplyCount;
