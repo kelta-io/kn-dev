@@ -108,7 +108,9 @@ guide and the code disagree, trust the code and fix this guide in the same PR.
     `crates/core-flows/src/webhooks.rs` and its `signature.rs`) and the verify-only `flows.webhook`
     capability (`crates/kn-core/src/vault/webhook.rs`, `crates/core-vault/src/capabilities.rs`);
     the module host, spec p4/02: kn-core `crates/core-modules/` (the signing rings, the module
-    call client, service principals and their token client), the module signing keys' routes,
+    call client, service principals and their token client; spec p4/04: call admission, the
+    breaker, the action and job calls, the module task routes) and spec p4/04's `modules.credential`
+    read `crates/kn-core/src/vault/module_read.rs`, the module signing keys' routes,
     rotation and `kn modules keys` runner `crates/kn-core/src/module_signing.rs` and
     `module_signing/`, their protection commands `crates/kn-core/src/protection/module_keys.rs`,
     `crates/core-identity-data/src/signin.rs`, `users.rs` and `pats.rs` (`SERVICE` rows, the
