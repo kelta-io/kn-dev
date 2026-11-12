@@ -654,8 +654,9 @@ fn may_write(context: &HookContext<'_>, kind: Option<&str>) -> bool {
     matches!(context.actor, crate::actor::Actor::Platform(_)) || kind == Some(SUBFLOW)
 }
 
-/// C2: `owner` against `kind`: `core` on a core tool, `module:<id>` on a port, none on a subflow
-/// tool. A reserved kind is not checked: no engine runs it.
+/// C2: `owner` against `kind`: `core` on a core tool, `module:<id>` on a port and on a module
+/// action (kn-dev spec p4/04 C1), none on a subflow tool. A reserved kind is not checked: no engine
+/// runs it.
 fn owner_problem(kind: Option<&str>, owner: Option<&str>) -> Option<FieldError> {
     let (fits, rule) = match kind {
         Some("core") => (owner == Some(CORE_OWNER), "A core tool's owner is core"),
@@ -666,6 +667,13 @@ fn owner_problem(kind: Option<&str>, owner: Option<&str>) -> Option<FieldError> 
             "A port tool's owner is module:<id>, the module that runs it",
         ),
         Some(SUBFLOW) => (owner.is_none(), "A subflow tool has no owner"),
+        // Kn-dev spec p4/04 C1: a module action's row is owned by its module.
+        Some("module") => (
+            owner
+                .and_then(|owner| owner.strip_prefix(MODULE_OWNER_PREFIX))
+                .is_some_and(|module| !module.is_empty()),
+            "A module tool's owner is module:<id>, the module whose action it is",
+        ),
         _ => (true, ""),
     };
     (!fits).then(|| FieldError::new("owner", TOOL_OWNER_INVALID, rule))
@@ -814,6 +822,7 @@ mod tests {
         assert!(owner_problem(Some("core"), Some("core")).is_none());
         assert!(owner_problem(Some("port"), Some("module:kn-notify")).is_none());
         assert!(owner_problem(Some("flow"), None).is_none());
+        assert!(owner_problem(Some("module"), Some("module:acc-example")).is_none());
         for (kind, owner) in [
             ("core", None),
             ("core", Some("module:kn-notify")),
@@ -822,6 +831,9 @@ mod tests {
             ("port", Some("module:")),
             ("flow", Some("core")),
             ("flow", Some("module:kn-notify")),
+            ("module", None),
+            ("module", Some("core")),
+            ("module", Some("module:")),
         ] {
             let error = owner_problem(Some(kind), owner).unwrap_or_else(|| panic!("{kind} {owner:?}"));
             assert_eq!(error.code.as_deref(), Some(TOOL_OWNER_INVALID));

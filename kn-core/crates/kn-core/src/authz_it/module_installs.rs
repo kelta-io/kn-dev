@@ -110,13 +110,19 @@ impl Fixture {
 
     /// Serves `version`; its manifest's URL.
     fn serve(&self, version: &Version<'_>) -> String {
+        self.serve_with(version, &json!({}))
+    }
+
+    /// Serves `version` with the manifest members `extra` laid over it (kn-dev spec p4/04:
+    /// `actions`, `jobs`, `credentials`, `egress`); its manifest's URL.
+    fn serve_with(&self, version: &Version<'_>, extra: &Value) -> String {
         let mut files = vec![json!({
             "path": "package.json",
             "content": json!({ "formatVersion": 1, "id": version.id, "settingNamespaces": [] }).to_string()
         })];
         files.extend(version.files.iter().cloned());
         let package = serde_json::to_vec(&json!({ "formatVersion": 1, "files": files })).unwrap();
-        let manifest = serde_json::to_vec(&json!({
+        let mut manifest = json!({
             "protocolVersion": 2,
             "id": version.id,
             "version": version.version,
@@ -125,8 +131,11 @@ impl Fixture {
             "baseUrl": self.base_url(),
             "permissions": version.permissions,
             "package": { "path": "kn-package.json", "sha256": core_modules::sha256_hex(&package) }
-        }))
-        .unwrap();
+        });
+        for (member, value) in extra.as_object().into_iter().flatten() {
+            manifest[member] = value.clone();
+        }
+        let manifest = serde_json::to_vec(&manifest).unwrap();
         let prefix = format!("/m/{}/{}", version.id, version.version);
         let mut routes = self.files.lock().unwrap();
         routes.insert(format!("{prefix}/kn-module.json"), Served::json(manifest));
@@ -136,7 +145,12 @@ impl Fixture {
 
     /// Serves and fetches `version` into tenant `b`'s store; the stored version's id.
     async fn stored(&self, version: &Version<'_>) -> String {
-        let url = self.serve(version);
+        self.stored_with(version, &json!({})).await
+    }
+
+    /// [`Fixture::stored`] of a version whose manifest also has the members `extra`.
+    async fn stored_with(&self, version: &Version<'_>, extra: &Value) -> String {
+        let url = self.serve_with(version, extra);
         let body = json!({ "data": { "type": VERSIONS, "attributes": { "url": url } } });
         let (status, body) = self
             .h
@@ -1206,5 +1220,9 @@ async fn a_held_tenant_guard_bounds_the_apply_and_the_toggle(pool: PgPoolOptions
     assert_eq!(status, StatusCode::CREATED, "{body}");
 }
 
-/// Kn-dev spec p4/04: settings, the breaker and the health check, on this file's fixture.
+/// Kn-dev spec p4/04, on this file's fixture: settings, the breaker and the health check; the
+/// action calls and module tasks; the job calls; the credential reads.
+mod action_calls;
+mod credential_reads;
 mod invocation;
+mod job_calls;

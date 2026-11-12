@@ -590,6 +590,9 @@ mod tests {
                 "core.tenant-module-plans",
                 "core.tenant-module-applies",
                 "core.tenant-module-health-checks",
+                "core.module-tasks",
+                "core.module-task-heartbeats",
+                "core.module-credential-reads",
                 "core.modules.jwks",
                 "core.api.admin.module-signing-keys",
                 "core.api.admin.module-signing-key-rotations"

@@ -82,6 +82,9 @@ const BY_MODULE: &str = select!("module_id = $2", "");
 const LOCK_BY_MODULE: &str = select!("module_id = $2", " FOR UPDATE");
 const ENABLED: &str = select!("enabled", " ORDER BY module_id");
 const COUNT: &str = "SELECT count(*) FROM tenant_module WHERE tenant_id = $1";
+const BY_PRINCIPAL: &str = select!("principal_id = $2", "");
+const CONSENT: &str = "SELECT egress, credentials FROM tenant_module_apply \
+     WHERE tenant_id = $1 AND id = $2 AND tenant_module_id = $3";
 const USING_TENANT_VERSION: &str =
     "SELECT id FROM tenant_module WHERE tenant_id = $1 AND tenant_module_version_id = $2 LIMIT 1";
 const INSERT: &str = "INSERT INTO tenant_module (id, tenant_id, module_id, tenant_module_version_id, module_version_id, \
@@ -683,4 +686,73 @@ pub async fn credential_names(tx: &mut TenantTx<'_>) -> Result<std::collections:
         .fetch_all(tx.conn())
         .await?;
     Ok(names.into_iter().collect())
+}
+
+/// The install whose service principal is `principal` (kn-dev spec p4/04 C24): a principal is
+/// one install's (`UNIQUE (principal_id)`).
+///
+/// # Errors
+/// The query's.
+pub async fn by_principal(tx: &mut TenantTx<'_>, principal: Uuid) -> Result<Option<Install>, sqlx::Error> {
+    let tenant = tx.tenant().as_uuid();
+    let row: Option<Install> = sqlx::query_as(BY_PRINCIPAL)
+        .bind(tenant)
+        .bind(principal)
+        .fetch_optional(tx.conn())
+        .await?;
+    Ok(row)
+}
+
+/// What the admin consented to in one apply, as the apply stored it (kn-dev spec p4/04 C24, C25).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Consent {
+    /// The consented egress entries, `host:port`, the base URL's first.
+    pub egress: Vec<String>,
+    /// The consented credentials: each `key` and the `type` it was consented as.
+    pub credentials: Vec<(String, String)>,
+}
+
+impl Consent {
+    /// The type the credential `key` was consented as.
+    pub fn credential_type(&self, key: &str) -> Option<&str> {
+        self.credentials
+            .iter()
+            .find(|(listed, _)| listed == key)
+            .map(|(_, kind)| kind.as_str())
+    }
+}
+
+/// The consent record of the apply `apply` of the install `install`: its `egress` and
+/// `credentials`. `None` when the install has no such apply. An entry that is not of the stored
+/// shape is left out, so it consents to nothing.
+///
+/// # Errors
+/// The query's.
+pub async fn consent(tx: &mut TenantTx<'_>, install: Uuid, apply: Uuid) -> Result<Option<Consent>, sqlx::Error> {
+    let tenant = tx.tenant().as_uuid();
+    let row: Option<(Value, Value)> = sqlx::query_as(CONSENT)
+        .bind(tenant)
+        .bind(apply)
+        .bind(install)
+        .fetch_optional(tx.conn())
+        .await?;
+    Ok(row.map(|(egress, credentials)| Consent {
+        egress: egress
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|host| host.as_str().map(str::to_owned))
+            .collect(),
+        credentials: credentials
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|entry| {
+                Some((
+                    entry.get("key")?.as_str()?.to_owned(),
+                    entry.get("type")?.as_str()?.to_owned(),
+                ))
+            })
+            .collect(),
+    }))
 }

@@ -301,6 +301,9 @@ fn raw_sql_reads_are_the_checked_list() {
             // through the `flow-runs` and `flow-run-steps` collections (`MANAGE_WORKFLOWS`, C15).
             // Spec p3/09 C6: an event's entry and flows, read to start its runs; nothing is served.
             "core-flow-runs/src/events.rs",
+            // Kn-dev spec p4/04 C10: the module task rows; `/api` serves a task as the `module-tasks`
+            // resource, which holds the module's output and no record field.
+            "core-flow-runs/src/module_tasks.rs",
             // Spec p3/07 C3: a collection's record flows, read to start their runs; nothing is
             // served.
             "core-flow-runs/src/records.rs",
@@ -339,6 +342,8 @@ fn raw_sql_reads_are_the_checked_list() {
             // reads.
             // Kn-dev spec p4/04 C28, C31: the breaker's rows, and the computed `health` and
             // `resolvedSettings` of `tenant-modules`: the install's own state, no record field.
+            // Kn-dev spec p4/04 C3, C7: the run's actor type, profile and source for an action call.
+            "core-modules/src/actions.rs",
             "core-modules/src/health.rs",
             "core-modules/src/health_api.rs",
             "core-modules/src/installs/store.rs",
@@ -400,6 +405,8 @@ fn raw_sql_reads_are_the_checked_list() {
             "kn-core/src/vault/capability.rs",
             // Spec p3/15 C12: the `config.git` capability and its read windows.
             "kn-core/src/vault/config_git.rs",
+            // Kn-dev spec p4/04 C24: the credential a module's consent lists, opened for its install.
+            "kn-core/src/vault/module_read.rs",
             "kn-core/src/vault/platform.rs",
             "kn-core/src/vault/store.rs",
             // Spec p3/14: the receiver's registry reads each active webhook flow's name and

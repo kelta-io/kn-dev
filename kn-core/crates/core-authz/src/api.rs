@@ -143,6 +143,19 @@ impl std::fmt::Debug for AuthzParts {
 }
 
 impl AuthzState {
+    /// Whether the profile `profile` holds the system permission `permission` in `tenant`'s
+    /// compiled bundle (kn-dev spec p4/04 C7: a module action's `permission` is checked against
+    /// the run's identity before the module is called). `None` while the bundle converges, and
+    /// where tenant authorization is not wired: the caller refuses, never admits.
+    pub fn profile_holds(&self, tenant: kn_db::TenantId, profile: Uuid, permission: &str) -> Option<bool> {
+        self.authorization.as_ref()?.with_input(tenant, |input| {
+            input
+                .profiles
+                .get(&profile)
+                .is_some_and(|held| held.permissions.contains(permission))
+        })
+    }
+
     /// Bootstrap-only same-pool preparation for closed platform tenant writes.
     /// Call [`Self::with_authorization`] first: the view coordinator needs both.
     pub fn with_security_preparation(mut self, authority: Arc<kn_db::SecurityPreparationAuthority>) -> Self {

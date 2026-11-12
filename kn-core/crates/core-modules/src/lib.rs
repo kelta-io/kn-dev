@@ -13,6 +13,7 @@
 //!   ([`plan`]), the uninstall's removals ([`uninstall`]), the derived status ([`status`]), the
 //!   contributors ([`contributors`]) and the install instruments ([`metrics`]).
 
+pub mod actions;
 pub mod admission;
 pub mod api;
 pub mod call;
@@ -21,6 +22,7 @@ pub mod fetch;
 pub mod health;
 pub mod health_api;
 pub mod installs;
+pub mod jobs;
 pub mod keys;
 pub mod manifest;
 pub mod metrics;
@@ -34,6 +36,7 @@ pub mod settings;
 pub mod signing;
 pub mod status;
 pub mod store;
+pub mod tasks_api;
 pub mod token;
 pub mod ui;
 pub mod uninstall;

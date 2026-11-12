@@ -24,6 +24,7 @@ pub mod engine;
 pub mod events;
 pub mod hooks;
 pub mod job;
+pub mod module_tasks;
 pub mod ports;
 pub mod records;
 mod signals;
@@ -39,7 +40,9 @@ pub use core_flows::errors::{self, FlowError};
 pub use engine::Engine;
 pub use job::FlowRunJob;
 pub use ports::Ports;
-pub use tools::{Prepared, StepAnswer, StepTool, Tool, ToolCall, Tools};
+pub use tools::{
+    ModuleAnswer, ModuleEntry, ModuleSlot, ModuleTool, Prepared, StepAnswer, StepTool, Tool, ToolCall, Tools,
+};
 pub use webhook::{Started, WebhookStart};
 
 /// The run log.

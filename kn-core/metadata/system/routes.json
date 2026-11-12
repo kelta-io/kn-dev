@@ -355,6 +355,52 @@
       "maxBodyBytes": 4096
     },
     {
+      "id": "core.module-tasks",
+      "base": "root",
+      "tenant": true,
+      "path": "/api/module-tasks/*",
+      "methods": [
+        "GET",
+        "PATCH"
+      ],
+      "target": {
+        "service": "kn-core"
+      },
+      "auth": "required",
+      "permission": "API_ACCESS",
+      "maxBodyBytes": 4259840
+    },
+    {
+      "id": "core.module-task-heartbeats",
+      "base": "root",
+      "tenant": true,
+      "path": "/api/module-task-heartbeats",
+      "methods": [
+        "POST"
+      ],
+      "target": {
+        "service": "kn-core"
+      },
+      "auth": "required",
+      "permission": "API_ACCESS",
+      "maxBodyBytes": 4096
+    },
+    {
+      "id": "core.module-credential-reads",
+      "base": "root",
+      "tenant": true,
+      "path": "/api/module-credential-reads",
+      "methods": [
+        "POST"
+      ],
+      "target": {
+        "service": "kn-core"
+      },
+      "auth": "required",
+      "permission": "API_ACCESS",
+      "maxBodyBytes": 4096
+    },
+    {
       "id": "core.modules.jwks",
       "base": "root",
       "tenant": false,

@@ -22,5 +22,5 @@ pub mod run;
 pub mod scheduler;
 
 pub use catalog::{JOB_RUNS, JOB_TYPES, JobType, RUN_KIND, RunsAs, SCHEDULED_JOBS};
-pub use run::{RunHandler, TypeFailure, TypeHandler, TypeOutput, TypeRun};
+pub use run::{ModuleJobs, RunHandler, TypeFailure, TypeHandler, TypeOutput, TypeRun};
 pub use scheduler::Scheduler;

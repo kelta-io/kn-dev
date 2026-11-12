@@ -52,6 +52,8 @@ pub fn reserved_segments() -> Vec<String> {
     // record routes.
     kernel.insert(core_modules::installs::TYPE.to_owned());
     kernel.insert(core_modules::installs::APPLIES.to_owned());
+    // `/api/module-tasks/{id}` (`GET`, `PATCH`, kn-dev spec p4/04 C12): the same.
+    kernel.insert(core_modules::tasks_api::TASKS.to_owned());
     let table = crate::routes::route_table();
     core_api::routes::reserved_names(
         table.iter().map(|route| route.path),

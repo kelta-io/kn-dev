@@ -19,12 +19,14 @@
 //!
 //! Stage C adds the vault's own routes ([`add`]): credential tests ([`credential_test`], C15–C17),
 //! the platform credentials ([`platform`], C11, C12) and the read capability ([`capability`],
-//! C13, C14), all on [`VaultState`].
+//! C13, C14), all on [`VaultState`]. Kn-dev spec p4/04 C24 adds a module's read of a tenant
+//! credential its install's consent lists ([`module_read`], `modules.credential`).
 
 pub mod capability;
 pub mod config_git;
 pub mod credential_test;
 mod github;
+pub mod module_read;
 mod notify;
 pub mod platform;
 pub(crate) mod store;
@@ -179,6 +181,11 @@ where
 {
     routes
         .post(capability::PATH, capability::read)
+        .post_api(
+            module_read::PATH,
+            &kn_jsonapi::Policy::NONE,
+            core_authz::error::enveloped(module_read::read),
+        )
         .get_api(CREDENTIAL_TESTS_PATH, &core_api::routes::LIST, list_tests)
         .post_api(CREDENTIAL_TESTS_PATH, &kn_jsonapi::Policy::NONE, create_test)
         .get_api(

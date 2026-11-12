@@ -232,6 +232,7 @@ mod tests {
             run_as: None,
             due_at: jiff::Timestamp::UNIX_EPOCH,
             deadline,
+            attempt: 1,
         }
     }
 

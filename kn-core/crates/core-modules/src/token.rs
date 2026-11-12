@@ -128,6 +128,7 @@ struct Entry {
     principal: Uuid,
     token: Arc<Secret<String>>,
     refresh_after: Instant,
+    expires_at: jiff::Timestamp,
 }
 
 struct Inner {
@@ -214,12 +215,12 @@ impl TokenClient {
         &self.inner.metrics
     }
 
-    fn cached(&self, who: &TokenFor<'_>) -> Option<Arc<Secret<String>>> {
+    fn cached(&self, who: &TokenFor<'_>) -> Option<(Arc<Secret<String>>, jiff::Timestamp)> {
         let cache = self.inner.cache.lock().ok()?;
         cache
             .get(&who.install)
             .filter(|entry| entry.principal == who.principal && Instant::now() < entry.refresh_after)
-            .map(|entry| entry.token.clone())
+            .map(|entry| (entry.token.clone(), entry.expires_at))
     }
 
     fn flight(&self, install: Uuid) -> Arc<tokio::sync::Mutex<()>> {
@@ -231,6 +232,15 @@ impl TokenClient {
 
     /// The token of `who`'s principal: cached until half its lifetime, else minted.
     pub async fn token(&self, who: &TokenFor<'_>) -> Result<Arc<Secret<String>>, TokenError> {
+        self.token_expiring(who).await.map(|(token, _)| token)
+    }
+
+    /// [`Self::token`] with when the token expires (kn-dev spec p4/04 C14: a task heartbeat hands
+    /// the module its current token and tells it how long it lasts).
+    pub async fn token_expiring(
+        &self,
+        who: &TokenFor<'_>,
+    ) -> Result<(Arc<Secret<String>>, jiff::Timestamp), TokenError> {
         if let Some(token) = self.cached(who) {
             self.inner.metrics.token("cached");
             return Ok(token);
@@ -243,10 +253,15 @@ impl TokenClient {
         }
         let epoch = self.inner.epoch.load(Ordering::SeqCst);
         let started = Instant::now();
+        let minted_at = jiff::Timestamp::now();
         match self.mint(who).await {
             Ok((token, lifetime)) => {
                 self.inner.metrics.token("minted");
                 let token = Arc::new(token);
+                let expires_at = jiff::SignedDuration::try_from(lifetime)
+                    .ok()
+                    .and_then(|lifetime| minted_at.checked_add(lifetime).ok())
+                    .unwrap_or(minted_at);
                 if let Ok(mut cache) = self.inner.cache.lock()
                     && self.inner.following.load(Ordering::SeqCst)
                     && self.inner.epoch.load(Ordering::SeqCst) == epoch
@@ -257,10 +272,11 @@ impl TokenClient {
                             principal: who.principal,
                             token: token.clone(),
                             refresh_after: started + lifetime / 2,
+                            expires_at,
                         },
                     );
                 }
-                Ok(token)
+                Ok((token, expires_at))
             }
             Err(error) => {
                 self.inner.metrics.token("failed");

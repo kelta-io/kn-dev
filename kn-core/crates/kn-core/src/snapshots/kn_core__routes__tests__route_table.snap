@@ -128,6 +128,7 @@ GET /{slug}/api/admin/search-indexes
 POST /{slug}/api/admin/search-reindexes
 GET /{slug}/api/admin/search-reindexes/{id}
 POST /internal/vault/capabilities/{key}/reads
+POST /{slug}/api/module-credential-reads
 GET /{slug}/api/credential-tests
 POST /{slug}/api/credential-tests
 GET /{slug}/api/admin/platform-credentials
@@ -161,6 +162,9 @@ PATCH /{slug}/api/tenant-modules/{id}
 GET /{slug}/api/tenant-modules/{id}
 DELETE /{slug}/api/tenant-modules/{id}
 POST /{slug}/api/tenant-module-health-checks
+GET /{slug}/api/module-tasks/{id}
+PATCH /{slug}/api/module-tasks/{id}
+POST /{slug}/api/module-task-heartbeats
 GET /api/modules/.well-known/jwks.json
 GET /internal/modules/principal-grant-jwks
 GET /{slug}/api/admin/module-signing-keys

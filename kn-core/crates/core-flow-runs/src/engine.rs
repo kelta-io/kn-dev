@@ -31,15 +31,19 @@ use kn_settings::Settings;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
+use crate::module_tasks;
 use crate::ports;
 use crate::store::{self, Child, End, NewRun, Parked, Position, Run, Step};
-use crate::tools::{StepTool, Tool, ToolCall, Tools};
+use crate::tools::{ModuleAnswer, ModuleEntry, ModuleTool, StepTool, Tool, ToolCall, Tools};
 use crate::{INVOKE, RunLimits, STEP_KIND};
 
 /// A task's timeout when neither it nor its tool sets one (rule 8: every call has one).
 const DEFAULT_TASK_TIMEOUT: u64 = 60;
 /// The tool kind whose owner module runs it through its flow tool port (kn-dev spec p3/10 C2).
 const PORT: &str = "port";
+/// The tool kind of an installed module's action, which the module host calls (kn-dev spec p4/04
+/// C3).
+const MODULE: &str = "module";
 /// The most definitions the engine keeps (flow versions never change, C3).
 const DEFINITIONS_KEPT: usize = 512;
 
@@ -69,6 +73,8 @@ enum Wake {
     Resume(Uuid),
     /// A signal was delivered to the wait (spec p3/08 C9).
     Signal(Uuid, Uuid),
+    /// The module completed the task the wait is for (kn-dev spec p4/04 C12).
+    Task(Uuid),
     /// The run passed its deadline.
     Deadline,
 }
@@ -89,6 +95,8 @@ fn parse(payload: &Value) -> Option<(Uuid, Wake)> {
             Wake::WaitTimeout(wait)
         } else if payload.get("resume").and_then(Value::as_bool) == Some(true) {
             Wake::Resume(wait)
+        } else if payload.get("task").and_then(Value::as_bool) == Some(true) {
+            Wake::Task(wait)
         } else if let Some(signal) = uuid_at(payload, "signal") {
             Wake::Signal(wait, signal)
         } else {
@@ -212,8 +220,16 @@ struct StepCall {
     record: Option<Value>,
 }
 
+/// What an inline call runs.
+enum Called {
+    /// A core tool or a port.
+    Tool(Arc<dyn Tool>),
+    /// A module's action (kn-dev spec p4/04 C3).
+    Module(Arc<dyn ModuleTool>, ModuleEntry),
+}
+
 struct InlineCall {
-    tool: Arc<dyn Tool>,
+    tool: Called,
     parameters: Value,
     step_id: Uuid,
     call_id: Uuid,
@@ -374,6 +390,14 @@ impl Inner {
                 let payload = store::signal_payload(&mut tx, signal).await?.unwrap_or(Value::Null);
                 self.resume(&mut tx, run, limits, Some(payload)).await?;
             }
+            // Kn-dev spec p4/04 C12, C13: the module completed the task, or its deadline came. A
+            // completion wins over the deadline, as a delivered signal does.
+            Wake::Task(wait) if awaits(&run, wait) => self.task_ended(&mut tx, run, limits, false).await?,
+            Wake::WaitTimeout(wait)
+                if awaits(&run, wait) && module_tasks::awaited_task(run.awaiting.as_ref()).is_some() =>
+            {
+                self.task_ended(&mut tx, run, limits, true).await?;
+            }
             // A signal delivered to the wait wins over its timeout (spec p3/08 C9, C11).
             Wake::WaitTimeout(wait) if awaits(&run, wait) && !delivered(&run) => {
                 store::cancel_children(&mut tx, run.id, wait).await?;
@@ -384,7 +408,12 @@ impl Inner {
                 }
             }
             // Stale: the run moved on.
-            Wake::Step(_) | Wake::Child(_) | Wake::WaitTimeout(_) | Wake::Resume(_) | Wake::Signal(..) => {}
+            Wake::Step(_)
+            | Wake::Child(_)
+            | Wake::WaitTimeout(_)
+            | Wake::Resume(_)
+            | Wake::Signal(..)
+            | Wake::Task(_) => {}
         }
         self.done(job, tx).await
     }
@@ -797,6 +826,8 @@ impl Inner {
         if status != "SUCCEEDED" {
             store::cancel_below(tx, run.id).await?;
         }
+        // Kn-dev spec p4/04 C15a: a run that ended leaves no module task pending.
+        module_tasks::cancel_ended(tx, run.root()).await?;
         ended(tx, &self.queue, run, status, error).await
     }
 
@@ -843,23 +874,38 @@ impl Inner {
             return Ok(Stepped::Done);
         }
         let step_tool = self.tools.get_step(key);
-        // Kn-dev spec p3/10 C2: a port entry is data; its owner module runs it.
+        let listed = || -> Vec<String> {
+            tool.errors
+                .as_ref()
+                .and_then(Value::as_array)
+                .map(|names| names.iter().filter_map(Value::as_str).map(str::to_owned).collect())
+                .unwrap_or_default()
+        };
+        // Kn-dev spec p3/10 C2: a port entry is data; its owner module runs it. Kn-dev spec p4/04
+        // C3: a module entry is data too; the module host calls the install's action.
         let engine = if tool.kind == PORT {
-            Some(
-                self.tools.port(ports::Entry {
-                    key: key.to_owned(),
-                    owner: tool.owner.clone(),
-                    output_schema: tool.output_schema.clone(),
-                    errors: tool
-                        .errors
-                        .as_ref()
-                        .and_then(Value::as_array)
-                        .map(|names| names.iter().filter_map(Value::as_str).map(str::to_owned).collect())
-                        .unwrap_or_default(),
-                }),
-            )
+            Some(Called::Tool(self.tools.port(ports::Entry {
+                key: key.to_owned(),
+                owner: tool.owner.clone(),
+                output_schema: tool.output_schema.clone(),
+                errors: listed(),
+            })))
+        } else if tool.kind == MODULE {
+            self.tools.module().map(|host| {
+                Called::Module(
+                    host,
+                    ModuleEntry {
+                        key: key.to_owned(),
+                        owner: tool.owner.clone(),
+                        output_schema: tool.output_schema.clone().filter(|schema| !schema.is_null()),
+                        errors: listed(),
+                        step: ctx.name.clone(),
+                        attempt: u32::try_from(ctx.run.attempt).unwrap_or(1).max(1),
+                    },
+                )
+            })
         } else {
-            self.tools.get(key)
+            self.tools.get(key).map(Called::Tool)
         };
         if step_tool.is_none() && engine.is_none() {
             let error = FlowError::new(errors::TASK_FAILED, format!("no engine runs the tool {key} yet"));
@@ -1040,48 +1086,156 @@ impl Inner {
             return self.complete(job).await;
         };
         let until = tokio::time::Instant::now() + call.timeout;
-        let result = tokio::time::timeout_at(
-            until,
-            call.tool.call(ToolCall {
-                tenant: &job.tenant,
-                run_id,
-                step_id: call.step_id,
-                call_id: call.call_id,
-                flow_id: run.flow_id,
-                record: run.state.as_ref().and_then(|state| state.get("record")),
-                deadline: until,
-                root_run_id: run.root(),
-                actor: run.actor_id,
-                parameters: &call.parameters,
-                written: None,
-            }),
-        )
-        .await
-        .unwrap_or_else(|_| {
-            Err(FlowError::new(
+        // Kn-dev spec p4/04 C4, C6: a module call's id is the attempt's, so a retry is a new call.
+        let call_id = match &call.tool {
+            Called::Tool(_) => call.call_id,
+            Called::Module(_, entry) => module_tasks::attempt_call_id(call.call_id, entry.attempt),
+        };
+        let tool_call = ToolCall {
+            tenant: &job.tenant,
+            run_id,
+            step_id: call.step_id,
+            call_id,
+            flow_id: run.flow_id,
+            record: run.state.as_ref().and_then(|state| state.get("record")),
+            deadline: until,
+            root_run_id: run.root(),
+            actor: run.actor_id,
+            parameters: &call.parameters,
+            written: None,
+        };
+        let timed_out = || {
+            FlowError::new(
                 errors::TIMEOUT,
                 format!("the task passed its timeout of {} s", call.timeout.as_secs()),
-            ))
-        });
+            )
+        };
+        // `Ok(None)` is a module's `202`: the step waits for its task.
+        let result: Result<Option<Value>, FlowError> = match &call.tool {
+            Called::Tool(tool) => tokio::time::timeout_at(until, tool.call(tool_call))
+                .await
+                .unwrap_or_else(|_| Err(timed_out()))
+                .map(Some),
+            Called::Module(host, entry) => tokio::time::timeout_at(until, host.call(entry, tool_call))
+                .await
+                .unwrap_or_else(|_| Err(timed_out()))
+                .map(|answer| match answer {
+                    ModuleAnswer::Output(output) => Some(output),
+                    ModuleAnswer::Accepted => None,
+                }),
+        };
+        let module = matches!(call.tool, Called::Module(..));
         let limits = RunLimits::of(&self.settings, job.tenant.id()).await;
         let mut tx = self.db.begin_tenant(&job.tenant).await?;
         let Some(run) = lock_tree(&mut tx, run_id).await? else {
             return self.done(job, tx).await;
         };
+        // The attempt's module task, if the action is async: found by the call id, whatever the
+        // call's outcome (the call may have been dropped at its deadline).
+        let task = if module {
+            module_tasks::by_call(&mut tx, call_id).await?
+        } else {
+            None
+        };
         if run.is_final() || run.wake != Some(call.token) || run.step_id != Some(call.step_id) {
+            // The run moved on (a cancel): the result is dropped and the task ends.
+            if let Some(task) = task.filter(module_tasks::Task::is_pending) {
+                module_tasks::cancel(&mut tx, task.id).await?;
+            }
             return self.done(job, tx).await;
         }
         let sequence = run.step_count;
         if let Some(ctx) = self.ctx(&mut tx, run, sequence, limits).await? {
-            match result {
-                Ok(value) => {
+            match settle_call(result, task) {
+                CallEnd::Complete { value, cancel } => {
+                    if let Some(task) = cancel {
+                        module_tasks::cancel(&mut tx, task).await?;
+                    }
                     let action = interpret::complete(&ctx.state, &ctx.raw, value, &ctx.limits.state);
                     self.act(&mut tx, &ctx, action).await?;
                 }
-                Err(error) => self.route(&mut tx, &ctx, error).await?,
+                CallEnd::Raise { error, cancel } => {
+                    if let Some(task) = cancel {
+                        module_tasks::cancel(&mut tx, task).await?;
+                    }
+                    self.route(&mut tx, &ctx, error).await?;
+                }
+                CallEnd::Park(task) => self.park_task(&mut tx, &ctx, &task).await?,
             }
         }
         self.done(job, tx).await
+    }
+
+    /// Parks the step on its module task (kn-dev spec p4/04 C11), as a wait state waits (spec
+    /// p3/08 C4): the step and the run are `WAITING`, and a job at the task's deadline ends the
+    /// wait if the module never completes it.
+    async fn park_task(&self, tx: &mut TenantTx<'_>, ctx: &Ctx, task: &module_tasks::Task) -> Result<(), JobError> {
+        let id = Uuid::now_v7();
+        let until = task.expires();
+        let until_text = until.to_string();
+        let awaiting = json!({
+            "id": id, "sequence": ctx.sequence, "until": until_text, "kind": module_tasks::AWAITING, "task": task.id,
+        });
+        let waiting = json!({
+            "state": ctx.name, "step": ctx.step_id, "until": until_text, "signal": Value::Null,
+            "moduleTask": {"id": task.id},
+        });
+        let parked = Parked {
+            current: &ctx.name,
+            state: &ctx.raw,
+            attempt: ctx.run.attempt,
+            awaiting: &awaiting,
+            waiting: &waiting,
+            step_id: ctx.step_id,
+        };
+        store::park(tx, ctx.run.id, parked).await?;
+        self.log(tx, ctx, Logged::open("WAITING")).await?;
+        let payload = json!({"runId": ctx.run.id, "wait": id, "timeout": true});
+        self.queue.enqueue(tx, job_at(payload, until)).await?;
+        Ok(())
+    }
+
+    /// Ends the wait of a run parked on a module task (kn-dev spec p4/04 C12, C13): the module's
+    /// outcome is the task's result. At the deadline (`timed_out`) a task nobody completed
+    /// becomes `EXPIRED` and the step raises `States.Timeout`; a completion that was written
+    /// first wins.
+    async fn task_ended(
+        &self,
+        tx: &mut TenantTx<'_>,
+        run: Run,
+        limits: RunLimits,
+        timed_out: bool,
+    ) -> Result<(), JobError> {
+        let Some(id) = module_tasks::awaited_task(run.awaiting.as_ref()) else {
+            return Ok(());
+        };
+        let task = module_tasks::get(tx, id, true).await?;
+        if task.as_ref().is_some_and(module_tasks::Task::is_pending) {
+            if !timed_out {
+                // A wake without an outcome: the deadline's job ends the wait.
+                return Ok(());
+            }
+            // Early (the queue's clock trails): wait for the deadline again.
+            if let Some(at) = due(&run).filter(|at| *at > Timestamp::now())
+                && let Some(wait) = run.awaiting.as_ref().and_then(|a| uuid_at(a, "id"))
+            {
+                let payload = json!({"runId": run.id, "wait": wait, "timeout": true});
+                self.queue.enqueue(tx, job_at(payload, at)).await?;
+                return Ok(());
+            }
+            module_tasks::expire(tx, id).await?;
+        }
+        let sequence = awaited_sequence(&run);
+        let Some(ctx) = self.ctx(tx, run, sequence, limits).await? else {
+            return Ok(());
+        };
+        match task_outcome(task.as_ref()) {
+            Ok(output) => {
+                let action = interpret::complete(&ctx.state, &ctx.raw, output, &ctx.limits.state);
+                self.act(tx, &ctx, action).await
+            }
+            Err(error) => self.route(tx, &ctx, error).await,
+        }
     }
 
     async fn complete(&self, job: &Job) -> Result<Outcome, JobError> {
@@ -1396,6 +1550,71 @@ impl Inner {
     }
 }
 
+/// How a module call ends its step (kn-dev spec p4/04 C11).
+#[derive(Debug, PartialEq)]
+enum CallEnd {
+    /// The result; `cancel` is the pending task a `200` leaves behind.
+    Complete { value: Value, cancel: Option<Uuid> },
+    /// The error; `cancel` is the pending task it leaves behind.
+    Raise { error: FlowError, cancel: Option<Uuid> },
+    /// A `202`: the step waits for the task.
+    Park(Box<module_tasks::Task>),
+}
+
+/// The result of a final module task: its output, its error, or `States.Timeout` for a task that
+/// ended without an outcome.
+fn task_outcome(task: Option<&module_tasks::Task>) -> Result<Value, FlowError> {
+    let timeout = || FlowError::new(errors::TIMEOUT, "the module task passed its deadline");
+    let Some(task) = task else {
+        return Err(timeout());
+    };
+    match task.status.as_str() {
+        module_tasks::SUCCEEDED => Ok(task.output.clone().unwrap_or_else(|| json!({}))),
+        module_tasks::FAILED => {
+            let error = task.error.as_ref();
+            let name = error
+                .and_then(|e| e.get("name"))
+                .and_then(Value::as_str)
+                .unwrap_or(errors::TASK_FAILED);
+            let cause = error
+                .and_then(|e| e.get("cause"))
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            Err(FlowError::new(name, cause))
+        }
+        _ => Err(timeout()),
+    }
+}
+
+/// C11: what the call's answer and the attempt's task make of the step. A `202` parks the step,
+/// unless the module completed the task before the engine read the `202`: that completion is
+/// taken at once. Any other outcome settles the task: a `200` is the result and an error is
+/// raised, each cancelling a pending task; but a task the module already completed is the result
+/// of a call that then failed.
+fn settle_call(result: Result<Option<Value>, FlowError>, task: Option<module_tasks::Task>) -> CallEnd {
+    let pending = task.as_ref().filter(|task| task.is_pending()).map(|task| task.id);
+    let completed = task
+        .as_ref()
+        .is_some_and(|task| matches!(task.status.as_str(), module_tasks::SUCCEEDED | module_tasks::FAILED));
+    match (result, task) {
+        (Ok(Some(value)), _) => CallEnd::Complete { value, cancel: pending },
+        (Ok(None), Some(task)) if task.is_pending() && !task.expired => CallEnd::Park(Box::new(task)),
+        (Ok(None), Some(task)) if task.is_pending() => CallEnd::Raise {
+            error: FlowError::new(errors::TIMEOUT, "the module task passed its deadline"),
+            cancel: Some(task.id),
+        },
+        (Ok(None), task) => match task_outcome(task.as_ref()) {
+            Ok(value) => CallEnd::Complete { value, cancel: None },
+            Err(error) => CallEnd::Raise { error, cancel: None },
+        },
+        (Err(_), Some(task)) if completed => match task_outcome(Some(&task)) {
+            Ok(value) => CallEnd::Complete { value, cancel: None },
+            Err(error) => CallEnd::Raise { error, cancel: None },
+        },
+        (Err(error), _) => CallEnd::Raise { error, cancel: pending },
+    }
+}
+
 /// Whether `run` waits on `wait`.
 fn awaits(run: &Run, wait: Uuid) -> bool {
     run.awaiting.as_ref().and_then(|a| uuid_at(a, "id")) == Some(wait)
@@ -1519,5 +1738,143 @@ mod tests {
             Duration::from_secs(70)
         );
         assert_eq!(step_timeout(Some(&json!({"type": "pass"}))), Duration::from_secs(60));
+    }
+
+    fn task(status: &str, expired: bool) -> module_tasks::Task {
+        module_tasks::Task {
+            id: Uuid::now_v7(),
+            tenant_module_id: Uuid::now_v7(),
+            action: "export".to_owned(),
+            run_id: Uuid::now_v7(),
+            step_id: Uuid::now_v7(),
+            call_id: Uuid::now_v7(),
+            status: status.to_owned(),
+            output: (status == module_tasks::SUCCEEDED).then(|| json!({"rows": 42})),
+            error: (status == module_tasks::FAILED).then(|| json!({"name": "Orders.NotFound", "cause": "no A-17"})),
+            expires_at: 0,
+            expired,
+            last_heartbeat_at: None,
+            created_at: 0,
+            completed_at: None,
+        }
+    }
+
+    fn unavailable() -> FlowError {
+        FlowError::new(errors::MODULE_UNAVAILABLE, "HTTP 503")
+    }
+
+    /// Kn-dev spec p4/04 C11: a `202` parks the step on its pending task.
+    #[test]
+    fn a_202_parks_on_the_pending_task() {
+        let pending = task(module_tasks::PENDING, false);
+        assert_eq!(
+            settle_call(Ok(None), Some(pending.clone())),
+            CallEnd::Park(Box::new(pending))
+        );
+    }
+
+    /// C12: a completion that arrives before the engine has read the `202` is kept and taken
+    /// when the step would park.
+    #[test]
+    fn a_completion_before_the_202_is_taken() {
+        let done = settle_call(Ok(None), Some(task(module_tasks::SUCCEEDED, false)));
+        assert_eq!(
+            done,
+            CallEnd::Complete {
+                value: json!({"rows": 42}),
+                cancel: None
+            }
+        );
+        let CallEnd::Raise { error, cancel } = settle_call(Ok(None), Some(task(module_tasks::FAILED, false))) else {
+            panic!("a failed task raises its error");
+        };
+        assert_eq!(
+            (error.name.as_str(), error.cause.as_deref(), cancel),
+            ("Orders.NotFound", Some("no A-17"), None)
+        );
+    }
+
+    /// C11: a `200` is the result and cancels the task it leaves pending.
+    #[test]
+    fn a_200_cancels_the_task() {
+        let pending = task(module_tasks::PENDING, false);
+        let id = pending.id;
+        assert_eq!(
+            settle_call(Ok(Some(json!({"ok": true}))), Some(pending)),
+            CallEnd::Complete {
+                value: json!({"ok": true}),
+                cancel: Some(id)
+            }
+        );
+        // A sync action has no task.
+        assert_eq!(
+            settle_call(Ok(Some(json!({}))), None),
+            CallEnd::Complete {
+                value: json!({}),
+                cancel: None
+            }
+        );
+    }
+
+    /// C11: the reference deleted the task when the call failed, losing an outcome the module had
+    /// already delivered. A completed task is the result of a call that then failed.
+    #[test]
+    fn a_completed_task_survives_a_failed_call() {
+        assert_eq!(
+            settle_call(Err(unavailable()), Some(task(module_tasks::SUCCEEDED, false))),
+            CallEnd::Complete {
+                value: json!({"rows": 42}),
+                cancel: None
+            }
+        );
+        let pending = task(module_tasks::PENDING, false);
+        let id = pending.id;
+        assert_eq!(
+            settle_call(Err(unavailable()), Some(pending)),
+            CallEnd::Raise {
+                error: unavailable(),
+                cancel: Some(id)
+            }
+        );
+        assert_eq!(
+            settle_call(Err(unavailable()), None),
+            CallEnd::Raise {
+                error: unavailable(),
+                cancel: None
+            }
+        );
+    }
+
+    /// C13: a task past its deadline never parks; a task that ended without an outcome is a
+    /// timeout.
+    #[test]
+    fn a_task_past_its_deadline_raises_timeout() {
+        let late = task(module_tasks::PENDING, true);
+        let id = late.id;
+        let CallEnd::Raise { error, cancel } = settle_call(Ok(None), Some(late)) else {
+            panic!("an expired task does not park");
+        };
+        assert_eq!((error.name.as_str(), cancel), (errors::TIMEOUT, Some(id)));
+        for status in [module_tasks::EXPIRED, module_tasks::CANCELLED] {
+            let CallEnd::Raise { error, .. } = settle_call(Ok(None), Some(task(status, true))) else {
+                panic!("{status} has no outcome");
+            };
+            assert_eq!(error.name, errors::TIMEOUT, "{status}");
+        }
+        assert_eq!(task_outcome(None).unwrap_err().name, errors::TIMEOUT);
+    }
+
+    #[test]
+    fn a_task_wake_is_parsed() {
+        let run = Uuid::now_v7();
+        let wait = Uuid::now_v7();
+        assert_eq!(
+            parse(&json!({"runId": run, "wait": wait, "task": true})),
+            Some((run, Wake::Task(wait)))
+        );
+        assert_eq!(
+            parse(&json!({"runId": run, "wait": wait, "timeout": true})),
+            Some((run, Wake::WaitTimeout(wait)))
+        );
     }
 }

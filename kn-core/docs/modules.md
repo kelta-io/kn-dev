@@ -179,11 +179,56 @@ label. Audit (category `module`): `tenant-module.installed`, `.upgraded`, `.enab
 
 ## Invocation (kn-dev spec p4/04)
 
-What an installed module does when the platform calls it. This section covers what is built:
-module settings, call admission, the breaker and the health check. The action and job calls,
-module tasks and the credential read land in the slice's second PR; until then `actions` and
-`jobs` stay `MODULE_CAPABILITY_UNSUPPORTED`, and `contributors::actions` and
-`contributors::jobs` hold their plan checks, tested and not yet in the contributor list.
+What an installed module does when the platform calls it: module settings, call admission, the
+breaker and the health check, then action calls, module tasks, job calls and credential reads.
+`actions` and `jobs` are no longer `MODULE_CAPABILITY_UNSUPPORTED`: `contributors::actions`,
+`contributors::jobs` and `contributors::credentials` are plan checks over the manifest and the
+package's rows, called from the install API beside the contributor list (their apply writes
+nothing: the rows are the package's).
+
+**Action calls** (`actions`, C1–C7). A manifest `actions[]` entry and the package's `flow-tools` row
+`<moduleId>.<key>` of kind `module` (owner `module:<moduleId>`) are one action. The flow engine
+hands a task of that kind to the module host through `core_flow_runs::ModuleTool`
+(`actions::ActionCalls`, put in `core_flow_runs::ModuleSlot` by `main()`), outside any
+transaction. One call: `admission::load`, the action from the installed version's manifest (none
+is `Module.Unavailable`), `admit` (a refusal is `Module.Unavailable`, and the module is not
+called), the action's `permission` against the run's actor's profile in the compiled bundle
+(`AuthzState::profile_holds`; no actor, an inactive user or a converging bundle is
+`Module.Forbidden`), then `POST {baseUrl}/actions/{key}` signed (`CallKind::Action`) with
+`Kn-Access-Token`, `caller` `{sub, user_type, source}` and the body of kn-protocol
+`action-call.v1`. The deadline is the least of the action's `timeoutMs` and what is left of the
+task's timeout; the answer is capped at `modules.actions.max-response-bytes`.
+
+| Answer | The task |
+|---|---|
+| `200 {"output": {…}}` valid against the row's `outputSchema` | its result |
+| `200 {"error": {name, cause?}}`, `name` in the row's `errors` | raises `name` |
+| `202` from an `async` action | waits for its module task |
+| the deadline | `States.Timeout` |
+| no connection, TLS, a blocked destination, no token or signing key, `502`–`504` | `Module.Unavailable` |
+| any other status, another body, an unlisted name, an output outside the schema, an answer over the cap, `202` from a sync action | `States.TaskFailed` |
+
+Core never repeats a call: a retry is the task's. The call id (`callId`, `Idempotency-Key`) is per
+attempt: the visit's call id (spec p3/10 C3) for the first attempt and a UUIDv5 of it and the
+attempt number for each retry (`module_tasks::attempt_call_id`), so a step repeated after a crash
+repeats its key and a retry gets a new one.
+
+**Module tasks** (`core_flow_runs::module_tasks`, `tasks_api`, C10–C15a). For an `async` action the
+host inserts a `module_task` row in its own committed transaction before the call, unique by the
+attempt's call id, expiring after the least of `async.maxDurationSeconds`, the task's remaining
+timeout and `modules.tasks.max-duration-seconds`; an install at
+`modules.tasks.max-pending-per-install` raises `Module.Unavailable`. After the call the engine
+finds the task by the call id and settles the step (`engine::settle_call`): a `202` parks the run
+`WAITING` with `waiting.moduleTask` and a job at the deadline; a `200` or an error cancels a
+pending task; a task the module already completed is the result even when the call then failed.
+The module completes it with `PATCH /api/module-tasks/{id}` as its install's `SERVICE` principal:
+not that principal is `403`, not its task `404`, a bad body `400`, an outcome outside the row's
+contract `422 MODULE_TASK_OUTCOME_INVALID`, a final or expired task `409 MODULE_TASK_FINAL`
+(`meta.status`); the same outcome again is `200`. The write happens under the root run's row lock
+and enqueues the step's resume job. `POST /api/module-task-heartbeats` sets `lastHeartbeatAt` and
+answers the install's current token with its expiry (`Cache-Control: no-store`); it never extends
+the task. At the deadline a pending task becomes `EXPIRED` and the step raises `States.Timeout`. A
+run that ends, a disable and an uninstall make pending tasks `CANCELLED`. There is no task token.
 
 **Settings** (`module_settings`, C19–C21). A package ships its definitions in
 `module-settings.json` (kn-protocol `module-settings.v1`): at most 100 `{key, displayName,
@@ -249,6 +294,50 @@ outcome counts as a probe's, except that a failed check of an open breaker leave
 schedule alone. Unknown install: `404`. Not `active`, or no base URL: `409 MODULE_NOT_ACTIVE`.
 Past `modules.health.checks-per-minute` per install: `429 RATE_LIMIT_EXCEEDED` (the count is in
 `tenant_module_budget`, shared by every replica).
+
+**Credential types and credential reads** (`contributors::credentials`, kn-core
+`vault::module_read`, C22–C25; a security path, [`vault.md`](vault.md) → `modules.credential`).
+`credential-types` is `moduleWrite: host`, so a package may ship its own types. The plan
+(`contributors::credentials::plan`, called beside the action and job checks) refuses:
+
+| Finding | When |
+|---|---|
+| blocker `MODULE_CREDENTIAL_TYPE_INVALID` (`meta {type, key, file, member}`) | a packaged `credential-types` row whose key does not start `<moduleId>-`, whose `owner` is not `module:<moduleId>`, whose `scopes` is not `["tenant"]`, or that is `testable` |
+| blocker `CREDENTIAL_TYPE_UNKNOWN` at `/credentials/<n>/type` | a manifest `credentials[]` entry whose `type` is a row of neither the package nor the tenant's catalog |
+| warning `CREDENTIAL_UNBOUND` at `/credentials/<n>` | the entry's type has no host-valued binding property, so the secret is usable anywhere |
+
+A host-valued binding property is a `propertiesSchema.properties` entry with
+`x-kn-secret-binding: true` and `format` `uri` or `hostname` (`credentials::host_bindings`, the one
+rule the plan and the read share). The apply writes nothing for credentials: the consent record
+(`tenant_module_apply.egress` and `.credentials`) is what a read checks, through
+`installs::store::consent`; `installs::store::by_principal` finds the install of a principal.
+
+A module reads a credential with `POST /api/module-credential-reads` (attributes `key`, optional
+`purpose`) on its principal token. `credentials::bound_to` is the destination check: each
+host-valued binding property's host must be the host of a consented egress entry, and a URL that
+names a port needs that exact `host:port`; a property with no value, or one that names no host, is
+refused. The checks, their order and the answer are in `vault.md`.
+
+**Job calls** (`jobs::JobCalls`, C17, C18). Core's scheduler and queue own every run. A type owned
+by `module:<id>` runs in a registered core handler, else through core-jobs' port when it reaches
+the module (kn-notify, until slice 07), else through `core_jobs::ModuleJobs`, which `JobCalls`
+implements. One attempt: `admission::load` in a short `TenantTx`, committed before the call;
+`admission::admit`; then `POST {baseUrl}/jobs/{key}` as `CallKind::ScheduleRun` with the principal
+token, no `caller`, `Idempotency-Key` = the run's id on every attempt, and the `job-call.v1` body
+`{runId, job, dueAt, attempt, parameters, settings, timeoutMs}`. The deadline is the least of the
+manifest job's `timeoutMs` and the run's remaining timeout; the answer is read up to
+`jobs.run.max-output-bytes` plus the wrapper. `Monitor::record` takes every sent call's outcome.
+
+| Outcome | The run |
+|---|---|
+| `200 {"output": <object>}` | `SUCCEEDED` with the output |
+| a `4xx` | `FAILED` `HANDLER_FAILED`: the first JSON:API error `code`, else `HTTP <status>`; never retried, never counted |
+| a `5xx`, the deadline, a connection or TLS failure, no token, no signing key | transient: the type's `retry` |
+| `202`, another status, a malformed or oversized `200` | `FAILED` `HANDLER_FAILED` `MODULE_ANSWER_INVALID` |
+| no install, or the version declares no such job | `FAILED` `TARGET_MISSING` |
+| install not `active` | `SKIPPED`, reason `MODULE_NOT_ACTIVE` (a run now too) |
+| breaker open | transient `MODULE_UNAVAILABLE` |
+| base URL not the consented one | `FAILED` `HANDLER_FAILED` `MODULE_NOT_CONSENTED` |
 
 Metrics: `kn_module_calls_total{kind,outcome}`, `kn_module_call_duration_seconds{kind}`,
 `kn_module_breaker_transitions_total{transition}`; no module or tenant label.

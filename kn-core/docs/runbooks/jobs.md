@@ -24,7 +24,7 @@ superuser) on the primary; the app role sees nothing outside a transaction that 
 | `RUNNING` | a worker runs it (`attempts` counts the attempts so far) |
 | `SUCCEEDED` | done; `output` is the type's summary, capped at `jobs.run.max-output-bytes` |
 | `FAILED` | `errorCode` says why: `HANDLER_FAILED`, `TIMEOUT`, `ABANDONED`, `TARGET_MISSING`, `PARAMETERS_INVALID` |
-| `SKIPPED` | a slot not run: `reason` `OVERLAP` (a run was in progress) or `MISSED` (`missedRuns: skip`) |
+| `SKIPPED` | a slot not run: `reason` `OVERLAP` (a run was in progress), `MISSED` (`missedRuns: skip`) or `MODULE_NOT_ACTIVE` (the type's module install is not `active`; a run now too) |
 
 ## Stuck runs
 
@@ -111,6 +111,16 @@ the queue like any job, each seeded as an active `scheduled-jobs` row at its own
   posts the run to the module's `POST /internal/jobs/runs` (kn-protocol `job-run.v1`) with the
   internal token and the run's remaining timeout as its deadline. A timeout, a refused
   connection or a `5xx` is transient (the type's retry); a `4xx` fails the run `HANDLER_FAILED`
-  with the module's code. Core reaches kn-notify at `KN_NOTIFY_INTERNAL_URL`; a module core does
-  not reach fails its runs `TARGET_MISSING`.
+  with the module's code. Core reaches kn-notify at `KN_NOTIFY_INTERNAL_URL`.
+- **Job calls** (kn-dev spec p4/04 C17, C18). A module's type the port does not reach runs in the
+  tenant's install of the module: a signed `POST {baseUrl}/jobs/{key}` (kn-protocol
+  `job-call.v1`) with `Idempotency-Key` = the run's id, within the least of the job's `timeoutMs`
+  and the run's remaining timeout. `200 {"output": {…}}` is stored on the run. A timeout, a
+  transport failure, a `5xx` or no principal token is transient (the type's retry). A `4xx`
+  fails the run `HANDLER_FAILED` with the module's first error code, or `HTTP <status>`; `202`
+  or a malformed answer fails it `MODULE_ANSWER_INVALID`. No install of the module in the
+  tenant, or a version that no longer declares the job: `TARGET_MISSING`. An install that is
+  not `active`: `SKIPPED`, reason `MODULE_NOT_ACTIVE`. A degraded install (open breaker): the
+  transient failure `MODULE_UNAVAILABLE`, so the run retries and may run once the module
+  recovers (`docs/modules.md` → Invocation).
 - **Not swept.** `platform_audit_event` rows wait for a platform-scope schedule (spec p3/04).

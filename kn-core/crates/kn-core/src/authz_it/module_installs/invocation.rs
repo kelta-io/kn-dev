@@ -51,7 +51,7 @@ impl Fixture {
         body["data"]["attributes"].clone()
     }
 
-    async fn patch(&self, install: Uuid, attributes: Value, amr_pat: bool) -> (StatusCode, Value) {
+    pub(super) async fn patch(&self, install: Uuid, attributes: Value, amr_pat: bool) -> (StatusCode, Value) {
         let path = format!("{}/{install}", api_path(&self.h.b, INSTALLS));
         let body = json!({ "data": { "type": INSTALLS, "id": install, "attributes": attributes } });
         if amr_pat {
@@ -86,7 +86,7 @@ impl Fixture {
             .await
     }
 
-    async fn health_rows(&self) -> i64 {
+    pub(super) async fn health_rows(&self) -> i64 {
         self.h
             .count(
                 "SELECT count(*) FROM tenant_module_health WHERE tenant_id = $1",

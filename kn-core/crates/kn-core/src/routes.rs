@@ -209,6 +209,7 @@ fn table(routes: Routes<CoreState>) -> Routes<CoreState> {
     let routes = core_modules::api::add(routes);
     let routes = core_modules::installs::api::add(routes);
     let routes = core_modules::health_api::add(routes);
+    let routes = core_modules::tasks_api::add(routes);
     let routes = crate::module_signing::add(routes);
     core_api::routes::add::<CoreState, RecordGate>(routes)
 }

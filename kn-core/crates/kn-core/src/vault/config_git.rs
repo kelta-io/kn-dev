@@ -65,7 +65,7 @@ impl Reader {
 }
 
 /// The audit actor a window's `principal` names.
-fn actor_of(principal: &str) -> kn_audit::Actor {
+pub(super) fn actor_of(principal: &str) -> kn_audit::Actor {
     principal
         .strip_prefix("user:")
         .and_then(|id| Uuid::parse_str(id).ok())
@@ -281,7 +281,7 @@ impl Capability {
     }
 }
 
-fn target(window: &Window) -> Option<Target> {
+pub(super) fn target(window: &Window) -> Option<Target> {
     Some(Target::new(
         "credential",
         window.credential.to_string(),
@@ -289,7 +289,7 @@ fn target(window: &Window) -> Option<Target> {
     ))
 }
 
-async fn enqueue(
+pub(super) async fn enqueue(
     emitter: &Emitter,
     tx: &mut TenantTx<'_>,
     event: kn_audit::AuditEventBuilder,
@@ -322,8 +322,10 @@ async fn open_event(
     enqueue(emitter, tx, event).await
 }
 
-/// The closed event of `window`: always written, `repeats` `0` included (spec p2/11).
-async fn close(
+/// The closed event of `window`: always written, `repeats` `0` included (spec p2/11). A module's
+/// window (`modules.credential`, kn-dev spec p4/04 C24: consumer `module:<id>`) names its module;
+/// the install and the purpose are on the window's first event only.
+pub(super) async fn close(
     emitter: &Emitter,
     tx: &mut TenantTx<'_>,
     window: &Window,
@@ -333,7 +335,7 @@ async fn close(
         capability: window.capability.clone(),
         consumer: window.consumer.clone(),
         tenant_module: None,
-        module_id: None,
+        module_id: window.consumer.strip_prefix("module:").map(str::to_owned),
         purpose: None,
         coalescing: Coalescing::closed(window.id, window.ends_at.clone(), window.first_event, false),
         repeats: Some(u64::try_from(window.repeats).unwrap_or(0)),

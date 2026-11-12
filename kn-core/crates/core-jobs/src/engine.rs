@@ -38,6 +38,8 @@ pub struct Engines {
     pub monthly_quotas: Vec<String>,
     /// The modules a `module:<id>` type runs in (spec p3/04 C15).
     pub modules: ModulePort,
+    /// The caller of every other module's jobs, in the tenant's install (spec p4/04 C17).
+    pub module_jobs: Option<Arc<dyn crate::run::ModuleJobs>>,
     /// Job types of crates above this one: `job-types` keys and their engines (spec p3/03:
     /// `flow.run`; spec p3/15: `core.config-git.drift`).
     pub types: Vec<(&'static str, Arc<dyn TypeHandler>)>,
@@ -82,6 +84,9 @@ pub fn workers_with(db: Db, tenants: TenantRegistry, settings: Settings, queue: 
     };
     let scopes = move |tenant: TenantId| tenants.get(tenant).map(|t| t.scope());
     let mut runs = RunHandler::new(db.clone(), settings.clone()).with_modules(engines.modules);
+    if let Some(module_jobs) = engines.module_jobs {
+        runs = runs.with_module_jobs(module_jobs);
+    }
     for (key, handler) in retention::handlers(&db, &settings, engines.audit_queue, engines.monthly_quotas) {
         runs = runs.with_type(key, handler);
     }

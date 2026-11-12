@@ -520,6 +520,10 @@ impl StartOrStop {
         let Some(stopped) = store::lock(tx, run).await.map_err(internal("cancel"))? else {
             return Ok(());
         };
+        // Kn-dev spec p4/04 C15a: a cancelled run's module tasks end with it.
+        crate::module_tasks::cancel_ended(tx, stopped.root())
+            .await
+            .map_err(internal("cancel"))?;
         engine::ended(tx, &self.queue, &stopped, "CANCELLED", None)
             .await
             .map_err(|e| WriteError::Internal(format!("cancel: {e}")))

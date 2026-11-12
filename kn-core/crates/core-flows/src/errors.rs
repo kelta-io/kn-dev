@@ -36,6 +36,14 @@ pub const FAILED: &str = "States.Failed";
 /// A port tool's module refused or dropped the connection, or answered `502`, `503` or `504`
 /// (kn-dev spec p3/10 C2). Catchable; every port entry lists it and retries it.
 pub const PORT_UNAVAILABLE: &str = "Port.Unavailable";
+/// A module action's call was refused at admission (the install is not installed, not active or
+/// degraded), found no connection, a blocked destination, `502`, `503`, `504` or no principal
+/// token, or the install holds too many pending tasks (kn-dev spec p4/04 C5, C10). Catchable;
+/// every `module` entry lists it implicitly.
+pub const MODULE_UNAVAILABLE: &str = "Module.Unavailable";
+/// The run's identity does not hold the action's `permission`; the module is not called (kn-dev
+/// spec p4/04 C7). Catchable; every `module` entry lists it implicitly.
+pub const MODULE_FORBIDDEN: &str = "Module.Forbidden";
 
 /// The run's `timeoutSeconds` passed (run-level).
 pub const RUN_TIMEOUT: &str = "States.RunTimeout";

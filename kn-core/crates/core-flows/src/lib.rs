@@ -73,8 +73,10 @@ pub const STATE_TYPES: [&str; 8] = ["task", "choice", "pass", "wait", "parallel"
 pub const UNAVAILABLE_STATE_TYPES: [&str; 0] = [];
 
 /// The tool kinds an engine runs today: a `core` or `port` entry exists only with the code that
-/// runs it; tenant `flow` (subflow) tools run since slice p3/03 (C7).
-pub const AVAILABLE_TOOL_KINDS: [&str; 3] = ["core", "port", "flow"];
+/// runs it; tenant `flow` (subflow) tools run since slice p3/03 (C7); a `module` entry is an
+/// installed module's action, which the engine calls at the install's base URL (kn-dev spec p4/04
+/// C1, C3).
+pub const AVAILABLE_TOOL_KINDS: [&str; 4] = ["core", "port", "flow", "module"];
 
 /// The `flows.definition.*` limits and `flows.wait.max-seconds` a definition is checked against
 /// (C12; spec p3/08 C3).

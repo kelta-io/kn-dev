@@ -3,13 +3,15 @@
 //! (blockers, warnings, consent entries) and an apply hook that runs in the apply's transaction
 //! for install, upgrade, enable, disable and uninstall.
 //!
-//! No contributor is built yet: spec p4/11's wasm bindings (`hooks`, `validators`,
-//! `wasmComponents`) are the first. Until a list's contributor lands, [`unsupported`] makes the
+//! Spec p4/04's `actions` and `jobs` ([`actions`], [`jobs`]) are plan checks over the manifest
+//! and the package's rows; their apply writes nothing, because the rows are the package's, so
+//! the install API calls their `plan` functions beside this list. Until a list's contributor lands, [`unsupported`] makes the
 //! list the blocker `MODULE_CAPABILITY_UNSUPPORTED` at its pointer, so an install never claims a
 //! capability nothing runs. The slice that adds a contributor removes its list from
 //! [`UNSUPPORTED`] in the same PR.
 
 pub mod actions;
+pub mod credentials;
 pub mod jobs;
 
 use futures::future::BoxFuture;
@@ -78,9 +80,7 @@ pub trait Contributor: Send + Sync {
 }
 
 /// The manifest lists no contributor serves yet, each with the slice that builds it.
-pub const UNSUPPORTED: [(&str, &str); 8] = [
-    ("actions", "p4/04"),
-    ("jobs", "p4/04"),
+pub const UNSUPPORTED: [(&str, &str); 6] = [
     ("subscriptions", "p4/05"),
     ("provides", "p4/07"),
     ("ui", "p4/08 and p4/14"),
@@ -151,8 +151,8 @@ mod tests {
     #[test]
     fn unsupported_lists_are_blockers_naming_the_list() {
         let manifest = json!({
-            "actions": [{"key": "sync"}],
-            "jobs": [],
+            "subscriptions": [{"key": "orders"}],
+            "provides": [],
             "ui": {"manifest": {"url": "https://modules.example.com/ui.json"}},
             "hooks": [{"key": "before"}],
             "validators": null,
@@ -161,7 +161,7 @@ mod tests {
         });
         let found = unsupported(&manifest);
         let pointers: Vec<&str> = found.iter().filter_map(|f| f.pointer.as_deref()).collect();
-        assert_eq!(pointers, ["/actions", "/ui", "/hooks"]);
+        assert_eq!(pointers, ["/subscriptions", "/ui", "/hooks"]);
         assert!(found.iter().all(|f| f.code == "MODULE_CAPABILITY_UNSUPPORTED"));
     }
 
@@ -179,6 +179,9 @@ mod tests {
                 .iter()
                 .any(|(list, _)| ["egress", "credentials", "requires"].contains(list))
         );
+        // Kn-dev spec p4/04 lifted `actions` and `jobs`: their plan checks run beside the list.
+        let served = json!({"actions": [{"key": "sync"}], "jobs": [{"key": "nightly"}]});
+        assert!(unsupported(&served).is_empty());
     }
 
     struct Recorder(&'static str, std::sync::Arc<std::sync::Mutex<Vec<&'static str>>>);

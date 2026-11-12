@@ -563,7 +563,28 @@ async fn assemble(
             } else {
                 Lifecycle::Upgrade
             };
-            let contributed = contributors::plan(&contributors::contributors(), &t.manifest, lifecycle);
+            let mut contributed = contributors::plan(&contributors::contributors(), &t.manifest, lifecycle);
+            // Kn-dev spec p4/04 C2, C15, C16: an action and its `flow-tools` row, a job and its
+            // `job-types` row, the package's own schedules.
+            let permissions: BTreeSet<String> = catalog.permissions.keys().cloned().collect();
+            for planned in [
+                contributors::actions::plan(&module_id, &t.manifest, &items, &permissions),
+                contributors::jobs::plan(&module_id, &t.manifest, &items),
+            ] {
+                contributed.blockers.extend(planned.blockers);
+                contributed.warnings.extend(planned.warnings);
+                contributed.capabilities.extend(planned.capabilities);
+            }
+            // Kn-dev spec p4/04 C22, C23, C25: a package's own credential types, each declared
+            // credential's type, and the warning for a type that binds its secret to no host.
+            let tenant_types: std::collections::BTreeMap<String, serde_json::Map<String, Value>> = planned
+                .snapshot
+                .of_type(contributors::credentials::CREDENTIAL_TYPES)
+                .map(|item| (item.node.key.clone(), item.content.clone()))
+                .collect();
+            let credential_plan = contributors::credentials::plan(&module_id, &t.manifest, &items, &tenant_types);
+            contributed.blockers.extend(credential_plan.blockers);
+            contributed.warnings.extend(credential_plan.warnings);
             blockers.extend(contributed.blockers);
             warnings.extend(contributed.warnings);
             let (requires, port_blockers, port_warnings) = plan::requires(&t.manifest, &before.providers);
@@ -1338,6 +1359,8 @@ async fn apply_in(
                     .await
                     .map_err(principal_error)?,
             );
+            // Kn-dev spec p4/04 C15a: an uninstalled module owes nothing more.
+            core_flow_runs::module_tasks::cancel_install(session.tx(), install.id).await?;
             store::delete(session.tx(), install.id).await?;
             notices::supersede(session.tx(), install.id).await?;
             if let (Some(base_url), Some(_)) = (version.base_url.as_deref(), &install.acknowledged_version) {
@@ -1795,6 +1818,9 @@ async fn disable(
     );
     // Kn-dev spec p4/04 C30: a disabled install has no breaker; an enable starts closed.
     crate::health::clear(&mut tx, install.id).await?;
+    // Kn-dev spec p4/04 C15a: its pending tasks are cancelled; the module learns it from its next
+    // heartbeat or completion.
+    core_flow_runs::module_tasks::cancel_install(&mut tx, install.id).await?;
     pending.extend(
         contributors::apply(
             &contributors::contributors(),

@@ -368,18 +368,23 @@ pub(crate) fn service_observed(
     // Kn-dev spec p3/06: the record tools run in their step's transaction, through the record
     // entry the API uses, as the run's actor. Spec p3/10 C2: a `port` entry calls its owner
     // module's flow tool port.
+    // Kn-dev spec p4/04 C3: the module host calls installed modules' actions. It is built below,
+    // from parts made after the engine, and put in this slot there.
+    let module_actions = core_flow_runs::ModuleSlot::new();
     let flow_engine = core_flow_runs::Engine::new(
         db.clone(),
         settings.clone(),
         job_queue.clone(),
         outbox.clone(),
-        record_tools::tools(records.clone()).with_ports(core_flow_runs::Ports::new(
-            internal_token.clone(),
-            outbound
-                .notify_internal_url
-                .clone()
-                .map(|url| (NOTIFY_MODULE.to_owned(), url)),
-        )),
+        record_tools::tools(records.clone())
+            .with_ports(core_flow_runs::Ports::new(
+                internal_token.clone(),
+                outbound
+                    .notify_internal_url
+                    .clone()
+                    .map(|url| (NOTIFY_MODULE.to_owned(), url)),
+            ))
+            .with_modules(module_actions.clone()),
     );
     // Spec p3/09 C6: events of triggerable entries start event flows on the same queue.
     let flow_events = Arc::new(kn_nats::work::Work::new(
@@ -481,6 +486,8 @@ pub(crate) fn service_observed(
     });
     // Kn-dev spec p4/04 C30: the probe of an open breaker, one queue job per open breaker.
     let module_probes = core_modules::health::ProbeHandler(core_modules::health::Monitor::new(modules_state.clone()));
+    // Kn-dev spec p4/04 C3: the flow engine's `module` tools run through the module host.
+    module_actions.set(Arc::new(core_modules::actions::ActionCalls::new(modules_state.clone())));
     let module_notices =
         core_modules::installs::notices::NoticeHandler::new(modules_state.clone(), module_calls.clone());
     let job_workers = core_jobs::engine::workers_with(
@@ -498,6 +505,7 @@ pub(crate) fn service_observed(
                     .clone()
                     .map(|url| (NOTIFY_MODULE.to_owned(), url)),
             ),
+            module_jobs: Some(Arc::new(core_modules::jobs::JobCalls::new(modules_state.clone()))),
             types: vec![
                 (core_flow_runs::JOB_TYPE, Arc::new(flow_run_job)),
                 (config_git::DRIFT_TYPE, config_git.drift_handler()),

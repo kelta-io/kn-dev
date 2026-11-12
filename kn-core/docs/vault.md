@@ -124,6 +124,42 @@ the connector builds its one client from them, which forms every URL as
 `<apiBaseUrl>/repos/<owner>/<name>/<path>` with each segment percent-encoded. Nothing else in
 kn-core receives the token, which lives for one push attempt or one drift run.
 
+### `modules.credential` (kn-dev spec p4/04 C24, C25)
+
+The capability of an installed module (`kn_core::vault::module_read`; [`modules.md`](modules.md) →
+Invocation). Its consumer is an install's service principal, over the edge route
+`core.module-credential-reads`: `POST /{slug}/api/module-credential-reads`, a JSON:API document
+with attributes `key` (the credential's name) and an optional `purpose`
+(`^[A-Za-z0-9_.:-]{1,64}$`). Any other member is `400` at its pointer. The route has no `admin`,
+`session-only` or `credential-issuance` tag: each would deny a service principal.
+
+The checks run in this order, each before anything is opened:
+
+| # | Check | Else |
+|---|---|---|
+| 1 | the caller is a `SERVICE` user on a principal token (`amr` `service`) and the principal of an install | `403 FORBIDDEN` |
+| 2 | the install's `status` is `active` | `409 MODULE_NOT_ACTIVE` |
+| 3 | `key` is in the `credentials` of the install's last apply (the consent record; the manifest is never read) | `403 CREDENTIAL_NOT_DECLARED` |
+| 4 | the tenant's credential named `key` exists, is active, is of the consented type (a tenant type the catalog holds) and has a secret | `422 CREDENTIAL_UNAVAILABLE` |
+| 5 | each host-valued binding property of the type names a consented egress host (`core_modules::contributors::credentials::bound_to`) | `422 CREDENTIAL_BINDING_MISMATCH` |
+| 6 | the install's read rate, `modules.credential-reads.max-per-minute` (default 60, 1 to 6000; `tenant_module_budget`) | `429 RATE_LIMIT_EXCEEDED` with `Retry-After` |
+
+Only a tenant credential is readable: the row comes from `credential` in the caller's own
+`TenantTx`, and the envelope is opened for that tenant's `VaultScope::Tenant` slot, so no `key`
+reaches a platform credential. An envelope that does not open is `CREDENTIAL_UNAVAILABLE`.
+
+The answer is `201` with `key`, `credentialType`, `properties` and `secret`, a fresh id that is
+stored nowhere, `Cache-Control: no-store` (on a refusal too) and no `Location`. The secret stays a
+`SecretValue` until the one `expose` in `module_read::read`. A read sets `lastUsedAt` and counts
+`kn_vault_reads_total{capability="modules.credential",outcome}` (`OK`, the refusal's code, or
+`ERROR`). A refusal is logged with its reason, never a value, and commits nothing but a spent
+rate's count.
+
+The audit is `vault-credential.read` through the tenant windows below, one per credential,
+consumer `module:<moduleId>` and principal `user:<principal id>`: the first event has the
+principal as the actor and `tenantModule`, `moduleId` and `purpose` (the first read's); the
+closing event, built from the window row, has `moduleId` and `repeats`.
+
 A tenant setting may name a tenant credential (`x-kn-ref` of type `credentials`): the write checks
 it exists and has an accepted type, read `FOR SHARE` in the write's `TenantTx`, and deleting a
 credential a tenant value names is `409 IN_USE` (the `vault-connected` delete guard).

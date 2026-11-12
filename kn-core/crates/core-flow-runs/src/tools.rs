@@ -12,7 +12,7 @@
 //! step's writes commit with the step or not at all.
 
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use core_flows::errors::FlowError;
 use futures::future::BoxFuture;
@@ -85,12 +85,79 @@ pub struct StepAnswer {
     pub pending: Vec<PendingReceipt>,
 }
 
-/// The tools the engine runs in a step job, by key, and the module ports.
+/// A module action's `flow-tools` row and the attempt that calls it (kn-dev spec p4/04 C1, C4).
+#[derive(Clone, Debug, PartialEq)]
+pub struct ModuleEntry {
+    /// The tool key, `<moduleId>.<actionKey>`.
+    pub key: String,
+    /// The row's `owner`, `module:<moduleId>`.
+    pub owner: Option<String>,
+    /// The row's `outputSchema`.
+    pub output_schema: Option<Value>,
+    /// The error names the row lists.
+    pub errors: Vec<String>,
+    /// The task state's name.
+    pub step: String,
+    /// The attempt, from 1.
+    pub attempt: u32,
+}
+
+/// How a module answered an action call (kn-dev spec p4/04 C5, C11).
+#[derive(Clone, Debug, PartialEq)]
+pub enum ModuleAnswer {
+    /// `200` with an output: the task's result.
+    Output(Value),
+    /// `202` from an async action: the step waits for its module task.
+    Accepted,
+}
+
+/// Calls installed modules' actions (kn-dev spec p4/04 C3). The module host implements it; the
+/// engine calls it outside any transaction, like every tool. [`ToolCall::call_id`] is the
+/// attempt's call id ([`crate::module_tasks::attempt_call_id`]); an async action's task is the
+/// `module_task` row of that id, which the implementation makes before the call.
+pub trait ModuleTool: Send + Sync {
+    /// Calls the action of `entry` for `call`.
+    fn call<'a>(&'a self, entry: &'a ModuleEntry, call: ToolCall<'a>)
+    -> BoxFuture<'a, Result<ModuleAnswer, FlowError>>;
+}
+
+/// Where `main()` puts the module host once it exists: the flow engine is built before the
+/// module host, which needs parts built after the engine. Set once, explicitly; until then a
+/// `module` tool has no engine and its task fails `States.TaskFailed`.
+#[derive(Clone, Default)]
+pub struct ModuleSlot(Arc<OnceLock<Arc<dyn ModuleTool>>>);
+
+impl ModuleSlot {
+    /// An empty slot.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Puts `tool` in the slot; `false` when it was set already.
+    pub fn set(&self, tool: Arc<dyn ModuleTool>) -> bool {
+        self.0.set(tool).is_ok()
+    }
+
+    fn get(&self) -> Option<Arc<dyn ModuleTool>> {
+        self.0.get().cloned()
+    }
+}
+
+impl std::fmt::Debug for ModuleSlot {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ModuleSlot")
+            .field("set", &self.0.get().is_some())
+            .finish()
+    }
+}
+
+/// The tools the engine runs in a step job, by key, the module ports and the module host.
 #[derive(Clone, Default)]
 pub struct Tools {
     tools: HashMap<String, Arc<dyn Tool>>,
     step: HashMap<String, Arc<dyn StepTool>>,
     ports: Ports,
+    modules: ModuleSlot,
 }
 
 impl Tools {
@@ -133,5 +200,17 @@ impl Tools {
     /// The engine of the port entry `entry`.
     pub fn port(&self, entry: ports::Entry) -> Arc<dyn Tool> {
         self.ports.tool(entry)
+    }
+
+    /// Runs every `module` entry through the module host in `slot` (kn-dev spec p4/04 C3).
+    #[must_use]
+    pub fn with_modules(mut self, slot: ModuleSlot) -> Self {
+        self.modules = slot;
+        self
+    }
+
+    /// The module host, once `main()` set it.
+    pub fn module(&self) -> Option<Arc<dyn ModuleTool>> {
+        self.modules.get()
     }
 }
