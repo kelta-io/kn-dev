@@ -43,6 +43,8 @@ pub mod wiring;
 #[cfg(test)]
 mod authz_it;
 #[cfg(test)]
+mod modules_it;
+#[cfg(test)]
 mod records_it;
 #[cfg(test)]
 mod testing;

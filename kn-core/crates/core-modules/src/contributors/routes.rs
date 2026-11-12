@@ -1,0 +1,283 @@
+//! The routes contributor (kn-dev spec p4/06 C5): a version's `module-routes.json` made the
+//! install's rows of `tenant_module_route`.
+//!
+//! - **Plan.** The file is checked again with kn-routes' `check` (C4). Each `required` route's
+//!   permission must resolve in the tenant's catalog or the package's own permission rows, else
+//!   the blocker `PERMISSION_UNKNOWN` at its pointer into the file. Each route is a consent
+//!   capability (Annex B), and a `public` route and an `API_ACCESS` route carry a disclosure.
+//! - **Apply.** Install and upgrade replace the install's rows with the version's derived routes
+//!   (`kn_routes::module::compile`), then run `check_set` on the tenant's whole set in the same
+//!   transaction. Uninstall deletes them. Enable, disable and a notice settle write nothing: the
+//!   served set is the rows of `active` installs ([`crate::routes::served`]).
+
+use futures::future::BoxFuture;
+use kn_db::TenantTx;
+use kn_outbox::PendingReceipt;
+use kn_routes::module::{self, Access, ModuleRoute};
+use serde_json::{Value, json};
+
+use super::{Contributor, Lifecycle, PackageInput, Planned, Target};
+use crate::installs::Finding;
+use crate::package::{self, MODULE_ROUTES, TreeFile};
+
+/// What an admin consents to with a `public` route.
+pub const PUBLIC_DISCLOSURE: &str = "Anyone can call this route without signing in. The module answers it with \
+     its own grants, and receives each caller's address and request headers.";
+
+/// What an admin consents to with a route every API user may call.
+pub const API_ACCESS_DISCLOSURE: &str =
+    "Every user who can use the API can call this route. The module answers it with its own grants.";
+
+/// The permission every API caller holds.
+const API_ACCESS: &str = "API_ACCESS";
+
+/// The routes contributor.
+#[derive(Clone, Copy, Debug)]
+pub struct Routes;
+
+/// The consent capability of one route (Annex B).
+pub fn capability(module_id: &str, route: &ModuleRoute) -> Value {
+    let mut entry = json!({
+        "kind": "route",
+        "key": route.key,
+        "path": route.public_path(module_id),
+        "methods": route.methods,
+        "routeKind": route.kind,
+        "auth": route.auth(),
+        "permission": route.permission(),
+    });
+    let disclosure = match &route.access {
+        Access::Public => Some(PUBLIC_DISCLOSURE),
+        Access::Required { permission } if permission == API_ACCESS => Some(API_ACCESS_DISCLOSURE),
+        Access::Required { .. } => None,
+    };
+    if let Some(disclosure) = disclosure {
+        entry["disclosure"] = json!(disclosure);
+    }
+    entry
+}
+
+fn at_file(finding: Finding) -> Finding {
+    finding.with_meta(json!({"file": MODULE_ROUTES}))
+}
+
+impl Contributor for Routes {
+    fn list(&self) -> &'static str {
+        MODULE_ROUTES
+    }
+
+    fn plan(&self, _: &Value, _: Lifecycle) -> Planned {
+        Planned::default()
+    }
+
+    fn apply<'a>(
+        &'a self,
+        tx: &'a mut TenantTx<'_>,
+        target: Target<'a>,
+        lifecycle: Lifecycle,
+    ) -> BoxFuture<'a, Result<Vec<PendingReceipt>, String>> {
+        Box::pin(async move {
+            // Uninstall deletes the rows first, with the bindings. Enable and disable write
+            // nothing: the served set follows the install's `status`.
+            if lifecycle == Lifecycle::Uninstall {
+                crate::routes::delete(tx, target.install_id)
+                    .await
+                    .map_err(|e| e.to_string())?;
+            }
+            Ok(Vec::new())
+        })
+    }
+
+    fn plan_package(&self, input: &PackageInput<'_>) -> Planned {
+        let mut out = Planned::default();
+        let file = match package::module_routes(input.files) {
+            Ok(Some(file)) => file,
+            Ok(None) => return out,
+            Err(problem) => {
+                let mut meta = json!({"file": MODULE_ROUTES, "problem": problem.code()});
+                if let Some(pointer) = problem.pointer() {
+                    meta["pointer"] = json!(pointer);
+                }
+                if let Some(constraint) = problem.constraint() {
+                    meta["constraint"] = json!(constraint);
+                }
+                out.blockers
+                    .push(Finding::new("INVALID_PACKAGE", problem.detail()).with_meta(meta));
+                return out;
+            }
+        };
+        for (n, route) in file.routes.iter().enumerate() {
+            if let Some(permission) = route.permission()
+                && !input.permissions.contains(permission)
+            {
+                out.blockers.push(at_file(Finding::at(
+                    "PERMISSION_UNKNOWN",
+                    format!("No permission named {permission}"),
+                    &format!("/routes/{n}/permission"),
+                )));
+            }
+            out.capabilities.push(capability(input.module_id, route));
+        }
+        out
+    }
+
+    fn apply_package<'a>(
+        &'a self,
+        tx: &'a mut TenantTx<'_>,
+        target: Target<'a>,
+        files: &'a [TreeFile],
+    ) -> BoxFuture<'a, Result<Vec<PendingReceipt>, String>> {
+        Box::pin(async move {
+            let file = package::module_routes(files)
+                .map_err(|problem| problem.detail())?
+                .unwrap_or_default();
+            let routes = module::compile(target.module_id, &file);
+            crate::routes::replace(tx, target.install_id, target.module_id, &routes)
+                .await
+                .map_err(|e| e.to_string())?;
+            crate::routes::check_set(tx).await?;
+            Ok(Vec::new())
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+
+    use super::*;
+    use crate::contributors;
+
+    fn file(routes: Value) -> Vec<TreeFile> {
+        vec![
+            TreeFile {
+                path: "package.json".into(),
+                content: "{}".into(),
+            },
+            TreeFile {
+                path: MODULE_ROUTES.into(),
+                content: json!({"formatVersion": 1, "routes": routes}).to_string(),
+            },
+        ]
+    }
+
+    fn annex_a() -> Value {
+        json!([
+            {"key": "plans", "path": "/plans", "methods": ["GET"], "auth": "required", "permission": "API_ACCESS"},
+            {"key": "checkout-sessions", "path": "/checkout-sessions", "methods": ["POST"], "auth": "required",
+             "permission": "ACC_BILLING__CHECKOUT", "timeoutMs": 15000, "maxBodyBytes": 8192},
+            {"key": "live", "path": "/live", "methods": ["GET"], "auth": "required", "permission": "API_ACCESS",
+             "kind": "ws"},
+            {"key": "stripe-webhook", "path": "/webhooks/stripe", "methods": ["POST"], "auth": "public",
+             "maxBodyBytes": 524288},
+        ])
+    }
+
+    fn permissions(names: &[&str]) -> BTreeSet<String> {
+        names.iter().map(|n| (*n).to_owned()).collect()
+    }
+
+    fn planned(files: &[TreeFile], names: &[&str]) -> Planned {
+        let permissions = permissions(names);
+        contributors::plan_package(
+            &contributors::contributors(),
+            &PackageInput {
+                module_id: "acc-billing",
+                files,
+                permissions: &permissions,
+            },
+        )
+    }
+
+    /// C5: a `required` route's permission resolves in the tenant's catalog or the package's own
+    /// rows, else `PERMISSION_UNKNOWN` at its pointer into `module-routes.json`.
+    #[test]
+    fn unknown_permission_is_a_blocker() {
+        let files = file(annex_a());
+        let found = planned(&files, &["API_ACCESS"]);
+        assert_eq!(found.blockers.len(), 1, "{:?}", found.blockers);
+        let blocker = &found.blockers[0];
+        assert_eq!(blocker.code, "PERMISSION_UNKNOWN");
+        assert_eq!(blocker.pointer.as_deref(), Some("/routes/1/permission"));
+        assert_eq!(blocker.meta, Some(json!({"file": "module-routes.json"})));
+        // The package's own permission row resolves it; a public route names none.
+        let found = planned(&files, &["API_ACCESS", "ACC_BILLING__CHECKOUT"]);
+        assert!(found.blockers.is_empty(), "{:?}", found.blockers);
+        // A stored file that no longer checks is a blocker at the file, with its pointer.
+        let bad = file(json!([{"key": "x", "path": "/x", "methods": ["GET"], "auth": "required"}]));
+        let found = planned(&bad, &["API_ACCESS"]);
+        assert_eq!(found.blockers.len(), 1);
+        assert_eq!(found.blockers[0].code, "INVALID_PACKAGE");
+        let meta = found.blockers[0].meta.clone().unwrap();
+        assert_eq!(meta["file"], "module-routes.json");
+        assert_eq!(meta["problem"], "ROUTES");
+        assert!(meta["pointer"].as_str().unwrap().starts_with("/routes/0"), "{meta}");
+        assert!(found.capabilities.is_empty());
+    }
+
+    /// C5, Annex B: each route is a consent capability with its public path; a `public` route and
+    /// an `API_ACCESS` route say what the admin consents to.
+    #[test]
+    fn consent_entries_and_disclosures() {
+        let files = file(annex_a());
+        let found = planned(&files, &["API_ACCESS", "ACC_BILLING__CHECKOUT"]);
+        assert_eq!(
+            found.capabilities,
+            vec![
+                json!({"kind": "route", "key": "plans", "path": "/modules/acc-billing/plans", "methods": ["GET"],
+                    "routeKind": "http", "auth": "required", "permission": "API_ACCESS",
+                    "disclosure": API_ACCESS_DISCLOSURE}),
+                json!({"kind": "route", "key": "checkout-sessions", "path": "/modules/acc-billing/checkout-sessions",
+                    "methods": ["POST"], "routeKind": "http", "auth": "required",
+                    "permission": "ACC_BILLING__CHECKOUT"}),
+                json!({"kind": "route", "key": "live", "path": "/modules/acc-billing/live", "methods": ["GET"],
+                    "routeKind": "ws", "auth": "required", "permission": "API_ACCESS",
+                    "disclosure": API_ACCESS_DISCLOSURE}),
+                json!({"kind": "route", "key": "stripe-webhook", "path": "/modules/acc-billing/webhooks/stripe",
+                    "methods": ["POST"], "routeKind": "http", "auth": "public", "permission": null,
+                    "disclosure": PUBLIC_DISCLOSURE}),
+            ]
+        );
+        assert_eq!(
+            PUBLIC_DISCLOSURE,
+            "Anyone can call this route without signing in. The module answers it with its own grants, and \
+             receives each caller's address and request headers."
+        );
+        // The root path is the prefix itself.
+        let root = file(json!([{"key": "root", "path": "/", "methods": ["GET"], "auth": "public"}]));
+        assert_eq!(planned(&root, &[]).capabilities[0]["path"], "/modules/acc-billing");
+        // A package without the file contributes nothing.
+        assert_eq!(planned(&files[..1], &[]), Planned::default());
+    }
+
+    /// C5 (spec p4/03 C10, amended): the package's routes are no longer the blocker
+    /// `MODULE_CAPABILITY_UNSUPPORTED`; the contributor serves `module-routes.json`, and the plan's
+    /// package items leave the file to it.
+    #[test]
+    fn module_capability_unsupported_is_lifted_for_routes() {
+        let built: Vec<&str> = contributors::contributors().iter().map(|c| c.list()).collect();
+        assert!(built.contains(&"module-routes.json"));
+        let files = file(annex_a());
+        let found = planned(&files, &["API_ACCESS", "ACC_BILLING__CHECKOUT"]);
+        assert!(found.blockers.iter().all(|b| b.code != "MODULE_CAPABILITY_UNSUPPORTED"));
+        let types = crate::plan::core_types();
+        let items = crate::plan::items(&files, "acc-billing", &types);
+        assert!(
+            items
+                .blockers
+                .iter()
+                .all(|b| b.code != "MODULE_CAPABILITY_UNSUPPORTED" && b.code != "PACKAGE_TYPE_NOT_ALLOWED"),
+            "{:?}",
+            items.blockers
+        );
+        // The edge's routes file is never a module's: refused at fetch (C2), and a version stored
+        // before that rule cannot install it.
+        let edge = vec![TreeFile {
+            path: "routes.json".into(),
+            content: "{}".into(),
+        }];
+        let items = crate::plan::items(&edge, "acc-billing", &types);
+        assert_eq!(items.blockers.len(), 1);
+        assert_eq!(items.blockers[0].code, "PACKAGE_TYPE_NOT_ALLOWED");
+    }
+}

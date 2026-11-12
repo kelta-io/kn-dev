@@ -9,10 +9,18 @@
 //! list the blocker `MODULE_CAPABILITY_UNSUPPORTED` at its pointer, so an install never claims a
 //! capability nothing runs. The slice that adds a contributor removes its list from
 //! [`UNSUPPORTED`] in the same PR.
+//!
+//! A capability a version declares in its package, not its manifest, has the package hooks
+//! ([`Contributor::plan_package`], [`Contributor::apply_package`]): they read the version's tree
+//! files. The routes contributor ([`routes`], spec p4/06 C5) is the first: it serves
+//! `module-routes.json`.
 
 pub mod actions;
 pub mod credentials;
 pub mod jobs;
+pub mod routes;
+
+use std::collections::BTreeSet;
 
 use futures::future::BoxFuture;
 use kn_db::TenantTx;
@@ -20,6 +28,7 @@ use kn_outbox::PendingReceipt;
 use serde_json::Value;
 
 use crate::installs::Finding;
+use crate::package::TreeFile;
 
 /// When an apply hook runs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -62,6 +71,17 @@ pub struct Target<'a> {
     pub runs: bool,
 }
 
+/// What a package hook reads of the version a plan is for.
+#[derive(Clone, Copy, Debug)]
+pub struct PackageInput<'a> {
+    /// The module.
+    pub module_id: &'a str,
+    /// The version's tree files.
+    pub files: &'a [TreeFile],
+    /// The permission names that resolve: the tenant's catalog with the package's own rows.
+    pub permissions: &'a BTreeSet<String>,
+}
+
 /// A contributor: one manifest list made tenant state (C10).
 pub trait Contributor: Send + Sync {
     /// The manifest list it serves (`hooks`, `actions`).
@@ -77,6 +97,24 @@ pub trait Contributor: Send + Sync {
         target: Target<'a>,
         lifecycle: Lifecycle,
     ) -> BoxFuture<'a, Result<Vec<PendingReceipt>, String>>;
+
+    /// The plan's blockers, warnings and consent entries for what the version's package declares
+    /// (an install or an upgrade). Nothing, unless the contributor serves a package file.
+    fn plan_package(&self, _input: &PackageInput<'_>) -> Planned {
+        Planned::default()
+    }
+
+    /// Writes what the version's package declares, in the apply's transaction, for an install or
+    /// an upgrade, after [`Contributor::apply`]. Nothing, unless the contributor serves a package
+    /// file.
+    fn apply_package<'a>(
+        &'a self,
+        _tx: &'a mut TenantTx<'_>,
+        _target: Target<'a>,
+        _files: &'a [TreeFile],
+    ) -> BoxFuture<'a, Result<Vec<PendingReceipt>, String>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
 }
 
 /// The manifest lists no contributor serves yet, each with the slice that builds it.
@@ -89,9 +127,10 @@ pub const UNSUPPORTED: [(&str, &str); 6] = [
     ("wasmComponents", "p4/11"),
 ];
 
-/// The contributors, in the order their hooks run.
+/// The contributors, in the order their hooks run: the routes contributor comes after the wasm
+/// bindings (spec p4/06 C5).
 pub fn contributors() -> Vec<Box<dyn Contributor>> {
-    Vec::new()
+    vec![Box::new(routes::Routes)]
 }
 
 /// A present manifest list without a contributor, as the blocker at its pointer.
@@ -123,6 +162,35 @@ pub fn plan(contributors: &[Box<dyn Contributor>], manifest: &Value, lifecycle: 
         out.capabilities.extend(planned.capabilities);
     }
     out
+}
+
+/// Every contributor's package plan hook, in order.
+pub fn plan_package(contributors: &[Box<dyn Contributor>], input: &PackageInput<'_>) -> Planned {
+    let mut out = Planned::default();
+    for contributor in contributors {
+        let planned = contributor.plan_package(input);
+        out.blockers.extend(planned.blockers);
+        out.warnings.extend(planned.warnings);
+        out.capabilities.extend(planned.capabilities);
+    }
+    out
+}
+
+/// Every contributor's package apply hook, in order; the first failure stops the rest.
+///
+/// # Errors
+/// The first hook's refusal.
+pub async fn apply_package(
+    contributors: &[Box<dyn Contributor>],
+    tx: &mut TenantTx<'_>,
+    target: Target<'_>,
+    files: &[TreeFile],
+) -> Result<Vec<PendingReceipt>, String> {
+    let mut pending = Vec::new();
+    for contributor in contributors {
+        pending.extend(contributor.apply_package(tx, target, files).await?);
+    }
+    Ok(pending)
 }
 
 /// Every contributor's apply hook, in order; the first failure stops the rest.
@@ -211,7 +279,8 @@ mod tests {
 
     #[test]
     fn contributors_run_in_order_for_each_operation() {
-        assert!(contributors().is_empty(), "no contributor is built before spec p4/11");
+        let built: Vec<&str> = contributors().iter().map(|c| c.list()).collect();
+        assert_eq!(built, ["module-routes.json"], "spec p4/06's routes contributor");
         let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
         let list: Vec<Box<dyn Contributor>> = vec![
             Box::new(Recorder("hooks", seen.clone())),

@@ -578,3 +578,126 @@ fn host_types_are_the_catalogs() {
         );
     }
 }
+
+fn routes_file(routes: Value) -> kn_routes::module::ModuleRoutesFile {
+    kn_routes::module::check_value(&json!({"formatVersion": 1, "routes": routes})).unwrap()
+}
+
+/// Spec p4/06 C6: each kind of change to `module-routes.json` that widens consent, and each that
+/// does not.
+#[test]
+fn route_widening_table() {
+    let base = json!({"key": "plans", "path": "/plans", "methods": ["GET"], "auth": "required",
+        "permission": "API_ACCESS"});
+    let with = |change: Value| {
+        let mut route = base.clone();
+        for (name, value) in change.as_object().unwrap() {
+            if value.is_null() {
+                route.as_object_mut().unwrap().remove(name);
+            } else {
+                route[name] = value.clone();
+            }
+        }
+        route
+    };
+    let old = routes_file(json!([base]));
+    let widened = |after: Value| route_widening(Some(&old), Some(&routes_file(after)));
+
+    // Each change that widens: (the new file, the pointer, before, after).
+    for (name, after, pointer, was, now) in [
+        (
+            "an added route",
+            json!([base, {"key": "me", "path": "/me", "methods": ["GET"], "auth": "required",
+                "permission": "API_ACCESS"}]),
+            "/routes/1",
+            Value::Null,
+            json!({"key": "me", "path": "/me", "methods": ["GET"], "kind": "http", "auth": "required",
+                "permission": "API_ACCESS"}),
+        ),
+        (
+            "a route that becomes public",
+            json!([with(json!({"auth": "public", "permission": null}))]),
+            "/routes/0",
+            json!({"auth": "required", "permission": "API_ACCESS"}),
+            json!({"auth": "public", "permission": null}),
+        ),
+        (
+            "a changed permission",
+            json!([with(json!({"permission": "ACC_BILLING__VIEW"}))]),
+            "/routes/0",
+            json!({"auth": "required", "permission": "API_ACCESS"}),
+            json!({"auth": "required", "permission": "ACC_BILLING__VIEW"}),
+        ),
+        (
+            "an added method",
+            json!([with(json!({"methods": ["GET", "POST"]}))]),
+            "/routes/0",
+            json!({"methods": ["GET"]}),
+            json!({"methods": ["GET", "POST"]}),
+        ),
+        (
+            "a changed kind",
+            json!([with(json!({"kind": "sse"}))]),
+            "/routes/0",
+            json!({"kind": "http"}),
+            json!({"kind": "sse"}),
+        ),
+        (
+            "a changed path",
+            json!([with(json!({"path": "/plans/*"}))]),
+            "/routes/0",
+            json!({"path": "/plans"}),
+            json!({"path": "/plans/*"}),
+        ),
+    ] {
+        assert_eq!(
+            widened(after),
+            vec![
+                json!({"kind": "capability", "file": "module-routes.json", "pointer": pointer,
+                "before": was, "after": now})
+            ],
+            "{name}"
+        );
+    }
+
+    // Each change that does not.
+    let wide = routes_file(json!([
+        with(json!({"methods": ["GET", "POST"]})),
+        {"key": "hook", "path": "/hook", "methods": ["POST"], "auth": "public"},
+    ]));
+    for (name, after) in [
+        ("the same file", json!([base])),
+        ("a removed method", json!([with(json!({"methods": ["GET"]}))])),
+        ("a removed route", json!([with(json!({"methods": ["GET", "POST"]}))])),
+        (
+            "a changed timeoutMs",
+            json!([with(json!({"methods": ["GET", "POST"], "timeoutMs": 60000})), {"key": "hook", "path": "/hook", "methods": ["POST"], "auth": "public"}]),
+        ),
+        (
+            "a changed maxBodyBytes",
+            json!([with(json!({"methods": ["GET", "POST"], "maxBodyBytes": 1024})), {"key": "hook", "path": "/hook", "methods": ["POST"], "auth": "public"}]),
+        ),
+        (
+            "a public route that needs a permission",
+            json!([with(json!({"methods": ["GET", "POST"]})), {"key": "hook", "path": "/hook", "methods": ["POST"], "auth": "required", "permission": "API_ACCESS"}]),
+        ),
+    ] {
+        assert_eq!(
+            route_widening(Some(&wide), Some(&routes_file(after))),
+            Vec::<Value>::new(),
+            "{name}"
+        );
+    }
+    // A version that drops the file widens nothing; a first file widens with every route.
+    assert!(route_widening(Some(&old), None).is_empty());
+    assert_eq!(route_widening(None, Some(&old)).len(), 1);
+    // Several members of one route are one widening.
+    let both = widened(json!([with(
+        json!({"auth": "public", "permission": null, "methods": ["GET", "POST"]})
+    )]));
+    assert_eq!(both.len(), 1);
+    assert_eq!(
+        both[0]["after"],
+        json!({"auth": "public", "permission": null, "methods": ["GET", "POST"]})
+    );
+}

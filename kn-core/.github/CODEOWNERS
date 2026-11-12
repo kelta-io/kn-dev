@@ -25,3 +25,4 @@
 /crates/core-metadata/src/pipeline.rs @cklinker
 /crates/kn-core/src/record_tools.rs   @cklinker
 /crates/kn-core/src/record_tools/     @cklinker
+/crates/kn-core/src/edge/internal.rs  @cklinker

@@ -48,6 +48,7 @@ fn input() -> Input {
         fields: BTreeMap::new(),
         field_rows: Vec::new(),
         guest_profile: None,
+        module_routes: Vec::new(),
     }
 }
 

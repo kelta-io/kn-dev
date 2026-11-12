@@ -1,4 +1,4 @@
-# Modules: signed calls, principal tokens, service principals and installs
+# Modules: signed calls, principal tokens, service principals, installs and routes
 
 The module host's core is the crate `core-modules` (kn-dev specs p4/01, p4/02, p4/03; **security
 path**). This page covers what spec p4/02 builds: the signing rings, the module JWKS, the signed
@@ -341,3 +341,64 @@ manifest job's `timeoutMs` and the run's remaining timeout; the answer is read u
 
 Metrics: `kn_module_calls_total{kind,outcome}`, `kn_module_call_duration_seconds{kind}`,
 `kn_module_breaker_transitions_total{transition}`; no module or tenant label.
+
+## Module routes (kn-dev spec p4/06)
+
+A module version declares its HTTP routes, streams, sockets and inbound webhooks in its package's
+`module-routes.json` (kn-protocol `module-routes.v1`; kn-sdk-rust `kn_routes::module`). An install
+serves them under its module prefix, `/{slug}/modules/{moduleId}/…`. The edge matches them and
+routes them to core; core makes the signed module call (`kn_core::module_routes`, part B of the
+slice), so the edge never connects to a module.
+
+**The file at fetch** (`core_modules::package::check`, C2). `check` takes the version's `Source`:
+
+- A fetched or registered version's `module-routes.json` must pass `kn_routes::module::check`,
+  else `422 INVALID_PACKAGE` with `meta.file` (the package document), `meta.entry`
+  `module-routes.json`, `meta.problem` `ROUTES`, and `meta.pointer` and `meta.constraint` when one
+  entry is at fault. A version with the file and no `baseUrl` is `ROUTES` too ("Routes need a base
+  URL"). Nothing is stored. The checked file is `Checked::routes`; it stays out of the metadata
+  package (`core_model::package::MODULE_FILES`).
+- The edge's files (`EDGE_FILES`: `routes.json`, `route-policies.cedar`) are the distribution's.
+  A fetched or registered version that holds one is `PLATFORM_CONTENT_NOT_ALLOWED` at that file,
+  whatever its tier. A seeded version holds no `module-routes.json`.
+
+**The routes contributor** (`core_modules::contributors::routes`, C5). It serves a package file,
+so it uses the contributors' package hooks: `Contributor::plan_package(&PackageInput)` and
+`Contributor::apply_package(tx, target, files)`.
+
+- Plan: the file is checked again; each `required` route's permission must resolve in the
+  tenant's catalog or the package's own permission rows, else the blocker `PERMISSION_UNKNOWN`
+  (`meta.file: "module-routes.json"`, pointer `/routes/<n>/permission`). Each route is a consent
+  capability `{kind: "route", key, path, methods, routeKind, auth, permission}`; a `public` route
+  and an `API_ACCESS` route carry a `disclosure`.
+- Widening (`plan::route_widening`, C6): an added route, a route that becomes `public`, a changed
+  `permission`, an added method, a changed `kind` or `path`, as `capability` entries with
+  `file: "module-routes.json"` and a pointer `/routes/<n>`.
+- Apply: install and upgrade replace the install's rows with `kn_routes::module::compile`'s
+  derived routes, then run `check_set` on the tenant's whole set in the same transaction;
+  uninstall deletes them. Enable, disable and a notice settle write no row.
+
+**The table** `tenant_module_route` (migration 0076, tenant-scoped, RLS forced; `core_modules::routes`):
+`tenant_id`, `tenant_module_id` (`ON DELETE CASCADE`), `module_id`, `route_key`, `definition`
+(the derived route), primary key `(tenant_module_id, route_key)`. The **served set** is the rows
+whose install's `status` is `active`, in one query joined to `tenant_module`: `routes::served`
+(all of a tenant's, sorted by route id) and `routes::served_of(tx, module_id)` (one module's
+install, base URL, principal and routes: what a route call reads).
+
+**The tenant document** (`GET /internal/tenants/{id}/edge-route-policies`, C8). `moduleRoutes` is
+the served set, always present. It is part of the authorization bundle: the loader reads it with
+the other inputs (`core_authz::loader::SERVED_MODULE_ROUTES`), `inputHash` covers it, and
+`tenant-modules` is one of `TenantAuthorization::INPUT_NAMES`. The transactions that change the
+served set (install, upgrade, uninstall, enable, disable, and a settle that changes `status`) call
+`core_events::authz::advance` last, so the tenant's `authz_revision` moves and every replica
+rebuilds the bundle; a settle that changes only `acknowledgedVersion` advances nothing. As on
+every authorization change, the tenant's record writes in flight then fail with the retryable
+`503`.
+
+**The platform route** `core.modules.routes` (`metadata/system/routes.json`): `/{slug}/modules/**`,
+handler `module-routes`, `auth: public`, `cors: edge`. `modules` is a reserved first segment of
+`ui-routes` paths.
+
+**Settings** (`modules.routes.*`, platform scope, guards): the body and answer caps, the answer
+media types (the value check `passive-media-types` refuses types a browser runs or renders), the
+stream limits and the in-flight caps. The route proxy reads them.

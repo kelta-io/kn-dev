@@ -100,6 +100,9 @@ pub struct Input {
     pub field_rows: Vec<FieldRow>,
     /// The tenant's built-in `Guest` profile (spec p2/25), a key of `profiles`.
     pub guest_profile: Option<Uuid>,
+    /// The derived routes of the tenant's `active` module installs, sorted by route id (kn-dev
+    /// spec p4/06 C7, C8): the edge document's `moduleRoutes`. No grant depends on them.
+    pub module_routes: Vec<Value>,
 }
 
 /// Who a record decision is for (spec p2/25 → Caller and principal).
@@ -465,7 +468,8 @@ fn fingerprint(
         })
         .collect();
     let bytes = serde_json::to_vec(&json!({"tenant": input.tenant.as_uuid(), "profiles": profiles,
-        "catalog": catalog, "collections": collections, "fields": input.fields, "guestProfile": input.guest_profile}))
+        "catalog": catalog, "collections": collections, "fields": input.fields, "guestProfile": input.guest_profile,
+        "moduleRoutes": input.module_routes}))
     .map_err(refuse)?;
     Ok(InputHash(Sha256::digest(bytes).into()))
 }
@@ -1245,6 +1249,7 @@ mod tests {
             fields: BTreeMap::new(),
             field_rows: Vec::new(),
             guest_profile: None,
+            module_routes: Vec::new(),
         }
     }
 

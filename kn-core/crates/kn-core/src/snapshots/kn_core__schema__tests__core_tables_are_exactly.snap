@@ -113,6 +113,7 @@ tenant_module_blob
 tenant_module_budget
 tenant_module_health
 tenant_module_notice
+tenant_module_route
 tenant_module_version
 tenant_module_version_file
 tier

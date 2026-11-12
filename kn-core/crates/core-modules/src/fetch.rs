@@ -477,8 +477,21 @@ impl Fetcher {
             &manifest.id,
             &manifest.version,
             manifest.tier,
+            source,
             limits.package_files,
         )
+        .and_then(|package| {
+            // Spec p4/06 C2: an install without a base URL is `active` at once (spec p4/03 C21),
+            // and core would have no module to call for its routes.
+            if package.routes.is_some() && manifest.base_url.is_none() {
+                return Err(package::Problem::Routes {
+                    pointer: None,
+                    constraint: None,
+                    detail: package::ROUTES_NEED_BASE_URL.to_owned(),
+                });
+            }
+            Ok(package)
+        })
         .map_err(|problem| FetchError::Package {
             file: manifest.package.path.clone(),
             problem,

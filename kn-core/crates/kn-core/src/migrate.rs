@@ -49,7 +49,10 @@ pub fn steps(nats: kn_config::Nats, binary: &'static str, segments: CoreSegments
 /// slice p1/07's [`core_storage::reconcile::STEP`] (one `TenantTx` per tenant), then slice
 /// p1/08's [`crate::collections::RESERVED_NAMES_STEP`], then slice
 /// p1/06's [`crate::tenancy::WARN_EDGE_SEGMENTS`] over `segments` (with the issuer base `migrate`
-/// read, spec p1/10 Q7), then spec p2/32's [`crate::collections::ENQUEUE_SEARCH_REINDEX`].
+/// read, spec p1/10 Q7), then spec p4/06's [`crate::tenancy::WARN_UI_ROUTE_SEGMENTS`] (a
+/// `ui-routes` row under a reserved first segment, C9) and
+/// [`crate::edge::WARN_MODULE_PROFILE_STEP`] (a stored `edge.response-headers` without the
+/// `module` profile, C11), which only warn, then spec p2/32's [`crate::collections::ENQUEUE_SEARCH_REINDEX`].
 /// Later slices append theirs here.
 pub fn database_steps(segments: CoreSegments) -> Vec<Step> {
     vec![
@@ -61,6 +64,8 @@ pub fn database_steps(segments: CoreSegments) -> Vec<Step> {
         crate::collections::reconcile_step(Arc::new(print_line)),
         crate::collections::reserved_names_step(Arc::new(print_line)),
         crate::tenancy::warn_edge_segments(segments),
+        crate::tenancy::warn_ui_route_segments(),
+        crate::edge::warn_module_profile_step(),
         crate::collections::enqueue_search_reindex_step(Arc::new(print_line)),
     ]
 }
@@ -503,9 +508,91 @@ mod tests {
                 core_storage::reconcile::STEP,
                 crate::collections::RESERVED_NAMES_STEP,
                 crate::tenancy::WARN_EDGE_SEGMENTS,
+                crate::tenancy::WARN_UI_ROUTE_SEGMENTS,
+                crate::edge::WARN_MODULE_PROFILE_STEP,
                 crate::collections::ENQUEUE_SEARCH_REINDEX
             ]
         );
+    }
+
+    const WARN_TENANT: &str = "00000000-0000-7000-8000-0000000004a6";
+
+    /// Spec p4/06 C9: the step finds each `ui-routes` row whose first segment is reserved
+    /// (`modules` now is), in every tenant, and migrate still succeeds: it only warns.
+    #[sqlx::test(migrations = false)]
+    async fn warns_on_ui_routes_under_a_reserved_segment(pool: PgPoolOptions, connect: PgConnectOptions) {
+        let tdb = migrated(pool, connect).await;
+        let mut admin = tdb.admin().await;
+        let tenant = uuid::Uuid::parse_str(WARN_TENANT).unwrap();
+        sqlx::query(
+            "INSERT INTO tenant (id, slug, data_schema, name, edition, status, updated_at) VALUES \
+             ($1, 'tenant-a', 't_a', 'A', 'PROFESSIONAL', 'ACTIVE', now())",
+        )
+        .bind(tenant)
+        .execute(&mut admin)
+        .await
+        .unwrap();
+        for (name, path) in [
+            ("acc.modules", "/modules/acc-billing"),
+            ("acc.orders", "/orders"),
+            ("acc.setup-modules", "/setup/modules"),
+        ] {
+            sqlx::query(
+                "INSERT INTO ui_route (id, tenant_id, name, path, area, chrome, target, updated_at) \
+                 VALUES (gen_random_uuid(), $1, $2, $3, 'app', 'app', '{\"kind\":\"view\",\"ref\":\"core.views\"}', now())",
+            )
+            .bind(tenant)
+            .bind(name)
+            .bind(path)
+            .execute(&mut admin)
+            .await
+            .unwrap();
+        }
+        let found = crate::tenancy::ui_routes_on_reserved_segments(&tdb.db()).await.unwrap();
+        let found: Vec<(&str, &str)> = found.iter().map(|r| (r.name.as_str(), r.path.as_str())).collect();
+        assert_eq!(found, [("acc.modules", "/modules/acc-billing")]);
+        let report = migrate(&tdb.database(), &[crate::tenancy::warn_ui_route_segments()])
+            .await
+            .unwrap();
+        assert_eq!(report.steps, [crate::tenancy::WARN_UI_ROUTE_SEGMENTS]);
+    }
+
+    /// Spec p4/06 C11: a stored `edge.response-headers` value replaces the seeded profiles whole,
+    /// so one without `module` is counted (and warned about); a platform with no stored value, or
+    /// one that added the profile, is not.
+    #[sqlx::test(migrations = false)]
+    async fn warns_when_stored_response_headers_lack_the_module_profile(
+        pool: PgPoolOptions,
+        connect: PgConnectOptions,
+    ) {
+        let tdb = migrated(pool, connect).await;
+        let db = tdb.db();
+        let lacking = || crate::edge::stored_response_headers_without_module_profile(&db);
+        assert_eq!(
+            lacking().await.unwrap(),
+            0,
+            "no stored value: the seeded default has the profile"
+        );
+        let mut admin = tdb.admin().await;
+        sqlx::query(
+            "INSERT INTO setting_platform_value (id, scope, key, value, updated_at) \
+             VALUES (gen_random_uuid(), 'platform', 'edge.response-headers', $1::jsonb, now())",
+        )
+        .bind(r#"{"api":{"X-Frame-Options":"DENY"},"shell":{}}"#)
+        .execute(&mut admin)
+        .await
+        .unwrap();
+        assert_eq!(lacking().await.unwrap(), 1);
+        let report = migrate(&tdb.database(), &[crate::edge::warn_module_profile_step()])
+            .await
+            .unwrap();
+        assert_eq!(report.steps, [crate::edge::WARN_MODULE_PROFILE_STEP]);
+        sqlx::query("UPDATE setting_platform_value SET value = value || $1::jsonb WHERE key = 'edge.response-headers'")
+            .bind(r#"{"module":{"X-Content-Type-Options":"nosniff"}}"#)
+            .execute(&mut admin)
+            .await
+            .unwrap();
+        assert_eq!(lacking().await.unwrap(), 0);
     }
 
     async fn stream_max_age(nats: &Nats, name: &str) -> Duration {
@@ -538,6 +625,8 @@ mod tests {
                 core_storage::reconcile::STEP,
                 crate::collections::RESERVED_NAMES_STEP,
                 crate::tenancy::WARN_EDGE_SEGMENTS,
+                crate::tenancy::WARN_UI_ROUTE_SEGMENTS,
+                crate::edge::WARN_MODULE_PROFILE_STEP,
                 crate::collections::ENQUEUE_SEARCH_REINDEX
             ]
         );

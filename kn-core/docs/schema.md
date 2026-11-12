@@ -505,6 +505,15 @@ Post-migrate steps (`kn_core::migrate::steps(nats, binary, segments)`), in order
      route table, the edge route registry's declared routes, and the first segment of the issuer
      base's path when `migrate` reads a `KELTA_AUTH_ISSUER_URI` with one, spec p1/10 Q7). It
      fails only when the tenants cannot be read.
+   - `warn-ui-routes-on-reserved-segments` (kn-dev spec p4/06 C9): for every tenant, one
+     `TenantTx`, it logs a warning naming each `ui-routes` row whose first path segment is
+     reserved (`core_model::ui_routes::RESERVED_FIRST_SEGMENTS`, which now holds `modules`): the
+     edge or the shell owns that segment under the slug, so the page cannot be reached. It fails
+     only when the rows cannot be read.
+   - `warn-response-headers-without-module-profile` (kn-dev spec p4/06 C11): logs a warning when
+     a stored `edge.response-headers` value has no `module` profile. A stored value replaces the
+     seeded profiles whole, and a module route under an unknown profile falls back to `api`,
+     whose `Content-Security-Policy` has no `sandbox`: the operator adds the profile.
 
 ## Component vocabulary (p2/09)
 

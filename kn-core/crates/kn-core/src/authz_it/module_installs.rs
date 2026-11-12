@@ -18,6 +18,8 @@ use super::module_calls::{Answer, StandIn, https_module_on, identity, token_answ
 use super::*;
 use crate::testing::{Served, ServedRoutes, https_routes};
 
+pub(crate) mod routes;
+
 const VERSIONS: &str = "module-versions";
 const INSTALLS: &str = "tenant-modules";
 const PLANS: &str = "tenant-module-plans";

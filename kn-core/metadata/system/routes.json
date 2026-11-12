@@ -444,6 +444,17 @@
         "admin",
         "session-only"
       ]
+    },
+    {
+      "id": "core.modules.routes",
+      "base": "root",
+      "tenant": true,
+      "path": "/modules/**",
+      "target": {
+        "handler": "module-routes"
+      },
+      "auth": "public",
+      "cors": "edge"
     }
   ]
 }

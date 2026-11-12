@@ -102,6 +102,7 @@ fn world() -> World {
             fields: BTreeMap::new(),
             field_rows,
             guest_profile: None,
+            module_routes: Vec::new(),
         },
         served: BTreeMap::from([(collection_id, collection)]),
         profile,

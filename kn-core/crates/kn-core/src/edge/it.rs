@@ -338,3 +338,26 @@ async fn feeds_answer_the_internal_caller(pool: PgPoolOptions, connect: PgConnec
     assert_eq!(policies, json!({"version": 1, "policies": route_policies()}));
     running.stop().await;
 }
+
+// Kn-dev spec p4/06 C8: the tenant document's `moduleRoutes`. The bodies live with the install
+// fixture (`crate::authz_it::module_installs::routes`).
+
+#[sqlx::test(migrations = false)]
+async fn tenant_document_carries_module_routes(pool: PgPoolOptions, connect: PgConnectOptions) {
+    crate::authz_it::module_installs::routes::tenant_document_carries_module_routes(pool, connect).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn input_hash_covers_module_routes(pool: PgPoolOptions, connect: PgConnectOptions) {
+    crate::authz_it::module_installs::routes::input_hash_covers_module_routes(pool, connect).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn served_set_changes_advance_the_authz_revision(pool: PgPoolOptions, connect: PgConnectOptions) {
+    crate::authz_it::module_installs::routes::served_set_changes_advance_the_authz_revision(pool, connect).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_settle_without_a_status_change_advances_nothing(pool: PgPoolOptions, connect: PgConnectOptions) {
+    crate::authz_it::module_installs::routes::a_settle_without_a_status_change_advances_nothing(pool, connect).await;
+}

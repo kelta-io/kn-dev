@@ -350,6 +350,8 @@ fn raw_sql_reads_are_the_checked_list() {
             "core-modules/src/keys.rs",
             // Spec p4/01 C15: the module stores; `/api` serves a version only as the
             // `module-versions` resource, which holds no tenant record field.
+            // Kn-dev spec p4/06 C7: an install's derived routes, never a field of a record.
+            "core-modules/src/routes.rs",
             "core-modules/src/store.rs",
             // Kn-dev spec p4/03 C27: whether a delete step's collection holds records or history;
             // a yes or no, never a row.
@@ -397,6 +399,8 @@ fn raw_sql_reads_are_the_checked_list() {
             // answer is only the id the request names.
             "kn-core/src/record_tools.rs",
             "kn-core/src/startup.rs",
+            // Kn-dev spec p4/06 C9: migrate's warning reads each `ui-routes` row's name and path.
+            "kn-core/src/tenancy.rs",
             // Spec p3/15 C1: the `vault-connected` delete guard reads the tenant's setting values.
             "kn-core/src/vault.rs",
             // Spec p3/05: the vault's side tables, which no collection maps and no `/api` read serves.

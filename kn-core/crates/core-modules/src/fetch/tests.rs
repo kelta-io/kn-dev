@@ -615,6 +615,143 @@ fn urls_are_https_without_query_or_userinfo() {
     assert!(parse_url(&long).is_none());
 }
 
+fn package_with(files: &[(&str, String)]) -> Vec<u8> {
+    let manifest = json!({ "formatVersion": 1, "id": ID, "settingNamespaces": [] }).to_string();
+    let mut list = vec![json!({ "path": "package.json", "content": manifest })];
+    list.extend(
+        files
+            .iter()
+            .map(|(path, content)| json!({ "path": path, "content": content })),
+    );
+    serde_json::to_vec(&json!({ "formatVersion": 1, "files": list })).unwrap()
+}
+
+fn version_with(package: Vec<u8>, extra: Value) -> HashMap<String, Route> {
+    HashMap::from([
+        (MANIFEST_PATH.to_owned(), Route::json(manifest(&package, extra))),
+        ("/acme/1.0.0/kn-package.json".to_owned(), Route::json(package)),
+    ])
+}
+
+fn routes_file(routes: Value) -> String {
+    json!({ "formatVersion": 1, "routes": routes }).to_string()
+}
+
+fn package_problem(error: FetchError) -> (String, package::Problem) {
+    match error {
+        FetchError::Package { file, problem } => (file, problem),
+        other => panic!("not a package problem: {other:?}"),
+    }
+}
+
+/// Spec p4/06 C2: a fetched version's `module-routes.json` must pass kn-routes' checks, else
+/// `INVALID_PACKAGE` `ROUTES` with the package document's path, the entry and a pointer into it.
+#[tokio::test]
+async fn invalid_module_routes_is_invalid_package_routes() {
+    let base = json!({ "baseUrl": "https://modules.example.com/acme" });
+    let good = routes_file(json!([
+        {"key": "plans", "path": "/plans", "methods": ["GET"], "auth": "required", "permission": "API_ACCESS"},
+        {"key": "hook", "path": "/hooks/stripe", "methods": ["POST"], "auth": "public"},
+    ]));
+    let (port, _) = serve(version_with(
+        package_with(&[("module-routes.json", good)]),
+        base.clone(),
+    ))
+    .await;
+    let fetched = fetch(port, &limits()).await.unwrap();
+    assert_eq!(fetched.package.routes.unwrap().routes.len(), 2);
+
+    for (name, routes, pointer) in [
+        (
+            "a required route without a permission",
+            json!([{"key": "plans", "path": "/plans", "methods": ["GET"], "auth": "required"}]),
+            "/routes/0",
+        ),
+        (
+            "a public sse route",
+            json!([
+                {"key": "ok", "path": "/ok", "methods": ["GET"], "auth": "public"},
+                {"key": "events", "path": "/events", "methods": ["GET"], "auth": "public", "kind": "sse"},
+            ]),
+            "/routes/1",
+        ),
+        (
+            "a member the file does not declare",
+            json!([{"key": "plans", "path": "/plans", "methods": ["GET"], "auth": "public", "cors": "edge"}]),
+            "/routes/0",
+        ),
+    ] {
+        let (port, _) = serve(version_with(
+            package_with(&[("module-routes.json", routes_file(routes))]),
+            base.clone(),
+        ))
+        .await;
+        let error = fetch(port, &limits()).await.unwrap_err();
+        assert_eq!(error.code(), "INVALID_PACKAGE", "{name}");
+        let (file, problem) = package_problem(error);
+        assert_eq!(file, "kn-package.json", "{name}: meta.file is the package document");
+        assert_eq!(problem.code(), "ROUTES", "{name}");
+        assert_eq!(problem.entry(), Some("module-routes.json"), "{name}");
+        assert!(problem.pointer().unwrap().starts_with(pointer), "{name}: {problem:?}");
+        assert!(problem.constraint().is_some(), "{name}");
+    }
+    // A file that is not JSON has no entry to point at.
+    let (port, _) = serve(version_with(
+        package_with(&[("module-routes.json", "{".to_owned())]),
+        base,
+    ))
+    .await;
+    let (_, problem) = package_problem(fetch(port, &limits()).await.unwrap_err());
+    assert_eq!((problem.code(), problem.pointer()), ("ROUTES", Some("")));
+}
+
+/// Spec p4/06 C2: an install without a base URL is `active` at once, and core would have no
+/// module to call, so a version with routes and no `baseUrl` is `ROUTES` with no pointer.
+#[tokio::test]
+async fn routes_need_a_base_url() {
+    let routes = routes_file(json!([{"key": "hook", "path": "/hook", "methods": ["POST"], "auth": "public"}]));
+    let (port, _) = serve(version_with(package_with(&[("module-routes.json", routes)]), json!({}))).await;
+    let (file, problem) = package_problem(fetch(port, &limits()).await.unwrap_err());
+    assert_eq!(file, "kn-package.json");
+    assert_eq!(problem.code(), "ROUTES");
+    assert_eq!(problem.entry(), Some("module-routes.json"));
+    assert_eq!(problem.pointer(), None);
+    assert_eq!(problem.detail(), "Routes need a base URL");
+}
+
+/// Spec p4/06 C2: the edge's files are the distribution's. A fetched or registered version that
+/// holds one is `PLATFORM_CONTENT_NOT_ALLOWED` at that file, whatever its tier.
+#[tokio::test]
+async fn routes_json_and_route_policies_are_platform_content_in_any_fetched_version() {
+    for (source, tier) in [
+        (Source::Fetched, "tenant"),
+        (Source::Registered, "tenant"),
+        (Source::Registered, "platform"),
+    ] {
+        for (path, content) in [
+            (
+                "routes.json",
+                json!({"formatVersion": 1, "owner": ID, "routes": []}).to_string(),
+            ),
+            ("route-policies.cedar", String::new()),
+        ] {
+            let (port, _) = serve(version_with(package_with(&[(path, content)]), json!({ "tier": tier }))).await;
+            let error = fetcher(port)
+                .fetch(&url(port), None, source, &limits(), &BTreeSet::new())
+                .await
+                .unwrap_err();
+            assert_eq!(error.code(), "INVALID_PACKAGE", "{source:?} {tier} {path}");
+            let (_, problem) = package_problem(error);
+            assert_eq!(
+                problem.code(),
+                "PLATFORM_CONTENT_NOT_ALLOWED",
+                "{source:?} {tier} {path}"
+            );
+            assert_eq!(problem.entry(), Some(path), "{source:?} {tier} {path}");
+        }
+    }
+}
+
 /// Spec p4/11 → Install checks: code the sandbox's check refuses is `INVALID_WASM_COMPONENT` with
 /// the check code, right after its digest, and the fetch answers no version to store.
 #[tokio::test]

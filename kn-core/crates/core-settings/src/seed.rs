@@ -243,6 +243,61 @@ mod tests {
         ("modules.breaker.failure-threshold", r#"5"#, "P", "platform", false),
         ("modules.breaker.open-seconds", r#"30"#, "P", "platform", false),
         ("modules.breaker.max-open-seconds", r#"300"#, "P", "platform", false),
+        // Kn-dev spec p4/06 C22: the module route proxy's limits.
+        ("modules.routes.max-body-bytes", r#"4194304"#, "P", "platform", false),
+        (
+            "modules.routes.max-response-bytes",
+            r#"16777216"#,
+            "P",
+            "platform",
+            false,
+        ),
+        (
+            "modules.routes.response-media-types",
+            r#"["application/json","application/*+json","text/event-stream","text/plain","text/csv","application/pdf","application/octet-stream","image/png","image/jpeg","image/gif","image/webp"]"#,
+            "P",
+            "platform",
+            false,
+        ),
+        (
+            "modules.routes.stream-idle-timeout-ms",
+            r#"300000"#,
+            "P",
+            "platform",
+            false,
+        ),
+        ("modules.routes.stream-max-seconds", r#"3600"#, "P", "platform", false),
+        (
+            "modules.routes.ws-max-message-bytes",
+            r#"1048576"#,
+            "P",
+            "platform",
+            false,
+        ),
+        ("modules.routes.max-in-flight", r#"512"#, "P", "platform", false),
+        (
+            "modules.routes.max-in-flight-per-tenant",
+            r#"64"#,
+            "P",
+            "platform",
+            false,
+        ),
+        (
+            "modules.routes.max-in-flight-public-per-tenant",
+            r#"16"#,
+            "P",
+            "platform",
+            false,
+        ),
+        ("modules.routes.max-streams", r#"1024"#, "P", "platform", false),
+        ("modules.routes.max-streams-per-tenant", r#"64"#, "P", "platform", false),
+        (
+            "modules.routes.max-buffered-bytes",
+            r#"268435456"#,
+            "P",
+            "platform",
+            false,
+        ),
         // Spec p1/11 → Settings this slice reads or adds (X18).
         ("ui.http.timeout-ms", r#"30000"#, "P T", "client", false),
         ("ui.manifest.recheck-seconds", r#"60"#, "P T N", "client", false),
@@ -905,5 +960,100 @@ mod tests {
         let quota = find(&defs, "quota.module-installs").unwrap();
         assert_eq!(quota.default, Value::from(25));
         assert_eq!(quota.schema["maximum"], Value::from(1000));
+    }
+
+    /// Kn-dev spec p4/06 C22: the module route settings are platform-only guard settings with
+    /// their ranges and defaults. The ranges keep the edge's timeouts above core's (C3).
+    #[test]
+    fn module_route_settings_ranges() {
+        let defs = embedded();
+        for (key, min, max, default) in [
+            ("modules.routes.max-body-bytes", 1024_u64, 4_194_304_u64, 4_194_304_u64),
+            ("modules.routes.max-response-bytes", 1024, 67_108_864, 16_777_216),
+            ("modules.routes.stream-idle-timeout-ms", 1000, 3_600_000, 300_000),
+            ("modules.routes.stream-max-seconds", 60, 86_400, 3600),
+            ("modules.routes.ws-max-message-bytes", 1024, 16_777_216, 1_048_576),
+            ("modules.routes.max-in-flight", 1, 65_536, 512),
+            ("modules.routes.max-in-flight-per-tenant", 1, 65_536, 64),
+            ("modules.routes.max-in-flight-public-per-tenant", 1, 65_536, 16),
+            ("modules.routes.max-streams", 1, 65_536, 1024),
+            ("modules.routes.max-streams-per-tenant", 1, 65_536, 64),
+            (
+                "modules.routes.max-buffered-bytes",
+                4_194_304,
+                17_179_869_184,
+                268_435_456,
+            ),
+        ] {
+            let d = find(&defs, key).unwrap_or_else(|| panic!("{key} is not defined"));
+            assert!(d.guard, "{key} is a guard setting");
+            assert_eq!(sorted(d), [Scope::Platform], "{key} scopes");
+            assert_eq!(d.schema["type"], "integer", "{key} type");
+            assert_eq!(d.default, Value::from(default), "{key} default");
+            assert_eq!(d.schema["minimum"], Value::from(min), "{key} minimum");
+            assert_eq!(d.schema["maximum"], Value::from(max), "{key} maximum");
+            assert!(violations(d, Value::from(min - 1)).contains(&"minValue"), "{key}");
+            assert!(violations(d, Value::from(max + 1)).contains(&"maxValue"), "{key}");
+        }
+        let types = find(&defs, "modules.routes.response-media-types").unwrap();
+        assert!(types.guard);
+        assert_eq!(sorted(types), [Scope::Platform]);
+        assert_eq!(
+            types.default,
+            serde_json::json!([
+                "application/json",
+                "application/*+json",
+                "text/event-stream",
+                "text/plain",
+                "text/csv",
+                "application/pdf",
+                "application/octet-stream",
+                "image/png",
+                "image/jpeg",
+                "image/gif",
+                "image/webp"
+            ])
+        );
+        assert!(violations(types, types.default.clone()).is_empty());
+    }
+
+    /// Kn-dev spec p4/06 C16, C22: the setting's schema refuses every type a browser runs or
+    /// renders as a document on the platform's origin.
+    #[test]
+    fn response_media_types_refuse_active_content() {
+        let defs = embedded();
+        let types = find(&defs, "modules.routes.response-media-types").unwrap();
+        for refused in [
+            "text/html",
+            "application/xhtml+xml",
+            "image/svg+xml",
+            "application/xml",
+            "text/xml",
+            "application/atom+xml",
+            "application/*+xml",
+            "text/javascript",
+            "application/javascript",
+            "application/x-javascript",
+            "application/ecmascript",
+            "text/css",
+        ] {
+            let found = violations(types, serde_json::json!(["application/json", refused]));
+            assert_eq!(found, ["enum"], "{refused}");
+        }
+        for allowed in [
+            "application/zip",
+            "text/markdown",
+            "application/vnd.ms-excel",
+            "audio/*+ogg",
+        ] {
+            assert!(violations(types, serde_json::json!([allowed])).is_empty(), "{allowed}");
+        }
+        // Parameters, upper case and wildcards other than a structured suffix are not essences.
+        for malformed in ["text/plain; charset=utf-8", "Text/Plain", "*/*", "image/*"] {
+            assert!(
+                !violations(types, serde_json::json!([malformed])).is_empty(),
+                "{malformed}"
+            );
+        }
     }
 }

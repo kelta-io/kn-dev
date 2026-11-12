@@ -440,6 +440,8 @@ pub fn bind(
         tenant_id: &install.tenant_id.to_string(),
         tenant_slug: install.tenant_slug,
         caller: request.caller.clone(),
+        // A route call's claim (kn-dev spec p4/06 C14) is the route proxy's to set.
+        route: None,
     };
     CallClaims::bind(subject, &outgoing, iat, lifetime_seconds, jti)
 }

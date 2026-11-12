@@ -309,7 +309,7 @@ impl TenantAuthorization {
 
     /// Names followed explicitly by service wiring. Only the first name handles a full
     /// reload, because the shared dispatcher delivers reload to every registered handler.
-    pub const INPUT_NAMES: [&'static str; 11] = [
+    pub const INPUT_NAMES: [&'static str; 12] = [
         "authz-generations",
         "tenants",
         "profiles",
@@ -321,6 +321,8 @@ impl TenantAuthorization {
         "fields",
         "field-types",
         "global-picklists",
+        // Spec p4/06 C8: the installs decide the edge document's `moduleRoutes`.
+        core_events::authz::TENANT_MODULES,
     ];
 
     /// Closes the affected tenant synchronously before SQL work in any config handler.
@@ -1294,7 +1296,7 @@ fn target(delivery: &core_events::ConfigDelivery) -> Result<Option<(TenantId, Ge
             .ok_or_else(|| refused("invalid authorization revision notification"))?;
         return Ok(Some((tenant, generation)));
     }
-    if core_events::authz::compiler_input(&changed.collection) {
+    if core_events::authz::follower_input(&changed.collection) {
         let tenant = delivery
             .tenant()
             .ok_or_else(|| refused("authorization input missing tenant binding"))?;
@@ -1331,5 +1333,33 @@ mod notification_tests {
             target(&mismatched).is_err(),
             "foreign record identity cannot invalidate or restore a tenant"
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use kn_nats::config::ConfigChange;
+
+    /// Spec p4/06 C8: an install's change reaches the follower, bound to its tenant, so the edge
+    /// document's `moduleRoutes` follow `kn.config.tenant-modules.changed.<tenantId>` (rule 3).
+    #[test]
+    fn tenant_modules_is_an_input() {
+        assert!(TenantAuthorization::INPUT_NAMES.contains(&"tenant-modules"));
+        assert_eq!(
+            TenantAuthorization::INPUT_NAMES[0],
+            core_events::authz::AUTHZ_GENERATIONS,
+            "the first name handles a full reload"
+        );
+        let tenant = TenantId::generate();
+        let install = uuid::Uuid::now_v7();
+        let delivery =
+            kn_nats::testing::config_delivery("tenant-modules", Some(tenant), install, ConfigChange::Updated);
+        assert_eq!(target(&delivery).unwrap(), Some((tenant, Generation::default())));
+        let unbound = kn_nats::testing::config_delivery("tenant-modules", None, install, ConfigChange::Updated);
+        assert!(target(&unbound).is_err(), "an install's change names its tenant");
+        // It is no compiler input: only the transactions that change the served set advance the
+        // revision, with `core_events::authz::advance`.
+        assert!(!core_events::authz::compiler_input("tenant-modules"));
     }
 }

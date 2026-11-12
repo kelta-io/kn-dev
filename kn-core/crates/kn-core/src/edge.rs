@@ -544,6 +544,55 @@ pub fn policies_step(out: Arc<dyn Fn(&str) + Send + Sync>) -> Step {
     policies_step_with(route_policies(), out)
 }
 
+/// Name of the `migrate` step that warns about a stored `edge.response-headers` value without the
+/// `module` profile.
+pub const WARN_MODULE_PROFILE_STEP: &str = "warn-response-headers-without-module-profile";
+
+/// The edge's setting of response-header profiles.
+pub const RESPONSE_HEADERS: &str = "edge.response-headers";
+
+/// The profile every module route names (spec p4/06 C11).
+pub const MODULE_PROFILE: &str = "module";
+
+/// How many stored `edge.response-headers` values (the platform's and each tier's) have no
+/// `module` profile (spec p4/06 C11). A platform that never stored a value uses the seeded
+/// default, which has it. An edge that meets a route naming an unknown profile falls back to
+/// `api`, whose `Content-Security-Policy` has no `sandbox`.
+pub async fn stored_response_headers_without_module_profile(db: &Db) -> Result<i64, Failures> {
+    let mut tx = db.begin_platform(WARN_MODULE_PROFILE_STEP).await?;
+    let lacking = sqlx::query_scalar("SELECT count(*) FROM setting_platform_value WHERE key = $1 AND NOT (value ? $2)")
+        .bind(RESPONSE_HEADERS)
+        .bind(MODULE_PROFILE)
+        .fetch_one(tx.conn())
+        .await
+        .map_err(|e| {
+            let mut failures = Failures::new();
+            failures.push(format!("read {RESPONSE_HEADERS}: {e}"));
+            failures
+        })?;
+    tx.rollback().await?;
+    Ok(lacking)
+}
+
+/// The `migrate` step that logs a warning when a stored `edge.response-headers` value has no
+/// `module` profile (spec p4/06 C11): the operator adds it (kn-edge's operator guide), since a
+/// stored value replaces the seeded profiles whole. It fails only when the values cannot be read.
+pub fn warn_module_profile_step() -> Step {
+    Step::new(WARN_MODULE_PROFILE_STEP, move |db| {
+        Box::pin(async move {
+            let lacking = stored_response_headers_without_module_profile(db).await?;
+            if lacking > 0 {
+                tracing::warn!(
+                    values = lacking,
+                    "a stored edge.response-headers value has no `module` profile: module routes fall back to \
+                     the `api` profile, without its sandbox; add the `module` profile"
+                );
+            }
+            Ok(())
+        })
+    })
+}
+
 #[cfg(test)]
 mod it;
 
@@ -560,7 +609,9 @@ mod tests {
     /// (tag `credential-issuance`), spec p3/05 C11's platform credential routes (tag
     /// `session-only`), spec p3/14 C6's public webhook receiver, spec p4/01 C16's module version
     /// routes, kn-dev spec p4/03's install routes (C1, the apply tagged `session-only`), and spec
-    /// p4/02's module JWKS (C5) and module signing key routes (C3, C4, tag `session-only`).
+    /// p4/02's module JWKS (C5) and module signing key routes (C3, C4, tag `session-only`), and
+    /// kn-dev spec p4/06's `core.modules.routes` (C9): the one `module-routes` handler, a public
+    /// tenant route on `/modules/**` answered with CORS by the edge.
     #[test]
     fn declared_routes_pass_the_validator() {
         let routes = declared_routes().unwrap();
@@ -595,7 +646,8 @@ mod tests {
                 "core.module-credential-reads",
                 "core.modules.jwks",
                 "core.api.admin.module-signing-keys",
-                "core.api.admin.module-signing-key-rotations"
+                "core.api.admin.module-signing-key-rotations",
+                "core.modules.routes"
             ]
         );
         // Spec p4/01 C16, C18, C19: a fetch may take every file's timeout within its deadline; the
@@ -607,6 +659,19 @@ mod tests {
         }
         for route in core {
             assert_eq!(route.base, Base::Root);
+            if route.id == "core.modules.routes" {
+                // Kn-dev spec p4/06 C9: the platform row reserves the segment and hands the rest
+                // to the tenant document's module routes; a derived route decides the credential.
+                assert!(route.tenant);
+                assert_eq!(route.path, "/modules/**");
+                assert_eq!(route.target, Target::Handler(kn_routes::Handler::ModuleRoutes));
+                assert_eq!(route.auth, Auth::Public);
+                assert_eq!(route.permission, None);
+                assert_eq!(route.methods, None);
+                assert_eq!(route.cors, kn_routes::Cors::Edge);
+                assert!(!route.forward_credentials);
+                continue;
+            }
             assert_eq!(route.target, Target::Service(Service::Core));
             if route.id == "core.modules.jwks" {
                 // Spec p4/02 C5: one platform key set, public and tenantless, read only.

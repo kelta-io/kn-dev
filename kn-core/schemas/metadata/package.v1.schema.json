@@ -34577,6 +34577,228 @@
         },
         {
           "allowedScopes": [
+            "platform"
+          ],
+          "category": "modules",
+          "default": 4194304,
+          "description": "P4/06 C13: the largest request body of a module route call; a route's own maxBodyBytes applies when smaller. A declared Content-Length over the cap is 413 before a byte is read.",
+          "exposure": "platform",
+          "guard": true,
+          "key": "modules.routes.max-body-bytes",
+          "label": "Module route body cap",
+          "schema": {
+            "maximum": 4194304,
+            "minimum": 1024,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "modules",
+          "default": 16777216,
+          "description": "P4/06 C16: the largest body of an http module route's answer. A Content-Length over it is 502 MODULE_RESPONSE_INVALID (TOO_LARGE); a body that passes it while streaming is cut.",
+          "exposure": "platform",
+          "guard": true,
+          "key": "modules.routes.max-response-bytes",
+          "label": "Module route answer cap",
+          "schema": {
+            "maximum": 67108864,
+            "minimum": 1024,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "modules",
+          "default": [
+            "application/json",
+            "application/*+json",
+            "text/event-stream",
+            "text/plain",
+            "text/csv",
+            "application/pdf",
+            "application/octet-stream",
+            "image/png",
+            "image/jpeg",
+            "image/gif",
+            "image/webp"
+          ],
+          "description": "P4/06 C16: the media type essences (type/subtype, lower case, no parameters) a module route's answer may have; `type/*+suffix` allows a structured suffix. A body of any other type is 502 MODULE_RESPONSE_INVALID (CONTENT_TYPE). Types a browser runs or renders as a document are refused here (the check `passive-media-types`): text/html, application/xhtml+xml, image/svg+xml, every xml type, every javascript type and text/css. text/event-stream is used only by sse routes.",
+          "exposure": "platform",
+          "guard": true,
+          "key": "modules.routes.response-media-types",
+          "label": "Module route answer media types",
+          "schema": {
+            "items": {
+              "maxLength": 127,
+              "pattern": "^[a-z0-9][a-z0-9!#$&^_.-]*/(?:\\*\\+[a-z0-9][a-z0-9.-]*|[a-z0-9][a-z0-9!#$&^_.+-]*)$",
+              "type": "string"
+            },
+            "maxItems": 64,
+            "type": "array",
+            "uniqueItems": true,
+            "x-kn-check": "passive-media-types"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "modules",
+          "default": 300000,
+          "description": "P4/06 C18, C19: an sse stream without a byte from the module, or a socket without a message either way, ends after this long.",
+          "exposure": "platform",
+          "guard": true,
+          "key": "modules.routes.stream-idle-timeout-ms",
+          "label": "Module stream idle timeout",
+          "schema": {
+            "maximum": 3600000,
+            "minimum": 1000,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "modules",
+          "default": 3600,
+          "description": "P4/06 C18, C19: an sse stream or a socket ends this long after it opened.",
+          "exposure": "platform",
+          "guard": true,
+          "key": "modules.routes.stream-max-seconds",
+          "label": "Module stream lifetime",
+          "schema": {
+            "maximum": 86400,
+            "minimum": 60,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "modules",
+          "default": 1048576,
+          "description": "P4/06 C19: a WebSocket message over this size closes both legs with 1009.",
+          "exposure": "platform",
+          "guard": true,
+          "key": "modules.routes.ws-max-message-bytes",
+          "label": "Module socket message cap",
+          "schema": {
+            "maximum": 16777216,
+            "minimum": 1024,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "modules",
+          "default": 512,
+          "description": "P4/06 C17: the route calls one core replica holds open at once; one more is 503 MODULE_BUSY with Retry-After: 1.",
+          "exposure": "platform",
+          "guard": true,
+          "key": "modules.routes.max-in-flight",
+          "label": "Module route calls per replica",
+          "schema": {
+            "maximum": 65536,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "modules",
+          "default": 64,
+          "description": "P4/06 C17: the route calls one core replica holds open for one tenant.",
+          "exposure": "platform",
+          "guard": true,
+          "key": "modules.routes.max-in-flight-per-tenant",
+          "label": "Module route calls per tenant",
+          "schema": {
+            "maximum": 65536,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "modules",
+          "default": 16,
+          "description": "P4/06 C17: the public route calls one core replica holds open for one tenant, inside the tenant's cap, so anonymous traffic cannot take its other route calls.",
+          "exposure": "platform",
+          "guard": true,
+          "key": "modules.routes.max-in-flight-public-per-tenant",
+          "label": "Public module route calls per tenant",
+          "schema": {
+            "maximum": 65536,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "modules",
+          "default": 1024,
+          "description": "P4/06 C17: the open sse streams and sockets of module routes on one core replica.",
+          "exposure": "platform",
+          "guard": true,
+          "key": "modules.routes.max-streams",
+          "label": "Module streams per replica",
+          "schema": {
+            "maximum": 65536,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "modules",
+          "default": 64,
+          "description": "P4/06 C17: the open sse streams and sockets of one tenant's module routes on one core replica.",
+          "exposure": "platform",
+          "guard": true,
+          "key": "modules.routes.max-streams-per-tenant",
+          "label": "Module streams per tenant",
+          "schema": {
+            "maximum": 65536,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "modules",
+          "default": 268435456,
+          "description": "P4/06 C13, C17: the bytes one core replica reserves for the request bodies of route calls being read and held; a call whose cap does not fit is 503 MODULE_BUSY.",
+          "exposure": "platform",
+          "guard": true,
+          "key": "modules.routes.max-buffered-bytes",
+          "label": "Module route body buffer",
+          "schema": {
+            "maximum": 17179869184,
+            "minimum": 4194304,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
             "platform",
             "tier"
           ],

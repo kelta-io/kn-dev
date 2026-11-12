@@ -28,6 +28,10 @@ pub struct PolicyDocument {
     /// edge of the previous contract accepts (spec p2/25 § 7: optional, the edge deploys first).
     #[serde(skip_serializing_if = "Option::is_none")]
     guest: Option<GuestEntry>,
+    /// The tenant's served module routes (kn-dev spec p4/06 C8): the derived routes of its
+    /// `active` installs, sorted by `id`, always present. The edge matches them under
+    /// `/{slug}/modules/…`; one that predates the member loads it as empty.
+    module_routes: Vec<Value>,
 }
 
 /// `guest` of the document: the grant fact only, a pure function of the compiler input. The budgets
@@ -168,6 +172,7 @@ impl PolicyDocument {
                     enabled: true,
                     profile_id,
                 }),
+            module_routes: input.module_routes.clone(),
         })
     }
 }
@@ -175,6 +180,22 @@ impl PolicyDocument {
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used)]
+
+    /// Answers the tenant document's one external `$ref`, kn-protocol `edge-route.v1`, from the
+    /// vendored copy.
+    struct EdgeRouteSchema;
+
+    impl jsonschema::Retrieve for EdgeRouteSchema {
+        fn retrieve(&self, uri: &jsonschema::Uri<String>) -> Result<Value, Box<dyn std::error::Error + Send + Sync>> {
+            if uri.path().as_str().ends_with("/edge-route.v1.schema.json") {
+                Ok(serde_json::from_str(include_str!(
+                    "../schemas/edge-route.v1.schema.json"
+                ))?)
+            } else {
+                Err(format!("unknown schema {uri}").into())
+            }
+        }
+    }
 
     use super::*;
     use crate::access::{CatalogEntry, CollectionAccess};
@@ -226,6 +247,7 @@ mod tests {
                 fields: BTreeMap::new(),
                 field_rows: Vec::new(),
                 guest_profile: None,
+                module_routes: Vec::new(),
             },
             profile,
         )
@@ -383,10 +405,36 @@ mod tests {
         let value = serde_json::to_value(&doc).unwrap();
         let validator = jsonschema::draft202012::options()
             .should_validate_formats(true)
+            .with_retriever(EdgeRouteSchema)
             .build(&schema)
             .unwrap();
         let errors: Vec<_> = validator.iter_errors(&value).map(|error| error.to_string()).collect();
         assert!(errors.is_empty(), "{errors:?}");
+        // Kn-dev spec p4/06 C8: `moduleRoutes` is always present, and each entry is an
+        // `edge-route.v1` route.
+        assert_eq!(value["moduleRoutes"], json!([]));
+        let mut served = input.clone();
+        served.module_routes = vec![json!({
+            "id": "module.acc-billing.stripe-webhook", "owner": "module:acc-billing", "base": "root",
+            "tenant": true, "path": "/modules/acc-billing/webhooks/stripe", "methods": ["POST"],
+            "target": {"service": "kn-core"}, "auth": "public", "kind": "http",
+            "timeouts": {"readMs": 35000}, "maxBodyBytes": 524288, "forwardCredentials": false,
+            "cors": "edge", "responseHeaders": "module",
+        })];
+        let with_routes = serde_json::to_value(document(&served)).unwrap();
+        let errors: Vec<_> = validator
+            .iter_errors(&with_routes)
+            .map(|error| error.to_string())
+            .collect();
+        assert!(errors.is_empty(), "{errors:?}");
+        assert_eq!(with_routes["moduleRoutes"], json!(served.module_routes));
+        assert_ne!(
+            with_routes["inputHash"], value["inputHash"],
+            "inputHash covers moduleRoutes"
+        );
+        let mut foreign = with_routes.clone();
+        foreign["moduleRoutes"][0]["target"] = json!({"service": "acc-billing"});
+        assert!(!validator.is_valid(&foreign), "a module route's entries are checked");
         let mut invalid = value.clone();
         invalid["tenantId"] = json!("not-a-uuid");
         assert!(!validator.is_valid(&invalid));

@@ -46,6 +46,11 @@ const OBJECTS: &str = "SELECT g.profile_id, g.collection_id, g.can_create, g.can
 const FIELD_GRANTS: &str = "SELECT g.profile_id, g.field_id, g.visibility \
     FROM profile_field_permission g JOIN field f ON f.tenant_id = g.tenant_id AND f.id = g.field_id \
     WHERE g.tenant_id = $1 AND coalesce(f.active, true) ORDER BY g.profile_id, g.field_id";
+/// The served set of module routes (kn-dev spec p4/06 C7): the rows of the installs whose `status`
+/// is `active`, in one query joined to `tenant_module`, sorted by route id.
+pub const SERVED_MODULE_ROUTES: &str = "SELECT r.definition FROM tenant_module_route r \
+    JOIN tenant_module m ON m.tenant_id = r.tenant_id AND m.id = r.tenant_module_id \
+    WHERE r.tenant_id = $1 AND m.status = 'active' ORDER BY r.definition->>'id' COLLATE \"C\"";
 const FIELDS: &str = "SELECT f.id, f.collection_id, f.name, jsonb_build_object(\
     'name', f.name, 'collectionId', f.collection_id, 'type', f.type, 'active', coalesce(f.active, true), \
     'column', f.column_name, 'required', coalesce(f.required, false), 'immutable', coalesce(f.immutable, false), \
@@ -275,6 +280,11 @@ where
             .map_err(refused)?;
         fields.insert(id, json!({"stored": metadata, "served": descriptor}));
     }
+    let module_routes: Vec<Value> = sqlx::query_scalar(SERVED_MODULE_ROUTES)
+        .bind(id)
+        .fetch_all(tx.conn())
+        .await
+        .map_err(refused)?;
     tx.rollback().await.map_err(refused)?;
     // Kn-dev spec p4/03 C9: a service profile holds a grant only while it is grantable.
     let grantable = Grantable::of(&catalog, &flagged, &collections);
@@ -297,6 +307,7 @@ where
             fields,
             field_rows: rows,
             guest_profile,
+            module_routes,
         },
         user_collections,
     })

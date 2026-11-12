@@ -301,7 +301,8 @@ pub(crate) async fn https_server(answer: String) -> (u16, Arc<std::sync::Mutex<V
 
 /// The catalog exceptions of the module stores (spec p4/01 C9, C15): a blob is content-addressed,
 /// keyed by its SHA-256 (with its tenant in a tenant's store), and a version's file rows are keyed
-/// by (version, ordinal) and reference their blob by digest. Every other id is a uuid.
+/// by (version, ordinal) and reference their blob by digest. An install's route row (kn-dev spec
+/// p4/06 C7) is keyed by its install and its route key. Every other id is a uuid.
 pub(crate) fn module_store_exceptions() -> Vec<kn_db::testing::Exception> {
     use kn_db::testing::{Convention, Exception};
     [
@@ -318,6 +319,12 @@ pub(crate) fn module_store_exceptions() -> Vec<kn_db::testing::Exception> {
             "content-addressed: blobs are keyed by their SHA-256, file rows by (version, ordinal) (spec p4/01 C15)",
         )
     })
+    // Kn-dev spec p4/06 C7: an install's route is keyed by (install, route key).
+    .chain([Exception::new(
+        "tenant_module_route",
+        Convention::Ids,
+        "keyed by (tenant_module_id, route_key): the key a module's routes file declares",
+    )])
     .collect()
 }
 

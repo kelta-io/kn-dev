@@ -518,6 +518,24 @@ impl NoticeHandler {
             self.queue()?.enqueue(tx, job_of(next.id, policy)).await?;
             enqueued = true;
         }
+        // Spec p4/06 C8: a settle that changes `status` (the first acknowledgement, a failed
+        // install) changes the served module routes, so it advances the tenant's
+        // `authz_revision`, last in the transaction. One that changes only `acknowledgedVersion`
+        // or nothing advances nothing.
+        if let Some(before) = &install {
+            let after = store::get(tx, before.id, false).await?;
+            if after.is_some_and(|after| after.status != before.status) {
+                let context = EventContext {
+                    correlation_id: None,
+                    user_id: None,
+                };
+                pending.extend(
+                    core_events::authz::advance(&self.state.emitter, tx, &context)
+                        .await
+                        .map_err(|e| NoticeError::Other(e.to_string()))?,
+                );
+            }
+        }
         Ok((pending, enqueued))
     }
 

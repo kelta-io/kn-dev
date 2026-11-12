@@ -225,6 +225,8 @@ struct Target {
 struct Before {
     install: Option<Install>,
     installed: Option<Version>,
+    /// The installed version's tree files, for what an upgrade widens in them (spec p4/06 C6).
+    installed_files: Vec<TreeFile>,
     target: Option<Target>,
     providers: Vec<plan::Provided>,
 }
@@ -309,6 +311,10 @@ async fn read_before(state: &ModulesState, caller: &Caller, request: &PlanReques
         }
     }
     ptx.commit().await?;
+    let installed_files = match (&installed, request.operation) {
+        (Some(installed), Operation::Upgrade) => files_of(state, &scope, installed).await?,
+        _ => Vec::new(),
+    };
     let target = match version {
         Some(version) => Some(target_of(state, &scope, version).await?),
         None => None,
@@ -316,6 +322,7 @@ async fn read_before(state: &ModulesState, caller: &Caller, request: &PlanReques
     Ok(Before {
         install,
         installed,
+        installed_files,
         target,
         providers,
     })
@@ -323,7 +330,21 @@ async fn read_before(state: &ModulesState, caller: &Caller, request: &PlanReques
 
 async fn target_of(state: &ModulesState, scope: &kn_db::TenantScope, version: Version) -> Result<Target, ApiError> {
     let manifest = version.manifest.clone().unwrap_or(Value::Null);
-    let files = match version.files.iter().find(|f| f.kind == Kind::Package) {
+    let files = files_of(state, scope, &version).await?;
+    Ok(Target {
+        version,
+        manifest,
+        files,
+    })
+}
+
+/// The tree files of a stored version's package.
+async fn files_of(
+    state: &ModulesState,
+    scope: &kn_db::TenantScope,
+    version: &Version,
+) -> Result<Vec<TreeFile>, ApiError> {
+    Ok(match version.files.iter().find(|f| f.kind == Kind::Package) {
         Some(entry) => {
             let bytes = crate::store::file(
                 state.db(),
@@ -336,16 +357,12 @@ async fn target_of(state: &ModulesState, scope: &kn_db::TenantScope, version: Ve
             .await
             .map_err(|e| versions::internal(&e))?
             .ok_or_else(|| versions::internal(&"a stored version's package is missing"))?;
-            package::check(&bytes, &version.module_id, &version.version, version.tier, usize::MAX)
-                .map_err(|e| versions::internal(&format!("a stored package no longer checks: {e:?}")))?
-                .files
+            // A stored version passed its fetch's checks; this parse only lists its tree files, so
+            // a version stored before a later rule (spec p4/06 C2) still plans and uninstalls.
+            package::parse_document(&bytes, usize::MAX)
+                .map_err(|e| versions::internal(&format!("a stored package no longer parses: {e:?}")))?
         }
         None => Vec::new(),
-    };
-    Ok(Target {
-        version,
-        manifest,
-        files,
     })
 }
 
@@ -563,7 +580,8 @@ async fn assemble(
             } else {
                 Lifecycle::Upgrade
             };
-            let mut contributed = contributors::plan(&contributors::contributors(), &t.manifest, lifecycle);
+            let built = contributors::contributors();
+            let mut contributed = contributors::plan(&built, &t.manifest, lifecycle);
             // Kn-dev spec p4/04 C2, C15, C16: an action and its `flow-tools` row, a job and its
             // `job-types` row, the package's own schedules.
             let permissions: BTreeSet<String> = catalog.permissions.keys().cloned().collect();
@@ -585,6 +603,18 @@ async fn assemble(
             let credential_plan = contributors::credentials::plan(&module_id, &t.manifest, &items, &tenant_types);
             contributed.blockers.extend(credential_plan.blockers);
             contributed.warnings.extend(credential_plan.warnings);
+            // Spec p4/06 C5: what the package declares (its `module-routes.json`).
+            let packaged = contributors::plan_package(
+                &built,
+                &contributors::PackageInput {
+                    module_id: &module_id,
+                    files: &t.files,
+                    permissions: &permissions,
+                },
+            );
+            contributed.blockers.extend(packaged.blockers);
+            contributed.warnings.extend(packaged.warnings);
+            contributed.capabilities.extend(packaged.capabilities);
             blockers.extend(contributed.blockers);
             warnings.extend(contributed.warnings);
             let (requires, port_blockers, port_warnings) = plan::requires(&t.manifest, &before.providers);
@@ -594,6 +624,11 @@ async fn assemble(
             if let (Operation::Upgrade, Some(old)) = (operation, &before.installed) {
                 let old_manifest = old.manifest.clone().unwrap_or(Value::Null);
                 widened = plan::widened(&side(old, &old_manifest), &side(&t.version, &t.manifest));
+                // Spec p4/06 C6. A file that does not check is the contributor's blocker.
+                widened.extend(plan::route_widening(
+                    package::module_routes(&before.installed_files).ok().flatten().as_ref(),
+                    package::module_routes(&t.files).ok().flatten().as_ref(),
+                ));
                 if versions::compare_versions(&t.version.version, &old.version) == std::cmp::Ordering::Less {
                     blockers.push(Finding::at(
                         "MODULE_DOWNGRADE_NOT_ALLOWED",
@@ -1031,6 +1066,20 @@ async fn config_event(
         .map_err(|e| versions::internal(&e))
 }
 
+/// Spec p4/06 C8: advances the tenant's `authz_revision`, last in a transaction that changed the
+/// served set of module routes, so the edge refreshes a tenant document behind its head (spec
+/// p2/14) and reaches a new route as soon as this commits.
+async fn served_set_changed(
+    state: &ModulesState,
+    tx: &mut TenantTx<'_>,
+    request_id: &RequestId,
+    user: Uuid,
+) -> Result<Option<PendingReceipt>, ApiError> {
+    core_events::authz::advance(&state.emitter, tx, &versions::context(request_id, Some(user)))
+        .await
+        .map_err(|e| versions::internal(&e))
+}
+
 fn audit_target(install: Uuid, module_id: &str, version: &str) -> Option<kn_audit::Target> {
     Some(kn_audit::Target::new(
         "tenant-module",
@@ -1186,6 +1235,22 @@ async fn apply_in(
                 .await
                 .map_err(|e| versions::internal(&e))?,
             );
+            pending.extend(
+                contributors::apply_package(
+                    &contributors::contributors(),
+                    session.tx(),
+                    contributors::Target {
+                        install_id,
+                        module_id,
+                        version: &target.version.version,
+                        manifest: &target.manifest,
+                        runs: true,
+                    },
+                    &target.files,
+                )
+                .await
+                .map_err(|e| versions::internal(&e))?,
+            );
             if let Some(base_url) = base_url {
                 let notice = notices::Draft {
                     event: NoticeEvent::Installed,
@@ -1283,6 +1348,22 @@ async fn apply_in(
                 .await
                 .map_err(|e| versions::internal(&e))?,
             );
+            pending.extend(
+                contributors::apply_package(
+                    &contributors::contributors(),
+                    session.tx(),
+                    contributors::Target {
+                        install_id: install.id,
+                        module_id,
+                        version: &target.version.version,
+                        manifest: &target.manifest,
+                        runs,
+                    },
+                    &target.files,
+                )
+                .await
+                .map_err(|e| versions::internal(&e))?,
+            );
             if let Some(base_url) = base_url {
                 let notice = notices::Draft {
                     event: NoticeEvent::Upgraded,
@@ -1358,6 +1439,23 @@ async fn apply_in(
                     .retire(session.tx(), &who, &principal)
                     .await
                     .map_err(principal_error)?,
+            );
+            // The contributors' rows go first, with the bindings (spec p4/06 C5).
+            pending.extend(
+                contributors::apply(
+                    &contributors::contributors(),
+                    session.tx(),
+                    contributors::Target {
+                        install_id: install.id,
+                        module_id,
+                        version: &install.version,
+                        manifest: &Value::Null,
+                        runs: false,
+                    },
+                    Lifecycle::Uninstall,
+                )
+                .await
+                .map_err(|e| versions::internal(&e))?,
             );
             // Kn-dev spec p4/04 C15a: an uninstalled module owes nothing more.
             core_flow_runs::module_tasks::cancel_install(session.tx(), install.id).await?;
@@ -1480,6 +1578,8 @@ async fn apply_in(
         )
         .await?,
     );
+    // Spec p4/06 C8: an install, an upgrade and an uninstall change the served module routes.
+    pending.extend(served_set_changed(state, session.tx(), request_id, actor_id).await?);
     // (7)
     session.finish().await?;
     Ok(Applied::Done {
@@ -1892,6 +1992,8 @@ async fn disable(
         )
         .await?,
     );
+    // Spec p4/06 C8: enable and disable change the served module routes.
+    pending.extend(served_set_changed(state, &mut tx, request_id, caller.principal.user_id).await?);
     versions::commit_tenant(state, tx, pending).await?;
     if enqueued {
         parts.queue.wake();
@@ -2058,6 +2160,8 @@ async fn enable(
         )
         .await?,
     );
+    // Spec p4/06 C8: enable and disable change the served module routes.
+    pending.extend(served_set_changed(state, &mut tx, request_id, caller.principal.user_id).await?);
     versions::commit_tenant(state, tx, pending).await?;
     if enqueued {
         parts.queue.wake();

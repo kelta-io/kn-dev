@@ -1,6 +1,8 @@
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
+use serde_json::json;
+
 use super::*;
 use crate::sha256_hex;
 
@@ -103,4 +105,40 @@ fn edge_files_come_from_the_packages() {
             }
         }
     }
+}
+
+/// Spec p4/06 C2: `module-routes.json` is an installed module's file. No seeded version holds
+/// one, and a distribution package that did would fail the seed check.
+#[test]
+fn a_distribution_version_holds_no_module_routes() {
+    for module in modules().unwrap() {
+        assert!(module.package.routes.is_none(), "{}", module.id);
+        assert!(
+            module
+                .package
+                .files
+                .iter()
+                .all(|file| !core_model::package::MODULE_FILES.contains(&file.path.as_str())),
+            "{}",
+            module.id
+        );
+    }
+    let package = json!({ "formatVersion": 1, "id": "kn-example", "settingNamespaces": [] }).to_string();
+    let routes = json!({ "formatVersion": 1, "routes": [] }).to_string();
+    let document = serde_json::to_vec(&json!({ "formatVersion": 1, "files": [
+        { "path": "package.json", "content": package },
+        { "path": "module-routes.json", "content": routes },
+    ]}))
+    .unwrap();
+    let problem = crate::package::check(
+        &document,
+        "kn-example",
+        "1.0.0",
+        crate::manifest::Tier::System,
+        crate::manifest::Source::Seed,
+        usize::MAX,
+    )
+    .unwrap_err();
+    assert_eq!(problem.code(), "ROUTES");
+    assert_eq!(problem.entry(), Some("module-routes.json"));
 }

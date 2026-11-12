@@ -1,0 +1,184 @@
+//! The table `tenant_module_route` (kn-dev spec p4/06 C7): the derived routes of a tenant's
+//! installs, one row per route of an install's `module-routes.json`. Only the routes contributor
+//! ([`crate::contributors::routes`]) writes it, in the apply's `TenantTx`. Enable, disable and a
+//! notice settle write nothing here: the **served set** is the rows whose install's `status` is
+//! `active` (spec p4/03 C21), read in one query joined to `tenant_module` ([`served`] for the
+//! edge's tenant document, [`served_of`] for one module's route calls).
+
+use kn_db::TenantTx;
+use kn_routes::Route;
+use kn_routes::module::InstalledRoutes;
+use serde_json::Value;
+use uuid::Uuid;
+
+const DELETE: &str = "DELETE FROM tenant_module_route WHERE tenant_id = $1 AND tenant_module_id = $2";
+const INSERT: &str = "INSERT INTO tenant_module_route (tenant_id, tenant_module_id, module_id, route_key, definition) \
+     VALUES ($1, $2, $3, $4, $5)";
+const ALL: &str = "SELECT module_id, definition FROM tenant_module_route WHERE tenant_id = $1 \
+     ORDER BY module_id COLLATE \"C\", route_key COLLATE \"C\"";
+const SERVED_OF: &str = "SELECT m.id, m.version, m.base_url, m.principal_id, r.route_key, r.definition \
+     FROM tenant_module m \
+     LEFT JOIN tenant_module_route r ON r.tenant_id = m.tenant_id AND r.tenant_module_id = m.id \
+     WHERE m.tenant_id = $1 AND m.module_id = $2 AND m.status = 'active' \
+     ORDER BY r.route_key COLLATE \"C\"";
+
+/// Why a stored route cannot be read.
+#[derive(Debug, thiserror::Error)]
+pub enum RouteStoreError {
+    /// The database refused.
+    #[error(transparent)]
+    Database(#[from] sqlx::Error),
+    /// A stored `definition` is not a kn-routes route. Only the contributor writes the table, so
+    /// this is a row a newer release wrote.
+    #[error("a stored module route is not a route: {0}")]
+    Definition(String),
+}
+
+fn route(definition: Value) -> Result<Route, RouteStoreError> {
+    serde_json::from_value(definition).map_err(|e| RouteStoreError::Definition(e.to_string()))
+}
+
+/// The key of a derived route: what follows `module.<moduleId>.` in its id.
+pub fn key_of<'a>(module_id: &str, route: &'a Route) -> Option<&'a str> {
+    route
+        .id
+        .strip_prefix("module.")?
+        .strip_prefix(module_id)?
+        .strip_prefix('.')
+}
+
+/// Makes the install's rows exactly `routes` (install and upgrade).
+///
+/// # Errors
+/// The database's refusal, or a route whose id is not `module.<moduleId>.<key>`.
+pub async fn replace(
+    tx: &mut TenantTx<'_>,
+    install_id: Uuid,
+    module_id: &str,
+    routes: &[Route],
+) -> Result<(), RouteStoreError> {
+    delete(tx, install_id).await?;
+    let tenant = tx.tenant().as_uuid();
+    for route in routes {
+        let key = key_of(module_id, route)
+            .ok_or_else(|| RouteStoreError::Definition(format!("{} is not module {module_id}'s", route.id)))?;
+        let definition = serde_json::to_value(route).map_err(|e| RouteStoreError::Definition(e.to_string()))?;
+        sqlx::query(INSERT)
+            .bind(tenant)
+            .bind(install_id)
+            .bind(module_id)
+            .bind(key)
+            .bind(definition)
+            .execute(tx.conn())
+            .await?;
+    }
+    Ok(())
+}
+
+/// Deletes the install's rows (uninstall); how many there were.
+pub async fn delete(tx: &mut TenantTx<'_>, install_id: Uuid) -> Result<u64, RouteStoreError> {
+    let tenant = tx.tenant().as_uuid();
+    Ok(sqlx::query(DELETE)
+        .bind(tenant)
+        .bind(install_id)
+        .execute(tx.conn())
+        .await?
+        .rows_affected())
+}
+
+/// Every install's derived routes, served or not, by module id: what `check_set` reads (C4).
+pub async fn all(tx: &mut TenantTx<'_>) -> Result<Vec<(String, Vec<Route>)>, RouteStoreError> {
+    let tenant = tx.tenant().as_uuid();
+    let rows: Vec<(String, Value)> = sqlx::query_as(ALL).bind(tenant).fetch_all(tx.conn()).await?;
+    let mut out: Vec<(String, Vec<Route>)> = Vec::new();
+    for (module_id, definition) in rows {
+        let route = route(definition)?;
+        match out.last_mut() {
+            Some((last, routes)) if *last == module_id => routes.push(route),
+            _ => out.push((module_id, vec![route])),
+        }
+    }
+    Ok(out)
+}
+
+/// Runs kn-routes' `check_set` on the tenant's whole set of derived routes (C4), as the edge
+/// runs it on each tenant document, so a set the edge refuses cannot commit.
+///
+/// # Errors
+/// The store's refusal, or the first reasons the set is refused.
+pub async fn check_set(tx: &mut TenantTx<'_>) -> Result<(), String> {
+    let installs = all(tx).await.map_err(|e| e.to_string())?;
+    let installs: Vec<InstalledRoutes<'_>> = installs
+        .iter()
+        .map(|(module_id, routes)| InstalledRoutes { module_id, routes })
+        .collect();
+    kn_routes::module::check_set(&installs, kn_routes::ApiPrefixes::contract())
+        .map_err(|refused| format!("the tenant's module routes are refused: {refused}"))
+}
+
+/// The served set (C7): the derived routes of the tenant's `active` installs, sorted by route id.
+/// The edge's tenant document carries exactly this as `moduleRoutes` (C8;
+/// [`core_authz::loader::SERVED_MODULE_ROUTES`] is the one query).
+pub async fn served(tx: &mut TenantTx<'_>) -> Result<Vec<Value>, RouteStoreError> {
+    let tenant = tx.tenant().as_uuid();
+    Ok(sqlx::query_scalar(core_authz::loader::SERVED_MODULE_ROUTES)
+        .bind(tenant)
+        .fetch_all(tx.conn())
+        .await?)
+}
+
+/// An `active` install and the routes it serves: what a route call reads (spec p4/06 C13 (4)).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Served {
+    /// The install.
+    pub install_id: Uuid,
+    /// The module.
+    pub module_id: String,
+    /// The version it runs.
+    pub version: String,
+    /// The version's normalized base URL. A version with routes has one (C2).
+    pub base_url: Option<String>,
+    /// The install's service principal.
+    pub principal_id: Uuid,
+    /// Its derived routes, by key.
+    pub routes: Vec<ServedRoute>,
+}
+
+/// One served route.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ServedRoute {
+    /// The route's key in `module-routes.json`: the `route` claim's `key`.
+    pub key: String,
+    /// The derived route, as the edge matched it.
+    pub route: Route,
+}
+
+/// The `active` install of `module_id` and its routes, in one read (C7's query); `None` when the
+/// tenant has no install of the module, or it is `pending`, `failed` or `disabled`.
+pub async fn served_of(tx: &mut TenantTx<'_>, module_id: &str) -> Result<Option<Served>, RouteStoreError> {
+    type Row = (Uuid, String, Option<String>, Uuid, Option<String>, Option<Value>);
+    let tenant = tx.tenant().as_uuid();
+    let rows: Vec<Row> = sqlx::query_as(SERVED_OF)
+        .bind(tenant)
+        .bind(module_id)
+        .fetch_all(tx.conn())
+        .await?;
+    let mut served: Option<Served> = None;
+    for (install_id, version, base_url, principal_id, key, definition) in rows {
+        let entry = served.get_or_insert_with(|| Served {
+            install_id,
+            module_id: module_id.to_owned(),
+            version,
+            base_url,
+            principal_id,
+            routes: Vec::new(),
+        });
+        if let (Some(key), Some(definition)) = (key, definition) {
+            entry.routes.push(ServedRoute {
+                key,
+                route: route(definition)?,
+            });
+        }
+    }
+    Ok(served)
+}

@@ -3121,7 +3121,7 @@ mod list_views;
 mod menus;
 mod messages;
 mod module_calls;
-mod module_installs;
+pub(crate) mod module_installs;
 mod module_principals;
 mod module_signing;
 mod module_tokens;

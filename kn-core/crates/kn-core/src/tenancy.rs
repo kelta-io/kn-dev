@@ -18,8 +18,10 @@ pub const WARN_EDGE_SEGMENTS: &str = "warn-tenants-on-edge-segments";
 /// ([`crate::edge::top_level_segments`]: the declared routes' `actuator`, `api`, `internal`,
 /// `robots.txt` and `ui` in Phase 1, plus the first segment of the issuer base's path when it has
 /// one, spec p1/10 Q7). The registry's are the declared routes files `migrate` writes to
-/// `edge_route`, its only writer in Phase 1; when the module host writes routes (Phase 3) this
-/// reads the table. The issuer base is the optional bootstrap value `KELTA_AUTH_ISSUER_URI`
+/// `edge_route`, its only writer: a module's routes are per-install rows of the tenant table
+/// `tenant_module_route`, served from the edge's tenant document under the one platform route
+/// `core.modules.routes` (`/{slug}/modules/**`, spec p4/06 C9, C12), so they add no top-level
+/// segment. The issuer base is the optional bootstrap value `KELTA_AUTH_ISSUER_URI`
 /// ([`crate::config`]); `main()` hands its path in.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CoreSegments {
@@ -98,6 +100,79 @@ pub fn warn_edge_segments(segments: CoreSegments) -> Step {
                 tracing::warn!(
                     %slug,
                     "a tenant's slug is a top-level path segment the edge serves: the tenant cannot be reached"
+                );
+            }
+            Ok(())
+        })
+    })
+}
+
+/// Name of the `migrate` step that warns about a `ui-routes` row under a reserved first segment.
+pub const WARN_UI_ROUTE_SEGMENTS: &str = "warn-ui-routes-on-reserved-segments";
+
+/// One `ui-routes` row whose path starts with a reserved segment.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ShadowedUiRoute {
+    /// The tenant.
+    pub tenant: kn_db::TenantId,
+    /// The row's `name`.
+    pub name: String,
+    /// The row's `path`.
+    pub path: String,
+}
+
+/// Every tenant's `ui-routes` rows whose first path segment is one of
+/// [`core_model::ui_routes::RESERVED_FIRST_SEGMENTS`], by tenant then name: one `TenantTx` per
+/// tenant (rule 4). The write path refuses such a path, so a row here predates the segment's
+/// reservation (spec p4/06 C9 reserves `modules`).
+pub async fn ui_routes_on_reserved_segments(db: &Db) -> Result<Vec<ShadowedUiRoute>, Failures> {
+    let failure = |e: &dyn std::fmt::Display| {
+        let mut failures = Failures::new();
+        failures.push(format!("read ui-routes: {e}"));
+        failures
+    };
+    let mut tx = db.begin_platform(REGISTRY_TX).await?;
+    let tenants = registry::read_all(&mut tx).await.map_err(|e| failure(&e))?;
+    tx.rollback().await?;
+    let mut found = Vec::new();
+    for tenant in tenants {
+        let scope = tenant.scope();
+        let mut tx = db.begin_tenant_read(&scope).await?;
+        let rows: Vec<(String, String)> =
+            sqlx::query_as("SELECT name, path FROM ui_route WHERE tenant_id = $1 ORDER BY name COLLATE \"C\"")
+                .bind(scope.id().as_uuid())
+                .fetch_all(tx.conn())
+                .await
+                .map_err(|e| failure(&e))?;
+        tx.rollback().await?;
+        found.extend(
+            rows.into_iter()
+                .filter(|(_, path)| {
+                    core_model::ui_routes::check_path(path) == Err(core_model::ui_routes::PathProblem::Reserved)
+                })
+                .map(|(name, path)| ShadowedUiRoute {
+                    tenant: scope.id(),
+                    name,
+                    path,
+                }),
+        );
+    }
+    Ok(found)
+}
+
+/// The `migrate` step that logs a warning naming each `ui-routes` row under a reserved first
+/// segment (spec p4/06 C9): the edge or the shell owns that segment under the slug, so the page
+/// can never be reached. [`warn_edge_segments`] checks slugs only. It fails only when the rows
+/// cannot be read.
+pub fn warn_ui_route_segments() -> Step {
+    Step::new(WARN_UI_ROUTE_SEGMENTS, move |db| {
+        Box::pin(async move {
+            for route in ui_routes_on_reserved_segments(db).await? {
+                tracing::warn!(
+                    tenant = %route.tenant,
+                    name = %route.name,
+                    path = %route.path,
+                    "a ui-routes row is under a reserved first segment: the page cannot be reached"
                 );
             }
             Ok(())

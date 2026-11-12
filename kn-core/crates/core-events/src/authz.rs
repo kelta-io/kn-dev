@@ -75,6 +75,14 @@ pub async fn changed(
     if !compiler_input(collection) {
         return Ok(None);
     }
+    bump(emitter, tx, context).await
+}
+
+async fn bump(
+    emitter: &Emitter,
+    tx: &mut TenantTx<'_>,
+    context: &EventContext,
+) -> Result<Option<PendingReceipt>, RevisionError> {
     let tenant = tx.tenant();
     let revision = sqlx::query_scalar::<_, i64>(BUMP)
         .bind(tenant.as_uuid())
@@ -92,6 +100,29 @@ pub async fn changed(
             Ok(None)
         }
     }
+}
+
+/// The collection whose installs decide a tenant's served module routes (spec p4/06 C8). Its
+/// `ConfigChanged` deliveries reach the authorization follower, and the transactions that change
+/// the served set call [`advance`]; it is not a [`compiler_input`], since an install's other
+/// changes (a notice settle that keeps its `status`) leave the document as it is.
+pub const TENANT_MODULES: &str = "tenant-modules";
+
+/// Whether a `ConfigChanged` of `collection` concerns the tenant's authorization bundle: a
+/// [`compiler_input`], or [`TENANT_MODULES`] (the edge document's `moduleRoutes`).
+pub fn follower_input(collection: &str) -> bool {
+    compiler_input(collection) || collection == TENANT_MODULES
+}
+
+/// Advances the tenant's revision for a change that is no [`compiler_input`] write: the served
+/// set of module routes (spec p4/06 C8). Call it last in the transaction, as [`changed`]; a
+/// transaction that already advanced gets `None`.
+pub async fn advance(
+    emitter: &Emitter,
+    tx: &mut TenantTx<'_>,
+    context: &EventContext,
+) -> Result<Option<PendingReceipt>, RevisionError> {
+    bump(emitter, tx, context).await
 }
 
 /// The package-install/platform transaction variant, explicitly bound to one tenant.

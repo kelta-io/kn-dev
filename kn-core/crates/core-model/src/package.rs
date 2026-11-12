@@ -234,6 +234,12 @@ impl Package {
 /// `route-policies.cedar` (the route check's Cedar policies).
 pub const EDGE_FILES: [&str; 2] = ["routes.json", "route-policies.cedar"];
 
+/// The files of a module version's package that are the module host's, not metadata documents
+/// (spec p4/06 C2): `module-routes.json` (kn-protocol `module-routes.v1`), the routes an install
+/// serves under its module prefix. The package loader keeps them aside as it keeps
+/// [`EDGE_FILES`]; a distribution package holds none.
+pub const MODULE_FILES: [&str; 1] = ["module-routes.json"];
+
 /// The core package's files, in apply order, embedded in the binary. A test checks that the
 /// list is exactly the contents of `metadata/system/` but its [`EDGE_FILES`].
 pub const CORE_FILES: &[(&str, &str)] = &[

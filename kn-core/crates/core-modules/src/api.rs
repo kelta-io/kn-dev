@@ -433,6 +433,12 @@ pub fn fetch_error(error: &FetchError) -> ApiError {
             if let Some(entry) = problem.entry() {
                 pairs.push(("entry", json!(entry)));
             }
+            if let Some(pointer) = problem.pointer() {
+                pairs.push(("pointer", json!(pointer)));
+            }
+            if let Some(constraint) = problem.constraint() {
+                pairs.push(("constraint", json!(constraint)));
+            }
             ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, "INVALID_PACKAGE", problem.detail()).with_meta(meta(&pairs))
         }
         FetchError::Ui { file, problem } => {

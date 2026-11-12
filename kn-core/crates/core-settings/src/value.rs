@@ -30,6 +30,10 @@
 //!   rule that breaks one; it fails the whole write.
 //! - `"git-ref-name"`: a string none of whose `/`-separated parts ends in `.lock`, which git refuses
 //!   in a ref name and the schema subset cannot say without `not` (spec p3/15 C1). Code `format`.
+//! - `"passive-media-types"`: a list of media type essences none of which a browser runs or renders
+//!   as a document (kn-dev spec p4/06 C16, C22): not `text/html` or `text/css`, no subtype `xml` or
+//!   ending in `+xml` (so not `application/xhtml+xml` or `image/svg+xml`), and no subtype holding
+//!   `javascript` or `ecmascript`. Code `enum`, at the first entry that is one.
 //! - `{"name": "window-of", "sibling": "<last segment>", "atLeast": <n>}`: an integer at most the
 //!   effective value of the sibling key (the key with its last segment replaced), and at least
 //!   `atLeast`, or the sibling's value when that is smaller. Codes `maxValue`, `minValue`.
@@ -44,7 +48,7 @@ use serde_json::Value;
 use crate::schema::{self, CHECK_ANNOTATION, Violation};
 
 /// The check names [`check_annotation`] accepts.
-pub const CHECKS: [&str; 12] = [
+pub const CHECKS: [&str; 13] = [
     "tier-code",
     "map-image-url",
     "time-zone",
@@ -56,6 +60,7 @@ pub const CHECKS: [&str; 12] = [
     "at-most-inherited",
     "rate-limit-rules",
     "git-ref-name",
+    "passive-media-types",
     "window-of",
 ];
 
@@ -315,6 +320,29 @@ fn rate_limit_rules(value: &Value) -> Option<Violation> {
     })
 }
 
+/// Whether a browser runs or renders `essence` (`type/subtype`, lower case) as a document.
+fn active_media_type(essence: &str) -> bool {
+    let subtype = essence.split_once('/').map_or("", |(_, subtype)| subtype);
+    matches!(essence, "text/html" | "text/css")
+        || subtype == "xml"
+        || subtype.ends_with("+xml")
+        || subtype.contains("javascript")
+        || subtype.contains("ecmascript")
+}
+
+fn passive_media_types(value: &Value) -> Option<Violation> {
+    value.as_array()?.iter().enumerate().find_map(|(index, entry)| {
+        let essence = entry.as_str()?;
+        active_media_type(essence).then(|| {
+            Violation::new(
+                &format!("/{index}"),
+                "enum",
+                "a media type a browser runs or renders as a document is not allowed",
+            )
+        })
+    })
+}
+
 fn annotated(definition: &Definition, value: &Value, scope: Scope, view: &View) -> Option<Violation> {
     match definition.schema.get(CHECK_ANNOTATION)? {
         Value::String(name) => match name.as_str() {
@@ -348,6 +376,7 @@ fn annotated(definition: &Definition, value: &Value, scope: Scope, view: &View) 
                     .map(|e| Violation::new("", "format", format!("not a log filter: {e}")))
             }
             "rate-limit-rules" => rate_limit_rules(value),
+            "passive-media-types" => passive_media_types(value),
             "git-ref-name" => value
                 .as_str()?
                 .split('/')

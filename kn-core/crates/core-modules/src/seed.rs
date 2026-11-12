@@ -113,8 +113,15 @@ pub fn check(
     if !problems.is_empty() {
         return Err(problems);
     }
-    let checked = package::check(package_bytes, id, &manifest.version, manifest.tier, usize::MAX)
-        .map_err(|problem| vec![at(format!("{PACKAGE_FILE}: {}", problem.detail()))])?;
+    let checked = package::check(
+        package_bytes,
+        id,
+        &manifest.version,
+        manifest.tier,
+        Source::Seed,
+        usize::MAX,
+    )
+    .map_err(|problem| vec![at(format!("{PACKAGE_FILE}: {}", problem.detail()))])?;
     let files = vec![
         File {
             kind: Kind::Manifest,

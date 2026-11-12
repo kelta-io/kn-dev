@@ -16,6 +16,7 @@ use core_metadata::config::{ConfigTypes, Ownership, Snapshot};
 use core_metadata::graph::NodeId;
 use core_model::ModuleWrite;
 use core_model::canonical::to_canonical_string;
+use kn_routes::module::{Access, ModuleRoute, ModuleRoutesFile};
 use serde_json::{Map, Value, json};
 use sha2::{Digest as _, Sha256};
 use url::Url;
@@ -23,7 +24,7 @@ use uuid::Uuid;
 
 use crate::installs::grants::{self, Catalog, Owned};
 use crate::installs::{self, Finding};
-use crate::package::TreeFile;
+use crate::package::{MODULE_ROUTES, TreeFile};
 use crate::principals::Grants;
 
 /// C13's domain.
@@ -302,8 +303,8 @@ pub fn host_types(types: &ConfigTypes) -> BTreeSet<String> {
 
 /// The package's `records/<type>.json` files as config items (C6) under C7's allowlist: a
 /// `moduleWrite` type only, never `collections/*.json` (system definitions) or a user collection's
-/// records (data), and a permission only in the module's own namespace. The edge's `routes.json`
-/// has no contributor yet (C10).
+/// records (data), and a permission only in the module's own namespace. `module-routes.json` is
+/// the routes contributor's (spec p4/06 C5); the edge's `routes.json` is never a module's (C2).
 pub fn items(files: &[TreeFile], module_id: &str, types: &ConfigTypes) -> Items {
     let mut out = Items::default();
     let prefix = permission_prefix(module_id);
@@ -313,14 +314,8 @@ pub fn items(files: &[TreeFile], module_id: &str, types: &ConfigTypes) -> Items 
         if path == "package.json" || path == crate::module_settings::FILE {
             continue;
         }
-        if path == "routes.json" {
-            out.blockers.push(
-                Finding::new(
-                    "MODULE_CAPABILITY_UNSUPPORTED",
-                    "A module's routes need slice p4/06".to_owned(),
-                )
-                .with_meta(json!({"file": path})),
-            );
+        // The routes contributor serves it (spec p4/06 C5).
+        if core_model::package::MODULE_FILES.contains(&path) {
             continue;
         }
         let Some(kind) = path
@@ -992,6 +987,88 @@ pub fn widened(before: &Side<'_>, after: &Side<'_>) -> Vec<Value> {
         ));
     }
     out
+}
+
+/// Spec p4/06 C6: each way `after`'s `module-routes.json` gives the module's callers more than
+/// `before`'s, as `capability` widenings with `file` and a pointer into `after`'s file. A route
+/// is matched by its `key`. An added route widens, and so does a route that becomes `public`, a
+/// changed `permission`, an added method, a changed `kind` and a changed `path`; `before` and
+/// `after` hold the members that widen. A removed route or method, a route that stops being
+/// `public`, and a changed `timeoutMs` or `maxBodyBytes` do not.
+pub fn route_widening(before: Option<&ModuleRoutesFile>, after: Option<&ModuleRoutesFile>) -> Vec<Value> {
+    let Some(after) = after else {
+        return Vec::new();
+    };
+    let olds: BTreeMap<&str, &ModuleRoute> = before
+        .map(|file| file.routes.iter().map(|route| (route.key.as_str(), route)).collect())
+        .unwrap_or_default();
+    let mut out = Vec::new();
+    for (n, route) in after.routes.iter().enumerate() {
+        let (was, now) = match olds.get(route.key.as_str()) {
+            None => (
+                Value::Null,
+                json!({
+                    "key": route.key, "path": route.path, "methods": route.methods, "kind": route.kind,
+                    "auth": route.auth(), "permission": route.permission(),
+                }),
+            ),
+            Some(old) => {
+                let mut was = Map::new();
+                let mut now = Map::new();
+                let opened = route.access == Access::Public && old.access != Access::Public;
+                let regranted = matches!(
+                    (&old.access, &route.access),
+                    (Access::Required { permission: a }, Access::Required { permission: b }) if a != b
+                );
+                if opened || regranted {
+                    was.insert("auth".into(), json!(old.auth()));
+                    was.insert("permission".into(), json!(old.permission()));
+                    now.insert("auth".into(), json!(route.auth()));
+                    now.insert("permission".into(), json!(route.permission()));
+                }
+                if route.methods.iter().any(|m| !old.methods.contains(m)) {
+                    was.insert("methods".into(), json!(old.methods));
+                    now.insert("methods".into(), json!(route.methods));
+                }
+                if route.kind != old.kind {
+                    was.insert("kind".into(), json!(old.kind));
+                    now.insert("kind".into(), json!(route.kind));
+                }
+                if route.path != old.path {
+                    was.insert("path".into(), json!(old.path));
+                    now.insert("path".into(), json!(route.path));
+                }
+                if now.is_empty() {
+                    continue;
+                }
+                (Value::Object(was), Value::Object(now))
+            }
+        };
+        let mut entry = widening("capability", format!("/routes/{n}"), was, now);
+        entry["file"] = json!(MODULE_ROUTES);
+        out.push(entry);
+    }
+    out
+}
+
+/// The config types of the embedded core package, for tests of the plan's package items.
+#[cfg(test)]
+pub(crate) fn core_types() -> ConfigTypes {
+    use core_model::package::{CORE_FILES, CORE_VERSION};
+    let files: Vec<(&str, &str)> = CORE_FILES
+        .iter()
+        .filter(|(path, _)| !path.starts_with("platform/"))
+        .copied()
+        .collect();
+    #[allow(clippy::unwrap_used)]
+    let registry = core_model::SystemCollectionRegistry::build(
+        core_model::Package::parse(&files, &core_model::kernel::collections(), CORE_VERSION).unwrap(),
+        Vec::new(),
+        &[],
+        core_model::registry::DEFAULT_REGEX_BACKTRACK_LIMIT,
+    )
+    .unwrap();
+    ConfigTypes::new(std::sync::Arc::new(registry))
 }
 
 // ---------------------------------------------------------------------------------------------
