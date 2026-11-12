@@ -6,7 +6,7 @@ module routes, module UI and the wasm sandbox. Kelta Next only. Every case is de
 `forSlice('p4/NN')` (`support/slices.ts`, the same file as every suite's), so it is tagged `@p4-NN`
 and skips until the stack under test has built that slice.
 
-**Status (2026-11-12):** the module fixture and the cases of six specified slices, which skip
+**Status (2026-11-12):** the module fixture and the cases of the specified slices, which skip
 until each is built. Slice p4/01's 47 ([`specs/p4/01-manifest-registry.md`](../../specs/p4/01-manifest-registry.md),
 §6): `tests/module-versions.spec.ts` (a tenant admin's fetch by URL) and
 `tests/platform-registry.spec.ts` (the platform registry). p4/01 is built, and its 47 passed on a
@@ -23,7 +23,8 @@ four files). Slice p4/06's 24 ([`specs/p4/06-module-routes.md`](../../specs/p4/0
 the module namespace, module components in the catalog and the UI manifest, and five browser
 cases). Slice p4/04's 29 ([`specs/p4/04-invocation.md`](../../specs/p4/04-invocation.md), §6):
 `tests/invocation.spec.ts` (module actions in flows, async tasks, module jobs, settings, credential
-reads and health), below. The other slice
+reads and health), below. Slice p4/05's 23 ([`specs/p4/05-module-events.md`](../../specs/p4/05-module-events.md), §6):
+`tests/module-events.spec.ts` (subscriptions, deliveries, dead letters and published events), below. The other slice
 extractors add theirs to `tests/`. The suite is in no gate list:
 earlier phases' gates leave later-phase cases out by rule, and slice p4/15 adds it to
 `acceptance/gate/p4.yaml` (with the gate runner image's `npm ci` of this suite and `env.sh`'s
@@ -195,6 +196,24 @@ read them with the token of the `installed` notice. The breaker case relies on t
 `modules.breaker.failure-threshold` (5) and `modules.breaker.open-seconds` (30). They typecheck and
 list; none has run, since slice p4/04 is not built. The isolation case needs `TENANT_B_*`.
 
+## Module events (slice p4/05)
+
+`tests/module-events.spec.ts` installs a fixture module whose manifest declares `subscriptions` and
+whose package may hold `event-types` rows named `<moduleId>.<suffix>`
+([`support/events.ts`](support/events.ts): `publishEvents`, `installEvents`, `eventTypeRow`). A
+delivery reaches the module at `{base URL}/events/{key}` (spec p4/05 C11), so a case serves that path
+in its install's space and reads what arrived with `deliveriesOf`; deliveries are verified with
+`support/module-call.ts`. The record cases write records of a scratch collection with a `label` and
+find their deliveries by it (`deliveriesLabelled`); a case that says something was not delivered
+writes a marker record afterwards, waits for its delivery, then waits `SETTLE_MS` more. The
+dead-letter cases answer `422`, which is dead-lettered at once (spec C13), so they need no short
+backoff; the two retry cases wait for the first step of the default `modules.events.backoff-seconds`
+(5 s). `deadLettersOf`, `replayDeadLetter` and `discardDeadLetter` are the admin's dead-letter
+routes. The publish cases call `POST /api/module-events` with the token of the `installed` notice
+(`publishEvent`) and read the runs of an event flow (`createEventFlow`, `awaitRuns`). They typecheck
+and list; none has run, since slice p4/05 is not built. Besides p4/05 they need slices p4/01–p4/04.
+The isolation case needs `TENANT_B_*`, the member case `MEMBER_TOKEN`.
+
 ## Inventory rows
 
 Row ids from [`kn-dev/inventory/features.yaml`](https://github.com/kelta-io/kn-dev/blob/main/inventory/features.yaml)
@@ -211,3 +230,4 @@ reads this table as `kn-dev:acceptance/modules/<test>`.
 | `tests/module-ui.spec.ts` | `core.modules.ui-bundles`, `sdk.plugin-sdk` |
 | `tests/module-routes.spec.ts` | `core.modules.invocation` |
 | `tests/invocation.spec.ts` | `core.modules.invocation` |
+| `tests/module-events.spec.ts` | `core.modules.event-delivery` |

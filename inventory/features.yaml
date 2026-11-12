@@ -3515,9 +3515,10 @@
   docs: []
   tests:
     - "harness:ExternalModuleInstallScenarioTest#deliversEventsAndPinsTheUiBundle"
+    - "kn-dev:acceptance/modules/tests/module-events.spec.ts"
   notes: |
     finding: dead letters are neither listed nor replayable today.
-    planned: slice p4/05
+    planned: slice p4/05 (spec written 2026-11-12: `subscriptions[]` name `event-types` entries; core's fan-out fills `KN_MODULE_DELIVERIES`, one work consumer per install; dead letters in `event_dead_letter`, replayed by `kn events dead` and by the admin; a module publishes its own `event-types` entries through `POST /api/module-events`)
 
 - id: core.modules.ui-bundles
   name: "Module UI bundles and plugins page"
