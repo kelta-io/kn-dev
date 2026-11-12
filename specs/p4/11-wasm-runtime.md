@@ -1,6 +1,12 @@
 # P4.11 — The wasm runtime: `core-wasm`, the WIT world `kn:extension`, module write hooks and validators
 
-> **Status:** 🟡 Spec reviewed (Craig, 2026-11-11: "Auto-approve everything"; drafted 2026-11-11).
+> **Status:** 🔵 Building (2026-11-12). Built: the contracts (kn-protocol#191: the WIT package, its
+> check vectors, the module write errors) and the sandbox crate (kn-core `core-wasm`: `check`, the
+> engine, the pool, the limits, the linker, one call, the compiled cache; the module fetch refuses
+> code with `INVALID_WASM_COMPONENT`). Not built: the bindings (`kn-core/src/extensions/`, the
+> pipeline stages, the `wasm.*` settings and `KN_WASM_*` variables), the JavaScript engine, the
+> guest SDKs and their stubs, the `kn` wiring; no black-box case runs yet (→ §10).
+> 🟡 Spec reviewed (Craig, 2026-11-11: "Auto-approve everything"; drafted 2026-11-11).
 > Security slice. Reviewed by the reviewer bot on 2026-11-11 (kn-dev#508 comment 6807385650: 4
 > blockers, 15 major, 5 minor); every finding is accepted and answered in this revision (§9). The
 > code PRs touch security paths (→ Security paths).
@@ -11,7 +17,7 @@
 > guest crate `kn-extension`, the JavaScript engine component `kn-js-engine`, the wasm stub),
 > kn-sdk-web (`@kn/extension`, the JavaScript guest SDK), kn-dev (`kn` wiring, the wasm fixtures and
 > `acceptance/modules/tests/wasm-runtime.spec.ts`) · **Extractor session:** the p4/11 extractor
-> session, 2026-11-11 · **Implementer session:** —
+> session, 2026-11-11 · **Implementer session:** the p4/11 implementer session, 2026-11-12 (first part)
 > **Reference:** `kelta-io/kelta` at `f0d4278` — trust the code at that SHA over any doc. It shows
 > the jobs, not the shapes: Java compatibility is dropped (Craig, 2026-11-02).
 
@@ -1264,3 +1270,34 @@ blockers, 15 major, 5 minor). Every finding is accepted and answered in this rev
 | m22 logs can be injected into and flooded | Observability → Logs (escaped control characters, backtrace names at most 128 characters and 20 frames, guest lines at most `warn` with `guest_level`, `wasm.log.max-lines-per-minute-per-tenant`, `kn.wasm.log.dropped`) |
 | m23 pool hygiene stops at linear memory | Engine config (`async_stack_zeroing` on); the pool (the table cap, refused by the limiter); Guests run on their own threads (the epoch OS thread); test `table_growth_past_the_cap_is_refused`, `engine_config_snapshot` |
 | m24 CODEOWNERS and part of the path list missing | Security paths (CODEOWNERS for `extensions/`, `core-wasm/engine/`, `wit/`, `kn-js-engine/`; the binding version read in `crates/core-api/src/records.rs`; the split commit check); the rule 10 line |
+
+## 10. Build notes
+
+What the first build (2026-11-12: kn-protocol#191, kn-core `crates/core-wasm`) decided where this
+spec left room, and what is still to build. A later part fixes this section as it lands.
+
+### Decided in the build
+
+| # | Decision | Why |
+|---|---|---|
+| N1 | **The verdict is lifted when the export returns**, as plain strings, not through `WasmStr`/`WasmList` views read later. | wasmtime 50 runs the guest's post-return inside the call, which frees the verdict: a lazy view then reads freed guest memory. The memory cap bounds what a guest can make the host copy, and the size is still checked against `wasm.write.max-output-bytes` before a `change` is parsed (→ Host functions). Host function *arguments* stay lazy views, measured before they are copied. |
+| N2 | **Host-call fuel is a debt settled at the next `log` or `records` call**, and checked at every host call and at the end. | wasmtime's call hook, the only place that sees every host call (WASI included), cannot change a store's fuel. The outcome is the same: a call whose own fuel plus host fuel passes its limit ends on `fuel`. |
+| N3 | **`memory` and `busy` are told apart by the limiter's last refusal**, not by the trap. | A Rust guest that cannot allocate aborts with `unreachable`. A refusal at the call's cap makes a later trap `memory`; one at the process's budget or the tenant's share makes it `busy`. |
+| N4 | **`stack` is wasmtime's stack-overflow trap.** A guest that overflows its own shadow stack inside linear memory traps as `trap`. | The host cannot tell a shadow-stack fault from any other out-of-bounds access. The JavaScript engine reports its own (`InternalError: stack overflow`) when it lands. |
+| N5 | **`check`'s order**: a component at all, the static caps and pool maxima, validation, the declared `world`, the exports, then the imports. | A component built against another major version fails as `WASM_WORLD_MISMATCH` (its exports), not on its imports; kn-protocol's vector `world-2-declared-1` pins it. |
+| N6 | **The per-component maxima**: 1 memory of at most 512 MiB, 8 tables of at most 100 000 elements, 32 core instances (`core_wasm::caps`). | What the Rust guest's output needs, with room for the engine's adapter. |
+| N7 | **`kn:extension/types` is an allowed import**, linked as an empty instance. | Every component of the world imports it for its types. |
+| N8 | **A manifest whose hook on `*` declares `writes` is `INVALID_MANIFEST`, constraint `writesOnStar`**, at `/hooks/<n>/writes`. | → Capabilities says `writes` is refused with `["*"]`; the refusal needed a constraint code. |
+| N9 | **The fetch applies the default static caps**, not the tenant's `wasm.compile.*` values. | Those settings are not defined yet. The plan and every compile will apply the tenant's. |
+| N10 | **kn-core's tests run a probe guest** (`crates/core-wasm/tests/guest`, vendored as `tests/probe.wasm`), not kn-sdk-rust's stub. | The guest SDK is not built. The stub replaces the probe when it is. |
+| N11 | **The working directory a Rust guest sees is `/`**, though the host gives none. | wasi-libc's own default. With no preopen it opens nothing. |
+
+### Still to build
+
+| Part | Tests of §6 it carries |
+|---|---|
+| kn-core `crates/kn-core/src/extensions/`: `module_wasm_binding`, the contributor for `hooks`, `validators` and `wasmComponents`, stages 6b and 8, before-delete hooks, record reads as the principal, the four `MODULE_*` answers, one instant per request, `moduleChanges`, telemetry | every `kn_core::extensions::*` row, `kn_core::tests::wasm_settings_definitions`, `write_budget_cross_check` |
+| The 28 `wasm.*` settings, the change to `modules.wasm.max-component-bytes`, the `KN_WASM_*` bootstrap variables, `main()` and `kn` wiring | as above |
+| kn-sdk-rust `kn-js-engine` and its vendoring in `crates/core-wasm/engine/` | every `core_wasm::engine::tests::*` row, kn-core CI `engine-provenance` |
+| kn-sdk-rust `kn-extension`, its stub and `stub-net`; kn-sdk-web `@kn/extension` and `stub.js` | the Guest SDK rows; the stubs join kn-protocol's `wit/vectors/` and `acceptance/modules/fixtures/wasm/` |
+| The black-box cases of `acceptance/modules/tests/wasm-runtime.spec.ts` | written; none runs until the parts above are built |
