@@ -1,0 +1,50 @@
+[package]
+name = "core-wasm"
+description = "The one sandbox in core (spec p4/11): wasmtime with fuel, a memory cap, an epoch deadline and a pooled fresh instance per call. A security path."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+async-trait = "0.1"
+bytes.workspace = true
+futures.workspace = true
+getrandom.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread", "sync"] }
+tracing.workspace = true
+uuid.workspace = true
+serde_json.workspace = true
+# The sandbox. No default features: no on-disk code cache, no parallel compilation, no threads,
+# GC, stack switching or component-model async (spec p4/11 → The sandbox). `call-hook` counts
+# host calls. A wasmtime security release is a pin bump the same week (docs/runbooks/wasm.md).
+wasmtime = { version = "=50.0.1", default-features = false, features = [
+    "async",
+    "backtrace",
+    "call-hook",
+    "component-model",
+    "cranelift",
+    "demangle",
+    "pooling-allocator",
+    "runtime",
+    "std",
+] }
+# WASI 0.2, linked one allowed interface at a time (never `add_to_linker_*`).
+wasmtime-wasi = { version = "=50.0.1", default-features = false, features = ["p2"] }
+wasmtime-wasi-io = { version = "=50.0.1", default-features = false }
+# `check`: validation and the world's types, without compiling.
+wasmparser = { version = "0.261.0", default-features = false, features = ["std", "validate", "component-model", "features", "simd"] }
+
+wit-parser = { version = "0.261.0", default-features = false, features = ["std", "decoding"] }
+
+[dev-dependencies]
+serde = { workspace = true }
+tokio = { workspace = true, features = ["rt-multi-thread", "sync", "test-util"] }
+wat = "1.261.0"
+wit-component = { version = "0.261.0", default-features = false }

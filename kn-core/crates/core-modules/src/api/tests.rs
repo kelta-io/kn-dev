@@ -320,4 +320,26 @@ fn manifest_errors_point_into_the_manifest() {
     });
     assert_eq!(pointer(&error), Some("/data/attributes/sha256"));
     assert_eq!(fetch_error(&FetchError::Blocked).code(), "DESTINATION_BLOCKED");
+
+    // Spec p4/11 → Install checks: `meta.file`, `meta.problem` and a detail naming the import.
+    let refusal = core_wasm::check(
+        include_bytes!("../../../core-wasm/wit/vectors/wasi-http.wasm"),
+        &core_wasm::Declared::component("kn:extension/write@1.0.0"),
+    )
+    .unwrap_err();
+    let error = fetch_error(&FetchError::Wasm {
+        file: "wasm/checks.wasm".into(),
+        problem: refusal,
+    });
+    assert_eq!(
+        (error.status(), error.code()),
+        (StatusCode::UNPROCESSABLE_ENTITY, "INVALID_WASM_COMPONENT")
+    );
+    assert_eq!(error.errors()[0]["meta"]["file"], "wasm/checks.wasm");
+    assert_eq!(error.errors()[0]["meta"]["problem"], "WASM_IMPORT_NOT_ALLOWED");
+    assert_eq!(
+        error.errors()[0]["detail"],
+        "The module's wasm code is not allowed: imports 'wasi:http/outgoing-handler@0.2.0'"
+    );
+    assert!(error.errors()[0].get("source").is_none());
 }

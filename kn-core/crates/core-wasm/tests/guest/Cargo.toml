@@ -1,0 +1,23 @@
+# The probe: a guest of the world `kn:extension/write` that core-wasm's tests run. It is its own
+# workspace (the host workspace forbids `unsafe`, and wit-bindgen's output needs it; the sandbox
+# contains a guest's memory safety). `build.sh` builds it and writes `probe.wasm` and its sha256.
+[package]
+name = "core-wasm-probe"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+wit-bindgen = { version = "=0.57.1", default-features = false, features = ["macros", "realloc"] }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = "debuginfo"
+panic = "abort"
+
+[workspace]

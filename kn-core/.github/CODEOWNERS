@@ -1,6 +1,7 @@
 # Security paths need a human review and are never auto-merged (kn-dev CLAUDE.md, rule 10).
 /crates/core-authz/                   @cklinker
 /crates/core-modules/                 @cklinker
+/crates/core-wasm/                    @cklinker
 /crates/kn-core/src/module_signing.rs @cklinker
 /crates/kn-core/src/module_signing/   @cklinker
 /crates/kn-core/src/protection/module_keys.rs @cklinker

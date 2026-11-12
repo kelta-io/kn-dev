@@ -29,6 +29,8 @@ pub const PLATFORM_PREFIX: &str = "kn-";
 pub const BASE_URL_REQUIRED: &str = "baseUrlRequired";
 /// The constraint code of a `wasm.component` no `wasmComponents` entry declares.
 pub const WASM_COMPONENT_UNKNOWN: &str = "wasmComponentUnknown";
+/// The constraint code of a hook on `*` that declares `writes` (spec p4/11 → Capabilities).
+pub const WRITES_ON_STAR: &str = "writesOnStar";
 /// The constraint code of `API_ACCESS` in `permissions.system` (spec p4/02 C15a): every service
 /// principal holds it, so it is never declared.
 pub const API_ACCESS_IMPLIED: &str = "apiAccessImplied";
@@ -102,6 +104,11 @@ pub struct WasmComponent {
     pub key: String,
     /// The pinned file.
     pub pin: Pin,
+    /// `world`: the WIT world the code implements (spec p4/11).
+    pub world: String,
+    /// `type`: whether the bytes are a JavaScript bundle (`javascript`) or a component (the
+    /// default). The host never guesses a kind from the bytes.
+    pub javascript: bool,
 }
 
 /// A manifest that passed every check.
@@ -515,6 +522,31 @@ pub fn reference_problems(document: &Value) -> Vec<Problem> {
             ));
         }
     }
+    // Spec p4/11 → Capabilities: a field a hook sets is a field of every collection it lists, so
+    // a hook on `*` sets none.
+    for (i, hook) in document
+        .get("hooks")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .enumerate()
+    {
+        let on_star = hook
+            .get("collections")
+            .and_then(Value::as_array)
+            .is_some_and(|c| c.iter().any(|name| name == "*"));
+        let writes = hook
+            .get("writes")
+            .and_then(Value::as_array)
+            .is_some_and(|w| !w.is_empty());
+        if on_star && writes {
+            problems.push(Problem::invalid(
+                format!("/hooks/{i}/writes"),
+                WRITES_ON_STAR,
+                "A hook on every collection cannot declare writes",
+            ));
+        }
+    }
     problems.sort_by(|a, b| a.pointer().cmp(b.pointer()));
     problems
 }
@@ -590,6 +622,8 @@ fn typed(document: Value) -> Result<Manifest, Vec<Problem>> {
             Some(WasmComponent {
                 key: entry.get("key")?.as_str()?.to_owned(),
                 pin: pin(Some(entry))?,
+                world: entry.get("world")?.as_str()?.to_owned(),
+                javascript: entry.get("type").and_then(Value::as_str) == Some("javascript"),
             })
         })
         .collect();

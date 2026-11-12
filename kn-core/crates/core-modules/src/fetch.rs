@@ -198,6 +198,13 @@ pub enum FetchError {
         /// Why.
         problem: ui::Problem,
     },
+    /// `422 INVALID_WASM_COMPONENT` (spec p4/11 → Install checks).
+    Wasm {
+        /// The component's path.
+        file: String,
+        /// The sandbox's refusal: its check code and a detail that never holds code bytes.
+        problem: core_wasm::Refusal,
+    },
 }
 
 impl FetchError {
@@ -210,6 +217,7 @@ impl FetchError {
             Self::Manifest(problems) => problems.first().map_or("INVALID_MANIFEST", manifest::Problem::code),
             Self::Package { .. } => "INVALID_PACKAGE",
             Self::Ui { .. } => "INVALID_UI_BUNDLE",
+            Self::Wasm { .. } => "INVALID_WASM_COMPONENT",
         }
     }
 
@@ -563,6 +571,23 @@ impl Fetcher {
                     &mut fetched,
                 )
                 .await?;
+            // Spec p4/11 → Install checks: right after the component's digest, the checks that
+            // need only the version. A check validates and never compiles.
+            let declared = core_wasm::Declared {
+                world: &component.world,
+                kind: if component.javascript {
+                    core_wasm::Kind::Javascript
+                } else {
+                    core_wasm::Kind::Component
+                },
+                caps: core_wasm::StaticCaps::default(),
+            };
+            if let Err(problem) = core_wasm::check(&bytes, &declared) {
+                return Err(FetchError::Wasm {
+                    file: component.pin.path.clone(),
+                    problem,
+                });
+            }
             files.push(File {
                 kind: Kind::Wasm,
                 path: component.pin.path.clone(),

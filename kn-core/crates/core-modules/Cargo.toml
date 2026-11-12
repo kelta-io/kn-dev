@@ -26,6 +26,7 @@ core-protection.workspace = true
 core-settings.workspace = true
 core-storage.workspace = true
 core-vault.workspace = true
+core-wasm.workspace = true
 futures.workspace = true
 http.workspace = true
 jiff.workspace = true

@@ -420,6 +420,15 @@ pub fn fetch_error(error: &FetchError) -> ApiError {
             ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, "INVALID_UI_BUNDLE", problem.detail())
                 .with_meta(meta(&[("file", json!(file)), ("problem", json!(problem.code()))]))
         }
+        FetchError::Wasm { file, problem } => ApiError::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "INVALID_WASM_COMPONENT",
+            format!("The module's wasm code is not allowed: {}", problem.detail),
+        )
+        .with_meta(meta(&[
+            ("file", json!(file)),
+            ("problem", json!(problem.code.as_str())),
+        ])),
     }
 }
 

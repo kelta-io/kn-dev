@@ -224,6 +224,12 @@ async fn fetch(port: u16, limits: &Limits) -> Result<Fetched, FetchError> {
         .await
 }
 
+/// kn-protocol's check vectors (spec p4/11): a component of the world, and code the check refuses.
+const VECTOR_WRITE: &[u8] = include_bytes!("../../../core-wasm/wit/vectors/write.wasm");
+const VECTOR_SOCKETS: &[u8] = include_bytes!("../../../core-wasm/wit/vectors/wasi-sockets.wasm");
+const VECTOR_HOOKS_ONLY: &[u8] = include_bytes!("../../../core-wasm/wit/vectors/hooks-only.wasm");
+const VECTOR_BUNDLE_IMPORT: &[u8] = include_bytes!("../../../core-wasm/wit/vectors/bundle-with-import.js");
+
 fn failed(error: &FetchError) -> (&str, Reason) {
     match error {
         FetchError::Failed { file, reason } => (file, *reason),
@@ -236,7 +242,7 @@ fn failed(error: &FetchError) -> (&str, Reason) {
 #[tokio::test]
 async fn fetches_each_file_once() {
     let asset = b"export const Widget = 1;".to_vec();
-    let wasm = b"\0asm\x01\0\0\0".to_vec();
+    let wasm = VECTOR_WRITE.to_vec();
     let ui = serde_json::to_vec(&json!({
         "name": ID,
         "version": "1.0.0",
@@ -607,4 +613,76 @@ fn urls_are_https_without_query_or_userinfo() {
     }
     let long = format!("https://modules.example.com/{}.json", "a".repeat(MAX_URL));
     assert!(parse_url(&long).is_none());
+}
+
+/// Spec p4/11 → Install checks: code the sandbox's check refuses is `INVALID_WASM_COMPONENT` with
+/// the check code, right after its digest, and the fetch answers no version to store.
+#[tokio::test]
+async fn a_refused_component_stores_nothing() {
+    // The code, its manifest `type`, the check code and text of its detail.
+    type Case = (&'static [u8], Option<&'static str>, &'static str, &'static str);
+    let world = "kn:extension/write@1.0.0";
+    let cases: [Case; 5] = [
+        (
+            b"\0asm\x01\0\0\0",
+            None,
+            "WASM_COMPONENT_INVALID",
+            "a core WebAssembly module",
+        ),
+        (
+            VECTOR_SOCKETS,
+            None,
+            "WASM_IMPORT_NOT_ALLOWED",
+            "wasi:sockets/tcp-create-socket@0.2.0",
+        ),
+        (VECTOR_HOOKS_ONLY, None, "WASM_WORLD_MISMATCH", "validators"),
+        (
+            VECTOR_BUNDLE_IMPORT,
+            Some("javascript"),
+            "WASM_COMPONENT_INVALID",
+            "without 'import'",
+        ),
+        // A component is never taken for a bundle, whatever its bytes: the manifest says.
+        (VECTOR_WRITE, Some("javascript"), "WASM_COMPONENT_INVALID", "UTF-8"),
+    ];
+    for (code, kind, problem, detail) in cases {
+        let mut component =
+            json!({ "key": "checks", "path": "wasm/checks.wasm", "sha256": hex_of(code), "world": world });
+        if let Some(kind) = kind {
+            component["type"] = json!(kind);
+        }
+        let mut routes = version(json!({ "wasmComponents": [component] }));
+        routes.insert("/acme/1.0.0/wasm/checks.wasm".into(), Route::bytes(code.to_vec()));
+        let (port, log) = serve(routes).await;
+        let error = fetch(port, &limits()).await.unwrap_err();
+        assert_eq!(error.code(), "INVALID_WASM_COMPONENT");
+        match &error {
+            FetchError::Wasm { file, problem: refusal } => {
+                assert_eq!(file, "wasm/checks.wasm");
+                assert_eq!(refusal.code.as_str(), problem);
+                assert!(refusal.detail.contains(detail), "{}", refusal.detail);
+            }
+            other => panic!("not a refused component: {other:?}"),
+        }
+        // The component was fetched and its digest passed; the refusal came after.
+        assert!(
+            log.lock()
+                .unwrap()
+                .iter()
+                .any(|(path, _)| path.ends_with("/wasm/checks.wasm"))
+        );
+    }
+    // A wrong digest is still slice 01's own answer, before any check.
+    let mut routes = version(json!({ "wasmComponents": [{
+        "key": "checks", "path": "wasm/checks.wasm", "sha256": hex_of(VECTOR_WRITE), "world": "kn:extension/write@1.0.0"
+    }] }));
+    routes.insert(
+        "/acme/1.0.0/wasm/checks.wasm".into(),
+        Route::bytes(VECTOR_SOCKETS.to_vec()),
+    );
+    let (port, _) = serve(routes).await;
+    assert_eq!(
+        fetch(port, &limits()).await.unwrap_err().code(),
+        "MODULE_DIGEST_MISMATCH"
+    );
 }
