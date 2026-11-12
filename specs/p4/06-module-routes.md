@@ -1,7 +1,11 @@
 # P4.06 — Module routes through the edge
 
-> **Status:** 🔵 Building (2026-11-12: code PRs are open in kn-protocol, kn-sdk-rust, kn-core and kn-edge; none
-> is released or pinned yet). Spec reviewed (Craig, 2026-11-11: "Auto-approve everything"; drafted 2026-11-11).
+> **Status:** ✅ Built (kn-protocol kelta-io/kn-protocol#193; kn-sdk-rust v0.30.0,
+> kelta-io/kn-sdk-rust#79; kn-edge v0.8.0, kelta-io/kn-edge#65; kn-core kelta-io/kn-core#232 and
+> #234, 2026-11-12; kn-core is not yet released, nothing is pinned in `kn` or `distribution.yaml`,
+> and its black-box cases and `kn/tests/modules.rs` have not run: they need those pins and a
+> stack). What the build changed or left is in "As built". Spec reviewed (Craig, 2026-11-11:
+> "Auto-approve everything"; drafted 2026-11-11).
 > Security slice: the reviewer bot reviewed the spec, and its findings and answers are in §9. Code
 > PRs touch security paths: all of kn-edge (module routes in the tenant document, the
 > `module-routes` handler, the `module` header profile, `cexp`/`cjti` on `sse` routes); kn-sdk-rust
@@ -374,6 +378,79 @@ taken; where the reviewer offered two fixes, the answer names the one taken.
 | m13 the upgrade case races the edge's reload | The case waits for `202` with `until` within 15 s; C6 says an anonymous caller may meet the old route until the reload |
 | m14 the invalid-answer case skips `meta.reason` | The case asserts `STATUS` and `CONTENT_TYPE` |
 | m15 core does not check the module's handshake | C19: a wrong `Sec-WebSocket-Accept`, an unoffered subprotocol or an extension is `502 MODULE_RESPONSE_INVALID` (`HANDSHAKE`, §7); black-box `a module handshake that picks a subprotocol the caller did not offer is 502`, test `ws_refuses_a_bad_module_handshake` |
+
+## 10. As built
+
+What the build changed or left, each with its reason (2026-11-12).
+
+Not built or not verified:
+
+- **`kn/tests/modules.rs`** (§6's last row: http, sse and ws through `kn serve`) is not written.
+  It needs kn-core released with both PRs and pinned in `kn/Cargo.toml` with kn-edge v0.8.0 and
+  kn-sdk-rust v0.30.0. At that pin `kn::steps` lists the migrate steps
+  `warn-ui-routes-on-reserved-segments` and `warn-response-headers-without-module-profile`, and
+  `kn serve` gains core's critical background task `module route streams` (the broadcast consumer
+  `kn-core-module-route-streams` on `KN_INVAL`).
+- **The black-box cases have not run.** `module-routes.spec.ts` was written with this spec, before
+  any code; it typechecks and lists. Its exact codes, `meta` keys and header names are unproven
+  until a stack with the pins runs it.
+- **No run through a real edge and a real module.** Each repo's tests use its own stand-in. A
+  WebSocket tunnel on a derived route is not tested through the edge's listener (the decision is:
+  upgrade allowed, claims signed, the bearer entry removed). `kn-egress`'s `upgrade` relies on
+  HTTP/1.1-only ALPN and is tested only against a server that offers no ALPN.
+- **Metrics tests assert names and label sets**, not exported values
+  (`metrics_carry_no_tenant_or_module_label`, `kn_edge_module_routes_refused_total`): neither repo
+  has a metric reader. `stream-max-seconds`' 60 s floor is not waited out in a test; idle, `cexp`
+  and revocation ends are tested over the wire.
+- **The X2 hand-off to slice 10** (`kn-conformance` cases) and **X5** (the gate list) are theirs.
+
+Changed from the text above:
+
+- **C1, C2.** kn-protocol's vectors are in `schemas/module/examples/module-routes/`. A `ROUTES`
+  problem also carries `meta.constraint`: the schema keyword, or `notAllowed`, `unique`, `path`,
+  `ambiguous`; a residual route-table rule reports `table`. A stored version is parsed at plan,
+  not rechecked: one stored before this slice that holds `routes.json` is the blocker
+  `PACKAGE_TYPE_NOT_ALLOWED`, and an invalid stored `module-routes.json` is the blocker
+  `INVALID_PACKAGE` (`ROUTES`).
+- **C4.** `check_set` takes the tenant's installs (module id and routes), since a flat list cannot
+  show two installs of one module, and refuses any route that is not exactly what `compile`
+  derives. The edge runs `check_document` on the flat `moduleRoutes`, grouped by owner; it cannot
+  see two installs whose keys do not collide. A `check_set` refusal in the apply answers `500`.
+- **C5.** The contributor uses two package hooks added to the `Contributor` trait (`plan_package`,
+  `apply_package`, on install and upgrade). Consent capabilities are ordered actions, jobs, routes
+  (slice 04's come first), and that order is in the plan digest.
+- **C7.** `tenant_module_route` (migration `0076`) also has `created_at`, as the catalog convention
+  requires.
+- **C8.** `tenant-modules` is an input name that reaches the follower but is not a compiler input:
+  the bundle rebuilds through the explicit `authz_revision` advance, and a `tenant-modules` event
+  without one only revalidates. The schema's `moduleRoutes` is optional (the edge deploys first).
+- **C9.** The edge matches on the last loaded document while a tenant's snapshot is closed, so a
+  public webhook is not `503` during every reload (`required` routes still need a usable snapshot
+  at the route check, and core reads the install again); a tenant with no document yet is `503`
+  with `Retry-After: 1`. After the credential verifies the edge matches again before it asks
+  `authz-head`. A preflight is answered (`204`) even when the member is refused: (a) comes first.
+- **C10.** The PAT refusal and `cexp`/`cjti` apply to every `sse` route, derived or not.
+  `is_api_target` takes any second segment `modules`, so the tenantless `/ui/modules/…` (spec
+  p4/08) gets JSON:API edge errors too. The client address reaches core as the assertion's `cip`
+  claim; core takes `route.client` from it, never from a forwarding header.
+- **C11.** The warning is its own migrate step, `warn-response-headers-without-module-profile`.
+- **C13 (8).** Built with slice 04's admission (`core_modules::admission::admit`, outcomes recorded
+  through its health monitor): an open breaker is `503 MODULE_UNAVAILABLE` and a base URL that is
+  not the consented one is `503 MODULE_NOT_CONSENTED` (spec p4/04's codes). The service's global
+  body limit applies before the route's cap. A process without the call client answers
+  `503 MODULE_SIGNING_UNAVAILABLE`.
+- **C14, C15.** `traceparent` is not sent on a route call. `CallClaims::bind` does not enforce M14;
+  core checks the claim against the path before it signs. M14 runs after M12, so a refused call's
+  `jti` is recorded.
+- **C16.** An answer with a refused media type and no `Content-Length` is `502` without reading the
+  body; only a declared `0` or a `204` counts as empty. `modules.routes.response-media-types`
+  refuses active types through the setting check `passive-media-types`, not schema keywords.
+- **C19, C20.** The idle and life limits close a socket with `1001`. A stream check that cannot run
+  (a busy database, authorization converging) retries every 100 ms and the stream ends after 2 s
+  unchecked. `stream-max-seconds` shares one timer with `cexp`.
+- **p4/03 C23.** Enable does not rerun the routes plan check: C23's list does not include it.
+- **§7.** `core.modules.routes` is in kn-core's `metadata/system/routes.json` only; kn-protocol
+  holds no copy of core's routes and tests that the row validates.
 
 ## Annex A — `module-routes.json`
 
