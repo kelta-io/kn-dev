@@ -3453,6 +3453,7 @@
     A flow step's actor carries `act.source` (initiator, run-as, owner fallback; kelta#2135).
     The JAR signing-key endpoints and `tenant_module_signing_key` went with the JAR path (slice 9g, kelta#2128/#2134); see `core.modules.jar-runtime`.
     planned: slice p4/02
+    built: slice p4/02 (kn-core `core-modules` rings, rotation, the module JWKS and the signed call client; kn-sdk-rust `kn-jose`). The cases that call a module skip until slice p4/03 installs one.
 
 - id: core.modules.invocation
   name: "Module invocation: remote actions, hooks, routes, webhooks, async tasks, credential reads"
@@ -3592,6 +3593,7 @@
   notes: |
     A SERVICE user per module install: not a seat, cannot sign in, confined to its profile's grants.
     planned: slice p4/02
+    built: slice p4/02 (kn-core `core_modules::principals` and the principal-token client, kn-identity's service-token grant, kn-edge's `service` authentication method). The cases that need an install skip until slice p4/03.
 
 - id: core.modules.marketplace
   name: "Module marketplace (\"Kelta Exchange\")"

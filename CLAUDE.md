@@ -365,6 +365,16 @@ spec p1/10) runs the edge in front of core and identity:
   (`kn/tests/notify.rs › notify_reads_its_smtp_credential_through_the_loopback_listener`: a
   STARTTLS relay with the test-only CA in `kn/tests/fixtures/`). `kn protection clear` takes
   `--credential <id>` with `--tenant` or `--platform` (`kn::tests::protection_commands_are_declared`).
+- Module principal tokens (spec p4/02 C22): `Outbound.principal_tokens` is the loopback listener
+  and the issuer base, so core's token client sends its `principal-grant` assertions to
+  identity's `POST /internal/oauth2/token` there, beside `GET /internal/jwks`; an explicit
+  `KN_IDENTITY_INTERNAL_URL` is refused (`78`), as the edge's list already does
+  (`kn/tests/modules.rs › core_mints_a_principal_token_through_the_loopback_listener`: the test
+  builds the client from `ServeConfig::core_outbound`, the values `services` hands core). A
+  suspended principal's token is refused at the edge once kn-identity's marker lands (C24,
+  `› a_suspended_principals_token_is_refused_at_the_edge`), and a resume revives none: a second
+  replica that never saw the marker refuses it by the `statusChangedAt` rule
+  (`› resume_revives_no_token`).
 - `migrate`, `outbox` and `streams` accept the same declared names (kn-core's `run_with`,
   `outbox_with`, `streams_with`), so they run in the `kn` container. Core reserves the first
   segment of the issuer base's path as a tenant slug (`CoreSegments`, spec p1/10 Q7), in `serve`
@@ -442,6 +452,13 @@ A service's command joins `kn` the same way: its crate makes the types and runne
 `kn rate-admission check|install|clear <key> [--tenant <id> | --tier <code>]` is kn-core's operator
 command for the rate admission authority (spec p2/18, runbook kn-core
 `docs/runbooks/rate-admission.md`): `DATABASE_*` only, exit `0`, `1` or `2`. `check` is read-only.
+
+`kn modules keys rotate [--purpose module-call|principal-grant] [--emergency] [--reason <text>]` is
+kn-core's rotation of the module signing rings (spec p4/02 C3, runbook kn-core
+`docs/runbooks/module-signing.md`), embedded as `kn_core::module_signing::cli::modules_with`
+(`kn::tests::modules_keys_rotate_is_declared`): `DATABASE_*` and the field-key ring, exit `0`, `1`
+(too soon, without `--emergency`), `2` usage or `78`. `kn migrate` writes no key: core's startup
+task `module signing keys` fills each ring under its lock, and readiness waits for it.
 
 `kn bootstrap [--claim-link-out <path> [--reset-admin-credential]]` and `kn identity-client-secret
 <client-id> --out <path>` are kn-identity's one-shot commands (spec p1/09a → Bootstrap, Clients).
@@ -630,6 +647,10 @@ docker compose -f compose.split.yaml -f compose.split.test.yaml up --wait # for 
 Phase 3 adds `compose.split.p3.yaml` (`x-kn-phase: 3`) after the Phase 2 overlays: `kn-core`'s
 `KN_NOTIFY_INTERNAL_URL=http://kn-notify:8081` for `smtp-login` credential tests (spec p3/05
 C17). It is not in `compose.split.p2.yaml`, since a released Phase 2 kn-core refuses the name.
+Phase 4 adds `compose.split.p4.yaml` (`x-kn-phase: 4`) after it: `kn-core`'s
+`KN_IDENTITY_INTERNAL_URL=http://kn-identity:8081`, the edge's JWKS address, for principal-token
+grants (spec p4/02 C22). A Phase 4 split `kn-core serve` exits `78` without it, and a released
+Phase 3 kn-core refuses it.
 
 One service per binary, the shape a split install runs (spec p1/12 → The split topology). The
 homelab staging app (homelab-argo `kelta-next-staging/`, spec `specs/ops/homelab-staging.md`) runs
@@ -724,7 +745,7 @@ GH_TOKEN=$(gh auth token) docker compose -f compose.yaml -f compose.test.yaml -f
   -f compose.p3.test.yaml -f compose.p4.test.yaml up --build --wait
 docker compose -f compose.split.yaml -f compose.split.test.yaml -f compose.p2.yaml \
   -f compose.split.p2.yaml -f compose.split.p3.yaml -f compose.split.p3.test.yaml \
-  -f compose.split.p4.test.yaml up --wait
+  -f compose.split.p4.yaml -f compose.split.p4.test.yaml up --wait
 ```
 
 - **Trust**: core's service (`kn`, both `kn-core` replicas) gets `KN_TLS_EXTRA_CA_FILE` naming the

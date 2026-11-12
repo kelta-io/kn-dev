@@ -791,8 +791,8 @@ dependencies = [
 
 [[package]]
 name = "core-api"
-version = "0.51.0"
-source = "git+https://github.com/kelta-io/kn-core?tag=v0.51.0#e71487c197e62fe4203a80ca6f5a796bf1619f21"
+version = "0.52.1"
+source = "git+https://github.com/kelta-io/kn-core?tag=v0.52.1#a01887b3e87b52e729ee42cdd34917e37d8a04b4"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -827,8 +827,8 @@ dependencies = [
 
 [[package]]
 name = "core-approvals"
-version = "0.51.0"
-source = "git+https://github.com/kelta-io/kn-core?tag=v0.51.0#e71487c197e62fe4203a80ca6f5a796bf1619f21"
+version = "0.52.1"
+source = "git+https://github.com/kelta-io/kn-core?tag=v0.52.1#a01887b3e87b52e729ee42cdd34917e37d8a04b4"
 dependencies = [
  "core-api",
  "core-authz",
@@ -848,8 +848,8 @@ dependencies = [
 
 [[package]]
 name = "core-authz"
-version = "0.51.0"
-source = "git+https://github.com/kelta-io/kn-core?tag=v0.51.0#e71487c197e62fe4203a80ca6f5a796bf1619f21"
+version = "0.52.1"
+source = "git+https://github.com/kelta-io/kn-core?tag=v0.52.1#a01887b3e87b52e729ee42cdd34917e37d8a04b4"
 dependencies = [
  "axum",
  "cedar-policy",
@@ -892,8 +892,8 @@ dependencies = [
 
 [[package]]
 name = "core-catalogs"
-version = "0.51.0"
-source = "git+https://github.com/kelta-io/kn-core?tag=v0.51.0#e71487c197e62fe4203a80ca6f5a796bf1619f21"
+version = "0.52.1"
+source = "git+https://github.com/kelta-io/kn-core?tag=v0.52.1#a01887b3e87b52e729ee42cdd34917e37d8a04b4"
 dependencies = [
  "fancy-regex 0.20.0",
  "jiff",
@@ -907,8 +907,8 @@ dependencies = [
 
 [[package]]
 name = "core-config"
-version = "0.51.0"
-source = "git+https://github.com/kelta-io/kn-core?tag=v0.51.0#e71487c197e62fe4203a80ca6f5a796bf1619f21"
+version = "0.52.1"
+source = "git+https://github.com/kelta-io/kn-core?tag=v0.52.1#a01887b3e87b52e729ee42cdd34917e37d8a04b4"
 dependencies = [
  "core-catalogs",
  "core-config-tree",
@@ -930,8 +930,8 @@ dependencies = [
 
 [[package]]
 name = "core-config-git"
-version = "0.51.0"
-source = "git+https://github.com/kelta-io/kn-core?tag=v0.51.0#e71487c197e62fe4203a80ca6f5a796bf1619f21"
+version = "0.52.1"
+source = "git+https://github.com/kelta-io/kn-core?tag=v0.52.1#a01887b3e87b52e729ee42cdd34917e37d8a04b4"
 dependencies = [
  "aws-lc-rs",
  "bytes",
@@ -949,8 +949,8 @@ dependencies = [
 
 [[package]]
 name = "core-config-tree"
-version = "0.51.0"
-source = "git+https://github.com/kelta-io/kn-core?tag=v0.51.0#e71487c197e62fe4203a80ca6f5a796bf1619f21"
+version = "0.52.1"
+source = "git+https://github.com/kelta-io/kn-core?tag=v0.52.1#a01887b3e87b52e729ee42cdd34917e37d8a04b4"
 dependencies = [
  "core-model",
  "serde",
@@ -961,8 +961,8 @@ dependencies = [
 
 [[package]]
 name = "core-events"
-version = "0.51.0"
-source = "git+https://github.com/kelta-io/kn-core?tag=v0.51.0#e71487c197e62fe4203a80ca6f5a796bf1619f21"
+version = "0.52.1"
+source = "git+https://github.com/kelta-io/kn-core?tag=v0.52.1#a01887b3e87b52e729ee42cdd34917e37d8a04b4"
 dependencies = [
  "core-outbox",
  "kn-db",
@@ -977,8 +977,8 @@ dependencies = [
 
 [[package]]
 name = "core-flow-runs"
-version = "0.51.0"
-source = "git+https://github.com/kelta-io/kn-core?tag=v0.51.0#e71487c197e62fe4203a80ca6f5a796bf1619f21"
+version = "0.52.1"
+source = "git+https://github.com/kelta-io/kn-core?tag=v0.52.1#a01887b3e87b52e729ee42cdd34917e37d8a04b4"
 dependencies = [
  "core-catalogs",
  "core-flows",
@@ -1004,8 +1004,8 @@ dependencies = [
 
 [[package]]
 name = "core-flows"
-version = "0.51.0"
-source = "git+https://github.com/kelta-io/kn-core?tag=v0.51.0#e71487c197e62fe4203a80ca6f5a796bf1619f21"
+version = "0.52.1"
+source = "git+https://github.com/kelta-io/kn-core?tag=v0.52.1#a01887b3e87b52e729ee42cdd34917e37d8a04b4"
 dependencies = [
  "base64 0.22.1",
  "core-catalogs",
@@ -1019,8 +1019,8 @@ dependencies = [
 
 [[package]]
 name = "core-formula"
-version = "0.51.0"
-source = "git+https://github.com/kelta-io/kn-core?tag=v0.51.0#e71487c197e62fe4203a80ca6f5a796bf1619f21"
+version = "0.52.1"
+source = "git+https://github.com/kelta-io/kn-core?tag=v0.52.1#a01887b3e87b52e729ee42cdd34917e37d8a04b4"
 dependencies = [
  "jiff",
  "jiff-tzdb",
@@ -1049,8 +1049,8 @@ checksum = "773648b94d0e5d620f64f280777445740e61fe701025087ec8b57f45c791888b"
 
 [[package]]
 name = "core-identity-data"
-version = "0.51.0"
-source = "git+https://github.com/kelta-io/kn-core?tag=v0.51.0#e71487c197e62fe4203a80ca6f5a796bf1619f21"
+version = "0.52.1"
+source = "git+https://github.com/kelta-io/kn-core?tag=v0.52.1#a01887b3e87b52e729ee42cdd34917e37d8a04b4"
 dependencies = [
  "base64 0.22.1",
  "core-metadata",
@@ -1071,13 +1071,14 @@ dependencies = [
  "sqlx",
  "thiserror 2.0.21",
  "tracing",
+ "unicode-general-category",
  "uuid",
 ]
 
 [[package]]
 name = "core-jobs"
-version = "0.51.0"
-source = "git+https://github.com/kelta-io/kn-core?tag=v0.51.0#e71487c197e62fe4203a80ca6f5a796bf1619f21"
+version = "0.52.1"
+source = "git+https://github.com/kelta-io/kn-core?tag=v0.52.1#a01887b3e87b52e729ee42cdd34917e37d8a04b4"
 dependencies = [
  "core-catalogs",
  "core-metadata",
@@ -1106,8 +1107,8 @@ dependencies = [
 
 [[package]]
 name = "core-metadata"
-version = "0.51.0"
-source = "git+https://github.com/kelta-io/kn-core?tag=v0.51.0#e71487c197e62fe4203a80ca6f5a796bf1619f21"
+version = "0.52.1"
+source = "git+https://github.com/kelta-io/kn-core?tag=v0.52.1#a01887b3e87b52e729ee42cdd34917e37d8a04b4"
 dependencies = [
  "base64 0.22.1",
  "core-catalogs",
@@ -1142,8 +1143,8 @@ dependencies = [
 
 [[package]]
 name = "core-model"
-version = "0.51.0"
-source = "git+https://github.com/kelta-io/kn-core?tag=v0.51.0#e71487c197e62fe4203a80ca6f5a796bf1619f21"
+version = "0.52.1"
+source = "git+https://github.com/kelta-io/kn-core?tag=v0.52.1#a01887b3e87b52e729ee42cdd34917e37d8a04b4"
 dependencies = [
  "core-catalogs",
  "fancy-regex 0.20.0",
@@ -1158,8 +1159,8 @@ dependencies = [
 
 [[package]]
 name = "core-modules"
-version = "0.51.0"
-source = "git+https://github.com/kelta-io/kn-core?tag=v0.51.0#e71487c197e62fe4203a80ca6f5a796bf1619f21"
+version = "0.52.1"
+source = "git+https://github.com/kelta-io/kn-core?tag=v0.52.1#a01887b3e87b52e729ee42cdd34917e37d8a04b4"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -1167,22 +1168,30 @@ dependencies = [
  "core-api",
  "core-authz",
  "core-events",
+ "core-identity-data",
  "core-metadata",
  "core-model",
  "core-outbox",
+ "core-protection",
  "core-settings",
+ "core-vault",
  "futures",
  "http",
  "jiff",
  "jsonschema",
  "kn-audit",
+ "kn-config",
  "kn-db",
  "kn-egress",
+ "kn-jose",
  "kn-jsonapi",
  "kn-nats",
  "kn-outbox",
  "kn-service",
  "kn-settings",
+ "opentelemetry",
+ "reqwest",
+ "rustls",
  "semver",
  "serde",
  "serde_json",
@@ -1190,6 +1199,7 @@ dependencies = [
  "sqlx",
  "thiserror 2.0.21",
  "tokio",
+ "tokio-util",
  "tracing",
  "url",
  "uuid",
@@ -1197,8 +1207,8 @@ dependencies = [
 
 [[package]]
 name = "core-outbox"
-version = "0.51.0"
-source = "git+https://github.com/kelta-io/kn-core?tag=v0.51.0#e71487c197e62fe4203a80ca6f5a796bf1619f21"
+version = "0.52.1"
+source = "git+https://github.com/kelta-io/kn-core?tag=v0.52.1#a01887b3e87b52e729ee42cdd34917e37d8a04b4"
 dependencies = [
  "kn-audit",
  "kn-config",
@@ -1216,8 +1226,8 @@ dependencies = [
 
 [[package]]
 name = "core-protection"
-version = "0.51.0"
-source = "git+https://github.com/kelta-io/kn-core?tag=v0.51.0#e71487c197e62fe4203a80ca6f5a796bf1619f21"
+version = "0.52.1"
+source = "git+https://github.com/kelta-io/kn-core?tag=v0.52.1#a01887b3e87b52e729ee42cdd34917e37d8a04b4"
 dependencies = [
  "aws-lc-rs",
  "base64 0.22.1",
@@ -1232,8 +1242,8 @@ dependencies = [
 
 [[package]]
 name = "core-query"
-version = "0.51.0"
-source = "git+https://github.com/kelta-io/kn-core?tag=v0.51.0#e71487c197e62fe4203a80ca6f5a796bf1619f21"
+version = "0.52.1"
+source = "git+https://github.com/kelta-io/kn-core?tag=v0.52.1#a01887b3e87b52e729ee42cdd34917e37d8a04b4"
 dependencies = [
  "base64 0.22.1",
  "core-catalogs",
@@ -1259,8 +1269,8 @@ dependencies = [
 
 [[package]]
 name = "core-realtime"
-version = "0.51.0"
-source = "git+https://github.com/kelta-io/kn-core?tag=v0.51.0#e71487c197e62fe4203a80ca6f5a796bf1619f21"
+version = "0.52.1"
+source = "git+https://github.com/kelta-io/kn-core?tag=v0.52.1#a01887b3e87b52e729ee42cdd34917e37d8a04b4"
 dependencies = [
  "axum",
  "core-api",
@@ -1287,8 +1297,8 @@ dependencies = [
 
 [[package]]
 name = "core-search"
-version = "0.51.0"
-source = "git+https://github.com/kelta-io/kn-core?tag=v0.51.0#e71487c197e62fe4203a80ca6f5a796bf1619f21"
+version = "0.52.1"
+source = "git+https://github.com/kelta-io/kn-core?tag=v0.52.1#a01887b3e87b52e729ee42cdd34917e37d8a04b4"
 dependencies = [
  "axum",
  "bytes",
@@ -1324,8 +1334,8 @@ dependencies = [
 
 [[package]]
 name = "core-settings"
-version = "0.51.0"
-source = "git+https://github.com/kelta-io/kn-core?tag=v0.51.0#e71487c197e62fe4203a80ca6f5a796bf1619f21"
+version = "0.52.1"
+source = "git+https://github.com/kelta-io/kn-core?tag=v0.52.1#a01887b3e87b52e729ee42cdd34917e37d8a04b4"
 dependencies = [
  "axum",
  "core-catalogs",
@@ -1359,8 +1369,8 @@ dependencies = [
 
 [[package]]
 name = "core-storage"
-version = "0.51.0"
-source = "git+https://github.com/kelta-io/kn-core?tag=v0.51.0#e71487c197e62fe4203a80ca6f5a796bf1619f21"
+version = "0.52.1"
+source = "git+https://github.com/kelta-io/kn-core?tag=v0.52.1#a01887b3e87b52e729ee42cdd34917e37d8a04b4"
 dependencies = [
  "core-catalogs",
  "core-model",
@@ -1378,8 +1388,8 @@ dependencies = [
 
 [[package]]
 name = "core-tenancy"
-version = "0.51.0"
-source = "git+https://github.com/kelta-io/kn-core?tag=v0.51.0#e71487c197e62fe4203a80ca6f5a796bf1619f21"
+version = "0.52.1"
+source = "git+https://github.com/kelta-io/kn-core?tag=v0.52.1#a01887b3e87b52e729ee42cdd34917e37d8a04b4"
 dependencies = [
  "core-metadata",
  "core-model",
@@ -1404,8 +1414,8 @@ dependencies = [
 
 [[package]]
 name = "core-vault"
-version = "0.51.0"
-source = "git+https://github.com/kelta-io/kn-core?tag=v0.51.0#e71487c197e62fe4203a80ca6f5a796bf1619f21"
+version = "0.52.1"
+source = "git+https://github.com/kelta-io/kn-core?tag=v0.52.1#a01887b3e87b52e729ee42cdd34917e37d8a04b4"
 dependencies = [
  "base64 0.22.1",
  "core-catalogs",
@@ -1423,8 +1433,8 @@ dependencies = [
 
 [[package]]
 name = "core-views"
-version = "0.51.0"
-source = "git+https://github.com/kelta-io/kn-core?tag=v0.51.0#e71487c197e62fe4203a80ca6f5a796bf1619f21"
+version = "0.52.1"
+source = "git+https://github.com/kelta-io/kn-core?tag=v0.52.1#a01887b3e87b52e729ee42cdd34917e37d8a04b4"
 dependencies = [
  "core-formula",
  "regex",
@@ -2893,7 +2903,13 @@ dependencies = [
  "axum",
  "base64 0.22.1",
  "clap",
+ "core-authz",
  "core-config-tree",
+ "core-metadata",
+ "core-modules",
+ "core-outbox",
+ "core-settings",
+ "core-tenancy",
  "flate2",
  "form_urlencoded",
  "futures-util",
@@ -2906,6 +2922,7 @@ dependencies = [
  "kn-identity-admin",
  "kn-nats",
  "kn-notify",
+ "kn-outbox",
  "kn-service",
  "p256",
  "reqwest",
@@ -2961,8 +2978,8 @@ dependencies = [
 
 [[package]]
 name = "kn-core"
-version = "0.51.0"
-source = "git+https://github.com/kelta-io/kn-core?tag=v0.51.0#e71487c197e62fe4203a80ca6f5a796bf1619f21"
+version = "0.52.1"
+source = "git+https://github.com/kelta-io/kn-core?tag=v0.52.1#a01887b3e87b52e729ee42cdd34917e37d8a04b4"
 dependencies = [
  "async-nats",
  "axum",
@@ -2999,6 +3016,7 @@ dependencies = [
  "kn-db",
  "kn-egress",
  "kn-jobs",
+ "kn-jose",
  "kn-jsonapi",
  "kn-nats",
  "kn-outbox",
@@ -3040,8 +3058,8 @@ dependencies = [
 
 [[package]]
 name = "kn-edge"
-version = "0.7.0"
-source = "git+https://github.com/kelta-io/kn-edge?tag=v0.7.0#005d82754462c5c3320d408db22cc73e09db9469"
+version = "0.7.1"
+source = "git+https://github.com/kelta-io/kn-edge?tag=v0.7.1#54bf2b8adc5af08de5b662cd0e091bb7a96469d1"
 dependencies = [
  "async-trait",
  "axum",
@@ -3067,8 +3085,8 @@ dependencies = [
 
 [[package]]
 name = "kn-edge-core"
-version = "0.7.0"
-source = "git+https://github.com/kelta-io/kn-edge?tag=v0.7.0#005d82754462c5c3320d408db22cc73e09db9469"
+version = "0.7.1"
+source = "git+https://github.com/kelta-io/kn-edge?tag=v0.7.1#54bf2b8adc5af08de5b662cd0e091bb7a96469d1"
 dependencies = [
  "arc-swap",
  "aws-lc-rs",
@@ -3123,8 +3141,8 @@ dependencies = [
 
 [[package]]
 name = "kn-identity"
-version = "0.7.0"
-source = "git+https://github.com/kelta-io/kn-identity?tag=v0.7.0#07e7188206006e9b5d2b18bca1cd3fdc71119720"
+version = "0.7.2"
+source = "git+https://github.com/kelta-io/kn-identity?tag=v0.7.2#faa4d6bfa610580f074111071f2bec81f01a384b"
 dependencies = [
  "argon2",
  "async-nats",
@@ -3168,8 +3186,8 @@ dependencies = [
 
 [[package]]
 name = "kn-identity-admin"
-version = "0.7.0"
-source = "git+https://github.com/kelta-io/kn-identity?tag=v0.7.0#07e7188206006e9b5d2b18bca1cd3fdc71119720"
+version = "0.7.2"
+source = "git+https://github.com/kelta-io/kn-identity?tag=v0.7.2#faa4d6bfa610580f074111071f2bec81f01a384b"
 dependencies = [
  "clap",
  "core-authz",
@@ -3268,8 +3286,8 @@ dependencies = [
 
 [[package]]
 name = "kn-notify"
-version = "0.4.10"
-source = "git+https://github.com/kelta-io/kn-notify?tag=v0.4.10#8f26a71e16879e24ab31e037b0213627a055a1b2"
+version = "0.4.12"
+source = "git+https://github.com/kelta-io/kn-notify?tag=v0.4.12#6965ea52376f466090283859e56e9b38a3dc527e"
 dependencies = [
  "async-nats",
  "axum",

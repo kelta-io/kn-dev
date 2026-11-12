@@ -163,6 +163,25 @@ mod tests {
                     part: String::new(),
                     record: None,
                     credential: Some(credential.parse().unwrap()),
+                    module_signing_key: None,
+                    unmatched_kid: None,
+                }
+            }
+        );
+        // Spec p4/02 C2: `clear` removes one module signing key whose private half does not open.
+        let key = "0190f5a4-0000-7000-8000-000000000002";
+        assert_eq!(
+            parse(&["kn", "protection", "clear", "--module-signing-key", key]),
+            cli::Command::Protection {
+                command: ProtectionCommand::Clear {
+                    tenant: None,
+                    platform: false,
+                    collection: None,
+                    field: None,
+                    part: String::new(),
+                    record: None,
+                    credential: None,
+                    module_signing_key: Some(key.parse().unwrap()),
                     unmatched_kid: None,
                 }
             }
@@ -182,6 +201,48 @@ mod tests {
             "--platform and --tenant exclude each other"
         );
         assert_eq!(kn_config::check_declared(DECLARED_VARS), Vec::<String>::new());
+    }
+
+    /// Spec p4/02 C3: `kn` embeds kn-core's `modules keys rotate`, parsed as kn-core's and run with
+    /// this binary's declared names, so a rotation runs in the `kn` container.
+    #[test]
+    fn modules_keys_rotate_is_declared() {
+        use clap::Parser;
+        use kn_core::module_signing::cli::{KeysCommand, ModulesCommand};
+
+        let parse = |args: &[&str]| cli::Cli::try_parse_from(args).map(|cli| cli.command());
+        let rotate = |purpose: Option<&str>, emergency: bool, reason: Option<&str>| cli::Command::Modules {
+            command: ModulesCommand::Keys {
+                command: KeysCommand::Rotate {
+                    purpose: purpose.map(str::to_owned),
+                    emergency,
+                    reason: reason.map(str::to_owned),
+                },
+            },
+        };
+        assert_eq!(
+            parse(&["kn", "modules", "keys", "rotate"]).unwrap(),
+            rotate(None, false, None)
+        );
+        assert_eq!(
+            parse(&[
+                "kn",
+                "modules",
+                "keys",
+                "rotate",
+                "--purpose",
+                "principal-grant",
+                "--emergency",
+                "--reason",
+                "suspected leak",
+            ])
+            .unwrap(),
+            rotate(Some("principal-grant"), true, Some("suspected leak"))
+        );
+        assert!(
+            parse(&["kn", "modules", "keys", "rotate", "--purpose", "other"]).is_err(),
+            "the purpose is one of the two rings"
+        );
     }
 
     #[test]

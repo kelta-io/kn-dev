@@ -1,0 +1,12 @@
+# Phase 4 split additions, layered after compose.split.p3.yaml. A released Phase 3 kn-core refuses
+# this variable (unknown KN_* name, exit 78), and a Phase 4 kn-core serve refuses to start without
+# it, so it lives in its own Phase 4 overlay: `docker compose -f compose.split.yaml
+# [-f compose.split.test.yaml] -f compose.p2.yaml -f compose.split.p2.yaml -f compose.split.p3.yaml
+# [-f compose.split.p3.test.yaml] -f compose.split.p4.yaml up --wait`.
+x-kn-phase: 4
+services:
+  kn-core:
+    environment:
+      # Core's principal-token client sends module principals' grants to kn-identity's internal
+      # listener, `POST /internal/oauth2/token` beside the edge's JWKS (spec p4/02 C22).
+      KN_IDENTITY_INTERNAL_URL: http://kn-identity:8081

@@ -764,6 +764,9 @@ Seeded profiles (the defaults):
 | `Pragma` | `no-cache` | — |
 | `Content-Security-Policy` | `default-src 'none'; frame-ancestors 'none'` | — (kn-identity sends its page CSP, spec 09a) |
 
+Spec p4/02 C6 adds `cacheable`: the `api` headers without `Cache-Control` and `Pragma`, for a
+public response that sets its own caching (the module JWKS).
+
 The `api` values are today's (`G/filter/SecurityHeadersFilter.java:40-46`) except the CSP: today's
 page CSP on a JSON API is replaced by the OWASP API policy (C13). Slice 11 adds a `shell` profile
 with the shell's CSP (`script-src 'self'` and import-map `integrity`, ROADMAP UI §5). (spec 11

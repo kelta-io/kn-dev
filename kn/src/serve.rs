@@ -91,13 +91,30 @@ impl ServeConfig {
         identity
     }
 
-    /// Core's outbound values: its TLS roots, and Notify's internal routes on the loopback
-    /// listener (spec p3/05 C17).
+    /// Core's outbound values: its TLS roots, Notify's internal routes on the loopback listener
+    /// (spec p3/05 C17), and identity's `POST /internal/oauth2/token` there too, for the
+    /// principal tokens of module calls, with the issuer base their grants' `aud` names (spec
+    /// p4/02 C22). `KN_IDENTITY_INTERNAL_URL` is refused.
     fn outbound_on(&self, loopback: &UpstreamUrl) -> kn_core::config::Outbound {
         kn_core::config::Outbound {
             egress_roots: Arc::clone(&self.egress_roots),
             notify_internal_url: Some(loopback.url().clone()),
+            principal_tokens: Some(kn_core::config::PrincipalTokens {
+                identity_internal_url: loopback.url().clone(),
+                issuer_base: self.identity.issuer.as_str().to_owned(),
+            }),
         }
+    }
+
+    /// What [`services`] hands `kn_core::service` as its outbound values when the loopback
+    /// listener is bound at `loopback`. `kn/tests/modules.rs` builds core's principal-token
+    /// client from it, so the test mints through the addresses `kn serve` wires (spec p4/02 C22).
+    ///
+    /// # Errors
+    ///
+    /// `loopback` does not make an upstream URL.
+    pub fn core_outbound(&self, loopback: SocketAddr) -> Result<kn_core::config::Outbound, BoxError> {
+        Ok(self.outbound_on(&UpstreamUrl::parse(&format!("http://{loopback}"))?))
     }
 
     /// Notify's Core address uses the same explicit override or shared loopback as Identity.
@@ -154,7 +171,8 @@ where
     let core_url_set = raw(&all, kn_identity::config::CORE_URL).is_some();
 
     let mut edge = EdgeConfig::from_vars(&all, EdgeTopology::AllInOne);
-    // The edge reaches identity in process: an address for it would be silently ignored.
+    // The edge reaches identity in process, and so does core's principal-token client (spec p4/02
+    // C22): an address for it would be silently ignored.
     let ignored: Vec<ConfigError> = [
         kn_edge_core::bootstrap::IDENTITY_URL,
         kn_edge_core::bootstrap::IDENTITY_INTERNAL_URL,
