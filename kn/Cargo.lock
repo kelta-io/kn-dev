@@ -18,6 +18,7 @@ dependencies = [
  "const-random",
  "getrandom 0.3.4",
  "once_cell",
+ "serde",
  "version_check",
  "zerocopy",
 ]
@@ -458,6 +459,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "borrow-or-share"
+version = "0.2.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "dc0b364ead1874514c8c2855ab558056ebfeb775653e7ae45ff72f28f8f3166c"
+
+[[package]]
 name = "borsh"
 version = "1.8.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -527,6 +534,12 @@ name = "bumpalo"
 version = "3.20.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "72f5acc6cb2ba439de613abc23857ec3d78374d8ed5ac84e9d11336e87da8649"
+
+[[package]]
+name = "bytecount"
+version = "0.6.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "175812e0be2bccb6abe50bb8d566126198344f707e304f45c648fd8f2cc0365e"
 
 [[package]]
 name = "byteorder"
@@ -778,8 +791,8 @@ dependencies = [
 
 [[package]]
 name = "core-api"
-version = "0.49.0"
-source = "git+https://github.com/kelta-io/kn-core?tag=v0.49.0#db5e2c59ccaa66eaaf556215bdf30269d901a758"
+version = "0.51.0"
+source = "git+https://github.com/kelta-io/kn-core?tag=v0.51.0#e71487c197e62fe4203a80ca6f5a796bf1619f21"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -814,8 +827,8 @@ dependencies = [
 
 [[package]]
 name = "core-approvals"
-version = "0.49.0"
-source = "git+https://github.com/kelta-io/kn-core?tag=v0.49.0#db5e2c59ccaa66eaaf556215bdf30269d901a758"
+version = "0.51.0"
+source = "git+https://github.com/kelta-io/kn-core?tag=v0.51.0#e71487c197e62fe4203a80ca6f5a796bf1619f21"
 dependencies = [
  "core-api",
  "core-authz",
@@ -835,8 +848,8 @@ dependencies = [
 
 [[package]]
 name = "core-authz"
-version = "0.49.0"
-source = "git+https://github.com/kelta-io/kn-core?tag=v0.49.0#db5e2c59ccaa66eaaf556215bdf30269d901a758"
+version = "0.51.0"
+source = "git+https://github.com/kelta-io/kn-core?tag=v0.51.0#e71487c197e62fe4203a80ca6f5a796bf1619f21"
 dependencies = [
  "axum",
  "cedar-policy",
@@ -879,10 +892,10 @@ dependencies = [
 
 [[package]]
 name = "core-catalogs"
-version = "0.49.0"
-source = "git+https://github.com/kelta-io/kn-core?tag=v0.49.0#db5e2c59ccaa66eaaf556215bdf30269d901a758"
+version = "0.51.0"
+source = "git+https://github.com/kelta-io/kn-core?tag=v0.51.0#e71487c197e62fe4203a80ca6f5a796bf1619f21"
 dependencies = [
- "fancy-regex",
+ "fancy-regex 0.20.0",
  "jiff",
  "rust_decimal",
  "schemars 1.2.3",
@@ -894,8 +907,8 @@ dependencies = [
 
 [[package]]
 name = "core-config"
-version = "0.49.0"
-source = "git+https://github.com/kelta-io/kn-core?tag=v0.49.0#db5e2c59ccaa66eaaf556215bdf30269d901a758"
+version = "0.51.0"
+source = "git+https://github.com/kelta-io/kn-core?tag=v0.51.0#e71487c197e62fe4203a80ca6f5a796bf1619f21"
 dependencies = [
  "core-catalogs",
  "core-config-tree",
@@ -917,8 +930,8 @@ dependencies = [
 
 [[package]]
 name = "core-config-git"
-version = "0.49.0"
-source = "git+https://github.com/kelta-io/kn-core?tag=v0.49.0#db5e2c59ccaa66eaaf556215bdf30269d901a758"
+version = "0.51.0"
+source = "git+https://github.com/kelta-io/kn-core?tag=v0.51.0#e71487c197e62fe4203a80ca6f5a796bf1619f21"
 dependencies = [
  "aws-lc-rs",
  "bytes",
@@ -936,8 +949,8 @@ dependencies = [
 
 [[package]]
 name = "core-config-tree"
-version = "0.49.0"
-source = "git+https://github.com/kelta-io/kn-core?tag=v0.49.0#db5e2c59ccaa66eaaf556215bdf30269d901a758"
+version = "0.51.0"
+source = "git+https://github.com/kelta-io/kn-core?tag=v0.51.0#e71487c197e62fe4203a80ca6f5a796bf1619f21"
 dependencies = [
  "core-model",
  "serde",
@@ -948,8 +961,8 @@ dependencies = [
 
 [[package]]
 name = "core-events"
-version = "0.49.0"
-source = "git+https://github.com/kelta-io/kn-core?tag=v0.49.0#db5e2c59ccaa66eaaf556215bdf30269d901a758"
+version = "0.51.0"
+source = "git+https://github.com/kelta-io/kn-core?tag=v0.51.0#e71487c197e62fe4203a80ca6f5a796bf1619f21"
 dependencies = [
  "core-outbox",
  "kn-db",
@@ -964,8 +977,8 @@ dependencies = [
 
 [[package]]
 name = "core-flow-runs"
-version = "0.49.0"
-source = "git+https://github.com/kelta-io/kn-core?tag=v0.49.0#db5e2c59ccaa66eaaf556215bdf30269d901a758"
+version = "0.51.0"
+source = "git+https://github.com/kelta-io/kn-core?tag=v0.51.0#e71487c197e62fe4203a80ca6f5a796bf1619f21"
 dependencies = [
  "core-catalogs",
  "core-flows",
@@ -991,8 +1004,8 @@ dependencies = [
 
 [[package]]
 name = "core-flows"
-version = "0.49.0"
-source = "git+https://github.com/kelta-io/kn-core?tag=v0.49.0#db5e2c59ccaa66eaaf556215bdf30269d901a758"
+version = "0.51.0"
+source = "git+https://github.com/kelta-io/kn-core?tag=v0.51.0#e71487c197e62fe4203a80ca6f5a796bf1619f21"
 dependencies = [
  "base64 0.22.1",
  "core-catalogs",
@@ -1006,8 +1019,8 @@ dependencies = [
 
 [[package]]
 name = "core-formula"
-version = "0.49.0"
-source = "git+https://github.com/kelta-io/kn-core?tag=v0.49.0#db5e2c59ccaa66eaaf556215bdf30269d901a758"
+version = "0.51.0"
+source = "git+https://github.com/kelta-io/kn-core?tag=v0.51.0#e71487c197e62fe4203a80ca6f5a796bf1619f21"
 dependencies = [
  "jiff",
  "jiff-tzdb",
@@ -1036,8 +1049,8 @@ checksum = "773648b94d0e5d620f64f280777445740e61fe701025087ec8b57f45c791888b"
 
 [[package]]
 name = "core-identity-data"
-version = "0.49.0"
-source = "git+https://github.com/kelta-io/kn-core?tag=v0.49.0#db5e2c59ccaa66eaaf556215bdf30269d901a758"
+version = "0.51.0"
+source = "git+https://github.com/kelta-io/kn-core?tag=v0.51.0#e71487c197e62fe4203a80ca6f5a796bf1619f21"
 dependencies = [
  "base64 0.22.1",
  "core-metadata",
@@ -1063,8 +1076,8 @@ dependencies = [
 
 [[package]]
 name = "core-jobs"
-version = "0.49.0"
-source = "git+https://github.com/kelta-io/kn-core?tag=v0.49.0#db5e2c59ccaa66eaaf556215bdf30269d901a758"
+version = "0.51.0"
+source = "git+https://github.com/kelta-io/kn-core?tag=v0.51.0#e71487c197e62fe4203a80ca6f5a796bf1619f21"
 dependencies = [
  "core-catalogs",
  "core-metadata",
@@ -1093,8 +1106,8 @@ dependencies = [
 
 [[package]]
 name = "core-metadata"
-version = "0.49.0"
-source = "git+https://github.com/kelta-io/kn-core?tag=v0.49.0#db5e2c59ccaa66eaaf556215bdf30269d901a758"
+version = "0.51.0"
+source = "git+https://github.com/kelta-io/kn-core?tag=v0.51.0#e71487c197e62fe4203a80ca6f5a796bf1619f21"
 dependencies = [
  "base64 0.22.1",
  "core-catalogs",
@@ -1107,7 +1120,7 @@ dependencies = [
  "core-protection",
  "core-storage",
  "core-vault",
- "fancy-regex",
+ "fancy-regex 0.20.0",
  "futures",
  "jiff",
  "kn-audit",
@@ -1129,11 +1142,11 @@ dependencies = [
 
 [[package]]
 name = "core-model"
-version = "0.49.0"
-source = "git+https://github.com/kelta-io/kn-core?tag=v0.49.0#db5e2c59ccaa66eaaf556215bdf30269d901a758"
+version = "0.51.0"
+source = "git+https://github.com/kelta-io/kn-core?tag=v0.51.0#e71487c197e62fe4203a80ca6f5a796bf1619f21"
 dependencies = [
  "core-catalogs",
- "fancy-regex",
+ "fancy-regex 0.20.0",
  "kn-config",
  "schemars 1.2.3",
  "serde",
@@ -1144,9 +1157,48 @@ dependencies = [
 ]
 
 [[package]]
+name = "core-modules"
+version = "0.51.0"
+source = "git+https://github.com/kelta-io/kn-core?tag=v0.51.0#e71487c197e62fe4203a80ca6f5a796bf1619f21"
+dependencies = [
+ "axum",
+ "base64 0.22.1",
+ "bytes",
+ "core-api",
+ "core-authz",
+ "core-events",
+ "core-metadata",
+ "core-model",
+ "core-outbox",
+ "core-settings",
+ "futures",
+ "http",
+ "jiff",
+ "jsonschema",
+ "kn-audit",
+ "kn-db",
+ "kn-egress",
+ "kn-jsonapi",
+ "kn-nats",
+ "kn-outbox",
+ "kn-service",
+ "kn-settings",
+ "semver",
+ "serde",
+ "serde_json",
+ "sha2 0.11.1",
+ "sqlx",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "url",
+ "uuid",
+]
+
+[[package]]
 name = "core-outbox"
-version = "0.49.0"
-source = "git+https://github.com/kelta-io/kn-core?tag=v0.49.0#db5e2c59ccaa66eaaf556215bdf30269d901a758"
+version = "0.51.0"
+source = "git+https://github.com/kelta-io/kn-core?tag=v0.51.0#e71487c197e62fe4203a80ca6f5a796bf1619f21"
 dependencies = [
  "kn-audit",
  "kn-config",
@@ -1164,8 +1216,8 @@ dependencies = [
 
 [[package]]
 name = "core-protection"
-version = "0.49.0"
-source = "git+https://github.com/kelta-io/kn-core?tag=v0.49.0#db5e2c59ccaa66eaaf556215bdf30269d901a758"
+version = "0.51.0"
+source = "git+https://github.com/kelta-io/kn-core?tag=v0.51.0#e71487c197e62fe4203a80ca6f5a796bf1619f21"
 dependencies = [
  "aws-lc-rs",
  "base64 0.22.1",
@@ -1180,8 +1232,8 @@ dependencies = [
 
 [[package]]
 name = "core-query"
-version = "0.49.0"
-source = "git+https://github.com/kelta-io/kn-core?tag=v0.49.0#db5e2c59ccaa66eaaf556215bdf30269d901a758"
+version = "0.51.0"
+source = "git+https://github.com/kelta-io/kn-core?tag=v0.51.0#e71487c197e62fe4203a80ca6f5a796bf1619f21"
 dependencies = [
  "base64 0.22.1",
  "core-catalogs",
@@ -1207,8 +1259,8 @@ dependencies = [
 
 [[package]]
 name = "core-realtime"
-version = "0.49.0"
-source = "git+https://github.com/kelta-io/kn-core?tag=v0.49.0#db5e2c59ccaa66eaaf556215bdf30269d901a758"
+version = "0.51.0"
+source = "git+https://github.com/kelta-io/kn-core?tag=v0.51.0#e71487c197e62fe4203a80ca6f5a796bf1619f21"
 dependencies = [
  "axum",
  "core-api",
@@ -1235,8 +1287,8 @@ dependencies = [
 
 [[package]]
 name = "core-search"
-version = "0.49.0"
-source = "git+https://github.com/kelta-io/kn-core?tag=v0.49.0#db5e2c59ccaa66eaaf556215bdf30269d901a758"
+version = "0.51.0"
+source = "git+https://github.com/kelta-io/kn-core?tag=v0.51.0#e71487c197e62fe4203a80ca6f5a796bf1619f21"
 dependencies = [
  "axum",
  "bytes",
@@ -1272,8 +1324,8 @@ dependencies = [
 
 [[package]]
 name = "core-settings"
-version = "0.49.0"
-source = "git+https://github.com/kelta-io/kn-core?tag=v0.49.0#db5e2c59ccaa66eaaf556215bdf30269d901a758"
+version = "0.51.0"
+source = "git+https://github.com/kelta-io/kn-core?tag=v0.51.0#e71487c197e62fe4203a80ca6f5a796bf1619f21"
 dependencies = [
  "axum",
  "core-catalogs",
@@ -1282,7 +1334,7 @@ dependencies = [
  "core-metadata",
  "core-model",
  "core-outbox",
- "fancy-regex",
+ "fancy-regex 0.20.0",
  "futures",
  "http",
  "jiff",
@@ -1307,8 +1359,8 @@ dependencies = [
 
 [[package]]
 name = "core-storage"
-version = "0.49.0"
-source = "git+https://github.com/kelta-io/kn-core?tag=v0.49.0#db5e2c59ccaa66eaaf556215bdf30269d901a758"
+version = "0.51.0"
+source = "git+https://github.com/kelta-io/kn-core?tag=v0.51.0#e71487c197e62fe4203a80ca6f5a796bf1619f21"
 dependencies = [
  "core-catalogs",
  "core-model",
@@ -1326,8 +1378,8 @@ dependencies = [
 
 [[package]]
 name = "core-tenancy"
-version = "0.49.0"
-source = "git+https://github.com/kelta-io/kn-core?tag=v0.49.0#db5e2c59ccaa66eaaf556215bdf30269d901a758"
+version = "0.51.0"
+source = "git+https://github.com/kelta-io/kn-core?tag=v0.51.0#e71487c197e62fe4203a80ca6f5a796bf1619f21"
 dependencies = [
  "core-metadata",
  "core-model",
@@ -1352,8 +1404,8 @@ dependencies = [
 
 [[package]]
 name = "core-vault"
-version = "0.49.0"
-source = "git+https://github.com/kelta-io/kn-core?tag=v0.49.0#db5e2c59ccaa66eaaf556215bdf30269d901a758"
+version = "0.51.0"
+source = "git+https://github.com/kelta-io/kn-core?tag=v0.51.0#e71487c197e62fe4203a80ca6f5a796bf1619f21"
 dependencies = [
  "base64 0.22.1",
  "core-catalogs",
@@ -1371,8 +1423,8 @@ dependencies = [
 
 [[package]]
 name = "core-views"
-version = "0.49.0"
-source = "git+https://github.com/kelta-io/kn-core?tag=v0.49.0#db5e2c59ccaa66eaaf556215bdf30269d901a758"
+version = "0.51.0"
+source = "git+https://github.com/kelta-io/kn-core?tag=v0.51.0#e71487c197e62fe4203a80ca6f5a796bf1619f21"
 dependencies = [
  "core-formula",
  "regex",
@@ -1819,6 +1871,9 @@ name = "email_address"
 version = "0.2.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e079f19b08ca6239f47f8ba8509c11cf3ea30095831f7fed61441475edd8c449"
+dependencies = [
+ "serde",
+]
 
 [[package]]
 name = "ena"
@@ -1885,7 +1940,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "39cab71617ae0d63f51a36d69f866391735b51691dbda63cf6f96d042b63efeb"
 dependencies = [
  "libc",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -1916,6 +1971,17 @@ checksum = "8be9f3dfaaffdae2972880079a491a1a8bb7cbed0b8dd7a347f668b4150a3b93"
 dependencies = [
  "event-listener",
  "pin-project-lite",
+]
+
+[[package]]
+name = "fancy-regex"
+version = "0.19.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d301f5bf187b3c295fce6468d3875037a0bccc5f6b151c63cac2f85babf21912"
+dependencies = [
+ "bit-set",
+ "regex-automata",
+ "regex-syntax",
 ]
 
 [[package]]
@@ -1975,6 +2041,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "fluent-uri"
+version = "0.4.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bc74ac4d8359ae70623506d512209619e5cf8f347124910440dbc221714b328e"
+dependencies = [
+ "borrow-or-share",
+ "ref-cast",
+ "serde",
+]
+
+[[package]]
 name = "flume"
 version = "0.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2016,6 +2093,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cb4cb245038516f5f85277875cdaa4f7d2c9a0fa0468de06ed190163b1581fcf"
 dependencies = [
  "percent-encoding",
+]
+
+[[package]]
+name = "fraction"
+version = "0.17.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e246562084dde8ebbcc943b261c406ce4f68e5032ec28029a251a47d6a295500"
+dependencies = [
+ "num",
+ "num-bigint",
 ]
 
 [[package]]
@@ -2153,9 +2240,11 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "899def5c37c4fd7b2664648c28120ecec138e4d395b459e5ca34f9cce2dd77fd"
 dependencies = [
  "cfg-if",
+ "js-sys",
  "libc",
  "r-efi 5.3.0",
  "wasip2",
+ "wasm-bindgen",
 ]
 
 [[package]]
@@ -2223,10 +2312,6 @@ name = "hashbrown"
 version = "0.14.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e5274423e17b7c9fc20b6e7e208532f9b19825d82dfd615708b70edd83df41f1"
-dependencies = [
- "ahash",
- "allocator-api2",
-]
 
 [[package]]
 name = "hashbrown"
@@ -2245,6 +2330,8 @@ version = "0.17.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ed5909b6e89a2db4456e54cd5f673791d7eca6732202bbf2a9cc504fe2f9b84a"
 dependencies = [
+ "allocator-api2",
+ "equivalent",
  "foldhash",
 ]
 
@@ -2737,6 +2824,60 @@ dependencies = [
 ]
 
 [[package]]
+name = "jsonschema"
+version = "0.60.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a42a11b47492e6a2cc76e9c7bcc8077776cb31dac444e0795d7f61bcc6441c08"
+dependencies = [
+ "ahash",
+ "bytecount",
+ "data-encoding",
+ "email_address",
+ "fancy-regex 0.19.2",
+ "fraction",
+ "getrandom 0.3.4",
+ "itoa",
+ "jsonschema-regex",
+ "jsonschema-value",
+ "num-cmp",
+ "num-traits",
+ "percent-encoding",
+ "referencing",
+ "regex",
+ "serde",
+ "serde_json",
+ "strum 0.28.0",
+ "unicode-general-category",
+ "uuid-simd",
+]
+
+[[package]]
+name = "jsonschema-regex"
+version = "0.60.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "107aeb6ff14b8deb5610096a8ce5c554ec89806b521147eaeb3cae05b07edb7a"
+dependencies = [
+ "regex-syntax",
+]
+
+[[package]]
+name = "jsonschema-value"
+version = "0.60.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e281d6b177bb4834f2ffd6f92aa0443cffe29c996b251c8d94eb6f456186feba"
+dependencies = [
+ "ahash",
+ "bytecount",
+ "fraction",
+ "getrandom 0.3.4",
+ "memchr",
+ "num-cmp",
+ "num-traits",
+ "serde_json",
+ "zmij",
+]
+
+[[package]]
 name = "keccak"
 version = "0.1.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2784,8 +2925,8 @@ dependencies = [
 
 [[package]]
 name = "kn-audit"
-version = "0.27.1"
-source = "git+https://github.com/kelta-io/kn-sdk-rust?tag=v0.27.1#651d27d6bb1763b38a7d3d73a784b7e5ead5cda6"
+version = "0.28.0"
+source = "git+https://github.com/kelta-io/kn-sdk-rust?tag=v0.28.0#34a222df1ab21cf1898e2fec2de2702d895351e3"
 dependencies = [
  "bytes",
  "futures",
@@ -2808,8 +2949,8 @@ dependencies = [
 
 [[package]]
 name = "kn-config"
-version = "0.27.1"
-source = "git+https://github.com/kelta-io/kn-sdk-rust?tag=v0.27.1#651d27d6bb1763b38a7d3d73a784b7e5ead5cda6"
+version = "0.28.0"
+source = "git+https://github.com/kelta-io/kn-sdk-rust?tag=v0.28.0#34a222df1ab21cf1898e2fec2de2702d895351e3"
 dependencies = [
  "base64 0.22.1",
  "p256",
@@ -2820,8 +2961,8 @@ dependencies = [
 
 [[package]]
 name = "kn-core"
-version = "0.49.0"
-source = "git+https://github.com/kelta-io/kn-core?tag=v0.49.0#db5e2c59ccaa66eaaf556215bdf30269d901a758"
+version = "0.51.0"
+source = "git+https://github.com/kelta-io/kn-core?tag=v0.51.0#e71487c197e62fe4203a80ca6f5a796bf1619f21"
 dependencies = [
  "async-nats",
  "axum",
@@ -2840,6 +2981,7 @@ dependencies = [
  "core-jobs",
  "core-metadata",
  "core-model",
+ "core-modules",
  "core-outbox",
  "core-protection",
  "core-query",
@@ -2881,8 +3023,8 @@ dependencies = [
 
 [[package]]
 name = "kn-db"
-version = "0.27.1"
-source = "git+https://github.com/kelta-io/kn-sdk-rust?tag=v0.27.1#651d27d6bb1763b38a7d3d73a784b7e5ead5cda6"
+version = "0.28.0"
+source = "git+https://github.com/kelta-io/kn-sdk-rust?tag=v0.28.0#34a222df1ab21cf1898e2fec2de2702d895351e3"
 dependencies = [
  "futures",
  "kn-config",
@@ -2898,8 +3040,8 @@ dependencies = [
 
 [[package]]
 name = "kn-edge"
-version = "0.6.11"
-source = "git+https://github.com/kelta-io/kn-edge?tag=v0.6.11#2cf58f14e700674f6f942142f426702c3983b144"
+version = "0.7.0"
+source = "git+https://github.com/kelta-io/kn-edge?tag=v0.7.0#005d82754462c5c3320d408db22cc73e09db9469"
 dependencies = [
  "async-trait",
  "axum",
@@ -2925,8 +3067,8 @@ dependencies = [
 
 [[package]]
 name = "kn-edge-core"
-version = "0.6.11"
-source = "git+https://github.com/kelta-io/kn-edge?tag=v0.6.11#2cf58f14e700674f6f942142f426702c3983b144"
+version = "0.7.0"
+source = "git+https://github.com/kelta-io/kn-edge?tag=v0.7.0#005d82754462c5c3320d408db22cc73e09db9469"
 dependencies = [
  "arc-swap",
  "aws-lc-rs",
@@ -2963,8 +3105,8 @@ dependencies = [
 
 [[package]]
 name = "kn-egress"
-version = "0.27.1"
-source = "git+https://github.com/kelta-io/kn-sdk-rust?tag=v0.27.1#651d27d6bb1763b38a7d3d73a784b7e5ead5cda6"
+version = "0.28.0"
+source = "git+https://github.com/kelta-io/kn-sdk-rust?tag=v0.28.0#34a222df1ab21cf1898e2fec2de2702d895351e3"
 dependencies = [
  "bytes",
  "futures",
@@ -2981,8 +3123,8 @@ dependencies = [
 
 [[package]]
 name = "kn-identity"
-version = "0.6.19"
-source = "git+https://github.com/kelta-io/kn-identity?tag=v0.6.19#a90062a46960028f8bc212d2a50def0f0620f7e2"
+version = "0.7.0"
+source = "git+https://github.com/kelta-io/kn-identity?tag=v0.7.0#07e7188206006e9b5d2b18bca1cd3fdc71119720"
 dependencies = [
  "argon2",
  "async-nats",
@@ -3001,6 +3143,7 @@ dependencies = [
  "kn-audit",
  "kn-config",
  "kn-db",
+ "kn-jose",
  "kn-jsonapi",
  "kn-nats",
  "kn-outbox",
@@ -3025,8 +3168,8 @@ dependencies = [
 
 [[package]]
 name = "kn-identity-admin"
-version = "0.6.19"
-source = "git+https://github.com/kelta-io/kn-identity?tag=v0.6.19#a90062a46960028f8bc212d2a50def0f0620f7e2"
+version = "0.7.0"
+source = "git+https://github.com/kelta-io/kn-identity?tag=v0.7.0#07e7188206006e9b5d2b18bca1cd3fdc71119720"
 dependencies = [
  "clap",
  "core-authz",
@@ -3054,8 +3197,8 @@ dependencies = [
 
 [[package]]
 name = "kn-jobs"
-version = "0.27.1"
-source = "git+https://github.com/kelta-io/kn-sdk-rust?tag=v0.27.1#651d27d6bb1763b38a7d3d73a784b7e5ead5cda6"
+version = "0.28.0"
+source = "git+https://github.com/kelta-io/kn-sdk-rust?tag=v0.28.0#34a222df1ab21cf1898e2fec2de2702d895351e3"
 dependencies = [
  "futures",
  "jiff",
@@ -3071,9 +3214,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "kn-jose"
+version = "0.28.0"
+source = "git+https://github.com/kelta-io/kn-sdk-rust?tag=v0.28.0#34a222df1ab21cf1898e2fec2de2702d895351e3"
+dependencies = [
+ "aws-lc-rs",
+ "base64 0.22.1",
+ "kn-config",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "url",
+]
+
+[[package]]
 name = "kn-jsonapi"
-version = "0.27.1"
-source = "git+https://github.com/kelta-io/kn-sdk-rust?tag=v0.27.1#651d27d6bb1763b38a7d3d73a784b7e5ead5cda6"
+version = "0.28.0"
+source = "git+https://github.com/kelta-io/kn-sdk-rust?tag=v0.28.0#34a222df1ab21cf1898e2fec2de2702d895351e3"
 dependencies = [
  "axum",
  "bytes",
@@ -3087,8 +3246,8 @@ dependencies = [
 
 [[package]]
 name = "kn-nats"
-version = "0.27.1"
-source = "git+https://github.com/kelta-io/kn-sdk-rust?tag=v0.27.1#651d27d6bb1763b38a7d3d73a784b7e5ead5cda6"
+version = "0.28.0"
+source = "git+https://github.com/kelta-io/kn-sdk-rust?tag=v0.28.0#34a222df1ab21cf1898e2fec2de2702d895351e3"
 dependencies = [
  "async-nats",
  "bytes",
@@ -3109,8 +3268,8 @@ dependencies = [
 
 [[package]]
 name = "kn-notify"
-version = "0.4.8"
-source = "git+https://github.com/kelta-io/kn-notify?tag=v0.4.8#522dfb9030e97ef53ff0e1933bb8979d1c656999"
+version = "0.4.10"
+source = "git+https://github.com/kelta-io/kn-notify?tag=v0.4.10#8f26a71e16879e24ab31e037b0213627a055a1b2"
 dependencies = [
  "async-nats",
  "axum",
@@ -3149,8 +3308,8 @@ dependencies = [
 
 [[package]]
 name = "kn-outbox"
-version = "0.27.1"
-source = "git+https://github.com/kelta-io/kn-sdk-rust?tag=v0.27.1#651d27d6bb1763b38a7d3d73a784b7e5ead5cda6"
+version = "0.28.0"
+source = "git+https://github.com/kelta-io/kn-sdk-rust?tag=v0.28.0#34a222df1ab21cf1898e2fec2de2702d895351e3"
 dependencies = [
  "bytes",
  "futures",
@@ -3169,8 +3328,8 @@ dependencies = [
 
 [[package]]
 name = "kn-rate"
-version = "0.27.1"
-source = "git+https://github.com/kelta-io/kn-sdk-rust?tag=v0.27.1#651d27d6bb1763b38a7d3d73a784b7e5ead5cda6"
+version = "0.28.0"
+source = "git+https://github.com/kelta-io/kn-sdk-rust?tag=v0.28.0#34a222df1ab21cf1898e2fec2de2702d895351e3"
 dependencies = [
  "serde",
  "serde_json",
@@ -3181,8 +3340,8 @@ dependencies = [
 
 [[package]]
 name = "kn-revocation"
-version = "0.27.1"
-source = "git+https://github.com/kelta-io/kn-sdk-rust?tag=v0.27.1#651d27d6bb1763b38a7d3d73a784b7e5ead5cda6"
+version = "0.28.0"
+source = "git+https://github.com/kelta-io/kn-sdk-rust?tag=v0.28.0#34a222df1ab21cf1898e2fec2de2702d895351e3"
 dependencies = [
  "async-nats",
  "futures",
@@ -3200,8 +3359,8 @@ dependencies = [
 
 [[package]]
 name = "kn-routes"
-version = "0.27.1"
-source = "git+https://github.com/kelta-io/kn-sdk-rust?tag=v0.27.1#651d27d6bb1763b38a7d3d73a784b7e5ead5cda6"
+version = "0.28.0"
+source = "git+https://github.com/kelta-io/kn-sdk-rust?tag=v0.28.0#34a222df1ab21cf1898e2fec2de2702d895351e3"
 dependencies = [
  "cedar-policy",
  "serde",
@@ -3212,8 +3371,8 @@ dependencies = [
 
 [[package]]
 name = "kn-service"
-version = "0.27.1"
-source = "git+https://github.com/kelta-io/kn-sdk-rust?tag=v0.27.1#651d27d6bb1763b38a7d3d73a784b7e5ead5cda6"
+version = "0.28.0"
+source = "git+https://github.com/kelta-io/kn-sdk-rust?tag=v0.28.0#34a222df1ab21cf1898e2fec2de2702d895351e3"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -3238,8 +3397,8 @@ dependencies = [
 
 [[package]]
 name = "kn-settings"
-version = "0.27.1"
-source = "git+https://github.com/kelta-io/kn-sdk-rust?tag=v0.27.1#651d27d6bb1763b38a7d3d73a784b7e5ead5cda6"
+version = "0.28.0"
+source = "git+https://github.com/kelta-io/kn-sdk-rust?tag=v0.28.0#34a222df1ab21cf1898e2fec2de2702d895351e3"
 dependencies = [
  "futures",
  "kn-config",
@@ -3257,8 +3416,8 @@ dependencies = [
 
 [[package]]
 name = "kn-telemetry"
-version = "0.27.1"
-source = "git+https://github.com/kelta-io/kn-sdk-rust?tag=v0.27.1#651d27d6bb1763b38a7d3d73a784b7e5ead5cda6"
+version = "0.28.0"
+source = "git+https://github.com/kelta-io/kn-sdk-rust?tag=v0.28.0#34a222df1ab21cf1898e2fec2de2702d895351e3"
 dependencies = [
  "kn-config",
  "opentelemetry",
@@ -3273,8 +3432,8 @@ dependencies = [
 
 [[package]]
 name = "kn-template"
-version = "0.27.1"
-source = "git+https://github.com/kelta-io/kn-sdk-rust?tag=v0.27.1#651d27d6bb1763b38a7d3d73a784b7e5ead5cda6"
+version = "0.28.0"
+source = "git+https://github.com/kelta-io/kn-sdk-rust?tag=v0.28.0#34a222df1ab21cf1898e2fec2de2702d895351e3"
 dependencies = [
  "kn-config",
  "minijinja",
@@ -3502,6 +3661,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "micromap"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c2a86d3146ed3995b5913c414f6664344b9617457320782e64f0bb44afd49d74"
+
+[[package]]
 name = "miette"
 version = "7.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3631,7 +3796,7 @@ version = "0.50.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7957b9740744892f114936ab4a57b3f487491bbeafaf8083688b16841a4240e5"
 dependencies = [
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -3644,12 +3809,41 @@ dependencies = [
 ]
 
 [[package]]
+name = "num"
+version = "0.4.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "35bd024e8b2ff75562e5f34e7f4905839deb4b22955ef5e73d2fea1b9813cb23"
+dependencies = [
+ "num-bigint",
+ "num-complex",
+ "num-integer",
+ "num-iter",
+ "num-rational",
+ "num-traits",
+]
+
+[[package]]
 name = "num-bigint"
 version = "0.4.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c89e69e7e0f03bea5ef08013795c25018e101932225a656383bd384495ecc367"
 dependencies = [
  "num-integer",
+ "num-traits",
+]
+
+[[package]]
+name = "num-cmp"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "63335b2e2c34fae2fb0aa2cecfd9f0832a1e24b3b32ecec612c3426d46dc8aaa"
+
+[[package]]
+name = "num-complex"
+version = "0.4.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "73f88a1307638156682bada9d7604135552957b7818057dcef22705b4d509495"
+dependencies = [
  "num-traits",
 ]
 
@@ -3665,6 +3859,27 @@ version = "0.1.47"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7ce2d95d4b3734dc35aa2f45e1aa22cd416814592a4f9d9205e11affd5b8e10b"
 dependencies = [
+ "num-traits",
+]
+
+[[package]]
+name = "num-iter"
+version = "0.1.46"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c92800bd69a1eac91786bcfe9da64a897eb72911b8dc3095decbd07429e8048b"
+dependencies = [
+ "num-integer",
+ "num-traits",
+]
+
+[[package]]
+name = "num-rational"
+version = "0.4.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f83d14da390562dca69fc84082e73e548e1ad308d24accdedd2720017cb37824"
+dependencies = [
+ "num-bigint",
+ "num-integer",
  "num-traits",
 ]
 
@@ -3790,6 +4005,12 @@ dependencies = [
  "rand 0.9.5",
  "thiserror 2.0.21",
 ]
+
+[[package]]
+name = "outref"
+version = "0.5.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1a80800c0488c3a21695ea981a54918fbb37abf04f4d0720c453632255e2ff0e"
 
 [[package]]
 name = "p256"
@@ -3960,7 +4181,7 @@ dependencies = [
  "rmp",
  "rmp-serde",
  "serde",
- "strum",
+ "strum 0.26.3",
  "tokio",
 ]
 
@@ -4004,8 +4225,8 @@ dependencies = [
  "serde_yaml",
  "sfv",
  "socket2",
- "strum",
- "strum_macros",
+ "strum 0.26.3",
+ "strum_macros 0.26.4",
  "tokio",
  "tokio-stream",
  "tokio-test",
@@ -4053,7 +4274,7 @@ dependencies = [
  "arrayvec 0.7.8",
  "async-channel",
  "flurry",
- "hashbrown 0.14.5",
+ "hashbrown 0.17.1",
  "log",
  "parking_lot",
  "rand 0.8.8",
@@ -4345,7 +4566,7 @@ dependencies = [
  "once_cell",
  "socket2",
  "tracing",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -4487,6 +4708,23 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.9",
+]
+
+[[package]]
+name = "referencing"
+version = "0.60.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f42818036d3b37cda6bd4c494543158a36e431cb717015ef7c93acc6ba214d3b"
+dependencies = [
+ "ahash",
+ "fluent-uri",
+ "getrandom 0.3.4",
+ "hashbrown 0.17.1",
+ "itoa",
+ "micromap",
+ "parking_lot",
+ "percent-encoding",
+ "serde_json",
 ]
 
 [[package]]
@@ -4648,7 +4886,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -4707,7 +4945,7 @@ dependencies = [
  "security-framework",
  "security-framework-sys",
  "webpki-root-certs",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -5491,7 +5729,16 @@ version = "0.26.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8fec0f0aef304996cf250b31b5a10dee7980c85da9d759361292b8bca5a18f06"
 dependencies = [
- "strum_macros",
+ "strum_macros 0.26.4",
+]
+
+[[package]]
+name = "strum"
+version = "0.28.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9628de9b8791db39ceda2b119bbe13134770b56c138ec1d3af810d045c04f9bd"
+dependencies = [
+ "strum_macros 0.28.0",
 ]
 
 [[package]]
@@ -5504,6 +5751,18 @@ dependencies = [
  "proc-macro2",
  "quote",
  "rustversion",
+ "syn 2.0.119",
+]
+
+[[package]]
+name = "strum_macros"
+version = "0.28.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ab85eea0270ee17587ed4156089e10b9e6880ee688791d45a905f5b1ca36f664"
+dependencies = [
+ "heck",
+ "proc-macro2",
+ "quote",
  "syn 2.0.119",
 ]
 
@@ -5572,7 +5831,7 @@ version = "1.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d8c27177b12a6399ffc08b98f76f7c9a1f4fe9fc967c784c5a071fa8d93cf7e1"
 dependencies = [
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -6131,6 +6390,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "uuid-simd"
+version = "0.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "23b082222b4f6619906941c17eb2297fff4c2fb96cb60164170522942a200bd8"
+dependencies = [
+ "outref",
+ "vsimd",
+]
+
+[[package]]
 name = "valuable"
 version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6147,6 +6416,12 @@ name = "version_check"
 version = "0.9.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
+
+[[package]]
+name = "vsimd"
+version = "0.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5c3082ca00d5a5ef149bb8b555a72ae84c9c59f7250f013ac822ac2e49b19c64"
 
 [[package]]
 name = "walkdir"
@@ -6300,7 +6575,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
