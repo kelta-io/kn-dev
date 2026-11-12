@@ -32,7 +32,7 @@ cd acceptance/api && npm ci && npx playwright test     # against a stack, with t
 npm run typecheck                                      # tsc --noEmit, as the acceptance workflow runs it
 ```
 
-The test stack is `compose.yaml` + `compose.test.yaml` (`CLAUDE.md` → Test stack); first access,
+The test stack is `compose.yaml` + `compose.test.yaml` (`.claude/docs/stacks.md` → Test stack); first access,
 the refresh client and the stack origin come from `platform/identity-first-access.sh`,
 `platform/identity-refresh-client.sh` and `scripts/stack-origin.sh`.
 

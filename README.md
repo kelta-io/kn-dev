@@ -12,7 +12,7 @@ agent guide, and (from Phase 0 step 2) the dev stack, the all-in-one build and
 | Path | What |
 |---|---|
 | [`ROADMAP.md`](ROADMAP.md) | The approved plan: architecture, stack, phases, gates, risks |
-| [`CLAUDE.md`](CLAUDE.md) | Agent guide for every `kn-*` repo: operating procedure, critical rules, pitfalls |
+| [`CLAUDE.md`](CLAUDE.md) | Agent guide for every `kn-*` repo: operating procedure, critical rules, pitfalls; the kn-dev topics (CI, `kn`, stacks, gate, distribution, acceptance, candidates) are in [`.claude/docs/`](.claude/docs/) |
 | [`inventory/`](inventory/) | Feature inventory: one row per feature of today's Kelta, generated from its code |
 | [`specs/`](specs/) | Slice specs, one per slice, written just before the slice is built |
 | [`spikes/`](spikes/) | Phase 0 spikes a–l: code, results and the verdict in each `RESULT.md` |

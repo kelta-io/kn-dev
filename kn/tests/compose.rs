@@ -218,9 +218,9 @@ fn the_issuer_base_is_under_a_path_on_the_one_published_port() {
     assert_eq!(services, ["kn", "kn-bootstrap"], "the test override adds a service");
 }
 
-/// `kn identity-client-secret` runs in a one-off container of `kn-bootstrap` (CLAUDE.md → Dev
-/// stack): it stores the secret's hash with identity's hash key, so `kn-bootstrap` has the key
-/// `kn` checks secrets with, and the test override changes neither.
+/// `kn identity-client-secret` runs in a one-off container of `kn-bootstrap`
+/// (`.claude/docs/stacks.md` → Dev stack): it stores the secret's hash with identity's hash key,
+/// so `kn-bootstrap` has the key `kn` checks secrets with, and the test override changes neither.
 #[test]
 fn kn_bootstrap_hashes_with_the_key_kn_checks() {
     let dev = load("compose.yaml");

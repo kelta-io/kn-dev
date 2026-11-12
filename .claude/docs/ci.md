@@ -1,0 +1,108 @@
+# CI templates
+
+Part of the kn-dev agent guide ([`CLAUDE.md`](../../CLAUDE.md)). If this file and the code disagree,
+trust the code and fix this file in the same PR.
+
+## CI
+
+Every Rust repo calls the org template [`.github/workflows/rust-ci.yml`](../../.github/workflows/rust-ci.yml)
+(spec p1/01): its `Rust` job on `kn-rust-runner` (homelab-argo `arc/values/kn-rust.yaml`), every
+other job on `kn-runner`:
+
+```yaml
+jobs:
+  ci:
+    uses: kelta-io/kn-dev/.github/workflows/rust-ci.yml@main
+    secrets: inherit
+```
+
+- **One required check:** `ci / Quality Gate`. A skipped job passes it; a failed or cancelled job
+  fails it, change detection included.
+- **Inputs:** `working-directory` (cargo workspace root, default `.`), `paths` (regex of changed
+  paths that run the Rust jobs, default every path), `semver-checks` (libraries: compare with the
+  latest `v*` tag), `test-timeout-minutes` (the Tests step's budget, compilation included: 1–45,
+  default 20; the Rust job's ceiling is 60), `run-ignored` (nextest's `--run-ignored` for the Tests step: `default`, or
+  `only` for a nightly caller, below), `postgres` (database tests, below), `nats` (tests that
+  need NATS with JetStream, below), `sql-guard-allow` (the one crate directory that may hold raw
+  SQL and the tenant binding: `crates/kn-db` in kn-sdk-rust, empty everywhere else), `image`,
+  `image-name` and `image-push` (the service image, below), `tag-tests` (tag runs, below).
+- **Jobs:** `Changes`; `Rust` (fmt, clippy `-D warnings`, nextest, doc tests, `cargo deny check`,
+  semver, and first the wiring checks: no `#[ctor]`, `linkme`, `inventory::submit!`,
+  `distributed_slice`; no `AssertSqlSafe`, `set_config`, `app.current_tenant_id` or `SET ROLE` in
+  Rust outside `sql-guard-allow`, spec p1/02 C6); `Image`; `Quality Gate`. Every job and run step
+  has a timeout.
+- **Tag runs:** a `v*` tag push of a commit already on `origin/main` skips `Rust` (its main push
+  ran it) and runs only `Changes`, `Image` and `Quality Gate`. A tag off `main` still runs `Rust`;
+  `tag-tests: true` always does.
+- **Test failure evidence:** nextest uses `--no-fail-fast` to report all failing cases in one
+  run. Every failure fails the check; existing timeouts and ignored-test policy still apply.
+- **Image cache integrity:** `kn/Dockerfile` locks the shared target cache for its entire
+  build-and-copy RUN and refreshes build-context inputs before Cargo (excluding the target
+  cache). This prevents cross-branch timestamps or concurrent cache writes from selecting a
+  stale local binary. Candidate source labels rely on this build integrity (p2/39).
+- **`image: true`** (spec p1/12, D4): the `Image` job builds the `Dockerfile` in
+  `working-directory` on every run that changes the Rust paths, and pushes it to
+  `ghcr.io/kelta-io/<image-name>` (default: the repo's name) per `image-push`: `tags` (default,
+  as ts-ci) pushes `:<version>` and `:<commit sha>` on a `v*` tag; `main` pushes `:<commit sha>` on
+  a push to `main` (kn-dev's `kn`). The caller adds `tags: ["v*"]` to its `push` trigger and
+  grants the job `permissions: { contents: read, packages: write }`: the template has no
+  top-level `permissions`, every other job narrows its token to `contents: read`, and `Image`
+  inherits the caller's. The images carry `org.opencontainers.image.source` and `.revision`
+  labels; the push step writes the digest to the job summary. Private crates reach the build
+  over SSH (below): the job loads every deploy key into an ssh-agent (`--ssh default`) and
+  forwards each one alone under its repo's name (`--ssh <repo>=<key>`), because a deploy key
+  reads one repo and GitHub takes the first key an agent offers. A service `Dockerfile` mounts
+  `type=ssh,id=<repo>,target=/run/kn-ssh/<repo>` for each private `kn-*` repo it builds with and
+  routes `https://github.com/kelta-io/<repo>` through that socket; locally it takes `--ssh
+  default` or the BuildKit secret `github_token` (kn-core's `Dockerfile` is the model).
+- **`postgres: true`** starts PostgreSQL 15 and PgBouncer (transaction mode, any database, any
+  role) on the node's Docker for the Tests step, creates `kn_platform` and the database
+  `kn_test`, and exports `DATABASE_URL` (the superuser on `kn_test`: the `sqlx::test` master),
+  `PGBOUNCER_URL` (host and port) and `SQLX_OFFLINE=true`. `kn_db::testing` gives each test
+  database the rest of the role contract (spec p1/02 §6). The containers end after 2 h even if
+  the job dies. Locally, `eval "$(scripts/test-db.sh up)"` runs the same step on your Docker;
+  `scripts/test-db.sh down` removes it. Each checkout or worktree you run it from has its own
+  cluster, and `up` replaces only that one; two sessions in one checkout each set their own
+  `KN_TEST_DB_KEY`.
+- **`nats: true`** starts NATS 2.11 with JetStream on the node's Docker for the Tests step and
+  exports `NATS_URL` (`nats://host:port`, no credentials). The container ends after 2 h even if
+  the job dies.
+- **Nightly suites:** a slow or Docker-heavy suite is `#[ignore]`d, so pull requests skip it, and
+  a second caller, `.github/workflows/nightly.yml` (`schedule` and `workflow_dispatch`, job
+  `nightly`, `run-ignored: only`), runs every ignored test of the workspace on `main`. Its
+  `nightly / Quality Gate` is not a required check. kn-sdk-rust's runs the kn-outbox crash suite
+  (spec p1/05 C1–C3).
+- **Private crates:** the job token cannot read other private repos. A repo that depends on
+  another `kn-*` repo holds the secret `KN_DEPLOY_KEYS`: for each dependency, a line with the
+  repo name, then a read-only deploy key of that repo (OpenSSH private key). The template maps
+  each key to its repo with `url.insteadOf`. New dependency: add a read-only deploy key to the
+  dependency's repo and append the pair to the consumer's secret. With `image: true`, the
+  service's `Dockerfile` also mounts the new repo's id (above).
+- `ci-template-selftest.yml` checks the gate logic of both templates, the SQL guard, the Postgres
+  steps, the NATS steps, the route-literal check, the `Image` job (each event's tags, the
+  deploy keys reaching a `Dockerfile` by repo name), actionlint and the timeout rule on every
+  change under `.github/`.
+
+Every TypeScript repo (kn-sdk-web, kn-shell) calls [`.github/workflows/ts-ci.yml`](../../.github/workflows/ts-ci.yml)
+(spec p1/11 Q15) the same way, `uses: kelta-io/kn-dev/.github/workflows/ts-ci.yml@main` with
+`secrets: inherit`, and has the same one required check, `ci / Quality Gate`:
+
+- **The repo has** (in `working-directory`): `.node-version` (Node 24), `package.json` with
+  `packageManager` (pnpm 10: corepack enables it in the TypeScript job; the Browser job installs it with npm, since the Playwright image has no corepack) and the root scripts `typecheck`, `test`
+  (`vitest run --coverage`), `build`, and `test:browser` with `browser: true`; `pnpm-lock.yaml`;
+  `biome.json`.
+- **Inputs:** `working-directory` (pnpm workspace root, default `.`), `paths` (regex of changed
+  paths that run the jobs), `browser` (run `test:browser` in `browser-image`, the pinned Playwright
+  image), `image` (build `Dockerfile` on every run; on a `v*` tag push
+  `ghcr.io/kelta-io/<repo>:<version>` and `:<sha>`: the caller grants `packages: write`),
+  `route-literal-dirs` (page-code directories where a path literal passed to `navigate(`, `to=` or
+  `href=` fails the build: pages link by route name).
+- **Jobs:** `Changes`; `TypeScript` (`pnpm install --frozen-lockfile`, `biome ci`, `typecheck`,
+  `test`, `build`, the route-literal check, `pnpm audit --prod --audit-level high`); `Browser`
+  (the checkout streamed into the Playwright container on the node's Docker; results uploaded on
+  failure); `Image`; `Quality Gate`. Every job and run step has a timeout.
+- **Private packages:** pnpm git dependencies on `kn-*` repos come through `KN_DEPLOY_KEYS`, as
+  for Rust: each key is mapped for the `https://github.com/`, `ssh://git@github.com/` and
+  `git@github.com:` forms of its repo. `Image` loads the keys into an ssh-agent and builds with
+  `--ssh default` and `--ssh <repo>=<key>`, so the `Dockerfile` fetches with
+  `RUN --mount=type=ssh`.
