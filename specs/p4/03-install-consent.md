@@ -1,19 +1,25 @@
 # P4.03 — Install, consent, upgrade, uninstall
 
-> **Status:** 🟡 Spec reviewed (Craig, 2026-11-11: "Auto-approve everything"; drafted
+> **Status:** ✅ Built 2026-11-12: kelta-io/kn-protocol#189 and #190 (the contracts);
+> kelta-io/kn-sdk-rust#76 (v0.28.1) and #77 (v0.28.2: the bounded tenant guard, B4);
+> kelta-io/kn-core#228 (unreleased: the next kn-core release carries it); the black-box case fixes
+> and this status in this spec's kn-dev PR. The 37 cases of `install-consent.spec.ts` and the
+> install-dependent cases of p4/02 passed on a local all-in-one Phase 4 test stack built from the
+> slice's kn-core (B12). Spec reviewed (Craig, 2026-11-11: "Auto-approve everything"; drafted
 > 2026-11-11). Security slice: the spec gets the reviewer bot, and its answers are in §9. Code PRs
 > touch security paths: kn-core `crates/core-modules/` (the install plan, the consent bound, the
-> install apply, the lifecycle notices, the calls to spec p4/02's principal functions),
-> `crates/core-api/src/modules/` (the `tenant-modules`, `tenant-module-plans` and
-> `tenant-module-applies` routes), `crates/core-wasm/` (binding rows written and deleted by the
-> apply), `crates/core-authz/` (`serviceGrantable: false` on four more permissions, the derived
-> grantable rule, the caller's grants read for the bound, a service profile's grants compiled only
-> while grantable) and `crates/core-metadata/src/actor.rs` (`PlatformWriter::MODULE_HOST`'s closed
-> scope). The apply route's `session-only` tag is a route row of kn-core's
-> package; kn-edge's `pat-no-session-only` policy enforces it unchanged. They merge on green under
-> rule 10's Phase 4 exception, and each PR body names the security paths it touches.
-> **Repos:** kn-core, kn-protocol, kn-dev (`acceptance/modules/`) · **Extractor session:** the
-> p4/03 extractor session, 2026-11-11 · **Implementer session:** —
+> install apply and its routes, the lifecycle notices, the calls to spec p4/02's principal
+> functions; B1), `crates/core-authz/` (`serviceGrantable: false` on four more permissions, the
+> derived grantable rule, the caller's grants read for the bound, a service profile's grants
+> compiled only while grantable, the module package's apply session), `crates/core-metadata/src/pipeline.rs`
+> and `crates/kn-core/src/module_signing/calls.rs`. `crates/core-wasm/` is p4/11's (B9), and
+> `PlatformWriter::MODULE_HOST`'s scope in `crates/core-metadata/src/actor.rs` is p4/02's,
+> unchanged. The apply route's `session-only` tag is a route row of kn-core's package; kn-edge's
+> `pat-no-session-only` policy enforces it unchanged. They merge on green under rule 10's Phase 4
+> exception, and each PR body names the security paths it touches.
+> **Repos:** kn-core, kn-protocol, kn-sdk-rust, kn-dev (`acceptance/modules/`) · **Extractor
+> session:** the p4/03 extractor session, 2026-11-11 · **Implementer session:** the p4/03
+> implementer session, 2026-11-11–12
 > **Reference:** `kelta-io/kelta` at `f0d4278`. Trust the code at that SHA over any doc. It shows
 > the jobs, not the shapes: Java compatibility is dropped (Craig, 2026-11-02).
 
@@ -325,33 +331,34 @@ tenant provider, which slice 07 builds. Each has its internal test below.
 
 ### Internal (unit and integration tests)
 
+As built (B10). The integration tests are kn-core `authz_it::module_installs::*`: they need core's
+router, authorization, settings, outbox, NATS and a module server (B3).
+
 | Rule | Test | Where |
 |---|---|---|
-| C1 | `core_modules::installs::it::one_install_per_module`, `::version_foreign_keys_restrict`, `::exactly_one_version_column_is_set`, `::principal_is_not_null`, `::status_is_one_generated_expression`; `kn_core::routes::tests::route_table` (the `PATCH` and the two `POST` routes, the apply route `session-only`) | kn-core integration |
-| C2, C13 | `core_modules::plan::tests::digest_vectors` (kn-protocol `module-plan-vectors.json`), `::caller_bound_blockers_are_not_in_the_digest`, `::counts_and_warnings_are_not_in_the_digest`, `::a_plan_writes_nothing` (no row, history, outbox or cache change) | kn-core |
-| C4 | `core_modules::api::it::apply_needs_oidc_in_core`, `::enable_needs_oidc_and_disable_admits_a_pat`, `::a_principal_never_holds_manage_modules`; `kn_edge_core::authz::tests::pat_and_missing_amr_are_refused_on_session_only` (existing, `crates/kn-edge-core/src/authz.rs`, now for the apply route) | kn-core, kn-edge |
-| C6, C7 | `core_modules::package::tests::records_files_are_config_items`, `::module_write_attribute_decides_package_types`, `::unmarked_types_are_refused` (`flows`, `scheduled-jobs`, `approval-processes`, the grant rows, `setting-values`), `::module_permissions_have_no_data_actions_or_copies`, `::module_permission_names_carry_the_module_prefix`, `::collections_files_and_record_data_are_refused`; `core_metadata::package::tests::core_permission_names_hold_no_double_underscore` | kn-core |
-| C7, C29 | `kn_core::modules_it::install::user_types_run_as_the_admin_and_host_types_as_module_host` (history `actor`, `change_source`, `apply_id`), `::module_host_writes_nothing_else`; `kn_core::modules_it::uninstall::removals_written_as_their_types_writer` | kn-core integration |
-| C8, C24 | `core_modules::package::tests::decisions_follow_provenance_decide` (create, adopt, update, keep, keep-modified, keep-deleted, conflict per owner kind), `::adopted_rows_are_kept_at_every_upgrade`, `::only_created_rows_are_own` | kn-core |
-| C9 | `kn_core::authz_it::modules::consent_bound_system_object_and_field_rules`, `::data_actions_cover_object_grants`, `::own_package_permissions_are_exempt`, `::adopted_rows_are_bounded`, `::grantable_rule_reads_write_permission_and_data_actions`, `::every_upgrade_bounds_every_grant`; `core_authz::bundle::tests::service_grants_compile_only_while_grantable` | kn-core integration |
-| C10 | `core_modules::contributors::tests::unsupported_lists_are_blockers_naming_the_list`, `::contributors_run_in_order_for_each_operation`, `::egress_and_credentials_are_consent_items` | kn-core |
-| C11 | `kn_core::modules_it::install::wasm_checks_are_blockers`, `::enable_reruns_check_declarations`, `::consent_states_reads_disclosure_and_guest_writable`, `::star_bindings_disclose_future_collections` | kn-core integration |
+| C1 | `kn_core::authz_it::module_installs::the_install_table_holds_its_invariants` (one install per module, both version foreign keys restrict, exactly one version column, `principal_id` not null, `status` one generated column); `kn_core::routes::tests::route_table` (the `PATCH` and the two `POST` routes, the apply route `session-only`) | kn-core integration |
+| C2, C13 | `core_modules::plan::tests::digest_vectors` (kn-protocol `module-plan-vectors.json`), `::the_assembly_builds_each_vectors_input`, `::counts_and_warnings_are_not_in_the_digest`; `kn_core::authz_it::module_installs::a_plan_writes_nothing` (no row, history, outbox or cache change) | kn-core |
+| C3 | `core_modules::plan::tests::requests_name_what_their_operation_needs` | kn-core |
+| C4 | `kn_core::authz_it::module_installs::apply_and_enable_need_oidc_and_disable_admits_a_pat`; `kn_edge_core::authz::tests::pat_and_missing_amr_are_refused_on_session_only` (existing, for the apply route) | kn-core, kn-edge |
+| C6, C7 | `core_modules::plan::tests::module_permission_names_carry_the_module_prefix`, `::module_permissions_have_no_data_actions_or_copies`, `::decisions_name_the_engine_actions`, `::host_types_are_the_catalogs` (B2); `core_metadata::pipeline::tests::module_host_writes_nothing_else`; `core_model::registry::tests::core_permission_names_hold_no_double_underscore` | kn-core |
+| C7, C15, C16, C17 | `kn_core::authz_it::module_installs::an_install_writes_package_principal_history_and_one_notice` (history `change_source` `APPLY` and `apply_id`, user rows as the admin and host rows as `MODULE_HOST`, provenance `module:<id>`, the principal created with the consented grants) | kn-core integration |
+| C8, C24 | `core_modules::plan::tests::decisions_name_the_engine_actions`, `::apply_counts_group_kept_rows`; `core_modules::installs::grants::tests::own_package_permissions_are_exempt` | kn-core |
+| C9 | `core_modules::installs::grants::tests::consent_bound_system_object_and_field_rules`, `::data_actions_cover_object_grants`, `::own_package_permissions_are_exempt`, `::grantable_rule_reads_write_permission_and_data_actions`, `::stored_grants_are_in_fixed_order`; `core_authz::service_grants::tests::service_grants_compile_only_while_grantable` | kn-core |
+| C10, C11 | `core_modules::contributors::tests::unsupported_lists_are_blockers_naming_the_list` (hooks, validators and `wasmComponents` until p4/11, B9), `::contributors_run_in_order_for_each_operation`, `::egress_and_credentials_are_consent_items`; `core_modules::plan::tests::egress_lists_the_base_url_host_first_once`, `::credentials_missing_are_warnings` | kn-core |
 | C12 | `core_modules::plan::tests::required_port_needs_an_enabled_or_distribution_provider` | kn-core |
-| C14 | `kn_core::modules_it::install::atomic_on_any_failure` (a failure injected after each write step, DDL included), `::recomputes_under_the_locks`, `::recompute_refusals_win_over_plan_stale`, `::principal_before_install_row`, `::withdrawn_before_the_read_is_refused`, `::deadline_and_lock_budget_are_enforced` (`SCHEMA_BUSY`), `::last_admin_check_runs` | kn-core integration |
-| C15, C16 | `kn_core::modules_it::install::history_rows_carry_the_apply_id`, `::history_is_apply_for_user_and_host_writes`, `::provenance_rows_record_module_key_version_and_hash`, `::unedited_module_rows_are_outside_config_plans_and_export` | kn-core integration |
-| C17 | `kn_core::modules_it::install::principal_created_after_package_with_consented_grants`, `::upgrade_sets_grants_in_the_same_transaction` | kn-core integration |
-| C18 | `kn_core::modules_it::install::bindings_written_for_active_or_pending_only_and_collection_versions_bumped`, `::uninstall_deletes_bindings_before_package_rows` | kn-core integration |
-| C19 | `kn_core::modules_it::install::config_event_on_every_change_and_status_settle`; `core_metadata::collections::it::tenant_modules_changed_reloads_user_collections` | kn-core integration |
-| C20 | `kn_core::quota::it::module_installs_quota` | kn-core integration |
-| C21 | `core_modules::status::tests::derivation_table` (every combination of `enabled`, `lastError`, `baseUrl`, `acknowledgedVersion`); `kn_core::modules_it::notices::failed_suspends_and_unbinds`, `::upgrade_stays_active_while_its_notice_is_in_flight` | kn-core |
-| C22 | `kn_core::modules_it::notices::enqueued_in_the_same_transaction`, `::one_job_per_install_at_a_time`, `::settle_enqueues_the_next`, `::transient_answers_retry_with_backoff_until_max_attempts`, `::permanent_answer_fails_installed_and_upgraded_only`, `::ack_is_a_compare_and_set_that_never_touches_enabled`, `::token_only_on_installed_upgraded_enabled`, `::held_while_disabled_and_sent_at_enable`, `::uninstall_supersedes_earlier_notices`, `::notice_rows_carry_their_payload`, `::no_lock_held_across_the_call`, `::timeout_is_enforced` | kn-core integration |
-| C23 | `kn_core::modules_it::lifecycle::disable_suspends_deletes_bindings_and_never_needs_the_module`, `::enable_and_disable_take_only_the_tenant_guard_and_the_row`, `::enable_reruns_tenant_checks_the_grantable_rule_and_the_bound`, `::enable_of_failed_requeues_its_notice`, `::enable_of_active_is_a_no_op` | kn-core integration |
-| C24, C25 | `core_modules::plan::tests::widening_table` (each widening kind), `::source_change_widens`, `::base_url_origin_change_widens`; `kn_core::modules_it::upgrade::kept_rows_keep_their_recorded_hash`, `::dropped_rows_deleted_or_orphaned`, `::disabled_stays_disabled` | kn-core |
-| C26 | `kn_core::modules_it::versions::delete_of_a_version_in_use_is_refused_for_both_stores`, `::registry_in_use_answers_without_a_count`, `::withdrawal_keeps_existing_installs`, `::downgrade_is_a_blocker` | kn-core integration |
-| C27, C28 | `core_modules::uninstall::tests::removal_reasons` (adopted, modified, unverifiable, has-data, in-use; the fixed point), `::history_counts_as_data`, `::permission_removal_cascades_grants_into_the_access_section`; `kn_core::modules_it::uninstall::remove_data_needs_allow_destructive`, `::counts_hidden_from_callers_who_cannot_read` | kn-core |
-| C29 | `kn_core::modules_it::uninstall::order_and_atomicity`, `::principal_grants_cleared_and_retired`, `::port_provider_in_use_is_a_blocker` | kn-core integration |
-| C30 | `kn_core::modules_it::install::two_concurrent_installs_install_once`, `::unique_violation_maps_to_already_installed`, `::upgrade_racing_disable_is_stale` | kn-core integration |
-| C31, C32 | `kn_core::modules_it::audit::each_change_is_audited`, `::refused_apply_is_audited_best_effort`; `kn_core::metrics::tests::module_metrics_have_no_tenant_label` | kn-core |
+| C14 | `kn_core::authz_it::module_installs::applies_recompute_under_the_locks_and_install_once` (`PLAN_STALE` with the current digest, `MODULE_ALREADY_INSTALLED`), `::a_late_failure_rolls_the_whole_apply_back` (a failure after the package's DDL leaves no row and no table), `::a_held_tenant_guard_bounds_the_apply_and_the_toggle` (`SCHEMA_BUSY`) | kn-core integration |
+| C18 | `core_modules::status::tests::bindings_run_for_active_and_pending_only` (the seam p4/11 writes the bindings through, B9) | kn-core |
+| C19 | `kn_core::authz_it::module_installs::disable_and_enable_send_their_notices_in_order` (a config event per change and per settle, `changedFields`) | kn-core integration |
+| C20 | `kn_core::authz_it::module_installs::module_installs_quota` | kn-core integration |
+| C21 | `core_modules::status::tests::derivation_table` (every combination of `enabled`, `lastError`, `baseUrl`, `acknowledgedVersion`), `::the_column_is_this_expression`; `kn_core::authz_it::module_installs::a_refused_installed_notice_fails_the_install` | kn-core |
+| C22 | `core_modules::installs::notices::tests::the_body_is_annex_c_and_the_row_carries_what_the_call_needs`, `::judged_maps_answers_and_call_errors`, `::only_installed_upgraded_and_enabled_carry_the_token`, `::last_errors_name_annex_d_codes`, `::the_job_timeout_covers_the_call_and_the_settle`; `kn_core::authz_it::module_installs::transient_answers_retry_until_max_attempts`, `::a_refused_installed_notice_fails_the_install`, `::disable_and_enable_send_their_notices_in_order` | kn-core |
+| C23 | `kn_core::authz_it::module_installs::disable_and_enable_send_their_notices_in_order` (disable suspends and needs no module; a repeated enable changes nothing), `::a_held_tenant_guard_bounds_the_apply_and_the_toggle` (the toggle takes the tenant guard under `config.apply.lock-timeout-ms`, B4) | kn-core integration |
+| C24, C25 | `core_modules::plan::tests::widening_table` (each widening kind), `::source_change_widens`, `::base_url_origin_change_widens`, `::ui_widens_when_its_bundle_changes`; `kn_core::authz_it::module_installs::an_upgrade_widens_and_sets_the_grants` | kn-core |
+| C26 | `kn_core::authz_it::module_installs::an_uninstall_retires_the_principal_and_frees_the_version` (`MODULE_VERSION_IN_USE` with `meta.tenantModule`, then `204`) | kn-core integration |
+| C27, C28 | `core_modules::uninstall::tests::removal_reasons` (adopted, modified, unverifiable, has-data, in-use; the fixed point), `::a_cascade_member_in_use_keeps_its_root`, `::a_refusal_outside_the_package_is_stuck`, `::rows_outside_the_package_are_never_kept_for_data`, `::history_counts_as_data`; `core_config::plan::tests::bundles::a_module_package_removal_takes_its_grant_rows` (B6); `kn_core::authz_it::module_installs::an_uninstall_keeping_data_removes_an_empty_collection_and_the_permission` | kn-core |
+| C29 | `kn_core::authz_it::module_installs::an_uninstall_retires_the_principal_and_frees_the_version` (removals as each type's writer with the apply id, grants cleared to `API_ACCESS`, the principal retired, consent records kept, `uninstalled` without a token); `MODULE_PORT_IN_USE` waits for slice 07 (B8) | kn-core integration |
+| C30 | `kn_core::authz_it::module_installs::applies_recompute_under_the_locks_and_install_once` (two concurrent applies: `201` and `409 MODULE_ALREADY_INSTALLED`, B5) | kn-core integration |
+| C31, C32 | `kn_core::authz_it::module_installs::*` (each change audited; `tenant-module.apply-refused` best effort); `core_modules::metrics::tests::module_metrics_have_no_tenant_label` | kn-core |
 | C33 | `core_settings::seed::tests::module_notice_settings_are_guards` | kn-core |
 
 ## 7. Contracts touched
@@ -668,3 +675,86 @@ Changes to other slices' contracts, for their owners:
 - **Slices 04–08:** each names its package types with `moduleWrite` (C7) and lifts its
   `MODULE_CAPABILITY_UNSUPPORTED` blocker. Slice 04 also adds its packaged permissions under the
   module prefix.
+
+## Build notes
+
+- **B1. Where the code is.** The status line first named `crates/core-api/src/modules/` for the
+  routes. The handlers are kn-core `crates/core-modules/src/installs/api.rs`, beside the plan
+  (`plan.rs`), the removals (`uninstall.rs`), the grants and the bound (`installs/grants.rs`), the
+  notices (`installs/notices.rs`), the status (`status.rs`), the contributors (`contributors.rs`),
+  the principal calls (`principals.rs`) and the counters (`metrics.rs`). Every response is the
+  generic read of `tenant-modules`, `tenant-module-plans` or `tenant-module-applies`, so slice 09
+  binds to the same documents. The p2/31 session of a module package is
+  `crates/core-authz/src/package_apply.rs`, and C9's grantable rule and its compile are
+  `crates/core-authz/src/service_grants.rs`.
+- **B2. Host types.** `core_config::bundle::Installed.host_types` carries C7's `moduleWrite: host`
+  types, so the engine writes those rows as `PlatformWriter::MODULE_HOST` and the rest as the
+  applying admin, each with the apply's id (C15, C29). The set is the catalog's
+  (`core_modules::plan::host_types`), not the version's files: an uninstall has no files, and an
+  upgrade may drop a type's last row, and each removal must still run as the writer that created
+  the row.
+- **B3. Where the integration tests live.** As in spec p4/01 B8, they are kn-core
+  `authz_it::module_installs::*`. A module call refuses a loopback or private address
+  (`NeverLocal`), so the tests serve the module on the machine's own non-loopback address and
+  resolve its name through the explicit seam `Wiring.module_lookup` (`call::egress_with` with a
+  `SharedLookup`). Production wires the system resolver.
+- **B4. C23's bounded guard.** The tenant guard had no bounded wait: behind a held apply or export, a
+  toggle waited the whole statement limit and failed as a `500`. kn-sdk-rust v0.28.2 adds
+  `TenantTx::export_write_guard_within` (kelta-io/kn-sdk-rust#77). Enable and disable take the
+  guard `ROW EXCLUSIVE` under `config.apply.lock-timeout-ms` through core-authz
+  `package_apply::tenant_guard`, and past it they answer `503 SCHEMA_BUSY` with `Retry-After` and
+  change nothing. The install row's `FOR UPDATE` is not bounded on its own. Once the guard is held,
+  only another toggle or a notice settle can hold the row, and only briefly.
+- **B5. C30's `409`.** p2/31 R30 admits an apply only when the tenant's served bundle is at the
+  authorization revision read under the locks. The second of two concurrent applies saw the
+  first's revision before its `ConfigChanged` had compiled, so it answered `503`. The module apply
+  admits through `config_plan::admit_converged`. It rolls the attempt back, waits for the bundle
+  (`TenantAuthorization::at_least`, spec p2/14 → Read-your-writes across replicas) and admits
+  again, within `config.apply.deadline-seconds`. The loser then recomputes and answers
+  `409 MODULE_ALREADY_INSTALLED`, as C30 says. The config apply keeps p2/31's `503`.
+- **B6. C27's grant cascade.** `profile-system-permissions.permissionName` restricts by design
+  (spec p2/08: an entry a grant names cannot be deleted). A module's removed permission was
+  therefore `in-use` by its own principal's grant and stayed. A module package's `Installed` sets
+  `grants_follow`. core-config's plan then adds to the removed row's cascade members the grant rows
+  (a `grants: true` collection's) that name it by a restricting reference. The apply deletes
+  them as it deletes every cascade member, and the access section lists them as `removed`. A
+  config bundle (spec p2/36) leaves `grants_follow` off and keeps the refusal.
+- **B7.** `set_grants(principal, [])` keeps `API_ACCESS`, spec p4/02's floor, so an uninstalled
+  principal holds only that, and then it is retired.
+- **B8.** `MODULE_PORT_IN_USE` (C29) has no code and no test. No tenant install provides a port
+  until slice 07 builds `provides` (C10).
+- **B9. Wasm seams for p4/11.** A version that declares hooks, validators or `wasmComponents` has
+  the blocker `MODULE_CAPABILITY_UNSUPPORTED` (`contributors::unsupported`), so C11's checks have
+  nothing to check yet. C18's rule that bindings run only for an `active` or `pending` install is
+  `Status::runs_bindings` (kn-core `status::tests::bindings_run_for_active_and_pending_only`). The
+  binding rows that read it are p4/11's.
+- **B10. Test map.** §6's internal names were the extractor's. The table there now lists the
+  built tests by rule. Two older kn-core tests follow this slice's changes:
+  `authz_it::lifecycle_builds::actual_replica_dispatchers_…` waits for the loader's profile read
+  by its text, which now selects `service_principal` (C9). `records_it::retention::each_predicate_uses_its_index`
+  plans with `retention.batch-size`'s minimum. With a batch of 1000, above the versions the history
+  cap pass estimates in a new tenant, a sort of them costs about the same as the index walk. This
+  slice's seed rows tipped the planner to the sort. A sweep's batch is far below a real tenant's
+  rows, as the minimum is below a new tenant's.
+- **B11. Two black-box cases corrected.**
+  - The C7 case's packaged collection definition is now complete. p4/01's structural check
+    refuses a definition without `displayName` and `table` (`422 INVALID_PACKAGE`) before any
+    plan sees the type.
+  - The C25/D9 case's two module spaces are on the fixture's one origin, so `widened` is empty:
+    C25 counts only an origin change. The case now checks that the bound still applies to an
+    upgrade that widens nothing.
+  - p4/02's `the users API shows the principal and refuses to edit it or its profile` first ran
+    with this slice. It sent the platform admin's edits of tenant A's principal to the platform
+    admin's own tenant, where the principal does not exist (`404`). A token reaches its own tenant
+    only, so the platform admin now installs a module in its own tenant and is refused there
+    (spec p4/02 C15: "by any caller, a platform admin included").
+- **B12. How the cases ran.** The four files of the built Phase 4 slices
+  (`install-consent.spec.ts`, `module-versions.spec.ts`, `platform-registry.spec.ts`,
+  `service-principals.spec.ts`: 100 cases) ran with `KN_PHASE=4` and `OIDC_ISSUER` set through
+  `acceptance/gate/env.sh kn-automation`, on a local all-in-one Phase 4 test stack. Its `kn` was
+  built from this slice's kn-core (kelta-io/kn-core#228) and p4/02's `kn` wiring, with the module
+  fixture on port 3389 through a forwarder container, because the host firewall drops 8443
+  (acceptance/modules README → firewall). `env.sh` unsets `KN_SLICES`, so at `KN_PHASE=4` every
+  Phase 4 slice counts as built: the module routes, module UI and wasm cases fail until their
+  slices are built, and the run lists the four files. All 100 passed, none skipped, with
+  `--retries=0`: p4/03's 37, p4/01's 47 and p4/02's 16.

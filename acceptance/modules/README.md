@@ -6,17 +6,18 @@ module routes, module UI and the wasm sandbox. Kelta Next only. Every case is de
 `forSlice('p4/NN')` (`support/slices.ts`, the same file as every suite's), so it is tagged `@p4-NN`
 and skips until the stack under test has built that slice.
 
-**Status (2026-11-11):** the module fixture and the cases of six specified slices, which skip
+**Status (2026-11-12):** the module fixture and the cases of six specified slices, which skip
 until each is built. Slice p4/01's 47 ([`specs/p4/01-manifest-registry.md`](../../specs/p4/01-manifest-registry.md),
 §6): `tests/module-versions.spec.ts` (a tenant admin's fetch by URL) and
 `tests/platform-registry.spec.ts` (the platform registry). p4/01 is built, and its 47 passed on a
 local all-in-one Phase 4 test stack (`KN_PHASE=4 KN_SLICES=p4/01`). Slice p4/02's 16
-(`tests/service-principals.spec.ts`; the 9 that need an install also wait for p4/03). Slice p4/03's
-37 ([`specs/p4/03-install-consent.md`](../../specs/p4/03-install-consent.md), §6):
+(`tests/service-principals.spec.ts`). Slice p4/03's 37
+([`specs/p4/03-install-consent.md`](../../specs/p4/03-install-consent.md), §6):
 `tests/install-consent.spec.ts` (the plan, consent and apply; lifecycle notices; enable, disable,
-upgrade and uninstall). Slice p4/06's 24 ([`specs/p4/06-module-routes.md`](../../specs/p4/06-module-routes.md),
-§6): `tests/module-routes.spec.ts` (module routes through the edge; the 23 that need an install also
-wait for p4/03), below. Slice p4/11's 19, below. Slice p4/08's 20 ([`specs/p4/08-module-ui.md`](../../specs/p4/08-module-ui.md),
+upgrade and uninstall). p4/03 is built, and its 37 passed with p4/01's 47 and p4/02's 16 on a local
+all-in-one Phase 4 test stack (spec p4/03 B12: `env.sh` unsets `KN_SLICES`, so the run lists these
+four files). Slice p4/06's 24 ([`specs/p4/06-module-routes.md`](../../specs/p4/06-module-routes.md),
+§6): `tests/module-routes.spec.ts` (module routes through the edge), below. Slice p4/11's 19, below. Slice p4/08's 20 ([`specs/p4/08-module-ui.md`](../../specs/p4/08-module-ui.md),
 §6): `tests/module-ui.spec.ts` (module UI files served from the app origin, the plan's UI checks,
 the module namespace, module components in the catalog and the UI manifest, and five browser
 cases). The other slice

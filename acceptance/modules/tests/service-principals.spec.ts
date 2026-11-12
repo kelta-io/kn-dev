@@ -139,9 +139,38 @@ async function installWith(
   fixture: ModuleFixture,
   label: string,
   grants: Parameters<typeof installFixtureModule>[3]['grants'],
+  client: Client = admin,
 ): Promise<FixtureInstall> {
   const space = fixture.space(label);
-  return installFixtureModule(request, admin, fixture, { space, grants, onCall: verifyingModule(fixture, space) });
+  return installFixtureModule(request, client, fixture, { space, grants, onCall: verifyingModule(fixture, space) });
+}
+
+/** The principal's profile id, from the user resource's `profileId` relationship. */
+function profileIdOf(user: Resource): string {
+  const profileData = user.relationships?.profileId?.data;
+  expect(isRecord(profileData), 'the principal has a profile').toBe(true);
+  return String((profileData as Record<string, unknown>).id);
+}
+
+/** `client`, in the principal's own tenant, cannot edit or delete the principal or its profile. */
+async function refusesEdits(
+  request: Parameters<typeof readJwks>[0],
+  client: Client,
+  principalId: string,
+  profileId: string,
+): Promise<void> {
+  expectError(
+    await update(request, client, `/api/users/${principalId}`, 'users', principalId, { firstName: 'x' }),
+    403,
+    'MANAGED_BY_MODULE',
+  );
+  expectError(await call(request, client, 'DELETE', `/api/users/${principalId}`), 403, 'MANAGED_BY_MODULE');
+  expectError(
+    await update(request, client, `/api/profiles/${profileId}`, 'profiles', profileId, { description: 'x' }),
+    403,
+    'MANAGED_BY_MODULE',
+  );
+  expectError(await call(request, client, 'DELETE', `/api/profiles/${profileId}`), 403, 'MANAGED_BY_MODULE');
 }
 
 test.describe('P4.02 service principals and signed calls', forSlice('p4/02'), () => {
@@ -494,28 +523,13 @@ test.describe('P4.02 service principals and signed calls', forSlice('p4/02'), ()
         expect(services.status, show(services)).toBe(200);
         expect(resourcesOf(services).map((entry) => entry.id)).toContain(install.principalId);
 
-        const profileData = user.relationships?.profileId?.data;
-        expect(isRecord(profileData), 'the principal has a profile').toBe(true);
-        const profileId = String((profileData as Record<string, unknown>).id);
+        const profileId = profileIdOf(user);
         const profile = await call(request, admin, 'GET', `/api/profiles/${profileId}`);
         expect(profile.status, show(profile)).toBe(200);
         expect(resourceOf(profile).attributes.servicePrincipal).toBe(true);
 
         // the principal and its profile are the module host's
-        for (const client of [admin, platformAdmin].filter((entry): entry is Client => entry !== null)) {
-          expectError(
-            await update(request, client, `/api/users/${install.principalId}`, 'users', install.principalId, { firstName: 'x' }),
-            403,
-            'MANAGED_BY_MODULE',
-          );
-          expectError(await call(request, client, 'DELETE', `/api/users/${install.principalId}`), 403, 'MANAGED_BY_MODULE');
-          expectError(
-            await update(request, client, `/api/profiles/${profileId}`, 'profiles', profileId, { description: 'x' }),
-            403,
-            'MANAGED_BY_MODULE',
-          );
-          expectError(await call(request, client, 'DELETE', `/api/profiles/${profileId}`), 403, 'MANAGED_BY_MODULE');
-        }
+        await refusesEdits(request, admin, install.principalId, profileId);
         // the profile cannot be given to anyone else
         if (member !== null) {
           const me = await call(request, member, 'GET', '/api/me');
@@ -533,6 +547,19 @@ test.describe('P4.02 service principals and signed calls', forSlice('p4/02'), ()
         expect(resourceOf(after).attributes).toMatchObject({ userType: 'SERVICE', status: 'ACTIVE' });
       } finally {
         await uninstallModule(request, admin, install);
+      }
+      // "by any caller, a platform admin included" (C15). A token reaches its own tenant only, so
+      // the platform admin installs the module in its own tenant and is refused there.
+      if (platformAdmin !== null) {
+        let own: FixtureInstall | null = null;
+        try {
+          own = await installWith(request, moduleFixture, 'p402-platform-users', [], platformAdmin);
+          const shown = await call(request, platformAdmin, 'GET', `/api/users/${own.principalId}`);
+          expect(shown.status, show(shown)).toBe(200);
+          await refusesEdits(request, platformAdmin, own.principalId, profileIdOf(resourceOf(shown)));
+        } finally {
+          await uninstallModule(request, platformAdmin, own);
+        }
       }
     });
 

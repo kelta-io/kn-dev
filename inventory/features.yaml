@@ -3398,7 +3398,8 @@
   notes: |
     Slice p4/01 does the registry half (module versions fetched once by URL and pinned by digest, the platform registry, the distribution's modules as seeded versions), p4/03 the tenant half (installed modules: install and consent, enable, disable, upgrade, uninstall; health is p4/04) and p4/09 the pages.
     built: slice p4/01 (kn-core `core-modules`: manifest v2, the fetch through kn-egress, the platform registry and a tenant's own versions, the module seed step `seed-module-registry`).
-    planned: slice p4/03
+    built: slice p4/03 (the tenant half: `tenant-modules` with its derived `status`, enable and disable as the kill switch, upgrade and uninstall through spec p2/31's engine, the lifecycle notices).
+    deferred: health, actions and provisioned resources of an install — slice p4/04 (spec p4/03 §1)
     planned: slice p4/09
 
 - id: core.modules.install-plan
@@ -3408,7 +3409,7 @@
   decisionSource: reviewed
   why: "manifest v1 → protocol v2 (scope + tier, per-capability runtime native|wasm|http, catalogs, settings definitions)"
   target: { repo: kn-core, phase: 4 }
-  status: partial
+  status: complete
   owns:
     - "endpoint:worker:POST /api/modules/plan"
     - "endpoint:worker:POST /api/modules/install"
@@ -3430,7 +3431,7 @@
     - "kn-acc:ui/tests/admin/integrations/modules.spec.ts › Modules › installs an external module by URL after reviewing its plan"
     - "kn-dev:acceptance/modules/tests/install-consent.spec.ts"
   notes: |
-    planned: slice p4/03
+    built: slice p4/03 (kn-core `core-modules`: the install plan with its consent and the caller's bound, the apply through spec p2/31's engine with provenance `module:<id>`, the upgrade that keeps tenant edits and asks consent again on widening, the uninstall plan).
 
 - id: core.modules.signing-jwks
   name: "Module assertion signing and JWKS"
