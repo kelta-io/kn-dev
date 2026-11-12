@@ -743,6 +743,29 @@ fn phase_three_split_core_reaches_notify_internal_listener() {
     }
 }
 
+/// Spec p4/02 C22: split core sends principal-token grants to kn-identity's internal listener,
+/// the address the edge reads its JWKS from. The value is a Phase 4 overlay, since a released
+/// Phase 3 kn-core refuses the unknown name.
+#[test]
+fn phase_four_split_core_reaches_identity_internal_listener() {
+    let four = load("compose.split.p4.yaml");
+    assert_eq!(four["x-kn-phase"], serde_json::json!(4));
+    assert_eq!(services(&four), ["kn-core"]);
+    assert_eq!(
+        four["services"]["kn-core"]["environment"]["KN_IDENTITY_INTERNAL_URL"],
+        load("compose.split.yaml")["services"]["kn-edge"]["environment"]["KN_IDENTITY_INTERNAL_URL"],
+        "core and the edge call the same identity internal listener"
+    );
+    for name in ["compose.split.yaml", "compose.split.p2.yaml", "compose.split.p3.yaml"] {
+        assert!(
+            load(name)["services"]["kn-core"]["environment"]
+                .get("KN_IDENTITY_INTERNAL_URL")
+                .is_none(),
+            "{name}: released Phase 1 to 3 kn-core images refuse KN_IDENTITY_INTERNAL_URL"
+        );
+    }
+}
+
 /// Fault observers extend the Phase1 file, so Phase2 bootstrap additions must be explicit.
 /// Compare every environment key rather than only the URL whose absence caused exit78.
 #[test]

@@ -1,8 +1,15 @@
 # P4.02 — Service principals and signed calls
 
-> **Status:** 🟡 Spec reviewed (Craig, 2026-11-11: "Auto-approve everything"; drafted
-> 2026-11-11). Security slice: the spec gets the reviewer bot, and its answers are in §9. Code PRs
-> touch security paths: kn-core `crates/core-modules/` (the key ring, the signer, the principal
+> **Status:** ✅ Built (2026-11-12). PRs: kn-sdk-rust [#75](https://github.com/kelta-io/kn-sdk-rust/pull/75)
+> (v0.28.0); kn-protocol [#180](https://github.com/kelta-io/kn-protocol/pull/180), #182, #184, #185, #186, #187,
+> [#188](https://github.com/kelta-io/kn-protocol/pull/188); kn-edge [#62](https://github.com/kelta-io/kn-edge/pull/62) (v0.7.0),
+> [#63](https://github.com/kelta-io/kn-edge/pull/63) (v0.7.1); kn-core [#217](https://github.com/kelta-io/kn-core/pull/217), #220, #222,
+> #223, #224 (v0.52.0), [#226](https://github.com/kelta-io/kn-core/pull/226) (v0.52.1); kn-identity
+> [#76](https://github.com/kelta-io/kn-identity/pull/76) (v0.7.0), #77, #78 (v0.7.1), #79 (v0.7.2); kn-shell
+> [#106](https://github.com/kelta-io/kn-shell/pull/106); kn-dev #513 and the `kn` wiring PR. The 7 black-box cases that need no install
+> pass on a local all-in-one stack (`KN_PHASE=4 KN_SLICES=p4/02`), and all 16 passed in slice p4/03's local run.
+> Spec reviewed (Craig, 2026-11-11: "Auto-approve everything"; drafted 2026-11-11). Security slice: the
+> spec gets the reviewer bot, and its answers are in §9. Code PRs touch security paths: kn-core `crates/core-modules/` (the key ring, the signer, the principal
 > lifecycle, the principal-token client), `crates/kn-core/src/module_signing.rs` and
 > `module_signing/` (the module JWKS, the admin routes, rotation and the `kn modules keys` runner),
 > `crates/kn-core/src/protection/module_keys.rs` (the keys in `kn protection`),
@@ -17,7 +24,7 @@
 > the security paths it touches.
 > **Repos:** kn-core, kn-identity, kn-edge, kn-sdk-rust, kn-protocol, kn-dev (`kn` wiring,
 > `acceptance/modules/`) · **Extractor session:** the p4/02 extractor session, 2026-11-11 ·
-> **Implementer session:** —
+> **Implementer session:** the p4/02 implementer session, 2026-11-11
 > **Reference:** `kelta-io/kelta` at `f0d4278`. Trust the code at that SHA over any doc. It shows
 > the jobs, not the shapes: Java compatibility is dropped (Craig, 2026-11-02).
 
@@ -118,7 +125,7 @@ module also wait for slice p4/03 (§6).
 
 | # | Change | Visible to a client? | Why |
 |---|---|---|---|
-| C6 | **`GET /api/modules/.well-known/jwks.json`**: route `core.modules.jwks` (`base: root`, `tenant: false`, `auth: public`, target `kn-core`). The `api` segment is already one the edge reserves (`edge.api`). It returns the public keys of the `module-call` ring (`next`, `current` and `previous`, when present) in this order. Each key has `kty` `EC`, `crv` `P-256`, `x`, `y`, `kid` (the RFC 7638 thumbprint), `use` `sig` and `alg` `ES256`, and no other member. Media type `application/jwk-set+json` (RFC 7517 §8.5), `Cache-Control: public, max-age=<modules.jwks.max-age-seconds>`, a strong `ETag`, and `304` to a matching `If-None-Match`. Core serves it from the in-memory ring, with no database read. `HEAD` answers the same headers. The `principal-grant` ring is never in it (C19). The edge's public-route admission applies (spec p2/18). The route is tenantless, so the edge resolves no tenant and signs no `Kn-Assertion` for it, and core serves it without one, as it serves `/actuator/health/**`; the route-table snapshot marks it unasserted. | yes | R2. Rule 2: a JWKS follows RFC 7517, not JSON:API. One set for every tenant, since tenancy is a claim (C8). The path is the draft's, so the issuer and the JWKS URL stay one configured value |
+| C6 | **`GET /api/modules/.well-known/jwks.json`**: route `core.modules.jwks` (`base: root`, `tenant: false`, `auth: public`, target `kn-core`, response-header profile `cacheable`). The `api` segment is already one the edge reserves (`edge.api`). It returns the public keys of the `module-call` ring (`next`, `current` and `previous`, when present) in this order. Each key has `kty` `EC`, `crv` `P-256`, `x`, `y`, `kid` (the RFC 7638 thumbprint), `use` `sig` and `alg` `ES256`, and no other member. Media type `application/jwk-set+json` (RFC 7517 §8.5), `Cache-Control: public, max-age=<modules.jwks.max-age-seconds>`, a strong `ETag`, and `304` to a matching `If-None-Match`. Core serves it from the in-memory ring, with no database read. `HEAD` answers the same headers. The `principal-grant` ring is never in it (C19). The edge's public-route admission applies (spec p2/18). The route is tenantless, so the edge resolves no tenant and signs no `Kn-Assertion` for it, and core serves it without one, as it serves `/actuator/health/**`; the route-table snapshot marks it unasserted. | yes | R2. Rule 2: a JWKS follows RFC 7517, not JSON:API. One set for every tenant, since tenancy is a claim (C8). The path is the draft's, so the issuer and the JWKS URL stay one configured value |
 
 ### The assertion
 
@@ -128,7 +135,7 @@ module also wait for slice p4/03 (§6).
 | C8 | **Claims.** `iss`: `{platform.public-base-url}/api/modules`. `aud`: the install's base URL (C9). `sub`: the install id. `tenant_id`, `tenant_slug`. `kpv`: `2`. `htm`: the request method, upper case. `htu`: the request URL (C9). `body_sha256`: C10. `hct`: the `Content-Type` value, present exactly when the call has a body. `idk`: the `Idempotency-Key` value, present exactly when the call carries one. `ath`: the base64url (unpadded) SHA-256 of the `Kn-Access-Token` value, present exactly when the call carries one (DPoP's `ath`, RFC 9449 §4.2). `iat`. `exp` = `iat + modules.assertion.lifetime-seconds`. `jti`: a random UUIDv4, new for each call. `caller` appears only when a user's action caused the call: `{sub, user_type, source}`, where `user_type` is `INTERNAL`, `PORTAL` or `SERVICE` and `source` is an open set: `initiator`, `run_as`, `owner`, absent off a flow. Slices 04–07 decide which calls set it. `caller` is information for the module and adds no authority: the call's token is the principal's, whoever caused it (X3 says how slice 04 checks the caller). Nothing else (but a route call's `route` claim, spec [p4/06](06-module-routes.md) C14): no grants, no settings, no token. Every module call in Phase 4 is tenant-scoped, so `tenant_id` is always present: the draft's platform-scope calls are not ported. `platform.public-base-url` becomes a guard setting (C27). While it is blank every module call fails with `MODULE_SIGNING_UNAVAILABLE`, and the startup task `module signing keys` warns once without gating readiness, since an install with no module needs no issuer. | yes (modules) | R1, R4. The draft's `aud` (the module id) names the module the manifest claims to be. With install by URL (Q1), two tenants' different modules can claim one id, so only the destination is unique. The draft's `act` is renamed `caller`: RFC 8693's `act` names the party a subject delegated to, and here the user did not delegate to the module. `hct`, `idk` and `ath` bind the headers that change what a call means: a captured call replayed inside its window cannot be sent with a new `Idempotency-Key`, another body type or another token |
 | C9 | **`aud` and `htu`.** Slice 01 normalizes the base URL once, when it stores a version (§5 X1): scheme and host lower-cased; IDNA A-labels; no userinfo, query or fragment; the default port dropped; no trailing slash; the path's percent-encoding kept as given. `htu` is the base URL, then the request path below it, then `?` and the query when there is one, exactly as written on the request line. Core sends that request line unchanged after signing. It never re-encodes, re-orders or drops a query parameter, and follows no redirect. Slices 04–06 build each path below the base URL from fixed segments and manifest keys; before signing, core refuses (`MODULE_CALL_INVALID`) a path with a `.` or `..` segment or an encoded `/` (`%2F`, `%5C`), so a call never leaves the base path, and `htu` is taken from the serialized URL that is sent. | yes (modules) | R1; the reference builds `htu` the same way (`ModuleHttpClient.java:281-282`, `:177-200`). Byte equality is the only comparison two independent implementations agree on |
 | C10 | **`body_sha256`** is the base64url (unpadded) SHA-256 of the body bytes as sent. With no body, it is the hash of the empty string. Core never sets `Content-Encoding` on a module call, so the bytes the module reads after removing the transfer coding are the bytes that were hashed. | yes (modules) | R1. The draft says base64url while today's SDK README says hex (`SDK/README.md:62`); this states one |
-| C11 | **The headers of a module call.** `Authorization: Bearer <assertion>`, `Kn-Access-Token: <principal token>` (C21), `Content-Type`, `traceparent` and `Idempotency-Key` (slices 04, 05). `Kn-Access-Token` goes only on calls that may use the API: actions, schedule runs, event deliveries, `provides` operations, `http` and `sse` route calls (spec [p4/06](06-module-routes.md) C14; a `ws` handshake gets none), and the `installed`, `enabled` and `upgraded` notices. A route call also passes the caller's request headers spec p4/06 C14 allows (an allowlist on a `required` route, a denylist on a `public` one). It never goes on a health check or on the `disabled` and `uninstalled` notices, so an install that gets no work holds no live token. Nothing else identifies the platform or a user. A call never carries `KN_INTERNAL_TOKEN`, a `Kn-Assertion`, a cookie or a user's token. `Authorization` and `Kn-Access-Token` are redacted in every log and span. Every module call goes through `kn-egress` (spec p3/05 C18, C22), registered versions' included: `https` only, the address checked on every connection because DNS can change after install, a private address only when its `host:port` is in `net.egress.allowed-hosts`, and loopback and link-local (`169.254.0.0/16`, `fe80::/10`) never, even when allowlisted. Slice 04 adds the per-install policy. A module call follows no redirect. The fetches of slice 01 carry neither header (R14). | yes (modules) | R5. A module is untrusted (Q1): it must receive nothing it could replay inside the platform, and a re-pointed host must not turn a signed call into a request to an internal address. Today every module request passes `ModuleHostGuard`, re-checked per request (`ModuleHttpClient.java:25-29`) |
+| C11 | **The headers of a module call.** `Authorization: Bearer <assertion>`, `Kn-Access-Token: <principal token>` (C21), `Content-Type`, `traceparent` and `Idempotency-Key` (slices 04, 05). `Kn-Access-Token` goes only on calls that may use the API: actions, schedule runs, event deliveries, `provides` operations, `http` and `sse` route calls (spec [p4/06](06-module-routes.md) C14; a `ws` handshake gets none), and the `installed`, `enabled` and `upgraded` notices. A route call also passes the caller's request headers spec p4/06 C14 allows (an allowlist on a `required` route, a denylist on a `public` one). It never goes on a health check or on the `disabled` and `uninstalled` notices, so an install that gets no work holds no live token. Nothing else identifies the platform or a user. A call never carries `KN_INTERNAL_TOKEN`, a `Kn-Assertion`, a cookie or a user's token. `Authorization` and `Kn-Access-Token` are redacted in every log and span. Every module call goes through `kn-egress` (spec p3/05 C18, C22), registered versions' included: `https` only, the address checked on every connection because DNS can change after install, a private address only when its `host:port` is in `net.egress.allowed-hosts`, and loopback and link-local (`169.254.0.0/16`, `fe80::/10`) never, even when allowlisted. An unlisted private address fails `DESTINATION_BLOCKED`; a listed host that resolves to loopback or link-local fails `UNREACHABLE` (as built: kn-egress's resolver refuses a local answer on every connection). Slice 04 adds the per-install policy. A module call follows no redirect. The fetches of slice 01 carry neither header (R14). | yes (modules) | R5. A module is untrusted (Q1): it must receive nothing it could replay inside the platform, and a re-pointed host must not turn a signed call into a request to an internal address. Today every module request passes `ModuleHostGuard`, re-checked per request (`ModuleHttpClient.java:25-29`) |
 | C12 | **Lifetime and replay.** `modules.assertion.lifetime-seconds` is 10–60, default 30. Core signs immediately before it sends. A retry is a new call with a new assertion and a new `jti`: an assertion is never reused, cached or queued. A module refuses a `jti` it has seen until `exp` plus its skew (M12). A retried operation is recognized by its `Idempotency-Key`, never by its `jti`, and `idk` is signed (C8), so the one replay each module replica may admit inside the window (M12) repeats the same key and the operation stays idempotent. | yes (modules) | R3. Today the platform has no replay protection of its own (`ModuleAssertionSigner.java:178-201`) |
 | C13 | **What a module must verify** is normative and published as kn-protocol vectors. It is listed under "Module verification" below. | yes (modules) | R3; the draft omits `jti` and the lifetime cap |
 
@@ -327,29 +334,29 @@ failures of tampered and expired calls are tested one check at a time.
 | C3, C25 | `kn_core::authz_it::module_signing::rotation_is_audited_with_its_trigger`, `::rotation_rows_refuse_edits_and_deletes` | kn-core integration |
 | C3 | `kn_core::cli::tests::modules_keys_rotate_exit_codes` (`0`, `1` too soon, `2` usage, `78` no field key) | kn-core |
 | C4 | `kn_core::authz_it::module_signing::every_replica_signs_with_current_after_the_broadcast`, `::a_replica_that_missed_a_rotation_signs_with_a_still_published_key`, `::serve_is_not_ready_without_both_rings`, `::the_startup_task_fills_rings_idempotently_under_the_lock`, `::migrate_writes_no_key` | kn-core integration |
-| C6 | `kn_core::authz_it::module_signing::answers_public_members_only`, `::no_database_read_per_request`, `::etag_and_304`, `::head_answers_the_same_headers`; `kn_core::routes::tests::route_table` (`core.modules.jwks` unasserted) | kn-core integration |
-| C7, C8, C10 | `core_modules::assertion::tests::vectors` (kn-protocol `module-call-vectors.json`), `::caller_only_when_set`, `::empty_body_hashes_the_empty_string`, `::hct_idk_and_ath_only_with_their_headers` | kn-core |
-| C8 | `kn_core::modules_it::calls::a_blank_public_base_url_fails_with_module_signing_unavailable` | kn-core integration |
-| C9 | `core_modules::url::tests::htu_is_the_request_line_byte_for_byte`, `::query_order_and_encoding_are_kept`, `::normalization_vectors`, `::dot_segments_and_encoded_slashes_are_refused` | kn-core |
-| C11 | `kn_core::modules_it::calls::a_call_carries_only_its_assertion_token_and_trace` (a recording server: no internal token, no `Kn-Assertion`, no cookie), `::no_redirect_is_followed`, `::headers_are_redacted_in_logs_and_spans`, `::the_token_goes_only_on_calls_that_may_use_the_api` (none on a health check or the `disabled` and `uninstalled` notices), `::every_call_goes_through_egress`, `::a_registered_module_resolving_to_a_denied_address_is_blocked` (loopback, link-local, an unlisted private address) | kn-core integration |
-| R14 | `kn_core::modules_it::fetch::a_fetch_carries_no_credential_and_follows_no_redirect` (slice 01's fetch, through the same recording server) | kn-core integration |
-| C12 | `kn_core::modules_it::calls::a_retry_signs_a_new_assertion` | kn-core integration |
+| C6 | `kn_core::authz_it::module_signing::answers_public_members_only`, `::no_database_read_per_request`, `::etag_and_304`, `::head_answers_the_same_headers`; `kn_core::routes::tests::route_table` (`core.modules.jwks` unasserted); `kn_core::edge::tests` (the route's profile `cacheable`); `kn_edge_core::headers::tests::cacheable_profile_leaves_caching_to_the_upstream`; kn-protocol `csp-contract.test.mjs › cacheable is the api profile without its caching headers` | kn-core integration, kn-edge, kn-protocol |
+| C7, C8, C10 | `core_modules::call::tests::vectors` (kn-protocol `module-call-vectors.json`), `::caller_only_when_set`, `::empty_body_hashes_the_empty_string`, `::hct_idk_and_ath_only_with_their_headers` | kn-core |
+| C8 | `kn_core::authz_it::module_calls::a_blank_public_base_url_fails_with_module_signing_unavailable` | kn-core integration |
+| C9 | `core_modules::call::tests::htu_is_the_request_line_byte_for_byte`, `::query_order_and_encoding_are_kept`, `::normalization_vectors`, `::dot_segments_and_encoded_slashes_are_refused` | kn-core |
+| C11 | `kn_core::authz_it::module_calls::a_call_carries_only_its_assertion_token_and_trace` (a recording server: no internal token, no `Kn-Assertion`, no cookie), `::no_redirect_is_followed`, `::headers_are_redacted_in_logs_and_spans`, `::every_call_goes_through_egress`, `::a_registered_module_resolving_to_a_denied_address_is_blocked` (loopback and link-local, allowlisted or not, and an unlisted private address); `core_modules::call::tests::the_token_goes_only_on_calls_that_may_use_the_api` (none on a health check or the `disabled` and `uninstalled` notices) | kn-core integration |
+| R14 | `core_modules::fetch::tests::no_ambient_credentials`, `::no_redirect` (slice 01's fetch, through its recording server) | kn-core |
+| C12 | `kn_core::authz_it::module_calls::a_retry_signs_a_new_assertion` | kn-core integration |
 | M1–M13 | `kn_jose::verify::tests::module_call_vectors` (every vector's expected result), `::alg_none_and_hs256_fail_before_key_lookup`, `::jwks_cache_unknown_kid_single_flight`, `::failed_refresh_with_unknown_kid_is_unavailable` | kn-sdk-rust |
-| C14 | `core_identity_data::users::tests::service_rows_have_no_email_or_username`, `::only_module_host_writes_service_rows`, `::lookup_never_matches_service` (spec p1/06 R19 kept), `::display_name_is_cut_and_cleaned`; `core_identity_data::internal::tests::principal_answers_service_rows`; `kn_identity::core_client::tests::principal_client_reads_a_service_row`; `kn_identity::revocation::tests::user_inactive_consumer_revokes_a_service_principal` | kn-core, kn-identity integration |
-| C15 | `core_authz::profiles::tests::a_service_profile_is_held_by_its_principal_only`, `::grant_rows_of_a_service_profile_refuse_every_api_writer`, `::a_platform_admin_cannot_edit_a_service_profile`, `::grant_cleanup_deletes_a_service_profiles_grant`; `kn_core::authz_it::config::a_plan_refuses_a_service_profile` | kn-core integration |
-| C15a | kn-protocol `manifest.v2` vectors (the `permissions` shape and each refusal); `core_modules::manifest::tests::permissions_shape`; `core_authz::catalog::tests::service_grantable_defaults_and_seeds` | kn-protocol, kn-core |
-| C15 | `kn_core::authz_it::modules::a_principal_write_is_field_secured_owner_scoped_and_historied` | kn-core integration |
-| C16 | `kn_core::modules_it::principals::create_suspend_resume_retire`, `::a_retired_principal_never_resumes`, `::set_grants_recompiles_the_bundle` | kn-core integration |
+| C14 | `kn_core::authz_it::module_principals::service_rows_have_no_email_or_username`, `::only_module_host_writes_service_rows`, `::lookup_never_matches_service` (spec p1/06 R19 kept), `::principal_answers_service_rows`; `core_identity_data::users::tests::display_name_is_cut_and_cleaned`; `kn_core::tenancy::it::service_user_update_and_delete_refused`; `kn_identity::core_client::tests::principal_client_reads_a_service_row`; `kn_identity::service_token::tests::user_inactive_consumer_revokes_a_service_principal`; `kn_identity::it::delivery::no_invitation_reset_or_claim_link_reaches_a_service_principal` (a command by user id) | kn-core, kn-identity integration |
+| C15 | `kn_core::authz_it::module_principals::a_service_profile_is_held_by_its_principal_only`, `::grant_rows_of_a_service_profile_refuse_every_api_writer`, `::a_platform_admin_cannot_edit_a_service_profile`, `::grant_cleanup_deletes_a_service_profiles_grant`, `::a_plan_refuses_a_service_profile` | kn-core integration |
+| C15a | kn-protocol `schemas/module/examples/`: `valid/with-permissions`, `invalid/permissions-api-access` (`apiAccessImplied`), `invalid/permissions-duplicate-collection`, `invalid/permissions-duplicate-field` (`unique`), run by `scripts/validate.mjs` and `core_modules::manifest::tests::annex_d_fixtures`; `core_modules::manifest::tests::permissions_shape` (every bound and refusal); `core_model::registry::tests::service_grantable_defaults_and_seeds` | kn-protocol, kn-core |
+| C15 | `kn_core::authz_it::module_principals::a_principal_write_is_field_secured_owner_scoped_and_historied` | kn-core integration |
+| C16 | `kn_core::authz_it::module_principals::create_suspend_resume_retire`, `::a_retired_principal_never_resumes`, `::set_grants_recompiles_the_bundle`; `core_modules::principals::tests::grant_names_list_each_grant_once_without_api_access` | kn-core integration |
 | C17 | `kn_core::quota::it::service_users_count_toward_no_user_quota` | kn-core |
-| C18 | `kn_core::authz_it::modules::a_principal_cannot_mint_a_pat_for_another_user` (both mint routes, with `MANAGE_USERS` held by grant and by data action), `kn_edge_core::authz::tests::credential_issuance_admits_oidc_only`, `kn_identity::claim::tests::a_service_caller_cannot_issue_links_invitations_or_resets`, `kn_core::authz_it::modules::a_principal_cannot_create_a_pat`, `::a_principal_cannot_hold_platform_admin`, `::amr_service_is_bound_by_every_pat_rule` (destructive config consent and its PAT opt-in, guard settings, `core-settings` `api.rs`), `::a_principal_cannot_open_the_realtime_socket` | kn-core integration |
-| C19 | `kn_identity::oidc::token::tests::jwt_bearer_is_unsupported_on_the_public_endpoint`, `::discovery_does_not_advertise_jwt_bearer`; `kn_identity::service_token::tests::needs_the_internal_token`, `::refuses_scope_and_unknown_parameters` | kn-identity |
+| C18 | `kn_core::authz_it::module_principals::a_principal_cannot_mint_a_pat_for_another_user` (both mint routes, with `MANAGE_USERS` held by grant and by data action), `::a_principal_cannot_create_a_pat`, `::a_principal_cannot_hold_platform_admin`, `::a_principal_cannot_open_the_realtime_socket`; `kn_core::authz_it::modules::amr_service_is_bound_by_every_pat_rule` (destructive config consent and its PAT opt-in, guard settings, `core-settings` `api.rs`); `kn_core::authz_it::pats::service_user_cannot_hold_a_token`; `kn_core::authz_it::owner_guest::service_is_decided_like_internal`; `kn_edge_core::authz::tests::credential_issuance_admits_oidc_only`; `kn_identity::it::delivery::signed_pat_or_service_origin_is_refused_before_core_or_target_on_every_issuance_and_work_route` (claim links, invitations, resets and delivery work, `amr` `pat` and `service`) | kn-core, kn-edge, kn-identity integration |
+| C19 | `kn_identity::oidc::token::tests::jwt_bearer_is_unsupported_on_the_public_endpoint`, `::discovery_does_not_advertise_jwt_bearer`; `kn_identity::service_token::tests::needs_the_internal_token`, `::refuses_scope_and_unknown_parameters`; `kn_identity::internal::tests::route_table_is_the_key_set_and_the_service_token_grant` | kn-identity |
 | C20 | `kn_identity::service_token::tests::refuses_wrong_typ_alg_crit_iss_aud_lifetime_and_skew`, `::refuses_a_module_call_assertion` (a `module-call` key and `typ`), `::refuses_a_replayed_jti`, `::refuses_an_inactive_retired_or_non_service_principal`, `::refuses_a_tenant_id_that_is_not_the_tenant_of_aud`, `::a_mint_racing_a_suspend_never_outlives_it` (both orders), `::iat_is_the_databases_clock`, `::unknown_kid_refreshes_once`, `::failed_refresh_is_temporarily_unavailable`, `::core_lookup_failure_is_503`; `kn_identity::core_keys::tests::config_changed_refetches_and_drops_a_discarded_kid`, `::fetch_has_a_deadline_and_a_cap` | kn-identity integration |
 | C21 | `kn_identity::service_token::tests::claims` (no `email`, `auth_method` `service`, `client_id` `kn-module-host`, `aud` `I/api`, lifetime), `::records_a_grant_and_grant_token` (one grant per principal, one `grant_token` per mint), `::no_id_or_refresh_token`, `::cleanup_deletes_expired_service_token_rows`; `kn_identity::clients::tests::kn_module_host_is_reserved` | kn-identity |
-| C22 | `kn_core::modules_it::tokens::reuses_until_half_life`, `::one_request_in_flight_per_install`, `::dropped_on_principal_invalidation`, `::a_failed_request_fails_the_call_transiently_without_sending_it`, `::timeout_is_enforced` | kn-core integration |
+| C22 | `kn_core::authz_it::module_tokens::the_grant_request_is_signed_with_the_principal_grant_key`, `::reuses_until_half_life`, `::one_request_in_flight_per_install`, `::dropped_on_principal_invalidation`, `::a_failed_request_fails_the_call_transiently_without_sending_it`, `::timeout_is_enforced`, `::nothing_is_cached_until_invalidations_are_followed` | kn-core integration |
 | C22 | `kn/tests/modules.rs › core_mints_a_principal_token_through_the_loopback_listener` (`kn serve`; `KN_IDENTITY_INTERNAL_URL` refused) | kn integration |
 | C23 | `kn_service::assertion::tests::amr_service_round_trips`; `kn_edge_core::jwt::tests::auth_method_service_needs_a_service_principal`, `::auth_method_internal_refuses_a_service_principal`; `kn_edge_core::authz::tests::session_only_admits_oidc_only`; `kn_edge_core::pipeline::tests::a_service_token_is_refused_on_session_only_and_forwarded_as_amr_service`; `kn_edge_core::audit::coalesce::tests::service_is_labelled_service` | kn-sdk-rust, kn-edge |
-| C24 | `kn/tests/modules.rs › a_suspended_principals_token_is_refused_at_the_edge` (marker within 2 s, then the `statusChangedAt` rule), `› resume_revives_no_token` | kn integration |
-| C25 | `kn_core::modules_it::principals::lifecycle_is_audited`; `kn_identity::service_token::tests::issues_are_audited_once_per_window_with_repeats` | kn-core, kn-identity |
+| C24 | `kn_core::authz_it::module_principals::suspend_and_retire_enqueue_principal_inval`; `kn/tests/modules.rs › a_suspended_principals_token_is_refused_at_the_edge` (marker within 2 s, then the `statusChangedAt` rule), `› resume_revives_no_token` | kn integration |
+| C25 | `kn_core::authz_it::module_principals::lifecycle_is_audited`; `kn_identity::service_token::tests::issues_are_audited_once_per_window_with_repeats` | kn-core, kn-identity |
 | C27 | `core_settings::seed::tests::module_settings_are_guards`; `kn_identity::settings::tests::service_token_settings_are_guards` | kn-core, kn-identity |
 
 ## 7. Contracts touched
@@ -460,3 +467,87 @@ The reviewer bot's findings (kn-dev#506 comment 6806921355) and where each is an
 | m13 hand-offs | X5 (`(signer, purpose, state)`, the edge's private keys stay in the edge, never its `Kn-Assertion` key), X4 (payloads pass the principal's read authorization and field security), X8 (Phase 7's conversion) |
 | m14 test map gaps | §6 (the command's exit codes, R14, `HEAD`, egress, kn-identity's `ConfigChanged` drop, the mint/suspend race, `tenant_id`/`aud`); `HEAD` was already in the black-box `cacheable` case; §8 (the rows stay yellow until slice p4/03) |
 | m15 rule 10 and CODEOWNERS | kn-dev `CLAUDE.md` rule 10 (this PR: the JWKS handler, the `modules keys` runner, `core-identity-data`'s `signin.rs`, `users.rs`, `pats.rs`, kn-sdk-rust `kn-service/src/assertion.rs`), §8 (the CODEOWNERS lines) |
+
+## 10. Build notes
+
+Design calls the build made where the spec left a question open, and the build's departures.
+Each is reflected in the text and test map above.
+
+- **B1. Test paths.** The integration tests live in kn-core's `authz_it` harness:
+  `authz_it::module_signing`, `::module_calls`, `::module_tokens` and `::module_principals`, not
+  `modules_it::*`. The signer and URL rules are `core_modules::call::tests` (one module, `call`,
+  holds C7–C12). Slice p4/01's fetch carries R14 (`core_modules::fetch::tests`).
+- **B2. Egress (C11).** An unlisted private address fails `DESTINATION_BLOCKED`. A listed host that
+  resolves to loopback or link-local fails `UNREACHABLE`: `core_modules::call` connects through
+  kn-egress with a resolver (`NeverLocal`) that refuses a local answer on every connection, and
+  `target` refuses an address literal.
+- **B3. Manifest keys (C15a).** JSON Schema cannot state "one `objects` entry per collection, one
+  `fields` entry per field, no `API_ACCESS`". They are manifest code checks: `unique` at the
+  repeated entry's `collection` or `field`, and the new constraint code `apiAccessImplied` at
+  `/permissions/system/<n>` (kn-protocol #186, kn-core #224).
+- **B4. `SERVICE` rows (C14, C16).**
+  - A `SERVICE` row has no email and no username (`(user_type='SERVICE') = (email IS NULL)`).
+  - It is `ACTIVE` or `INACTIVE`; `retired_at` is set only on an `INACTIVE` `SERVICE` row.
+  - The display name is in `firstName`, falling back to the module id.
+  - A row is never deleted, not even by the module host.
+  - A trigger refuses any change into or out of `SERVICE`, and another refuses a platform-admin
+    grant to a `SERVICE` user.
+  - The lifecycle audits with the actor `system`, correlated by the install request.
+  - kn-identity also reads the row directly through `core-identity-data` (the delivery fence's
+    target, the claim mint), where `email` is now `Option<String>`. `fence::Current::recipient()`
+    gives it, and every sender, login comparison and password-policy check refuses on `None` as
+    it does on an ineligible target, so it never sends to or compares with an empty address.
+- **B5. Service profile writers (C15).** Besides `PlatformWriter::MODULE_HOST`, only
+  `GRANT_CLEANUP` and `DEFINITIONS` may write a service profile's grants, and only to delete them.
+  `DEFINITIONS` covers the delete that follows a deleted field.
+- **B6. `serviceGrantable` (C15a).** The lifecycle functions check only that each name exists and
+  is not platform-only; slice p4/03 refuses `serviceGrantable: false` at consent. The previous
+  content-hash rule leaves out system-maintained fields added after it
+  (`core_metadata::provenance::NEWER_THAN_THE_LEGACY_RULE`: `profiles.servicePrincipal`,
+  `users.retiredAt`), so a hash recorded under it still reads as unedited.
+- **B7. Realtime socket (C18).** The edge answers `403` (C23). Behind it, core answers `401`,
+  because kn-service accepts a socket credential only with `amr` `oidc`.
+- **B8. The grant at kn-identity (C19–C21, C25).**
+  - Another `grant_type` at the internal endpoint is `invalid_request`.
+  - A missing or wrong internal token is `401 invalid_client` with `WWW-Authenticate: Bearer`.
+  - The mint locks the user and takes `iat` from the database clock after the lock. A mint whose
+    `iat` falls before `statusChangedAt` answers `503`.
+  - A live grant created before `statusChangedAt` is revoked and replaced.
+  - Refusals are not audited (a `security` log line and a metric). `service-token.issued` is
+    coalesced, with one closing event per window.
+  - Expired rows are cleaned up hourly (a fixed interval).
+  - A refetch of core's keys that fails on `reloaded` only logs.
+  - Extra tests: `kn_identity::internal::tests::route_table_is_the_key_set_and_the_service_token_grant`
+    and `kn_identity::core_client::tests::principal_client_reads_a_service_row`.
+  - kn-identity's existing `amr != Oidc` checks refuse `service` on claim links, invitations,
+    resets and delivery work. The PAT test covers both (kn-identity #77).
+- **B9. `kn` (C22, C3).**
+  - `ServeConfig::core_outbound` exposes the outbound values `services` hands core, so
+    `kn/tests/modules.rs` mints through exactly what `kn serve` wires.
+  - `kn modules keys rotate` is embedded like `kn protection`.
+  - C24's `statusChangedAt` case runs on a second `kn serve` replica started after the marker is
+    purged: an edge never ends a marker early, so only a replica that never saw it shows the rule
+    alone. The edge compares `iat` and `statusChangedAt` in whole seconds.
+- **B10. Staging.** homelab-argo `kelta-next-staging/`'s `namespace-only` NetworkPolicy already
+  admits kn-core to kn-identity's `8081`. Its `kn-core` Deployment needs
+  `KN_IDENTITY_INTERNAL_URL` (`http://kn-identity:8081`) with the Phase 4 image bump: a Phase 4
+  split `kn-core serve` exits `78` without it (`compose.split.p4.yaml` does the same for the split
+  stack).
+- **B11. `/api/me` (C14).** A `SERVICE` caller's `email` is null in both `principal.v1` schemas
+  (kn-protocol #185 for the internal one, #187 for `GET /{slug}/api/me`); kn-shell already falls
+  back when it is missing.
+- **B12. The JWKS through the edge (C6).** The edge sets its route's response-header profile on
+  every answer, and the default profile `api` holds `Cache-Control: no-store`. So the JWKS lost
+  its `public, max-age` at the edge. Core's own tests had not caught this: they call core directly.
+  The black-box case caught it on a local all-in-one stack. `edge.response-headers` now seeds
+  `cacheable`, the `api` headers without `Cache-Control` and `Pragma`, for a public answer that
+  sets its own caching (kn-protocol #188, kn-edge module 1.1.0; kn-edge #63). The route names it
+  (kn-core #226). An operator's stored profiles that lack `cacheable` fall back to `api`, so a
+  module then refetches the set on each unknown `kid` (M3) instead of caching it.
+- **B13. Open, for later slices.**
+  - `MANAGE_MODULES` (slice p4/01) is not among C15a's non-grantable permissions; slice p4/03
+    decides whether it is.
+  - Adding a defaulted column to a package collection (`permission.service_grantable` here,
+    `setup_grade` in 0046) changes the stored hash of tenant rows installed before it, so they read
+    as `KEEP_MODIFIED`. A generic fix is a separate change.
+  - C17's pickers list only `INTERNAL` and `PORTAL` users: kn-shell's part.

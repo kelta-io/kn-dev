@@ -154,7 +154,7 @@ class ComposePhaseTest(unittest.TestCase):
             'compose.p3.test.yaml', 'compose.p3.gate.yaml', 'compose.p4.test.yaml', 'compose.p4.gate.yaml'])
         self.assertEqual(d.gate_stack_files(d.ROOT, 'split', 4)[6:], [
             'compose.split.p3.yaml', 'compose.split.p3.test.yaml', 'compose.p3.gate.yaml',
-            'compose.split.p4.test.yaml', 'compose.split.p4.gate.yaml'])
+            'compose.split.p4.yaml', 'compose.split.p4.test.yaml', 'compose.split.p4.gate.yaml'])
 
     def test_a_phase_overlay_without_its_marker_is_refused(self):
         self.phase_three_overlays()

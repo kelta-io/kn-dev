@@ -10,6 +10,7 @@ use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
 use kn_core::cli::{EventsCommand, OutboxCommand, RateAdmissionCommand, StreamsCommand};
+use kn_core::module_signing::cli::ModulesCommand;
 use kn_core::protection::ProtectionCommand;
 
 use crate::config_export::ConfigCommand;
@@ -60,6 +61,12 @@ pub enum Command {
         /// What to do.
         #[command(subcommand)]
         command: ProtectionCommand,
+    },
+    /// kn-core's module signing keys (spec p4/02 C3): `modules keys rotate`.
+    Modules {
+        /// What to do.
+        #[command(subcommand)]
+        command: ModulesCommand,
     },
     /// kn-identity's `bootstrap` and `identity-client-secret`.
     #[command(flatten)]
@@ -117,6 +124,7 @@ pub fn main() -> ExitCode {
         Command::Streams { command } => kn_core::cli::streams_with(crate::BUILD.name, command, crate::DECLARED_VARS),
         Command::RateAdmission { command } => kn_core::cli::rate_admission_with(command, crate::DECLARED_VARS),
         Command::Protection { command } => kn_core::protection::protection_with(command, crate::DECLARED_VARS),
+        Command::Modules { command } => kn_core::module_signing::cli::modules_with(command, crate::DECLARED_VARS),
         Command::Identity(command) => command.run(),
         Command::Config { command } => command.run(),
     }

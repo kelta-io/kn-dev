@@ -29,16 +29,16 @@ axum = { version = "0.8.9", default-features = false, features = ["http1", "toki
 base64 = "0.22"
 clap = { version = "4.6", default-features = false, features = ["derive", "error-context", "help", "std", "usage"] }
 # `kn config export`: the tree's verification (spec p2/20).
-core-config-tree = { git = "https://github.com/kelta-io/kn-core", tag = "v0.51.0" }
+core-config-tree = { git = "https://github.com/kelta-io/kn-core", tag = "v0.52.1" }
 kn-config = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.28.0" }
-kn-core = { git = "https://github.com/kelta-io/kn-core", tag = "v0.51.0" }
+kn-core = { git = "https://github.com/kelta-io/kn-core", tag = "v0.52.1" }
 kn-db = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.28.0" }
 # The edge Pingora adapter and core share one tagged SDK (v0.28.0) with Core, Identity and Notify.
-kn-edge = { git = "https://github.com/kelta-io/kn-edge", tag = "v0.7.0" }
-kn-edge-core = { git = "https://github.com/kelta-io/kn-edge", tag = "v0.7.0" }
-kn-identity = { git = "https://github.com/kelta-io/kn-identity", tag = "v0.7.0" }
-kn-identity-admin = { git = "https://github.com/kelta-io/kn-identity", tag = "v0.7.0" }
-kn-notify = { git = "https://github.com/kelta-io/kn-notify", tag = "v0.4.10" }
+kn-edge = { git = "https://github.com/kelta-io/kn-edge", tag = "v0.7.1" }
+kn-edge-core = { git = "https://github.com/kelta-io/kn-edge", tag = "v0.7.1" }
+kn-identity = { git = "https://github.com/kelta-io/kn-identity", tag = "v0.7.2" }
+kn-identity-admin = { git = "https://github.com/kelta-io/kn-identity", tag = "v0.7.2" }
+kn-notify = { git = "https://github.com/kelta-io/kn-notify", tag = "v0.4.12" }
 kn-nats = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.28.0" }
 kn-service = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.28.0" }
 # `kn config bundle`: a bundle is gzip (spec p2/36).
@@ -58,14 +58,23 @@ uuid = { version = "1", features = ["v4"] }
 rustix = { version = "1.1.5", features = ["fs"] }
 
 [dev-dependencies]
+# tests/modules.rs: a module install's service principal on core's write pipeline and core's
+# principal-token client (spec p4/02 C22, C24), as slice p4/03 drives them.
+core-authz = { git = "https://github.com/kelta-io/kn-core", tag = "v0.52.1" }
+core-metadata = { git = "https://github.com/kelta-io/kn-core", tag = "v0.52.1" }
+core-modules = { git = "https://github.com/kelta-io/kn-core", tag = "v0.52.1" }
+core-outbox = { git = "https://github.com/kelta-io/kn-core", tag = "v0.52.1" }
+core-settings = { git = "https://github.com/kelta-io/kn-core", tag = "v0.52.1" }
+core-tenancy = { git = "https://github.com/kelta-io/kn-core", tag = "v0.52.1" }
+kn-outbox = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.28.0" }
 # tests/process.rs: the access token's claims (its `jti`) in the OIDC requests through `kn serve`.
 form_urlencoded = "1"
 kn-db = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.28.0", features = ["testing"] }
 # The test signing keys of JWK_SET.
-kn-identity = { git = "https://github.com/kelta-io/kn-identity", tag = "v0.7.0", features = ["testing"] }
+kn-identity = { git = "https://github.com/kelta-io/kn-identity", tag = "v0.7.2", features = ["testing"] }
 kn-nats = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.28.0", features = ["testing"] }
 # A fresh edge signing key per test (`kn_edge_core::testing::signing_key_pem`).
-kn-edge-core = { git = "https://github.com/kelta-io/kn-edge", tag = "v0.7.0", features = ["testing"] }
+kn-edge-core = { git = "https://github.com/kelta-io/kn-edge", tag = "v0.7.1", features = ["testing"] }
 # The test signer of Kn-Assertion: tests that call the loopback listener directly trust it too.
 kn-service = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.28.0", features = ["testing"] }
 # tests/edge.rs: the realtime socket through the edge (spec p2/02).
