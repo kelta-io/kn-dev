@@ -49,7 +49,8 @@ table into `inventory/sources/acceptance-tests.json` and the rows' `tests`.
 1. The slice spec's test map names each black-box rule's case; the cases land in the suite of
    their area, in the slice's PR or one right before it.
 2. A case of a later phase's slice declares it with `forSlice('p2/05')` from its suite's
-   `support/slices.ts` ([`gate/README.md`](gate/README.md) → Later-phase cases): it is defined at
+   `support/slices.ts`, which re-exports [`support/slices.ts`](support/slices.ts), the one source
+   ([`gate/README.md`](gate/README.md) → Later-phase cases): it is defined at
    every phase and skips until the slice is built.
 3. The suite README gets the files, the variables and the `## Inventory rows` entries; the gate
    list (`gate/p1.yaml`, later `p<n>.yaml`) gets the suite's new `cases:` count, which `node

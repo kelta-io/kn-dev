@@ -3,7 +3,7 @@
 Playwright specs for Phase 4 (Module host v2 + SDKs, [`specs/p4/README.md`](../../specs/p4/README.md)):
 module manifests and versions, the platform registry, install and consent, invocation, events,
 module routes, module UI and the wasm sandbox. Kelta Next only. Every case is declared with
-`forSlice('p4/NN')` (`support/slices.ts`, the same file as every suite's), so it is tagged `@p4-NN`
+`forSlice('p4/NN')` (`support/slices.ts`, a re-export of `../support/slices.ts`), so it is tagged `@p4-NN`
 and skips until the stack under test has built that slice.
 
 **Status (2026-11-12):** the module fixture and the cases of six specified slices, which skip

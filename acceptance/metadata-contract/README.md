@@ -25,7 +25,7 @@ run had one transient `403 FORBIDDEN` on a `ui-slot-assignments` create in
 `400` when repeated.
 
 Every describe takes `forSlice('p2/08')`
-(`support/slices.ts`, acceptance/api's file: `../gate/test/slices.test.mjs` checks the copy), which
+(`support/slices.ts`, a re-export of `../support/slices.ts`: `../gate/test/slices.test.mjs` checks it), which
 tags its cases `@p2-08` and skips them with "runs when p2/08 lands" until the stack has the slice:
 `KN_PHASE` 3 or later, `KN_PHASE` 2 with `KN_SLICES` unset (the Phase 2 gate), or `KN_SLICES`
 listing `p2/08`. The tag keeps them out of the Phase 1 gate by rule
@@ -44,7 +44,7 @@ listing `p2/08`. The tag keeps them out of the Phase 1 gate by rule
 | `tests/config-history.spec.ts` | (spec p2/19, `forSlice('p2/19')`) the setup audit trail `GET /api/admin/config/audit`: each config write once, newest first, with tracked fields; pages by the opaque `filter[before]` position, bound to its filters (tampered or moved: `400`), `page[number]` `400`; a bounded range (`400` backwards or too long), `Cache-Control: no-store`; a revert is a new version; a user without `VIEW_SETUP` (`MEMBER_TOKEN`) gets `403` on the audit and on a readable config type's four history routes | p2/19 R5–R8, C1, annex §5 option A |
 | `tests/collection-schemas.spec.ts` | (spec p2/10, `forSlice('p2/10')`) every collection's JSON Schema on its `collection-definitions` resource: the definitions list (sorted, `filter[name]`, paging), a config type's equals its config type schema, each is a `collection-type-schema.v1` and compiles alone, a tenant's own collection has no `$id`, package or natural key, `schemaHash` (canonical SHA-256, changes with a field); the record API agrees with the schema (attributes, references as relationships, nullability, values) for the suite's collections and for every collection's first page; a create built from the schema alone succeeds | p2/10 R19–R24 |
 | `support/api.ts` | environment, the HTTP call and error helpers | — |
-| `support/slices.ts` | `forSlice('p2/08')` (the tag and the skip), `sliceBuilt`: acceptance/api's file, unchanged | — |
+| `support/slices.ts` | `forSlice('p2/08')` (the tag and the skip), `sliceBuilt`: re-exported from `../support/slices.ts` | — |
 | `support/config.ts` | the read API, the vendored schemas compiled with ajv 2020 and the `x-kn-` vocabulary, the canonical layout check, R30, the walker | — |
 | `support/collection-schemas.ts` | (spec p2/10) the definitions read, canonical compact and `schemaHash`, the record form a schema implies and its comparison with a served record, a schema-only sample value, the suite's two `acc_p210_…` collections (references written as relationships, spec p2/40) | — |
 | `support/builders.ts` | one builder per writable config type, and the two-collection fixture of the graph and guard cases | — |

@@ -7,8 +7,8 @@ Playwright `request` specs for kn-dev slices p2/31, p2/36 and p2/37:
 
 p2/31's cases are built: they run with `KN_PHASE=2` and `KN_SLICES` unset or naming `p2/31`. p2/36's and
 p2/37's are drafts: their specs await Craig's review, and they have never run against a stack. Each
-describe takes `forSlice('p2/<n>')` (`support/slices.ts`, acceptance/api's file:
-`../gate/test/slices.test.mjs` checks the copy), so a case skips until the stack has its slice. No
+describe takes `forSlice('p2/<n>')` (`support/slices.ts`, a re-export of `../support/slices.ts`:
+`../gate/test/slices.test.mjs` checks it), so a case skips until the stack has its slice. No
 case is in a gate list yet. For the drafts, attribute names, routes and errors are the specs' §7
 proposals, and the implementer may correct a case in the slice's PR with its spec.
 
@@ -54,7 +54,7 @@ compares every config item, so no other case may write config while one runs.
 | `support/bundle.ts` | a bundle as a client sends it; sealed scratch trees, installs and seed records | — |
 | `support/browser.ts` | the packages page's sign-in through the shell | — |
 | `support/cli.ts` | the `kn` binary, run without a shell | — |
-| `support/slices.ts` | `forSlice`, `sliceBuilt`: acceptance/api's file, unchanged | — |
+| `support/slices.ts` | `forSlice`, `sliceBuilt`: re-exported from `../support/slices.ts` | — |
 
 ## Inventory rows
 

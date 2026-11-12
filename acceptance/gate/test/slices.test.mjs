@@ -1,6 +1,7 @@
 // The suites' forSlice (support/slices.ts), the one call that tags a case for its slice and skips
 // it until the stack has built it (README → Later-phase cases). The verdict reads the tag; these
-// check the tag and the skip it makes, and that every acceptance/ suite with one has the same file.
+// check the tag and the skip it makes, and that every acceptance/ suite's file only re-exports the
+// one source, acceptance/support/slices.ts.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
@@ -8,11 +9,15 @@ import path from "node:path";
 import { describe, test } from "node:test";
 import { REPO_ROOT, SLICE_TAG } from "../lib/list.mjs";
 
-const KN_COPY = path.join(REPO_ROOT, "acceptance/api/support/slices.ts");
-/** The suites that tag cases for a slice; each has acceptance/api's file. */
+const KN_COPY = path.join(REPO_ROOT, "acceptance/support/slices.ts");
+/** What each suite's support/slices.ts is: a re-export of the one source, and nothing else. */
+const RE_EXPORT = `// The one source is acceptance/support/slices.ts; acceptance/gate's test/slices.test.mjs checks this file.
+export { forSlice, sliceBuilt } from '../../support/slices';
+`;
+/** The suites that tag cases for a slice; each re-exports acceptance/support/slices.ts. */
 const KN_SUITES = ["acceptance/api", "acceptance/authz", "acceptance/automation", "acceptance/config", "acceptance/edge", "acceptance/identity", "acceptance/metadata-contract", "acceptance/modules", "acceptance/platform", "acceptance/ui", "acceptance/ui-runtime"];
 
-/** forSlice(slice) and sliceBuilt(slice) of acceptance/api's copy, in a Node process with `env` only. */
+/** forSlice(slice) and sliceBuilt(slice) of the one source, in a Node process with `env` only. */
 function call(slice, env) {
   const script = `const m = await import(${JSON.stringify(KN_COPY)});
 let out;
@@ -42,12 +47,11 @@ function sourceFiles(root, dirs) {
 }
 
 describe("support/slices.ts", () => {
-  test("every suite that tags a slice has the same file", () => {
-    const canonical = readFileSync(KN_COPY, "utf-8");
+  test("every suite that tags a slice re-exports the one source", () => {
     for (const suite of KN_SUITES) {
       const file = path.join(REPO_ROOT, suite, "support/slices.ts");
       assert.ok(existsSync(file), `${suite}/support/slices.ts`);
-      assert.equal(readFileSync(file, "utf-8"), canonical, `${suite}/support/slices.ts differs from acceptance/api's`);
+      assert.equal(readFileSync(file, "utf-8"), RE_EXPORT, `${suite}/support/slices.ts is not the re-export`);
     }
     const withCopy = readdirSync(path.join(REPO_ROOT, "acceptance"), { withFileTypes: true })
       .filter((entry) => entry.isDirectory() && existsSync(path.join(REPO_ROOT, "acceptance", entry.name, "support/slices.ts")))

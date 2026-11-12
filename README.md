@@ -23,6 +23,7 @@ agent guide, and (from Phase 0 step 2) the dev stack, the all-in-one build and
 | [`compose.test.yaml`](compose.test.yaml) | The test stack override: the dev stack with direct login allowed and first access by claim link (spec p1/09a §6, p1/09b) |
 | [`compose.split.yaml`](compose.split.yaml), [`compose.split.test.yaml`](compose.split.test.yaml) | The split stack, one service per binary from `distribution.yaml`'s images, and its test override (spec p1/12) |
 | [`compose.gate.yaml`](compose.gate.yaml), [`compose.split.gate.yaml`](compose.split.gate.yaml) | The gate overrides of both topologies: pinned images only, no published port (spec p1/12) |
+| `compose.p<n>.yaml`, `compose.split.p<n>.yaml`, `compose.*.p<n>.test.yaml`, `compose.*.p<n>.gate.yaml` | The later phases' overlays of both topologies: each declares its phase with `x-kn-phase`, and `scripts/distribution.py stack-files <topology> --phase <n>` prints the ordered stack |
 | [`distribution.yaml`](distribution.yaml) | One releasable platform: every service by digest, its libraries, the infrastructure images, the gate's inputs; written and checked by [`scripts/distribution.py`](scripts/distribution.py) (spec p1/12) |
 | [`scripts/gate.sh`](scripts/gate.sh), [`.github/workflows/gate.yml`](.github/workflows/gate.yml) | The Phase 1 gate: the gate list [`acceptance/gate/p1.yaml`](acceptance/gate/p1.yaml) against `distribution.yaml` on both topologies, twice each (`gate.sh pair <topology>` locally; `gate.yml` on `kn-runner`) (spec p1/12) |
 | [`acceptance/`](acceptance/) | The black-box acceptance suites of Kelta Next (one Playwright package per suite) and the gate tooling ([`acceptance/gate/`](acceptance/gate/README.md)); moved from kn-acceptance (spec [ops/acceptance-in-kn-dev](specs/ops/acceptance-in-kn-dev.md)) |
@@ -38,6 +39,12 @@ Next suite green twice in a row on both topologies (all-in-one and split), on `d
 in a row on both topologies, on the source candidate `implemented-platform-cohort-p2-b13`; tag
 `phase-2`. Report: [`reports/p2-parity.md`](reports/p2-parity.md). The coordinated Phase 2
 release follows (spec p2/39 R19); see the [delivery status](specs/p2/README.md#delivery-status-2026-11-02).
+
+**Phase 3 — automation: closed by Craig's decision 2026-11-12.** Every slice is built; no gate run
+passed twice on both topologies, and the Phase 4 gate re-runs every Phase 3 case; tag `phase-3`.
+See [`specs/p3/README.md`](specs/p3/README.md).
+
+**Phase 4 — modules: building.** See [`specs/p4/README.md`](specs/p4/README.md).
 
 ## Repos (planned, all private under `kelta-io`)
 
