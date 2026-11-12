@@ -2,13 +2,18 @@
 //! The outcome write upserts it; the first attempt also writes the first event, and a repeat only
 //! increments `observed`. The `audit window closer` commits each closed event with the row's
 //! deletion, so a rollback removes a count and a restart loses nothing.
+//!
+//! `service-token.issued` (kn-dev spec p4/02 C25) is coalesced the same way, one window per
+//! principal over `identity.service-tokens.audit-window-seconds` ([`observe_service_token`]): the
+//! mint writes it in its own transaction, and the row's `details` keep the last token's `jti` and
+//! `expiresAt` for the closed event. Those windows never count toward the failure windows' cap.
 
 use std::net::IpAddr;
 use std::time::Duration;
 
 use jiff::Timestamp;
 use kn_audit::details::{ClaimLinkRedeemFailed, Coalescing, SignInFailed};
-use kn_audit::{Actor, AuditEvent, AuditEventBuilder, Client, LaneDecided, Target};
+use kn_audit::{Actor, AuditEvent, AuditEventBuilder, AuditQueue, Client, LaneDecided, Target};
 use kn_db::TenantTx;
 use sqlx::Row;
 use tokio_util::sync::CancellationToken;
@@ -23,6 +28,8 @@ use crate::web::{AppState, Identity};
 pub const SIGN_IN_FAILED: &str = "sign-in.failed";
 /// `claim-link.redeem-failed`.
 pub const REDEEM_FAILED: &str = "claim-link.redeem-failed";
+/// `service-token.issued` (kn-dev spec p4/02 C25).
+pub const SERVICE_TOKEN_ISSUED: &str = "service-token.issued";
 
 /// The most windows the closer takes in one tenant's transaction.
 const CLOSE_BATCH: i64 = 500;
@@ -88,7 +95,8 @@ impl Observation {
 const REPEAT: &str = "UPDATE identity.audit_window SET observed = observed + 1 \
      WHERE tenant_id = $1 AND key_hash = $2";
 
-const OPEN_WINDOWS: &str = "SELECT count(*) FROM identity.audit_window WHERE tenant_id = $1 AND NOT aggregate";
+const OPEN_WINDOWS: &str = "SELECT count(*) FROM identity.audit_window \
+     WHERE tenant_id = $1 AND NOT aggregate AND event_type <> 'service-token.issued'";
 
 const OPEN: &str = "INSERT INTO identity.audit_window \
      (window_id, tenant_id, key_hash, event_type, reason, aggregate, login, user_id, target, client_ip, \
@@ -177,6 +185,131 @@ pub async fn observe(
         .await
 }
 
+/// One issued service token to audit (kn-dev spec p4/02 C25).
+#[derive(Clone, Debug)]
+pub struct ServiceTokenIssue {
+    /// The service principal.
+    pub principal: Uuid,
+    /// Its display name, for the target.
+    pub name: Option<String>,
+    /// The token's `jti`.
+    pub jti: Uuid,
+    /// The token's `exp`.
+    pub expires_at: Timestamp,
+}
+
+impl ServiceTokenIssue {
+    /// One window per principal: a repeat is the next token of the same principal.
+    fn key(&self, tenant: Uuid) -> Vec<u8> {
+        let mut key = Vec::new();
+        field(&mut key, b"service-token");
+        field(&mut key, tenant.as_bytes());
+        field(&mut key, SERVICE_TOKEN_ISSUED.as_bytes());
+        field(&mut key, self.principal.as_bytes());
+        crate::util::sha256(&key).to_vec()
+    }
+}
+
+const OPEN_SERVICE_TOKEN: &str = "INSERT INTO identity.audit_window \
+     (window_id, tenant_id, key_hash, event_type, reason, aggregate, login, user_id, target, client_ip, \
+      first_event_id, closed_event_id, observed, ends_at, details) \
+     VALUES ($1, $2, $3, $4, NULL, false, NULL, $5, $6, NULL, $7, $8, 1, \
+             clock_timestamp() + make_interval(secs => $9::double precision), $10) \
+     ON CONFLICT (tenant_id, key_hash) DO UPDATE SET observed = identity.audit_window.observed + 1, \
+         details = EXCLUDED.details \
+     RETURNING (xmax = 0) AS inserted, (extract(epoch FROM ends_at) * 1000000)::bigint AS ends_at";
+
+/// Writes one issued service token in the mint's `tx` (kn-dev spec p4/02 C25): a repeat of the
+/// principal's open window, which keeps this token's `jti` and expiry for the closed event, or a new
+/// window and its first event through `staged`. The mint holds the user lock, so two tokens of one
+/// principal never race for the window. The caller commits `staged`.
+///
+/// # Errors
+///
+/// A closed lane ([`kn_audit::AuditError::LaneClosed`]) or a storage failure: the caller rolls the
+/// mint back.
+pub async fn observe_service_token(
+    queue: &AuditQueue,
+    tx: &mut TenantTx<'_>,
+    staged: &mut Staged,
+    issue: &ServiceTokenIssue,
+    window: Duration,
+) -> kn_audit::Result<()> {
+    let tenant = tx.tenant().as_uuid();
+    let target = super::events::service_principal(issue.principal, issue.name.clone());
+    let target_json = serde_json::to_value(&target).map_err(|_| kn_audit::AuditError::Invalid("a window's target"))?;
+    let expires_at = issue.expires_at.to_string();
+    let details = serde_json::json!({ "jti": issue.jti, "expiresAt": expires_at });
+    let (window_id, first, closed) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+    let row = sqlx::query(OPEN_SERVICE_TOKEN)
+        .bind(window_id)
+        .bind(tenant)
+        .bind(issue.key(tenant))
+        .bind(SERVICE_TOKEN_ISSUED)
+        .bind(issue.principal)
+        .bind(target_json)
+        .bind(first)
+        .bind(closed)
+        .bind(window.as_secs_f64())
+        .bind(details)
+        .fetch_one(tx.conn())
+        .await?;
+    if !row.try_get::<bool, _>("inserted")? {
+        return Ok(());
+    }
+    let ends = timestamp(row.try_get("ends_at")?)?.to_string();
+    let event = super::events::service_token_issued(
+        issue.principal,
+        target,
+        issue.jti,
+        expires_at,
+        Coalescing::first(window_id, ends, false),
+        None,
+    )
+    .id(first)
+    .observations(1)
+    .build()?;
+    staged.enqueue(queue, tx, event).await
+}
+
+/// The closed event of a `service-token.issued` window: the last token's `jti` and expiry, and
+/// how many more tokens the window counted.
+fn service_token_closed(
+    row: &sqlx::postgres::PgRow,
+    coalescing: Coalescing,
+    repeats: u64,
+) -> kn_audit::Result<AuditEventBuilder> {
+    let invalid = || kn_audit::AuditError::Invalid("a service-token window's details");
+    let details: Option<serde_json::Value> = row.try_get("details")?;
+    let details = details.ok_or_else(invalid)?;
+    let jti = details
+        .get("jti")
+        .and_then(serde_json::Value::as_str)
+        .and_then(|v| Uuid::parse_str(v).ok())
+        .ok_or_else(invalid)?;
+    let expires_at = details
+        .get("expiresAt")
+        .and_then(serde_json::Value::as_str)
+        .ok_or_else(invalid)?
+        .to_owned();
+    let principal: Option<Uuid> = row.try_get("user_id")?;
+    let principal = principal.ok_or_else(invalid)?;
+    let target: Option<serde_json::Value> = row.try_get("target")?;
+    let target = target
+        .map(serde_json::from_value::<Target>)
+        .transpose()
+        .map_err(|_| invalid())?
+        .unwrap_or_else(|| super::events::service_principal(principal, None));
+    Ok(super::events::service_token_issued(
+        principal,
+        target,
+        jti,
+        expires_at,
+        coalescing,
+        Some(repeats),
+    ))
+}
+
 /// A coalesced event's type, actor and details.
 fn phase(
     event_type: &str,
@@ -207,7 +340,7 @@ fn phase(
 }
 
 const DUE: &str = "SELECT window_id, event_type, reason, aggregate, login, user_id, target, client_ip, \
-     first_event_id, closed_event_id, observed, (extract(epoch FROM ends_at) * 1000000)::bigint AS ends_at \
+     first_event_id, closed_event_id, observed, details, (extract(epoch FROM ends_at) * 1000000)::bigint AS ends_at \
      FROM identity.audit_window WHERE tenant_id = $1 AND ends_at <= clock_timestamp() \
      ORDER BY ends_at LIMIT $2 FOR UPDATE SKIP LOCKED";
 
@@ -232,6 +365,14 @@ fn closed_event(row: &sqlx::postgres::PgRow) -> kn_audit::Result<(Uuid, AuditEve
         .map_err(|_| kn_audit::AuditError::Invalid("a window's target"))?;
     let repeats = u64::try_from(observed - 1).unwrap_or(0);
     let coalescing = Coalescing::closed(window, ends.to_string(), row.try_get("first_event_id")?, aggregate);
+    if event_type == SERVICE_TOKEN_ISSUED {
+        let event = service_token_closed(row, coalescing, repeats)?
+            .id(row.try_get("closed_event_id")?)
+            .at(ends)
+            .observations(repeats + 1)
+            .build()?;
+        return Ok((window, event));
+    }
     let client = client_ip
         .and_then(|ip| ip.parse::<IpAddr>().ok())
         .map(|ip| Client::new(Some(ip), None));

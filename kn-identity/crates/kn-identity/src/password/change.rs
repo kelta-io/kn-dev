@@ -200,7 +200,10 @@ async fn authenticate(state: &Identity, ctx: &TenantCtx, headers: &HeaderMap) ->
         Ok(_) | Err(CoreError::NotFound) => return Err(Refused::Unauthorized),
         Err(CoreError::Unavailable(_)) => return Err(Refused::Unavailable),
     };
-    let user = match state.core.lookup(ctx.id(), &principal.email).await {
+    let Some(email) = principal.email.as_deref() else {
+        return Err(Refused::Unauthorized);
+    };
+    let user = match state.core.lookup(ctx.id(), email).await {
         Ok(user) if user.user_id == bearer.user => user,
         Ok(_) | Err(CoreError::NotFound) => return Err(Refused::Unauthorized),
         Err(CoreError::Unavailable(_)) => return Err(Refused::Unavailable),

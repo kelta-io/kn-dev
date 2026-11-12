@@ -37,6 +37,7 @@ lettre.workspace = true
 kn-audit.workspace = true
 kn-config.workspace = true
 kn-db.workspace = true
+kn-jose.workspace = true
 kn-jsonapi.workspace = true
 kn-nats.workspace = true
 kn-outbox.workspace = true

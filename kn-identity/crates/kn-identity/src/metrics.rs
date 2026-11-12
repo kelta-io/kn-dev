@@ -1,10 +1,11 @@
 //! kn-identity's counters (spec p1/09b → Logs and metrics), on the global meter `kn-identity`.
 //! Labels are small closed sets: an outcome, a reason or a kind, never an id.
 
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock, PoisonError};
+use std::time::Instant;
 
 use opentelemetry::KeyValue;
-use opentelemetry::metrics::Counter;
+use opentelemetry::metrics::{Counter, ObservableGauge};
 
 use crate::store::revoke::Reason;
 
@@ -14,7 +15,13 @@ struct Instruments {
     sessions_ended: Counter<u64>,
     markers: Counter<u64>,
     sweeps: Counter<u64>,
+    service_tokens: Counter<u64>,
+    core_keys_failed: Counter<u64>,
+    _core_keys_age: ObservableGauge<f64>,
 }
+
+/// When core's `principal-grant` keys were last read with success (kn-dev spec p4/02 C26).
+static CORE_KEYS_LOADED: Mutex<Option<Instant>> = Mutex::new(None);
 
 fn instruments() -> &'static Instruments {
     static INSTRUMENTS: OnceLock<Instruments> = OnceLock::new();
@@ -40,6 +47,25 @@ fn instruments() -> &'static Instruments {
             sweeps: meter
                 .u64_counter("identity_sweep_runs_total")
                 .with_description("Sweep runs, by kind and outcome")
+                .build(),
+            service_tokens: meter
+                .u64_counter("kn_identity_service_tokens_total")
+                .with_description("Service-token grant answers, by outcome")
+                .build(),
+            core_keys_failed: meter
+                .u64_counter("kn_identity_core_keys_refresh_failed_total")
+                .with_description("Failed or unusable reads of core's principal-grant keys")
+                .build(),
+            _core_keys_age: meter
+                .f64_observable_gauge("kn_identity_core_keys_age_seconds")
+                .with_description("Seconds since kn-identity last read core's principal-grant keys")
+                .with_unit("s")
+                .with_callback(|observer| {
+                    let loaded = *CORE_KEYS_LOADED.lock().unwrap_or_else(PoisonError::into_inner);
+                    if let Some(at) = loaded {
+                        observer.observe(at.elapsed().as_secs_f64(), &[]);
+                    }
+                })
                 .build(),
         }
     })
@@ -71,4 +97,23 @@ pub fn sweep(kind: &'static str, outcome: &'static str) {
     instruments()
         .sweeps
         .add(1, &[KeyValue::new("kind", kind), KeyValue::new("outcome", outcome)]);
+}
+
+/// One answer of the service-token grant (kn-dev spec p4/02 C26): `issued`, or the RFC 6749 error
+/// it answered (`invalid_client`, `invalid_request`, `invalid_grant`, `temporarily_unavailable`).
+pub fn service_token(outcome: &'static str) {
+    instruments()
+        .service_tokens
+        .add(1, &[KeyValue::new("outcome", outcome)]);
+}
+
+/// One failed or unusable read of core's `principal-grant` keys.
+pub fn core_keys_refresh_failed() {
+    instruments().core_keys_failed.add(1, &[]);
+}
+
+/// A good read of core's `principal-grant` keys: the age gauge restarts.
+pub fn core_keys_loaded() {
+    let _ = instruments();
+    *CORE_KEYS_LOADED.lock().unwrap_or_else(PoisonError::into_inner) = Some(Instant::now());
 }

@@ -966,7 +966,7 @@ async fn stale_self_change_after_committed_lifecycle_aba(
     let s = stack_with_pool_max(pool, connect, Vec::new(), false, Some(1)).await;
     let user = s.user_with_password("lifecycle-aba@example.test", PASSWORD).await;
     let before = s.credential(user.user_id).await.unwrap().password_hash;
-    let (tokens, _) = s.tokens(&mut Jar::default(), &user.email).await;
+    let (tokens, _) = s.tokens(&mut Jar::default(), user.login()).await;
     let access = access_of(&tokens);
     let (entered, release) = s.h.state.hasher.pause_next_hash();
     let changing = s.change(Some(&access), PASSWORD, NEW_PASSWORD);
@@ -1043,7 +1043,7 @@ async fn stale_forced_ticket_after_committed_metadata_aba(pool: PgPoolOptions, c
     let user = s.flagged_user("forced-metadata-aba@example.test", PASSWORD).await;
     let before = s.credential(user.user_id).await.unwrap().password_hash;
     let mut jar = Jar::default();
-    let ticket = s.ticket(&mut jar, &user.email).await;
+    let ticket = s.ticket(&mut jar, user.login()).await;
     let (entered, release) = s.h.state.hasher.pause_next_hash();
     let changing = s.change_form(&mut jar, &ticket, PASSWORD, NEW_PASSWORD, NEW_PASSWORD);
     let metadata = async {
@@ -1065,7 +1065,7 @@ async fn stale_forced_ticket_after_committed_metadata_aba(pool: PgPoolOptions, c
                 }
             }
             "email" => {
-                for email in ["temporary-forced-aba@example.test", user.email.as_str()] {
+                for email in ["temporary-forced-aba@example.test", user.login()] {
                     sqlx::query(
                         "UPDATE platform_user SET email=$3,updated_at=clock_timestamp() WHERE tenant_id=$1 AND id=$2",
                     )
@@ -1143,7 +1143,7 @@ async fn portal_existing_password_user_keeps_own_self_and_forced_change_flows(
             .unwrap()
             .unwrap();
     s.store_hash(user.user_id, &hash).await;
-    let (tokens, _) = s.tokens(&mut Jar::default(), &user.email).await;
+    let (tokens, _) = s.tokens(&mut Jar::default(), user.login()).await;
     let access = access_of(&tokens);
     let changed = s.change(Some(&access), PASSWORD, NEW_PASSWORD).await;
     assert_eq!(changed.status, 201, "existing PORTAL self-service password mutation");
@@ -1153,13 +1153,13 @@ async fn portal_existing_password_user_keeps_own_self_and_forced_change_flows(
     assert!(sql::force_password_change(&mut tx, &lock).await.unwrap());
     tx.commit().await.unwrap();
     let mut jar = Jar::default();
-    let form = s.sign_in(&mut jar, &user.email, NEW_PASSWORD).await;
+    let form = s.sign_in(&mut jar, user.login(), NEW_PASSWORD).await;
     assert_eq!(form.status, 200, "existing PORTAL forced-change ticket");
     let ticket = hidden(&form.body, "change_request");
     let changed = s
         .change_form(&mut jar, &ticket, NEW_PASSWORD, THIRD_PASSWORD, THIRD_PASSWORD)
         .await;
     assert_eq!(changed.status, 303, "existing PORTAL forced password mutation");
-    assert!(s.signs_in(&user.email, THIRD_PASSWORD).await);
+    assert!(s.signs_in(user.login(), THIRD_PASSWORD).await);
     assert!(!s.credential(user.user_id).await.unwrap().force_change);
 }

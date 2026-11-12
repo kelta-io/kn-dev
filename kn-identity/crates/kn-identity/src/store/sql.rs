@@ -994,6 +994,166 @@ pub async fn grant_is_live(tx: &mut TenantTx<'_>, lock: &UserLock, grant: Uuid) 
     Ok(found.is_some())
 }
 
+/// The live `kn-module-host` grant of a service principal (kn-dev spec p4/02 C21): its id and when
+/// it was made, its row locked until the transaction ends. Under the user lock.
+pub async fn live_service_grant(
+    tx: &mut TenantTx<'_>,
+    lock: &UserLock,
+) -> Result<Option<(Uuid, Timestamp)>, sqlx::Error> {
+    lock.check(tx)?;
+    let tenant = tx.tenant().as_uuid();
+    let row: Option<(Uuid, i64)> = sqlx::query_as(
+        "SELECT id, (extract(epoch FROM created_at) * 1000000)::bigint FROM identity.grant \
+         WHERE tenant_id = $1 AND user_id = $2 AND client_id = $3 AND revoked_at IS NULL \
+         ORDER BY created_at DESC LIMIT 1 FOR UPDATE",
+    )
+    .bind(tenant)
+    .bind(lock.user())
+    .bind(crate::clients::MODULE_HOST_CLIENT)
+    .fetch_optional(tx.conn())
+    .await?;
+    Ok(row.map(|(id, created)| (id, ts(Some(created)).unwrap_or(Timestamp::UNIX_EPOCH))))
+}
+
+/// Inserts a service principal's `kn-module-host` grant (no session, no code, scope `{}`), made at
+/// `at` (the database clock under the user lock), whose tokens can be valid until `expires_at`.
+pub async fn insert_service_grant(
+    tx: &mut TenantTx<'_>,
+    lock: &UserLock,
+    id: Uuid,
+    at: Timestamp,
+    expires_at: Timestamp,
+) -> Result<(), sqlx::Error> {
+    lock.check(tx)?;
+    let tenant = tx.tenant().as_uuid();
+    sqlx::query(
+        "INSERT INTO identity.grant (id, tenant_id, user_id, client_id, scope, auth_time, expires_at, \
+         created_at, updated_at) \
+         VALUES ($1, $2, $3, $4, '{}', to_timestamp($5::double precision / 1000000), \
+         to_timestamp($6::double precision / 1000000), to_timestamp($5::double precision / 1000000), now())",
+    )
+    .bind(id)
+    .bind(tenant)
+    .bind(lock.user())
+    .bind(crate::clients::MODULE_HOST_CLIENT)
+    .bind(micros_f64(at))
+    .bind(micros_f64(expires_at))
+    .execute(tx.conn())
+    .await
+    .map(drop)
+}
+
+/// One service token to record (kn-dev spec p4/02 C21).
+#[derive(Debug)]
+pub struct NewServiceToken {
+    /// The principal's live `kn-module-host` grant.
+    pub grant: Uuid,
+    /// The token's `jti`.
+    pub access_jti: Uuid,
+    /// Its `exp`.
+    pub access_expires_at: Timestamp,
+    /// Its `iat`: the row's `created_at`.
+    pub created_at: Timestamp,
+    /// The grant request's `jti`.
+    pub assertion_jti: Uuid,
+}
+
+/// Why a service token was not recorded.
+#[derive(Debug, thiserror::Error)]
+pub enum ServiceTokenInsertError {
+    /// A grant request with this `jti` was redeemed before (`assertion_jti` is unique).
+    #[error("the grant request was replayed")]
+    Replayed,
+    /// Any other database error.
+    #[error(transparent)]
+    Db(#[from] sqlx::Error),
+}
+
+/// Records one service token under the user lock: the next generation of the grant, then the
+/// grant's `expires_at` raised to the token's `exp`, so the sweeps and the revoke procedure find it.
+pub async fn insert_service_token(
+    tx: &mut TenantTx<'_>,
+    lock: &UserLock,
+    token: &NewServiceToken,
+) -> Result<(), ServiceTokenInsertError> {
+    lock.check(tx)?;
+    let tenant = tx.tenant().as_uuid();
+    let inserted = sqlx::query(
+        "INSERT INTO identity.grant_token (id, tenant_id, grant_id, generation, access_jti, access_expires_at, \
+         assertion_jti, created_at) \
+         SELECT $1, $2, $3, COALESCE(max(generation) + 1, 0), $4, to_timestamp($5::double precision / 1000000), \
+         $6, to_timestamp($7::double precision / 1000000) \
+         FROM identity.grant_token WHERE tenant_id = $2 AND grant_id = $3",
+    )
+    .bind(Uuid::now_v7())
+    .bind(tenant)
+    .bind(token.grant)
+    .bind(token.access_jti)
+    .bind(micros_f64(token.access_expires_at))
+    .bind(token.assertion_jti)
+    .bind(micros_f64(token.created_at))
+    .execute(tx.conn())
+    .await;
+    match inserted {
+        Ok(_) => {}
+        Err(e) if is_unique_violation(&e, "grant_token_assertion_jti") => {
+            return Err(ServiceTokenInsertError::Replayed);
+        }
+        Err(e) => return Err(e.into()),
+    }
+    sqlx::query(
+        "UPDATE identity.grant SET expires_at = greatest(expires_at, to_timestamp($3::double precision / 1000000)), \
+         updated_at = now() WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(tenant)
+    .bind(token.grant)
+    .bind(micros_f64(token.access_expires_at))
+    .execute(tx.conn())
+    .await?;
+    Ok(())
+}
+
+/// What one tenant's `service token cleanup` deleted.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ServiceTokenCleanup {
+    /// `grant_token` rows of `kn-module-host` grants expired more than the retention ago.
+    pub tokens: u64,
+    /// Revoked `kn-module-host` grants left without a token.
+    pub grants: u64,
+}
+
+/// Deletes `tx`'s tenant's service-token rows that no check can need (kn-dev spec p4/02 C21): the
+/// `grant_token` rows of `kn-module-host` grants whose `expires_at` is more than `retention` old,
+/// then the revoked `kn-module-host` grants left without a token. No lock: no live token's row and
+/// no live grant is touched, so the revoke procedure and the mint never miss one.
+pub async fn delete_expired_service_tokens(
+    tx: &mut TenantTx<'_>,
+    retention: std::time::Duration,
+) -> Result<ServiceTokenCleanup, sqlx::Error> {
+    let tenant = tx.tenant().as_uuid();
+    let tokens = sqlx::query(
+        "DELETE FROM identity.grant_token t USING identity.grant g \
+         WHERE t.tenant_id = $1 AND g.tenant_id = t.tenant_id AND g.id = t.grant_id AND g.client_id = $2 \
+         AND t.access_expires_at < now() - make_interval(secs => $3::double precision)",
+    )
+    .bind(tenant)
+    .bind(crate::clients::MODULE_HOST_CLIENT)
+    .bind(retention.as_secs_f64())
+    .execute(tx.conn())
+    .await?
+    .rows_affected();
+    let grants = sqlx::query(
+        "DELETE FROM identity.grant g WHERE g.tenant_id = $1 AND g.client_id = $2 AND g.revoked_at IS NOT NULL \
+         AND NOT EXISTS (SELECT 1 FROM identity.grant_token t WHERE t.tenant_id = g.tenant_id AND t.grant_id = g.id)",
+    )
+    .bind(tenant)
+    .bind(crate::clients::MODULE_HOST_CLIENT)
+    .execute(tx.conn())
+    .await?
+    .rows_affected();
+    Ok(ServiceTokenCleanup { tokens, grants })
+}
+
 /// A confidential client's stored secret hash.
 pub async fn client_secret_hash(
     tx: &mut PlatformTx<'_>,

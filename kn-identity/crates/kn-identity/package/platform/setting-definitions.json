@@ -823,7 +823,7 @@
     {
       "key": "identity.audit.coalesce-seconds",
       "label": "Audit coalescing window",
-      "description": "How long kn-identity folds repeats of one coalesced failure (sign-in.failed except wrong-password, claim-link.redeem-failed; same tenant, reason, account or link, login and client address) into a first event; a closed event carries the count when the window ends (spec p2/11 \u2192 Coalescing). A changed value applies to windows opened after it.",
+      "description": "How long kn-identity folds repeats of one coalesced failure (sign-in.failed except wrong-password, claim-link.redeem-failed; same tenant, reason, account or link, login and client address) into a first event; a closed event carries the count when the window ends (spec p2/11 → Coalescing). A changed value applies to windows opened after it.",
       "category": "identity",
       "schema": {
         "type": "integer",
@@ -839,7 +839,7 @@
     {
       "key": "identity.audit.max-open-windows",
       "label": "Audit open windows",
-      "description": "A tenant's open identified coalescing windows; past it an attempt joins the aggregate window, which stores no login, account or address (spec p2/11 \u2192 Coalescing).",
+      "description": "A tenant's open identified coalescing windows; past it an attempt joins the aggregate window, which stores no login, account or address (spec p2/11 → Coalescing).",
       "category": "identity",
       "schema": {
         "type": "integer",
@@ -855,7 +855,7 @@
     {
       "key": "identity.audit.admission.tenant-in-flight",
       "label": "Password attempts in flight per tenant",
-      "description": "A tenant's password attempts in flight, per process. A permit is held through the failure floor, so this also bounds the failure rate (spec p2/11 \u2192 Pre-authentication admission). At or above identity.password.hash-queue it voids tenant isolation.",
+      "description": "A tenant's password attempts in flight, per process. A permit is held through the failure floor, so this also bounds the failure rate (spec p2/11 → Pre-authentication admission). At or above identity.password.hash-queue it voids tenant isolation.",
       "category": "identity",
       "schema": {
         "type": "integer",
@@ -871,7 +871,7 @@
     {
       "key": "identity.audit.admission.address-in-flight",
       "label": "Password attempts in flight per address",
-      "description": "One client address's password attempts in flight at a tenant, per process; an IPv6 address counts by its /64 (spec p2/11 \u2192 Pre-authentication admission).",
+      "description": "One client address's password attempts in flight at a tenant, per process; an IPv6 address counts by its /64 (spec p2/11 → Pre-authentication admission).",
       "category": "identity",
       "schema": {
         "type": "integer",
@@ -1110,6 +1110,91 @@
         "platform"
       ],
       "exposure": "platform"
+    },
+    {
+      "key": "identity.service-tokens.ttl-seconds",
+      "label": "Service token lifetime",
+      "description": "The lifetime of a module install's service principal token, minted by the internal JWT bearer grant (kn-dev spec p4/02 C21). Read at each mint.",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 300,
+        "maximum": 3600
+      },
+      "default": 900,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "identity.service-tokens.audit-window-seconds",
+      "label": "Service token audit window",
+      "description": "The window over which kn-identity coalesces the audit entry `service-token.issued` per principal, with `repeats` (kn-dev spec p4/02 C25).",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 60,
+        "maximum": 86400
+      },
+      "default": 3600,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "identity.service-tokens.retention-hours",
+      "label": "Service token row retention",
+      "description": "How long after a service token's expiry the background task `service token cleanup` keeps its `grant_token` row (kn-dev spec p4/02 C21).",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 720
+      },
+      "default": 24,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "identity.core-keys.refresh-interval-seconds",
+      "label": "Core grant key refresh",
+      "description": "The backstop interval at which kn-identity re-reads core's `principal-grant` keys; a `ConfigChanged` for `module-signing-keys` refetches at once (kn-dev spec p4/02 C20).",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 30,
+        "maximum": 3600
+      },
+      "default": 300,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "identity.core-keys.min-refresh-interval-seconds",
+      "label": "Core grant key refresh floor",
+      "description": "The least time between two refreshes of core's `principal-grant` keys that an unknown `kid` starts (kn-dev spec p4/02 C20).",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 3600
+      },
+      "default": 10,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
     }
   ]
 }

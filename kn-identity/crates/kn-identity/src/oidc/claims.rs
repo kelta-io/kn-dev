@@ -21,8 +21,9 @@ use crate::util::{b64url, sha256};
 pub struct Subject {
     /// `sub`.
     pub user_id: Uuid,
-    /// `email`, `preferred_username`.
-    pub email: String,
+    /// `email`, `preferred_username`; none for a service principal (kn-dev spec p4/02 C21), whose
+    /// tokens carry neither claim.
+    pub email: Option<String>,
     /// `profile_id`.
     pub profile_id: Option<Uuid>,
     /// `profile_name`.
@@ -93,7 +94,7 @@ fn secs(t: Timestamp) -> i64 {
 /// The ID-token value of one claim name, when the user has it.
 fn claim_value(name: &str, tenant_id: Uuid, s: &Subject) -> Option<Value> {
     Some(match name {
-        "email" | "preferred_username" => json!(s.email),
+        "email" | "preferred_username" => json!(s.email.as_ref()?),
         "name" => json!(s.display_name),
         "tenant_id" => json!(tenant_id),
         "profile_id" => json!(s.profile_id?),
@@ -103,41 +104,141 @@ fn claim_value(name: &str, tenant_id: Uuid, s: &Subject) -> Option<Value> {
     })
 }
 
+/// `auth_method` of a token issued to a user who signed in (the code flow, refresh, direct login).
+pub const AUTH_METHOD_INTERNAL: &str = "internal";
+/// `auth_method` of a service principal's token (kn-dev spec p4/02 C21, C23).
+pub const AUTH_METHOD_SERVICE: &str = "service";
+
+/// One access token (`at+jwt`): its claims, the absent ones (`null`) left out.
+struct Access<'a> {
+    issuer: &'a str,
+    audience: String,
+    client_id: &'a str,
+    scope: &'a [String],
+    tenant_id: Uuid,
+    subject: &'a Subject,
+    auth_method: &'static str,
+    issued_at: Timestamp,
+    ttl_seconds: u64,
+}
+
+/// An access token, its `jti` and its `exp`.
+fn access_token(keys: &SigningKeys, a: &Access<'_>) -> (String, Uuid, Timestamp) {
+    let iat = a.issued_at;
+    let exp = iat + Duration::from_secs(a.ttl_seconds);
+    let jti = Uuid::now_v7();
+    let s = a.subject;
+    let mut access = json!({
+        "iss": a.issuer,
+        "sub": s.user_id,
+        "aud": [a.audience],
+        "client_id": a.client_id,
+        "scope": a.scope,
+        "email": s.email,
+        "preferred_username": s.email,
+        "tenant_id": a.tenant_id,
+        "profile_id": s.profile_id,
+        "profile_name": s.profile_name,
+        "user_type": s.user_type,
+        "auth_method": a.auth_method,
+        "iat": secs(iat),
+        "nbf": secs(iat),
+        "exp": secs(exp),
+        "jti": jti,
+    });
+    if let Some(map) = access.as_object_mut() {
+        map.retain(|_, v| !v.is_null());
+    }
+    (keys.sign(Typ::AccessToken, &access), jti, exp)
+}
+
+/// What a service principal's token needs (kn-dev spec p4/02 C21).
+#[derive(Debug)]
+pub struct ServiceIssue<'a> {
+    /// `I`: `{issuer base}/{slug}`.
+    pub issuer: &'a str,
+    /// `tenant_id`.
+    pub tenant_id: Uuid,
+    /// The principal: no email, `user_type` `SERVICE`.
+    pub subject: &'a Subject,
+    /// `iat` (the database clock under the user lock).
+    pub issued_at: Timestamp,
+    /// `identity.service-tokens.ttl-seconds`.
+    pub ttl: Duration,
+}
+
+/// A service principal's access token: the ordinary `at+jwt` with `aud` `["I/api"]`, `client_id`
+/// `kn-module-host`, `scope` `[]` and `auth_method` `service`. No ID token, no refresh token.
+pub struct ServiceIssued {
+    /// The access token.
+    pub access_token: kn_config::Secret<String>,
+    /// Its `jti`.
+    pub access_jti: Uuid,
+    /// Its `exp`.
+    pub access_expires_at: Timestamp,
+    /// `expires_in`.
+    pub expires_in: u64,
+}
+
+impl std::fmt::Debug for ServiceIssued {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ServiceIssued")
+            .field("access_jti", &self.access_jti)
+            .field("expires_in", &self.expires_in)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Issues a service principal's access token.
+pub fn issue_service(keys: &SigningKeys, issue: &ServiceIssue<'_>) -> ServiceIssued {
+    let ttl_seconds = issue.ttl.as_secs().min(MAX_ACCESS_TTL_SECONDS);
+    let (token, jti, exp) = access_token(
+        keys,
+        &Access {
+            issuer: issue.issuer,
+            audience: format!("{}/api", issue.issuer),
+            client_id: crate::clients::MODULE_HOST_CLIENT,
+            scope: &[],
+            tenant_id: issue.tenant_id,
+            subject: issue.subject,
+            auth_method: AUTH_METHOD_SERVICE,
+            issued_at: issue.issued_at,
+            ttl_seconds,
+        },
+    );
+    ServiceIssued {
+        access_token: kn_config::Secret::new(token),
+        access_jti: jti,
+        access_expires_at: exp,
+        expires_in: ttl_seconds,
+    }
+}
+
 /// Issues both tokens.
 pub fn issue(keys: &SigningKeys, issue: &Issue<'_>) -> Issued {
     let client = issue.client;
     let access_ttl = client.access_token_ttl_seconds.min(MAX_ACCESS_TTL_SECONDS);
     let iat = issue.issued_at;
-    let access_exp = iat + Duration::from_secs(access_ttl);
-    let jti = Uuid::now_v7();
     let audience = if client.api_access {
         format!("{}/api", issue.issuer)
     } else {
         format!("{}/userinfo", issue.issuer)
     };
     let s = issue.subject;
-    let mut access = json!({
-        "iss": issue.issuer,
-        "sub": s.user_id,
-        "aud": [audience],
-        "client_id": client.client_id,
-        "scope": issue.scope,
-        "email": s.email,
-        "preferred_username": s.email,
-        "tenant_id": issue.tenant_id,
-        "profile_id": s.profile_id,
-        "profile_name": s.profile_name,
-        "user_type": s.user_type,
-        "auth_method": "internal",
-        "iat": secs(iat),
-        "nbf": secs(iat),
-        "exp": secs(access_exp),
-        "jti": jti,
-    });
-    if let Some(map) = access.as_object_mut() {
-        map.retain(|_, v| !v.is_null());
-    }
-    let access_token = keys.sign(Typ::AccessToken, &access);
+    let (access_token, jti, access_exp) = access_token(
+        keys,
+        &Access {
+            issuer: issue.issuer,
+            audience,
+            client_id: &client.client_id,
+            scope: issue.scope,
+            tenant_id: issue.tenant_id,
+            subject: s,
+            auth_method: AUTH_METHOD_INTERNAL,
+            issued_at: iat,
+            ttl_seconds: access_ttl,
+        },
+    );
 
     let id_exp = iat + Duration::from_secs(client.id_token_ttl_seconds);
     let mut id = Map::new();
@@ -201,7 +302,7 @@ pub(crate) mod tests {
     pub(crate) fn subject() -> Subject {
         Subject {
             user_id: Uuid::now_v7(),
-            email: "a@x.test".into(),
+            email: Some("a@x.test".into()),
             profile_id: Some(Uuid::now_v7()),
             profile_name: Some("Admin".into()),
             user_type: "INTERNAL".into(),

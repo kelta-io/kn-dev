@@ -16,7 +16,7 @@ use url::Url;
 use uuid::Uuid;
 
 /// Every core route kn-identity calls, as `(method, path)`; the client calls no other.
-pub const ROUTES: [(&str, &str); 11] = [
+pub const ROUTES: [(&str, &str); 12] = [
     ("GET", "/internal/tenants"),
     ("GET", "/internal/tenants/{id}"),
     ("GET", "/internal/principals/{tenantId}/{userId}"),
@@ -28,7 +28,12 @@ pub const ROUTES: [(&str, &str); 11] = [
     ("POST", security::PASSWORD_POLICY),
     ("POST", security::CREATION_RECEIPTS),
     ("POST", AUDIT_RECEIPTS),
+    ("GET", PRINCIPAL_GRANT_JWKS),
 ];
+
+/// Core's `principal-grant` keys (kn-dev spec p4/02 C20 (4)): the JWKS of that ring's `next`,
+/// `current` and `previous` keys, read with [`kn_jose::jwk::MAX_JWKS_BYTES`] as its cap.
+pub const PRINCIPAL_GRANT_JWKS: &str = "/internal/modules/principal-grant-jwks";
 
 /// The audit receipt lookup (spec p2/11 → Durable transfer).
 pub const AUDIT_RECEIPTS: &str = "/internal/audit-receipts/lookup";
@@ -69,8 +74,9 @@ pub struct Principal {
     pub user_id: Uuid,
     /// The user's tenant.
     pub tenant_id: Uuid,
-    /// The email.
-    pub email: String,
+    /// The email; `null` for a `SERVICE` principal, which has none (kn-dev spec p4/02 C14).
+    #[serde(default)]
+    pub email: Option<String>,
     /// `INTERNAL`, `PORTAL`, `SERVICE`.
     pub user_type: String,
     /// `ACTIVE`, …
@@ -92,7 +98,14 @@ pub struct Principal {
     /// The user holds the platform-admin grant.
     #[serde(default)]
     pub platform_admin: bool,
+    /// When a `SERVICE` principal was retired for good (its install was uninstalled; kn-dev spec
+    /// p4/02 C16); absent for every other principal.
+    #[serde(default)]
+    pub retired_at: Option<Timestamp>,
 }
+
+/// The user type of a module install's service principal (kn-dev spec p4/02 C14).
+pub const SERVICE: &str = "SERVICE";
 
 impl Principal {
     /// `ACTIVE` and `INTERNAL`.
@@ -100,14 +113,29 @@ impl Principal {
         self.status == "ACTIVE" && self.user_type == "INTERNAL"
     }
 
+    /// `ACTIVE`, `SERVICE` and not retired: a principal the service-token grant serves (kn-dev
+    /// spec p4/02 C20 (9)).
+    pub fn is_active_service(&self) -> bool {
+        self.status == "ACTIVE" && self.user_type == SERVICE && self.retired_at.is_none()
+    }
+
     /// Whether it holds `permission`.
     pub fn has(&self, permission: &str) -> bool {
         self.system_permissions.iter().any(|p| p == permission)
     }
 
-    /// The display name, or the email when there is none.
+    /// The login a test signs in with: the email, or `""` for a principal without one.
+    #[cfg(test)]
+    pub(crate) fn login(&self) -> &str {
+        self.email.as_deref().unwrap_or_default()
+    }
+
+    /// The display name, or the email when there is none (`""` for neither).
     pub fn name(&self) -> &str {
-        self.display_name.as_deref().unwrap_or(&self.email)
+        self.display_name
+            .as_deref()
+            .or(self.email.as_deref())
+            .unwrap_or_default()
     }
 }
 
@@ -213,6 +241,11 @@ pub trait CoreApi: Send + Sync + 'static {
     /// `POST /internal/audit-receipts/lookup`: which of these events core has stored, and its
     /// storage states. Read-only, on the core timeout.
     fn audit_receipts(&self, request: LookupRequest) -> BoxFuture<'_, Result<Lookup, CoreError>>;
+    /// `GET /internal/modules/principal-grant-jwks` (kn-dev spec p4/02 C20 (4)): the body, at most
+    /// [`kn_jose::jwk::MAX_JWKS_BYTES`], on the core timeout. A core without it fails closed.
+    fn principal_grant_jwks(&self) -> BoxFuture<'_, Result<bytes::Bytes, CoreError>> {
+        Box::pin(async { Err(CoreError::Unavailable("no principal-grant keys".to_owned())) })
+    }
 }
 
 /// Core over HTTP.
@@ -256,17 +289,43 @@ impl HttpCore {
     }
 
     async fn send(&self, request: reqwest::RequestBuilder, route: &'static str) -> Result<bytes::Bytes, CoreError> {
+        self.send_capped(request, route, None).await
+    }
+
+    /// [`HttpCore::send`], refusing an answer body over `cap` bytes without reading the rest.
+    async fn send_capped(
+        &self,
+        request: reqwest::RequestBuilder,
+        route: &'static str,
+        cap: Option<usize>,
+    ) -> Result<bytes::Bytes, CoreError> {
         let request = request.header("authorization", format!("Bearer {}", self.token.expose()));
         let call = async {
-            let response = request
+            let mut response = request
                 .send()
                 .await
                 .map_err(|e| CoreError::Unavailable(e.to_string()))?;
             match response.status().as_u16() {
-                200..=299 => response
-                    .bytes()
-                    .await
-                    .map_err(|e| CoreError::Unavailable(e.to_string())),
+                200..=299 => match cap {
+                    None => response
+                        .bytes()
+                        .await
+                        .map_err(|e| CoreError::Unavailable(e.to_string())),
+                    Some(cap) => {
+                        let mut body = bytes::BytesMut::new();
+                        while let Some(chunk) = response
+                            .chunk()
+                            .await
+                            .map_err(|e| CoreError::Unavailable(e.to_string()))?
+                        {
+                            if body.len() + chunk.len() > cap {
+                                return Err(CoreError::Unavailable(format!("answer over {cap} bytes")));
+                            }
+                            body.extend_from_slice(&chunk);
+                        }
+                        Ok(body.freeze())
+                    }
+                },
                 404 => Err(CoreError::NotFound),
                 status => Err(CoreError::Unavailable(format!("status {status}"))),
             }
@@ -380,6 +439,14 @@ impl CoreApi for HttpCore {
             Ok(Lookup::from(response))
         })
     }
+
+    fn principal_grant_jwks(&self) -> BoxFuture<'_, Result<bytes::Bytes, CoreError>> {
+        Box::pin(async move {
+            let request = self.client.get(self.url(PRINCIPAL_GRANT_JWKS)?);
+            self.send_capped(request, PRINCIPAL_GRANT_JWKS, Some(kn_jose::jwk::MAX_JWKS_BYTES))
+                .await
+        })
+    }
 }
 
 #[cfg(test)]
@@ -413,6 +480,8 @@ mod tests {
             r#"{"id":"00000000-0000-7000-8000-000000000001","slug":"a","name":"Tenant A","status":"ACTIVE","statusChangedAt":"2026-01-01T00:00:00Z"}"#.to_owned()
         } else if path.starts_with("/internal/principals/") {
             r#"{"userId":"00000000-0000-7000-8000-000000000002","tenantId":"00000000-0000-7000-8000-000000000001","email":"a@x.test","userType":"INTERNAL","status":"ACTIVE","statusChangedAt":"2026-01-01T00:00:00Z","systemPermissions":[],"platformAdmin":false}"#.to_owned()
+        } else if path == PRINCIPAL_GRANT_JWKS {
+            r#"{"keys":[]}"#.to_owned()
         } else if path == "/internal/users/lookup" {
             r#"{"userId":"00000000-0000-7000-8000-000000000002","email":"a@x.test","userType":"INTERNAL","displayName":"A","statusChangedAt":"2026-01-01T00:00:00Z"}"#.to_owned()
         } else {
@@ -486,6 +555,7 @@ mod tests {
             items: Vec::new(),
         };
         assert!(core.audit_receipts(lookup).await.is_err());
+        core.principal_grant_jwks().await.unwrap();
         let called: BTreeSet<(String, String)> = seen
             .lock()
             .unwrap()
@@ -495,6 +565,30 @@ mod tests {
         let table: BTreeSet<(String, String)> =
             ROUTES.iter().map(|(m, p)| ((*m).to_owned(), (*p).to_owned())).collect();
         assert_eq!(called, table);
+    }
+
+    /// kn-dev spec p4/02 C14: a `SERVICE` principal has no email (`null`), may be retired, and
+    /// reads as a principal all the same; its name is its display name.
+    #[test]
+    fn principal_client_reads_a_service_row() {
+        let row = r#"{"userId":"00000000-0000-7000-8000-000000000002","tenantId":"00000000-0000-7000-8000-000000000001","email":null,"userType":"SERVICE","status":"ACTIVE","statusChangedAt":"2026-01-01T00:00:00Z","profileId":"00000000-0000-7000-8000-000000000003","profileName":"module-i","displayName":"Example module","systemPermissions":["API_ACCESS"],"platformAdmin":false,"retiredAt":null}"#;
+        let principal: Principal = serde_json::from_str(row).unwrap();
+        assert_eq!(principal.email, None);
+        assert_eq!(principal.user_type, SERVICE);
+        assert_eq!(principal.name(), "Example module");
+        assert!(principal.is_active_service());
+        assert!(!principal.is_active_internal());
+        let retired = row.replace(r#""retiredAt":null"#, r#""retiredAt":"2026-02-01T00:00:00Z""#);
+        let principal: Principal = serde_json::from_str(&retired).unwrap();
+        assert!(principal.retired_at.is_some());
+        assert!(!principal.is_active_service());
+        let internal = row
+            .replace(r#""email":null"#, r#""email":"a@x.test""#)
+            .replace("SERVICE", "INTERNAL")
+            .replace(r#","retiredAt":null"#, "");
+        let principal: Principal = serde_json::from_str(&internal).unwrap();
+        assert_eq!(principal.email.as_deref(), Some("a@x.test"));
+        assert!(!principal.is_active_service());
     }
 
     /// C23: `/logins` sends the tenant id only.

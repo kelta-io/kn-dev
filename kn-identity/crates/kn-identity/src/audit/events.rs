@@ -1,8 +1,9 @@
 //! One builder per kn-identity catalog entry: the actor, user, target and details the catalog names.
 
 use kn_audit::details::{
-    AccountLocked, ClaimLinkCreated, ClaimLinkRedeemed, ClaimLinkRevoked, CredentialReset, PasswordChangeFailed,
-    PasswordChanged, SessionEnded, SignInFailed, SignInSucceeded, TokenReuseDetected,
+    AccountLocked, ClaimLinkCreated, ClaimLinkRedeemed, ClaimLinkRevoked, Coalescing, CredentialReset,
+    PasswordChangeFailed, PasswordChanged, ServiceTokenIssued, SessionEnded, SignInFailed, SignInSucceeded,
+    TokenReuseDetected,
 };
 use kn_audit::{Actor, AuditEvent, AuditEventBuilder, Target};
 use uuid::Uuid;
@@ -138,4 +139,32 @@ pub fn credential_reset(user: Uuid) -> AuditEventBuilder {
         .actor(Actor::operator())
         .user(Some(user))
         .details(&CredentialReset {})
+}
+
+/// A `target` of type `user`: a service principal (kn-dev spec p4/02 C25).
+pub fn service_principal(principal: Uuid, name: Option<String>) -> Target {
+    Target::new("user", principal.to_string(), name)
+}
+
+/// `service-token.issued` (kn-dev spec p4/02 C25): kn-identity minted a token for the principal on
+/// core's request, so the actor is `system`. Always coalesced: `coalescing` is the window's phase,
+/// and a closed event carries the `repeats`.
+pub fn service_token_issued(
+    principal: Uuid,
+    target: Target,
+    jti: Uuid,
+    expires_at: String,
+    coalescing: Coalescing,
+    repeats: Option<u64>,
+) -> AuditEventBuilder {
+    AuditEvent::builder(super::coalesce::SERVICE_TOKEN_ISSUED)
+        .actor(Actor::system())
+        .user(Some(principal))
+        .target(Some(target))
+        .details(&ServiceTokenIssued {
+            jti,
+            expires_at,
+            coalescing: Some(coalescing),
+            repeats,
+        })
 }

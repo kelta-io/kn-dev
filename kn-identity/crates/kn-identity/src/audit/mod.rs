@@ -16,7 +16,7 @@ pub mod outcome;
 pub mod pending;
 
 #[cfg(test)]
-mod it;
+pub(crate) mod it;
 #[cfg(test)]
 mod tests;
 
@@ -30,7 +30,7 @@ pub const PRODUCER: &str = "kn-identity";
 /// The subjects kn-identity may publish audit events on (spec p2/11 → Producers; spec p1/05 Q12):
 /// exactly its catalog entries' prefixes, never `kn.audit.>`. Installs that scope NATS permissions
 /// per service grant these.
-pub const PUBLISH_SUBJECTS: [&str; 7] = [
+pub const PUBLISH_SUBJECTS: [&str; 8] = [
     "kn.audit.*.sign-in.>",
     "kn.audit.*.account.>",
     "kn.audit.*.session.>",
@@ -38,6 +38,7 @@ pub const PUBLISH_SUBJECTS: [&str; 7] = [
     "kn.audit.*.password.>",
     "kn.audit.*.claim-link.>",
     "kn.audit.*.credential.>",
+    "kn.audit.*.service-token.>",
 ];
 
 /// A new capacity view with nothing known: every tenant is open until the pending pass reads it.

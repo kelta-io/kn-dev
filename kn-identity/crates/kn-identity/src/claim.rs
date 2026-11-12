@@ -561,7 +561,7 @@ pub async fn sweep(state: &Identity) -> Result<usize, String> {
         };
         for (user, login) in open {
             let stale = match state.core.principal(tenant.id, user).await {
-                Ok(p) => !p.is_active_internal() || p.email != login,
+                Ok(p) => !p.is_active_internal() || p.email.as_deref() != Some(login.as_str()),
                 Err(CoreError::NotFound) => true,
                 Err(CoreError::Unavailable(e)) => return Err(e),
             };
@@ -654,7 +654,7 @@ mod tests {
         Principal {
             user_id: Uuid::from_u128(user),
             tenant_id: Uuid::from_u128(tenant),
-            email: format!("u{user}@x.test"),
+            email: Some(format!("u{user}@x.test")),
             user_type: "INTERNAL".into(),
             status: "ACTIVE".into(),
             status_changed_at: Timestamp::UNIX_EPOCH,
@@ -663,6 +663,7 @@ mod tests {
             display_name: None,
             system_permissions: Vec::new(),
             platform_admin: false,
+            retired_at: None,
         }
     }
 

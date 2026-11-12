@@ -58,6 +58,12 @@ reason (no login, no user, no target, no client). Losing the insert race makes t
 `User-Agent` is never in the key. The `audit window closer` writes each due window's `closed` event
 with its repeats in one `TenantTx` per tenant; it draws no lane decision (`decide_window_close`).
 
+`service-token.issued` is coalesced per principal the same way (`observe_service_token`, kn-dev
+spec p4/02 C25): the first token of a window writes the `first` event, each further token adds to
+`observed` and keeps its `jti` and expiry in the window's `details`, and the closer writes the
+`closed` event with them. These windows never count toward the failure windows' cap.
+`service-tokens.md` → Audit.
+
 ## Capacity
 
 `CapacityView` (kn-audit) holds each tenant's lane levels in memory. `audit pending pass` loops

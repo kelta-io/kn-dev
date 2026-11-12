@@ -42,6 +42,9 @@ pub struct Identity {
     pub tenants: Tenants,
     /// Core's internal API.
     pub core: Arc<dyn CoreApi>,
+    /// Core's `principal-grant` keys, which verify the service-token grant request (kn-dev spec
+    /// p4/02 C20 (4)).
+    pub core_keys: Arc<crate::core_keys::CoreKeys>,
     /// Dedicated HKDF-derived AEAD key; never the raw bootstrap master key.
     pub delivery_key: crate::delivery::crypto::Key,
     /// Notify's authenticated private intake, called only outside SQL/locks.

@@ -127,7 +127,7 @@ async fn a_paused_forced_ticket_loses_to_the_reset_link(pool: PgPoolOptions, con
     let user = s.user_with_password("race-ticket@example.test", PASSWORD).await;
     let (_, token) = commanded(&s, caller.user_id, user.user_id, "admin-password-resets").await;
     let mut jar = Jar::default();
-    let ticket = s.ticket(&mut jar, &user.email).await;
+    let ticket = s.ticket(&mut jar, user.login()).await;
     let (entered, release) = s.h.state.hasher.pause_next_hash();
     let forced = s.change_form(&mut jar, &ticket, PASSWORD, NEW_PASSWORD, NEW_PASSWORD);
     let link = async {
@@ -141,8 +141,8 @@ async fn a_paused_forced_ticket_loses_to_the_reset_link(pool: PgPoolOptions, con
     let (forced, link) = tokio::join!(forced, link);
     assert_eq!(link.status, 200, "the link commits first");
     assert_ne!(forced.status, 303, "the stale ticket issues no authorization redirect");
-    assert!(matches!(s.check(&user.email, LINK_PASSWORD).await, Check::Ok));
-    assert!(!matches!(s.check(&user.email, NEW_PASSWORD).await, Check::Ok));
+    assert!(matches!(s.check(user.login(), LINK_PASSWORD).await, Check::Ok));
+    assert!(!matches!(s.check(user.login(), NEW_PASSWORD).await, Check::Ok));
     assert!(!s.credential(user.user_id).await.unwrap().force_change);
 }
 
@@ -153,7 +153,7 @@ async fn a_paused_reset_link_loses_to_the_forced_change(pool: PgPoolOptions, con
     let user = s.user_with_password("race-link@example.test", PASSWORD).await;
     let (_, token) = commanded(&s, caller.user_id, user.user_id, "admin-password-resets").await;
     let mut jar = Jar::default();
-    let ticket = s.ticket(&mut jar, &user.email).await;
+    let ticket = s.ticket(&mut jar, user.login()).await;
     let (entered, release) = s.h.state.hasher.pause_next_hash();
     let link = s.claim(&token, LINK_PASSWORD);
     let forced = async {
@@ -169,8 +169,8 @@ async fn a_paused_reset_link_loses_to_the_forced_change(pool: PgPoolOptions, con
     let (link, forced) = tokio::join!(link, forced);
     assert_eq!(forced.status, 303, "the forced change commits first");
     assert_late_refusal(&s, &link, &token).await;
-    assert!(matches!(s.check(&user.email, NEW_PASSWORD).await, Check::Ok));
-    assert!(!matches!(s.check(&user.email, LINK_PASSWORD).await, Check::Ok));
+    assert!(matches!(s.check(user.login(), NEW_PASSWORD).await, Check::Ok));
+    assert!(!matches!(s.check(user.login(), LINK_PASSWORD).await, Check::Ok));
 }
 
 /// F11: mail already sent cannot redeem after a real resend or a real status change, and
@@ -282,14 +282,14 @@ async fn a_reset_whose_session_purge_fails_leaves_the_old_credential(pool: PgPoo
     let s = stack_with_pool_max(pool, connect, Vec::new(), false, Some(1)).await;
     let caller = fixture_command_manager(&s).await;
     let user = s.user_with_password("purge-failure@example.test", PASSWORD).await;
-    s.tokens(&mut Jar::default(), &user.email).await;
+    s.tokens(&mut Jar::default(), user.login()).await;
     s.h.kv.set_failing_session_purges(true);
     let failed = command(&s, caller.user_id, user.user_id, "admin-password-resets").await;
     s.h.kv.set_failing_session_purges(false);
     assert_eq!(failed.status, 503);
     assert!(!failed.body.contains("claim"), "no credential detail in the error");
     assert!(!s.credential(user.user_id).await.unwrap().force_change);
-    assert!(matches!(s.check(&user.email, PASSWORD).await, Check::Ok));
+    assert!(matches!(s.check(user.login(), PASSWORD).await, Check::Ok));
     assert_eq!(count(&s, OPEN_LINKS, user.user_id).await, 0);
     assert_eq!(count(&s, INTENTS, user.user_id).await, 0);
     assert_eq!(

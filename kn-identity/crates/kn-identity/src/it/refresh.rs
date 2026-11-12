@@ -429,7 +429,7 @@ async fn email_change_keeps_the_grant(pool: PgPoolOptions, connect: PgConnectOpt
     let ada = s.user_with_password("ada@example.test", PASSWORD).await;
     let (_, mut refresh) = s.tokens(&mut Jar::default(), "ada@example.test").await;
     s.h.core.put_principal(Principal {
-        email: "ada.l@example.test".into(),
+        email: Some("ada.l@example.test".into()),
         ..ada.clone()
     });
     let answer = s.refresh(&mut refresh).await;

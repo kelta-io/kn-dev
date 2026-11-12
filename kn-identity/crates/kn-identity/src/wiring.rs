@@ -20,6 +20,7 @@ use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
+use crate::core_keys::{CoreKeys, MODULE_SIGNING_KEYS};
 use crate::password::Hasher;
 use crate::registry::{TENANTS, Tenants};
 use crate::settings::IdentitySettings;
@@ -39,6 +40,8 @@ pub const BUCKET_CHECK: &str = "bucket check";
 pub const CLAIM_LINK_REVOCATIONS: &str = "claim-link revocations";
 /// The background task that ends access on tenant status changes (spec 09b → Tenant status).
 pub const TENANT_SWEEP: &str = "tenant sweep";
+/// The background task that deletes the service-token rows no check needs (kn-dev spec p4/02 C21).
+pub const SERVICE_TOKEN_CLEANUP: &str = "service token cleanup";
 /// The startup task that loads kn-identity's outbox partitions.
 pub const OUTBOX_PARTITIONS: &str = "outbox partitions";
 /// The startup task that checks `KN_REVOCATIONS`.
@@ -110,26 +113,39 @@ pub fn push_telemetry(settings: &IdentitySettings) {
     }
 }
 
-/// The config handlers (rule 3): the tenant registry on `tenants`, the settings on every
-/// settings name. A `reloaded` delivery, once the registry has reloaded, also wakes the tenant
-/// sweep through `reloaded` to run the tenant part of the gap sweep (spec 09b → Missed events).
+/// The config handlers (rule 3): the tenant registry on `tenants`, core's `principal-grant` keys on
+/// `module-signing-keys` (kn-dev spec p4/02 C20 (4)), the settings on every settings name. A
+/// `reloaded` delivery, once the registry has reloaded, also wakes the tenant sweep through
+/// `reloaded` to run the tenant part of the gap sweep (spec 09b → Missed events), and refetches
+/// core's keys. A failed `reloaded` refetch does not fail the delivery
+/// ([`crate::core_keys::on_config_changed`]).
 pub fn dispatcher(
     settings: &IdentitySettings,
     tenants: &Tenants,
     reloaded: Arc<Notify>,
     hasher: &Hasher,
+    core_keys: &Arc<CoreKeys>,
 ) -> ConfigDispatcher {
     let registry = tenants.clone();
-    let mut dispatcher = ConfigDispatcher::new().on(TENANTS, move |delivery| {
-        let (registry, reloaded) = (registry.clone(), reloaded.clone());
-        async move {
-            registry.apply(&delivery).await?;
-            if delivery.is_reloaded() {
-                reloaded.notify_one();
+    let keys = core_keys.clone();
+    let mut dispatcher = ConfigDispatcher::new()
+        .on(TENANTS, move |delivery| {
+            let (registry, reloaded) = (registry.clone(), reloaded.clone());
+            async move {
+                registry.apply(&delivery).await?;
+                if delivery.is_reloaded() {
+                    reloaded.notify_one();
+                }
+                Ok(())
             }
-            Ok(())
-        }
-    });
+        })
+        .on(MODULE_SIGNING_KEYS, move |delivery| {
+            let keys = keys.clone();
+            async move {
+                crate::core_keys::on_config_changed(&keys, &delivery).await?;
+                Ok(())
+            }
+        });
     for name in CONFIG_NAMES {
         let settings = settings.clone();
         let hasher = hasher.clone();
@@ -334,6 +350,17 @@ pub fn audit_window_closer(state: AppState) -> BackgroundTask {
         let state = state.clone();
         async move {
             crate::audit::coalesce::run(state, cancel).await;
+            Ok(())
+        }
+    })
+}
+
+/// The `service token cleanup`, hourly (restartable: it holds no state).
+pub fn service_token_cleanup(state: AppState) -> BackgroundTask {
+    BackgroundTask::restartable(SERVICE_TOKEN_CLEANUP, move |cancel| {
+        let state = state.clone();
+        async move {
+            crate::service_token::run_cleanup(state, cancel).await;
             Ok(())
         }
     })

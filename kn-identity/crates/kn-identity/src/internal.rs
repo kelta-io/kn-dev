@@ -1,6 +1,10 @@
-//! The internal listener (spec p1/09a → Internal calls; spec 10 X8): `GET /internal/jwks` on
-//! `KN_IDENTITY_INTERNAL_PORT`, which only the edge reaches, with `KN_INTERNAL_TOKEN` compared
-//! in constant time. It answers the public key set with `Cache-Control: no-store`.
+//! The internal listener (spec p1/09a → Internal calls; spec 10 X8) on `KN_IDENTITY_INTERNAL_PORT`,
+//! which only platform services reach, each route behind `KN_INTERNAL_TOKEN` compared in constant
+//! time:
+//!
+//! - `GET /internal/jwks` (the edge): the public key set with `Cache-Control: no-store`.
+//! - `POST /internal/oauth2/token` (core; kn-dev spec p4/02 C19): the service-token grant,
+//!   [`crate::service_token`].
 //!
 //! The internal listener serves only `/internal/**` and the public listener serves none of it,
 //! so the edge's refusal to route `/internal/**` is not the only guard. In the all-in-one binary
@@ -17,8 +21,11 @@ use tokio::net::TcpListener;
 
 use crate::web::AppState;
 
-/// The one internal route.
+/// The edge's key set route.
 pub const JWKS_PATH: &str = "/internal/jwks";
+
+/// The service-token grant's route (kn-dev spec p4/02 C19).
+pub use crate::service_token::TOKEN_PATH;
 
 /// The internal listener's background task name.
 pub const LISTENER: &str = "internal listener";
@@ -41,7 +48,9 @@ pub async fn jwks(State(state): State<AppState>, headers: HeaderMap) -> Response
 }
 
 fn table(routes: Routes<AppState>) -> Routes<AppState> {
-    routes.get(JWKS_PATH, jwks)
+    routes
+        .get(JWKS_PATH, jwks)
+        .post(TOKEN_PATH, crate::service_token::token)
 }
 
 /// The internal routes over `state` (the all-in-one binary merges them into its listener).
@@ -58,6 +67,7 @@ pub fn route_table() -> Vec<RouteEntry> {
 pub fn router(state: AppState) -> Router {
     Router::new()
         .route(JWKS_PATH, axum::routing::get(jwks))
+        .route(TOKEN_PATH, axum::routing::post(crate::service_token::token))
         .with_state(state)
 }
 
@@ -129,6 +139,13 @@ mod tests {
                 assert!(key.get(private).is_none(), "{private} served");
             }
         }
+    }
+
+    /// Rule 7: the internal route table is exactly these routes, and the router serves them.
+    #[test]
+    fn route_table_is_the_key_set_and_the_service_token_grant() {
+        let routes: Vec<(&str, &str)> = route_table().iter().map(|e| (e.method, e.path)).collect();
+        assert_eq!(routes, [("GET", JWKS_PATH), ("POST", TOKEN_PATH)]);
     }
 
     /// Spec p1/09a → Internal calls: the internal listener serves only `/internal/**`.

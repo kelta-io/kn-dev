@@ -58,6 +58,9 @@ pub(crate) struct StubCore {
     subject_delay: Mutex<Option<(std::time::Duration, std::time::Duration)>>,
     stale_subjects: AtomicUsize,
     subject_asked: Mutex<Vec<Uuid>>,
+    grant_keys: Mutex<Vec<u8>>,
+    grant_keys_failing: std::sync::atomic::AtomicBool,
+    grant_key_fetches: AtomicUsize,
 }
 
 /// What the stub answers to the receipt lookup: nothing stored, no storage state, until a test says.
@@ -182,7 +185,7 @@ impl StubCore {
         let principal = Principal {
             user_id: id,
             tenant_id: tenant,
-            email: email.to_owned(),
+            email: Some(email.to_owned()),
             user_type: "INTERNAL".to_owned(),
             status: "ACTIVE".to_owned(),
             status_changed_at: Timestamp::now() - jiff::SignedDuration::from_hours(1),
@@ -191,9 +194,52 @@ impl StubCore {
             display_name: Some(email.to_owned()),
             system_permissions: Vec::new(),
             platform_admin: false,
+            retired_at: None,
         };
         self.put_principal(principal.clone());
         principal
+    }
+
+    /// Adds the `ACTIVE` `SERVICE` principal `id` (kn-dev spec p4/02 C14): no email, a service
+    /// profile and a display name; answers it.
+    pub(crate) fn put_service(&self, tenant: Uuid, id: Uuid) -> Principal {
+        let principal = Principal {
+            user_id: id,
+            tenant_id: tenant,
+            email: None,
+            user_type: crate::core_client::SERVICE.to_owned(),
+            status: "ACTIVE".to_owned(),
+            status_changed_at: Timestamp::now() - jiff::SignedDuration::from_hours(1),
+            profile_id: Some(Uuid::now_v7()),
+            profile_name: Some("Module service".to_owned()),
+            display_name: Some("Module one".to_owned()),
+            system_permissions: Vec::new(),
+            platform_admin: false,
+            retired_at: None,
+        };
+        self.put_principal(principal.clone());
+        principal
+    }
+
+    /// The principal core answers for `user`.
+    pub(crate) fn principal_of(&self, tenant: Uuid, user: Uuid) -> Principal {
+        self.principals.lock().unwrap()[&(tenant, user)].clone()
+    }
+
+    /// Serves `keys` as core's `principal-grant` JWKS.
+    pub(crate) fn serve_grant_keys(&self, keys: &[&kn_jose::jws::SigningKey]) {
+        let set = kn_jose::jwk::KeySet::new(keys.iter().map(|k| k.public_key().clone()).collect());
+        *self.grant_keys.lock().unwrap() = serde_json::to_vec(&set.document()).unwrap();
+    }
+
+    /// Makes the `principal-grant` JWKS read fail (or succeed again).
+    pub(crate) fn fail_grant_keys(&self, failing: bool) {
+        self.grant_keys_failing.store(failing, Ordering::SeqCst);
+    }
+
+    /// How many times the `principal-grant` JWKS was read.
+    pub(crate) fn grant_key_fetches(&self) -> usize {
+        self.grant_key_fetches.load(Ordering::SeqCst)
     }
 
     /// Sets a user's first and last name, as the lookup answers them.
@@ -444,6 +490,20 @@ impl CoreApi for StubCore {
         })
     }
 
+    fn principal_grant_jwks(&self) -> BoxFuture<'_, Result<bytes::Bytes, CoreError>> {
+        Box::pin(async move {
+            self.grant_key_fetches.fetch_add(1, Ordering::SeqCst);
+            if self.grant_keys_failing.load(Ordering::SeqCst) {
+                return Err(CoreError::Unavailable("stub failing".to_owned()));
+            }
+            let body = self.grant_keys.lock().unwrap().clone();
+            if body.is_empty() {
+                return Ok(bytes::Bytes::from_static(b"{\"keys\":[]}"));
+            }
+            Ok(bytes::Bytes::from(body))
+        })
+    }
+
     fn principal(&self, tenant: Uuid, user: Uuid) -> BoxFuture<'_, Result<Principal, CoreError>> {
         Box::pin(async move {
             self.check()?;
@@ -482,7 +542,11 @@ impl CoreApi for StubCore {
                     .ok_or(CoreError::NotFound)?,
                 None => principals
                     .values()
-                    .find(|p| p.tenant_id == tenant && p.email.eq_ignore_ascii_case(login) && p.status == "ACTIVE")
+                    .find(|p| {
+                        p.tenant_id == tenant
+                            && p.email.as_deref().is_some_and(|e| e.eq_ignore_ascii_case(login))
+                            && p.status == "ACTIVE"
+                    })
                     .ok_or(CoreError::NotFound)?,
             };
             let (first_name, last_name) = self
@@ -494,7 +558,7 @@ impl CoreApi for StubCore {
                 .unwrap_or_default();
             Ok(LoginMatch {
                 user_id: found.user_id,
-                email: found.email.clone(),
+                email: found.email.clone().unwrap_or_default(),
                 profile_id: found.profile_id,
                 profile_name: found.profile_name.clone(),
                 user_type: found.user_type.clone(),
@@ -690,6 +754,7 @@ pub(crate) async fn harness_with_notify(
         settings,
         tenants,
         core: core.clone(),
+        core_keys: crate::core_keys::cache(core.clone()),
         delivery_key: crate::delivery::crypto::Key::derive(&Secret::new([9; 32])).unwrap(),
         notify: notify.unwrap_or_else(|| {
             crate::delivery::notify::Client::new(

@@ -12,6 +12,7 @@ pub mod cli;
 pub mod clients;
 pub mod config;
 pub mod core_client;
+pub mod core_keys;
 pub mod delivery;
 pub mod direct;
 pub mod internal;
@@ -24,6 +25,7 @@ pub mod password;
 pub mod preflight;
 pub mod registry;
 pub mod routes;
+pub mod service_token;
 pub mod session;
 pub mod settings;
 pub mod store;
@@ -103,6 +105,7 @@ pub fn service(
         bootstrap.internal_token.clone(),
         core_timeout,
     )?);
+    let core_keys = core_keys::cache(core.clone());
     let kv_timeout = {
         let settings = settings.clone();
         Live::from_fn(move || settings.platform().kv_timeout())
@@ -128,6 +131,7 @@ pub fn service(
         settings: settings.clone(),
         tenants: tenants.clone(),
         core,
+        core_keys: core_keys.clone(),
         delivery_key: delivery::crypto::Key::derive(&bootstrap.encryption_key)?,
         notify: delivery::notify::Client::new(identity.notify_internal_url.clone(), bootstrap.internal_token.clone())?,
         kv: KvStore::new(nats_kv.clone()),
@@ -149,7 +153,7 @@ pub fn service(
         routes = routes.merge(internal::routes(state.clone()))?;
     }
     let reloaded = Arc::new(tokio::sync::Notify::new());
-    let dispatcher = wiring::dispatcher(&settings, &tenants, reloaded.clone(), &state.hasher);
+    let dispatcher = wiring::dispatcher(&settings, &tenants, reloaded.clone(), &state.hasher, &core_keys);
     let (settings_load, settings_events) = wiring::settings_tasks(
         nats.clone(),
         settings.clone(),
@@ -187,6 +191,7 @@ pub fn service(
         .background_task(wiring::claim_link_revocations(state.clone(), nats.clone()))
         .background_task(wiring::delivery_worker(state.clone(), nats.clone()))
         .background_task(wiring::tenant_sweep(state.clone(), nats.clone(), reloaded))
+        .background_task(wiring::service_token_cleanup(state.clone()))
         .health_check(wiring::nats_health(nats.clone()))
         .info(wiring::info(&settings, identity.direct_login_allowed));
     if let Some(port) = identity.internal_port {

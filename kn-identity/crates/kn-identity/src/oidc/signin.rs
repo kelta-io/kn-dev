@@ -285,7 +285,7 @@ pub async fn check_password<'a>(
 pub fn subject_of_match(m: &LoginMatch) -> Subject {
     Subject {
         user_id: m.user_id,
-        email: m.email.clone(),
+        email: Some(m.email.clone()),
         profile_id: m.profile_id,
         profile_name: m.profile_name.clone(),
         user_type: m.user_type.clone(),

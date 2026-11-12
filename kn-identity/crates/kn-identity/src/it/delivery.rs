@@ -159,7 +159,7 @@ async fn late_notify_acceptance_survives_canceled_and_expired_capability(
                 row: sql::NewLink {
                     user_id: user.user_id,
                     token_hash: &token.hash,
-                    login: &user.email,
+                    login: user.login(),
                     expires_at: now + Duration::from_secs(3600),
                     created_by_tenant_id: None,
                     created_by_user_id: None,
@@ -879,7 +879,7 @@ async fn missing_epoch_for_existing_unclaimed_capability_never_reinitializes_to_
             row: sql::NewLink {
                 user_id: user.user_id,
                 token_hash: &token.hash,
-                login: &user.email,
+                login: user.login(),
                 expires_at,
                 created_by_tenant_id: None,
                 created_by_user_id: None,
@@ -897,7 +897,7 @@ async fn missing_epoch_for_existing_unclaimed_capability_never_reinitializes_to_
     let expires = expires_at.to_string();
     let request = FrozenRequest::freeze(
         identity,
-        &user.email,
+        user.login(),
         BTreeMap::from([("actionUrl", action.expose().as_str()), ("expiresAt", expires.as_str())]),
         65536,
     )
@@ -1219,7 +1219,7 @@ async fn emailed_first_and_reset_purposes_redeem_once_with_current_policy_genera
             claimed.headers.get("set-cookie").is_none(),
             "email redemption does not sign in"
         );
-        assert!(matches!(s.check(&user.email, NEW_PASSWORD).await, Check::Ok));
+        assert!(matches!(s.check(user.login(), NEW_PASSWORD).await, Check::Ok));
         let replay = s.claim(&token, NEW_PASSWORD).await;
         assert_eq!(replay.status, 400);
         assert!(replay.body.contains(LINK_EXPIRED_TEXT));
@@ -1268,7 +1268,7 @@ async fn emailed_reset_rejects_actual_email_aba_without_replacing_existing_passw
         .password_hash;
     tx.rollback().await.unwrap();
     let mut admin = s.tdb.admin().await;
-    for email in ["temporary-aba@example.test", user.email.as_str()] {
+    for email in ["temporary-aba@example.test", user.login()] {
         sqlx::query("UPDATE platform_user SET email=$3,updated_at=clock_timestamp() WHERE tenant_id=$1 AND id=$2")
             .bind(s.tenant)
             .bind(user.user_id)
@@ -1714,13 +1714,13 @@ async fn actual_lock_transition_enqueues_one_linkless_notice_and_locked_retries_
     let user = s.user_with_password("actual-lock-notice@example.test", PASSWORD).await;
     for _ in 0..3 {
         assert!(matches!(
-            s.check(&user.email, "incorrect synthetic password").await,
+            s.check(user.login(), "incorrect synthetic password").await,
             Check::Failed
         ));
     }
     for _ in 0..3 {
         assert!(matches!(
-            s.check(&user.email, "incorrect synthetic password").await,
+            s.check(user.login(), "incorrect synthetic password").await,
             Check::Failed
         ));
     }
@@ -1770,7 +1770,7 @@ async fn failed_lock_notice_storage_rolls_back_actual_lock_transition_and_releas
         .await;
     for _ in 0..2 {
         assert!(matches!(
-            s.check(&user.email, "incorrect synthetic password").await,
+            s.check(user.login(), "incorrect synthetic password").await,
             Check::Failed
         ));
     }
@@ -1781,7 +1781,7 @@ async fn failed_lock_notice_storage_rolls_back_actual_lock_transition_and_releas
         .execute(&mut admin).await.unwrap();
     drop(admin);
     assert!(matches!(
-        s.check(&user.email, "incorrect synthetic password").await,
+        s.check(user.login(), "incorrect synthetic password").await,
         Check::Unavailable
     ));
     let credential = s.credential(user.user_id).await.unwrap();

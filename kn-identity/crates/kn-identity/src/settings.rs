@@ -148,6 +148,26 @@ pub const AUDIT_MAX_WINDOWS: &str = "identity.audit.max-open-windows";
 pub const ADMISSION_TENANT: &str = "identity.audit.admission.tenant-in-flight";
 /// `identity.audit.admission.address-in-flight`.
 pub const ADMISSION_ADDRESS: &str = "identity.audit.admission.address-in-flight";
+/// `identity.service-tokens.ttl-seconds`: a service token's lifetime (kn-dev spec p4/02 C21).
+pub const SERVICE_TOKEN_TTL: &str = "identity.service-tokens.ttl-seconds";
+/// `identity.service-tokens.audit-window-seconds`: the coalescing window of `service-token.issued`
+/// (C25).
+pub const SERVICE_TOKEN_AUDIT_WINDOW: &str = "identity.service-tokens.audit-window-seconds";
+/// `identity.service-tokens.retention-hours`: how long an expired service token's row is kept (C21).
+pub const SERVICE_TOKEN_RETENTION: &str = "identity.service-tokens.retention-hours";
+/// `identity.core-keys.refresh-interval-seconds`: the backstop refresh of core's grant keys (C20).
+pub const CORE_KEYS_REFRESH: &str = "identity.core-keys.refresh-interval-seconds";
+/// `identity.core-keys.min-refresh-interval-seconds`: the floor between two refreshes an unknown
+/// `kid` starts (C20).
+pub const CORE_KEYS_MIN_REFRESH: &str = "identity.core-keys.min-refresh-interval-seconds";
+/// The service-token and core-key settings: guard settings, platform scope only (C27).
+pub const SERVICE_TOKEN_SETTINGS: [&str; 5] = [
+    SERVICE_TOKEN_TTL,
+    SERVICE_TOKEN_AUDIT_WINDOW,
+    SERVICE_TOKEN_RETENTION,
+    CORE_KEYS_REFRESH,
+    CORE_KEYS_MIN_REFRESH,
+];
 /// Core's `platform.ui-base-url` (X4 e): the claim page's "Continue to sign in" link.
 pub const UI_BASE_URL: &str = "platform.ui-base-url";
 
@@ -484,6 +504,31 @@ impl Values {
         Duration::from_secs(self.get_u64(BOOTSTRAP_LINK_TTL) * 60)
     }
 
+    /// `identity.service-tokens.ttl-seconds`.
+    pub fn service_token_ttl(&self) -> Duration {
+        Duration::from_secs(self.get_u64(SERVICE_TOKEN_TTL))
+    }
+
+    /// `identity.service-tokens.audit-window-seconds`.
+    pub fn service_token_audit_window(&self) -> Duration {
+        Duration::from_secs(self.get_u64(SERVICE_TOKEN_AUDIT_WINDOW))
+    }
+
+    /// `identity.service-tokens.retention-hours`.
+    pub fn service_token_retention(&self) -> Duration {
+        Duration::from_secs(self.get_u64(SERVICE_TOKEN_RETENTION).saturating_mul(3600))
+    }
+
+    /// `identity.core-keys.refresh-interval-seconds`.
+    pub fn core_keys_refresh(&self) -> Duration {
+        Duration::from_secs(self.get_u64(CORE_KEYS_REFRESH))
+    }
+
+    /// `identity.core-keys.min-refresh-interval-seconds`.
+    pub fn core_keys_min_refresh(&self) -> Duration {
+        Duration::from_secs(self.get_u64(CORE_KEYS_MIN_REFRESH))
+    }
+
     /// `identity.clients`, the usable ones (`clients::usable`).
     pub fn clients(&self) -> Vec<Client> {
         clients::usable(&self.get::<Value>(CLIENTS))
@@ -752,6 +797,50 @@ pub(crate) mod tests {
         assert_eq!(changed.sweep_reads(), 4);
         assert_eq!(changed.sweep_retry(), Duration::from_millis(2500));
         assert_eq!(changed.get_u64(MAX_REQUEST_BYTES), 4096);
+    }
+
+    /// kn-dev spec p4/02 C27: the service-token and core-key settings are guard settings (a PAT or
+    /// a principal token cannot change them), platform scope only, with the spec's bounds and
+    /// defaults, and the readers answer the defaults and clamp a value out of bounds.
+    #[test]
+    fn service_token_settings_are_guards() {
+        let expected = [
+            (SERVICE_TOKEN_TTL, 300, 3600, 900),
+            (SERVICE_TOKEN_AUDIT_WINDOW, 60, 86400, 3600),
+            (SERVICE_TOKEN_RETENTION, 1, 720, 24),
+            (CORE_KEYS_REFRESH, 30, 3600, 300),
+            (CORE_KEYS_MIN_REFRESH, 1, 3600, 10),
+        ];
+        let all = definitions();
+        for (key, min, max, default) in expected {
+            let d = all
+                .iter()
+                .find(|d| d.key == key)
+                .unwrap_or_else(|| panic!("{key} is defined"));
+            assert!(d.guard, "{key} is a guard setting");
+            assert_eq!(d.allowed_scopes, [Scope::Platform], "{key}");
+            assert_eq!(d.exposure, Exposure::Platform, "{key}");
+            assert_eq!(d.schema["minimum"], json!(min), "{key}");
+            assert_eq!(d.schema["maximum"], json!(max), "{key}");
+            assert_eq!(d.default, json!(default), "{key}");
+        }
+        assert_eq!(
+            SERVICE_TOKEN_SETTINGS.to_vec(),
+            expected.iter().map(|(key, ..)| *key).collect::<Vec<_>>()
+        );
+        let defaults = values_with(&[]);
+        assert_eq!(defaults.service_token_ttl(), Duration::from_secs(900));
+        assert_eq!(defaults.service_token_audit_window(), Duration::from_secs(3600));
+        assert_eq!(defaults.service_token_retention(), Duration::from_secs(24 * 3600));
+        assert_eq!(defaults.core_keys_refresh(), Duration::from_secs(300));
+        assert_eq!(defaults.core_keys_min_refresh(), Duration::from_secs(10));
+        let changed = values_with(&[(SERVICE_TOKEN_TTL, json!(600)), (CORE_KEYS_MIN_REFRESH, json!(0))]);
+        assert_eq!(changed.service_token_ttl(), Duration::from_secs(600));
+        assert_eq!(
+            changed.core_keys_min_refresh(),
+            Duration::from_secs(10),
+            "out of bounds: the default"
+        );
     }
 
     #[test]

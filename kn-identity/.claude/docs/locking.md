@@ -51,9 +51,10 @@ compile next to them: a broken import fails that one instead of passing the othe
 | Forced change at sign-in | `password::forced` | the guarded write, the ticket, the revoke of every grant, every session purge, the new session (`session::create`) |
 | Sweeps | `sweeps::end_user` | the revoke by `User` or `UserCreatedBefore`, the purges (`sessions.md`) |
 | Direct login | `direct` | `insert_grant` (no refresh token), in the sign-in's `Proven` transaction |
+| Service-token mint | `service_token::mint` | the principal re-read from core, `fresh_now`, the live `kn-module-host` grant `FOR UPDATE` (a stale one revoked, `user-inactive`), `insert_service_grant`, `insert_service_token`, the audit window, the commit (`service-tokens.md`) |
 
 The calls made under the lock are bounded: KV calls by `identity.kv.timeout-ms`, and code
-redemption's principal read by `identity.core-call.timeout-ms`. The refresh grant calls core
+redemption's and the service-token mint's principal reads by `identity.core-call.timeout-ms`. The refresh grant calls core
 before it takes the lock (step 8).
 
 ## What it prevents
@@ -89,3 +90,4 @@ before it takes the lock (step 8).
 | (review finding 3) step 9 re-checks expiry | `it::refresh::expiry_is_rechecked_on_the_database_clock_under_the_lock` |
 | (review finding 5) a session is purged only under the lock | `store::kv::tests::session_is_never_removed_without_the_user_lock`, `it::sessions::dead_session_is_purged_under_the_user_lock`, `it::user_check_failure_at_redemption_purges_and_is_invalid_grant` |
 | (review finding 7) sign-in re-checks the hash and writes the session under the lock | `it::password::sign_in_racing_a_password_change_fails_like_a_wrong_password` |
+| kn-dev spec p4/02 C20 (10): a mint and a suspend's revoke, both orders | `service_token::tests::a_mint_racing_a_suspend_never_outlives_it` |

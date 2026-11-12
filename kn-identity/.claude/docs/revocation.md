@@ -40,7 +40,7 @@ nothing (spec 05 C1).
 | `code-reuse` | a second redemption of a code, or a lost redemption race (`token::revoke_reused`), by `Code` |
 | `client-revoke` | `POST I/oauth2/revoke`, by `Grant` |
 | `password-change` | the self-service change (`UserExcept(caller grant)`) and the forced change (`User`) (`passwords.md`) |
-| `user-inactive` | the refresh grant's user check (`Grant`); the user rule (`User`, `UserCreatedBefore`) |
+| `user-inactive` | the refresh grant's user check (`Grant`); the user rule (`User`, `UserCreatedBefore`); the service-token mint's stale `kn-module-host` grant (`Grant`, `service-tokens.md`) |
 | `tenant-inactive` | the refresh grant's tenant check (`Grant`); the tenant rule (`User`, `UserCreatedBefore`) |
 
 `refresh::revoke_in_own_tx(state, ctx, user, selector, reason)` runs the procedure in a
@@ -99,6 +99,11 @@ so a retry has nothing to gain from the cookie. `token` is a `Secret<String>` fr
 Status changes end access through the same procedure, one user and one lock at a time: the user
 rule, the tenant rule, the tenant part and the gap sweep. They are described in `sessions.md` →
 Ending access on status changes.
+
+A service principal's tokens end the same way: each mint adds a `grant_token` row to the
+principal's `kn-module-host` grant and raises the grant's `expires_at`, so the user rule's
+`user-inactive` revoke finds every live service token and writes its marker
+(`service-tokens.md` → Ending tokens).
 
 ## Tests
 

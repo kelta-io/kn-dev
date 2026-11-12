@@ -742,4 +742,71 @@ mod tests {
         assert!(answer.contains("invalid_grant"), "{answer}");
         served.stop().await;
     }
+
+    /// kn-dev spec p4/02 C19: the public token endpoint keeps `authorization_code` and
+    /// `refresh_token` only; a JWT bearer grant there is `unsupported_grant_type`, whatever it
+    /// carries, before any client or key is read.
+    #[tokio::test]
+    async fn jwt_bearer_is_unsupported_on_the_public_endpoint() {
+        use crate::testing::{INTERNAL_TOKEN, Served, harness, lazy_db};
+
+        let h = harness(lazy_db()).await;
+        let tenant = h.tenant("acme").await;
+        let served = Served::start(h.state.clone()).await;
+        let (key, _) = kn_jose::jws::SigningKey::generate().unwrap();
+        h.core.serve_grant_keys(&[&key]);
+        let assertion = kn_jose::grant::GrantClaims::new(
+            &Uuid::now_v7().to_string(),
+            &tenant.to_string(),
+            &format!("{}/acme", crate::testing::ISSUER_BASE),
+            h.state.clock.now().as_second(),
+            Uuid::new_v4().to_string(),
+        )
+        .sign(&key)
+        .unwrap();
+        let body = form_urlencoded::Serializer::new(String::new())
+            .append_pair("grant_type", kn_jose::grant::JWT_BEARER)
+            .append_pair("assertion", &assertion)
+            .finish();
+        let form = || Some(("application/x-www-form-urlencoded", body.clone()));
+        for headers in [Vec::new(), vec![("authorization", format!("Bearer {INTERNAL_TOKEN}"))]] {
+            let (status, answer_headers, answer) = h
+                .call_with(&served, tenant, "POST", "/acme/oauth2/token", &headers, form())
+                .await;
+            assert_eq!(status, 400, "{answer}");
+            let answer: serde_json::Value = serde_json::from_str(&answer).unwrap();
+            assert_eq!(answer["error"], "unsupported_grant_type");
+            assert_eq!(answer_headers["cache-control"], "no-store");
+        }
+        assert_eq!(h.core.grant_key_fetches(), 0, "no grant key was read");
+        served.stop().await;
+    }
+
+    /// kn-dev spec p4/02 C19: discovery advertises the two public grants and never the JWT bearer
+    /// grant, which only the internal listener serves.
+    #[tokio::test]
+    async fn discovery_does_not_advertise_jwt_bearer() {
+        use crate::testing::{Served, harness, lazy_db};
+
+        let document = crate::oidc::discovery_document("https://auth.example.test/acme");
+        assert_eq!(
+            document["grant_types_supported"],
+            json!(["authorization_code", "refresh_token"])
+        );
+        let h = harness(lazy_db()).await;
+        let tenant = h.tenant("acme").await;
+        let served = Served::start(h.state.clone()).await;
+        let (status, _, body) = h
+            .call(&served, tenant, "GET", "/acme/.well-known/openid-configuration", None)
+            .await;
+        assert_eq!(status, 200, "{body}");
+        assert!(!body.contains(kn_jose::grant::JWT_BEARER), "{body}");
+        assert!(!body.contains("jwt-bearer"), "{body}");
+        let served_document: serde_json::Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(
+            served_document["grant_types_supported"],
+            json!(["authorization_code", "refresh_token"])
+        );
+        served.stop().await;
+    }
 }

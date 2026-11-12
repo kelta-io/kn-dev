@@ -1264,7 +1264,7 @@ async fn unknown_jti_is_401(pool: PgPoolOptions, connect: PgConnectOptions) {
         profile_id: None,
         profile_name: None,
         user_type: "INTERNAL".to_owned(),
-        display_name: user.email.clone(),
+        display_name: user.login().to_owned(),
     };
     let issuer = format!("{ISSUER_BASE}/{SLUG}");
     let tokens = crate::oidc::claims::issue(
@@ -1883,7 +1883,7 @@ async fn grant_holders_at_redeem(pool: PgPoolOptions, connect: PgConnectOptions)
     let minted = claim::mint(
         &mut tx,
         target.user_id,
-        &target.email,
+        target.login(),
         Timestamp::now() + Duration::from_secs(3600),
         Minter {
             caller: None,
@@ -1930,7 +1930,7 @@ async fn gap_sweep_revokes_links_of_changed_users(pool: PgPoolOptions, connect: 
     s.mint(caller.user_id, changed.user_id).await;
     s.mint(caller.user_id, unchanged.user_id).await;
     s.h.core.change_principal(s.tenant, changed.user_id, |p| {
-        p.email = "grace.h@example.test".to_owned()
+        p.email = Some("grace.h@example.test".to_owned())
     });
     assert_eq!(claim::sweep(&s.h.state).await.unwrap(), 1);
     assert_eq!(s.open_links(changed.user_id).await, 0);

@@ -159,8 +159,17 @@ pub fn uri_problem(raw: &str) -> Option<String> {
     None
 }
 
+/// The `client_id` of the service tokens kn-identity mints for module principals at the internal
+/// JWT bearer grant (kn-dev spec p4/02 C21). It is no client of `identity.clients`: the validator
+/// refuses it, so no relying party can sign in or refresh as it.
+pub const MODULE_HOST_CLIENT: &str = "kn-module-host";
+
+/// The client ids kn-identity keeps for itself, compared without case.
+pub const RESERVED_CLIENT_IDS: [&str; 1] = [MODULE_HOST_CLIENT];
+
 /// Every problem of `clients`, one line each, naming the client id: what the validator hook
-/// refuses (finding 20; spec 09b findings 5 and 16; spec 10 finding 8; spec 11 X16).
+/// refuses (finding 20; spec 09b findings 5 and 16; spec 10 finding 8; spec 11 X16; kn-dev spec
+/// p4/02 C21's reserved ids).
 pub fn problems(clients: &[Client]) -> Vec<String> {
     let mut problems = Vec::new();
     let mut seen = BTreeSet::new();
@@ -169,6 +178,12 @@ pub fn problems(clients: &[Client]) -> Vec<String> {
         let mut report = |problem: String| problems.push(format!("client {id}: {problem}"));
         if !seen.insert(id.clone()) {
             report("the clientId is used twice".into());
+        }
+        if RESERVED_CLIENT_IDS
+            .iter()
+            .any(|reserved| id.eq_ignore_ascii_case(reserved))
+        {
+            report("the clientId is reserved".into());
         }
         if client.client_type == ClientType::Public {
             if !client.require_pkce {
@@ -528,6 +543,26 @@ mod tests {
         ] {
             assert!(!redirect_allowed(&origin, "acme", uri), "{uri}");
         }
+    }
+
+    /// kn-dev spec p4/02 C21: `kn-module-host` is the service tokens' reserved `client_id`; the
+    /// validator refuses it in any case, and `usable` leaves it out.
+    #[test]
+    fn kn_module_host_is_reserved() {
+        for id in [MODULE_HOST_CLIENT, "KN-Module-Host"] {
+            let mut c = client(RedirectRule::Exact, &["https://x.test/cb"]);
+            c.client_id = id.to_owned();
+            assert_eq!(problems(&[c]), [format!("client {id}: the clientId is reserved")]);
+        }
+        let value = json!([{
+            "clientId": MODULE_HOST_CLIENT, "name": "M", "type": "public", "redirectRule": "exact",
+            "redirectUris": ["https://x.test/cb"], "scopes": ["openid"],
+            "accessTokenTtlSeconds": 900, "idTokenTtlSeconds": 900,
+        }]);
+        assert!(usable(&value).is_empty());
+        let mut other = client(RedirectRule::Exact, &["https://x.test/cb"]);
+        other.client_id = "kn-module-host-ui".to_owned();
+        assert!(problems(&[other]).is_empty());
     }
 
     #[test]

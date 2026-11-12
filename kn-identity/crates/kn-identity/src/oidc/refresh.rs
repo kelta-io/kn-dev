@@ -441,7 +441,11 @@ async fn current_subject(
     if tenant_changed > grant_created {
         return Ok(Err(Reason::TenantInactive));
     }
-    let found: LoginMatch = match state.core.lookup(ctx.id(), &principal.email).await {
+    // Only a principal with a login has a refresh grant; one without (a service) is ended.
+    let Some(email) = principal.email.as_deref() else {
+        return Ok(Err(Reason::UserInactive));
+    };
+    let found: LoginMatch = match state.core.lookup(ctx.id(), email).await {
         Ok(m) => m,
         Err(CoreError::NotFound) => return Ok(Err(Reason::UserInactive)),
         Err(_) => return Err(()),
@@ -451,7 +455,7 @@ async fn current_subject(
     }
     Ok(Ok(Subject {
         user_id: found.user_id,
-        email: found.email,
+        email: Some(found.email),
         profile_id: found.profile_id,
         profile_name: found.profile_name,
         user_type: found.user_type,
