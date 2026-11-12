@@ -110,6 +110,16 @@ fn platform_writers_are_used_only_by_their_owners() {
             concat!("PlatformWriter::", "APPROVALS"),
             &["core-approvals/src/lib.rs", "core-metadata/src/pipeline.rs"],
         ),
+        // Kn-dev spec p4/02 C14, C15: the service principals' lifecycle, and the two guards that
+        // admit only it on a SERVICE user and a service profile.
+        (
+            concat!("PlatformWriter::", "MODULE_HOST"),
+            &[
+                "core-authz/src/profiles.rs",
+                "core-identity-data/src/users.rs",
+                "core-modules/src/principals.rs",
+            ],
+        ),
     ] {
         assert_eq!(users_of(&[writer]), set(owners), "{writer}");
     }
@@ -212,6 +222,9 @@ fn direct_store_reads_are_the_checked_list() {
             "core-metadata/src/menus.rs",
             "core-metadata/src/picklists.rs",
             "core-metadata/src/pipeline.rs",
+            // Kn-dev spec p4/02 C16: a principal's profile, user and grants, and the catalog names
+            // its grants resolve; nothing is served.
+            "core-modules/src/principals.rs",
             "core-query/src/cascade.rs",
             "core-query/src/engine.rs",
             "core-settings/src/service.rs",

@@ -1080,6 +1080,7 @@
     {"key":"core.wizard.template","locale":"en","area":"setup","text":"Start from"},
     {"key":"core.wizard.template.custom","locale":"en","area":"setup","text":"Custom"},
     {"key":"core.wizard.title","locale":"en","area":"setup","text":"New collection"},
+    {"key":"module.actor","locale":"en","area":"setup","text":"Module: {name}"},
     {"key":"shell.setup.all","locale":"en","area":"setup","text":"All"},
     {"key":"shell.setup.clear","locale":"en","area":"setup","text":"Clear"},
     {"key":"shell.setup.count","locale":"en","area":"setup","text":"{count}"},

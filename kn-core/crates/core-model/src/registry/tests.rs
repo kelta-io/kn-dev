@@ -239,3 +239,35 @@ fn modules_cannot_collide_on_collections_or_record_natural_keys() {
         .is_err()
     );
 }
+
+/// Kn-dev spec p4/02 C15a: `serviceGrantable` is a catalog attribute, default `true`, and the
+/// core seed sets it `false` on exactly the six entries that would let a principal reach beyond
+/// its install.
+#[test]
+fn service_grantable_defaults_and_seeds() {
+    let core = package::core_without_platform();
+    let registry =
+        SystemCollectionRegistry::build(core.clone(), Vec::new(), &[], DEFAULT_REGEX_BACKTRACK_LIMIT).unwrap();
+    let field = registry.get(PERMISSIONS).unwrap().field("serviceGrantable").unwrap();
+    assert_eq!(field.spec.default, Some(serde_json::json!(true)));
+    let refused = not_service_grantable(&core);
+    assert_eq!(
+        refused.iter().map(String::as_str).collect::<Vec<_>>(),
+        [
+            "MANAGE_CONNECTED_APPS",
+            "MANAGE_CREDENTIALS",
+            "MANAGE_DELEGATED_ADMINS",
+            "MANAGE_TENANTS",
+            "MANAGE_USERS",
+            "MANAGE_WORKFLOWS",
+        ]
+    );
+    // Every other entry is grantable, by default or by an explicit `true`.
+    let records = &core.records_of(PERMISSIONS).unwrap().records;
+    assert!(records.len() > refused.len());
+    for record in records {
+        let name = record["name"].as_str().unwrap();
+        let flag = record.get("serviceGrantable").and_then(serde_json::Value::as_bool);
+        assert_eq!(flag.unwrap_or(true), !refused.contains(name), "{name}");
+    }
+}

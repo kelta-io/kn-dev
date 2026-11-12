@@ -84,8 +84,8 @@ Immutable: `tenantId`, `userType`.
 | `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
 | `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
 | `tenantId` | `LOOKUP` → `tenants` | `tenant_id` |  | Tenant that owns this record. |
-| `email` | `STRING` | `email` | required, unique, ≤ 320 chars, pattern `^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$` | Email address. |
-| `userType` | `STRING` | `user_type` | required, default `"INTERNAL"`, one of INTERNAL, PORTAL, ≤ 20 chars | INTERNAL for staff users, PORTAL for external/portal users. |
+| `email` | `STRING` | `email` | unique, ≤ 320 chars, pattern `^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$` | Email address. Null for a module's service principal. |
+| `userType` | `STRING` | `user_type` | required, default `"INTERNAL"`, one of INTERNAL, PORTAL, SERVICE, ≤ 20 chars | INTERNAL for staff users, PORTAL for external/portal users, SERVICE for a module install's service principal (read-only). |
 | `username` | `STRING` | `username` | ≤ 100 chars, pattern `^[A-Za-z0-9._@+-]+$` | Login name, when distinct from the email address. |
 | `firstName` | `STRING` | `first_name` | ≤ 100 chars | Given name. |
 | `lastName` | `STRING` | `last_name` | ≤ 100 chars | Family name. |
@@ -97,6 +97,7 @@ Immutable: `tenantId`, `userType`.
 | `lastLoginAt` | `DATETIME` | `last_login_at` | system-maintained | When the user last signed in. |
 | `loginCount` | `INTEGER` | `login_count` | system-maintained, default `0` | Number of successful sign-ins. |
 | `mfaEnabled` | `BOOLEAN` | `mfa_enabled` | system-maintained, default `false` | Whether multi-factor authentication is enrolled for this user. |
+| `retiredAt` | `DATETIME` | `retired_at` | system-maintained | When a service principal's install was uninstalled; it never becomes active again. |
 
 ## `profiles`
 
@@ -111,6 +112,7 @@ Profiles · table `profile` · kernel · kind `config` · tenancy `tenant` · na
 | `name` | `STRING` | `name` | required, unique, ≤ 255 chars | Human-readable name. |
 | `description` | `STRING` | `description` |  | Free-text description of what this record is for. |
 | `isSystem` | `BOOLEAN` | `is_system` | system-maintained, default `false` | Whether the row ships with the platform and cannot be deleted. |
+| `servicePrincipal` | `BOOLEAN` | `service_principal` | system-maintained, default `false` | Whether the profile is a module install's service profile, which only its module changes. |
 
 ## `collections`
 
@@ -396,6 +398,7 @@ Immutable: `name`.
 | `setupGrade` | `BOOLEAN` | `setup_grade` | default `false` | True: a setup route may list it, and holding it can open setup (kn-dev spec p2/41 → Setup-grade permissions). False on the permissions ordinary users hold. Code reads the flag from the embedded catalog, never from this row. |
 | `dataActions` | `JSON` | `data_actions` | default `[]` | The record actions (read, create, edit, delete) holding the permission grants on every data collection. |
 | `copies` | `JSON` | `copies` | default `[]` | Qualified fields (`<collection>.<field>`) whose values this permission's route serves as stored copies. A profile with any of them HIDDEN loses the permission (kn-dev spec p2/24 → Copies). Refused on a permission a collection names in readPermission or writePermission. |
+| `serviceGrantable` | `BOOLEAN` | `service_grantable` | default `true` | False: a module's service principal is never granted it, so a module's consent cannot ask for it (kn-dev spec p4/02 C15a). False on the permissions that would let a principal create a credential or an identity, change another user, or act as one. Code reads the flag from the embedded catalog, never from this row. |
 
 ## `profile-system-permissions`
 

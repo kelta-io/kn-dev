@@ -12,7 +12,7 @@ use core_metadata::hooks::{
 };
 use core_metadata::messages::render;
 use core_metadata::store::{self, Record, Tx};
-use core_metadata::{Actor, FieldError, WriteError};
+use core_metadata::{Actor, FieldError, PlatformWriter, WriteError};
 use core_model::Collection;
 use core_outbox::Event;
 use futures::future::BoxFuture;
@@ -21,6 +21,7 @@ use kn_audit::details::{UserProfileChanged, UserStatusChanged};
 use kn_nats::{CacheInvalidated, EventContext, event_types};
 use kn_outbox::{EventScope, PartitionKey, PendingReceipt, Subject};
 use serde_json::Value;
+use unicode_general_category::{GeneralCategory, get_general_category};
 use uuid::Uuid;
 
 use crate::USERS;
@@ -29,15 +30,49 @@ use crate::USERS;
 pub const USER_ANONYMIZED: &str = "USER_ANONYMIZED";
 /// Its detail.
 pub const USER_ANONYMIZED_DETAIL: &str = "An anonymized user cannot be given another status";
-/// The detail of an API write to a `SERVICE` user (R21).
+/// The code of a write of a module install's service principal, its service profile or that
+/// profile's grants by any writer but the module host (kn-dev spec p4/02 C14, C15).
+pub const MANAGED_BY_MODULE: &str = "MANAGED_BY_MODULE";
+/// Its detail (R21).
 pub const SERVICE_USER_DETAIL: &str = "Service principals are managed by their module";
+/// The longest `displayName` of a service principal, in characters (kn-dev spec p4/02 C14).
+pub const SERVICE_DISPLAY_NAME_MAX: usize = 80;
 /// The detail of a user delete (C12).
 pub const NO_DELETE_DETAIL: &str = "Users are deactivated, not deleted";
 
 /// The `status` only the anonymization feature sets.
 const ANONYMIZED: &str = "ANONYMIZED";
-/// The `userType` of a module's service principal (Phase 4; never through the API).
-const SERVICE: &str = "SERVICE";
+/// The `userType` of a module's service principal (kn-dev spec p4/02 C14; never through the API).
+pub const SERVICE: &str = "SERVICE";
+/// The `userType` values the API accepts: `SERVICE` is the module host's (spec p1/06 R21).
+const API_USER_TYPES: &str = "INTERNAL, PORTAL";
+/// The module host, the one writer of `SERVICE` rows (kn-dev spec p4/02 C14).
+const MODULE_HOST: Actor = Actor::Platform(PlatformWriter::MODULE_HOST);
+
+/// The `403` [`MANAGED_BY_MODULE`] refusal.
+pub fn managed_by_module() -> WriteError {
+    WriteError::Refused {
+        code: MANAGED_BY_MODULE,
+        detail: SERVICE_USER_DETAIL.to_owned(),
+    }
+}
+
+/// A module-given name as a service principal's `displayName` (kn-dev spec p4/02 C14): control
+/// and format characters (Unicode `Cc`, `Cf`) removed, trimmed, cut to
+/// [`SERVICE_DISPLAY_NAME_MAX`] characters. Empty when nothing is left.
+pub fn service_display_name(name: &str) -> String {
+    let kept: String = name
+        .chars()
+        .filter(|c| {
+            !matches!(
+                get_general_category(*c),
+                GeneralCategory::Control | GeneralCategory::Format
+            )
+        })
+        .collect();
+    let cut: String = kept.trim().chars().take(SERVICE_DISPLAY_NAME_MAX).collect();
+    cut.trim_end().to_owned()
+}
 
 /// The fields a principal depends on: a change to one enqueues `kn.inval.principal.<userId>`
 /// (C16).
@@ -295,8 +330,11 @@ impl ValidatorHook for AnonymizedStatus {
     }
 }
 
-/// A `SERVICE` user (imported, Phase 4) belongs to its module: only a platform writer changes it
-/// (R21).
+/// A `SERVICE` user is a module install's service principal (kn-dev spec p4/02 C14, C15): only
+/// the module host writes one, it has no email and no username, and it holds only a service
+/// profile, which no other user holds. Every other writer gets `403` [`MANAGED_BY_MODULE`] for a
+/// write of a `SERVICE` row or a service profile assignment, and `400` `enum` for a create that
+/// names `SERVICE` (the API's list is `INTERNAL`, `PORTAL`). Every other row needs an email.
 #[derive(Debug)]
 pub struct ServiceUsers;
 
@@ -304,24 +342,79 @@ fn is_service(record: &Record) -> bool {
     text(record, "userType") == Some(SERVICE)
 }
 
+/// Whether profile `$2` of the tenant is a service profile.
+const SERVICE_PROFILE: &str = "SELECT service_principal FROM profile WHERE tenant_id = $1 AND id = $2";
+
+async fn service_profile(tx: &mut Tx<'_, '_>, profile: Uuid) -> Result<bool, WriteError> {
+    let tenant = tx
+        .tenant()
+        .ok_or_else(|| WriteError::Internal("users needs a tenant transaction".into()))?;
+    let query = sqlx::query_scalar::<_, bool>(SERVICE_PROFILE)
+        .bind(tenant.as_uuid())
+        .bind(profile);
+    let found = match tx {
+        Tx::Tenant(t) => query.fetch_optional(t.conn()).await?,
+        Tx::PlatformFor(p, _) | Tx::Platform(p) => query.fetch_optional(p.conn()).await?,
+    };
+    Ok(found == Some(true))
+}
+
 impl ValidatorHook for ServiceUsers {
     fn validate<'a>(
         &'a self,
         context: HookContext<'a>,
-        _tx: &'a mut Tx<'_, '_>,
+        tx: &'a mut Tx<'_, '_>,
         before: Option<&'a Record>,
-        _after: &'a Record,
+        after: &'a Record,
     ) -> BoxFuture<'a, Result<Vec<FieldError>, WriteError>> {
         Box::pin(async move {
-            if before.is_some_and(is_service) && !is_platform(context.actor) {
-                return Err(WriteError::Forbidden(SERVICE_USER_DETAIL.to_owned()));
+            let host = *context.actor == MODULE_HOST;
+            let service = is_service(after);
+            if !host && before.is_some_and(is_service) {
+                return Err(managed_by_module());
             }
-            Ok(Vec::new())
+            if !host && service {
+                let values = [("values", API_USER_TYPES)];
+                return Ok(vec![FieldError::new("userType", "enum", render("enum", &values))]);
+            }
+            let mut errors = Vec::new();
+            if service {
+                for name in ["email", "username"] {
+                    if after.get(name).is_some_and(|v| !v.is_null()) {
+                        let message = format!("A service principal has no {name}");
+                        errors.push(FieldError::new(name, "VALIDATION_FAILED", message));
+                    }
+                }
+            } else if after.get("email").is_none_or(Value::is_null) {
+                errors.push(FieldError::new("email", "nullable", render("nullable", &[])));
+            }
+            if before.is_none() || written(before, after, "profileId") {
+                let profile = text(after, "profileId").and_then(|id| Uuid::parse_str(id).ok());
+                let held = match profile {
+                    Some(profile) => service_profile(tx, profile).await?,
+                    None => false,
+                };
+                if held && !service {
+                    return Err(managed_by_module());
+                }
+                if service && !held {
+                    let message = "A service principal holds its own service profile".to_owned();
+                    errors.push(FieldError::new("profileId", "VALIDATION_FAILED", message));
+                }
+            }
+            Ok(errors)
         })
     }
 
     fn reads(&self, _collection: &Collection) -> Vec<StoredRead> {
-        vec![StoredRead::new(Trigger::AnyUpdate, USERS, "userType")]
+        // The stored kind decides an update; a profile change reads the profile's flag.
+        let mut reads = vec![StoredRead::new(Trigger::AnyUpdate, USERS, "userType")];
+        reads.extend(StoredRead::each(
+            &Trigger::Field("profileId".into()),
+            core_model::kernel::PROFILES,
+            &["servicePrincipal"],
+        ));
+        reads
     }
 }
 
@@ -367,15 +460,14 @@ impl DeleteGuard for NoDelete {
         _confirmed: bool,
     ) -> BoxFuture<'a, Result<(), WriteError>> {
         Box::pin(async move {
+            if is_service(record) {
+                // A principal is never deleted, by its module either (kn-dev spec p4/02 C16).
+                return Err(managed_by_module());
+            }
             if is_platform(context.actor) {
                 return Ok(());
             }
-            let detail = if is_service(record) {
-                SERVICE_USER_DETAIL
-            } else {
-                NO_DELETE_DETAIL
-            };
-            Err(WriteError::Forbidden(detail.to_owned()))
+            Err(WriteError::Forbidden(NO_DELETE_DETAIL.to_owned()))
         })
     }
 
@@ -442,5 +534,31 @@ impl EffectHook for PrincipalInval {
             };
             Ok(vec![pending])
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Kn-dev spec p4/02 C14: a module-given name loses its control and format characters, is
+    /// trimmed and is cut to 80 characters.
+    #[test]
+    fn display_name_is_cut_and_cleaned() {
+        assert_eq!(
+            service_display_name("  Billing\u{0007} sync\u{200B}\n "),
+            "Billing sync"
+        );
+        assert_eq!(service_display_name("\u{202E}evil\u{202C}"), "evil");
+        assert_eq!(service_display_name("\u{0000}\u{FEFF} \t"), "");
+        let long = "é".repeat(SERVICE_DISPLAY_NAME_MAX + 5);
+        let cut = service_display_name(&long);
+        assert_eq!(cut.chars().count(), SERVICE_DISPLAY_NAME_MAX);
+        assert!(long.starts_with(&cut));
+        // A cut that ends on a space leaves no trailing space.
+        let spaced = format!("{} tail", "a".repeat(SERVICE_DISPLAY_NAME_MAX - 1));
+        assert_eq!(service_display_name(&spaced), "a".repeat(SERVICE_DISPLAY_NAME_MAX - 1));
+        // Letters, marks and symbols of every script are kept.
+        assert_eq!(service_display_name("Modul Ünïcode 日本 ✓"), "Modul Ünïcode 日本 ✓");
     }
 }

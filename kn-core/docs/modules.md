@@ -1,9 +1,9 @@
-# Modules: signed calls and principal tokens
+# Modules: signed calls, principal tokens and service principals
 
 The module host's core is the crate `core-modules` (kn-dev specs p4/01, p4/02; **security
 path**). This page covers what spec p4/02 builds: the signing rings, the module JWKS, the signed
-call and the principal token. The rings' operations (rotation, emergency rotation, `kn
-protection`) are in [`runbooks/module-signing.md`](runbooks/module-signing.md).
+call, the principal token and the service principal. The rings' operations (rotation, emergency
+rotation, `kn protection`) are in [`runbooks/module-signing.md`](runbooks/module-signing.md).
 
 ## The signing rings
 
@@ -63,3 +63,44 @@ An entry is dropped on `kn.inval.principal.<userId>` and on a lost connection (t
 install's change (`drop_install`, slice p4/03's handler) and on a `401` from kn-identity. Until the
 task is subscribed, no token is cached. Metrics: `kn_module_principal_tokens_total{outcome}`
 (`cached`, `minted`, `failed`) and `kn_module_calls_signed_total{purpose}`.
+
+## Service principals (kn-dev spec p4/02 C14–C18, C24, C25)
+
+Each module install acts through its own service principal: a `users` row with `userType`
+`SERVICE`, holding its own service profile. `core_modules::principals::Principals` is the only
+writer of both. Slice 03 (install, upgrade, disable, uninstall) calls it in the install's
+`TenantTx` and commits the returned pending receipts.
+
+| Function | Does | Audit (`category` `module`) |
+|---|---|---|
+| `create(install, displayName, grants)` | adds the profile `module-<install id>` (`servicePrincipal: true`), its grants plus `API_ACCESS`, and the `SERVICE` user (`ACTIVE`, `firstName` the cleaned display name, or the module id) | `module-principal.created` |
+| `set_grants(principal, grants)` | makes the profile's grants exactly `grants` plus `API_ACCESS` (upgrade) | `module-principal.grants-changed` (added, removed), only when something changed |
+| `suspend(principal)` | `INACTIVE` (disable); its tokens end through `kn.inval.principal.<userId>` | `module-principal.suspended` |
+| `resume(principal)` | `ACTIVE` again (enable); no old token revives | `module-principal.resumed` |
+| `retire(principal)` | `INACTIVE` for good, `retiredAt` set (uninstall); the row and profile are kept | `module-principal.retired` |
+
+Each step is a no-op when there is nothing to do. A retired principal never resumes and its grants
+never change (`PrincipalError::Retired`). A principal is never deleted.
+
+- **Writer.** Every write goes through the pipeline as `Actor::Platform(PlatformWriter::MODULE_HOST)`,
+  so validation, history, the outbox and the bundle recompile run as for any write. The audit
+  entries' actor is `system`, correlated by the install's request.
+- **Grants.** `Grants { system, objects, fields }`. Each name must resolve in the tenant's catalog,
+  collections and fields, and a `platformOnly` permission is refused. Whether a module may ask for
+  a grant (`serviceGrantable`, no write action on a system collection) and whether the consenting
+  admin holds it is slice 03's consent check, not this mechanism.
+- **The `SERVICE` row** (`core-identity-data` `users`): no email, no username, no credential;
+  `ACTIVE` or `INACTIVE` only. Only `MODULE_HOST` writes one. Every other writer, a platform admin
+  or another platform writer included, gets `403 MANAGED_BY_MODULE`. The API's `userType` input
+  enum stays `INTERNAL`/`PORTAL`. The sign-in lookup never matches a `SERVICE` row. The UI shows
+  the actor as the `ui-messages` entry `module.actor` (`Module: {name}`), never the bare name.
+- **The service profile** (`core-authz` `profiles::ServiceProfiles`): it and its system, object and
+  field grants answer `403 MANAGED_BY_MODULE` to every writer but `MODULE_HOST`. A grant is still
+  deleted with its collection or field. Service profiles and their grants are not in the config
+  tree: an export leaves them out, and a plan that names one or adds a grant to one is
+  `422 ITEM_NOT_WRITABLE`.
+- **Not a seat.** `quota.max-users` counts `INTERNAL` users only.
+- **What a principal cannot do.** It cannot mint a PAT (`amr != oidc` on both mint routes; core
+  refuses a `SERVICE` owner), hold the platform-admin grant (the grant's validator and the
+  `platform_admin_not_service` trigger), or open the realtime socket (core accepts a socket's
+  credential claims only with `amr` `oidc`; the edge answers `403`).

@@ -321,6 +321,24 @@ are `check_catalog` exceptions to the id convention (`testing::module_store_exce
 row keeps its blob (`ON DELETE RESTRICT`); deleting a version deletes, in the same transaction,
 the blobs no other version of its store references.
 
+### Service principals (migration 0069, kn-dev spec p4/02)
+
+A module install's service principal is a `platform_user` row with `user_type` `SERVICE` (C14),
+written only by the module host (`core_modules::principals`):
+
+- `email` is nullable, with `platform_user_service_email` `CHECK ((user_type = 'SERVICE') = (email IS NULL))`:
+  every other row still has an email. `platform_user_service_username` refuses a username on a
+  `SERVICE` row, `platform_user_service_status` its statuses other than `ACTIVE` and `INACTIVE`.
+- `retired_at` marks a principal whose install was uninstalled (C16); `platform_user_service_retired`
+  allows it only on an `INACTIVE` `SERVICE` row, so a retired row never becomes active again.
+- The trigger `platform_user_service_kind` refuses a `user_type` change into or out of `SERVICE`.
+- `profile.service_principal` marks the principal's own profile (C15); the partial unique index
+  `platform_user_service_profile (tenant_id, profile_id) WHERE user_type = 'SERVICE'` keeps one
+  principal on it.
+- `permission.service_grantable` (default `true`; the seed sets `false` on six entries, C15a).
+- The trigger `platform_admin_not_service` refuses an in-effect `platform_admin` row whose grantee is
+  a `SERVICE` user (C18): a `CHECK` cannot read `platform_user`.
+
 ### Security audit (migration 0021, spec p2/11)
 
 | Table | Holds |

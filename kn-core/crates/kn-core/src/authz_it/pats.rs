@@ -240,19 +240,16 @@ async fn concurrent_mints_respect_the_limit(pool: PgPoolOptions, connect: PgConn
 #[sqlx::test(migrations = false)]
 async fn service_user_cannot_hold_a_token(pool: PgPoolOptions, connect: PgConnectOptions) {
     let h = Harness::new(pool, connect).await;
-    let user = h.user(&h.a, "svc@tenant-a.example.com", "Standard User").await;
-    // `platform_user` admits `SERVICE` from Phase 4 on; this throwaway database admits it now.
-    let mut admin = h.tdb.admin().await;
-    sqlx::query("ALTER TABLE platform_user DROP CONSTRAINT platform_user_user_type_check")
-        .execute(&mut admin)
+    // A module install's service principal (kn-dev spec p4/02 C18).
+    let user = h
+        .principal(
+            &h.a,
+            Uuid::now_v7(),
+            "svc",
+            &core_modules::principals::Grants::default(),
+        )
         .await
-        .unwrap();
-    h.execute(
-        "UPDATE platform_user SET user_type = 'SERVICE' WHERE tenant_id = $1 AND id = $2",
-        h.a.uuid(),
-        user,
-    )
-    .await;
+        .user_id;
     let mut tx = h.db.begin_tenant(&h.scope(&h.a).await).await.unwrap();
     let actor = Actor::Platform(core_metadata::PlatformWriter::TESTING);
     let refused = pats::mint(

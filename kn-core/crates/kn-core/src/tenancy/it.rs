@@ -9,11 +9,11 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use core_identity_data::signin;
-use core_identity_data::users::{NO_DELETE_DETAIL, NoDelete, SERVICE_USER_DETAIL, ServiceUsers, USER_ANONYMIZED};
+use core_identity_data::users::{MANAGED_BY_MODULE, NO_DELETE_DETAIL, NoDelete, ServiceUsers, USER_ANONYMIZED};
 use core_metadata::hooks::{DeleteGuard, HookContext, ValidatorHook};
 use core_metadata::loader::Loader;
 use core_metadata::store::{Record, Tx};
-use core_metadata::{Actor, Pipeline, Request, WriteError};
+use core_metadata::{Actor, Pipeline, PlatformWriter, Request, WriteError};
 use core_model::SystemCollectionRegistry;
 use core_model::kernel::USERS;
 use core_outbox::Emitter;
@@ -830,8 +830,9 @@ async fn anonymized_is_set_only_by_a_platform_writer(pool: PgPoolOptions, connec
     assert_eq!(error.status(), 409);
 }
 
-/// R21, C12: a `SERVICE` user belongs to its module (a fixture record: Phase 1's table admits no
-/// `SERVICE` row yet), and no caller deletes a user; a platform writer is admitted.
+/// R21, C12, kn-dev spec p4/02 C14, C16: a `SERVICE` user belongs to its module (a fixture
+/// record), so every writer but the module host gets `403 MANAGED_BY_MODULE`, platform writers
+/// included; no one deletes one, the module host included; and no caller deletes a user.
 #[sqlx::test(migrations = false)]
 async fn service_user_update_and_delete_refused(pool: PgPoolOptions, connect: PgConnectOptions) {
     let f = Fixture::new(pool, connect).await;
@@ -841,8 +842,8 @@ async fn service_user_update_and_delete_refused(pool: PgPoolOptions, connect: Pg
         tenant_id: tenant,
         user_id: admin,
     };
-    let service =
-        record(json!({"id": Uuid::now_v7(), "email": "svc@example.com", "userType": "SERVICE", "status": "ACTIVE"}));
+    let host = Actor::Platform(PlatformWriter::MODULE_HOST);
+    let service = record(json!({"id": Uuid::now_v7(), "userType": "SERVICE", "status": "ACTIVE"}));
     let users = f.registry.get(USERS).unwrap();
     let context = |actor| HookContext {
         admissions: None,
@@ -855,36 +856,31 @@ async fn service_user_update_and_delete_refused(pool: PgPoolOptions, connect: Pg
         emitter: &f.emitter,
         pipeline: &f.pipeline,
     };
+    let managed =
+        |refused: &WriteError| matches!(refused, WriteError::Refused { code, .. } if *code == MANAGED_BY_MODULE);
     let mut tx = f.db.begin_tenant(&scope).await.unwrap();
     let mut write = Tx::Tenant(&mut tx);
-    let refused = ServiceUsers
-        .validate(context(&caller), &mut write, Some(&service), &service)
-        .await
-        .unwrap_err();
-    assert!(
-        matches!(&refused, WriteError::Forbidden(d) if d == SERVICE_USER_DETAIL),
-        "{refused:?}"
-    );
-    let refused = NoDelete
-        .check(context(&caller), &mut write, &service, true)
-        .await
-        .unwrap_err();
-    assert!(
-        matches!(&refused, WriteError::Forbidden(d) if d == SERVICE_USER_DETAIL),
-        "{refused:?}"
-    );
+    for actor in [&caller, &PROVISIONING] {
+        let refused = ServiceUsers
+            .validate(context(actor), &mut write, Some(&service), &service)
+            .await
+            .unwrap_err();
+        assert!(managed(&refused), "{refused:?}");
+        assert_eq!(refused.status(), 403);
+    }
+    for actor in [&caller, &PROVISIONING, &host] {
+        let refused = NoDelete
+            .check(context(actor), &mut write, &service, true)
+            .await
+            .unwrap_err();
+        assert!(managed(&refused), "{refused:?}");
+    }
     assert!(
         ServiceUsers
-            .validate(context(&PROVISIONING), &mut write, Some(&service), &service)
+            .validate(context(&host), &mut write, Some(&service), &service)
             .await
             .unwrap()
             .is_empty()
-    );
-    assert!(
-        NoDelete
-            .check(context(&PROVISIONING), &mut write, &service, true)
-            .await
-            .is_ok()
     );
     tx.rollback().await.unwrap();
 
@@ -945,8 +941,8 @@ async fn lookup_matches_email_then_username(pool: PgPoolOptions, connect: PgConn
     tx.rollback().await.unwrap();
 }
 
-/// R19: an inactive user is not found. (`SERVICE` users: Phase 1's table admits none; the
-/// query's `user_type <> 'SERVICE'` holds when Phase 4 adds them.)
+/// R19: an inactive user is not found. (`SERVICE` users: kn-dev spec p4/02's
+/// `lookup_never_matches_service`.)
 #[sqlx::test(migrations = false)]
 async fn lookup_skips_inactive_and_service_users(pool: PgPoolOptions, connect: PgConnectOptions) {
     let f = Fixture::new(pool, connect).await;

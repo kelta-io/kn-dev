@@ -284,13 +284,15 @@ impl Grants {
         if !live {
             return Err(bad_tenant());
         }
-        let row: Option<(String, String, String)> = sqlx::query_as(GRANTEE)
+        // A `SERVICE` row has no email and is refused like any non-INTERNAL user (kn-dev spec
+        // p4/02 C18).
+        let row: Option<(String, String, Option<String>)> = sqlx::query_as(GRANTEE)
             .bind(tenant)
             .bind(user)
             .fetch_optional(tx.conn())
             .await?;
         let email = match row {
-            Some((status, kind, email)) if status == "ACTIVE" && kind == "INTERNAL" => email,
+            Some((status, kind, Some(email))) if status == "ACTIVE" && kind == "INTERNAL" => email,
             _ => {
                 tx.rollback().await?;
                 return Err(bad_user());
@@ -433,13 +435,13 @@ pub async fn grant_platform_admin(
     }
     tx.security_metadata_exclusive(tenant).await?;
     lock(tx.conn()).await?;
-    let row: Option<(String, String, String, String)> = sqlx::query_as(GRANTEE_IN_PLATFORM_TX)
+    let row: Option<(String, String, String, Option<String>)> = sqlx::query_as(GRANTEE_IN_PLATFORM_TX)
         .bind(tenant.as_uuid())
         .bind(user)
         .fetch_optional(tx.conn())
         .await?;
     let email = match row {
-        Some((tenant_status, status, kind, email))
+        Some((tenant_status, status, kind, Some(email)))
             if tenant_status == "ACTIVE" && status == "ACTIVE" && kind == "INTERNAL" =>
         {
             email

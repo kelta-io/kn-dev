@@ -16,6 +16,7 @@ pub mod fetch;
 pub mod keys;
 pub mod manifest;
 pub mod package;
+pub mod principals;
 pub mod ring;
 pub mod seed;
 pub mod settings;

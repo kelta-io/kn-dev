@@ -12,10 +12,15 @@
 //! - **Grants go with their target** (R6, C10): a profile's, a collection's and a field's delete
 //!   deletes the grants that name it first, through the pipeline, so each has its history row and
 //!   its `ConfigChanged` (C12).
+//! - **A service profile is its module's** (kn-dev spec p4/02 C15): [`ServiceProfiles`] answers
+//!   `403 MANAGED_BY_MODULE` to every writer but the module host, a platform admin included, for
+//!   the profile and its grant rows, and keeps them out of the config tree.
 
 use std::sync::Arc;
 
-use core_metadata::hooks::{DeleteGuard, HookContext, HooksBuilder, StoredRead, Trigger, ValidatorHook};
+use core_metadata::hooks::{
+    DeleteGuard, HookContext, HooksBuilder, OwnershipCheck, Rows, StoredRead, Trigger, ValidatorHook,
+};
 use core_metadata::natural_key::{NaturalKeyUnique, UNIQUE_NATURAL_KEY};
 use core_metadata::store::{Record, Tx};
 use core_metadata::{Actor, FieldError, PlatformWriter, Request, WriteError};
@@ -49,6 +54,10 @@ pub const GRANTS_FOLLOW: &str = "grants-follow-their-target";
 /// The writer of the grants a profile's, collection's or field's delete removes: a platform
 /// writer, as for a deleted collection's fields (spec p1/07 C16).
 pub const GRANT_CLEANUP: Actor = Actor::Platform(PlatformWriter::GRANT_CLEANUP);
+/// The one writer of a service profile and its grants (kn-dev spec p4/02 C15).
+const MODULE_HOST: Actor = Actor::Platform(PlatformWriter::MODULE_HOST);
+/// The service profile guard's name (kn-dev spec p4/02 C15).
+pub const SERVICE_PROFILES: &str = "service-profiles";
 
 /// The detail of the built-in guard's refusal of a change.
 pub fn built_in_detail(name: &str) -> String {
@@ -79,6 +88,15 @@ pub fn bind(builder: HooksBuilder) -> HooksBuilder {
     let built_in = Arc::new(BuiltInProfiles);
     let unique = Arc::new(NaturalKeyUnique);
     let follow = Arc::new(GrantsFollow);
+    let service = Arc::new(ServiceProfiles);
+    let mut builder = builder;
+    // First, so a service profile's refusal comes before any other answer.
+    for collection in [PROFILES, SYSTEM_GRANTS, OBJECT_GRANTS, FIELD_GRANTS] {
+        builder = builder
+            .validator(collection, SERVICE_PROFILES, service.clone())
+            .delete_guard(collection, SERVICE_PROFILES, service.clone())
+            .ownership(collection, SERVICE_PROFILES, service.clone());
+    }
     builder
         .validator(PROFILES, BUILT_IN, built_in.clone())
         .delete_guard(PROFILES, BUILT_IN, built_in.clone())
@@ -436,6 +454,122 @@ impl ValidatorHook for Grantable {
         reads.extend(StoredRead::each(&Trigger::AnyUpdate, "permissions", &catalog));
         reads.push(StoredRead::new(Trigger::AnyUpdate, collection.name(), "permissionName"));
         reads
+    }
+}
+
+/// Whether `profile` (stored form) is a module install's service profile.
+fn is_service_profile(profile: &Record) -> bool {
+    profile.get("servicePrincipal").and_then(Value::as_bool) == Some(true)
+}
+
+/// A service profile and its system, object and field grant rows belong to the module host (kn-dev
+/// spec p4/02 C15): every other writer, a platform admin or another platform writer included, gets
+/// `403 MANAGED_BY_MODULE`, except that a grant whose collection or field is deleted is deleted with
+/// it: by [`GRANT_CLEANUP`], or by the reference cascade (`DEFINITIONS`) that deletes a field's
+/// dependants first. None of them is in the config tree: the ownership check marks them the platform's,
+/// so an export leaves them out and a plan that names one refuses it.
+#[derive(Debug, Default)]
+pub struct ServiceProfiles;
+
+impl ServiceProfiles {
+    /// The refusal of a write of `record` (`before` on update and delete).
+    async fn check(
+        context: HookContext<'_>,
+        tx: &mut Tx<'_, '_>,
+        before: Option<&Record>,
+        record: &Record,
+        deleting: bool,
+    ) -> Result<(), WriteError> {
+        if *context.actor == MODULE_HOST {
+            return Ok(());
+        }
+        let service = if context.collection.name() == PROFILES {
+            before.is_some_and(is_service_profile) || is_service_profile(record)
+        } else {
+            // The grant of a deleted collection or field: the grants' cleanup, or the reference
+            // cascade's own delete of a dependant (its root passed its own guards).
+            if deleting
+                && (*context.actor == GRANT_CLEANUP || *context.actor == core_metadata::definitions::DEFINITIONS)
+            {
+                return Ok(());
+            }
+            // A grant's profile is immutable: the stored row's decides, a create's body's.
+            match id_of(before.unwrap_or(record), "profileId") {
+                Some(id) => profile(&context, tx, id).await?.is_some_and(|p| is_service_profile(&p)),
+                None => false,
+            }
+        };
+        if service {
+            return Err(core_identity_data::users::managed_by_module());
+        }
+        Ok(())
+    }
+
+    fn stored_reads(collection: &Collection, trigger: &Trigger) -> Vec<StoredRead> {
+        if collection.name() == PROFILES {
+            return vec![StoredRead::new(trigger.clone(), PROFILES, "servicePrincipal")];
+        }
+        vec![
+            StoredRead::new(trigger.clone(), collection.name(), "profileId"),
+            StoredRead::new(trigger.clone(), PROFILES, "servicePrincipal"),
+        ]
+    }
+}
+
+impl ValidatorHook for ServiceProfiles {
+    fn validate<'a>(
+        &'a self,
+        context: HookContext<'a>,
+        tx: &'a mut Tx<'_, '_>,
+        before: Option<&'a Record>,
+        after: &'a Record,
+    ) -> BoxFuture<'a, Result<Vec<FieldError>, WriteError>> {
+        async move {
+            Self::check(context, tx, before, after, false).await?;
+            Ok(Vec::new())
+        }
+        .boxed()
+    }
+
+    fn reads(&self, collection: &Collection) -> Vec<StoredRead> {
+        let mut reads = Self::stored_reads(collection, &Trigger::AnyUpdate);
+        if collection.name() != PROFILES {
+            // A create names its profile.
+            reads.push(StoredRead::new(
+                Trigger::Field("profileId".into()),
+                PROFILES,
+                "servicePrincipal",
+            ));
+        }
+        reads
+    }
+}
+
+impl DeleteGuard for ServiceProfiles {
+    fn check<'a>(
+        &'a self,
+        context: HookContext<'a>,
+        tx: &'a mut Tx<'_, '_>,
+        record: &'a Record,
+        _confirmed: bool,
+    ) -> BoxFuture<'a, Result<(), WriteError>> {
+        async move { Self::check(context, tx, Some(record), record, true).await }.boxed()
+    }
+
+    fn reads(&self, collection: &Collection) -> Vec<StoredRead> {
+        Self::stored_reads(collection, &Trigger::Delete)
+    }
+}
+
+impl OwnershipCheck for ServiceProfiles {
+    fn platform_owned(&self, record: &Record, rows: &dyn Rows) -> bool {
+        if is_service_profile(record) {
+            return true;
+        }
+        // A grant: its profile's row.
+        text(record, "profileId")
+            .and_then(|id| rows.get(PROFILES, id))
+            .is_some_and(is_service_profile)
     }
 }
 

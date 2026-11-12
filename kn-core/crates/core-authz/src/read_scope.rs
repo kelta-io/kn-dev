@@ -277,10 +277,11 @@ mod tests {
         RecordCaller::User(Box::new(Principal {
             tenant_id: kn_db::TenantId::from_uuid(Uuid::now_v7()).unwrap(),
             user_id: Uuid::nil(),
-            email: "member@example.test".into(),
+            email: Some("member@example.test".into()),
             user_type: "INTERNAL".into(),
             status: "ACTIVE".into(),
             status_changed_at: jiff::Timestamp::UNIX_EPOCH,
+            retired_at: None,
             profile_id: None,
             profile_name: None,
             display_name: "Member".into(),

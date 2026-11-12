@@ -277,10 +277,11 @@ fn field_access_agrees_with_cedar() {
     let principal = core_identity_data::me::Principal {
         tenant_id: world.input.tenant,
         user_id: Uuid::now_v7(),
-        email: "member@example.test".into(),
+        email: Some("member@example.test".into()),
         user_type: "INTERNAL".into(),
         status: "ACTIVE".into(),
         status_changed_at: jiff::Timestamp::UNIX_EPOCH,
+        retired_at: None,
         profile_id: Some(world.profile),
         profile_name: None,
         display_name: "Member".into(),

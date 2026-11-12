@@ -247,19 +247,24 @@ fn users() -> CollectionSpec {
                     .references(TENANTS, "Tenant")
                     .describe("Tenant that owns this record."),
                 // Unique per tenant and stored lower-cased (spec p1/06 R12, R13, C13): the users
-                // hooks trim and lower-case it before validation.
+                // hooks trim and lower-case it before validation. Null exactly on a `SERVICE` row
+                // (kn-dev spec p4/02 C14): the `service-users` hook requires it on every other.
                 field("email", "STRING")
-                    .required()
                     .unique()
                     .max(320)
                     .pattern(EMAIL_PATTERN)
-                    .describe("Email address."),
+                    .describe("Email address. Null for a module's service principal."),
+                // `SERVICE` is the module host's alone (kn-dev spec p4/02 C14): the `service-users`
+                // hook answers any other writer as if the list were INTERNAL and PORTAL.
                 field("userType", "STRING")
                     .required()
                     .max(20)
                     .default_value(json!("INTERNAL"))
-                    .one_of(&["INTERNAL", "PORTAL"])
-                    .describe("INTERNAL for staff users, PORTAL for external/portal users."),
+                    .one_of(&["INTERNAL", "PORTAL", "SERVICE"])
+                    .describe(
+                        "INTERNAL for staff users, PORTAL for external/portal users, SERVICE for a module install's \
+                         service principal (read-only).",
+                    ),
                 // ASCII only, so "ignoring case" means the same in Rust and in Postgres `lower()`
                 // (spec p1/06 C14).
                 field("username", "STRING")
@@ -301,6 +306,10 @@ fn users() -> CollectionSpec {
                     .system_maintained()
                     .default_value(json!(false))
                     .describe("Whether multi-factor authentication is enrolled for this user."),
+                // Written only by the module host (kn-dev spec p4/02 C16).
+                field("retiredAt", "DATETIME")
+                    .system_maintained()
+                    .describe("When a service principal's install was uninstalled; it never becomes active again."),
             ],
         )
     }
@@ -332,6 +341,13 @@ fn profiles() -> CollectionSpec {
                     .default_value(json!(false))
                     .system_maintained()
                     .describe("Whether the row ships with the platform and cannot be deleted."),
+                // Written only by the module host (kn-dev spec p4/02 C15).
+                field("servicePrincipal", "BOOLEAN")
+                    .default_value(json!(false))
+                    .system_maintained()
+                    .describe(
+                        "Whether the profile is a module install's service profile, which only its module changes.",
+                    ),
             ],
         )
     }

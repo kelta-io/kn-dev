@@ -16,7 +16,8 @@ pub const GRANT_TX: &str = "platform-admin-grant";
 
 /// The user, its profile's name, in the transaction's tenant.
 const USER: &str = "SELECT u.email, u.user_type, u.status, \
-     (extract(epoch FROM u.status_changed_at) * 1000000)::bigint, u.profile_id, p.name, u.first_name, u.last_name \
+     (extract(epoch FROM u.status_changed_at) * 1000000)::bigint, u.profile_id, p.name, u.first_name, u.last_name, \
+     (extract(epoch FROM u.retired_at) * 1000000)::bigint \
      FROM platform_user u LEFT JOIN profile p ON p.tenant_id = u.tenant_id AND p.id = u.profile_id \
      WHERE u.tenant_id = $1 AND u.id = $2";
 
@@ -29,7 +30,7 @@ const GRANT_HELD: &str = "SELECT EXISTS (SELECT 1 FROM platform_admin \
      WHERE grantee_tenant_id = $1 AND grantee_user_id = $2 AND revoked_at IS NULL)";
 
 type UserRow = (
-    String,
+    Option<String>,
     String,
     String,
     i64,
@@ -37,6 +38,7 @@ type UserRow = (
     Option<String>,
     Option<String>,
     Option<String>,
+    Option<i64>,
 );
 
 /// The granted permissions that serve a stored copy of a field: `copies` of the catalog.
@@ -97,7 +99,7 @@ pub async fn read(tx: &mut TenantTx<'_>, user: Uuid, platform_admin: bool) -> Re
         .bind(user)
         .fetch_optional(tx.conn())
         .await?;
-    let Some((email, user_type, status, changed, profile_id, profile_name, first, last)) = row else {
+    let Some((email, user_type, status, changed, profile_id, profile_name, first, last, retired)) = row else {
         return Ok(None);
     };
     let mut system_permissions = BTreeMap::new();
@@ -116,11 +118,12 @@ pub async fn read(tx: &mut TenantTx<'_>, user: Uuid, platform_admin: bool) -> Re
     Ok(Some(Principal {
         tenant_id: tenant,
         user_id: user,
-        display_name: display_name(first.as_deref(), last.as_deref(), &email),
+        display_name: display_name(first.as_deref(), last.as_deref(), email.as_deref().unwrap_or_default()),
         email,
         user_type,
         status,
         status_changed_at: jiff::Timestamp::from_microsecond(changed).unwrap_or(jiff::Timestamp::UNIX_EPOCH),
+        retired_at: retired.and_then(|at| jiff::Timestamp::from_microsecond(at).ok()),
         profile_id,
         profile_name,
         system_permissions,
@@ -152,6 +155,7 @@ pub fn internal_doc(principal: &Principal) -> Value {
         "userType": principal.user_type,
         "status": principal.status,
         "statusChangedAt": principal.status_changed_at.to_string(),
+        "retiredAt": principal.retired_at.map(|at| at.to_string()),
         "profileId": principal.profile_id,
         "profileName": principal.profile_name,
         "displayName": principal.display_name,

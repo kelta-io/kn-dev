@@ -79,6 +79,7 @@ enum Purpose {
     Converter,
     UiReset,
     Approvals,
+    ModuleHost,
     #[cfg(any(test, feature = "testing"))]
     Testing,
 }
@@ -126,6 +127,10 @@ const APPROVAL_FIELDS: &[(&str, &str)] = &[
     ("approval-assignments", "decidedAt"),
 ];
 
+/// The module host's maintained fields (kn-dev spec p4/02 C15, C16): a principal's retirement and
+/// its profile's flag.
+const MODULE_HOST_FIELDS: &[(&str, &str)] = &[("users", "retiredAt"), ("profiles", "servicePrincipal")];
+
 /// A package's maintained fields: the definition fields and `profiles.isSystem`.
 const PACKAGE_FIELDS: &[(&str, &str)] = &[
     ("field-types", "platformDerived"),
@@ -155,6 +160,9 @@ impl PlatformWriter {
     /// acting user's attribution (kn-dev spec p3/11 C9, C18; core-approvals). Its record writes take
     /// [`crate::Request::approval_outcome`].
     pub const APPROVALS: Self = Self(Purpose::Approvals);
+    /// A module install's service principal: its `SERVICE` user, its service profile and that
+    /// profile's grants (kn-dev spec p4/02 C14–C16; core-modules). The only writer of them.
+    pub const MODULE_HOST: Self = Self(Purpose::ModuleHost);
     /// A test's platform writes.
     #[cfg(any(test, feature = "testing"))]
     pub const TESTING: Self = Self(Purpose::Testing);
@@ -170,6 +178,7 @@ impl PlatformWriter {
             Purpose::Converter => "converter",
             Purpose::UiReset => "ui-reset",
             Purpose::Approvals => "approvals",
+            Purpose::ModuleHost => "module-host",
             #[cfg(any(test, feature = "testing"))]
             Purpose::Testing => "testing",
         }
@@ -186,6 +195,7 @@ impl PlatformWriter {
             Purpose::Converter => &Actor::Platform(Self::CONVERTER),
             Purpose::UiReset => &Actor::Platform(Self::UI_RESET),
             Purpose::Approvals => &Actor::Platform(Self::APPROVALS),
+            Purpose::ModuleHost => &Actor::Platform(Self::MODULE_HOST),
             #[cfg(any(test, feature = "testing"))]
             Purpose::Testing => &Actor::Platform(Self::TESTING),
         }
@@ -199,6 +209,7 @@ impl PlatformWriter {
             Purpose::GrantCleanup | Purpose::Bootstrap | Purpose::UiReset => &[],
             // A user collection's fields are `Request::approval_outcome`'s (C9).
             Purpose::Approvals => APPROVAL_FIELDS,
+            Purpose::ModuleHost => MODULE_HOST_FIELDS,
             // The converter's own validated set lands with it (Phase 7).
             Purpose::Converter => &[],
             #[cfg(any(test, feature = "testing"))]

@@ -140,6 +140,7 @@ expression: "serde_json::to_string_pretty(&sorted(recorded)).unwrap()"
           "locale": "en_US",
           "loginCount": 0,
           "mfaEnabled": false,
+          "retiredAt": null,
           "status": "ACTIVE",
           "timezone": "UTC",
           "updatedAt": "<time>",

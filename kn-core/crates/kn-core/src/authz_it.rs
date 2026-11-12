@@ -3091,6 +3091,7 @@ mod list_views;
 mod menus;
 mod messages;
 mod module_calls;
+mod module_principals;
 mod module_signing;
 mod module_tokens;
 mod modules;

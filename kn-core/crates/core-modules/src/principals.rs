@@ -1,0 +1,746 @@
+//! A module install's service principal (kn-dev spec p4/02 C14–C16, C25). **Security path**
+//! (CODEOWNERS; kn-dev CLAUDE.md rule 10).
+//!
+//! One principal per install: a `SERVICE` user (no email, no username, no credential) holding its
+//! own service profile `module-<install id>` (`servicePrincipal: true`), whose grants are the
+//! version's declared `permissions` plus `API_ACCESS`. [`Principals`] is the only writer of them:
+//! every write goes through the pipeline in the install's `TenantTx` as
+//! `Actor::Platform(PlatformWriter::MODULE_HOST)`, so validation, history, the outbox and the
+//! bundle recompile run as for any write, and the `users` and `profiles` hooks refuse every other
+//! writer with `403 MANAGED_BY_MODULE`. A principal is never deleted: retired is a flag, and a
+//! retired principal never resumes.
+//!
+//! Mechanism only: each name must resolve in the tenant's catalog, collections and fields, but
+//! whether a module may ask for it (`serviceGrantable`, a system collection's write actions) and
+//! whether the consenting admin holds it is slice 03's consent plan (C15a).
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use core_identity_data::users::{SERVICE, service_display_name};
+use core_metadata::store::{self, Record, Tx};
+use core_metadata::{Pipeline, PlatformWriter, Request, WriteError, audit};
+use core_model::Collection;
+use core_model::kernel::{COLLECTIONS, FIELDS, PROFILES, USERS};
+use kn_audit::Target;
+use kn_db::TenantTx;
+use kn_outbox::PendingReceipt;
+use serde::Serialize;
+use serde_json::{Map, Value, json};
+use uuid::Uuid;
+
+/// The permission every principal holds (C15a: never in the declared list).
+pub const API_ACCESS: &str = "API_ACCESS";
+
+const PERMISSIONS: &str = "permissions";
+const SYSTEM_GRANTS: &str = "profile-system-permissions";
+const OBJECT_GRANTS: &str = "profile-object-permissions";
+const FIELD_GRANTS: &str = "profile-field-permissions";
+
+/// A record action a grant allows on a collection (spec p2/04).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum RecordAction {
+    /// `read`.
+    Read,
+    /// `create`.
+    Create,
+    /// `edit`.
+    Edit,
+    /// `delete`.
+    Delete,
+}
+
+impl RecordAction {
+    /// Every action, in the order a grant name lists them.
+    pub const ALL: [Self; 4] = [Self::Read, Self::Create, Self::Edit, Self::Delete];
+
+    /// The manifest's name.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Read => "read",
+            Self::Create => "create",
+            Self::Edit => "edit",
+            Self::Delete => "delete",
+        }
+    }
+
+    /// The object grant row's flag.
+    fn flag(self) -> &'static str {
+        match self {
+            Self::Read => "canRead",
+            Self::Create => "canCreate",
+            Self::Edit => "canEdit",
+            Self::Delete => "canDelete",
+        }
+    }
+}
+
+/// A field's restriction (spec p2/04 C11): a field without one is `VISIBLE`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Visibility {
+    /// `READ_ONLY`.
+    ReadOnly,
+    /// `HIDDEN`.
+    Hidden,
+}
+
+impl Visibility {
+    /// The stored value.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::ReadOnly => "READ_ONLY",
+            Self::Hidden => "HIDDEN",
+        }
+    }
+}
+
+/// One `objects` entry of the manifest's `permissions`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ObjectGrant {
+    /// The collection's name.
+    pub collection: String,
+    /// The actions allowed on it.
+    pub actions: Vec<RecordAction>,
+}
+
+/// One `fields` entry of the manifest's `permissions`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FieldGrant {
+    /// The collection's name.
+    pub collection: String,
+    /// The field's name.
+    pub field: String,
+    /// Its restriction.
+    pub visibility: Visibility,
+}
+
+/// The grants a principal's profile holds: a module version's declared `permissions` (manifest
+/// v2, C15a), which slice 03's consent approved. `API_ACCESS` is added, never listed.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Grants {
+    /// System permission names.
+    pub system: Vec<String>,
+    /// Record actions per collection.
+    pub objects: Vec<ObjectGrant>,
+    /// Field restrictions.
+    pub fields: Vec<FieldGrant>,
+}
+
+impl Grants {
+    /// The grant names an audit entry lists (C25): `system:<name>`, `object:<collection>:<actions>`
+    /// and `field:<collection>.<field>:<visibility>`. `API_ACCESS`, always held, is not listed.
+    pub fn names(&self) -> BTreeSet<String> {
+        let mut names: BTreeSet<String> = self
+            .system
+            .iter()
+            .filter(|name| name.as_str() != API_ACCESS)
+            .map(|name| format!("system:{name}"))
+            .collect();
+        for object in &self.objects {
+            let held: BTreeSet<RecordAction> = object.actions.iter().copied().collect();
+            if let Some(name) = object_name(&object.collection, &held) {
+                names.insert(name);
+            }
+        }
+        for field in &self.fields {
+            names.insert(field_name(&field.collection, &field.field, field.visibility.as_str()));
+        }
+        names
+    }
+}
+
+fn object_name(collection: &str, actions: &BTreeSet<RecordAction>) -> Option<String> {
+    if actions.is_empty() {
+        return None;
+    }
+    let listed: Vec<&str> = RecordAction::ALL
+        .iter()
+        .filter(|a| actions.contains(a))
+        .map(|a| a.as_str())
+        .collect();
+    Some(format!("object:{collection}:{}", listed.join(",")))
+}
+
+fn field_name(collection: &str, field: &str, visibility: &str) -> String {
+    format!("field:{collection}.{field}:{visibility}")
+}
+
+/// The install a principal belongs to.
+#[derive(Clone, Copy, Debug)]
+pub struct Install<'a> {
+    /// The install's id: the profile is `module-<id>`.
+    pub id: Uuid,
+    /// The installed module's id.
+    pub module_id: &'a str,
+    /// The request that changes the install, for the writes' and audit entries' correlation.
+    pub correlation_id: Option<&'a str>,
+}
+
+/// A principal: its user and its profile.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Principal {
+    /// The `SERVICE` user.
+    pub user_id: Uuid,
+    /// Its service profile.
+    pub profile_id: Uuid,
+}
+
+/// A lifecycle step's result: commit the transaction with `pending` (`Outbox::commit`).
+#[derive(Debug)]
+pub struct Done<T> {
+    /// What the step made.
+    pub value: T,
+    /// The events and audit entries the step enqueued.
+    pub pending: Vec<PendingReceipt>,
+}
+
+/// Why a lifecycle step was refused.
+#[derive(Debug, thiserror::Error)]
+pub enum PrincipalError {
+    /// A retired principal never resumes or changes its grants (C16).
+    #[error("the service principal is retired")]
+    Retired,
+    /// No `SERVICE` user with the principal's id and profile.
+    #[error("no such service principal")]
+    NotFound,
+    /// A system permission the tenant's catalog does not have, or one only the platform-admin
+    /// grant carries.
+    #[error("permission {0} cannot be granted")]
+    Permission(String),
+    /// A collection the tenant does not have.
+    #[error("unknown collection {0}")]
+    Collection(String),
+    /// A field the collection does not have.
+    #[error("unknown field {collection}.{field}")]
+    Field {
+        /// The collection.
+        collection: String,
+        /// The field.
+        field: String,
+    },
+    /// The pipeline refused a write.
+    #[error(transparent)]
+    Write(#[from] WriteError),
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CreatedDetails<'a> {
+    install_id: Uuid,
+    module_id: &'a str,
+    profile_id: Uuid,
+    grants: Vec<String>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct GrantsChangedDetails {
+    install_id: Uuid,
+    added: Vec<String>,
+    removed: Vec<String>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct InstallDetails {
+    install_id: Uuid,
+}
+
+/// The grants as rows: system names (with `API_ACCESS`), object flags by collection id and
+/// visibility by field id, and the audit names.
+#[derive(Debug, Default)]
+struct Resolved {
+    system: BTreeSet<String>,
+    objects: BTreeMap<Uuid, BTreeSet<RecordAction>>,
+    fields: BTreeMap<Uuid, &'static str>,
+    names: BTreeSet<String>,
+}
+
+/// The lifecycle functions (C16), public to slice 03. Each takes the install's `TenantTx`; the
+/// caller commits it with the returned `pending`.
+#[derive(Clone)]
+pub struct Principals {
+    pipeline: Pipeline,
+}
+
+impl std::fmt::Debug for Principals {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Principals").finish_non_exhaustive()
+    }
+}
+
+impl Principals {
+    /// The lifecycle on `pipeline`, the tenant write pipeline.
+    pub fn new(pipeline: Pipeline) -> Self {
+        Self { pipeline }
+    }
+
+    fn request<'a>(install: &Install<'a>) -> Request<'a> {
+        Request::platform(PlatformWriter::MODULE_HOST, install.correlation_id, None)
+    }
+
+    fn collection(&self, name: &str) -> Result<&Collection, WriteError> {
+        self.pipeline
+            .registry()
+            .get(name)
+            .ok_or_else(|| WriteError::Internal(format!("no {name} collection")))
+    }
+
+    /// Adds the profile `module-<install id>`, its grants (`grants` and `API_ACCESS`) and the
+    /// `SERVICE` user holding it, `ACTIVE`, named `display_name` cleaned (C14; the module id when
+    /// nothing is left). Audits `module-principal.created`.
+    pub async fn create(
+        &self,
+        tx: &mut TenantTx<'_>,
+        install: &Install<'_>,
+        display_name: &str,
+        grants: &Grants,
+    ) -> Result<Done<Principal>, PrincipalError> {
+        let request = Self::request(install);
+        let resolved = self.resolve(tx, grants).await?;
+        let mut pending = Vec::new();
+        let profile = record(json!({
+            "name": format!("module-{}", install.id),
+            "description": format!("Service profile of an install of module {}", install.module_id),
+            "servicePrincipal": true,
+        }));
+        let written = self
+            .pipeline
+            .create(&mut Tx::Tenant(tx), &request, self.collection(PROFILES)?, profile)
+            .await?;
+        pending.extend(written.pending);
+        let profile_id = id(&written.record)?;
+        pending.extend(self.write_grants(tx, install, profile_id, &resolved).await?);
+        let mut name = service_display_name(display_name);
+        if name.is_empty() {
+            name = service_display_name(install.module_id);
+        }
+        let user = record(json!({
+            "userType": SERVICE,
+            "firstName": name,
+            "status": "ACTIVE",
+            "profileId": profile_id,
+        }));
+        let written = self
+            .pipeline
+            .create(&mut Tx::Tenant(tx), &request, self.collection(USERS)?, user)
+            .await?;
+        pending.extend(written.pending);
+        let principal = Principal {
+            user_id: id(&written.record)?,
+            profile_id,
+        };
+        let details = CreatedDetails {
+            install_id: install.id,
+            module_id: install.module_id,
+            profile_id,
+            grants: resolved.names.iter().cloned().collect(),
+        };
+        pending.push(
+            self.audit(tx, install, "module-principal.created", principal, &details)
+                .await?,
+        );
+        Ok(Done {
+            value: principal,
+            pending,
+        })
+    }
+
+    /// Replaces the profile's grants with `grants` and `API_ACCESS` (an upgrade, R12). Audits
+    /// `module-principal.grants-changed` with the names added and removed, when any changed.
+    pub async fn set_grants(
+        &self,
+        tx: &mut TenantTx<'_>,
+        install: &Install<'_>,
+        principal: &Principal,
+        grants: &Grants,
+    ) -> Result<Vec<PendingReceipt>, PrincipalError> {
+        let stored = self.stored(tx, principal).await?;
+        if retired(&stored) {
+            return Err(PrincipalError::Retired);
+        }
+        let resolved = self.resolve(tx, grants).await?;
+        let before = self.held_names(tx, principal.profile_id).await?;
+        let mut pending = self.write_grants(tx, install, principal.profile_id, &resolved).await?;
+        let added: Vec<String> = resolved.names.difference(&before).cloned().collect();
+        let removed: Vec<String> = before.difference(&resolved.names).cloned().collect();
+        if !added.is_empty() || !removed.is_empty() {
+            let details = GrantsChangedDetails {
+                install_id: install.id,
+                added,
+                removed,
+            };
+            pending.push(
+                self.audit(tx, install, "module-principal.grants-changed", *principal, &details)
+                    .await?,
+            );
+        }
+        Ok(pending)
+    }
+
+    /// Sets the principal `INACTIVE` (the install is disabled): its tokens end (C24). Audits
+    /// `module-principal.suspended`; nothing when it is already inactive.
+    pub async fn suspend(
+        &self,
+        tx: &mut TenantTx<'_>,
+        install: &Install<'_>,
+        principal: &Principal,
+    ) -> Result<Vec<PendingReceipt>, PrincipalError> {
+        let stored = self.stored(tx, principal).await?;
+        if text(&stored, "status") != Some("ACTIVE") {
+            return Ok(Vec::new());
+        }
+        self.set_status(
+            tx,
+            install,
+            principal,
+            json!({"status": "INACTIVE"}),
+            "module-principal.suspended",
+        )
+        .await
+    }
+
+    /// Sets the principal `ACTIVE` again (the install is enabled); no old token revives (C24).
+    /// Audits `module-principal.resumed`; nothing when it is already active. A retired principal
+    /// never resumes.
+    pub async fn resume(
+        &self,
+        tx: &mut TenantTx<'_>,
+        install: &Install<'_>,
+        principal: &Principal,
+    ) -> Result<Vec<PendingReceipt>, PrincipalError> {
+        let stored = self.stored(tx, principal).await?;
+        if retired(&stored) {
+            return Err(PrincipalError::Retired);
+        }
+        if text(&stored, "status") == Some("ACTIVE") {
+            return Ok(Vec::new());
+        }
+        self.set_status(
+            tx,
+            install,
+            principal,
+            json!({"status": "ACTIVE"}),
+            "module-principal.resumed",
+        )
+        .await
+    }
+
+    /// Sets the principal `INACTIVE` for good and stamps `retiredAt` (the install is uninstalled).
+    /// It is kept: records, history and audit keep naming it. Audits `module-principal.retired`;
+    /// nothing when it is already retired.
+    pub async fn retire(
+        &self,
+        tx: &mut TenantTx<'_>,
+        install: &Install<'_>,
+        principal: &Principal,
+    ) -> Result<Vec<PendingReceipt>, PrincipalError> {
+        let stored = self.stored(tx, principal).await?;
+        if retired(&stored) {
+            return Ok(Vec::new());
+        }
+        let body = json!({"status": "INACTIVE", "retiredAt": jiff::Timestamp::now().to_string()});
+        self.set_status(tx, install, principal, body, "module-principal.retired")
+            .await
+    }
+
+    async fn set_status(
+        &self,
+        tx: &mut TenantTx<'_>,
+        install: &Install<'_>,
+        principal: &Principal,
+        body: Value,
+        event: &str,
+    ) -> Result<Vec<PendingReceipt>, PrincipalError> {
+        let written = self
+            .pipeline
+            .update(
+                &mut Tx::Tenant(tx),
+                &Self::request(install),
+                self.collection(USERS)?,
+                principal.user_id,
+                record(body),
+            )
+            .await?;
+        let mut pending = written.pending;
+        let details = InstallDetails { install_id: install.id };
+        pending.push(self.audit(tx, install, event, *principal, &details).await?);
+        Ok(pending)
+    }
+
+    /// The principal's stored user row: a `SERVICE` row holding its profile.
+    async fn stored(&self, tx: &mut TenantTx<'_>, principal: &Principal) -> Result<Record, PrincipalError> {
+        let users = self.collection(USERS)?;
+        let row = store::find(&mut Tx::Tenant(tx), users, principal.user_id, false)
+            .await?
+            .filter(|row| text(row, "userType") == Some(SERVICE))
+            .filter(|row| text(row, "profileId") == Some(principal.profile_id.to_string().as_str()));
+        row.ok_or(PrincipalError::NotFound)
+    }
+
+    /// `grants` against the tenant's catalog, collections and fields.
+    async fn resolve(&self, tx: &mut TenantTx<'_>, grants: &Grants) -> Result<Resolved, PrincipalError> {
+        let mut resolved = Resolved {
+            names: grants.names(),
+            ..Resolved::default()
+        };
+        let permissions = self.collection(PERMISSIONS)?;
+        resolved.system.insert(API_ACCESS.to_owned());
+        for name in &grants.system {
+            let entry = store::find_by(&mut Tx::Tenant(tx), permissions, "name", &json!(name)).await?;
+            let grantable = entry
+                .first()
+                .is_some_and(|row| row.get("platformOnly").and_then(Value::as_bool) != Some(true));
+            if !grantable {
+                return Err(PrincipalError::Permission(name.clone()));
+            }
+            resolved.system.insert(name.clone());
+        }
+        for object in &grants.objects {
+            let collection = self.collection_id(tx, &object.collection).await?;
+            let actions = resolved.objects.entry(collection).or_default();
+            actions.extend(object.actions.iter().copied());
+        }
+        for grant in &grants.fields {
+            let collection = self.collection_id(tx, &grant.collection).await?;
+            let fields = self.collection(FIELDS)?;
+            let rows = store::find_by(&mut Tx::Tenant(tx), fields, "name", &json!(grant.field)).await?;
+            let field = rows
+                .iter()
+                .find(|row| text(row, "collectionId") == Some(collection.to_string().as_str()))
+                .ok_or_else(|| PrincipalError::Field {
+                    collection: grant.collection.clone(),
+                    field: grant.field.clone(),
+                })?;
+            resolved.fields.insert(id(field)?, grant.visibility.as_str());
+        }
+        Ok(resolved)
+    }
+
+    async fn collection_id(&self, tx: &mut TenantTx<'_>, name: &str) -> Result<Uuid, PrincipalError> {
+        let collections = self.collection(COLLECTIONS)?;
+        let rows = store::find_by(&mut Tx::Tenant(tx), collections, "name", &json!(name)).await?;
+        match rows.first() {
+            Some(row) => Ok(id(row)?),
+            None => Err(PrincipalError::Collection(name.to_owned())),
+        }
+    }
+
+    /// The names the profile's stored grants make (`API_ACCESS` left out).
+    async fn held_names(&self, tx: &mut TenantTx<'_>, profile: Uuid) -> Result<BTreeSet<String>, PrincipalError> {
+        let mut names = BTreeSet::new();
+        for row in self.grant_rows(tx, SYSTEM_GRANTS, profile).await? {
+            if let Some(name) = text(&row, "permissionName").filter(|name| *name != API_ACCESS) {
+                names.insert(format!("system:{name}"));
+            }
+        }
+        let collections = self.collection(COLLECTIONS)?;
+        for row in self.grant_rows(tx, OBJECT_GRANTS, profile).await? {
+            let held: BTreeSet<RecordAction> = RecordAction::ALL
+                .into_iter()
+                .filter(|a| row.get(a.flag()).and_then(Value::as_bool) == Some(true))
+                .collect();
+            let name = match uuid_of(&row, "collectionId") {
+                Some(id) => store::find(&mut Tx::Tenant(tx), collections, id, false).await?,
+                None => None,
+            };
+            if let Some(name) = name.as_ref().and_then(|c| text(c, "name"))
+                && let Some(object) = object_name(name, &held)
+            {
+                names.insert(object);
+            }
+        }
+        let fields = self.collection(FIELDS)?;
+        for row in self.grant_rows(tx, FIELD_GRANTS, profile).await? {
+            let field = match uuid_of(&row, "fieldId") {
+                Some(id) => store::find(&mut Tx::Tenant(tx), fields, id, false).await?,
+                None => None,
+            };
+            let Some(field) = field else {
+                continue;
+            };
+            let collection = match uuid_of(&field, "collectionId") {
+                Some(id) => store::find(&mut Tx::Tenant(tx), collections, id, false).await?,
+                None => None,
+            };
+            if let (Some(collection), Some(name), Some(visibility)) = (
+                collection.as_ref().and_then(|c| text(c, "name")),
+                text(&field, "name"),
+                text(&row, "visibility"),
+            ) {
+                names.insert(field_name(collection, name, visibility));
+            }
+        }
+        Ok(names)
+    }
+
+    async fn grant_rows(
+        &self,
+        tx: &mut TenantTx<'_>,
+        collection: &str,
+        profile: Uuid,
+    ) -> Result<Vec<Record>, PrincipalError> {
+        let collection = self.collection(collection)?;
+        Ok(store::find_by(&mut Tx::Tenant(tx), collection, "profileId", &json!(profile)).await?)
+    }
+
+    /// Makes the profile's grant rows exactly `resolved`: each row added, changed or removed
+    /// through the pipeline.
+    async fn write_grants(
+        &self,
+        tx: &mut TenantTx<'_>,
+        install: &Install<'_>,
+        profile: Uuid,
+        resolved: &Resolved,
+    ) -> Result<Vec<PendingReceipt>, PrincipalError> {
+        let request = Self::request(install);
+        let mut pending = Vec::new();
+
+        let system = self.collection(SYSTEM_GRANTS)?;
+        let mut held = BTreeSet::new();
+        for row in self.grant_rows(tx, SYSTEM_GRANTS, profile).await? {
+            let name = text(&row, "permissionName").unwrap_or_default().to_owned();
+            if resolved.system.contains(&name) {
+                held.insert(name);
+            } else {
+                pending.extend(self.delete(tx, &request, system, &row).await?);
+            }
+        }
+        for name in resolved.system.difference(&held) {
+            let body = record(json!({"profileId": profile, "permissionName": name}));
+            let written = self
+                .pipeline
+                .create(&mut Tx::Tenant(tx), &request, system, body)
+                .await?;
+            pending.extend(written.pending);
+        }
+
+        let objects = self.collection(OBJECT_GRANTS)?;
+        let mut held = BTreeSet::new();
+        for row in self.grant_rows(tx, OBJECT_GRANTS, profile).await? {
+            let wanted = uuid_of(&row, "collectionId").and_then(|c| resolved.objects.get(&c).map(|a| (c, a)));
+            let Some((collection, actions)) = wanted else {
+                pending.extend(self.delete(tx, &request, objects, &row).await?);
+                continue;
+            };
+            held.insert(collection);
+            let flags = flags(actions);
+            if flags.iter().any(|(flag, value)| row.get(flag) != Some(value)) {
+                let written = self
+                    .pipeline
+                    .update(&mut Tx::Tenant(tx), &request, objects, id(&row)?, flags)
+                    .await?;
+                pending.extend(written.pending);
+            }
+        }
+        for (collection, actions) in resolved.objects.iter().filter(|(c, _)| !held.contains(*c)) {
+            let mut body = flags(actions);
+            body.insert("profileId".into(), json!(profile));
+            body.insert("collectionId".into(), json!(collection));
+            let written = self
+                .pipeline
+                .create(&mut Tx::Tenant(tx), &request, objects, body)
+                .await?;
+            pending.extend(written.pending);
+        }
+
+        let fields = self.collection(FIELD_GRANTS)?;
+        let mut held = BTreeSet::new();
+        for row in self.grant_rows(tx, FIELD_GRANTS, profile).await? {
+            let wanted = uuid_of(&row, "fieldId").and_then(|f| resolved.fields.get(&f).map(|v| (f, *v)));
+            let Some((field, visibility)) = wanted else {
+                pending.extend(self.delete(tx, &request, fields, &row).await?);
+                continue;
+            };
+            held.insert(field);
+            if text(&row, "visibility") != Some(visibility) {
+                let body = record(json!({"visibility": visibility}));
+                let written = self
+                    .pipeline
+                    .update(&mut Tx::Tenant(tx), &request, fields, id(&row)?, body)
+                    .await?;
+                pending.extend(written.pending);
+            }
+        }
+        for (field, visibility) in resolved.fields.iter().filter(|(f, _)| !held.contains(*f)) {
+            let body = record(json!({"profileId": profile, "fieldId": field, "visibility": visibility}));
+            let written = self
+                .pipeline
+                .create(&mut Tx::Tenant(tx), &request, fields, body)
+                .await?;
+            pending.extend(written.pending);
+        }
+        Ok(pending)
+    }
+
+    async fn delete(
+        &self,
+        tx: &mut TenantTx<'_>,
+        request: &Request<'_>,
+        collection: &Collection,
+        row: &Record,
+    ) -> Result<Vec<PendingReceipt>, PrincipalError> {
+        let written = self
+            .pipeline
+            .delete(&mut Tx::Tenant(tx), request, collection, id(row)?, true)
+            .await?;
+        Ok(written.pending)
+    }
+
+    /// One `module-*` audit entry about the principal (C25), in the write's transaction. The
+    /// actor is the module host's (`system`); the install's request correlates it.
+    async fn audit<D: Serialize>(
+        &self,
+        tx: &mut TenantTx<'_>,
+        install: &Install<'_>,
+        event: &str,
+        principal: Principal,
+        details: &D,
+    ) -> Result<PendingReceipt, PrincipalError> {
+        let queue = self
+            .pipeline
+            .emitter()
+            .audit()
+            .ok_or_else(|| WriteError::Internal("the module host needs the audit queue".into()))?;
+        let actor = core_metadata::Actor::Platform(PlatformWriter::MODULE_HOST);
+        let built = audit::builder(event, &actor, install.correlation_id, None)
+            .user(Some(principal.user_id))
+            .target(Some(Target::new("user", principal.user_id.to_string(), None)))
+            .details(details)
+            .build()
+            .map_err(audit::refused)?;
+        Ok(audit::record(queue, &mut Tx::Tenant(tx), built).await?)
+    }
+}
+
+fn flags(actions: &BTreeSet<RecordAction>) -> Record {
+    RecordAction::ALL
+        .into_iter()
+        .map(|a| (a.flag().to_owned(), Value::Bool(actions.contains(&a))))
+        .collect()
+}
+
+fn retired(row: &Record) -> bool {
+    row.get("retiredAt").is_some_and(|v| !v.is_null())
+}
+
+fn record(value: Value) -> Record {
+    match value {
+        Value::Object(map) => map,
+        _ => Map::new(),
+    }
+}
+
+fn text<'r>(row: &'r Record, name: &str) -> Option<&'r str> {
+    row.get(name).and_then(Value::as_str)
+}
+
+fn uuid_of(row: &Record, name: &str) -> Option<Uuid> {
+    text(row, name).and_then(|s| Uuid::parse_str(s).ok())
+}
+
+fn id(row: &Record) -> Result<Uuid, WriteError> {
+    uuid_of(row, "id").ok_or_else(|| WriteError::Internal("a stored row without an id".into()))
+}
+
+#[cfg(test)]
+mod tests;

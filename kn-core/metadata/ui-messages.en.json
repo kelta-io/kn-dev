@@ -1055,6 +1055,7 @@
   "core.wizard.template": "Start from",
   "core.wizard.template.custom": "Custom",
   "core.wizard.title": "New collection",
+  "module.actor": "Module: {name}",
   "shell.setup.all": "All",
   "shell.setup.clear": "Clear",
   "shell.setup.count": "{count}",

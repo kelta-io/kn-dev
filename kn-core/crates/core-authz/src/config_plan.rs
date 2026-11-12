@@ -47,6 +47,7 @@ use crate::caller::Caller;
 use crate::config_export::{EXPORT_INCOMPLETE_VISIBILITY, Frozen, check_packages, read_facts, sees_all};
 use crate::error::{ApiError, created, document, meta};
 use crate::principal;
+use crate::profiles::{FIELD_GRANTS, OBJECT_GRANTS, SYSTEM_GRANTS};
 use core_identity_data::me::Principal;
 
 /// The plan's resource type.
@@ -419,8 +420,30 @@ fn for_caller(
                 !principal.has(&definition.write_permission) || (definition.protected && !principal.platform_admin)
             })
         })
-        .map(|step| step.node.clone())
-        .collect();
+        .map(|step| step.node.clone());
+    // Kn-dev spec p4/02 C15: a grant of a platform-owned profile (a module's service profile) is
+    // the platform's, like the profile itself, so no plan adds, edits or removes one.
+    let platform_profile = |record: &Map<String, Value>| {
+        record.get("profileId").and_then(Value::as_str).is_some_and(|profile| {
+            snapshot
+                .items
+                .get(&NodeId::new(PROFILES, profile))
+                .is_some_and(|item| item.provenance == core_metadata::config::PLATFORM)
+        })
+    };
+    let platform_grants = plan
+        .steps
+        .iter()
+        .filter(|step| [SYSTEM_GRANTS, OBJECT_GRANTS, FIELD_GRANTS].contains(&step.node.kind.as_str()))
+        .filter(|step| {
+            desired_or_stored(plan, snapshot, &step.node).is_some_and(|record| platform_profile(&record))
+                || snapshot
+                    .items
+                    .get(&step.node)
+                    .is_some_and(|item| platform_profile(&item.content))
+        })
+        .map(|step| step.node.clone());
+    let unwritable = unwritable.chain(platform_grants).collect();
     ForCaller {
         self_lockout,
         unwritable,

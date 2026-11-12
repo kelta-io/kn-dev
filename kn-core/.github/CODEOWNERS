@@ -5,6 +5,9 @@
 /crates/kn-core/src/module_signing/   @cklinker
 /crates/kn-core/src/protection/module_keys.rs @cklinker
 /crates/core-metadata/src/actor.rs    @cklinker
+/crates/core-identity-data/src/signin.rs @cklinker
+/crates/core-identity-data/src/users.rs @cklinker
+/crates/core-identity-data/src/pats.rs @cklinker
 /crates/core-settings/src/authz.rs    @cklinker
 /crates/core-settings/src/api.rs      @cklinker
 /.github/                             @cklinker

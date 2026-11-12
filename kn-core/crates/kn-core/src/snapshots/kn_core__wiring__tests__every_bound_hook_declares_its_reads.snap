@@ -7,6 +7,7 @@ users on write email: users.email
 users on write email: users.username
 users on write profileId: profiles.isSystem
 users on write profileId: profiles.name
+users on write profileId: profiles.servicePrincipal
 users on write profileId: users.profileId
 users on write status: users.status
 users on write userType: users.userType
@@ -22,11 +23,13 @@ profiles on write name: profiles.isSystem
 profiles on write name: profiles.name
 profiles on write name: ui-slot-assignments.name
 profiles on write name: ui-slot-assignments.profile
+profiles on AnyUpdate: profiles.servicePrincipal
 profiles on Delete: profile-field-permissions.profileId
 profiles on Delete: profile-object-permissions.profileId
 profiles on Delete: profile-system-permissions.profileId
 profiles on Delete: profiles.isSystem
 profiles on Delete: profiles.name
+profiles on Delete: profiles.servicePrincipal
 profiles on Delete: setting-values.profileId
 profiles on Delete: ui-slot-assignments.name
 profiles on Delete: ui-slot-assignments.profile
@@ -377,16 +380,19 @@ profile-system-permissions on write profileId: profile-system-permissions.permis
 profile-system-permissions on write profileId: profile-system-permissions.profileId
 profile-system-permissions on write profileId: profiles.isSystem
 profile-system-permissions on write profileId: profiles.name
+profile-system-permissions on write profileId: profiles.servicePrincipal
 profile-system-permissions on AnyUpdate: permissions.name
 profile-system-permissions on AnyUpdate: permissions.platformOnly
 profile-system-permissions on AnyUpdate: profile-system-permissions.permissionName
 profile-system-permissions on AnyUpdate: profile-system-permissions.profileId
 profile-system-permissions on AnyUpdate: profiles.isSystem
 profile-system-permissions on AnyUpdate: profiles.name
+profile-system-permissions on AnyUpdate: profiles.servicePrincipal
 profile-system-permissions on Delete: profile-system-permissions.permissionName
 profile-system-permissions on Delete: profile-system-permissions.profileId
 profile-system-permissions on Delete: profiles.isSystem
 profile-system-permissions on Delete: profiles.name
+profile-system-permissions on Delete: profiles.servicePrincipal
 profile-object-permissions on write collectionId: collections.name
 profile-object-permissions on write collectionId: collections.systemCollection
 profile-object-permissions on write collectionId: profile-object-permissions.collectionId
@@ -397,10 +403,14 @@ profile-object-permissions on write profileId: profile-object-permissions.collec
 profile-object-permissions on write profileId: profile-object-permissions.profileId
 profile-object-permissions on write profileId: profiles.isSystem
 profile-object-permissions on write profileId: profiles.name
+profile-object-permissions on write profileId: profiles.servicePrincipal
+profile-object-permissions on AnyUpdate: profile-object-permissions.profileId
+profile-object-permissions on AnyUpdate: profiles.servicePrincipal
 profile-object-permissions on Delete: collections.name
 profile-object-permissions on Delete: profile-object-permissions.collectionId
 profile-object-permissions on Delete: profile-object-permissions.profileId
 profile-object-permissions on Delete: profiles.name
+profile-object-permissions on Delete: profiles.servicePrincipal
 profile-field-permissions on write fieldId: collections.name
 profile-field-permissions on write fieldId: fields.collectionId
 profile-field-permissions on write fieldId: fields.name
@@ -413,12 +423,16 @@ profile-field-permissions on write profileId: fields.name
 profile-field-permissions on write profileId: profile-field-permissions.fieldId
 profile-field-permissions on write profileId: profile-field-permissions.profileId
 profile-field-permissions on write profileId: profiles.name
+profile-field-permissions on write profileId: profiles.servicePrincipal
+profile-field-permissions on AnyUpdate: profile-field-permissions.profileId
+profile-field-permissions on AnyUpdate: profiles.servicePrincipal
 profile-field-permissions on Delete: collections.name
 profile-field-permissions on Delete: fields.collectionId
 profile-field-permissions on Delete: fields.name
 profile-field-permissions on Delete: profile-field-permissions.fieldId
 profile-field-permissions on Delete: profile-field-permissions.profileId
 profile-field-permissions on Delete: profiles.name
+profile-field-permissions on Delete: profiles.servicePrincipal
 activity-sources on write name: activity-sources.name
 activity-sources on Delete: activity-sources.name
 ui-setup-categories on write name: ui-routes.name

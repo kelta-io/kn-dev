@@ -134,7 +134,10 @@ A tenant that failed as a whole gets one `FAILED` line with `tenant` and `error`
 
 **Tenant records** (`core_metadata::provenance`), by natural key, provenance in
 `package_resource` (`package_key = core`, content hash = SHA-256 of the canonical JSON of the
-record read back, without `id`, `tenantId`, audit and server-only fields):
+record read back, without `id`, `tenantId`, audit, server-only and system-maintained fields; a
+hash recorded under the earlier rule, which counted the system-maintained fields that existed
+then, is re-recorded while the row is unchanged, kn-dev spec p3/04 B13 and
+`provenance::NEWER_THAN_THE_LEGACY_RULE`):
 
 | Row | Provenance | Hash | Action |
 |---|---|---|---|

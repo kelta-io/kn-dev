@@ -21,8 +21,9 @@ pub struct TargetProjection {
     pub tenant_id: TenantId,
     /// Target user.
     pub user_id: Uuid,
-    /// Stored normalized recipient (not exposed by the subject facts RPC).
-    pub email: String,
+    /// Stored normalized recipient (not exposed by the subject facts RPC); none on a `SERVICE`
+    /// row (kn-dev spec p4/02 C14).
+    pub email: Option<String>,
     /// Omit absent/blank first names in Notify variables.
     pub first_name: Option<String>,
     /// Current display name for the existing personal-data password policy.
@@ -164,7 +165,7 @@ async fn read<'a>(
     user: Uuid,
 ) -> Result<Option<TargetProjection>, sqlx::Error> {
     type Row = (
-        String,
+        Option<String>,
         Option<String>,
         Option<String>,
         String,
@@ -228,7 +229,11 @@ async fn read<'a>(
     if revision <= 0 {
         return Err(sqlx::Error::Protocol("invalid identity coordination revision".into()));
     }
-    let display_name = crate::me::display_name(first_name.as_deref(), last_name.as_deref(), &email);
+    let display_name = crate::me::display_name(
+        first_name.as_deref(),
+        last_name.as_deref(),
+        email.as_deref().unwrap_or_default(),
+    );
     Ok(Some(TargetProjection {
         tenant_id: tenant,
         user_id: user,

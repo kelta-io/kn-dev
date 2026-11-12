@@ -106,13 +106,25 @@ pub fn content_hash(collection: &Collection, record: &Record) -> String {
     hash_without(collection, record, true)
 }
 
-/// R28 before kn-dev spec p3/04 B13: system-maintained fields counted.
+/// R28 before kn-dev spec p3/04 B13: system-maintained fields counted, except the ones added
+/// to a collection since, which no row hashed under that rule had.
 fn legacy_content_hash(collection: &Collection, record: &Record) -> String {
     hash_without(collection, record, false)
 }
 
+/// The system-maintained fields added to an existing collection after kn-dev spec p3/04 B13
+/// (collection, field). A row hashed under the previous rule never had one, so its read-back
+/// default is not content under that rule either. A field added later to a collection that
+/// existed at B13 joins this list; a field of a newer collection does not need to.
+const NEWER_THAN_THE_LEGACY_RULE: &[(&str, &str)] = &[
+    // Kn-dev spec p4/02 C15, C16.
+    ("profiles", "servicePrincipal"),
+    ("users", "retiredAt"),
+];
+
 fn hash_without(collection: &Collection, record: &Record, system_maintained: bool) -> String {
     let server_only = collection.server_only();
+    let newer = |k: &str| NEWER_THAN_THE_LEGACY_RULE.contains(&(collection.name(), k));
     let content: Record = record
         .iter()
         .filter(|(k, _)| {
@@ -120,7 +132,7 @@ fn hash_without(collection: &Collection, record: &Record, system_maintained: boo
                 && k.as_str() != "tenantId"
                 && !collection
                     .field(k)
-                    .is_some_and(|f| f.audit || (system_maintained && f.spec.system_maintained))
+                    .is_some_and(|f| f.audit || (f.spec.system_maintained && (system_maintained || newer(k.as_str()))))
                 && !server_only.contains(k)
         })
         .map(|(k, v)| (k.clone(), v.clone()))

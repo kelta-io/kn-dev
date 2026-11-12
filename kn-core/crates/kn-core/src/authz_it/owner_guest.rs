@@ -4,6 +4,7 @@
 
 use std::time::{Duration, Instant};
 
+use core_modules::principals::{Grants, ObjectGrant, RecordAction};
 use sqlx::PgConnection;
 
 use super::*;
@@ -1431,17 +1432,24 @@ async fn service_is_decided_like_internal(pool: PgPoolOptions, connect: PgConnec
     let w = World::new(pool, connect, all()).await;
     w.scope("createdBy", "PORTAL", true).await;
     let foreign = w.note(w.second, "foreign").await;
-    let mut sql = w.h.tdb.admin().await;
-    sqlx::query("ALTER TABLE platform_user DROP CONSTRAINT platform_user_user_type_check")
-        .execute(&mut sql)
-        .await
-        .unwrap();
-    let set_type = "UPDATE platform_user SET user_type = 'SERVICE' WHERE tenant_id = $1 AND id = $2";
-    w.h.execute(set_type, w.h.b.uuid(), w.first).await;
-    let (status, body) = w.read(w.first, &format!("/{foreign}")).await;
+    // A module install's service principal (kn-dev spec p4/02) that may read `notes`.
+    let grants = Grants {
+        objects: vec![ObjectGrant {
+            collection: COLLECTION.to_owned(),
+            actions: vec![RecordAction::Read],
+        }],
+        ..Grants::default()
+    };
+    let principal = w.h.principal(&w.h.b, Uuid::now_v7(), "Notes reader", &grants).await;
+    w.h.permissions_until(&w.h.b, &principal, |p| {
+        p["objectPermissions"][COLLECTION]["canRead"] == true
+    })
+    .await;
+    let path = api_path(&w.h.b, &format!("{COLLECTION}/{foreign}"));
+    let (status, body) = w.h.as_service(Method::GET, &path, &w.h.b, &principal, None).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     w.scope("createdBy", "ALL", true).await;
-    let (status, _) = w.read(w.first, &format!("/{foreign}")).await;
+    let (status, _) = w.h.as_service(Method::GET, &path, &w.h.b, &principal, None).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
 

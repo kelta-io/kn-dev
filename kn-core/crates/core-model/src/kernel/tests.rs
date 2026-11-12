@@ -90,6 +90,27 @@ fn kernel_matches_reference() {
                 for f in ["lastLoginAt", "loginCount", "mfaEnabled"] {
                     field_mut(&mut expected, f).insert("systemMaintained".into(), json!(true));
                 }
+                // Kn-dev spec p4/02 C14, C16: a `SERVICE` row has no email (the `service-users`
+                // hook requires it on every other), `SERVICE` is a stored kind, and `retiredAt`
+                // is new.
+                let users = reference_shape(&kernel(&registry, "users"));
+                let added = |name: &str| {
+                    users["fields"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .find(|f| f["name"] == name)
+                        .unwrap()
+                        .clone()
+                };
+                for name in ["email", "userType"] {
+                    let field = added(name);
+                    let into = field_mut(&mut expected, name);
+                    for key in ["nullable", "enumValues", "description"] {
+                        into.insert(key.into(), field[key].clone());
+                    }
+                }
+                expected["fields"].as_array_mut().unwrap().push(added("retiredAt"));
             }
             // Spec p2/04: editable (it lifts spec p1/06 C25's read-only), names unique in a
             // tenant (R1), `isSystem` set only by packages (C15).
@@ -97,6 +118,16 @@ fn kernel_matches_reference() {
                 expected["readOnly"] = json!(false);
                 field_mut(&mut expected, "name").insert("unique".into(), json!(true));
                 field_mut(&mut expected, "isSystem").insert("systemMaintained".into(), json!(true));
+                // Kn-dev spec p4/02 C15: the service profile's flag is new.
+                let profiles = reference_shape(&kernel(&registry, "profiles"));
+                let flag = profiles["fields"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|f| f["name"] == "servicePrincipal")
+                    .unwrap()
+                    .clone();
+                expected["fields"].as_array_mut().unwrap().push(flag);
             }
             // C23: system-maintained here. Spec p1/08 (spec p1/07 C19): `path` and
             // `currentVersion` are platform-set, so a revert leaves them out.
@@ -246,6 +277,8 @@ fn kept_tenant_and_user_fields() {
             "lastLoginAt",
             "loginCount",
             "mfaEnabled",
+            // Kn-dev spec p4/02 C16.
+            "retiredAt",
         ]
     );
 }

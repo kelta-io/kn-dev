@@ -467,3 +467,43 @@ async fn removal_broadcasts_and_reruns_clean(pool: PgPoolOptions, connect: PgCon
     crate::quota::remove_api_call_tier_seeds(&f.db).await.unwrap();
     assert_eq!(f.deleted_value_events().await, before + 2);
 }
+
+/// Kn-dev spec p4/02 C17: a module's service principal is not a seat. At the limit, an install
+/// still gets its principal, and the seats stay where they were.
+#[sqlx::test(migrations = false)]
+async fn service_users_count_toward_no_user_quota(pool: PgPoolOptions, connect: PgConnectOptions) {
+    use core_modules::principals::{Grants, Install, Principals};
+
+    let f = Fixture::new(pool, connect).await;
+    let tenant = f.tenant("principals", "FREE", "ACTIVE").await;
+    let limit = f.quotas.limit_of(tenant.id(), USERS_QUOTA).await.unwrap().unwrap();
+    for n in 0..usize::try_from(limit).unwrap() {
+        f.create_user(&f.pipeline, &tenant, n).await.unwrap();
+    }
+    assert_eq!(f.seats(&tenant).await, limit);
+    let principals = Principals::new(f.pipeline.clone());
+    for _ in 0..2 {
+        let install = Install {
+            id: Uuid::now_v7(),
+            module_id: "sample-sync",
+            correlation_id: None,
+        };
+        let mut tx = f.db.begin_tenant(&tenant).await.unwrap();
+        let done = principals
+            .create(&mut tx, &install, "Sample sync", &Grants::default())
+            .await
+            .unwrap();
+        f.emitter.outbox().commit(tx, done.pending).await.unwrap();
+    }
+    assert_eq!(f.seats(&tenant).await, limit);
+    let error = f.create_user(&f.pipeline, &tenant, 99).await.unwrap_err();
+    assert_eq!(error.code(), core_metadata::quota::QUOTA_EXCEEDED, "{error:?}");
+    let mut admin = f.tdb.admin().await;
+    let services: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM platform_user WHERE tenant_id = $1 AND user_type = 'SERVICE'")
+            .bind(tenant.id().as_uuid())
+            .fetch_one(&mut admin)
+            .await
+            .unwrap();
+    assert_eq!(services, 2);
+}

@@ -91,6 +91,14 @@ impl AccessHook for GrantHolders {
             if !changes_principal(stored, body) {
                 return Ok(());
             }
+            // A `SERVICE` row never holds the platform-admin grant (kn-dev spec p4/02 C18), and only
+            // the module host writes one (`service-users`): a platform writer's change of it has no
+            // holder to protect and no user plan to match.
+            if matches!(context.actor, Actor::Platform(_))
+                && stored.get("userType").and_then(Value::as_str) == Some(core_identity_data::users::SERVICE)
+            {
+                return Ok(());
+            }
             let Some(tenant) = tx.tenant() else {
                 return Ok(());
             };
@@ -183,10 +191,13 @@ impl AccessHook for GrantHolders {
     fn reads(&self, _collection: &Collection) -> Vec<StoredRead> {
         // `changes_principal` compares each sent field with its stored value, and `leaves_active`
         // is a `status` write. Who holds a grant is no field of a collection.
-        PRINCIPAL_FIELDS
+        // A platform writer's change of a `SERVICE` row is told by its stored kind.
+        let mut reads: Vec<StoredRead> = PRINCIPAL_FIELDS
             .iter()
             .map(|field| StoredRead::new(Trigger::Field((*field).to_owned()), USERS, field))
-            .collect()
+            .collect();
+        reads.push(StoredRead::new(Trigger::AnyUpdate, USERS, "userType"));
+        reads
     }
 }
 

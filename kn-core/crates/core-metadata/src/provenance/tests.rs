@@ -66,6 +66,26 @@ fn system_maintained_fields_are_not_content() {
     assert!(!recorded_by_legacy_rule(profiles, &stored, None));
 }
 
+/// A system-maintained field added after kn-dev spec p3/04 B13 (p4/02's `servicePrincipal`) reads
+/// back at its default on a row hashed under the previous rule, which never counted it.
+#[test]
+fn the_legacy_rule_leaves_out_fields_added_after_it() {
+    let registry = registry_with(&[], Vec::new());
+    let profiles = registry.get("profiles").expect("kernel profiles");
+    let stored = json!({
+        "name": "Standard User",
+        "description": "Read, create, and edit records in all collections",
+        "isSystem": true,
+        "servicePrincipal": false,
+    });
+    let stored = stored.as_object().cloned().unwrap_or_default();
+    let legacy = "46a5db701ddeeb56c28ef669d0c7ccb02ccdc6266530e560fcbdb22357ed3d87";
+    assert!(recorded_by_legacy_rule(profiles, &stored, Some(legacy)));
+    let mut without = stored.clone();
+    without.remove("servicePrincipal");
+    assert_eq!(content_hash(profiles, &stored), content_hash(profiles, &without));
+}
+
 /// The apply rule table of the Provenance contract.
 #[test]
 fn apply_rule_table() {

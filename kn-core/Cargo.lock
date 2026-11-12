@@ -869,6 +869,7 @@ dependencies = [
  "thiserror",
  "tokio",
  "tracing",
+ "unicode-general-category",
  "uuid",
 ]
 
@@ -964,6 +965,7 @@ dependencies = [
  "core-api",
  "core-authz",
  "core-events",
+ "core-identity-data",
  "core-metadata",
  "core-model",
  "core-outbox",

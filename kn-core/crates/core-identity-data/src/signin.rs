@@ -21,10 +21,11 @@ const LOOKUP: &str = "SELECT u.id, u.email, u.profile_id, p.name, u.user_type, u
      ORDER BY (u.email = $2) DESC, u.id LIMIT 1";
 
 /// `last_login_at` and `login_count` of an `ACTIVE` user, and nothing else: no history, no
-/// record event, `updated_at` left alone (finding 18).
+/// record event, `updated_at` left alone (finding 18). A `SERVICE` row never signs in (kn-dev spec
+/// p4/02 C14), so it is never recorded either.
 const RECORD_LOGIN: &str = "UPDATE platform_user \
      SET last_login_at = now(), login_count = COALESCE(login_count, 0) + 1 \
-     WHERE tenant_id = $1 AND id = $2 AND status = 'ACTIVE'";
+     WHERE tenant_id = $1 AND id = $2 AND status = 'ACTIVE' AND user_type <> 'SERVICE'";
 
 type LookupRow = (
     Uuid,

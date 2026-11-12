@@ -20,14 +20,17 @@ pub struct Principal {
     pub tenant_id: TenantId,
     /// The user.
     pub user_id: Uuid,
-    /// The user's email (stored lower-cased).
-    pub email: String,
-    /// `INTERNAL` or `PORTAL` (`SERVICE` after Phase 4).
+    /// The user's email (stored lower-cased); none on a `SERVICE` row (kn-dev spec p4/02 C14).
+    pub email: Option<String>,
+    /// `INTERNAL`, `PORTAL` or `SERVICE` (a module install's service principal).
     pub user_type: String,
     /// The user's status.
     pub status: String,
     /// When `status` last changed, on the database's clock (spec p1/09b X17).
     pub status_changed_at: jiff::Timestamp,
+    /// When a `SERVICE` user's install was uninstalled; it never becomes `ACTIVE` again (kn-dev
+    /// spec p4/02 C16).
+    pub retired_at: Option<jiff::Timestamp>,
     /// The profile, if any.
     pub profile_id: Option<Uuid>,
     /// The profile's name, if any.
@@ -124,10 +127,11 @@ mod tests {
         Principal {
             tenant_id: TenantId::generate(),
             user_id: Uuid::now_v7(),
-            email: "a@example.com".into(),
+            email: Some("a@example.com".into()),
             user_type: "INTERNAL".into(),
             status: "ACTIVE".into(),
             status_changed_at: jiff::Timestamp::UNIX_EPOCH,
+            retired_at: None,
             profile_id: profile.then(Uuid::now_v7),
             profile_name: profile.then(|| "Standard User".into()),
             display_name: "a@example.com".into(),

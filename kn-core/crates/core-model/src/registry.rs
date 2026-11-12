@@ -1446,6 +1446,20 @@ pub fn setup_grade_permissions(package: &Package) -> BTreeSet<String> {
         .collect()
 }
 
+/// The permissions of `package` no module's service principal may be granted: each catalog entry
+/// with `serviceGrantable: false` (kn-dev spec p4/02 C15a; an entry without it is grantable). A
+/// module's consent plan refuses them. Data, never a list in code.
+pub fn not_service_grantable(package: &Package) -> BTreeSet<String> {
+    package
+        .records_of(PERMISSIONS)
+        .into_iter()
+        .flat_map(|file| file.records.iter())
+        .filter(|record| record.get("serviceGrantable").and_then(Value::as_bool) == Some(false))
+        .filter_map(|record| record.get("name").and_then(Value::as_str))
+        .map(str::to_owned)
+        .collect()
+}
+
 /// Spec p2/41 R6: no seeded profile that holds `API_ACCESS` and not `VIEW_SETUP` (an ordinary
 /// member's profile) holds a setup-grade permission, so the flag never opens setup to a member.
 pub fn no_ordinary_profile_holds_a_setup_grade_permission(package: &Package) -> Vec<String> {
