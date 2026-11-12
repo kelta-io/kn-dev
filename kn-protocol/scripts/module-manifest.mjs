@@ -99,6 +99,13 @@ export function crossReferenceProblems(manifest) {
       }
     }
   }
+  // Spec p4/11 → Capabilities: a field a hook sets is a field of every collection it lists, so a
+  // hook on `*` sets none.
+  for (const [i, hook] of (manifest.hooks ?? []).entries()) {
+    if ((hook.writes ?? []).length > 0 && (hook.collections ?? []).includes('*')) {
+      out.push({ code: 'INVALID_MANIFEST', constraint: 'writesOnStar', pointer: `/hooks/${i}/writes` })
+    }
+  }
   if (manifest.baseUrl === undefined) {
     for (const [pointer, entry] of capabilities(manifest)) {
       if ((entry.runtime ?? 'http') === 'http') {

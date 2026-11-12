@@ -108,5 +108,11 @@
     "code": "INVALID_MANIFEST",
     "constraint": "unique",
     "pointer": "/permissions/fields/1/field"
+  },
+  "wasm-writes-on-star": {
+    "source": "fetched",
+    "code": "INVALID_MANIFEST",
+    "constraint": "writesOnStar",
+    "pointer": "/hooks/0/writes"
   }
 }

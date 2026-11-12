@@ -73,6 +73,29 @@
           "type": "object",
           "description": "The record after the change (before it, for a delete), without server-only fields. On a user collection, by the fields' current names and only fields the caller may read; a platform-derived field is not in it."
         },
+        "moduleChanges": {
+          "type": "array",
+          "description": "Present only on a version of a user collection in which a module's before-save hook set fields (kn-dev spec p4/11 C19): one entry per install, in the order its hooks ran. The version's actor stays the caller. `fields` holds only fields the caller may read; an entry left with none is omitted.",
+          "items": {
+            "type": "object",
+            "required": ["principal", "fields"],
+            "additionalProperties": false,
+            "properties": {
+              "principal": {
+                "type": "string",
+                "format": "uuid",
+                "description": "The install's service principal (a `users` id, kn-dev spec p4/02)."
+              },
+              "fields": {
+                "type": "array",
+                "minItems": 1,
+                "uniqueItems": true,
+                "items": { "type": "string" },
+                "description": "The fields the install's hooks set, sorted."
+              }
+            }
+          }
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time",

@@ -13,5 +13,8 @@
   },
   "with-permissions": {
     "source": "fetched"
+  },
+  "wasm-hook-and-validator": {
+    "source": "fetched"
   }
 }
