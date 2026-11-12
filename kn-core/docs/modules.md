@@ -15,8 +15,10 @@ changes only in its `ConfigChanged` handler for `module-signing-keys`. Only `cur
 stays in memory.
 
 `GET /api/modules/.well-known/jwks.json` publishes the `module-call` ring (RFC 7517, a strong
-`ETag`, `Cache-Control: public, max-age=<modules.jwks.max-age-seconds>`). The `principal-grant`
-ring is published only to kn-identity, at `GET /internal/modules/principal-grant-jwks`.
+`ETag`, `Cache-Control: public, max-age=<modules.jwks.max-age-seconds>`). Its route names the
+edge's response-header profile `cacheable` (the `api` headers without `Cache-Control` and
+`Pragma`), so the edge keeps that caching instead of the `api` profile's `no-store`. The
+`principal-grant` ring is published only to kn-identity, at `GET /internal/modules/principal-grant-jwks`.
 
 ## A signed call (`core_modules::call`)
 

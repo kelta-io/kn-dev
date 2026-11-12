@@ -610,6 +610,8 @@ mod tests {
                     route.methods,
                     Some(vec![kn_routes::Method::Get, kn_routes::Method::Head])
                 );
+                // Spec p4/02 C6: the edge keeps core's `Cache-Control: public, max-age=…`.
+                assert_eq!(route.response_headers, "cacheable");
                 continue;
             }
             assert!(route.tenant);

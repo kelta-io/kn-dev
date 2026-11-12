@@ -284,7 +284,8 @@
       "target": {
         "service": "kn-core"
       },
-      "auth": "public"
+      "auth": "public",
+      "responseHeaders": "cacheable"
     },
     {
       "id": "core.api.admin.module-signing-keys",
