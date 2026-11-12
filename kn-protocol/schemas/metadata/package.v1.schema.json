@@ -11376,7 +11376,7 @@
           "scope": "tenant-or-platform",
           "since": "p1/03",
           "stream": "KN_CONFIG",
-          "subject": "kn.config.<collection>.changed.<tenantId> (tenant) or kn.config.<resource>.changed (platform). Spec p1/04 adds kn.config.setting-values.changed.<tenantId>, kn.config.setting-definitions.changed, kn.config.setting-platform-values.changed and kn.config.tiers.changed. Spec p1/06 adds kn.config.tenants.changed.<tenantId>, kn.config.profile-system-permissions.changed.<tenantId> and kn.config.platform-admins.changed"
+          "subject": "kn.config.<collection>.changed.<tenantId> (tenant) or kn.config.<resource>.changed (platform). Spec p1/04 adds kn.config.setting-values.changed.<tenantId>, kn.config.setting-definitions.changed, kn.config.setting-platform-values.changed and kn.config.tiers.changed. Spec p1/06 adds kn.config.tenants.changed.<tenantId>, kn.config.profile-system-permissions.changed.<tenantId> and kn.config.platform-admins.changed. Spec p4/01 adds kn.config.module-versions.changed.<tenantId> and kn.config.module-versions.changed"
         },
         {
           "audit": false,
@@ -11670,7 +11670,8 @@
                       "user",
                       "credential",
                       "platform-credential",
-                      "config-git-push"
+                      "config-git-push",
+                      "module-version"
                     ]
                   }
                 },
@@ -11898,7 +11899,8 @@
                       "user",
                       "credential",
                       "platform-credential",
-                      "config-git-push"
+                      "config-git-push",
+                      "module-version"
                     ]
                   }
                 },
@@ -12337,7 +12339,8 @@
                       "user",
                       "credential",
                       "platform-credential",
-                      "config-git-push"
+                      "config-git-push",
+                      "module-version"
                     ]
                   }
                 },
@@ -12526,7 +12529,8 @@
                       "user",
                       "credential",
                       "platform-credential",
-                      "config-git-push"
+                      "config-git-push",
+                      "module-version"
                     ]
                   }
                 },
@@ -12729,7 +12733,8 @@
                       "user",
                       "credential",
                       "platform-credential",
-                      "config-git-push"
+                      "config-git-push",
+                      "module-version"
                     ]
                   }
                 },
@@ -12920,7 +12925,8 @@
                       "user",
                       "credential",
                       "platform-credential",
-                      "config-git-push"
+                      "config-git-push",
+                      "module-version"
                     ]
                   }
                 },
@@ -12976,7 +12982,8 @@
               "authMethod": {
                 "enum": [
                   "jwt",
-                  "pat"
+                  "pat",
+                  "service"
                 ],
                 "type": "string"
               },
@@ -13234,7 +13241,8 @@
                       "user",
                       "credential",
                       "platform-credential",
-                      "config-git-push"
+                      "config-git-push",
+                      "module-version"
                     ]
                   }
                 },
@@ -13513,7 +13521,8 @@
                       "user",
                       "credential",
                       "platform-credential",
-                      "config-git-push"
+                      "config-git-push",
+                      "module-version"
                     ]
                   }
                 },
@@ -14325,6 +14334,666 @@
           "since": "p2/17",
           "stream": "KN_IDENTITY_WORK",
           "subject": "kn.identity.delivery-requested.<tenantId>"
+        },
+        {
+          "audit": true,
+          "category": "module",
+          "description": "A tenant admin fetched a module version into the tenant's own store (kn-dev spec p4/01 C16, C20). The target is the version.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "bytes": {
+                "description": "The bytes of every file the version stores.",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "manifestSha256": {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              "moduleId": {
+                "maxLength": 63,
+                "pattern": "^[a-z][a-z0-9-]{1,62}$",
+                "type": "string"
+              },
+              "tier": {
+                "enum": [
+                  "system",
+                  "platform",
+                  "tenant"
+                ],
+                "type": "string"
+              },
+              "url": {
+                "description": "The manifest's URL as fetched: https, no userinfo, query or fragment.",
+                "maxLength": 2048,
+                "type": "string"
+              },
+              "version": {
+                "maxLength": 64,
+                "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.-]+)?$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "moduleId",
+              "version",
+              "tier",
+              "url",
+              "manifestSha256",
+              "bytes"
+            ],
+            "type": "object"
+          },
+          "displayName": "Module version fetched",
+          "lane": "ordinary",
+          "name": "module-version.fetched",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p4/01",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.module-version.fetched"
+        },
+        {
+          "audit": true,
+          "category": "module",
+          "description": "A module version fetch was refused after admission: the error code, the fetch failure's reason and the URL's host, so probing internal addresses leaves a trail (kn-dev spec p4/01 C20). No target: nothing was stored.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "code": {
+                "description": "The error code the fetch answered (`errors.yaml`).",
+                "enum": [
+                  "DESTINATION_BLOCKED",
+                  "MODULE_FETCH_FAILED",
+                  "MODULE_DIGEST_MISMATCH",
+                  "INVALID_MANIFEST",
+                  "UNSUPPORTED_PROTOCOL_VERSION",
+                  "TIER_NOT_ALLOWED",
+                  "RUNTIME_NOT_ALLOWED",
+                  "MODULE_ID_RESERVED",
+                  "INVALID_PACKAGE",
+                  "INVALID_UI_BUNDLE",
+                  "MODULE_VERSION_EXISTS",
+                  "MODULE_STORAGE_FULL",
+                  "QUOTA_EXCEEDED"
+                ],
+                "type": "string"
+              },
+              "host": {
+                "description": "The URL's host (an IPv6 literal in brackets), so probing shows.",
+                "maxLength": 255,
+                "minLength": 1,
+                "type": "string"
+              },
+              "reason": {
+                "description": "`meta.reason` of `MODULE_FETCH_FAILED`; null for any other code.",
+                "enum": [
+                  "CONNECT",
+                  "TLS",
+                  "TIMEOUT",
+                  "STATUS",
+                  "REDIRECT",
+                  "CONTENT_TYPE",
+                  "CONTENT_ENCODING",
+                  "TOO_LARGE",
+                  "DEADLINE",
+                  null
+                ],
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "code",
+              "reason",
+              "host"
+            ],
+            "type": "object"
+          },
+          "displayName": "Module version fetch failed",
+          "lane": "ordinary",
+          "name": "module-version.fetch-failed",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "warning",
+          "since": "p4/01",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.module-version.fetch-failed"
+        },
+        {
+          "audit": true,
+          "category": "module",
+          "description": "A tenant admin deleted one of the tenant's own module versions and its unreferenced blobs (kn-dev spec p4/01 C16).",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "moduleId": {
+                "maxLength": 63,
+                "pattern": "^[a-z][a-z0-9-]{1,62}$",
+                "type": "string"
+              },
+              "version": {
+                "maxLength": 64,
+                "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.-]+)?$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "moduleId",
+              "version"
+            ],
+            "type": "object"
+          },
+          "displayName": "Module version deleted",
+          "lane": "ordinary",
+          "name": "module-version.deleted",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p4/01",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.module-version.deleted"
+        },
+        {
+          "audit": true,
+          "category": "module",
+          "description": "The platform admin registered a module version in the platform registry (kn-dev spec p4/01 C16, C20). The target is the version.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "bytes": {
+                "description": "The bytes of every file the version stores.",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "manifestSha256": {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              "moduleId": {
+                "maxLength": 63,
+                "pattern": "^[a-z][a-z0-9-]{1,62}$",
+                "type": "string"
+              },
+              "tier": {
+                "enum": [
+                  "system",
+                  "platform",
+                  "tenant"
+                ],
+                "type": "string"
+              },
+              "url": {
+                "description": "The manifest's URL as fetched: https, no userinfo, query or fragment.",
+                "maxLength": 2048,
+                "type": "string"
+              },
+              "version": {
+                "maxLength": 64,
+                "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.-]+)?$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "moduleId",
+              "version",
+              "tier",
+              "url",
+              "manifestSha256",
+              "bytes"
+            ],
+            "type": "object"
+          },
+          "displayName": "Module version registered",
+          "name": "platform-module-version.registered",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "platform",
+          "severity": "info",
+          "since": "p4/01",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.platform.platform-module-version.registered"
+        },
+        {
+          "audit": true,
+          "category": "module",
+          "description": "The platform admin withdrew a registry version or put it back (kn-dev spec p4/01 C16).",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "moduleId": {
+                "maxLength": 63,
+                "pattern": "^[a-z][a-z0-9-]{1,62}$",
+                "type": "string"
+              },
+              "version": {
+                "maxLength": 64,
+                "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.-]+)?$",
+                "type": "string"
+              },
+              "withdrawn": {
+                "description": "The new value: true withdrawn, false restored.",
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "moduleId",
+              "version",
+              "withdrawn"
+            ],
+            "type": "object"
+          },
+          "displayName": "Module version withdrawn or restored",
+          "name": "platform-module-version.updated",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "platform",
+          "severity": "info",
+          "since": "p4/01",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.platform.platform-module-version.updated"
+        },
+        {
+          "audit": true,
+          "category": "module",
+          "description": "The platform admin deleted a registry version and its unreferenced blobs (kn-dev spec p4/01 C16).",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "moduleId": {
+                "maxLength": 63,
+                "pattern": "^[a-z][a-z0-9-]{1,62}$",
+                "type": "string"
+              },
+              "version": {
+                "maxLength": 64,
+                "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.-]+)?$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "moduleId",
+              "version"
+            ],
+            "type": "object"
+          },
+          "displayName": "Registered module version deleted",
+          "name": "platform-module-version.deleted",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "platform",
+          "severity": "info",
+          "since": "p4/01",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.platform.platform-module-version.deleted"
+        },
+        {
+          "audit": true,
+          "category": "module",
+          "description": "A module install's service principal and its service profile were created, with the consented grants (kn-dev spec p4/02 C16).",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "grants": {
+                "items": {
+                  "maxLength": 300,
+                  "type": "string"
+                },
+                "maxItems": 750,
+                "type": "array",
+                "uniqueItems": true
+              },
+              "installId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "moduleId": {
+                "maxLength": 64,
+                "type": "string"
+              },
+              "profileId": {
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "installId",
+              "moduleId",
+              "profileId",
+              "grants"
+            ],
+            "type": "object"
+          },
+          "displayName": "Module principal created",
+          "lane": "ordinary",
+          "name": "module-principal.created",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p4/02",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.module-principal.created"
+        },
+        {
+          "audit": true,
+          "category": "module",
+          "description": "An upgrade replaced a service principal's grants; names the grants added and removed (kn-dev spec p4/02 C16, R12).",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "added": {
+                "items": {
+                  "maxLength": 300,
+                  "type": "string"
+                },
+                "maxItems": 750,
+                "type": "array",
+                "uniqueItems": true
+              },
+              "installId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "removed": {
+                "items": {
+                  "maxLength": 300,
+                  "type": "string"
+                },
+                "maxItems": 750,
+                "type": "array",
+                "uniqueItems": true
+              }
+            },
+            "required": [
+              "installId",
+              "added",
+              "removed"
+            ],
+            "type": "object"
+          },
+          "displayName": "Module principal grants changed",
+          "lane": "ordinary",
+          "name": "module-principal.grants-changed",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "warning",
+          "since": "p4/02",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.module-principal.grants-changed"
+        },
+        {
+          "audit": true,
+          "category": "module",
+          "description": "A disabled install's service principal became INACTIVE; its tokens end (kn-dev spec p4/02 C24).",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "installId": {
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "installId"
+            ],
+            "type": "object"
+          },
+          "displayName": "Module principal suspended",
+          "lane": "containment",
+          "name": "module-principal.suspended",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p4/02",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.module-principal.suspended"
+        },
+        {
+          "audit": true,
+          "category": "module",
+          "description": "An enabled install's service principal became ACTIVE again; no old token revives (kn-dev spec p4/02 C24).",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "installId": {
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "installId"
+            ],
+            "type": "object"
+          },
+          "displayName": "Module principal resumed",
+          "lane": "ordinary",
+          "name": "module-principal.resumed",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p4/02",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.module-principal.resumed"
+        },
+        {
+          "audit": true,
+          "category": "module",
+          "description": "An uninstalled install's service principal became INACTIVE for good; it is kept so records and history keep naming it (kn-dev spec p4/02 C16).",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "installId": {
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "installId"
+            ],
+            "type": "object"
+          },
+          "displayName": "Module principal retired",
+          "lane": "containment",
+          "name": "module-principal.retired",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p4/02",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.module-principal.retired"
+        },
+        {
+          "audit": true,
+          "category": "module",
+          "description": "kn-identity minted an access token for a service principal through the internal grant. Coalesced per principal over `identity.service-tokens.audit-window-seconds` (kn-dev spec p4/02 C25).",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "coalescing": {
+                "additionalProperties": false,
+                "properties": {
+                  "aggregate": {
+                    "type": "boolean"
+                  },
+                  "firstEventId": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "incomplete": {
+                    "type": "boolean"
+                  },
+                  "lostRepeats": {
+                    "type": "boolean"
+                  },
+                  "phase": {
+                    "enum": [
+                      "first",
+                      "closed"
+                    ],
+                    "type": "string"
+                  },
+                  "windowEndsAt": {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  "windowId": {
+                    "format": "uuid",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "windowId",
+                  "phase",
+                  "windowEndsAt"
+                ],
+                "type": "object"
+              },
+              "expiresAt": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "jti": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "repeats": {
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "jti",
+              "expiresAt"
+            ],
+            "type": "object"
+          },
+          "displayName": "Service token issued",
+          "lane": "ordinary",
+          "name": "service-token.issued",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-identity"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p4/02",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.service-token.issued"
+        },
+        {
+          "audit": true,
+          "category": "module",
+          "description": "A signing ring rotated: by the schedule, the platform admin's route or `kn modules keys rotate` (kn-dev spec p4/02 C3, C25). Names the keys, never a private key.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "activatedKid": {
+                "pattern": "^[A-Za-z0-9_-]{43}$",
+                "type": "string"
+              },
+              "discardedKids": {
+                "items": {
+                  "pattern": "^[A-Za-z0-9_-]{43}$",
+                  "type": "string"
+                },
+                "maxItems": 3,
+                "type": "array",
+                "uniqueItems": true
+              },
+              "emergency": {
+                "type": "boolean"
+              },
+              "nextKid": {
+                "pattern": "^[A-Za-z0-9_-]{43}$",
+                "type": "string"
+              },
+              "purpose": {
+                "enum": [
+                  "module-call",
+                  "principal-grant"
+                ],
+                "type": "string"
+              },
+              "reason": {
+                "maxLength": 500,
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "retiredKid": {
+                "pattern": "^[A-Za-z0-9_-]{43}$",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "trigger": {
+                "enum": [
+                  "schedule",
+                  "admin",
+                  "command"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "purpose",
+              "emergency",
+              "reason",
+              "trigger",
+              "activatedKid",
+              "retiredKid",
+              "discardedKids",
+              "nextKid"
+            ],
+            "type": "object"
+          },
+          "displayName": "Module signing key rotated",
+          "name": "module-signing-key.rotated",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "platform",
+          "severity": "warning",
+          "since": "p4/02",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.platform.module-signing-key.rotated"
         }
       ]
     },
