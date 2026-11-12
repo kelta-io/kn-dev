@@ -157,6 +157,17 @@
           "$ref": "#/$defs/Kind",
           "description": "`config`, `data` or `log`."
         },
+        "moduleWrite": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ModuleWrite"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Whether a module package may write this config type, and as whom (kn-dev spec p4/03 C7):\n`user` rows are written as the consenting admin, `host` rows (a read-only catalog) as\nthe platform writer `MODULE_HOST`. Absent: a package file of this type is refused\n`PACKAGE_TYPE_NOT_ALLOWED`, so a type added later is closed until its slice marks it."
+        },
         "name": {
           "description": "The API name: `/api/<name>`.",
           "maxLength": 100,
@@ -607,6 +618,21 @@
       ],
       "title": "Package manifest (package.json)",
       "type": "object"
+    },
+    "ModuleWrite": {
+      "description": "Who writes a module package's rows of a config type (kn-dev spec p4/03 C7).",
+      "oneOf": [
+        {
+          "const": "user",
+          "description": "The consenting admin, as `Actor::User` with the admin's request evidence.",
+          "type": "string"
+        },
+        {
+          "const": "host",
+          "description": "The module host (the platform writer `MODULE_HOST`): a read-only catalog's rows.",
+          "type": "string"
+        }
+      ]
     },
     "OnDelete": {
       "description": "What deleting a reference's target does to the referencing item (spec p2/08 → Guards).",
@@ -11671,7 +11697,8 @@
                       "credential",
                       "platform-credential",
                       "config-git-push",
-                      "module-version"
+                      "module-version",
+                      "tenant-module"
                     ]
                   }
                 },
@@ -11900,7 +11927,8 @@
                       "credential",
                       "platform-credential",
                       "config-git-push",
-                      "module-version"
+                      "module-version",
+                      "tenant-module"
                     ]
                   }
                 },
@@ -12340,7 +12368,8 @@
                       "credential",
                       "platform-credential",
                       "config-git-push",
-                      "module-version"
+                      "module-version",
+                      "tenant-module"
                     ]
                   }
                 },
@@ -12530,7 +12559,8 @@
                       "credential",
                       "platform-credential",
                       "config-git-push",
-                      "module-version"
+                      "module-version",
+                      "tenant-module"
                     ]
                   }
                 },
@@ -12734,7 +12764,8 @@
                       "credential",
                       "platform-credential",
                       "config-git-push",
-                      "module-version"
+                      "module-version",
+                      "tenant-module"
                     ]
                   }
                 },
@@ -12926,7 +12957,8 @@
                       "credential",
                       "platform-credential",
                       "config-git-push",
-                      "module-version"
+                      "module-version",
+                      "tenant-module"
                     ]
                   }
                 },
@@ -13242,7 +13274,8 @@
                       "credential",
                       "platform-credential",
                       "config-git-push",
-                      "module-version"
+                      "module-version",
+                      "tenant-module"
                     ]
                   }
                 },
@@ -13522,7 +13555,8 @@
                       "credential",
                       "platform-credential",
                       "config-git-push",
-                      "module-version"
+                      "module-version",
+                      "tenant-module"
                     ]
                   }
                 },
@@ -14994,6 +15028,464 @@
           "since": "p4/02",
           "stream": "KN_AUDIT",
           "subject": "kn.audit.platform.module-signing-key.rotated"
+        },
+        {
+          "audit": true,
+          "category": "module",
+          "description": "An admin's apply installed a module version: the install, its principal, its package rows and the consent record committed in one transaction (kn-dev spec p4/03 C14, C31). The target is the install; the details name what the admin consented to.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "applyId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "credentials": {
+                "description": "The keys of the consented credential reads.",
+                "items": {
+                  "maxLength": 100,
+                  "type": "string"
+                },
+                "maxItems": 50,
+                "type": "array",
+                "uniqueItems": true
+              },
+              "egress": {
+                "description": "The consented egress hosts, `host:port`.",
+                "items": {
+                  "maxLength": 260,
+                  "type": "string"
+                },
+                "maxItems": 51,
+                "type": "array",
+                "uniqueItems": true
+              },
+              "grants": {
+                "description": "The consented grants, `API_ACCESS` included, named as `module-principal.created`'s: `system:<name>`, `object:<collection>:<action>`, `field:<collection>.<field>:<visibility>`.",
+                "items": {
+                  "maxLength": 300,
+                  "type": "string"
+                },
+                "maxItems": 750,
+                "type": "array",
+                "uniqueItems": true
+              },
+              "moduleId": {
+                "maxLength": 63,
+                "pattern": "^[a-z][a-z0-9-]{1,62}$",
+                "type": "string"
+              },
+              "origin": {
+                "enum": [
+                  "distribution",
+                  "registered",
+                  "fetched"
+                ],
+                "type": "string"
+              },
+              "source": {
+                "enum": [
+                  "tenant",
+                  "platform"
+                ],
+                "type": "string"
+              },
+              "version": {
+                "maxLength": 64,
+                "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.-]+)?$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "moduleId",
+              "version",
+              "source",
+              "origin",
+              "applyId",
+              "grants",
+              "egress",
+              "credentials"
+            ],
+            "type": "object"
+          },
+          "displayName": "Module installed",
+          "lane": "ordinary",
+          "name": "tenant-module.installed",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "warning",
+          "since": "p4/03",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.tenant-module.installed"
+        },
+        {
+          "audit": true,
+          "category": "module",
+          "description": "An admin's apply upgraded an install to another version of its module (kn-dev spec p4/03 C24, C25, C31): the widenings the admin consented to and the grants added and removed. The target is the install.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "added": {
+                "description": "Grants the new version adds, named as in `tenant-module.installed`.",
+                "items": {
+                  "maxLength": 300,
+                  "type": "string"
+                },
+                "maxItems": 750,
+                "type": "array",
+                "uniqueItems": true
+              },
+              "applyId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "fromVersion": {
+                "maxLength": 64,
+                "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.-]+)?$",
+                "type": "string"
+              },
+              "moduleId": {
+                "maxLength": 63,
+                "pattern": "^[a-z][a-z0-9-]{1,62}$",
+                "type": "string"
+              },
+              "removed": {
+                "description": "Grants the new version drops.",
+                "items": {
+                  "maxLength": 300,
+                  "type": "string"
+                },
+                "maxItems": 750,
+                "type": "array",
+                "uniqueItems": true
+              },
+              "toVersion": {
+                "maxLength": 64,
+                "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.-]+)?$",
+                "type": "string"
+              },
+              "widened": {
+                "description": "Each widening as `<kind>:<pointer>` (`object:/permissions/objects/0/actions`).",
+                "items": {
+                  "maxLength": 1100,
+                  "type": "string"
+                },
+                "maxItems": 500,
+                "type": "array",
+                "uniqueItems": true
+              }
+            },
+            "required": [
+              "moduleId",
+              "fromVersion",
+              "toVersion",
+              "applyId",
+              "widened",
+              "added",
+              "removed"
+            ],
+            "type": "object"
+          },
+          "displayName": "Module upgraded",
+          "lane": "ordinary",
+          "name": "tenant-module.upgraded",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "warning",
+          "since": "p4/03",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.tenant-module.upgraded"
+        },
+        {
+          "audit": true,
+          "category": "module",
+          "description": "An admin enabled an install, or retried a failed one (kn-dev spec p4/03 C23). The target is the install.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "moduleId": {
+                "maxLength": 63,
+                "pattern": "^[a-z][a-z0-9-]{1,62}$",
+                "type": "string"
+              },
+              "version": {
+                "maxLength": 64,
+                "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.-]+)?$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "moduleId",
+              "version"
+            ],
+            "type": "object"
+          },
+          "displayName": "Module enabled",
+          "lane": "ordinary",
+          "name": "tenant-module.enabled",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p4/03",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.tenant-module.enabled"
+        },
+        {
+          "audit": true,
+          "category": "module",
+          "description": "A disable stopped an install's work: its principal suspended, its bindings deleted (kn-dev spec p4/03 C23). The target is the install.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "moduleId": {
+                "maxLength": 63,
+                "pattern": "^[a-z][a-z0-9-]{1,62}$",
+                "type": "string"
+              },
+              "version": {
+                "maxLength": 64,
+                "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.-]+)?$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "moduleId",
+              "version"
+            ],
+            "type": "object"
+          },
+          "displayName": "Module disabled",
+          "lane": "containment",
+          "name": "tenant-module.disabled",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p4/03",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.tenant-module.disabled"
+        },
+        {
+          "audit": true,
+          "category": "module",
+          "description": "An admin's apply uninstalled a module: the rows it removed and kept, the principal retired (kn-dev spec p4/03 C27-C29). The target is the removed install.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "applyId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "kept": {
+                "description": "The package rows kept, now the tenant's.",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "moduleId": {
+                "maxLength": 63,
+                "pattern": "^[a-z][a-z0-9-]{1,62}$",
+                "type": "string"
+              },
+              "removeData": {
+                "type": "boolean"
+              },
+              "removed": {
+                "description": "The package rows removed.",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "version": {
+                "maxLength": 64,
+                "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.-]+)?$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "moduleId",
+              "version",
+              "applyId",
+              "removeData",
+              "removed",
+              "kept"
+            ],
+            "type": "object"
+          },
+          "displayName": "Module uninstalled",
+          "lane": "containment",
+          "name": "tenant-module.uninstalled",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p4/03",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.tenant-module.uninstalled"
+        },
+        {
+          "audit": true,
+          "category": "module",
+          "description": "The module refused its `installed` or `upgraded` notice, or it was not delivered after the last attempt: the install is `failed`, its principal suspended and its bindings deleted (kn-dev spec p4/03 C21, C22). The target is the install.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "code": {
+                "enum": [
+                  "MODULE_NOTICE_REFUSED",
+                  "MODULE_NOTICE_UNDELIVERED"
+                ],
+                "type": "string"
+              },
+              "moduleId": {
+                "maxLength": 63,
+                "pattern": "^[a-z][a-z0-9-]{1,62}$",
+                "type": "string"
+              },
+              "version": {
+                "maxLength": 64,
+                "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.-]+)?$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "moduleId",
+              "version",
+              "code"
+            ],
+            "type": "object"
+          },
+          "displayName": "Module install failed",
+          "lane": "containment",
+          "name": "tenant-module.failed",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "warning",
+          "since": "p4/03",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.tenant-module.failed"
+        },
+        {
+          "audit": true,
+          "category": "module",
+          "description": "An `enabled`, `disabled` or `uninstalled` notice was refused, or not delivered after the last attempt; nothing else changes (kn-dev spec p4/03 C22). The target is the install.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "code": {
+                "enum": [
+                  "MODULE_NOTICE_REFUSED",
+                  "MODULE_NOTICE_UNDELIVERED"
+                ],
+                "type": "string"
+              },
+              "event": {
+                "enum": [
+                  "enabled",
+                  "disabled",
+                  "uninstalled"
+                ],
+                "type": "string"
+              },
+              "moduleId": {
+                "maxLength": 63,
+                "pattern": "^[a-z][a-z0-9-]{1,62}$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "moduleId",
+              "event",
+              "code"
+            ],
+            "type": "object"
+          },
+          "displayName": "Module notice failed",
+          "lane": "ordinary",
+          "name": "tenant-module.notice-failed",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "warning",
+          "since": "p4/03",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.tenant-module.notice-failed"
+        },
+        {
+          "audit": true,
+          "category": "module",
+          "description": "A module apply was refused after admission and nothing was written; written in its own transaction, best effort (kn-dev spec p4/03 C3). The target is the install of an upgrade or an uninstall, null for an install.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "code": {
+                "description": "The error code the apply answered (`errors.yaml`).",
+                "maxLength": 100,
+                "pattern": "^[A-Z][A-Z0-9_]*$",
+                "type": "string"
+              },
+              "moduleId": {
+                "description": "Null when the request named no version or install the caller can see.",
+                "maxLength": 63,
+                "pattern": "^[a-z][a-z0-9-]{1,62}$",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "operation": {
+                "enum": [
+                  "install",
+                  "upgrade",
+                  "uninstall"
+                ],
+                "type": "string"
+              },
+              "planDigest": {
+                "description": "The digest the request sent; null when it sent none that is well formed.",
+                "pattern": "^[0-9a-f]{64}$",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "operation",
+              "moduleId",
+              "planDigest",
+              "code"
+            ],
+            "type": "object"
+          },
+          "displayName": "Module apply refused",
+          "lane": "ordinary",
+          "name": "tenant-module.apply-refused",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "warning",
+          "since": "p4/03",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.tenant-module.apply-refused"
         }
       ]
     },
@@ -15652,6 +16144,7 @@
       "immutableFields": [
         "name"
       ],
+      "moduleWrite": "host",
       "name": "permissions",
       "naturalKey": [
         "name"
@@ -15679,6 +16172,7 @@
           "displayName": "Customize Application",
           "name": "CUSTOMIZE_APPLICATION",
           "platformOnly": false,
+          "serviceGrantable": false,
           "setupGrade": true,
           "sortOrder": 20
         },
@@ -15689,6 +16183,7 @@
           "displayName": "Manage Modules",
           "name": "MANAGE_MODULES",
           "platformOnly": false,
+          "serviceGrantable": false,
           "setupGrade": true,
           "sortOrder": 30
         },
@@ -15710,6 +16205,7 @@
           "displayName": "Manage Groups",
           "name": "MANAGE_GROUPS",
           "platformOnly": false,
+          "serviceGrantable": false,
           "setupGrade": true,
           "sortOrder": 20
         },
@@ -15720,6 +16216,7 @@
           "displayName": "Manage Sharing",
           "name": "MANAGE_SHARING",
           "platformOnly": false,
+          "serviceGrantable": false,
           "setupGrade": true,
           "sortOrder": 30
         },
@@ -32198,6 +32695,357 @@
       "table": "approval_assignment"
     },
     {
+      "description": "The consent record of every committed module install, upgrade and uninstall (kn-dev spec p4/03 C3). Written by the apply route only, never updated or purged.",
+      "displayName": "Module applies",
+      "fields": [
+        {
+          "description": "install, upgrade or uninstall.",
+          "name": "operation",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 10
+          }
+        },
+        {
+          "description": "The module id.",
+          "name": "moduleId",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 64
+          }
+        },
+        {
+          "description": "The version before the apply; null for an install.",
+          "name": "fromVersion",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 64
+          }
+        },
+        {
+          "description": "The version after the apply; null for an uninstall.",
+          "name": "toVersion",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 64
+          }
+        },
+        {
+          "description": "The target (or removed) version's manifest digest.",
+          "name": "manifestSha256",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 64
+          }
+        },
+        {
+          "description": "The target (or removed) version's package digest.",
+          "name": "packageSha256",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 64
+          }
+        },
+        {
+          "description": "The digest of the plan consented to.",
+          "name": "planDigest",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 64
+          }
+        },
+        {
+          "description": "The upgrade's widenings: {kind, pointer, before, after}; [] when nothing widened.",
+          "name": "widened",
+          "required": true,
+          "type": "JSON"
+        },
+        {
+          "description": "Whether an uninstall removed the module's data.",
+          "name": "removeData",
+          "type": "BOOLEAN"
+        },
+        {
+          "description": "Whether the apply allowed destructive steps.",
+          "name": "allowDestructive",
+          "type": "BOOLEAN"
+        },
+        {
+          "description": "The consented grants: {system, objects, fields}.",
+          "name": "grants",
+          "required": true,
+          "type": "JSON"
+        },
+        {
+          "description": "The consented egress hosts.",
+          "name": "egress",
+          "required": true,
+          "type": "JSON"
+        },
+        {
+          "description": "The consented credential reads: {key, type}.",
+          "name": "credentials",
+          "required": true,
+          "type": "JSON"
+        },
+        {
+          "description": "The consented capabilities: {kind, key}.",
+          "name": "capabilities",
+          "required": true,
+          "type": "JSON"
+        },
+        {
+          "description": "The package steps per decision: create, update, adopt, delete, keep, orphan.",
+          "name": "counts",
+          "required": true,
+          "type": "JSON"
+        },
+        {
+          "description": "The request's id.",
+          "name": "requestId",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 200
+          }
+        },
+        {
+          "column": "module_version_type",
+          "description": "The type of the moduleVersion relationship: module-versions.",
+          "name": "moduleVersionType",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 20
+          }
+        },
+        {
+          "column": "actor_id",
+          "description": "The user who applied.",
+          "name": "actor",
+          "reference": {
+            "collection": "users"
+          },
+          "type": "LOOKUP"
+        },
+        {
+          "column": "tenant_module_id",
+          "description": "The install; it may be gone (an uninstall).",
+          "name": "tenantModule",
+          "reference": {
+            "collection": "tenant-modules"
+          },
+          "type": "LOOKUP"
+        },
+        {
+          "column": "module_version_id",
+          "description": "The target (or removed) version; it may be gone.",
+          "name": "moduleVersion",
+          "reference": {
+            "typeField": "moduleVersionType"
+          },
+          "type": "LOOKUP"
+        }
+      ],
+      "kind": "log",
+      "name": "tenant-module-applies",
+      "readOnly": true,
+      "readPermission": [
+        "VIEW_SETUP"
+      ],
+      "table": "tenant_module_apply"
+    },
+    {
+      "description": "The tenant's module installs (kn-dev spec p4/03 C1): one per module, with the version it runs, its service principal and its lifecycle state. Written only by the install, upgrade and uninstall applies and by PATCH /api/tenant-modules/{id} (enabled).",
+      "displayName": "Modules",
+      "fields": [
+        {
+          "description": "The module id.",
+          "name": "moduleId",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 64
+          }
+        },
+        {
+          "description": "The installed version's name.",
+          "name": "name",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 120
+          }
+        },
+        {
+          "description": "The installed version.",
+          "name": "version",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 64
+          }
+        },
+        {
+          "description": "The installed version's tier: tenant.",
+          "name": "tier",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 10
+          }
+        },
+        {
+          "description": "Where the installed version is stored: tenant (the tenant's own store) or platform (the registry).",
+          "name": "source",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 10
+          }
+        },
+        {
+          "description": "How the installed version arrived: fetched, registered or distribution.",
+          "name": "origin",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 20
+          }
+        },
+        {
+          "description": "The installed version's manifest URL; null for a distribution version.",
+          "name": "url",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 2048
+          }
+        },
+        {
+          "description": "The installed version's base URL; null for a module without one.",
+          "name": "baseUrl",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 2048
+          }
+        },
+        {
+          "description": "Whether the install runs; the one attribute PATCH changes.",
+          "name": "enabled",
+          "required": true,
+          "type": "BOOLEAN"
+        },
+        {
+          "description": "active, pending, failed or disabled, derived from enabled, lastError, baseUrl and acknowledgedVersion (C21).",
+          "name": "status",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 10
+          }
+        },
+        {
+          "description": "Why the install failed: {code, detail, at}; null otherwise.",
+          "name": "lastError",
+          "type": "JSON"
+        },
+        {
+          "description": "The last version the module acknowledged.",
+          "name": "acknowledgedVersion",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 64
+          }
+        },
+        {
+          "description": "The sequence of the install's last lifecycle notice.",
+          "name": "noticeSequence",
+          "required": true,
+          "type": "INTEGER"
+        },
+        {
+          "description": "The sequence of the last notice settled.",
+          "name": "deliveredSequence",
+          "required": true,
+          "type": "INTEGER"
+        },
+        {
+          "description": "The service principal's current grants, API_ACCESS included: {system, objects, fields}.",
+          "name": "grants",
+          "required": true,
+          "type": "JSON"
+        },
+        {
+          "description": "When the install was applied.",
+          "name": "installedAt",
+          "required": true,
+          "type": "DATETIME"
+        },
+        {
+          "description": "When the last upgrade was applied.",
+          "name": "upgradedAt",
+          "type": "DATETIME"
+        },
+        {
+          "column": "module_version_type",
+          "description": "The type of the moduleVersion relationship: module-versions.",
+          "name": "moduleVersionType",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 20
+          }
+        },
+        {
+          "column": "module_version_ref",
+          "description": "The installed version, in the tenant's store or the registry (source says which).",
+          "name": "moduleVersion",
+          "reference": {
+            "typeField": "moduleVersionType"
+          },
+          "type": "LOOKUP"
+        },
+        {
+          "column": "principal_id",
+          "description": "The install's service principal (spec p4/02 C16).",
+          "name": "principal",
+          "reference": {
+            "collection": "users"
+          },
+          "type": "LOOKUP"
+        },
+        {
+          "column": "installed_by",
+          "description": "The user who applied the install.",
+          "name": "installedBy",
+          "reference": {
+            "collection": "users"
+          },
+          "type": "LOOKUP"
+        },
+        {
+          "column": "last_apply_id",
+          "description": "The install's last apply.",
+          "name": "lastApply",
+          "reference": {
+            "collection": "tenant-module-applies"
+          },
+          "type": "LOOKUP"
+        }
+      ],
+      "kind": "log",
+      "name": "tenant-modules",
+      "readOnly": true,
+      "readPermission": [
+        "VIEW_SETUP"
+      ],
+      "table": "tenant_module"
+    },
+    {
       "apply": "seed",
       "records": [
         {
@@ -32905,6 +33753,57 @@
           "schema": {
             "maximum": 10000,
             "minimum": 500,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "modules",
+          "default": 10000,
+          "description": "P4/03 C22: the deadline of one lifecycle notice call (POST {baseUrl}/lifecycle); past it the call is retried.",
+          "exposure": "platform",
+          "guard": true,
+          "key": "modules.notices.timeout-ms",
+          "label": "Module notice timeout",
+          "schema": {
+            "maximum": 30000,
+            "minimum": 500,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "modules",
+          "default": 8,
+          "description": "P4/03 C22: the most attempts of one lifecycle notice; the last failed attempt settles it as undelivered.",
+          "exposure": "platform",
+          "guard": true,
+          "key": "modules.notices.max-attempts",
+          "label": "Module notice attempts",
+          "schema": {
+            "maximum": 12,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "modules",
+          "default": 5,
+          "description": "P4/03 C22: the wait before a lifecycle notice's second attempt, doubling per attempt.",
+          "exposure": "platform",
+          "guard": true,
+          "key": "modules.notices.backoff-seconds",
+          "label": "Module notice backoff",
+          "schema": {
+            "maximum": 60,
+            "minimum": 1,
             "type": "integer"
           }
         },
@@ -36483,6 +37382,28 @@
           "label": "Module versions",
           "protected": true,
           "schema": {
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform",
+            "tier",
+            "tenant"
+          ],
+          "category": "quota",
+          "default": 25,
+          "description": "P4/03 C20, P2/06: the most module installs a tenant has. Past it an install plan has the blocker QUOTA_EXCEEDED and its apply is 409 QUOTA_EXCEEDED. Empty (null) is unlimited. Counted by core-modules: one per tenant-modules row.",
+          "exposure": "admin",
+          "key": "quota.module-installs",
+          "label": "Module installs",
+          "protected": true,
+          "schema": {
+            "maximum": 1000,
             "minimum": 0,
             "type": [
               "integer",
