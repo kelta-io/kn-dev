@@ -1,8 +1,9 @@
 {
   "name": "flow-tools",
   "displayName": "Flow tools",
-  "description": "What a flow's task state can call (spec p3/02 C10, C11): core tools and module ports from packages, and a tenant's subflow tools (kind flow), the only rows a tenant writes.",
+  "description": "What a flow's task state can call (spec p3/02 C10, C11): core tools, module ports and module actions (kind module, kn-dev spec p4/04 C1) from packages, and a tenant's subflow tools (kind flow), the only rows a tenant writes.",
   "table": "flow_tool",
+  "moduleWrite": "host",
   "naturalKey": [
     "key"
   ],
@@ -68,7 +69,7 @@
         "api-operation",
         "script"
       ],
-      "description": "How it runs: core, a kn-core handler; port, a system module's port; flow, a tenant subflow. module, api-operation and script are reserved. A tenant writes only flow rows. Immutable."
+      "description": "How it runs: core, a kn-core handler; port, a system module's port; flow, a tenant subflow; module, an installed module's action (kn-dev spec p4/04 C1). api-operation and script are reserved. A tenant writes only flow rows. Immutable."
     },
     {
       "name": "owner",

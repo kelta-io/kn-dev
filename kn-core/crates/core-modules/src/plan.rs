@@ -309,7 +309,8 @@ pub fn items(files: &[TreeFile], module_id: &str, types: &ConfigTypes) -> Items 
     let prefix = permission_prefix(module_id);
     for file in files {
         let path = file.path.as_str();
-        if path == "package.json" {
+        // `module-settings.json` is the settings contributor's (kn-dev spec p4/04 C19).
+        if path == "package.json" || path == crate::module_settings::FILE {
             continue;
         }
         if path == "routes.json" {
@@ -1065,6 +1066,9 @@ pub struct Assembly<'a> {
     pub warnings: Vec<Finding>,
     /// Nothing to write.
     pub empty: bool,
+    /// The `settings` section (kn-dev spec p4/04 C20). It is outside the digest: an apply
+    /// recomputes it, and a value the target refuses is a blocker there too.
+    pub settings: Vec<Value>,
 }
 
 /// A finished plan.
@@ -1160,7 +1164,7 @@ impl Assembly<'_> {
             "destructive": self.destructive(),
             "blockers": self.blockers.iter().map(Finding::to_json).collect::<Vec<_>>(),
             "warnings": self.warnings.iter().map(Finding::to_json).collect::<Vec<_>>(),
-            "settings": [],
+            "settings": self.settings,
         });
         Document { digest, attributes }
     }

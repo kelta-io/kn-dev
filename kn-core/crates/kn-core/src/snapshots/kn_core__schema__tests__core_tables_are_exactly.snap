@@ -57,6 +57,7 @@ module_blob
 module_fetch_budget
 module_signing_key
 module_signing_key_rotation
+module_task
 module_version
 module_version_file
 outbox
@@ -109,6 +110,8 @@ tenant_db_role
 tenant_module
 tenant_module_apply
 tenant_module_blob
+tenant_module_budget
+tenant_module_health
 tenant_module_notice
 tenant_module_version
 tenant_module_version_file

@@ -321,6 +321,18 @@ are `check_catalog` exceptions to the id convention (`testing::module_store_exce
 row keeps its blob (`ON DELETE RESTRICT`); deleting a version deletes, in the same transaction,
 the blobs no other version of its store references.
 
+
+### Module invocation (migration 0074, kn-dev spec p4/04)
+
+| Table | Holds |
+|---|---|
+| `tenant_module.settings`, `.setting_defaults` | an install's own setting values by key, and each definition's default of the installed version; a call's resolved settings are `setting_defaults || settings` |
+| `tenant_module_health` | the breaker: one row per install with failures or an open breaker (`state`, `consecutive_failures`, `opened_at`, `retry_at`, `open_seconds`, `probe_id`, `last_failure`); no row means closed; deleted with its install |
+| `tenant_module_budget` | an install's one-minute request windows, one row per install: health checks on demand and credential reads |
+| `module_task` | one async action call waiting for its outcome (`status`, `output`, `error`, `expires_at`, `last_heartbeat_at`), unique by `call_id`; no foreign key to the install, so it outlives an uninstall as a log row |
+
+All three tables have the forced `tenant_isolation` policy.
+
 ### Service principals (migration 0069, kn-dev spec p4/02)
 
 A module install's service principal is a `platform_user` row with `user_type` `SERVICE` (C14),

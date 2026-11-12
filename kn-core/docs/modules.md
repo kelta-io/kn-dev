@@ -176,3 +176,79 @@ Metrics: `kn_module_applies_total{operation,outcome}`,
 `kn_module_lifecycle_notices_total{event,outcome}`, `kn_module_grants_withheld_total`; no tenant
 label. Audit (category `module`): `tenant-module.installed`, `.upgraded`, `.enabled`, `.disabled`,
 `.uninstalled`, `.failed`, `.notice-failed`, `.apply-refused` (best effort).
+
+## Invocation (kn-dev spec p4/04)
+
+What an installed module does when the platform calls it. This section covers what is built:
+module settings, call admission, the breaker and the health check. The action and job calls,
+module tasks and the credential read land in the slice's second PR; until then `actions` and
+`jobs` stay `MODULE_CAPABILITY_UNSUPPORTED`, and `contributors::actions` and
+`contributors::jobs` hold their plan checks, tested and not yet in the contributor list.
+
+**Settings** (`module_settings`, C19–C21). A package ships its definitions in
+`module-settings.json` (kn-protocol `module-settings.v1`): at most 100 `{key, displayName,
+description?, schema, default}` entries, each `schema` in the settings subset and each `default`
+valid against it. It is no metadata document: `package::check` keeps it out of the package loader
+and checks it at the fetch (`422 INVALID_PACKAGE`), and the plan checks it again with
+`modules.settings.max-bytes` (`MODULE_SETTINGS_INVALID`). Definitions are install-scoped: a
+tenant-tier package holds no platform content, so they never become `setting-definitions` rows.
+
+- An apply writes the target's defaults to `tenant_module.setting_defaults` and keeps the values
+  the target still defines in `tenant_module.settings`.
+- `PATCH /api/tenant-modules/{id}` takes `settings` beside `enabled`. It replaces the whole object,
+  needs `MANAGE_MODULES`, admits a personal access token, and is checked against the definitions
+  of the version the locked row runs: an unknown key is `400 unknownKey`, a value outside its
+  schema the constraint's code, both at `/data/attributes/settings/<key>`. It audits
+  `tenant-module.settings-changed` with the changed keys, never a value. With `enabled` in the
+  request, the values are checked before either is written.
+- The resolved object is `setting_defaults || settings` (`module_settings::resolve`), read with
+  the install in each call's own transaction, never cached. The read shows it as the computed
+  attribute `resolvedSettings`.
+- The plan's `settings` section lists each definition with its default and the install's value,
+  and each key the target drops. A value the target's schema refuses is the blocker
+  `MODULE_SETTING_VALUE_INVALID`. The section is outside the plan digest.
+
+**Admission** (`admission`, C27). `admission::load` reads what one call needs in the call's own
+short transaction: the install, its breaker row, its version with the manifest, its resolved
+settings. `admission::admit` then refuses, in order: an install that is not `active`
+(`Refusal::NotActive`), an open breaker (`Degraded`), a version whose base URL is not the install
+row's, which only an apply writes (`NotConsented`, logged as an error). Lifecycle notices and
+health probes skip it. Slices p4/05 and p4/06 call the same two functions.
+
+**The breaker** (`health`, C28–C30). `tenant_module_health` holds one row per install that has
+failures or is open; no row means closed.
+
+| Outcome of an admitted call | Effect |
+|---|---|
+| a connection or TLS failure, the deadline, a `5xx` | counted: `consecutive_failures + 1` in one `INSERT … ON CONFLICT` |
+| a `2xx` or `3xx` | resets a closed breaker's failures; writes nothing when the call read no row |
+| a `4xx`, a blocked destination, a call never sent | nothing |
+
+At `modules.breaker.failure-threshold` the breaker opens: `retry_at` is now plus
+`modules.breaker.open-seconds`, the audit event `tenant-module.degraded` is written, and one queue
+job of kind `modules.health-probe` is enqueued in the same transaction. The probe is
+`GET {baseUrl}/health`, signed, without `Kn-Access-Token`, within `modules.health.timeout-ms`.
+Healthy is `200` with `{"status": "ok"}`; any other status or `status` value is a failed probe. A
+healthy probe deletes the row and audits `tenant-module.recovered`. A failed one doubles the wait
+up to `modules.breaker.max-open-seconds` and enqueues the next. Each open breaker has one live
+probe id: a job carrying another id does nothing. Disable and an upgrade's apply delete the row;
+an uninstall cascades it. The probe is a queue kind, not a `job-types` row: a job type would be
+schedulable by a tenant and would write a job run per probe.
+
+`Monitor::record(scope, subject, had_failures, count)` is the one writer after a call;
+`health::count` classifies the call's outcome.
+
+**The read** (`health_api::InstallAttributes`, the record extension of `tenant-modules`): `health`
+is `{state: ok | degraded, consecutiveFailures, lastFailure, since, retryAt}`. `degraded` is an
+open breaker and never a `status`: an admin's disable is never touched by the breaker.
+
+**A check on demand** (C32): `POST /api/tenant-module-health-checks` with relationship
+`tenantModule` (`VIEW_SETUP`; a personal access token may). It sends one probe whatever the
+breaker's state and answers `201` with `healthy`, `status`, `code`, `durationMs` and `health`. Its
+outcome counts as a probe's, except that a failed check of an open breaker leaves the probe's
+schedule alone. Unknown install: `404`. Not `active`, or no base URL: `409 MODULE_NOT_ACTIVE`.
+Past `modules.health.checks-per-minute` per install: `429 RATE_LIMIT_EXCEEDED` (the count is in
+`tenant_module_budget`, shared by every replica).
+
+Metrics: `kn_module_calls_total{kind,outcome}`, `kn_module_call_duration_seconds{kind}`,
+`kn_module_breaker_transitions_total{transition}`; no module or tenant label.

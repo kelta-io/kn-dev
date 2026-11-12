@@ -57,3 +57,36 @@ a collection with its data, plan the uninstall with `removeData: true` and apply
 `allowDestructive: true`; the plan shows each collection's record count to a caller who may read it.
 A row kept `in-use` stays until the row that references it is gone; remove that one first, then
 remove the kept row as any tenant row.
+
+## A degraded install
+
+An install whose module keeps failing is degraded: its breaker is open, the platform stops calling
+it, and a probe checks `GET {baseUrl}/health` until it answers `200 {"status": "ok"}` (kn-dev spec
+p4/04 C28–C31; [`../modules.md`](../modules.md) → Invocation). `status` stays `active`.
+
+Read it from the install:
+
+```bash
+curl -s -H "Authorization: Bearer $TOKEN" "$BASE/<slug>/api/tenant-modules/<id>" | jq .data.attributes.health
+```
+
+`state` `degraded`, `since` when it opened, `retryAt` the next probe, `lastFailure.code` why:
+`TIMEOUT`, `UNREACHABLE`, `TLS_FAILED` (the call got no answer), `MODULE_STATUS` (a `5xx`, or a
+status other than `200` from `/health`), `MODULE_ANSWER_INVALID` (a `200` whose body is not
+`{"status": "ok"}`). The audit log has `tenant-module.degraded` and `tenant-module.recovered`; a
+tenant's flow can start on either.
+
+Check it now, without waiting for the probe:
+
+```bash
+curl -s -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/vnd.api+json' \
+  "$BASE/<slug>/api/tenant-module-health-checks" \
+  -d '{"data":{"type":"tenant-module-health-checks","relationships":{"tenantModule":{"data":{"type":"tenant-modules","id":"<id>"}}}}}'
+```
+
+A healthy answer closes the breaker at once. If the module is down for long, disable the install
+(`PATCH … {"enabled": false}`, which a personal access token may do): that deletes the breaker's
+row, and an enable starts closed. The wait between probes doubles from
+`modules.breaker.open-seconds` to `modules.breaker.max-open-seconds`. A breaker that opens on a
+healthy module means the threshold (`modules.breaker.failure-threshold`) or the deadline is too
+low for it. A module's `4xx` never counts.

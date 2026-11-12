@@ -451,6 +451,10 @@ pub const CORE_FILES: &[(&str, &str)] = &[
         include_str!("../../../metadata/system/collections/approval-assignments.json"),
     ),
     (
+        "collections/module-tasks.json",
+        include_str!("../../../metadata/system/collections/module-tasks.json"),
+    ),
+    (
         "collections/tenant-module-applies.json",
         include_str!("../../../metadata/system/collections/tenant-module-applies.json"),
     ),

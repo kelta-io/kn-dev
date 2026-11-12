@@ -308,6 +308,9 @@ async fn open_event(
     let details = VaultCredentialRead {
         capability: window.capability.clone(),
         consumer: window.consumer.clone(),
+        tenant_module: None,
+        module_id: None,
+        purpose: None,
         coalescing: Coalescing::first(window.id, window.ends_at.clone(), false),
         repeats: None,
     };
@@ -329,6 +332,9 @@ async fn close(
     let details = VaultCredentialRead {
         capability: window.capability.clone(),
         consumer: window.consumer.clone(),
+        tenant_module: None,
+        module_id: None,
+        purpose: None,
         coalescing: Coalescing::closed(window.id, window.ends_at.clone(), window.first_event, false),
         repeats: Some(u64::try_from(window.repeats).unwrap_or(0)),
     };

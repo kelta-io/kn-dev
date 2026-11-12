@@ -110,6 +110,17 @@ pub struct ModulesState {
     fetcher: Arc<Fetcher>,
     pub(crate) blobs: Arc<dyn ModuleBlobs>,
     pub(crate) installs: Option<Arc<crate::installs::api::InstallParts>>,
+    pub(crate) invocation: Option<Arc<Invocation>>,
+}
+
+/// What calling a module needs beside the install parts (kn-dev spec p4/04): the signed call
+/// client and the tenant registry, for a tenant's slug.
+#[derive(Clone)]
+pub struct Invocation {
+    /// The process's call client; `None` where module calls cannot be signed.
+    pub calls: Option<crate::call::CallClient>,
+    /// The tenants this process knows.
+    pub tenants: core_tenancy::registry::TenantRegistry,
 }
 
 impl std::fmt::Debug for ModulesState {
@@ -135,7 +146,15 @@ impl ModulesState {
             fetcher,
             blobs,
             installs: None,
+            invocation: None,
         }
+    }
+
+    /// The state with what module calls need (kn-dev spec p4/04).
+    #[must_use]
+    pub fn with_invocation(mut self, invocation: Invocation) -> Self {
+        self.invocation = Some(Arc::new(invocation));
+        self
     }
 
     /// The state with the install routes' parts (kn-dev spec p4/03).

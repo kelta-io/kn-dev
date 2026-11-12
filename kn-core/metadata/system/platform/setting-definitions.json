@@ -740,6 +740,198 @@
       "guard": true
     },
     {
+      "key": "modules.calls.connect-timeout-ms",
+      "label": "Module call connect timeout",
+      "description": "P4/04 C4: the connection deadline of a call to a module (an action, a job, a health check).",
+      "category": "modules",
+      "schema": {
+        "type": "integer",
+        "minimum": 500,
+        "maximum": 10000
+      },
+      "default": 2000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "modules.actions.max-response-bytes",
+      "label": "Module action answer size",
+      "description": "P4/04 C4, C12: the most bytes of an action's answer and of a task completion's output.",
+      "category": "modules",
+      "schema": {
+        "type": "integer",
+        "minimum": 1024,
+        "maximum": 4194304
+      },
+      "default": 1048576,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "modules.tasks.max-duration-seconds",
+      "label": "Module task duration",
+      "description": "P4/04 C10: the longest a module task may wait, whatever its action declares.",
+      "category": "modules",
+      "schema": {
+        "type": "integer",
+        "minimum": 60,
+        "maximum": 604800
+      },
+      "default": 86400,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "modules.tasks.max-pending-per-install",
+      "label": "Pending module tasks per install",
+      "description": "P4/04 C10: the most pending tasks one install may hold; past it an async action raises Module.Unavailable.",
+      "category": "modules",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 100000
+      },
+      "default": 1000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "modules.settings.max-bytes",
+      "label": "Module settings size",
+      "description": "P4/04 C19: the most bytes of a module's serialized setting defaults.",
+      "category": "modules",
+      "schema": {
+        "type": "integer",
+        "minimum": 1024,
+        "maximum": 262144
+      },
+      "default": 16384,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "modules.credential-reads.max-per-minute",
+      "label": "Module credential reads per minute",
+      "description": "P4/04 C24: the most credential reads one install may make in a minute.",
+      "category": "modules",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 6000
+      },
+      "default": 60,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "modules.health.timeout-ms",
+      "label": "Module health check timeout",
+      "description": "P4/04 C30: the deadline of one health check (GET {baseUrl}/health).",
+      "category": "modules",
+      "schema": {
+        "type": "integer",
+        "minimum": 500,
+        "maximum": 10000
+      },
+      "default": 2000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "modules.health.checks-per-minute",
+      "label": "Module health checks per minute",
+      "description": "P4/04 C32: the most health checks on demand for one install in a minute.",
+      "category": "modules",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 600
+      },
+      "default": 12,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "modules.breaker.failure-threshold",
+      "label": "Module breaker threshold",
+      "description": "P4/04 C28: the consecutive counted failures that open an install's breaker.",
+      "category": "modules",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 100
+      },
+      "default": 5,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "modules.breaker.open-seconds",
+      "label": "Module breaker first wait",
+      "description": "P4/04 C28, C30: how long an opened breaker waits before its first health probe; each failed probe doubles the wait, up to modules.breaker.max-open-seconds.",
+      "category": "modules",
+      "schema": {
+        "type": "integer",
+        "minimum": 5,
+        "maximum": 3600,
+        "x-kn-check": {
+          "name": "window-of",
+          "sibling": "max-open-seconds",
+          "atLeast": 5
+        }
+      },
+      "default": 30,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "modules.breaker.max-open-seconds",
+      "label": "Module breaker longest wait",
+      "description": "P4/04 C30: the longest wait between an open breaker's health probes.",
+      "category": "modules",
+      "schema": {
+        "type": "integer",
+        "minimum": 30,
+        "maximum": 86400
+      },
+      "default": 300,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
       "key": "ui.http.timeout-ms",
       "label": "Shell request timeout",
       "description": "How long the shell waits for an API or issuer answer before it shows a retry (spec p1/11). Until the shell has read the settings it uses the default.",

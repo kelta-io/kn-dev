@@ -9,6 +9,9 @@
 //! capability nothing runs. The slice that adds a contributor removes its list from
 //! [`UNSUPPORTED`] in the same PR.
 
+pub mod actions;
+pub mod jobs;
+
 use futures::future::BoxFuture;
 use kn_db::TenantTx;
 use kn_outbox::PendingReceipt;

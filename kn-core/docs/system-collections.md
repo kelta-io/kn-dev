@@ -51,6 +51,7 @@ audit fields first, R2). How they are defined, checked and installed:
 | [`approval-processes`](#approval-processes) | `approval_process` | core package | `config` |
 | [`approval-requests`](#approval-requests) | `approval_request` | core package | `log` |
 | [`approval-assignments`](#approval-assignments) | `approval_assignment` | core package | `log` |
+| [`module-tasks`](#module-tasks) | `module_task` | core package | `log` |
 | [`tenant-module-applies`](#tenant-module-applies) | `tenant_module_apply` | core package | `log` |
 | [`tenant-modules`](#tenant-modules) | `tenant_module` | core package | `log` |
 | [`message-templates`](#message-templates) | `message_template` | kn-notify package | `config` |
@@ -696,7 +697,7 @@ Immutable: `collectionId`.
 
 ## `job-types`
 
-What a scheduled job can run (spec p3/01 C2): key, parameter and output schemas, timeout, retry, scopes and the principal it runs as. Only packages write it.
+What a scheduled job can run (spec p3/01 C2): key, parameter and output schemas, timeout, retry, scopes and the principal it runs as. Only packages write it: core's, a system module's, and an installed module's job types (kn-dev spec p4/04 C15).
 
 Job types · table `job_type` · core package · kind `config` · tenancy `tenant` · read-only · natural key `key`
 
@@ -801,7 +802,7 @@ Immutable: `key`.
 
 ## `flow-tools`
 
-What a flow's task state can call (spec p3/02 C10, C11): core tools and module ports from packages, and a tenant's subflow tools (kind flow), the only rows a tenant writes.
+What a flow's task state can call (spec p3/02 C10, C11): core tools, module ports and module actions (kind module, kn-dev spec p4/04 C1) from packages, and a tenant's subflow tools (kind flow), the only rows a tenant writes.
 
 Flow tools · table `flow_tool` · core package · kind `config` · tenancy `tenant` · natural key `key`
 
@@ -817,7 +818,7 @@ Immutable: `key`, `kind`.
 | `displayName` | `STRING` | `display_name` | required, ≤ 100 chars | The label the designer shows. |
 | `description` | `STRING` | `description` | ≤ 1000 chars | What the tool does. |
 | `category` | `STRING` | `category` | ≤ 50 chars, pattern `^[a-z][a-z0-9-]*$` | The group the designer shows it under. |
-| `kind` | `STRING` | `kind` | required, one of core, port, flow, module, api-operation, script | How it runs: core, a kn-core handler; port, a system module's port; flow, a tenant subflow. module, api-operation and script are reserved. A tenant writes only flow rows. Immutable. |
+| `kind` | `STRING` | `kind` | required, one of core, port, flow, module, api-operation, script | How it runs: core, a kn-core handler; port, a system module's port; flow, a tenant subflow; module, an installed module's action (kn-dev spec p4/04 C1). api-operation and script are reserved. A tenant writes only flow rows. Immutable. |
 | `owner` | `STRING` | `owner` | ≤ 100 chars, pattern `^(core\|module:[a-z][a-z0-9-]*)$` | Who runs it (kn-dev spec p3/10 C2): core for a core tool; module:<id> for a port tool, whose engine calls that module's flow tool port. A flow row has none. |
 | `inputSchema` | `JSON` | `input_schema` |  | The JSON Schema (spec p1/04's subset) of a task's parameters. Not on a flow row: the flow's is the tool's. |
 | `outputSchema` | `JSON` | `output_schema` |  | The JSON Schema of the tool's result. Not on a flow row. |
@@ -1133,6 +1134,29 @@ Approval assignments · table `approval_assignment` · core package · kind `log
 | `comment` | `STRING` | `comment` | ≤ 10000 chars | The decision's comment. |
 | `decidedAt` | `DATETIME` | `decided_at` | system-maintained | When its approver decided. |
 
+## `module-tasks`
+
+One async module action call waiting for its outcome (kn-dev spec p4/04 C10, C15a). Written by the flow engine and the task routes only.
+
+Module tasks · table `module_task` · core package · kind `log` · tenancy `tenant` · read-only
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `action` | `STRING` | `action` | required, ≤ 100 chars | The manifest action's key. |
+| `status` | `STRING` | `status` | required, ≤ 10 chars | PENDING, SUCCEEDED, FAILED, EXPIRED or CANCELLED. |
+| `output` | `JSON` | `output` |  | A SUCCEEDED task's output. |
+| `error` | `JSON` | `error` |  | A FAILED task's error: {name, cause}. |
+| `expiresAt` | `DATETIME` | `expires_at` | required | The task's deadline; a heartbeat never extends it. |
+| `lastHeartbeatAt` | `DATETIME` | `last_heartbeat_at` |  | The newest heartbeat. |
+| `completedAt` | `DATETIME` | `completed_at` |  | When the task became final. |
+| `tenantModule` | `LOOKUP` → `tenant-modules` | `tenant_module_id` | required | The install. |
+| `run` | `LOOKUP` → `flow-runs` | `run_id` | required | The flow run. |
+| `step` | `LOOKUP` → `flow-run-steps` | `step_id` | required | The waiting step. |
+
 ## `tenant-module-applies`
 
 The consent record of every committed module install, upgrade and uninstall (kn-dev spec p4/03 C3). Written by the apply route only, never updated or purged.
@@ -1193,6 +1217,7 @@ Modules · table `tenant_module` · core package · kind `log` · tenancy `tenan
 | `noticeSequence` | `INTEGER` | `notice_sequence` | required | The sequence of the install's last lifecycle notice. |
 | `deliveredSequence` | `INTEGER` | `delivered_sequence` | required | The sequence of the last notice settled. |
 | `grants` | `JSON` | `grants` | required | The service principal's current grants, API_ACCESS included: {system, objects, fields}. |
+| `settings` | `JSON` | `settings` | required | The install's own setting values by key (kn-dev spec p4/04 C20); the read also shows resolvedSettings and health. |
 | `installedAt` | `DATETIME` | `installed_at` | required | When the install was applied. |
 | `upgradedAt` | `DATETIME` | `upgraded_at` |  | When the last upgrade was applied. |
 | `moduleVersionType` | `STRING` | `module_version_type` | required, ≤ 20 chars | The type of the moduleVersion relationship: module-versions. |

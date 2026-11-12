@@ -160,6 +160,7 @@ GET /{slug}/api/tenant-module-applies
 PATCH /{slug}/api/tenant-modules/{id}
 GET /{slug}/api/tenant-modules/{id}
 DELETE /{slug}/api/tenant-modules/{id}
+POST /{slug}/api/tenant-module-health-checks
 GET /api/modules/.well-known/jwks.json
 GET /internal/modules/principal-grant-jwks
 GET /{slug}/api/admin/module-signing-keys

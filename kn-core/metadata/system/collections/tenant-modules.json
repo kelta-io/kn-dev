@@ -126,6 +126,12 @@
       "description": "The service principal's current grants, API_ACCESS included: {system, objects, fields}."
     },
     {
+      "name": "settings",
+      "type": "JSON",
+      "required": true,
+      "description": "The install's own setting values by key (kn-dev spec p4/04 C20); the read also shows resolvedSettings and health."
+    },
+    {
       "name": "installedAt",
       "type": "DATETIME",
       "required": true,

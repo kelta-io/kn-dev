@@ -113,7 +113,8 @@ fn platform_writers_are_used_only_by_their_owners() {
         // Kn-dev spec p4/02 C14, C15: the service principals' lifecycle, and the two guards that
         // admit only it on a SERVICE user and a service profile. Kn-dev spec p4/03 C7, C22: a
         // package's `moduleWrite: host` rows, the pipeline's guard that closes its scope, and the
-        // lifecycle notices' audit actor.
+        // lifecycle notices' audit actor. Kn-dev spec p4/04 C31: the breaker's audit actor
+        // (`tenant-module.degraded`, `.recovered`).
         (
             concat!("PlatformWriter::", "MODULE_HOST"),
             &[
@@ -121,6 +122,7 @@ fn platform_writers_are_used_only_by_their_owners() {
                 "core-authz/src/profiles.rs",
                 "core-identity-data/src/users.rs",
                 "core-metadata/src/pipeline.rs",
+                "core-modules/src/health.rs",
                 "core-modules/src/installs/notices.rs",
                 "core-modules/src/principals.rs",
             ],
@@ -335,6 +337,10 @@ fn raw_sql_reads_are_the_checked_list() {
             // Kn-dev spec p4/03 C1, C22: the installs, applies and notices; `/api` serves them only
             // through the `tenant-modules` and `tenant-module-applies` collections' generic
             // reads.
+            // Kn-dev spec p4/04 C28, C31: the breaker's rows, and the computed `health` and
+            // `resolvedSettings` of `tenant-modules`: the install's own state, no record field.
+            "core-modules/src/health.rs",
+            "core-modules/src/health_api.rs",
             "core-modules/src/installs/store.rs",
             "core-modules/src/keys.rs",
             // Spec p4/01 C15: the module stores; `/api` serves a version only as the

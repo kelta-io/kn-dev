@@ -3,6 +3,7 @@
   "displayName": "Scheduled jobs",
   "description": "A job type run on a cron schedule in an IANA time zone (spec p3/01). nextRunAt, lastRunAt and lastStatus are the scheduler's: not config, never in the tree.",
   "table": "scheduled_job",
+  "moduleWrite": "user",
   "naturalKey": [
     "name"
   ],

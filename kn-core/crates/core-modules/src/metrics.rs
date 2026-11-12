@@ -3,13 +3,16 @@
 use std::sync::OnceLock;
 
 use opentelemetry::KeyValue;
-use opentelemetry::metrics::Counter;
+use opentelemetry::metrics::{Counter, Histogram};
 
 use crate::plan::Operation;
 
 struct Instruments {
     applies: Counter<u64>,
     notices: Counter<u64>,
+    calls: Counter<u64>,
+    call_duration: Histogram<f64>,
+    breaker: Counter<u64>,
 }
 
 fn instruments() -> &'static Instruments {
@@ -25,6 +28,19 @@ fn instruments() -> &'static Instruments {
                 .u64_counter("kn.module.lifecycle_notices")
                 .with_description("Lifecycle notices by event and outcome (spec p4/03 C32).")
                 .build(),
+            calls: meter
+                .u64_counter("kn.module.calls")
+                .with_description("Calls to modules by kind and outcome (spec p4/04 C31).")
+                .build(),
+            call_duration: meter
+                .f64_histogram("kn.module.call.duration")
+                .with_unit("s")
+                .with_description("How long a call to a module took, by kind (spec p4/04 C31).")
+                .build(),
+            breaker: meter
+                .u64_counter("kn.module.breaker.transitions")
+                .with_description("Module breaker transitions: opened or closed (spec p4/04 C31).")
+                .build(),
         }
     })
 }
@@ -38,6 +54,24 @@ pub fn apply(operation: Operation, outcome: &'static str) {
 /// `superseded`.
 pub fn notice(event: &str, outcome: &'static str) {
     instruments().notices.add(1, &notice_labels(event, outcome));
+}
+
+/// One call to a module of `kind` (`action`, `job`, `health`): its outcome and how long it took.
+pub fn call(kind: &'static str, outcome: &'static str, duration: std::time::Duration) {
+    let instruments = instruments();
+    instruments.calls.add(1, &call_labels(kind, outcome));
+    instruments
+        .call_duration
+        .record(duration.as_secs_f64(), &[KeyValue::new("kind", kind)]);
+}
+
+/// One breaker transition: `opened` or `closed`.
+pub fn breaker(transition: &'static str) {
+    instruments().breaker.add(1, &[KeyValue::new("transition", transition)]);
+}
+
+fn call_labels(kind: &'static str, outcome: &'static str) -> [KeyValue; 2] {
+    [KeyValue::new("kind", kind), KeyValue::new("outcome", outcome)]
 }
 
 fn apply_labels(operation: Operation, outcome: &'static str) -> [KeyValue; 2] {
@@ -70,5 +104,7 @@ mod tests {
             assert_eq!(keys(&apply_labels(operation, "applied")), ["operation", "outcome"]);
         }
         assert_eq!(keys(&notice_labels("installed", "acknowledged")), ["event", "outcome"]);
+        // Spec p4/04 C31: no module or tenant label on a call.
+        assert_eq!(keys(&call_labels("action", "ok")), ["kind", "outcome"]);
     }
 }

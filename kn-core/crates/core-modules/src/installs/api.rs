@@ -44,6 +44,7 @@ use crate::api::{self as versions, MANAGE_MODULES, ModulesState};
 use crate::contributors::{self, Lifecycle};
 use crate::fetch::Kind;
 use crate::manifest::Tier;
+use crate::module_settings;
 use crate::package::{self, TreeFile};
 use crate::plan::{self, Assembly, Document, InstallRef, Operation, PlanRequest, Side, VersionRef};
 use crate::principals::{self, Grants, Principals};
@@ -401,6 +402,43 @@ struct Assembled {
     empty: bool,
     removed: u64,
     kept: u64,
+    /// Kn-dev spec p4/04 C20, C21: what the apply writes to the install's `setting_defaults` and
+    /// `settings` (the target's defaults, and the values the target still defines).
+    setting_defaults: Value,
+    settings_kept: Value,
+}
+
+/// `modules.settings.max-bytes` (kn-dev spec p4/04 C33).
+const SETTINGS_MAX_BYTES: &str = "modules.settings.max-bytes";
+
+/// The target's setting definitions and the plan's `settings` section (kn-dev spec p4/04 C19,
+/// C20), with the blockers: a file that does not check is `MODULE_SETTINGS_INVALID`.
+fn settings_of(
+    files: Option<&[TreeFile]>,
+    own: &serde_json::Map<String, Value>,
+    max_bytes: usize,
+) -> (Vec<module_settings::Definition>, Vec<Value>, Vec<Finding>) {
+    let file = files.and_then(|files| files.iter().find(|file| file.path == module_settings::FILE));
+    let definitions = match file.map(|file| module_settings::parse(&file.content, max_bytes)) {
+        None => Vec::new(),
+        Some(Ok(definitions)) => definitions,
+        Some(Err(problem)) => {
+            let mut meta = serde_json::Map::new();
+            meta.insert("file".to_owned(), json!(module_settings::FILE));
+            meta.insert("constraint".to_owned(), json!(problem.code));
+            if let Some(key) = &problem.key {
+                meta.insert("key".to_owned(), json!(key));
+            }
+            let blocker = Finding::new(
+                "MODULE_SETTINGS_INVALID",
+                format!("The module's settings file is not valid: {}", problem.detail),
+            )
+            .with_meta(Value::Object(meta));
+            return (Vec::new(), Vec::new(), vec![blocker]);
+        }
+    };
+    let (section, blockers) = module_settings::section(&definitions, own);
+    (definitions, section, blockers)
 }
 
 fn side<'a>(version: &'a Version, manifest: &'a Value) -> Side<'a> {
@@ -558,6 +596,24 @@ async fn assemble(
         None => Value::Null,
     };
 
+    // Kn-dev spec p4/04 C19, C20: the module's settings. An uninstall lists the values it drops.
+    let own = install
+        .and_then(|i| i.settings.as_object().cloned())
+        .unwrap_or_default();
+    let max_bytes = usize::try_from(
+        state
+            .settings()
+            .platform()
+            .u64_or(SETTINGS_MAX_BYTES, 16_384)
+            .clamp(1024, 262_144),
+    )
+    .unwrap_or(16_384);
+    let (definitions, settings_section, settings_blockers) =
+        settings_of(target.map(|t| t.files.as_slice()), &own, max_bytes);
+    blockers.extend(settings_blockers);
+    let setting_defaults = Value::Object(module_settings::defaults(&definitions));
+    let settings_kept = Value::Object(module_settings::kept(&definitions, &own));
+
     // C20.
     if operation == Operation::Install {
         let used = store::count(session.tx()).await?;
@@ -681,6 +737,7 @@ async fn assemble(
         blockers: blockers.clone(),
         warnings,
         empty,
+        settings: settings_section,
     };
     let document = assembly.finish();
     let destructive = assembly.destructive();
@@ -698,6 +755,8 @@ async fn assemble(
         empty,
         removed,
         kept: kept_count,
+        setting_defaults,
+        settings_kept,
     })
 }
 
@@ -1083,6 +1142,13 @@ async fn apply_in(
                     error.into()
                 }
             })?;
+            store::set_definitions(
+                session.tx(),
+                install_id,
+                &assembled.setting_defaults,
+                &assembled.settings_kept,
+            )
+            .await?;
             pending.extend(
                 contributors::apply(
                     &contributors::contributors(),
@@ -1169,6 +1235,16 @@ async fn apply_in(
                 actor_id,
             )
             .await?;
+            // Kn-dev spec p4/04 C20, C30: the new version's defaults, the values it still defines,
+            // and a breaker that starts closed.
+            store::set_definitions(
+                session.tx(),
+                install.id,
+                &assembled.setting_defaults,
+                &assembled.settings_kept,
+            )
+            .await?;
+            crate::health::clear(session.tx(), install.id).await?;
             let runs = install.enabled && install.last_error.is_none();
             pending.extend(
                 contributors::apply(
@@ -1439,7 +1515,14 @@ fn installed_of(version: &Version) -> store::Installed<'_> {
 // ---------------------------------------------------------------------------------------------
 // Enable and disable (C23).
 
-fn parse_patch(bytes: &[u8], id: &str) -> Result<bool, ApiError> {
+/// What a `PATCH` changes: `enabled` (C23), `settings` (kn-dev spec p4/04 C20), or both.
+#[derive(Debug, PartialEq)]
+struct Patch {
+    enabled: Option<bool>,
+    settings: Option<Map<String, Value>>,
+}
+
+fn parse_patch(bytes: &[u8], id: &str) -> Result<Patch, ApiError> {
     let invalid =
         |detail: &str, pointer: &str| ApiError::at(StatusCode::BAD_REQUEST, "INVALID_PAYLOAD", detail, pointer);
     let body: Value = serde_json::from_slice(bytes).map_err(|_| invalid("The body is not a JSON:API document", ""))?;
@@ -1460,11 +1543,14 @@ fn parse_patch(bytes: &[u8], id: &str) -> Result<bool, ApiError> {
     }
     let empty = Map::new();
     let attributes = data.get("attributes").and_then(Value::as_object).unwrap_or(&empty);
-    if let Some(name) = attributes.keys().find(|name| name.as_str() != "enabled") {
+    if let Some(name) = attributes
+        .keys()
+        .find(|name| !["enabled", "settings"].contains(&name.as_str()))
+    {
         return Err(ApiError::at(
             StatusCode::BAD_REQUEST,
             "immutable",
-            format!("{name} is read-only: only enabled changes"),
+            format!("{name} is read-only: only enabled and settings change"),
             &format!("/data/attributes/{name}"),
         ));
     }
@@ -1476,13 +1562,149 @@ fn parse_patch(bytes: &[u8], id: &str) -> Result<bool, ApiError> {
             "/data/relationships",
         ));
     }
-    attributes
-        .get("enabled")
-        .and_then(Value::as_bool)
-        .ok_or_else(|| invalid("enabled is a boolean", "/data/attributes/enabled"))
+    let enabled = match attributes.get("enabled") {
+        None => None,
+        Some(Value::Bool(enabled)) => Some(*enabled),
+        Some(_) => return Err(invalid("enabled is a boolean", "/data/attributes/enabled")),
+    };
+    let settings = match attributes.get("settings") {
+        None => None,
+        Some(Value::Object(settings)) => Some(settings.clone()),
+        Some(_) => return Err(invalid("settings is an object", "/data/attributes/settings")),
+    };
+    if enabled.is_none() && settings.is_none() {
+        return Err(invalid("A change names enabled, settings or both", "/data/attributes"));
+    }
+    Ok(Patch { enabled, settings })
 }
 
-/// `PATCH /{slug}/api/tenant-modules/{id}`: `enabled` only.
+/// A JSON pointer segment (RFC 6901).
+fn pointer_segment(key: &str) -> String {
+    key.replace('~', "~0").replace('/', "~1")
+}
+
+/// C20: the first problem of `values` under the install's definitions, as the request's `400`.
+fn settings_refusal(definitions: &[module_settings::Definition], values: &Map<String, Value>) -> Option<ApiError> {
+    module_settings::check_values(definitions, values)
+        .into_iter()
+        .next()
+        .map(|problem| {
+            let key = problem.key.unwrap_or_default();
+            ApiError::at(
+                StatusCode::BAD_REQUEST,
+                problem.code,
+                problem.detail,
+                &format!("/data/attributes/settings/{}", pointer_segment(&key)),
+            )
+        })
+}
+
+/// The setting definitions of the version `install` runs, read from its stored package.
+async fn definitions_of(
+    state: &ModulesState,
+    caller: &Caller,
+    install: &Install,
+) -> Result<Vec<module_settings::Definition>, ApiError> {
+    let scope = caller.tenant.scope();
+    let mut tx = state.db().begin_tenant_read(&scope).await?;
+    let version = versions::visible(state, &mut tx, install.version_id(), true)
+        .await?
+        .ok_or_else(|| versions::internal(&"an install's version is gone"))?;
+    tx.commit().await?;
+    let target = target_of(state, &scope, version).await?;
+    let (definitions, _, blockers) = settings_of(Some(&target.files), &Map::new(), usize::MAX);
+    match blockers.into_iter().next() {
+        Some(blocker) => Err(versions::internal(&format!(
+            "an installed version's settings no longer check: {}",
+            blocker.detail
+        ))),
+        None => Ok(definitions),
+    }
+}
+
+/// C20: replaces the install's settings under the tenant guard and the install's row lock, so it
+/// serializes with an upgrade, which may change the definitions. The values are checked again
+/// against the version the locked row runs.
+async fn set_settings(
+    state: &ModulesState,
+    request_id: &RequestId,
+    caller: &Caller,
+    id: Uuid,
+    raw: &str,
+    values: &Map<String, Value>,
+) -> Result<(), ApiError> {
+    for _ in 0..3 {
+        let scope = caller.tenant.scope();
+        let mut tx = state.db().begin_tenant_read(&scope).await?;
+        let seen = store::get(&mut tx, id, false)
+            .await?
+            .ok_or_else(|| versions::not_found(raw))?;
+        tx.commit().await?;
+        let definitions = definitions_of(state, caller, &seen).await?;
+        if let Some(refusal) = settings_refusal(&definitions, values) {
+            return Err(refusal);
+        }
+        let mut tx = state.db().begin_tenant(&scope).await?;
+        guard(state, &mut tx).await?;
+        let install = store::get(&mut tx, id, true)
+            .await?
+            .ok_or_else(|| versions::not_found(raw))?;
+        if install.version_id() != seen.version_id() {
+            // An upgrade landed between the read and the lock: its definitions decide.
+            continue;
+        }
+        let before = install.settings.as_object().cloned().unwrap_or_default();
+        let mut keys: Vec<String> = values
+            .iter()
+            .filter(|(key, value)| before.get(*key) != Some(*value))
+            .map(|(key, _)| key.clone())
+            .chain(before.keys().filter(|key| !values.contains_key(*key)).cloned())
+            .collect();
+        keys.sort();
+        if keys.is_empty() {
+            tx.commit().await?;
+            return Ok(());
+        }
+        let actor = Actor::User {
+            tenant_id: caller.tenant.id,
+            user_id: caller.principal.user_id,
+        };
+        store::set_settings(&mut tx, id, &Value::Object(values.clone()), caller.principal.user_id).await?;
+        let details = kn_audit::details::TenantModuleSettingsChanged {
+            module_id: install.module_id.clone(),
+            version: install.version.clone(),
+            keys,
+        };
+        let mut pending = vec![
+            versions::tenant_audit(
+                state,
+                &mut tx,
+                (&actor, caller.client.as_ref()),
+                request_id,
+                "tenant-module.settings-changed",
+                audit_target(install.id, &install.module_id, &install.version),
+                &details,
+            )
+            .await?,
+        ];
+        pending.push(
+            config_event(
+                state,
+                &mut tx,
+                request_id,
+                caller.principal.user_id,
+                changed(install.id, ConfigChange::Updated, &["settings"]),
+            )
+            .await?,
+        );
+        versions::commit_tenant(state, tx, pending).await?;
+        return Ok(());
+    }
+    Err(ApiError::busy(&"the install kept changing under a settings write"))
+}
+
+/// `PATCH /{slug}/api/tenant-modules/{id}`: `enabled` (C23), `settings` (kn-dev spec p4/04 C20), or
+/// both. Both are checked before either is written.
 async fn patch_route(
     State(state): State<ModulesState>,
     request_id: RequestId,
@@ -1491,19 +1713,36 @@ async fn patch_route(
     bytes: Bytes,
 ) -> Result<Response, ApiError> {
     let caller = package_apply::signed_in(&state.authz, &head).await?;
-    let enabled = parse_patch(&bytes, &id)?;
+    let patch = parse_patch(&bytes, &id)?;
     if caller.principal.user_type == "PORTAL" || !caller.principal.has(MANAGE_MODULES) {
         return Err(ApiError::forbidden(APPLY_REFUSAL));
     }
-    if enabled && caller.amr != Some(Amr::Oidc) {
+    // A setting is not consent: `settings` alone admits a personal access token, as a disable does.
+    if patch.enabled == Some(true) && caller.amr != Some(Amr::Oidc) {
         return Err(needs_session());
     }
     let uuid = parse_id(&id)?;
     let parts = parts(&state)?;
-    if enabled {
-        enable(&state, parts, &request_id, &caller, uuid, &id).await?;
-    } else {
-        disable(&state, parts, &request_id, &caller, uuid, &id).await?;
+    if let (Some(values), Some(_)) = (&patch.settings, patch.enabled) {
+        // With `enabled` in the request, the values are refused before the install changes.
+        let scope = caller.tenant.scope();
+        let mut tx = state.db().begin_tenant_read(&scope).await?;
+        let install = store::get(&mut tx, uuid, false)
+            .await?
+            .ok_or_else(|| versions::not_found(&id))?;
+        tx.commit().await?;
+        let definitions = definitions_of(&state, &caller, &install).await?;
+        if let Some(refusal) = settings_refusal(&definitions, values) {
+            return Err(refusal);
+        }
+    }
+    match patch.enabled {
+        Some(true) => enable(&state, parts, &request_id, &caller, uuid, &id).await?,
+        Some(false) => disable(&state, parts, &request_id, &caller, uuid, &id).await?,
+        None => {}
+    }
+    if let Some(values) = &patch.settings {
+        set_settings(&state, &request_id, &caller, uuid, &id, values).await?;
     }
     Ok(read_back(&state, &request_id, head, &slug, TYPE, uuid).await)
 }
@@ -1554,6 +1793,8 @@ async fn disable(
             .await
             .map_err(principal_error)?,
     );
+    // Kn-dev spec p4/04 C30: a disabled install has no breaker; an enable starts closed.
+    crate::health::clear(&mut tx, install.id).await?;
     pending.extend(
         contributors::apply(
             &contributors::contributors(),

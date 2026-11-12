@@ -62,6 +62,7 @@ fn built_from_embedded_package_without_db() {
             "approval-processes",
             "approval-requests",
             "approval-assignments",
+            "module-tasks",
             "tenant-module-applies",
             "tenant-modules",
         ]

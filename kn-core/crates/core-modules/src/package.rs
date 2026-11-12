@@ -11,6 +11,7 @@ use core_model::package::EDGE_FILES;
 use serde::Deserialize;
 
 use crate::manifest::Tier;
+use crate::module_settings;
 
 /// The document's format version.
 pub const FORMAT_VERSION: u64 = 1;
@@ -161,9 +162,17 @@ pub fn check(bytes: &[u8], id: &str, version: &str, tier: Tier, max_files: usize
             entry: file.path.clone(),
         });
     }
+    // Kn-dev spec p4/04 C19: the module's setting definitions are no metadata document either;
+    // the settings size limit is the plan's (a platform setting may change after the fetch).
+    if let Some(file) = files.iter().find(|file| file.path == module_settings::FILE) {
+        module_settings::parse(&file.content, usize::MAX).map_err(|problem| Problem::Structure {
+            entry: Some(file.path.clone()),
+            detail: format!("{}: {}", file.path, problem.detail),
+        })?;
+    }
     let metadata: Vec<(&str, &str)> = files
         .iter()
-        .filter(|file| !EDGE_FILES.contains(&file.path.as_str()))
+        .filter(|file| !EDGE_FILES.contains(&file.path.as_str()) && file.path != module_settings::FILE)
         .map(|file| (file.path.as_str(), file.content.as_str()))
         .collect();
     let package = Package::parse(&metadata, &[], version).map_err(|problems| {

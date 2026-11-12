@@ -358,6 +358,11 @@ pub(crate) fn service_observed(
         webhooks::FLOWS,
         Arc::new(webhooks::UrlExtension::new(settings.clone(), tenants.clone())),
     )
+    // Kn-dev spec p4/04 C20, C31: an install's computed `resolvedSettings` and `health`.
+    .with_extension(
+        core_modules::health_api::EXTENDED,
+        Arc::new(core_modules::health_api::InstallAttributes),
+    )
     // Kn-dev spec p3/12 C1: a single-record read serves the caller's approval state.
     .with_meta(Arc::new(core_approvals::meta::ApprovalMeta));
     // Kn-dev spec p3/06: the record tools run in their step's transaction, through the record
@@ -468,7 +473,14 @@ pub(crate) fn service_observed(
     .with_installs(core_modules::installs::api::InstallParts::new(
         pipeline.clone(),
         job_queue.clone(),
-    ));
+    ))
+    // Kn-dev spec p4/04: what a call to a module needs: the signed client and a tenant's slug.
+    .with_invocation(core_modules::api::Invocation {
+        calls: module_calls.clone(),
+        tenants: tenants.clone(),
+    });
+    // Kn-dev spec p4/04 C30: the probe of an open breaker, one queue job per open breaker.
+    let module_probes = core_modules::health::ProbeHandler(core_modules::health::Monitor::new(modules_state.clone()));
     let module_notices =
         core_modules::installs::notices::NoticeHandler::new(modules_state.clone(), module_calls.clone());
     let job_workers = core_jobs::engine::workers_with(
@@ -494,6 +506,7 @@ pub(crate) fn service_observed(
                 (core_flow_runs::STEP_KIND, Arc::new(flow_engine)),
                 (config_git::PUSH_KIND, config_git.push_handler()),
                 (core_modules::installs::NOTICE_KIND, Arc::new(module_notices)),
+                (core_modules::health::PROBE_KIND, Arc::new(module_probes)),
             ],
         },
     );

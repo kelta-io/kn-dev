@@ -1817,7 +1817,7 @@
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/config/types/flow-tools.v1.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "What a flow's task state can call (spec p3/02 C10, C11): core tools and module ports from packages, and a tenant's subflow tools (kind flow), the only rows a tenant writes.",
+  "description": "What a flow's task state can call (spec p3/02 C10, C11): core tools, module ports and module actions (kind module, kn-dev spec p4/04 C1) from packages, and a tenant's subflow tools (kind flow), the only rows a tenant writes.",
   "properties": {
     "category": {
       "description": "The group the designer shows it under.",
@@ -1909,7 +1909,7 @@
       "x-kn-unique": true
     },
     "kind": {
-      "description": "How it runs: core, a kn-core handler; port, a system module's port; flow, a tenant subflow. module, api-operation and script are reserved. A tenant writes only flow rows. Immutable.",
+      "description": "How it runs: core, a kn-core handler; port, a system module's port; flow, a tenant subflow; module, an installed module's action (kn-dev spec p4/04 C1). api-operation and script are reserved. A tenant writes only flow rows. Immutable.",
       "enum": [
         "core",
         "port",

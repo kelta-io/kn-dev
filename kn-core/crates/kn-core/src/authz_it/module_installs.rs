@@ -1205,3 +1205,6 @@ async fn a_held_tenant_guard_bounds_the_apply_and_the_toggle(pool: PgPoolOptions
     let (status, body) = f.apply(&planned, &digest, false).await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
 }
+
+/// Kn-dev spec p4/04: settings, the breaker and the health check, on this file's fixture.
+mod invocation;

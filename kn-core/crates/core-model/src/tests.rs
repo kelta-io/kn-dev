@@ -23,7 +23,8 @@ fn every_collection_is_served_at_api_name() {
         // `list-views` (spec p2/28), `ui-messages` (spec p2/41), `job-types`, `scheduled-jobs` and
         // `job-runs` (spec p3/01), `flow-runs` and `flow-run-steps` (spec p3/03), `credential-types`,
         // `credentials` and `credential-tests` (spec p3/05), `flow-signals` (spec p3/08),
-        // `tenant-modules` and `tenant-module-applies` (kn-dev spec p4/03).
+        // `tenant-modules` and `tenant-module-applies` (kn-dev spec p4/03), `module-tasks` (kn-dev
+        // spec p4/04).
         if ![
             "activity-sources",
             "audit-events",
@@ -58,6 +59,7 @@ fn every_collection_is_served_at_api_name() {
             "approval-assignments",
             "tenant-modules",
             "tenant-module-applies",
+            "module-tasks",
         ]
         .contains(&collection.name())
         {

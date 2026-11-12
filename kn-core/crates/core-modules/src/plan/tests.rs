@@ -145,6 +145,7 @@ fn assembly_of(input: &Value) -> Assembly<'static> {
         blockers,
         warnings: Vec::new(),
         empty: false,
+        settings: Vec::new(),
     }
 }
 

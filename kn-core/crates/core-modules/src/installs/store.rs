@@ -50,6 +50,10 @@ pub struct Install {
     pub status: String,
     /// The last apply.
     pub last_apply_id: Option<Uuid>,
+    /// The install's own setting values by key (kn-dev spec p4/04 C20).
+    pub settings: Value,
+    /// Each setting definition's default of the installed version (spec p4/04 C21).
+    pub setting_defaults: Value,
 }
 
 impl Install {
@@ -64,7 +68,8 @@ macro_rules! select {
         concat!(
             "SELECT id, module_id, tenant_module_version_id, module_version_id, name, version, source, origin, ",
             "url, base_url, enabled, principal_id, grants, acknowledged_version, last_error, notice_sequence, ",
-            "delivered_sequence, status, last_apply_id FROM tenant_module WHERE tenant_id = $1 AND ",
+            "delivered_sequence, status, last_apply_id, settings, setting_defaults FROM tenant_module ",
+            "WHERE tenant_id = $1 AND ",
             $where,
             $suffix
         )
@@ -97,6 +102,38 @@ const ACKNOWLEDGE: &str = "UPDATE tenant_module SET acknowledged_version = $3, u
 const DELIVERED: &str = "UPDATE tenant_module SET delivered_sequence = GREATEST(delivered_sequence, $3), \
      updated_at = now() WHERE tenant_id = $1 AND id = $2";
 const DELETE: &str = "DELETE FROM tenant_module WHERE tenant_id = $1 AND id = $2";
+macro_rules! take_budget {
+    ($count:literal, $started:literal) => {
+        concat!(
+            "INSERT INTO tenant_module_budget (tenant_id, tenant_module_id, ",
+            $count,
+            ") VALUES ($1, $2, 1) ON CONFLICT (tenant_id, tenant_module_id) DO UPDATE SET ",
+            $count,
+            " = CASE WHEN tenant_module_budget.",
+            $started,
+            " <= now() - interval '60 seconds' THEN 1 ELSE tenant_module_budget.",
+            $count,
+            " + 1 END, ",
+            $started,
+            " = CASE WHEN tenant_module_budget.",
+            $started,
+            " <= now() - interval '60 seconds' THEN now() ELSE tenant_module_budget.",
+            $started,
+            " END RETURNING ",
+            $count,
+            ", EXTRACT(EPOCH FROM (now() - ",
+            $started,
+            "))::float8"
+        )
+    };
+}
+
+const TAKE_HEALTH_CHECK: &str = take_budget!("health_checks", "health_checks_started_at");
+const TAKE_CREDENTIAL_READ: &str = take_budget!("credential_reads", "credential_reads_started_at");
+const SET_SETTINGS: &str = "UPDATE tenant_module SET settings = $3, updated_at = now(), updated_by = $4 \
+     WHERE tenant_id = $1 AND id = $2";
+const SET_DEFINITIONS: &str = "UPDATE tenant_module SET setting_defaults = $3, settings = $4, updated_at = now() \
+     WHERE tenant_id = $1 AND id = $2";
 
 /// The install `id`; with `lock`, `FOR UPDATE`.
 ///
@@ -110,6 +147,83 @@ pub async fn get(tx: &mut TenantTx<'_>, id: Uuid, lock: bool) -> Result<Option<I
         .fetch_optional(tx.conn())
         .await?;
     Ok(row)
+}
+
+/// One of an install's per-minute budgets.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Budget {
+    /// Health checks on demand (`modules.health.checks-per-minute`).
+    HealthCheck,
+    /// Credential reads (`modules.credential-reads.max-per-minute`).
+    CredentialRead,
+}
+
+/// Takes one request of the install's `kind` budget, `max` per minute (kn-dev spec p4/04 C24, C32);
+/// `Err(seconds)` until the window ends when it is spent. One statement, so two replicas share
+/// the count.
+///
+/// # Errors
+/// The query's.
+pub async fn take_budget(
+    tx: &mut TenantTx<'_>,
+    install: Uuid,
+    kind: Budget,
+    max: u64,
+) -> Result<Result<(), u32>, sqlx::Error> {
+    let tenant = tx.tenant().as_uuid();
+    let sql = match kind {
+        Budget::HealthCheck => TAKE_HEALTH_CHECK,
+        Budget::CredentialRead => TAKE_CREDENTIAL_READ,
+    };
+    let (count, elapsed): (i32, f64) = sqlx::query_as(sql)
+        .bind(tenant)
+        .bind(install)
+        .fetch_one(tx.conn())
+        .await?;
+    if u64::try_from(count).unwrap_or(u64::MAX) <= max {
+        return Ok(Ok(()));
+    }
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // 1..=60
+    let left = (60.0 - elapsed).ceil().clamp(1.0, 60.0) as u32;
+    Ok(Err(left))
+}
+
+/// Replaces the install's own setting values (kn-dev spec p4/04 C20).
+///
+/// # Errors
+/// The query's.
+pub async fn set_settings(tx: &mut TenantTx<'_>, id: Uuid, settings: &Value, actor: Uuid) -> Result<(), sqlx::Error> {
+    let tenant = tx.tenant().as_uuid();
+    sqlx::query(SET_SETTINGS)
+        .bind(tenant)
+        .bind(id)
+        .bind(settings)
+        .bind(actor)
+        .execute(tx.conn())
+        .await
+        .map(|_| ())
+}
+
+/// Writes the installed version's setting defaults and the values it keeps: an apply's write
+/// (kn-dev spec p4/04 C20, C21).
+///
+/// # Errors
+/// The query's.
+pub async fn set_definitions(
+    tx: &mut TenantTx<'_>,
+    id: Uuid,
+    defaults: &Value,
+    settings: &Value,
+) -> Result<(), sqlx::Error> {
+    let tenant = tx.tenant().as_uuid();
+    sqlx::query(SET_DEFINITIONS)
+        .bind(tenant)
+        .bind(id)
+        .bind(defaults)
+        .bind(settings)
+        .execute(tx.conn())
+        .await
+        .map(|_| ())
 }
 
 /// The install of `module_id`; with `lock`, `FOR UPDATE`.

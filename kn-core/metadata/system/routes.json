@@ -337,6 +337,24 @@
       "maxBodyBytes": 65536
     },
     {
+      "id": "core.tenant-module-health-checks",
+      "base": "root",
+      "tenant": true,
+      "path": "/api/tenant-module-health-checks",
+      "methods": [
+        "POST"
+      ],
+      "target": {
+        "service": "kn-core"
+      },
+      "auth": "required",
+      "permission": "API_ACCESS",
+      "tags": [
+        "admin"
+      ],
+      "maxBodyBytes": 4096
+    },
+    {
       "id": "core.modules.jwks",
       "base": "root",
       "tenant": false,
