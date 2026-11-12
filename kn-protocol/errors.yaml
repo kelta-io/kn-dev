@@ -167,7 +167,7 @@ codes:
     title: Unprocessable Content
     detail: "A reference resolves to nothing"
     since: p2/31
-    description: "R8: no item of the tree or the target has that key. `meta.type`, `meta.key` and `meta.pointer` name the reference."
+    description: "R8: no item of the tree or the target has that key. `meta.type`, `meta.key` and `meta.pointer` name the reference. (kn-dev spec p4/03 C6) Also a module plan's blocker: a package row's reference resolves in neither the package nor the tenant, with `meta.type`, `meta.key` and `meta.file`."
   - code: REFERENCE_CYCLE
     status: 422
     title: Unprocessable Content
@@ -543,7 +543,7 @@ codes:
     title: Conflict
     detail: "Quota '<label>' allows <limit>; <used> in use"
     since: p2/06
-    description: "A create, update or restore that would add a row to a `count` quota's usage at or above the tenant's effective limit (kn-dev spec p2/06 → Enforcement: the quota stage, write stage 8b). `meta.quota` is the setting key, `meta.limit` and `meta.used` integers, `meta.parentId` the parent with a `per` quota. No `source`. Nothing was written; raise the limit (a platform admin) or remove rows. Also a `QuotaMeter::consume` that would pass a `period` quota. (kn-dev spec p4/01) A tenant fetch past `quota.module-versions` (its own versions), and a registration past `modules.registry.max-versions` (`meta.quota` is that key)."
+    description: "A create, update or restore that would add a row to a `count` quota's usage at or above the tenant's effective limit (kn-dev spec p2/06 → Enforcement: the quota stage, write stage 8b). `meta.quota` is the setting key, `meta.limit` and `meta.used` integers, `meta.parentId` the parent with a `per` quota. No `source`. Nothing was written; raise the limit (a platform admin) or remove rows. Also a `QuotaMeter::consume` that would pass a `period` quota. (kn-dev spec p4/01) A tenant fetch past `quota.module-versions` (its own versions), and a registration past `modules.registry.max-versions` (`meta.quota` is that key). (kn-dev spec p4/03 C20) An install apply past `quota.module-installs`; its plan holds the blocker `QUOTA_EXCEEDED` (`findings`)."
   - code: TIER_IN_USE
     status: 409
     title: Conflict
@@ -968,6 +968,43 @@ codes:
     detail: "Too many module fetches; retry later"
     since: p4/01
     description: "A tenant admin's fetch past the tenant's `modules.fetch.max-per-minute` (every admitted fetch counts, failed ones too; kn-dev spec p4/01 C12, C19). `Retry-After` gives the seconds to wait. Nothing is fetched."
+  - code: MODULE_ALREADY_INSTALLED
+    status: 409
+    title: Conflict
+    detail: "Module '<id>' is already installed"
+    since: p4/03
+    description: "A plan or apply of an install of a module the tenant already has (kn-dev spec p4/03 C14). `meta.tenantModule` is the install's id: upgrade or uninstall it instead. At apply, it wins over a digest difference. Nothing is written."
+  - code: MODULE_ID_MISMATCH
+    status: 422
+    title: Unprocessable Content
+    detail: "The version is of another module"
+    source: pointer
+    since: p4/03
+    description: "An upgrade plan or apply whose `moduleVersion` is a version of another module id than the install's (kn-dev spec p4/03 Annex D). Pointer `/data/relationships/moduleVersion`. Nothing is written."
+  - code: MODULE_VERSION_WITHDRAWN
+    status: 409
+    title: Conflict
+    detail: "The module version is withdrawn"
+    since: p4/03
+    description: "A plan or apply of an install of, or an upgrade to, a withdrawn registry version (kn-dev spec p4/03 C14, C26). A version withdrawn after an install keeps serving that install. At apply, it wins over a digest difference. Nothing is written."
+  - code: MODULE_VERSION_IN_USE
+    status: 409
+    title: Conflict
+    detail: "An install uses this module version"
+    since: p4/03
+    description: "A `DELETE` of a module version an install uses; the foreign key decides (kn-dev spec p4/03 C26). A tenant's own version carries `meta.tenantModule`; a registry version's answer has no `meta`, so no read crosses tenants. Uninstall or upgrade first."
+  - code: MODULE_CONSENT_NEEDS_SESSION
+    status: 403
+    title: Forbidden
+    detail: "Consent needs a signed-in session"
+    since: p4/03
+    description: "A module apply, or a `PATCH` that enables an install, made with a personal access token or a service principal's token (kn-dev spec p4/03 C4): consent is given by a person in a session (`amr` `oidc`). A plan, a read and a disable admit a personal access token. Nothing is written."
+  - code: MODULE_ENABLE_BLOCKED
+    status: 409
+    title: Conflict
+    detail: "The install cannot be enabled"
+    since: p4/03
+    description: "A `PATCH {enabled: true}` whose checks fail (kn-dev spec p4/03 C23): the tenant's declarations, the capability limits, the required ports, the grantable rule, `SYSTEM_COLLECTION_WRITE` and the consent bound for the enabling caller. `meta.blockers` lists them as a plan's `blockers` (`findings`). Nothing changes."
 constraints:
   - code: maxBytes
     since: p1/04
@@ -1028,7 +1065,7 @@ constraints:
     description: "A value another record of the collection holds, found by the validator: `Value must be unique` (spec p1/03 R9, R15). A duplicate only the database finds is `409` `UNIQUE_VIOLATION`. Also a collection write whose `uniqueConstraints` item the existing records already repeat, pointer `/data/attributes/uniqueConstraints/<i>`, detail `Fields '<a>', '<b>' have duplicate values; remove them before making them unique` (spec p2/05 → Unique constraints contract). (spec p2/04) A grant whose composite natural key (profile and permission, collection or field) another grant holds: pointer on the key's last field. (kn-dev spec p4/01 C7) In a module manifest (`INVALID_MANIFEST`, `meta.pointer`): a key repeated within one list (`wasmComponents`, `actions`, `jobs`, `subscriptions`, `hooks`, `validators`, `credentials`), a port repeated in `provides` or `requires`, or an op repeated in one port."
   - code: immutable
     since: p1/03
-    description: "An update that changes an immutable field to a different non-blank value: `Field is immutable and cannot be updated` (spec p1/03 R7). Also a tier `PATCH` with a different `code`, pointer `/data/attributes/code` (kn-dev spec p2/06). (kn-dev spec p4/01 C16) A `PATCH /api/admin/module-versions/{id}` of any attribute but `withdrawn`, pointer at it."
+    description: "An update that changes an immutable field to a different non-blank value: `Field is immutable and cannot be updated` (spec p1/03 R7). Also a tier `PATCH` with a different `code`, pointer `/data/attributes/code` (kn-dev spec p2/06). (kn-dev spec p4/01 C16) A `PATCH /api/admin/module-versions/{id}` of any attribute but `withdrawn`, pointer at it. (kn-dev spec p4/03 C1) A `PATCH /api/tenant-modules/{id}` of any attribute but `enabled`, pointer at it."
   - code: systemMaintained
     since: p1/03
     description: "Any supplied value of a system-maintained field, null or equal to the stored value included, by any caller, under kn-dev spec p2/24 (Q3): `Field '<f>' on collection '<c>' is system-maintained and cannot be written through the API` (spec p1/03 R6). Only a typed platform writer holding that field writes it. The four audit attributes are dropped from an API write before this check, never refused (spec p1/08 Q20)."
@@ -1288,6 +1325,12 @@ meta:
   - key: used
     since: p4/01
     description: "The bytes a tenant's module versions already store (`MODULE_STORAGE_FULL`), or a quota's usage (`QUOTA_EXCEEDED`)."
+  - key: tenantModule
+    since: p4/03
+    description: "The id of the install a module error is about (`MODULE_ALREADY_INSTALLED`, a tenant's `MODULE_VERSION_IN_USE`; kn-dev spec p4/03)."
+  - key: blockers
+    since: p4/03
+    description: "A module plan's blockers, each `{code, detail, pointer?, meta?}` (`findings`; `PLAN_BLOCKED` of a module apply, `MODULE_ENABLE_BLOCKED`; kn-dev spec p4/03 C5, C23)."
 notServed:
   - code: COLLECTION_REFERENCED
     status: 409
@@ -1301,3 +1344,104 @@ notServed:
     status: 500
     since: p1/08
     description: Today's gateway failing to parse a worker's answer. The Kelta Next edge never parses answers (spec p1/08 → Not ported).
+findings:
+  - code: CONSENT_EXCEEDS_CALLER
+    kinds: [blocker]
+    detail: "The module asks for access the consenting admin does not have"
+    since: p4/03
+    description: "A grant the applying (or planning) caller does not hold: a system permission, an object action, a field the caller cannot read that is not `HIDDEN` for the principal, or a field the caller cannot write that is writable for the principal (kn-dev spec p4/03 C9). `meta.grant` names it. Permissions and collections the install owns are exempt. It depends on the caller, so it is not in the plan digest; the apply checks it again for its own caller."
+  - code: PERMISSION_UNKNOWN
+    kinds: [blocker]
+    detail: "Permission '<name>' does not exist"
+    since: p4/03
+    description: "A declared system permission that resolves in neither the tenant's `permissions` catalog nor the package's own rows (kn-dev spec p4/03 C9). `pointer` is the name's, into the manifest."
+  - code: PERMISSION_NOT_GRANTABLE
+    kinds: [blocker]
+    detail: "Permission '<name>' cannot be granted to a module"
+    since: p4/03
+    description: "A declared permission a service principal may not hold (kn-dev spec p4/03 C9): `meta.reason` is `catalog` (its catalog entry sets `serviceGrantable: false`) or `system-write` (it is in a system collection definition's `writePermission`, or its `dataActions` holds `create`, `edit` or `delete`; `meta.collections` names them). The rule reads the compiled catalog and definitions."
+  - code: SYSTEM_COLLECTION_WRITE
+    kinds: [blocker]
+    detail: "A module cannot write system collection '<collection>'"
+    since: p4/03
+    description: "`create`, `edit` or `delete` on a system collection in the manifest's `permissions.objects` (kn-dev spec p4/03 C9; spec p4/02 C15a). `pointer` is the entry's `actions`."
+  - code: COLLECTION_UNKNOWN
+    kinds: [blocker]
+    detail: "Collection '<name>' does not exist"
+    since: p4/03
+    description: "A declared collection that resolves in neither the tenant nor the package (kn-dev spec p4/03 C9). `pointer` is the name's."
+  - code: FIELD_UNKNOWN
+    kinds: [blocker]
+    detail: "Field '<collection>.<field>' does not exist"
+    since: p4/03
+    description: "A declared field that resolves in neither the tenant nor the package (kn-dev spec p4/03 C9). `pointer` is the name's."
+  - code: PACKAGE_TYPE_NOT_ALLOWED
+    kinds: [blocker]
+    detail: "A module package cannot write '<type>'"
+    since: p4/03
+    description: "A package file of a config type whose collection definition sets no `moduleWrite` (kn-dev spec p4/03 C7): among them `flows`, `scheduled-jobs`, `approval-processes`, the grant rows, profiles, `setting-values` and users, a system collection definition, and records of a user collection. `meta.file` is the package path."
+  - code: MODULE_PACKAGE_CONFLICT
+    kinds: [blocker]
+    detail: "Another package owns '<type>' '<key>'"
+    since: p4/03
+    description: "A package row whose tenant row belongs to another package: `core`, `bundle:<name>` or another `module:<id>` (kn-dev spec p4/03 C8). `meta.type`, `meta.key`, `meta.file` and `meta.owner`."
+  - code: MODULE_PERMISSION_NOT_ALLOWED
+    kinds: [blocker]
+    detail: "Permission '<name>' breaks the rules for a module's permissions"
+    since: p4/03
+    description: "A permission the package defines whose name does not start with the module id in upper snake case and two underscores, or that has `dataActions`, `copies`, `platformOnly: true` or `serviceGrantable: false` (kn-dev spec p4/03 C7). `meta.type`, `meta.key` and `meta.file`."
+  - code: MODULE_CAPABILITY_UNSUPPORTED
+    kinds: [blocker]
+    detail: "This platform does not run the module's '<list>' yet"
+    since: p4/03
+    description: "A manifest list whose contributor is not built yet, at the list's `pointer` (`/actions`, `/jobs`, `/subscriptions`, `/provides`, `/ui`), or the package's `routes.json` (`meta.file`) (kn-dev spec p4/03 C10). Each later slice lifts its list's blocker."
+  - code: PORT_UNAVAILABLE
+    kinds: [blocker, warning]
+    detail: "No enabled install provides port '<port>' <version>"
+    since: p4/03
+    description: "A `requires` entry with no provider of the port at that version or later among the tenant's enabled installs and the distribution's versions (kn-dev spec p4/03 C12), at `/requires/<n>`. A blocker for a required port, a warning for an `optional` one."
+  - code: MODULE_DOWNGRADE_NOT_ALLOWED
+    kinds: [blocker]
+    detail: "An upgrade cannot go to a lower version"
+    since: p4/03
+    description: "An upgrade whose target's semantic version is lower than the install's (kn-dev spec p4/03 C26). The same version is an empty plan. A rollback is a new version with the old content."
+  - code: MODULE_PORT_IN_USE
+    kinds: [blocker]
+    detail: "Enabled installs require a port this module provides"
+    since: p4/03
+    description: "An uninstall of the provider of a port an enabled install requires (kn-dev spec p4/03 C29). `meta.dependants` names them. Disable is not refused for it."
+  - code: ADOPTED
+    kinds: [warning]
+    detail: "The module adopts the tenant's '<type>' '<key>'"
+    since: p4/03
+    description: "A package row the tenant already has with no package provenance: the row is kept unchanged and becomes the install's `ADOPTED` row, which the module never writes (kn-dev spec p4/03 C8). `meta.type`, `meta.key` and `meta.file`."
+  - code: KEPT_TENANT_EDIT
+    kinds: [warning]
+    detail: "The tenant's edit of '<type>' '<key>' is kept"
+    since: p4/03
+    description: "An upgrade row the tenant edited after the install wrote it (`keep-modified`; kn-dev spec p4/03 C24). `meta.pointers` lists the members that differ."
+  - code: KEPT_TENANT_DELETE
+    kinds: [warning]
+    detail: "'<type>' '<key>' stays deleted"
+    since: p4/03
+    description: "An upgrade row the tenant deleted after the install wrote it (`keep-deleted`; kn-dev spec p4/03 C24)."
+  - code: ORPHANED
+    kinds: [warning]
+    detail: "'<type>' '<key>' becomes the tenant's"
+    since: p4/03
+    description: "A row the new version or the uninstall drops that is not removed: its provenance row is deleted, so it is the tenant's (kn-dev spec p4/03 C24, C27). `meta.reason` is a kept row's reason."
+  - code: CREDENTIAL_MISSING
+    kinds: [warning]
+    detail: "No credential named '<key>' yet"
+    since: p4/03
+    description: "A consented credential read whose key the tenant holds no credential of (kn-dev spec p4/03 C5), at the `credentials` entry's `pointer`."
+  - code: MODULE_NOTICE_REFUSED
+    kinds: [notice]
+    detail: "The module refused the '<event>' notice"
+    since: p4/03
+    description: "An install's `lastError`: the module answered a status other than `2xx`, `408`, `425`, `429` and `5xx` to its `installed` or `upgraded` notice (kn-dev spec p4/03 C22, Annex C). `meta.status` is the status; the answer's body is not read. The install is `failed`."
+  - code: MODULE_NOTICE_UNDELIVERED
+    kinds: [notice]
+    detail: "The '<event>' notice was not delivered"
+    since: p4/03
+    description: "An install's `lastError`: the last attempt of its `installed` or `upgraded` notice timed out, found no connection or got a retried status (kn-dev spec p4/03 C22). `detail` is the last attempt's reason. The install is `failed`."

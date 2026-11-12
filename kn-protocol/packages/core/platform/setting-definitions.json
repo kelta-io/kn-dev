@@ -884,6 +884,29 @@
       "protected": true
     },
     {
+      "key": "quota.module-installs",
+      "label": "Module installs",
+      "description": "P4/03 C20, P2/06: the most modules a tenant installs. At the limit an install plan holds the blocker QUOTA_EXCEEDED and its apply is 409 QUOTA_EXCEEDED. 0 allows none. Checked by the install apply, since tenant-modules is read-only to the generic writes.",
+      "category": "quota",
+      "schema": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 1000
+      },
+      "default": 25,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "protected": true,
+      "quota": {
+        "counter": "count",
+        "collection": "tenant-modules"
+      }
+    },
+    {
       "key": "modules.signing.rotation-days",
       "label": "Module signing rotation period",
       "description": "P4/02 C3: the background task rotates a module signing ring whose current key became current more than this many days ago.",
@@ -962,6 +985,57 @@
         "maximum": 10000
       },
       "default": 2000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "modules.notices.timeout-ms",
+      "label": "Module notice timeout",
+      "description": "P4/03 C22: the deadline of one lifecycle notice call (POST {baseUrl}/lifecycle); past it the attempt is retried.",
+      "category": "modules",
+      "schema": {
+        "type": "integer",
+        "minimum": 500,
+        "maximum": 30000
+      },
+      "default": 10000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "modules.notices.max-attempts",
+      "label": "Module notice attempts",
+      "description": "P4/03 C22: the most attempts of one lifecycle notice. The last failed attempt settles it: an installed or upgraded notice leaves the install failed with MODULE_NOTICE_UNDELIVERED.",
+      "category": "modules",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 12
+      },
+      "default": 8,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "modules.notices.backoff-seconds",
+      "label": "Module notice backoff",
+      "description": "P4/03 C22: the wait before a lifecycle notice's second attempt, doubling per attempt.",
+      "category": "modules",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 60
+      },
+      "default": 5,
       "allowedScopes": [
         "platform"
       ],

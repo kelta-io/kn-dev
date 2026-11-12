@@ -1,7 +1,8 @@
 # Module protocol v2, Phase 4 (kn-dev ROADMAP → Module protocol v2). The endpoints a module
 # implements (the platform is the client) and the rules a module follows when it calls the
 # platform back. kn-protocol PR #1 stays the reference draft; each Phase 4 slice lands its part
-# here: kn-dev spec p4/02 the authentication below, p4/04–p4/06 the endpoints.
+# here: kn-dev spec p4/02 the authentication below, p4/03 the lifecycle notice, p4/04–p4/06 the
+# other endpoints.
 openapi: 3.1.0
 info:
   title: Kelta Next module protocol
@@ -62,7 +63,79 @@ info:
 
     No call carries the platform's internal token, its internal `Kn-Assertion`, a cookie or a
     user's token. The platform follows no redirect from a module.
-paths: {}
+
+    ## Lifecycle notices
+
+    The platform tells a module with a `baseUrl` when one of its installs is `installed`,
+    `upgraded`, `enabled`, `disabled` or `uninstalled` (kn-dev spec p4/03 C22, Annex C), with
+    `POST {baseUrl}/lifecycle`. A notice is sent after the commit of the change it describes, from
+    the platform's job queue: the notices of one install go one at a time, in `sequence` order,
+    each retried with the same `Idempotency-Key` until it settles. The body is
+    `schemas/modules/lifecycle-notice.v1.schema.json`; it carries no settings and no data purge
+    instruction (the v1 path `/kelta/v1/lifecycle`, the draft's `/kelta/v2/lifecycle` and their
+    `settings` and `purgeData` members are gone).
+servers:
+- url: '{baseUrl}'
+  description: The installed version's `baseUrl`, normalized (kn-dev spec p4/02 C9).
+  variables:
+    baseUrl:
+      default: https://modules.example.com/example/api
+paths:
+  /lifecycle:
+    post:
+      operationId: receiveLifecycleNotice
+      summary: A lifecycle notice for one install.
+      description: |
+        `installed` introduces an install (M13). A `2xx` to `installed` or `upgraded` acknowledges
+        the version: the install becomes `active`. Any status other than `2xx`, `408`, `425`, `429`
+        and `5xx` refuses it: the install is left `failed` until an admin enables it again, which
+        resends the notice. A refused `enabled`, `disabled` or `uninstalled` is logged and audited,
+        and changes nothing. `enabled` and `disabled` go only to a module that acknowledged a
+        version, and `uninstalled` only to one that did. The `disabled` and `uninstalled` notices
+        are sent after the commit that suspends or retires the principal, and carry no token.
+
+        A module applies a notice whose `sequence` is higher than the last it applied for the
+        install, and answers `2xx` to one it already applied (a retry repeats `Idempotency-Key`).
+        The platform does not read the answer's body. Each call is bounded by the platform setting
+        `modules.notices.timeout-ms` (default 10 s); retries back off from
+        `modules.notices.backoff-seconds` (default 5 s), doubling, for at most
+        `modules.notices.max-attempts` (default 8), so the last attempt ends within about 12
+        minutes at the defaults.
+      security:
+      - platformAssertion: []
+      parameters:
+      - name: Idempotency-Key
+        in: header
+        required: true
+        description: The notice's `noticeId`; the same on every attempt. Bound by the assertion's `idk` (M10).
+        schema:
+          type: string
+          format: uuid
+      - name: Kn-Access-Token
+        in: header
+        required: false
+        description: An access token of the install's service principal, on `installed`, `upgraded` and `enabled` only (kn-dev spec p4/02 C21; "Calling the platform" above). Bound by the assertion's `ath` (M10).
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/modules/lifecycle-notice.v1.schema.json
+      responses:
+        2XX:
+          description: Acknowledged; the notice settles. The body, if any, is not read.
+        '408':
+          description: Retried with backoff.
+        '425':
+          description: Retried with backoff.
+        '429':
+          description: Retried with backoff.
+        5XX:
+          description: Retried with backoff. A timeout and a connection failure are retried the same way.
+        default:
+          description: Refused; the notice settles as failed. For `installed` and `upgraded` the install's `lastError` is `MODULE_NOTICE_REFUSED` (and `MODULE_NOTICE_UNDELIVERED` once the last attempt fails).
 components:
   securitySchemes:
     platformAssertion:

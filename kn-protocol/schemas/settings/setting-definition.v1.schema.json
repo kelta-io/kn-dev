@@ -153,8 +153,8 @@
         "collection": {
           "type": "string",
           "maxLength": 63,
-          "pattern": "^[a-z][a-z0-9_]*$",
-          "description": "`count` only, required there: a collection of the owner's package with tenancy `tenant`."
+          "pattern": "^[a-z][a-z0-9_-]*$",
+          "description": "`count` only, required there: a collection of the owner's package with tenancy `tenant` (`fields`, `ui-slot-assignments`, `tenant-modules`)."
         },
         "where": {
           "type": "object",

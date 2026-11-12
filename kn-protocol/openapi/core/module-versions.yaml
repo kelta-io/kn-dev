@@ -145,7 +145,7 @@ paths:
       operationId: deleteModuleVersion
       x-kn-caller: admin
       summary: Deletes one of the tenant's own versions and the blobs no other version references.
-      description: Needs `MANAGE_MODULES`. A registry version is `409 MODULE_VERSION_READ_ONLY`. Writes `module-version.deleted`.
+      description: Needs `MANAGE_MODULES`. A registry version is `409 MODULE_VERSION_READ_ONLY`. A version an install uses is `409 MODULE_VERSION_IN_USE` with `meta.tenantModule` (kn-dev spec p4/03 C26). Writes `module-version.deleted`.
       parameters:
       - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
       responses:
@@ -272,7 +272,7 @@ paths:
       x-kn-caller: platform
       summary: Withdraws a registry version, or puts it back.
       description: '`withdrawn` is the one writable attribute: any other is `400 immutable` at its pointer. A withdrawn version
-        leaves the tenants'' lists and stays readable by id. A distribution version is `409 MODULE_VERSION_READ_ONLY`.
+        leaves the tenants'' lists and stays readable by id; it keeps serving the installs that use it, and a new install of it or an upgrade to it is `409 MODULE_VERSION_WITHDRAWN` (kn-dev spec p4/03 C26). A distribution version is `409 MODULE_VERSION_READ_ONLY`.
         Writes `platform-module-version.updated`.'
       parameters:
       - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
@@ -306,7 +306,8 @@ paths:
       operationId: deletePlatformModuleVersion
       x-kn-caller: platform
       summary: Deletes a registered version and the blobs no other registry version references.
-      description: A distribution version is `409 MODULE_VERSION_READ_ONLY`. Writes `platform-module-version.deleted`.
+      description: 'A distribution version is `409 MODULE_VERSION_READ_ONLY`. A version any tenant''s install uses is `409 MODULE_VERSION_IN_USE`
+        with no `meta`: the foreign key decides, so no read crosses tenants (kn-dev spec p4/03 C26). Writes `platform-module-version.deleted`.'
       parameters:
       - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
       responses:

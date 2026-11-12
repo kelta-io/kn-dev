@@ -593,6 +593,83 @@ export type ModuleVersion = {
 };
 
 /**
+ * Tenant module v1 (the tenant-modules resource)
+ *
+ * One tenant's install of one module, at one version (kn-dev spec p4/03 C1, Annex A): a row of the system collection `tenant-modules` (`readOnly`, `readPermission: [VIEW_SETUP]`), read through the generic record routes (`openapi/core/records.yaml`: sorted by `moduleId`, `filter[moduleId]`, `filter[status]` and `filter[enabled]` with spec p2/40's operators, paging, sparse fieldsets). A tenant has at most one install per module id. Generic writes are `403 READ_ONLY_COLLECTION`: an install, an upgrade and an uninstall go through a plan and an apply (`tenant-module-plan.v1`, `tenant-module-apply.v1`). The one write route is `PATCH /api/tenant-modules/{id}` (`openapi/core/tenant-modules.yaml`), which takes `enabled` only. The name, tier, source, origin, URL and base URL are the installed version's; `grants` is the principal's current grants, `API_ACCESS` included. Every attribute but `enabled` is read-only.
+ *
+ * Source: `schemas/modules/tenant-module.v1.schema.json`.
+ */
+export type TenantModule = {
+  type: "tenant-modules";
+  /** UUIDv7, assigned before the principal is created (C14), so the principal's profile is `module-<id>` (spec p4/02 C15). */
+  id: string;
+  attributes: TenantModuleAttributes;
+  relationships: TenantModuleRelationships;
+  links: {
+    self: string;
+    [key: string]: unknown;
+  };
+  meta?: Record<string, unknown>;
+};
+
+/**
+ * Tenant module plan v1 (POST /api/tenant-module-plans)
+ *
+ * The plan of one module operation (kn-dev spec p4/03 C2, C5, C13, Annex B): `install` a stored version, `upgrade` an install to another version of its module, or `uninstall` an install. Everything the apply would do: the package's steps against the tenant (spec p2/31's engine in `merge` mode, decided by provenance, C6–C8), every grant, capability, egress host, credential read and required port the admin consents to, the blockers and the warnings. A plan writes nothing and is never stored: the answer is `200`, `Cache-Control: private, no-store`, no `Location`, and its `id` is its `digest`. The apply (`tenant-module-apply.v1`) repeats the request with `planDigest`, recomputes the plan under the tenant's guards and refuses another digest (`409 PLAN_STALE` with `meta.currentPlanDigest`). The digest (C13) is the lower-case hex SHA-256 of the ASCII bytes `kn-module-plan\0v1\0` followed by the RFC 8785 canonical compact JSON of `$defs/digestInput`; `schemas/modules/module-plan-vectors.json` fixes the framing.
+ *
+ * Source: `schemas/modules/tenant-module-plan.v1.schema.json`.
+ */
+export type TenantModulePlan = TenantModulePlanDocument;
+
+/**
+ * Tenant module apply v1 (the tenant-module-applies resource)
+ *
+ * One committed module apply (kn-dev spec p4/03 C3, Annex A): an admin's consent to one plan digest of an `install`, `upgrade` or `uninstall`, applied in one transaction (C14). The row is the consent record: the operation, the module and both versions, the version's digests (so the record stands after the version is deleted), the plan's digest, the consented grants, egress hosts, credential reads and capabilities, the package counts, `widened`, `removeData`, `allowDestructive`, the actor and the time. A row of the system collection `tenant-module-applies` (`readOnly`, `kind: log`, `readPermission: [VIEW_SETUP]`), read through the generic record routes newest first, with `filter[moduleId]` and `filter[operation]`; generic writes are `403 READ_ONLY_COLLECTION`. Its one writer is `POST /api/tenant-module-applies` (`openapi/core/tenant-modules.yaml`). No route edits or deletes a row, and retention does not purge it. A refused apply leaves no row (its audit event is `tenant-module.apply-refused`). An apply of an empty plan writes nothing: `200` with `meta.outcome: "no-changes"` (`$defs/noChanges`).
+ *
+ * Source: `schemas/modules/tenant-module-apply.v1.schema.json`.
+ */
+export type TenantModuleApply = {
+  type: "tenant-module-applies";
+  /** UUIDv7, in one id space with `config-applies`: a history row's `apply_id` resolves in one of the two (C15). */
+  id: string;
+  attributes: TenantModuleApplyAttributes;
+  relationships: TenantModuleApplyRelationships;
+  links: {
+    self: string;
+    [key: string]: unknown;
+  };
+  meta?: Record<string, unknown>;
+};
+
+/**
+ * Lifecycle notice v1 (POST {baseUrl}/lifecycle)
+ *
+ * The body of a lifecycle notice the platform sends to a module (kn-dev spec p4/03 C22, Annex C; `module/openapi.yaml`): `POST {baseUrl}/lifecycle`, `Content-Type: application/json`, `Idempotency-Key: <noticeId>`, signed with the module-call assertion (spec p4/02). Notices of one install are sent after the commit of the change they describe, one at a time, in `sequence` order, and retried with the same `Idempotency-Key`. A module applies a notice whose `sequence` is higher than the last it applied for the install, and answers `2xx` to one it already applied. The principal token (`Kn-Access-Token`) rides only on `installed`, `upgraded` and `enabled`. A module ignores members it does not know.
+ *
+ * Source: `schemas/modules/lifecycle-notice.v1.schema.json`.
+ */
+export type LifecycleNotice = {
+  /** `installed` and `upgraded` are acknowledged by a `2xx`, which sets the install's `acknowledgedVersion`; a refusal leaves the install `failed`. `enabled` and `disabled` go only to a module that acknowledged a version, `uninstalled` only to one that did. */
+  event: "installed" | "upgraded" | "enabled" | "disabled" | "uninstalled";
+  /** Also the `Idempotency-Key`. */
+  noticeId: string;
+  /** The install's notice sequence: 1 for the first, then one more per notice. */
+  sequence: number;
+  /** The install (`tenant-modules` id); the assertion's `sub`. */
+  installId: string;
+  tenantId: string;
+  moduleId: ModuleManifestModuleId;
+  /** The install's version the notice is about (for `uninstalled`: the removed one). */
+  version: ModuleManifestVersion;
+  /** The version upgraded from; set on `upgraded` only. */
+  fromVersion: (ModuleManifestVersion | null);
+  /** Whether the install is enabled as of the change. */
+  enabled: boolean;
+  /** Set on `uninstalled` only. Informational: the principal is retired and the notice has no token, so the module can act only on its own copies outside the platform; the uninstall plan removes its data inside the tenant. */
+  removeData: boolean | null;
+} & unknown & unknown;
+
+/**
  * Component v1 (a component descriptor)
  *
  * The attributes of a `components` record (kn-dev spec p2/09 → The descriptor): one entry of the component catalog, the descriptor of a UI component that metadata may name by `key` or that code may import. A config collection that only packages write (`readOnly`); every API caller reads it. Natural key `key`. Descriptors are written next to their components (kn-sdk-web `@kn/ui/descriptors`, `@kn/blocks/descriptors`; kn-shell's own pages and the setup bundle's) and generated into kn-shell's `catalog/components.json`, which `packages/system-modules/kn-shell/components.json` copies and kn-core's package installs. `propsSchema` holds only the serializable props a route or view may set; callbacks are `events`, React nodes are `slots`, and the common `testId` prop is described by `testIds`. Prop names are never `links` or `relationships` at any depth (JSON:API 1.1 forbids them inside a complex attribute value; `type` and `id` are forbidden only as top-level attribute names, which props never are). `version` is the component's own semver: any change to `propsSchema`, `events`, `slots`, `placements` or `testIds` changes it, and a removal or a newly required prop is a major change. The record API serves an unset optional field as `null` and adds the four audit attributes.
@@ -891,7 +968,7 @@ export type PrincipalPermissions = {
 /**
  * Permission v1
  *
- * The attributes of a `permissions` record (spec p2/04 → The `permissions` catalog): one system permission, what the profile editor shows for it and what it grants on data. A config collection that only packages write (`readOnly`); every caller reads it. Natural key `name`. Core's package ships the 16 entries in `examples`, each with `setupGrade` (kn-dev spec p2/41); a module ships its own with its package. A profile holds a permission through a `profile-system-permissions` record; a `platformOnly` one only the platform-admin grant carries. The record API serves an unset optional field as `null` and adds the four audit attributes.
+ * The attributes of a `permissions` record (spec p2/04 → The `permissions` catalog): one system permission, what the profile editor shows for it and what it grants on data. A config collection that only packages write (`readOnly`); every caller reads it. Natural key `name`. Core's package ships the 17 entries in `examples`, each with `setupGrade` (kn-dev spec p2/41); a module ships its own with its package. A profile holds a permission through a `profile-system-permissions` record; a `platformOnly` one only the platform-admin grant carries. The record API serves an unset optional field as `null` and adds the four audit attributes.
  *
  * Source: `schemas/authz/permission.v1.schema.json`.
  */
@@ -910,7 +987,7 @@ export type Permission = {
   platformOnly?: boolean;
   /** True: holding it opens the setup area (kn-dev spec p2/41 → Views gain an area). A `ui-routes` row of area `setup` must list at least one setup-grade permission and only those (`routeSetupPermission`), and setup access, the manifest and setup-view admission count only these names, read from the embedded catalog, never from a database row. Core's catalog seeds it true on every permission except the four ordinary users hold (`API_ACCESS`, `MANAGE_LISTVIEWS`, `VIEW_CREDENTIALS`, `MANAGE_APPROVALS`); a module states it on each of its rows. Package data tied to code: not configurable, so no edit can open admin code to a member. */
   setupGrade: boolean;
-  /** False: a module's manifest may not grant it to the install's service principal (kn-dev spec p4/02 C15a); slice p4/03's plan refuses it. Core's catalog seeds it false on `MANAGE_USERS`, `MANAGE_DELEGATED_ADMINS`, `MANAGE_CONNECTED_APPS`, `MANAGE_CREDENTIALS`, `MANAGE_WORKFLOWS` and `MANAGE_TENANTS`, the permissions that would let a principal create a credential or an identity, change another user, or act as one; a module's own rows are grantable unless they say otherwise. Package data, not a list in code. */
+  /** False: a module's manifest may not grant it to the install's service principal (kn-dev spec p4/02 C15a); slice p4/03's plan refuses it (`PERMISSION_NOT_GRANTABLE`, `meta.reason: "catalog"`). Core's catalog seeds it false on `MANAGE_USERS`, `MANAGE_DELEGATED_ADMINS`, `MANAGE_CONNECTED_APPS`, `MANAGE_CREDENTIALS`, `MANAGE_WORKFLOWS` and `MANAGE_TENANTS`, the permissions that would let a principal create a credential or an identity, change another user, or act as one, and (kn-dev spec p4/03 C4) on `MANAGE_MODULES`, `CUSTOMIZE_APPLICATION`, `MANAGE_GROUPS` and `MANAGE_SHARING`, so no module installs modules or writes the access model (collection definitions, groups, sharing), which code gates with no `writePermission`; a module's own rows are grantable unless they say otherwise. Package data, not a list in code. */
   serviceGrantable?: boolean;
   /** The record actions holding the permission grants on every data (non-system) collection of the tenant (spec p2/04 → Access model, step 4). */
   dataActions?: ("read" | "create" | "edit" | "delete")[];
@@ -2819,6 +2896,571 @@ export type ModuleVersionUpdate = {
     attributes: {
       withdrawn?: boolean;
     };
+  };
+};
+
+/**
+ * C21, one stored generated expression: `disabled` when `enabled` is false; otherwise `failed` when `lastError` is set; otherwise `active` when the version has no `baseUrl` or `acknowledgedVersion` is set; otherwise `pending`. `active` runs everything. `pending` runs the wasm bindings and keeps the principal active, but no module call is made yet. `failed` and `disabled` run nothing: no bindings, no calls, the principal suspended.
+ *
+ * Source: `schemas/modules/tenant-module.v1.schema.json#/$defs/status`.
+ */
+export type TenantModuleStatus = "active" | "pending" | "failed" | "disabled";
+
+/**
+ * Set by a failing settle of the `installed` or `upgraded` notice (C22); cleared by an enable (C23).
+ *
+ * Source: `schemas/modules/tenant-module.v1.schema.json#/$defs/lastError`.
+ */
+export type TenantModuleLastError = ({
+  /** `errors.yaml`: the module answered a status that refuses the `installed` or `upgraded` notice, or the last attempt failed (C22). */
+  code: "MODULE_NOTICE_REFUSED" | "MODULE_NOTICE_UNDELIVERED";
+  /** The platform's own text: the status, or the last attempt's reason. Never the module's response body. */
+  detail: string;
+  at: string;
+  /** Set on `MODULE_NOTICE_REFUSED` only (Annex D). */
+  meta?: {
+    /** The status the module answered. */
+    status: number;
+  };
+} | null);
+
+/**
+ * A service principal's grants (spec p4/02 C15a), `API_ACCESS` included. Lists are in a fixed order, so `grantsDigest` (`tenant-module-plan.v1`) is reproducible: `system` by name, `objects` by `collection`, each `actions` list in the order read, create, edit, delete, and `fields` by `collection`, then `field` (code point order).
+ *
+ * Source: `schemas/modules/tenant-module.v1.schema.json#/$defs/grants`.
+ */
+export type TenantModuleGrants = {
+  system: string[];
+  objects: ({
+    collection: ModuleManifestCollectionName;
+    actions: ("read" | "create" | "edit" | "delete")[];
+  })[];
+  fields: ({
+    collection: ModuleManifestCollectionName;
+    field: ModuleManifestFieldName;
+    visibility: "READ_ONLY" | "HIDDEN";
+  })[];
+};
+
+/** Source: `schemas/modules/tenant-module.v1.schema.json#/$defs/toOne`. */
+export type TenantModuleToOne = {
+  data: ({
+    type: string;
+    id: string;
+  } | null);
+  links?: Record<string, unknown>;
+  meta?: {
+    /** Optional: `false` when the target is gone (an uninstalled install, a deleted version); the linkage keeps naming it. */
+    exists?: boolean;
+    /** On a `module-versions` linkage: which store holds the version (spec p4/01). */
+    source?: "tenant" | "platform";
+    [key: string]: unknown;
+  };
+  [key: string]: unknown;
+};
+
+/** Source: `schemas/modules/tenant-module.v1.schema.json#/$defs/relationships`. */
+export type TenantModuleRelationships = {
+  /** The installed version, in either store (one type, `module-versions`, as spec p4/01). */
+  moduleVersion: TenantModuleToOne & {
+    data?: {
+      type?: "module-versions";
+      [key: string]: unknown;
+    };
+    [key: string]: unknown;
+  };
+  /** The install's service principal, a `SERVICE` user (spec p4/02 C14). */
+  principal: TenantModuleToOne & {
+    data?: {
+      type?: "users";
+      [key: string]: unknown;
+    };
+    [key: string]: unknown;
+  };
+  /** The admin whose apply installed it. */
+  installedBy: TenantModuleToOne & {
+    data?: {
+      type?: "users";
+      [key: string]: unknown;
+    };
+    [key: string]: unknown;
+  };
+  /** The newest apply of this install: its consent record. */
+  lastApply: TenantModuleToOne & {
+    data?: {
+      type?: "tenant-module-applies";
+      [key: string]: unknown;
+    };
+    [key: string]: unknown;
+  };
+  [key: string]: unknown;
+};
+
+/** Source: `schemas/modules/tenant-module.v1.schema.json#/$defs/attributes`. */
+export type TenantModuleAttributes = {
+  moduleId: ModuleManifestModuleId;
+  /** The manifest's `name`; also the principal's display name (C17). */
+  name: string;
+  version: ModuleManifestVersion;
+  /** A `system` or `platform` tier version is platform-scoped, never a tenant install (C2: `422 TIER_NOT_ALLOWED`). */
+  tier: "tenant";
+  /** The version's store (spec p4/01): `platform` (the registry) or `tenant` (the tenant's own). */
+  source: "platform" | "tenant";
+  /** The version's origin (spec p4/01). A `distribution` version is installed by a tenant only when it is `tenant` tier. */
+  origin: "distribution" | "registered" | "fetched";
+  url: string | null;
+  /** Null for a wasm-only or package-only module: it is `active` at once and gets no notice (C21, C22). */
+  baseUrl: string | null;
+  /** The one writable attribute (`PATCH`, C23). */
+  enabled: boolean;
+  status: TenantModuleStatus;
+  lastError: TenantModuleLastError;
+  /** The version whose `installed` or `upgraded` notice the module acknowledged with `2xx` (a compare-and-set on the notice's version, C22). An upgrade stays `active` while its `upgraded` notice is in flight; this shows which version the module took. */
+  acknowledgedVersion: (ModuleManifestVersion | null);
+  /** The sequence of the newest notice enqueued (C22); 0 for an install with no `baseUrl`. */
+  noticeSequence: number;
+  /** The sequence of the newest notice settled. Equal to `noticeSequence` once every notice has settled. */
+  deliveredSequence: number;
+  grants: TenantModuleGrants;
+  installedAt: string;
+  /** The newest upgrade's commit; null before one. */
+  upgradedAt: string | null;
+  updatedAt: string;
+};
+
+/**
+ * `PATCH /api/tenant-modules/{id}`: `enabled` only. Any other attribute is `400 immutable` with `source.pointer` at it (`/data/attributes/version`).
+ *
+ * Source: `schemas/modules/tenant-module.v1.schema.json#/$defs/update`.
+ */
+export type TenantModuleUpdate = {
+  data: {
+    type: "tenant-modules";
+    id: string;
+    attributes: {
+      enabled: boolean;
+    };
+  };
+};
+
+/** Source: `schemas/modules/tenant-module-plan.v1.schema.json#/$defs/sha256`. */
+export type TenantModulePlanSha256 = string;
+
+/** Source: `schemas/modules/tenant-module-plan.v1.schema.json#/$defs/operation`. */
+export type TenantModulePlanOperation = "install" | "upgrade" | "uninstall";
+
+/**
+ * A JSON pointer (RFC 6901) into the version's manifest.
+ *
+ * Source: `schemas/modules/tenant-module-plan.v1.schema.json#/$defs/pointer`.
+ */
+export type TenantModulePlanPointer = string;
+
+/** Source: `schemas/modules/tenant-module-plan.v1.schema.json#/$defs/identifier`. */
+export type TenantModulePlanIdentifier = {
+  data: {
+    type: string;
+    id: string;
+  };
+};
+
+/** Source: `schemas/modules/tenant-module-plan.v1.schema.json#/$defs/requestRelationships`. */
+export type TenantModulePlanRequestRelationships = {
+  /** The stored version to install or upgrade to, in either store (spec p4/01). A version the caller cannot see is `404`. */
+  moduleVersion?: TenantModulePlanIdentifier & {
+    data?: {
+      type?: "module-versions";
+      [key: string]: unknown;
+    };
+    [key: string]: unknown;
+  };
+  /** The install to upgrade or uninstall. */
+  tenantModule?: TenantModulePlanIdentifier & {
+    data?: {
+      type?: "tenant-modules";
+      [key: string]: unknown;
+    };
+    [key: string]: unknown;
+  };
+};
+
+/**
+ * Which relationships each operation names: an `install` names `moduleVersion`; an `upgrade` names `tenantModule` and the target `moduleVersion`; an `uninstall` names `tenantModule` and may set `removeData` (default `false`, C28). Any other combination is `400`.
+ *
+ * Source: `schemas/modules/tenant-module-plan.v1.schema.json#/$defs/operationRules`.
+ */
+export type TenantModulePlanOperationRules = unknown & unknown & unknown;
+
+/**
+ * The body of `POST /api/tenant-module-plans`.
+ *
+ * Source: `schemas/modules/tenant-module-plan.v1.schema.json#/$defs/request`.
+ */
+export type TenantModulePlanRequest = {
+  jsonapi?: Record<string, unknown>;
+  data: TenantModulePlanOperationRules;
+};
+
+/**
+ * One blocker or warning (C5, Annex D); its code is in `errors.yaml` `findings`, or `codes` for `QUOTA_EXCEEDED` and `REFERENCE_UNRESOLVED`. A finding about the manifest has `pointer` into it (`/permissions/objects/0/collection`). A finding about a package row has `meta.type`, `meta.key` and `meta.file` (the package path, `records/fields.json`); a conflict adds `meta.owner` (`core`, `bundle:<name>`, `module:<id>`). Blocker codes: `CONSENT_EXCEEDS_CALLER` (`meta.grant`; caller-bound, C9: outside the digest), `PERMISSION_UNKNOWN`, `PERMISSION_NOT_GRANTABLE` (`meta.reason` `catalog` or `system-write`, with `meta.collections`), `SYSTEM_COLLECTION_WRITE`, `COLLECTION_UNKNOWN`, `FIELD_UNKNOWN`, `PACKAGE_TYPE_NOT_ALLOWED`, `MODULE_PACKAGE_CONFLICT`, `MODULE_PERMISSION_NOT_ALLOWED`, `MODULE_CAPABILITY_UNSUPPORTED`, `PORT_UNAVAILABLE`, `MODULE_DOWNGRADE_NOT_ALLOWED`, `MODULE_PORT_IN_USE` (`meta.dependants`), `QUOTA_EXCEEDED`, `REFERENCE_UNRESOLVED` and spec p4/11's `WASM_COMPONENT_INVALID`, `WASM_WORLD_UNSUPPORTED`, `WASM_WORLD_MISMATCH`, `WASM_IMPORT_NOT_ALLOWED`, `WASM_CAPABILITY_LIMIT`, `WASM_DECLARATION_INVALID`. Warning codes: `ADOPTED`, `KEPT_TENANT_EDIT` (`meta.pointers`, the item's pointers that differ), `KEPT_TENANT_DELETE`, `ORPHANED`, `CREDENTIAL_MISSING`, `PORT_UNAVAILABLE` (an optional port). Later slices add their codes.
+ *
+ * Source: `schemas/modules/tenant-module-plan.v1.schema.json#/$defs/finding`.
+ */
+export type TenantModulePlanFinding = {
+  code: string;
+  detail: string;
+  pointer?: TenantModulePlanPointer;
+  meta?: Record<string, unknown>;
+};
+
+/** Source: `schemas/modules/tenant-module-plan.v1.schema.json#/$defs/systemGrant`. */
+export type TenantModulePlanSystemGrant = {
+  name: string;
+  /** The catalog entry's `setupGrade` (spec p2/41). */
+  setupGrade: boolean;
+  /** The catalog entry's `dataActions` is non-empty: it grants those actions on every data collection. */
+  dataWide: boolean;
+  /** A permission this install owns: one this plan creates or this install created (`CREATED`, C8), never an adopted one. Exempt from the consent bound (C9). */
+  own: boolean;
+};
+
+/** Source: `schemas/modules/tenant-module-plan.v1.schema.json#/$defs/objectGrant`. */
+export type TenantModulePlanObjectGrant = {
+  collection: ModuleManifestCollectionName;
+  actions: ("read" | "create" | "edit" | "delete")[];
+  /** A collection this install owns (C8). */
+  own: boolean;
+};
+
+/** Source: `schemas/modules/tenant-module-plan.v1.schema.json#/$defs/fieldGrant`. */
+export type TenantModulePlanFieldGrant = {
+  collection: ModuleManifestCollectionName;
+  field: ModuleManifestFieldName;
+  visibility: "READ_ONLY" | "HIDDEN";
+  own: boolean;
+};
+
+/**
+ * One capability the install registers through a contributor (C10, C11). Spec p4/11's wasm `hooks` and `validators` are the first; later slices add their kinds.
+ *
+ * Source: `schemas/modules/tenant-module-plan.v1.schema.json#/$defs/capability`.
+ */
+export type TenantModulePlanCapability = {
+  kind: "hook" | "validator";
+  key: ModuleManifestKey;
+  runtime: "wasm";
+  /** `["*"]` for a capability bound to every user collection, ones added later included (spec p4/11 C3). */
+  collections: ModuleManifestHookCollection[];
+  /** A hook's events. */
+  events?: ("beforeCreate" | "beforeUpdate" | "beforeDelete")[];
+  /** A validator's operations. */
+  operations?: ("create" | "update")[];
+  reads: ModuleManifestCollectionName[];
+  writes: ModuleManifestFieldName[];
+  /** Guests may create or edit a bound collection (for `*`: any user collection), at plan time (C11). */
+  guestWritable: boolean;
+  /** Spec p4/11's disclosure for a capability with `reads` ("This module's messages may include what it reads from: …"), and for `*` that it covers every user collection, including ones added later; null otherwise. */
+  disclosure: string | null;
+};
+
+/** Source: `schemas/modules/tenant-module-plan.v1.schema.json#/$defs/credential`. */
+export type TenantModulePlanCredential = {
+  key: ModuleManifestKey;
+  /** A `credential-types` key. */
+  type: string;
+  /** The tenant holds a credential of that key; false adds the warning `CREDENTIAL_MISSING`. */
+  present: boolean;
+};
+
+/** Source: `schemas/modules/tenant-module-plan.v1.schema.json#/$defs/requirement`. */
+export type TenantModulePlanRequirement = {
+  port: ModuleManifestPort;
+  version: number;
+  optional: boolean;
+  /** The module id that provides the port at the version or later (an enabled install of the tenant or a distribution version, C12); null for none: the blocker `PORT_UNAVAILABLE`, or its warning for an optional port. */
+  provider: string | null;
+};
+
+/** Source: `schemas/modules/tenant-module-plan.v1.schema.json#/$defs/ui`. */
+export type TenantModulePlanUi = ({
+  /** The UI manifest's digest. */
+  sha256: TenantModulePlanSha256;
+  /** `same-origin` for a `platform`-source version, `isolated` for a `tenant`-source one (slices p4/08, p4/14). */
+  runs: "same-origin" | "isolated";
+} | null);
+
+/**
+ * One way an upgrade gives the module more than the installed version had (C25).
+ *
+ * Source: `schemas/modules/tenant-module-plan.v1.schema.json#/$defs/widening`.
+ */
+export type TenantModulePlanWidening = {
+  kind: "system" | "object" | "field" | "capability" | "egress" | "credential" | "requires" | "ui" | "baseUrl" | "source";
+  /** Into the new version's manifest. */
+  pointer: TenantModulePlanPointer;
+  /** The installed version's value (null when it had none). */
+  before: unknown;
+  /** The new version's value (null when it has none). */
+  after: unknown;
+};
+
+/**
+ * What the admin consents to, all or nothing (C5; README design call 4).
+ *
+ * Source: `schemas/modules/tenant-module-plan.v1.schema.json#/$defs/consent`.
+ */
+export type TenantModulePlanConsent = {
+  /** The version's declared `permissions` (spec p4/02 C15a) with their flags: `system` holds `API_ACCESS` first, then the manifest's `permissions.system` in its order; `objects` and `fields` are in the manifest's order. */
+  grants: {
+    system: TenantModulePlanSystemGrant[];
+    objects: TenantModulePlanObjectGrant[];
+    fields: TenantModulePlanFieldGrant[];
+  };
+  capabilities: TenantModulePlanCapability[];
+  /** Exact `host:port` names: the base URL's host first, then the manifest's `egress.hosts`. */
+  egress: string[];
+  credentials: TenantModulePlanCredential[];
+  requires: TenantModulePlanRequirement[];
+  ui: TenantModulePlanUi;
+  /** An upgrade's widenings; `[]` for an install and for an upgrade that widens nothing. */
+  widened: TenantModulePlanWidening[];
+};
+
+/** Source: `schemas/modules/tenant-module-plan.v1.schema.json#/$defs/itemReference`. */
+export type TenantModulePlanItemReference = {
+  type: string;
+  key: string;
+};
+
+/**
+ * The provenance decision (spec p2/36 `provenance::decide` and `provenance::removal`; C8, C24, C27): `create` (absent), `adopt` (present with no package provenance: only its provenance row is written), `update` (this install's `CREATED` row, unedited), `keep` (this install's `ADOPTED` row: never written), `keep-modified` and `keep-deleted` (the tenant edited or deleted this install's row: nothing is written), `delete` (a `CREATED` row the tenant did not edit, dropped or uninstalled), `orphan` (a dropped or uninstalled row that is kept: its provenance row is deleted, so it becomes the tenant's).
+ *
+ * Source: `schemas/modules/tenant-module-plan.v1.schema.json#/$defs/decision`.
+ */
+export type TenantModulePlanDecision = "create" | "adopt" | "update" | "keep" | "keep-modified" | "keep-deleted" | "delete" | "orphan";
+
+/** Source: `schemas/modules/tenant-module-plan.v1.schema.json#/$defs/step`. */
+export type TenantModulePlanStep = {
+  /** Spec p2/31's step action for the decision: the decision's own name, except that an `update` is a `replace` when its type replaces the row on that change. */
+  action: "create" | "update" | "replace" | "delete" | "adopt" | "keep" | "keep-modified" | "keep-deleted" | "orphan";
+  /** A config type a package may write (`moduleWrite`, C7). */
+  type: string;
+  key: string;
+  decision: TenantModulePlanDecision;
+  /** On a collection's `delete` step of an uninstall: its record count for a caller who may read the collection, null for anyone else (C28). Display only: not in the digest. */
+  records?: number | null;
+};
+
+/** Source: `schemas/modules/tenant-module-plan.v1.schema.json#/$defs/kept`. */
+export type TenantModulePlanKept = {
+  type: string;
+  key: string;
+  /** `adopted` (the tenant's row, adopted), `modified` (the tenant edited it), `deleted` (the tenant deleted it: an upgrade keeps it deleted), `unverifiable` (no recorded hash), `has-data` (a collection with records or record history, or a field with a value in any record, while `removeData` is false), `in-use` (a row that survives the plan references it with a restricting edge) (C24, C27). */
+  reason: "adopted" | "modified" | "deleted" | "unverifiable" | "has-data" | "in-use";
+};
+
+/** Source: `schemas/modules/tenant-module-plan.v1.schema.json#/$defs/package`. */
+export type TenantModulePlanPackage = {
+  /** In the order the apply writes them. */
+  steps: TenantModulePlanStep[];
+  /** The tenant rows this plan adopts (each also the warning `ADOPTED`). */
+  adopted: TenantModulePlanItemReference[];
+  /** The package's rows the plan keeps, with the reason. */
+  kept: TenantModulePlanKept[];
+  /** An uninstall's; null for an install and an upgrade. */
+  dataStays: ({
+    /** The collections kept for their data. */
+    collections: string[];
+    /** Says that records the module wrote through the API into collections it did not create are tenant data and stay. */
+    note: string;
+  } | null);
+};
+
+/** Source: `schemas/modules/tenant-module-plan.v1.schema.json#/$defs/attributes`. */
+export type TenantModulePlanAttributes = {
+  operation: TenantModulePlanOperation;
+  /** Equal to the resource's `id`. */
+  digest: TenantModulePlanSha256;
+  moduleId: ModuleManifestModuleId;
+  /** The installed version; null for an install. */
+  fromVersion: (ModuleManifestVersion | null);
+  /** The target version; null for an uninstall. */
+  toVersion: (ModuleManifestVersion | null);
+  /** Nothing to write: an upgrade to the installed version (C26). Its apply answers `200` with `meta.outcome: "no-changes"`. */
+  empty: boolean;
+  /** Null for an uninstall: it grants nothing (the principal is retired). */
+  consent: (TenantModulePlanConsent | null);
+  package: TenantModulePlanPackage;
+  /** Spec p2/31 R21's access section. A package writes no grant row (C7), so an install's and an upgrade's are empty; an uninstall's lists the tenant's grant rows of the module's permissions that the removal deletes (C27). */
+  access: unknown[];
+  /** Every step that loses tenant state (spec p2/31 R18): an apply needs `allowDestructive` (`409 DESTRUCTIVE_NOT_ALLOWED` with `meta.steps`). */
+  destructive: TenantModulePlanItemReference[];
+  /** A plan with a blocker cannot be applied (`409 PLAN_BLOCKED` with `meta.blockers`). The caller-bound `CONSENT_EXCEEDS_CALLER` is reported for the planning caller and checked again at apply for the applying one (C9). */
+  blockers: TenantModulePlanFinding[];
+  warnings: TenantModulePlanFinding[];
+  /** Empty until slice p4/04 adds module settings (X3). */
+  settings: unknown[];
+};
+
+/** Source: `schemas/modules/tenant-module-plan.v1.schema.json#/$defs/document`. */
+export type TenantModulePlanDocument = {
+  jsonapi?: Record<string, unknown>;
+  data: {
+    type: "tenant-module-plans";
+    /** The digest. */
+    id: TenantModulePlanSha256;
+    attributes: TenantModulePlanAttributes;
+    links?: Record<string, unknown>;
+  };
+  meta?: Record<string, unknown>;
+};
+
+/**
+ * A step as the digest holds it (spec p2/31 R24's): `itemHash` is the lower-case hex SHA-256 of the RFC 8785 canonical compact JSON of the package's desired item form (empty for a `delete` or an `orphan`). `records` is left out.
+ *
+ * Source: `schemas/modules/tenant-module-plan.v1.schema.json#/$defs/digestStep`.
+ */
+export type TenantModulePlanDigestStep = {
+  action: "create" | "update" | "replace" | "delete" | "adopt" | "keep" | "keep-modified" | "keep-deleted" | "orphan";
+  type: string;
+  key: string;
+  decision: TenantModulePlanDecision;
+  itemHash: string;
+};
+
+/**
+ * The object the digest hashes (C13). `version`: the target version (install, upgrade), null for an uninstall. `install`: the install as it stands (upgrade, uninstall), null for an install; `grantsDigest` is the lower-case hex SHA-256 of the RFC 8785 canonical compact JSON of its `grants` attribute (`tenant-module.v1`, in that attribute's fixed order). `removeData`: false unless an uninstall asks. `consent`, `access` and `destructive`: the plan's attributes exactly as answered. `steps`: `$defs/digestStep`, in the plan's order. `blockers`: the plan's blockers exactly as answered, in order, without `CONSENT_EXCEEDS_CALLER` (it depends on the caller, C9). Warnings are left out (each derives from a step or a consent item that is in), and so are record counts (C28). Any change to the version, the install's state or the tenant's affected rows changes the digest.
+ *
+ * Source: `schemas/modules/tenant-module-plan.v1.schema.json#/$defs/digestInput`.
+ */
+export type TenantModulePlanDigestInput = {
+  tenantId: string;
+  operation: TenantModulePlanOperation;
+  version: ({
+    id: string;
+    manifestSha256: TenantModulePlanSha256;
+    packageSha256: TenantModulePlanSha256;
+  } | null);
+  install: ({
+    id: string;
+    version: ModuleManifestVersion;
+    enabled: boolean;
+    grantsDigest: TenantModulePlanSha256;
+  } | null);
+  removeData: boolean;
+  consent: (TenantModulePlanConsent | null);
+  steps: TenantModulePlanDigestStep[];
+  access: unknown[];
+  destructive: TenantModulePlanItemReference[];
+  blockers: TenantModulePlanFinding[];
+};
+
+/** Source: `schemas/modules/tenant-module-apply.v1.schema.json#/$defs/sha256`. */
+export type TenantModuleApplySha256 = string;
+
+/** Source: `schemas/modules/tenant-module-apply.v1.schema.json#/$defs/version`. */
+export type TenantModuleApplyVersion = (ModuleManifestVersion | null);
+
+/** Source: `schemas/modules/tenant-module-apply.v1.schema.json#/$defs/count`. */
+export type TenantModuleApplyCount = number;
+
+/** Source: `schemas/modules/tenant-module-apply.v1.schema.json#/$defs/attributes`. */
+export type TenantModuleApplyAttributes = {
+  operation: TenantModulePlanOperation;
+  moduleId: ModuleManifestModuleId;
+  /** The installed version; null for an install. */
+  fromVersion: TenantModuleApplyVersion;
+  /** The target version; null for an uninstall. */
+  toVersion: TenantModuleApplyVersion;
+  /** The target version's, or on an uninstall the removed one's. */
+  manifestSha256: TenantModuleApplySha256;
+  /** The target version's, or on an uninstall the removed one's. */
+  packageSha256: TenantModuleApplySha256;
+  /** The digest the admin consented to. */
+  planDigest: TenantModuleApplySha256;
+  /** The plan's `consent.widened`; `[]` when nothing widened. */
+  widened: TenantModulePlanWidening[];
+  /** An uninstall's `removeData`; false otherwise. */
+  removeData: boolean;
+  allowDestructive: boolean;
+  /** The consented grants, `API_ACCESS` included; all empty on an uninstall (the principal is retired with none). */
+  grants: TenantModuleGrants;
+  /** The consented egress hosts (`host:port`), the base URL's host first. Slice p4/04 enforces them. */
+  egress: string[];
+  /** The consented credential reads. Slice p4/04 enforces them. */
+  credentials: {
+    key: ModuleManifestKey;
+    type: string;
+  }[];
+  capabilities: ({
+    kind: "hook" | "validator";
+    key: ModuleManifestKey;
+  })[];
+  /** The package steps by decision: `keep` counts `keep`, `keep-modified` and `keep-deleted`. */
+  counts: {
+    create: TenantModuleApplyCount;
+    update: TenantModuleApplyCount;
+    adopt: TenantModuleApplyCount;
+    delete: TenantModuleApplyCount;
+    keep: TenantModuleApplyCount;
+    orphan: TenantModuleApplyCount;
+  };
+  createdAt: string;
+};
+
+/**
+ * A relationship whose target is gone (an uninstalled install, a deleted version) keeps its `data` and may add `meta: {"exists": false}`, so the record keeps naming what was consented to.
+ *
+ * Source: `schemas/modules/tenant-module-apply.v1.schema.json#/$defs/relationships`.
+ */
+export type TenantModuleApplyRelationships = {
+  /** The consenting admin. */
+  actor: TenantModuleToOne & {
+    data?: {
+      type?: "users";
+      [key: string]: unknown;
+    };
+    [key: string]: unknown;
+  };
+  /** The install the apply created, upgraded or removed. */
+  tenantModule: TenantModuleToOne & {
+    data?: {
+      type?: "tenant-modules";
+      [key: string]: unknown;
+    };
+    [key: string]: unknown;
+  };
+  /** The target version, or on an uninstall the removed one; `meta.source` (`tenant` or `platform`) may say which store holds it. */
+  moduleVersion: TenantModuleToOne & {
+    data?: {
+      type?: "module-versions";
+      [key: string]: unknown;
+    };
+    [key: string]: unknown;
+  };
+  [key: string]: unknown;
+};
+
+/**
+ * The body of `POST /api/tenant-module-applies`: the plan request with type `tenant-module-applies`, plus `planDigest` (required) and `allowDestructive` (default false).
+ *
+ * Source: `schemas/modules/tenant-module-apply.v1.schema.json#/$defs/create`.
+ */
+export type TenantModuleApplyCreate = {
+  jsonapi?: Record<string, unknown>;
+  data: TenantModulePlanOperationRules;
+};
+
+/**
+ * An apply of an empty plan (an upgrade to the installed version): nothing written, no row (C3, spec p2/31 R38).
+ *
+ * Source: `schemas/modules/tenant-module-apply.v1.schema.json#/$defs/noChanges`.
+ */
+export type TenantModuleApplyNoChanges = {
+  jsonapi?: Record<string, unknown>;
+  data: null;
+  meta: {
+    outcome: "no-changes";
   };
 };
 

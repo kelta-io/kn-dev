@@ -15,7 +15,7 @@
 //      exists, and a `#/…` fragment after it at a member of that file; every OpenAPI document
 //      is version 3.1 and every local `#/…` $ref in it resolves;
 //   5. errors.yaml validates against schemas/errors/error-catalog.v1.schema.json and lists each
-//      code once, a `notServed` code never also in `codes`;
+//      code once, a `notServed` or `findings` code never also in `codes`, nor in each other;
 //   6. the distribution modules' packages (below), and the seeded `edge.response-headers` values against
 //      their pattern, with the seeded `shell` CSP's `script-src 'self' 'wasm-unsafe-eval' {scriptHashes}` (spec p2/09a)
 //      and `img-src 'self' data: {imageOrigins}` (spec p2/05 D11);
@@ -293,7 +293,7 @@ if (existsSync(errorsFile)) {
   const errors = readData(errorsFile)
   const checkErrors = ajv.getSchema('https://schemas.kelta.io/kn-protocol/schemas/errors/error-catalog.v1.schema.json')
   if (!checkErrors(errors)) fail(rel(errorsFile), formatErrors(checkErrors.errors))
-  for (const list of ['codes', 'constraints', 'meta', 'notServed']) {
+  for (const list of ['codes', 'constraints', 'meta', 'findings', 'notServed']) {
     const names = new Set()
     for (const entry of errors[list] ?? []) {
       counts.errorCodes++
@@ -303,8 +303,13 @@ if (existsSync(errorsFile)) {
     }
   }
   const served = new Set((errors.codes ?? []).map((entry) => entry.code))
+  const findings = new Set((errors.findings ?? []).map((entry) => entry.code))
   for (const entry of errors.notServed ?? []) {
     if (served.has(entry.code)) fail(rel(errorsFile), `${entry.code} is in codes and in notServed`)
+    if (findings.has(entry.code)) fail(rel(errorsFile), `${entry.code} is in findings and in notServed`)
+  }
+  for (const code of findings) {
+    if (served.has(code)) fail(rel(errorsFile), `${code} is in codes and in findings`)
   }
 }
 

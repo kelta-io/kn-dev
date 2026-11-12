@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/authz/permission.v1.schema.json",
   "title": "Permission v1",
-  "description": "The attributes of a `permissions` record (spec p2/04 → The `permissions` catalog): one system permission, what the profile editor shows for it and what it grants on data. A config collection that only packages write (`readOnly`); every caller reads it. Natural key `name`. Core's package ships the 16 entries in `examples`, each with `setupGrade` (kn-dev spec p2/41); a module ships its own with its package. A profile holds a permission through a `profile-system-permissions` record; a `platformOnly` one only the platform-admin grant carries. The record API serves an unset optional field as `null` and adds the four audit attributes.",
+  "description": "The attributes of a `permissions` record (spec p2/04 → The `permissions` catalog): one system permission, what the profile editor shows for it and what it grants on data. A config collection that only packages write (`readOnly`); every caller reads it. Natural key `name`. Core's package ships the 17 entries in `examples`, each with `setupGrade` (kn-dev spec p2/41); a module ships its own with its package. A profile holds a permission through a `profile-system-permissions` record; a `platformOnly` one only the platform-admin grant carries. The record API serves an unset optional field as `null` and adds the four audit attributes.",
   "type": "object",
   "required": [
     "name",
@@ -57,7 +57,7 @@
     "serviceGrantable": {
       "type": "boolean",
       "default": true,
-      "description": "False: a module's manifest may not grant it to the install's service principal (kn-dev spec p4/02 C15a); slice p4/03's plan refuses it. Core's catalog seeds it false on `MANAGE_USERS`, `MANAGE_DELEGATED_ADMINS`, `MANAGE_CONNECTED_APPS`, `MANAGE_CREDENTIALS`, `MANAGE_WORKFLOWS` and `MANAGE_TENANTS`, the permissions that would let a principal create a credential or an identity, change another user, or act as one; a module's own rows are grantable unless they say otherwise. Package data, not a list in code."
+      "description": "False: a module's manifest may not grant it to the install's service principal (kn-dev spec p4/02 C15a); slice p4/03's plan refuses it (`PERMISSION_NOT_GRANTABLE`, `meta.reason: \"catalog\"`). Core's catalog seeds it false on `MANAGE_USERS`, `MANAGE_DELEGATED_ADMINS`, `MANAGE_CONNECTED_APPS`, `MANAGE_CREDENTIALS`, `MANAGE_WORKFLOWS` and `MANAGE_TENANTS`, the permissions that would let a principal create a credential or an identity, change another user, or act as one, and (kn-dev spec p4/03 C4) on `MANAGE_MODULES`, `CUSTOMIZE_APPLICATION`, `MANAGE_GROUPS` and `MANAGE_SHARING`, so no module installs modules or writes the access model (collection definitions, groups, sharing), which code gates with no `writePermission`; a module's own rows are grantable unless they say otherwise. Package data, not a list in code."
     },
     "dataActions": {
       "type": "array",
@@ -93,7 +93,19 @@
       "sortOrder": 20,
       "setupGrade": true,
       "platformOnly": false,
-      "dataActions": []
+      "dataActions": [],
+      "serviceGrantable": false
+    },
+    {
+      "name": "MANAGE_MODULES",
+      "displayName": "Manage Modules",
+      "description": "Fetch, install, upgrade and remove modules. A module acts with the grants you consent to.",
+      "category": "Application Setup",
+      "sortOrder": 30,
+      "setupGrade": true,
+      "platformOnly": false,
+      "dataActions": [],
+      "serviceGrantable": false
     },
     {
       "name": "MANAGE_USERS",
@@ -114,7 +126,8 @@
       "sortOrder": 20,
       "setupGrade": true,
       "platformOnly": false,
-      "dataActions": []
+      "dataActions": [],
+      "serviceGrantable": false
     },
     {
       "name": "MANAGE_SHARING",
@@ -124,7 +137,8 @@
       "sortOrder": 30,
       "setupGrade": true,
       "platformOnly": false,
-      "dataActions": []
+      "dataActions": [],
+      "serviceGrantable": false
     },
     {
       "name": "MANAGE_DELEGATED_ADMINS",
