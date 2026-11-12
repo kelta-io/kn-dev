@@ -96,7 +96,7 @@ None.
 
 ## 8. Docs to update
 
-`CLAUDE.md` → Split stack (what the homelab app is); `compose.split.yaml`'s header; this status
+`.claude/docs/stacks.md` → Split stack (what the homelab app is); `compose.split.yaml`'s header; this status
 line; homelab-argo `kelta-next-staging/README.md`.
 
 

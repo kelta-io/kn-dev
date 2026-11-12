@@ -3,6 +3,8 @@ target/
 node_modules/
 __pycache__/
 *.pyc
+# Claude Code session worktrees (the docs in .claude/docs/ are tracked)
+.claude/worktrees/
 # Spike build artefacts (generated test keys, compiled Java, wasm-pack output)
 **/java/build/
 *.class

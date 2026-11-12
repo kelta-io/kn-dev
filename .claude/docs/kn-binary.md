@@ -1,0 +1,218 @@
+# The all-in-one `kn` binary
+
+Part of the kn-dev agent guide ([`CLAUDE.md`](../../CLAUDE.md)). If this file and the code disagree,
+trust the code and fix this file in the same PR.
+
+## All-in-one binary (`kn/`)
+
+`kn/` is the cargo package of the all-in-one `kn` binary (spec p1/01): every service in one
+process for dev, CI and small installs. It wires the same `service()` values as the split
+binaries; `kn::services()` is the only list, and a test asserts it equals the union of
+`kn::SPLIT_BINARIES`. A new service crate joins both lists in the same PR. Dependencies are
+pinned git tags of the `kn-*` repos (the versions `distribution.yaml` will list); CI reads them
+with the deploy keys in `KN_DEPLOY_KEYS` (kn-sdk-rust, kn-core, kn-identity and kn-edge; Phase 2 adds a separate read-only Notify key). The
+Pingora fork `kelta-io/pingora` is public: `kn/Cargo.toml` carries kn-edge's `[patch.crates-io]`
+table (`[patch]` applies only in a workspace root), and `kn/tests/pingora_fork.rs` fails unless
+`Cargo.lock` takes every Pingora crate from the fork (spec p1/10 → Pingora), under the one
+required check.
+
+**The `kn` image** (spec p1/12, D4): `kn.yml` calls `rust-ci.yml` with `image: true`,
+`image-name: kn` and `image-push: main`, so every push to `main` that changes `kn`'s paths
+pushes `ghcr.io/kelta-io/kn:<commit sha>` (the digest is in the job summary); pull requests only
+build it. `kn/Dockerfile` reads the private repos through the deploy keys forwarded under their
+names (one `type=ssh` mount each: kn-sdk-rust, kn-core, kn-identity, kn-edge), a default agent,
+or the BuildKit secret `github_token` (the dev stack). A new private dependency adds its mount
+line with its deploy key.
+
+**`kn serve`** (`kn/src/serve.rs`, a security path: it builds the edge's trust; spec p1/01 Q10,
+spec p1/10) runs the edge in front of core and identity:
+
+- The edge (`kn_edge::service`) holds the public listener on `SERVER_PORT`, and the health-only
+  listener on `KN_EDGE_HEALTH_PORT` when set (an intake serving kn-service's health router alone:
+  every axum listener of a process serves every service's routes).
+- Core and identity serve one loopback listener on an ephemeral port (`kn::serve::LOOPBACK`),
+  which only the edge calls. `main()` hands its bound address to the edge as the `kn-core` and
+  `kn-identity` upstreams (routes, `/internal/**`, `GET /internal/jwks`) and to identity as core's
+  address (unless `KN_CORE_URL` is set). `KN_IDENTITY_URL` and `KN_IDENTITY_INTERNAL_URL` are
+  refused (`78`): they would be ignored. Identity runs in `Topology::AllInOne`, so its
+  `GET /internal/jwks` joins core's `/internal/**` there.
+- The realtime socket (spec p2/02): the edge upgrades `/{slug}/ws/realtime` (route
+  `realtime.socket`, kind `ws`) after the bearer check and tunnels it to core on the loopback
+  listener, which selects `kn.realtime.v1`. Core's `realtime revocation view` reads
+  `KN_REVOCATIONS` like the edge's, so readiness waits for the bucket there too
+  (`kn/tests/edge.rs › a_socket_through_the_edge_reaches_core_as_the_user`).
+- Trust: the edge's signing key (`KN_EDGE_ASSERTION_SIGNING_KEY_FILE` or
+  `KN_EDGE_ASSERTION_SIGNING_KEY`) is the key core's and identity's `Kn-Assertion` verifiers
+  trust. Unset, `KN_ASSERTION_PUBLIC_KEYS` becomes its public half; set, it must list it (`78`).
+- `kn::read_config()` reads three configs from the same variables into one `kn::ServeConfig`:
+  kn-edge's `EdgeConfig` (all-in-one: no upstream addresses), `kn_config::Bootstrap` with the
+  declared names `kn::DECLARED_VARS` (kn-config `ServiceVars`: `kn_core::config::VARS`,
+  `kn_identity::config::VARS`, `kn_notify::config::VARS` and `kn_edge_core::bootstrap::VARS`; a
+  name two services declare is one name; any other unknown `KN_*` name is still refused), and
+  kn-identity's `IdentityConfig` (`KELTA_AUTH_ISSUER_URI`, `JWK_SET`, `KN_IDENTITY_HASH_KEY`,
+  …); any problem exits `78`. `KN_EDGE_THREADS` sets the process's worker threads.
+- The credentials vault (spec p3/05): `kn_core::service` takes `kn_core::config::Outbound
+  { egress_roots, notify_internal_url }`. `egress_roots` is read once in `config_from` from
+  `KN_TLS_EXTRA_CA_FILE` (optional PEM of CA certificates trusted besides the webpki roots, test
+  stacks only; kn-egress's `EXTRA_CA_VAR`, which kn-notify's relay TLS reads too; a bad file
+  exits `78`, reported once). `notify_internal_url` is the loopback listener, so core's
+  `smtp-login` credential test reaches kn-notify's `POST /internal/notify/credential-tests` there;
+  an explicit `KN_NOTIFY_INTERNAL_URL` (kn-core and kn-identity both declare it, for split) is
+  refused (`78`). Core's capability route `POST /internal/vault/capabilities/notify.smtp/reads`
+  (C14), which kn-notify calls per delivery attempt, is on the same loopback listener behind
+  `KN_INTERNAL_TOKEN`; the edge never forwards `/internal/**`
+  (`kn/tests/notify.rs › notify_reads_its_smtp_credential_through_the_loopback_listener`: a
+  STARTTLS relay with the test-only CA in `kn/tests/fixtures/`). `kn protection clear` takes
+  `--credential <id>` with `--tenant` or `--platform` (`kn::tests::protection_commands_are_declared`).
+- Module principal tokens (spec p4/02 C22): `Outbound.principal_tokens` is the loopback listener
+  and the issuer base, so core's token client sends its `principal-grant` assertions to
+  identity's `POST /internal/oauth2/token` there, beside `GET /internal/jwks`; an explicit
+  `KN_IDENTITY_INTERNAL_URL` is refused (`78`), as the edge's list already does
+  (`kn/tests/modules.rs › core_mints_a_principal_token_through_the_loopback_listener`: the test
+  builds the client from `ServeConfig::core_outbound`, the values `services` hands core). A
+  suspended principal's token is refused at the edge once kn-identity's marker lands (C24,
+  `› a_suspended_principals_token_is_refused_at_the_edge`), and a resume revives none: a second
+  replica that never saw the marker refuses it by the `statusChangedAt` rule
+  (`› resume_revives_no_token`).
+- `migrate`, `outbox` and `streams` accept the same declared names (kn-core's `run_with`,
+  `outbox_with`, `streams_with`), so they run in the `kn` container. Core reserves the first
+  segment of the issuer base's path as a tenant slug (`CoreSegments`, spec p1/10 Q7), in `serve`
+  and in `migrate`.
+- The edge has no schema and no migrate step: core's steps write its routes, route policies and
+  settings (kn-core vendors the kn-edge package) and provision `KN_REVOCATIONS`.
+- Readiness waits for every startup task: core's, identity's and the edge's eight (settings,
+  NATS subscriptions, tenants, route table, JWKS, revocation view, route policies, PROXY
+  settings). Core's include `module registry seed` (spec p4/01 C23): not done until every version
+  of the distribution's module seed is in the platform registry with equal digests, and it names
+  `kn migrate` until then (`kn/tests/process.rs › serve_waits_for_the_module_seed`). `kn::serve`'s tests check the edge's internal calls are served on the loopback
+  listener and its tasks are registered; `kn/tests/listeners.rs` checks all three listeners
+  report the process's readiness and that the health listener serves nothing else.
+
+`kn migrate` is the all-in-one schema and stream writer (spec p1/02, p1/05): it applies
+`kn::migrations()` (core first, then each module in dependency order) and runs
+`kn::steps(nats)` in the same order (core's `provision-streams`, then
+`load-core-metadata-package`, `seed-module-registry` (spec p4/01 C22: the distribution's module
+seed, kn-core `metadata/modules/`, as `origin: distribution` platform registry versions, then their
+packages' platform content; it replaced `load-system-module-packages`), `edge-routes`,
+`edge-route-policies`, `reconcile-collection-tables`,
+`warn-tenants-on-edge-segments` and `enqueue-search-reindex`, then identity's
+`provision-identity-buckets`), reading only the
+`DATABASE_*` and `NATS_*` values through `kn_core::migrate::run`. A service with a schema joins
+both lists, and its `service()` gets `kn::MIGRATE_COMMAND`, so a schema that is behind logs "run
+`kn migrate`". `provision-streams` also creates the revocation bucket `KN_REVOCATIONS` (spec p1/10,
+p1/09b), the search consumer's durable `kn-core-search-indexer` on `KELTA_RECORDS` (spec
+p2/32) and the record flows' durable `kn-core-flow-records` there, at the stream's end (spec
+p3/07); `enqueue-search-reindex` enqueues one all-collections search job per tenant that has user
+collections and never finished one. `serve` runs the consumer as the critical task `search
+indexer`, the record flows' consumer as the critical task `flow record triggers` (each record
+event starts the active record flows it matches, spec p3/07), and retries, reindex jobs and
+coverage walks as the task `search reindex`; its startup
+task `search database settings` warns, without gating readiness, when PostgreSQL's
+`log_parameter_max_length` is not `0` (`compose/infra.yaml` sets it) or `ts_match_vq` /
+`ts_match_qv` is LEAKPROOF. It also creates the stream `KELTA_EVENTS` (`kelta.event.<tenantId>.<eventType>`,
+24 h) and the flow events consumer's durable `kn-core-flow-events` at "new" (spec p3/09 C4;
+`KELTA_TRIGGERS` is never provisioned): the audit writer copies each stored event of a
+triggerable `event-types` entry there through core's outbox, and `serve` runs the consumer as the
+critical task `flow event triggers`, which starts the tenant's active event flows. Identity's step creates its four buckets `KN_IDENTITY_PENDING`, `KN_IDENTITY_CODES`,
+`KN_IDENTITY_SESSIONS` and `KN_IDENTITY_TICKETS` and, idempotently, `KN_REVOCATIONS` too.
+
+kn-identity has its own transactional outbox in schema `identity` (its migration
+`0002_identity_outbox.sql`, spec p1/09b C18): a revocation enqueues the access tokens' markers in
+the revoking `TenantTx`, and kn-identity's own relay (the background task `identity outbox
+relay` of its `service()`, on `kn-outbox`) publishes them to `$KV.KN_REVOCATIONS.j.<jti>`, beside
+core's relay. Serve is not ready without `KN_REVOCATIONS` (the startup task `revocations bucket
+check`); a bucket failure stalls only identity's relay. `kn/tests/process.rs` checks both in the
+all-in-one binary (`missing_revocations_bucket_is_not_ready`, `identity_markers_are_relayed`; the
+latter also sees the edge refuse the revoked token).
+
+**Jobs** (spec p3/01, runbook kn-core `docs/runbooks/jobs.md`): kn-core's `service()` runs the
+background tasks `job scheduler` (every `jobs.scheduler.tick-seconds`, one `TenantTx` per tenant,
+due `scheduled-jobs` rows to `job-runs` and queue jobs) and `job workers` (kn-sdk-rust `kn-jobs` on
+`public.job_queue`: `jobs.workers`, `jobs.lease-seconds`, `jobs.queue.poll-ms`,
+`jobs.max-concurrent-per-tenant`), so `kn serve` and every split `kn-core` replica run both; a slot
+runs once across replicas (`FOR UPDATE SKIP LOCKED`). `kn migrate` creates the queue tables with
+core's migrations.
+
+`kn events dead list|replay <id>|discard <id>` is kn-core's dead-letter command for the work consumers
+(spec p2/11; `kn` embeds it like the commands below, runbook kn-core `docs/runbooks/outbox.md`).
+
+`kn outbox dead list|replay <id>|discard <id>` (`DATABASE_*` only) and `kn streams sync`
+(`NATS_*`, and `DATABASE_*` for the stream settings) are kn-core's operator commands (spec p1/05,
+runbook kn-core `docs/runbooks/outbox.md`): `kn::cli::Command` embeds kn-core's clap types
+(`kn_core::cli::OutboxCommand`, `StreamsCommand`) and runs kn-core's runners
+(`kn_core::cli::outbox`, `kn_core::cli::streams(BUILD.name, …)`), so they take the same
+arguments, read the same config, exit the same way (`0`, `1`, `78`) and connect to NATS as `kn`.
+A service's command joins `kn` the same way: its crate makes the types and runner public, and
+`kn` embeds them; never copy one. `kn outbox dead` covers core's queue (`public.outbox_dead`), the audit queues (`audit_queue`,
+`identity_audit_queue`) and kn-identity's own (`identity.outbox_dead`): `kn` runs
+`kn_core::cli::outbox_with` with `kn_identity::store::outbox_schema()` and `audit_queue_schema()`, and
+`list` prints each row's `schema` (spec p1/09b X3, p2/11).
+
+`kn rate-admission check|install|clear <key> [--tenant <id> | --tier <code>]` is kn-core's operator
+command for the rate admission authority (spec p2/18, runbook kn-core
+`docs/runbooks/rate-admission.md`): `DATABASE_*` only, exit `0`, `1` or `2`. `check` is read-only.
+
+`kn modules keys rotate [--purpose module-call|principal-grant] [--emergency] [--reason <text>]` is
+kn-core's rotation of the module signing rings (spec p4/02 C3, runbook kn-core
+`docs/runbooks/module-signing.md`), embedded as `kn_core::module_signing::cli::modules_with`
+(`kn::tests::modules_keys_rotate_is_declared`): `DATABASE_*` and the field-key ring, exit `0`, `1`
+(too soon, without `--emergency`), `2` usage or `78`. `kn migrate` writes no key: core's startup
+task `module signing keys` fills each ring under its lock, and readiness waits for it.
+
+`kn bootstrap [--claim-link-out <path> [--reset-admin-credential]]` and `kn identity-client-secret
+<client-id> --out <path>` are kn-identity's one-shot commands (spec p1/09a → Bootstrap, Clients).
+`kn/src/identity_commands.rs` (a security path, `.github/CODEOWNERS`) only parses the arguments
+with `kn-identity-admin`'s clap types and calls its runners, which own the config, the database
+work and the exit codes (`0`, `1`, `2`, `78`). Bootstrap provisions the first tenant, grants its
+admin the platform-admin role when no one holds an effective grant, and gives the admin a first
+credential: `KELTA_BOOTSTRAP_ADMIN_PASSWORD` (stored with `force_change`) or a claim link written
+only to the new `0600` file `--claim-link-out`. Neither command prints a password, a link or a
+secret. A split install runs `kn bootstrap` from the `kn` image as a Job. Both read the
+environment with kn-identity's declared names only (kn-identity v0.4.3), so they refuse the
+edge's `KN_EDGE_*` and `KN_SHELL_URL` (`78`): run them without the edge's values (the dev stack's
+`kn-bootstrap` service), not in `kn serve`'s container.
+
+`kn`'s tests run on `postgres: true` databases (`kn_db::testing::TestDatabase`) and a NATS server
+in Docker (`kn_nats::testing::NatsServer`), like kn-core's. Test builds compile kn-identity's
+password hashing (`argon2`, `bcrypt`, …) at `opt-level = 3`, as kn-identity's workspace does.
+The tests that run `kn serve` (`kn/tests/common`) reach every service through the edge, as a
+browser or API client does: first access by claim link, the code flow, then the access token
+(`kn/tests/edge.rs › a_request_through_the_edge_reaches_core_as_the_user`, spec p1/10 C7, M1).
+None signs a `Kn-Assertion`: the edge strips a client's.
+
+`kn config export --base-url <origin>/<slug> --output <new-directory>` (spec p2/20,
+`kn/src/config_export.rs`) writes the tenant's configuration tree through the public API alone: no
+`DATABASE_*`, `NATS_*` or service value. The token is `KN_API_TOKEN` or a `0600` `--token-file`,
+never an argument. `core_config_tree::verify` checks the whole answer before a byte is written. A
+private sibling stage and one `renameat_with(NOREPLACE)` publish it: an existing name is refused,
+never replaced, and every step is relative to a held directory handle. Windows refuses: no safe
+handle-relative exclusive move exists yet (annex → Windows). Exit `0`, `2` usage, `1` the rest.
+
+`kn config plan`, `apply` and `approve` (spec p2/31 R46, R47, `kn/src/config_export/plan.rs`) are
+API clients too: no database or NATS value, a finite deadline and a response cap. `plan` sends the
+directory's base files and the selected overlay, refuses a symlink or a path outside the directory,
+and with `--out` writes a private plan file; `apply` repeats its digest and consent, and its optional
+`--environment` must match the plan. `approve` signs a person in with the browser code flow
+(`--issuer`, `--client-id`, default `kelta-cli`) and approves one digest, so a PAT can apply it
+once. Output is counts, actions and keys; `--show-values` adds the changes. Exit `0`, `2` usage,
+`1` the rest, and `plan --detailed-exitcode` exits `3` on a non-empty plan.
+
+`kn config bundle pack` and `--bundle` (spec p2/36, `kn/src/config_export/bundle.rs`): `pack`
+writes a sealed export and its `seed/` folder as a deterministic `*.kn-bundle.tgz` (ustar as
+kn-protocol's `scripts/bundle.mjs`, gzip with mtime `0`), and refuses an existing name. `plan` and
+`apply --bundle <file>` read it with the bundle limits (32 MiB unpacked, 40000 files, regular files
+only, `bundle.json`, `tree/` and `seed/` only) and send its tree, manifest and seed records: the
+server never receives an archive. A bundle plan is always a merge; `--no-seed` leaves the records
+out, and an apply whose seeds fail exits `1`. `kn config pull --checkout <git work tree>
+--environment <env>` (spec p2/37 R1–R3, `kn/src/config_export/pull.rs`) makes the checkout's item,
+sidecar and selected-overlay files equal the export, keeps every other file and overlay, refuses a
+dirty path or a symlink, writes relative to a held directory handle and never commits.
+
+`.github/workflows/config.yml` (spec p2/37 R5–R11, runbook `docs/config-repo.md`) is the reusable
+workflow a tenant's configuration repository calls per environment: `plan` (`workflow_run`, fork
+stop, PR comment, commit status `config plan / <env>`), `apply` (plan job, then the protected
+Environment's job sends that digest) and `drift` (schedule). It takes `kn` out of `kn-image` by
+digest, and callers pass `secrets: inherit` so each Environment's `KN_API_TOKEN` reaches only its
+job. `.github/scripts/selftest-config.sh` checks it under `ci-template-selftest.yml`.
+`config-staging.yml` applies `samples/staging-tree/` to staging's sample tenant on each pin and
+then checks drift (spec `specs/ops/homelab-staging.md` §6 V11).
