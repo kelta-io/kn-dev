@@ -18,3 +18,11 @@ test('shell permits formula WASM while preserving script-origin, import-map and 
   assert.deepEqual(directives.get('frame-ancestors'), ["'none'"])
   assert.equal(definition.default.api['Content-Security-Policy'], "default-src 'none'; frame-ancestors 'none'")
 })
+
+test('cacheable is the api profile without its caching headers, so the upstream sets its own (kn-dev spec p4/02 C6)', () => {
+  const { api, cacheable } = definition.default
+  const { 'Cache-Control': _cache, Pragma: _pragma, ...rest } = api
+  assert.deepEqual(cacheable, rest)
+  assert.equal(cacheable['Cache-Control'], undefined)
+  assert.equal(cacheable.Pragma, undefined)
+})
