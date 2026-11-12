@@ -48,6 +48,17 @@ export interface FixtureResponse {
 /** Makes the response for one request. */
 export type FixtureHandler = (request: RecordedRequest) => FixtureResponse | Promise<FixtureResponse>;
 
+/** How a path answers a WebSocket handshake (spec p4/06). The default accepts it. */
+export interface FixtureSocket {
+  /** A status other than `101` refuses the handshake with a plain response. */
+  readonly status?: number;
+  /** The subprotocol it picks: default the first one offered; `null` picks none. */
+  readonly protocol?: string | null;
+}
+
+/** Makes the handshake answer for one request (recorded with an empty body). */
+export type FixtureSocketHandler = (request: RecordedRequest) => FixtureSocket | Promise<FixtureSocket>;
+
 /** A path prefix of the fixture that one case owns. */
 export interface FixtureSpace {
   /** `/<label>-<random>/`. */
@@ -56,6 +67,8 @@ export interface FixtureSpace {
   url(relativePath?: string): string;
   /** Serves `relativePath` of this space; returns its URL. */
   serve(relativePath: string, response: FixtureResponse | FixtureHandler): string;
+  /** Takes WebSocket handshakes on `relativePath` of this space and echoes every message; returns its URL. */
+  serveSocket(relativePath: string, answer?: FixtureSocket | FixtureSocketHandler): string;
   /** The requests this space received, oldest first. */
   requests(): RecordedRequest[];
   /** Stops serving every path of this space (its requests stay recorded). */
@@ -77,6 +90,8 @@ export interface ModuleFixture {
   space(label?: string): FixtureSpace;
   /** Serves `urlPath` (exact, without a query); replaces what it served before. Returns its URL. */
   serve(urlPath: string, response: FixtureResponse | FixtureHandler): string;
+  /** Takes WebSocket handshakes on `urlPath` (exact, without a query) and echoes every message. Returns its URL. */
+  serveSocket(urlPath: string, answer?: FixtureSocket | FixtureSocketHandler): string;
   /** Stops serving every path that starts with `prefix`. */
   forget(prefix: string): void;
   /** Every request received whose path starts with `prefix` (default: all), oldest first. */

@@ -9,7 +9,8 @@
  * receives (method, path, headers, body), so a case can check what the stack sent and how often.
  * Faults are part of a response: a status, a content type, a redirect, a delay before the answer,
  * a body trickled in slow chunks, a body of any size that is never held in memory, a missing
- * `Content-Length`.
+ * `Content-Length`. A path can also take WebSocket handshakes (`serveSocket`, spec p4/06): the
+ * fixture answers `101` with the subprotocol it is told to pick and echoes every message back.
  *
  * TLS: the committed test-only leaf for the host `module-fixture` (`certs/`, made by
  * `../support/gen-certs.sh`), under a CA whose name constraint permits that one name. A stack
@@ -40,6 +41,9 @@ export const FIXTURE_HOST = 'module-fixture';
 
 /** The largest request body the fixture records; a larger one answers `413`. */
 export const MAX_RECORDED_BODY_BYTES = 1024 * 1024;
+
+/** RFC 6455 §1.3: the GUID a handshake's `Sec-WebSocket-Accept` hashes with the key. */
+const WEBSOCKET_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
 
 const CERTS = path.join(path.dirname(fileURLToPath(import.meta.url)), 'certs');
 const FILLER_CHUNK = 64 * 1024;
@@ -146,6 +150,96 @@ async function writeBody(res, response, head, closed) {
   }
 }
 
+/** One unmasked, unfragmented server frame (RFC 6455 §5.2). */
+function frame(opcode, payload) {
+  const length = payload.length;
+  let header;
+  if (length < 126) {
+    header = Buffer.from([0x80 | opcode, length]);
+  } else if (length < 65536) {
+    header = Buffer.alloc(4);
+    header[0] = 0x80 | opcode;
+    header[1] = 126;
+    header.writeUInt16BE(length, 2);
+  } else {
+    header = Buffer.alloc(10);
+    header[0] = 0x80 | opcode;
+    header[1] = 127;
+    header.writeBigUInt64BE(BigInt(length), 2);
+  }
+  return Buffer.concat([header, payload]);
+}
+
+/**
+ * Echoes a client's messages on an upgraded socket: a text or binary message (its fragments
+ * joined) comes back as one frame of the same type, a ping gets its pong, and a close is answered
+ * with the same code and reason before the socket ends.
+ */
+function echo(socket, head) {
+  let buffered = Buffer.from(head);
+  let fragments = [];
+  let messageOpcode = 0x1;
+  const take = () => {
+    for (;;) {
+      if (buffered.length < 2) return;
+      const fin = (buffered[0] & 0x80) !== 0;
+      const opcode = buffered[0] & 0x0f;
+      const masked = (buffered[1] & 0x80) !== 0;
+      let length = buffered[1] & 0x7f;
+      let offset = 2;
+      if (length === 126) {
+        if (buffered.length < 4) return;
+        length = buffered.readUInt16BE(2);
+        offset = 4;
+      } else if (length === 127) {
+        if (buffered.length < 10) return;
+        length = Number(buffered.readBigUInt64BE(2));
+        offset = 10;
+      }
+      const maskBytes = masked ? 4 : 0;
+      if (buffered.length < offset + maskBytes + length) return;
+      const payload = Buffer.from(buffered.subarray(offset + maskBytes, offset + maskBytes + length));
+      if (masked) {
+        const mask = buffered.subarray(offset, offset + 4);
+        for (let i = 0; i < payload.length; i += 1) payload[i] ^= mask[i % 4];
+      }
+      buffered = buffered.subarray(offset + maskBytes + length);
+      if (opcode === 0x8) {
+        socket.end(frame(0x8, payload));
+        return;
+      }
+      if (opcode === 0x9) {
+        socket.write(frame(0xa, payload));
+        continue;
+      }
+      if (opcode === 0xa) continue;
+      if (opcode !== 0x0) {
+        fragments = [];
+        messageOpcode = opcode;
+      }
+      fragments.push(payload);
+      if (fin) {
+        socket.write(frame(messageOpcode, Buffer.concat(fragments)));
+        fragments = [];
+      }
+    }
+  };
+  socket.on('data', (chunk) => {
+    buffered = Buffer.concat([buffered, chunk]);
+    take();
+  });
+  socket.on('error', () => socket.destroy());
+  take();
+}
+
+/** Answers a refused handshake with a plain response and closes the socket. */
+function refuseUpgrade(socket, status, text) {
+  const body = Buffer.from(text, 'utf8');
+  socket.end(
+    `HTTP/1.1 ${status} Refused\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: ${body.length}\r\nConnection: close\r\n\r\n${text}`,
+  );
+}
+
 function bodyLength(response) {
   if (response.filler !== undefined) return response.filler.bytes;
   return response.body === undefined ? 0 : Buffer.byteLength(typeof response.body === 'string' ? response.body : Buffer.from(response.body));
@@ -166,6 +260,11 @@ class FixtureSpace {
   /** Serves `relativePath` of this space; returns its URL. */
   serve(relativePath, response) {
     return this.fixture.serve(`${this.prefix}${relativePath.replace(/^\/+/, '')}`, response);
+  }
+
+  /** Takes WebSocket handshakes on `relativePath` of this space; returns its URL. */
+  serveSocket(relativePath, answer = {}) {
+    return this.fixture.serveSocket(`${this.prefix}${relativePath.replace(/^\/+/, '')}`, answer);
   }
 
   /** The requests this space received, oldest first. */
@@ -191,6 +290,7 @@ class ModuleFixture {
     /** The CA certificate (PEM) the fixture's leaf chains to. */
     this.caPem = fixtureCaPem();
     this.routes = new Map();
+    this.upgrades = new Map();
     this.log = [];
     this.sockets = new Set();
     server.on('connection', (socket) => {
@@ -202,6 +302,9 @@ class ModuleFixture {
         if (!res.headersSent) res.writeHead(500);
         res.end();
       });
+    });
+    server.on('upgrade', (req, socket, head) => {
+      this.upgrade(req, socket, head).catch(() => socket.destroy());
     });
   }
 
@@ -226,9 +329,20 @@ class ModuleFixture {
     return this.url(key);
   }
 
+  /**
+   * Takes WebSocket handshakes on `urlPath` (exact, without a query): `answer` is a FixtureSocket
+   * or a handler that makes one per handshake. Returns the path's URL.
+   */
+  serveSocket(urlPath, answer = {}) {
+    const key = normalizePath(urlPath);
+    this.upgrades.set(key, answer);
+    return this.url(key);
+  }
+
   /** Stops serving every path that starts with `prefix`. */
   forget(prefix) {
     for (const key of [...this.routes.keys()]) if (key.startsWith(prefix)) this.routes.delete(key);
+    for (const key of [...this.upgrades.keys()]) if (key.startsWith(prefix)) this.upgrades.delete(key);
   }
 
   /** Every request received whose path starts with `prefix` (default: all), oldest first. */
@@ -280,6 +394,49 @@ class ModuleFixture {
     res.writeHead(response.status ?? (response.redirectTo === undefined ? 200 : 302), headers);
     await writeBody(res, response, recorded.method === 'HEAD', () => closed);
     res.end();
+  }
+
+  async upgrade(req, socket, head) {
+    const target = new URL(req.url ?? '/', 'https://module-fixture');
+    const recorded = {
+      method: req.method ?? 'GET',
+      path: target.pathname,
+      query: target.search,
+      headers: lowerCaseHeaders(req.headers),
+      body: Buffer.alloc(0),
+      at: Date.now(),
+    };
+    this.log.push(recorded);
+    const served = this.upgrades.get(target.pathname);
+    if (served === undefined) {
+      refuseUpgrade(socket, 404, 'not found');
+      return;
+    }
+    const answer = typeof served === 'function' ? await served(recorded) : served;
+    if (answer.status !== undefined && answer.status !== 101) {
+      refuseUpgrade(socket, answer.status, 'refused');
+      return;
+    }
+    const key = recorded.headers['sec-websocket-key'];
+    if (key === undefined || (recorded.headers.upgrade ?? '').toLowerCase() !== 'websocket') {
+      refuseUpgrade(socket, 400, 'WebSocket upgrade required');
+      return;
+    }
+    const offered = (recorded.headers['sec-websocket-protocol'] ?? '')
+      .split(',')
+      .map((entry) => entry.trim())
+      .filter((entry) => entry !== '');
+    const chosen = answer.protocol === undefined ? offered[0] : answer.protocol;
+    const accept = createHash('sha1').update(`${key}${WEBSOCKET_GUID}`).digest('base64');
+    const lines = [
+      'HTTP/1.1 101 Switching Protocols',
+      'Upgrade: websocket',
+      'Connection: Upgrade',
+      `Sec-WebSocket-Accept: ${accept}`,
+    ];
+    if (chosen !== undefined && chosen !== null) lines.push(`Sec-WebSocket-Protocol: ${chosen}`);
+    socket.write(`${lines.join('\r\n')}\r\n\r\n`);
+    echo(socket, head);
   }
 
   /** Stops listening and drops every open connection. */

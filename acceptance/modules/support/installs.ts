@@ -19,7 +19,7 @@ import { expect, type APIRequestContext } from '@playwright/test';
 import { call, isRecord, resourceOf, show, until, type ApiResult, type Client, type Resource } from './api';
 import { assertionOf, jwksUrl, moduleIssuer, verifyCall, type JsonWebKey } from './module-call';
 import type { FixtureHandler, FixtureResponse, FixtureSpace, ModuleFixture, RecordedRequest } from './module-fixture.mjs';
-import { fetchVersion, publishModule, storedOf, VERSIONS, type Json, type ModuleOptions, type Published } from './modules';
+import { fetchVersion, publishModule, storedOf, VERSIONS, type Json, type ModuleOptions, type Published, type TreeFile } from './modules';
 
 export const INSTALLS = '/api/tenant-modules';
 export const PLANS = '/api/tenant-module-plans';
@@ -280,10 +280,18 @@ export interface InstallOptions {
   readonly grants: readonly ObjectGrant[];
   /** Answers every notice the stack sends to the module (default: `200 {}`). */
   readonly onCall?: FixtureHandler;
+  /** System permissions the admin consents to besides `API_ACCESS` (spec p4/02 C15a `system`). */
+  readonly system?: readonly string[];
+  /** Package files besides `package.json` (spec p4/06: `module-routes.json`). */
+  readonly packageFiles?: readonly TreeFile[];
+  /** The module id (default: a fresh `acc-…`). */
+  readonly id?: string;
 }
 
 export interface FixtureInstall {
   readonly installId: string;
+  /** The module's id: its routes live under `/{slug}/modules/{moduleId}` (spec p4/06). */
+  readonly moduleId: string;
   /** The install's `SERVICE` user (spec p4/02 C14). */
   readonly principalId: string;
   /** The fixture space the module is served from. */
@@ -333,14 +341,16 @@ export async function installFixtureModule(
 ): Promise<FixtureInstall> {
   options.space.serve('lifecycle', options.onCall ?? ACKNOWLEDGE);
   const published = publishWithBaseUrl(fixture, options.space, {
-    manifest: (manifest) => ({ ...manifest, permissions: permissionsOf(options.grants) }),
+    id: options.id,
+    packageFiles: options.packageFiles,
+    manifest: (manifest) => ({ ...manifest, permissions: permissionsOf(options.grants, options.system) }),
   });
   const versionId = await storeVersion(request, client, published);
   const installId = await installVersion(request, client, versionId);
   const install = await awaitInstall(request, client, installId, (a) => a.status === 'active' && noticesSettled(a));
   const principalId = relatedId(install, 'principal');
   expect(principalId, `install ${installId} names no principal`).not.toBeNull();
-  return { installId, principalId: principalId as string, space: options.space, versionId };
+  return { installId, moduleId: published.id, principalId: principalId as string, space: options.space, versionId };
 }
 
 /** Enables or disables an install, and waits until the API reports it and its notice settled. */

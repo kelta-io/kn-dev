@@ -8,7 +8,7 @@
     "acceptance/edge": 12,
     "acceptance/identity": 16,
     "acceptance/metadata-contract": 10,
-    "acceptance/modules": 6,
+    "acceptance/modules": 7,
     "acceptance/platform": 25,
     "acceptance/ui": 36,
     "acceptance/ui-runtime": 9

@@ -49,7 +49,7 @@ fresh volumes, on one pinned `distribution.yaml` (→ The gate).
 | 03 | Install, consent, upgrade, uninstall (security): `tenant-modules` as a resource (install a registered version or any module by URL (Q1), enable, disable, status); the install plan (what the package adds, the permissions the principal gets, egress hosts, credential reads, required ports, settings), consent, and apply through Phase 2's plan/apply engine with provenance `module:<id>@<version>`; an upgrade plans the new package against provenance and keeps every tenant edit, and asks consent again when grants widen; the uninstall plan (what is removed, what data stays) | kn-core, kn-protocol, kn-dev | `core.modules.install-plan`, `core.modules.registry` (tenant half) | 01, 02 | [🟡 Spec reviewed](03-install-consent.md) |
 | 04 | Invocation: `actions[]` as `flow-tools` rows of kind `module` (spec p3 design call 4); async actions (`202` and a task token, the run waits on spec p3/08's signal); `schedules` as `scheduled-jobs` of a module job type (spec p3/01's job port, generalized); resolved settings sent on every call (spec p1/04 C21); credential reads declared in the manifest (spec p3/05); the per-module egress allowlist (`kn-egress`); enforced timeouts; health and a breaker whose state every replica shares (`DEGRADED`) | kn-core, kn-protocol, kn-dev | `core.modules.invocation` (calls half) | 03 | — |
 | 05 | Events to and from modules: an install's subscriptions to `event-types` entries and record events, delivered at least once by a work consumer per install with backoff, dead letters listed and replayed through `kn events dead`; events a module publishes become `event-types` entries owned by the module, so spec p3/09's triggers start flows on them | kn-core, kn-protocol, kn-dev | `core.modules.event-delivery` | 03 | — |
-| 06 | Module routes through the edge (security): a module's routes and inbound webhooks are `edge_route` rows owned by `module:<id>`, from its package, each with a declared permission or `public` (today's module routes declare none); the edge's upstreams come from the registry, not fixed fields (`kn-routes`' closed `Service` enum opens); SSE and WebSocket pass-through; the public webhook route hands the raw body and headers to the module, which verifies its provider's signature | kn-edge, kn-core, kn-sdk-rust, kn-dev | `core.modules.invocation` (routes half) | 01, 02 | — |
+| 06 | Module routes through the edge (security): a module's routes and inbound webhooks come from its package's `module-routes.json`, owned by `module:<id>`, each with a declared permission or `public` (today's module routes declare none); the edge matches them per tenant from its tenant document and routes them to core, which checks them again and makes the signed module call, so the edge has no module upstream and `kn-routes`' `Service` enum stays closed (spec 06 D1); SSE and WebSocket pass through; the public webhook route hands the raw body and headers to the module, which verifies its provider's signature | kn-edge, kn-core, kn-sdk-rust, kn-protocol, kn-dev | `core.modules.invocation` (routes half) | 01, 02, 03 | [06-module-routes.md](06-module-routes.md) |
 | 07 | Ports between modules, and kn-notify on v2: `provides[]` / `requires[]` (install blocks on an unmet required port), core brokers a port call to its provider as the caller's principal; kn-notify gets a manifest and its package comes from it (no vendored copy in kn-core), `notify.send` and the `notify.email` tool become its declared port and action, and its internal calls move from `KN_INTERNAL_TOKEN` to signed calls (02); the shared token then serves only system modules | kn-core, kn-notify, kn-protocol, kn-dev | — (generalizes spec p3/10's port) | 04 | — |
 | 08 | Module UI (security, kn-shell `src/boot/**`): the bundle fetched with its version (01), `sha256`-checked and kept in a content-addressed blob store, served immutable at `/ui/modules/{id}/{sha}/`; a registered module's UI runs same-origin; module entries in the import map through `GET /api/ui/manifest`; `registerComponent` in `@kn/shell-api`, so module components join the component catalog with their descriptors and are placeable in views; `@kn/shell-api` and `@kn/mfe-vite` move to kn-sdk-web and are published for module authors | kn-shell, kn-sdk-web, kn-core, kn-protocol, kn-dev | `core.modules.ui-bundles`, `sdk.plugin-sdk` | 01, 03 | [🟡 Spec reviewed](08-module-ui.md) |
 | 09 | Modules pages: the platform registry, the tenant's available and installed modules, the install plan and consent dialog, a module's detail (health, actions, provisioned resources, dead letters), enable, disable, upgrade and uninstall, all as seeded views of the setup bundle (spec p2/41) | kn-shell, kn-sdk-web, kn-core, kn-dev | `core.modules.registry` (UI) | 03, 05, 08 | — |
@@ -74,8 +74,8 @@ needs the wire shapes of 04–06; billing (12, 13) needs the SDK and every capab
 | Wave | Slices | Can start when |
 |---|---|---|
 | 1 | 01, 02, 11 (its WIT world and runtime need only 01's capability shape: start after 01's spec) | now |
-| 2 | 03 (01, 02), 06 (01, 02), 08 (01; its install step lands with 03) | as soon as its slices in brackets are built |
-| 3 | 04 (03), 05 (03), 09 (03, 05, 08), 14 (08) | as above |
+| 2 | 03 (01, 02), 08 (01; its install step lands with 03) | as soon as its slices in brackets are built |
+| 3 | 04 (03), 05 (03), 06 (03: its routes are an install's, spec 06 C5), 09 (03, 05, 08), 14 (08) | as above |
 | 4 | 07 (04), 10 (04, 05, 06) | as above |
 | 5 | 12 (03–06, 08, 10) | as above |
 | 6 | 13 (07, 12) | as above |
@@ -147,7 +147,9 @@ reason.
 7. **Module routes are edge routes the module owns.** Each declares a permission the edge checks,
    or is `public` (an inbound webhook, which the module verifies). Streaming passes through. A
    route under the module's prefix only; no legacy mounts (Guiding rule 1: no external path to
-   keep).
+   keep). Spec [06](06-module-routes.md) builds it: routes are per install, served from the edge's
+   tenant document, and core makes the module call (the one signer, spec 02), so the edge never
+   connects to a module.
 8. **Module UI is a pinned bundle served by the platform**, same-origin like the setup bundle
    (spec p2/09a), from a content-addressed blob store behind a port: a Postgres table first, kn-files'
    object storage when Phase 5 brings it. Same-origin UI is for registered versions only, whose
@@ -200,7 +202,7 @@ module needs it; the seam that keeps it cheap is named.
 | Module dead letter, `kn.config.tenant-modules.changed` (spec p1/05) | 03, 05 |
 | `SERVICE` principals and their run-as binding (specs p1/06, p2/01, p2/25) | 02 |
 | Module hooks on writes (spec p1/08) | 11 (design call 6) |
-| The module host as the second route writer (spec p1/10) | 06 |
+| The module host as the second route writer (spec p1/10) | 06 (per-install routes in the tenant document, not `edge_route` rows; spec 06 C8, C12) |
 | `sdk.plugin-sdk` → `@kn/shell-api` (spec p1/11) | 08 |
 | The platform module registry and `distribution.yaml` (spec p1/12) | 01 |
 | Module permissions and quotas (specs p2/04, p2/06) | 03, 13 |

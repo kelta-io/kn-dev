@@ -57,7 +57,7 @@ Test kinds linked from `tests`:
 | router-goldens | 120 | 120 (100%) |
 | ci-scripts | 34 | 34 (100%) |
 | reference-tests | 744 | 740 (99%) |
-| acceptance-tests | 182 | 180 (99%) |
+| acceptance-tests | 183 | 181 (99%) |
 
 ## Per area
 
@@ -478,7 +478,7 @@ Every port/change row gets its tests with the slice spec that builds it (`ROADMA
 | `p4/03` | 2 | written |
 | `p4/04` | 1 | listed |
 | `p4/05` | 1 | listed |
-| `p4/06` | 1 | listed |
+| `p4/06` | 1 | written |
 | `p4/08` | 2 | written |
 | `p4/09` | 1 | listed |
 | `p4/12` | 2 | listed |
