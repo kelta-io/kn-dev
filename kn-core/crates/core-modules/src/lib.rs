@@ -13,7 +13,8 @@
 //!   ([`plan`]), the uninstall's removals ([`uninstall`]), the derived status ([`status`]), the
 //!   contributors ([`contributors`]) and the install instruments ([`metrics`]).
 //! - Spec p4/06: the routes file's checks at fetch ([`package`]), the routes contributor
-//!   ([`contributors::routes`]) and the table of an install's derived routes ([`routes`]).
+//!   ([`contributors::routes`]) and the table of an install's derived routes ([`routes`]); the
+//!   route call ([`call::RouteCall`]) and what a module's answer becomes ([`route_answer`]).
 
 pub mod actions;
 pub mod admission;
@@ -33,6 +34,7 @@ pub mod package;
 pub mod plan;
 pub mod principals;
 pub mod ring;
+pub mod route_answer;
 pub mod routes;
 pub mod seed;
 pub mod settings;

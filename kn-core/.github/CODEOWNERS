@@ -26,3 +26,5 @@
 /crates/kn-core/src/record_tools.rs   @cklinker
 /crates/kn-core/src/record_tools/     @cklinker
 /crates/kn-core/src/edge/internal.rs  @cklinker
+/crates/kn-core/src/module_routes.rs  @cklinker
+/crates/kn-core/src/module_routes/    @cklinker

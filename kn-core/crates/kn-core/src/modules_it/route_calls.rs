@@ -1,0 +1,135 @@
+//! Spec p4/06 C13–C17, C21: the route proxy's checks, the call, the answer, the limits.
+
+use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
+
+use crate::authz_it::module_installs::route_calls as cases;
+
+#[sqlx::test(migrations = false)]
+async fn checks_run_in_order_before_any_call(pool: PgPoolOptions, connect: PgConnectOptions) {
+    cases::checks_run_in_order_before_any_call(pool, connect).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn caps_are_taken_before_the_read_and_the_body(pool: PgPoolOptions, connect: PgConnectOptions) {
+    cases::caps_are_taken_before_the_read_and_the_body(pool, connect).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_declared_length_over_the_cap_is_413_before_reading(pool: PgPoolOptions, connect: PgConnectOptions) {
+    cases::a_declared_length_over_the_cap_is_413_before_reading(pool, connect).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn buffered_bytes_past_the_budget_are_module_busy(pool: PgPoolOptions, connect: PgConnectOptions) {
+    cases::buffered_bytes_past_the_budget_are_module_busy(pool, connect).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_slow_body_is_408(pool: PgPoolOptions, connect: PgConnectOptions) {
+    cases::a_slow_body_is_408(pool, connect).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_service_principal_is_refused(pool: PgPoolOptions, connect: PgConnectOptions) {
+    cases::a_service_principal_is_refused(pool, connect).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_disable_committed_after_the_edge_matched_is_404(pool: PgPoolOptions, connect: PgConnectOptions) {
+    cases::a_disable_committed_after_the_edge_matched_is_404(pool, connect).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn api_access_and_the_permission_are_checked_again(pool: PgPoolOptions, connect: PgConnectOptions) {
+    cases::api_access_and_the_permission_are_checked_again(pool, connect).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn encoded_slashes_are_400(pool: PgPoolOptions, connect: PgConnectOptions) {
+    cases::encoded_slashes_are_400(pool, connect).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn url_is_the_base_routes_rest_and_raw_query(pool: PgPoolOptions, connect: PgConnectOptions) {
+    cases::url_is_the_base_routes_rest_and_raw_query(pool, connect).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn binary_body_is_sent_byte_for_byte(pool: PgPoolOptions, connect: PgConnectOptions) {
+    cases::binary_body_is_sent_byte_for_byte(pool, connect).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn required_routes_forward_only_the_allowlist(pool: PgPoolOptions, connect: PgConnectOptions) {
+    cases::required_routes_forward_only_the_allowlist(pool, connect).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn public_routes_forward_all_but_the_denylist(pool: PgPoolOptions, connect: PgConnectOptions) {
+    cases::public_routes_forward_all_but_the_denylist(pool, connect).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn route_claim_url_and_client_only_on_public_routes(pool: PgPoolOptions, connect: PgConnectOptions) {
+    cases::route_claim_url_and_client_only_on_public_routes(pool, connect).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn caller_only_on_required_routes(pool: PgPoolOptions, connect: PgConnectOptions) {
+    cases::caller_only_on_required_routes(pool, connect).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn content_length_over_the_cap_is_502(pool: PgPoolOptions, connect: PgConnectOptions) {
+    cases::content_length_over_the_cap_is_502(pool, connect).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_body_over_the_cap_is_cut(pool: PgPoolOptions, connect: PgConnectOptions) {
+    cases::a_body_over_the_cap_is_cut(pool, connect).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn deadline_before_and_after_the_head(pool: PgPoolOptions, connect: PgConnectOptions) {
+    cases::deadline_before_and_after_the_head(pool, connect).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn caps_answer_module_busy(pool: PgPoolOptions, connect: PgConnectOptions) {
+    cases::caps_answer_module_busy(pool, connect).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn public_calls_cannot_take_the_tenants_other_slots(pool: PgPoolOptions, connect: PgConnectOptions) {
+    cases::public_calls_cannot_take_the_tenants_other_slots(pool, connect).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn unreachable_reasons(pool: PgPoolOptions, connect: PgConnectOptions) {
+    cases::unreachable_reasons(pool, connect).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn no_error_names_the_module_address(pool: PgPoolOptions, connect: PgConnectOptions) {
+    cases::no_error_names_the_module_address(pool, connect).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn metrics_carry_no_tenant_or_module_label(pool: PgPoolOptions, connect: PgConnectOptions) {
+    cases::metrics_carry_no_tenant_or_module_label(pool, connect).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn spans_carry_no_query_body_or_header_value(pool: PgPoolOptions, connect: PgConnectOptions) {
+    cases::spans_carry_no_query_body_or_header_value(pool, connect).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn no_token_on_ws(pool: PgPoolOptions, connect: PgConnectOptions) {
+    cases::no_token_on_ws(pool, connect).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn an_open_breaker_refuses_before_any_call(pool: PgPoolOptions, connect: PgConnectOptions) {
+    cases::an_open_breaker_refuses_before_any_call(pool, connect).await;
+}

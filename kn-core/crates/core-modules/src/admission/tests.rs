@@ -142,6 +142,8 @@ fn notices_and_probes_skip_admission() {
         CallKind::ScheduleRun,
         CallKind::EventDelivery,
         CallKind::Provides,
+        CallKind::Route,
+        CallKind::RouteSocket,
     ];
     for kind in CallKind::ALL {
         let skips = matches!(

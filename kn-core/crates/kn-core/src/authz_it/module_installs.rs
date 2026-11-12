@@ -18,6 +18,7 @@ use super::module_calls::{Answer, StandIn, https_module_on, identity, token_answ
 use super::*;
 use crate::testing::{Served, ServedRoutes, https_routes};
 
+pub(crate) mod route_calls;
 pub(crate) mod routes;
 
 const VERSIONS: &str = "module-versions";
@@ -81,6 +82,15 @@ struct Fixture {
 
 impl Fixture {
     async fn new(pool: PgPoolOptions, connect: PgConnectOptions, settings: &[(&str, &str)]) -> Self {
+        Self::build(pool, connect, settings, false).await
+    }
+
+    /// [`Self::new`] on a NATS server of its own, which a test may restart.
+    async fn private(pool: PgPoolOptions, connect: PgConnectOptions, settings: &[(&str, &str)]) -> Self {
+        Self::build(pool, connect, settings, true).await
+    }
+
+    async fn build(pool: PgPoolOptions, connect: PgConnectOptions, settings: &[(&str, &str)], private: bool) -> Self {
         let files: ServedRoutes = Arc::new(Mutex::new(HashMap::new()));
         let (files_port, _) = https_routes(files.clone()).await;
         let ip = local_address();
@@ -96,7 +106,7 @@ impl Fixture {
         all.extend_from_slice(settings);
         let url = url::Url::parse(&format!("http://127.0.0.1:{}", identity.port)).unwrap();
         let lookup = core_modules::call::SharedLookup(Arc::new(Resolves(ip)));
-        let h = Harness::with_module_calls(pool, connect, &all, url, lookup).await;
+        let h = Harness::with_module_calls_on(pool, connect, &all, url, lookup, private).await;
         Self {
             h,
             files_port,

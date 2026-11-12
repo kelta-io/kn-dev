@@ -308,3 +308,24 @@ carries a private member or an envelope.
 
 Plan blockers and warnings, and `lastError`'s notice codes (`MODULE_NOTICE_REFUSED` with
 `meta.status`, `MODULE_NOTICE_UNDELIVERED`), are kn-dev spec p4/03 Annex D's.
+
+The module route proxy (`/{slug}/modules/**`, kn-dev spec p4/06 C13–C17; JSON:API error documents
+although the route is outside `/api`):
+
+| Status | `code` | When |
+|---|---|---|
+| 401 | `UNAUTHORIZED` | No verified assertion; a `required` route's caller is not `ACTIVE`; a stream without the access token's claims |
+| 403 | `FORBIDDEN` | `amr` `service` on any module route; a caller without `API_ACCESS` or the route's permission |
+| 400 | `INVALID_PATH` | A rest holding `%2F` or `%5C`; a path or query that cannot be signed as it would be sent |
+| 404 | `NOT_FOUND` | No `active` install of the module, or no route for the path and method |
+| 415 | `CONTENT_ENCODING_UNSUPPORTED` | A request `Content-Encoding` other than `identity` |
+| 413 | `PAYLOAD_TOO_LARGE` | A body over the route's cap |
+| 408 | `REQUEST_TIMEOUT` | The request body did not arrive within the route's `timeoutMs` |
+| 503 | `MODULE_BUSY` (`Retry-After: 1`) | A call, public-call, stream or buffered-bytes cap is reached |
+| 503 | `MODULE_UNAVAILABLE` (`Retry-After`) | The install's breaker is open (kn-dev spec p4/04 C27) |
+| 503 | `MODULE_SIGNING_UNAVAILABLE`, `MODULE_TOKEN_UNAVAILABLE` (`Retry-After: 1`) | The call cannot be signed, or no principal token |
+| 504 | `MODULE_TIMEOUT` | No status line (or handshake) within the route's `timeoutMs` |
+| 502 | `MODULE_UNREACHABLE` (`meta.reason`: `CONNECT`, `TLS`, `BLOCKED`, `RESET`) | The call could not be made |
+| 502 | `MODULE_ERROR` (`meta.status`) | The module answered `5xx` |
+| 502 | `MODULE_CALL_REFUSED` | The module answered `401` on a `required` route |
+| 502 | `MODULE_RESPONSE_INVALID` (`meta.reason`: `STATUS`, `CONTENT_TYPE`, `CONTENT_ENCODING`, `TOO_LARGE`, `HANDSHAKE`) | The module's answer cannot be passed on |

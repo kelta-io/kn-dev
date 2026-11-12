@@ -109,7 +109,19 @@ pub(super) struct StandIn {
     pub(super) port: u16,
     pub(super) seen: Arc<Mutex<Vec<Seen>>>,
     pub(super) answer: Arc<Mutex<Answer>>,
+    /// Takes over the connection of each request it claims (kn-dev spec p4/06's route calls: a
+    /// stream, a socket, a raw answer), after the request is recorded.
+    pub(super) script: Arc<Mutex<Option<Script>>>,
 }
+
+/// The module's TLS connection, as a script gets it.
+pub(super) type ModuleStream = tokio_rustls::server::TlsStream<tokio::net::TcpStream>;
+
+/// A scripted answer: `None` leaves the request to [`StandIn::answer`].
+pub(super) type Script = Arc<dyn Fn(&Seen) -> Option<Scripted> + Send + Sync>;
+
+/// What a script does with a claimed connection.
+pub(super) type Scripted = Box<dyn FnOnce(ModuleStream) -> BoxFuture<'static, ()> + Send>;
 
 impl StandIn {
     pub(super) fn requests(&self) -> Vec<Seen> {
@@ -166,6 +178,7 @@ pub(super) async fn https_module_on(ip: IpAddr, answer: Answer) -> StandIn {
         port: listener.local_addr().unwrap().port(),
         seen: Arc::default(),
         answer: Arc::new(Mutex::new(answer)),
+        script: Arc::default(),
     };
     let serving = stand_in.clone();
     tokio::spawn(async move {
@@ -178,7 +191,12 @@ pub(super) async fn https_module_on(ip: IpAddr, answer: Answer) -> StandIn {
                 let Some(seen) = read_request(&mut tls).await else {
                     return;
                 };
+                let scripted = serving.script.lock().unwrap().as_ref().and_then(|script| script(&seen));
                 serving.seen.lock().unwrap().push(seen);
+                if let Some(scripted) = scripted {
+                    scripted(tls).await;
+                    return;
+                }
                 let answer = serving.answer.lock().unwrap().clone();
                 tokio::time::sleep(answer.delay).await;
                 let _ = tls.write_all(answer.render().as_bytes()).await;
@@ -196,6 +214,7 @@ pub(super) async fn identity(answer: Answer) -> StandIn {
         port: listener.local_addr().unwrap().port(),
         seen: Arc::default(),
         answer: Arc::new(Mutex::new(answer)),
+        script: Arc::default(),
     };
     let serving = stand_in.clone();
     tokio::spawn(async move {
@@ -511,7 +530,7 @@ async fn the_token_goes_only_on_calls_that_may_use_the_api(pool: PgPoolOptions, 
         calls.send(&install(&base), action(kind), limits()).await.unwrap();
     }
     let with: Vec<Seen> = module.requests().into_iter().skip(3).collect();
-    assert_eq!(with.len(), 7);
+    assert_eq!(with.len(), 8);
     assert!(with.iter().all(|s| s.header("kn-access-token").is_some()));
 }
 

@@ -172,6 +172,11 @@ GET /{slug}/api/admin/module-signing-keys/{id}
 GET /{slug}/api/admin/module-signing-key-rotations
 POST /{slug}/api/admin/module-signing-key-rotations
 GET /{slug}/api/admin/module-signing-key-rotations/{id}
+GET /{slug}/modules/{*rest}
+POST /{slug}/modules/{*rest}
+PUT /{slug}/modules/{*rest}
+PATCH /{slug}/modules/{*rest}
+DELETE /{slug}/modules/{*rest}
 POST /{slug}/api/formula-checks
 GET /{slug}/api/{collection}
 POST /{slug}/api/{collection}

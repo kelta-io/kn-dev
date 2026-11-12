@@ -1,0 +1,1114 @@
+//! The module route proxy (kn-dev spec p4/06 C13–C21). **Security path** (CODEOWNERS; kn-dev
+//! CLAUDE.md rule 10): module-host code.
+//!
+//! `/{slug}/modules/{moduleId}{rest}` is core's side of a module route. The edge matched the
+//! request against the tenant document's `moduleRoutes`, checked the credential and the route's
+//! permission, and forwarded it here like any route. Core checks again, from the database at the
+//! moment of the call (the edge's document may lag a disable by its reload, and disable is the
+//! kill switch), and makes the signed module call through [`core_modules::call::CallClient`]. In
+//! this order, and nothing is called before the last check passes:
+//!
+//! 1. The `Kn-Assertion` verifies (the gate); a module's principal token (`amr` `service`) is
+//!    `403`.
+//! 2. A rest holding `%2F` or `%5C` is `400 INVALID_PATH`.
+//! 3. The replica's and the tenant's in-flight caps are taken (`503 MODULE_BUSY`), held to the
+//!    call's end.
+//! 4. One short read transaction: the `active` install of the module and the route matching the
+//!    rest and the method, else `404`.
+//! 5. A `required` route: the caller is `ACTIVE` and holds `API_ACCESS` and the route's
+//!    permission (`403`). A `public` route: the tenant's public cap is taken too.
+//! 6. A request `Content-Encoding` other than `identity` is `415`.
+//! 7. The body: a declared length over the cap is `413` before a byte is read; the cap's bytes
+//!    are reserved from the replica's budget (`503`); the body is read under the route's timeout
+//!    (`408`) and up to the cap (`413`).
+//! 8. Slice p4/04's call admission ([`core_modules::admission::admit`]): an open breaker is
+//!    `503 MODULE_UNAVAILABLE`. The call's outcome then counts for the breaker as p4/04 C29 has
+//!    it: no usable answer or a `5xx` is a failure, a `4xx` is the caller's.
+//! 9. The call: [`RouteCall`], then [`core_modules::route_answer`] decides what of the module's
+//!    answer reaches the caller, and the body streams.
+//!
+//! An `sse` route's `2xx` and a `ws` route's socket are **streams** ([`streams`]): they end with
+//! what admitted them. Core's own errors are JSON:API error documents; none carries the module's
+//! address, its body or a header value.
+
+pub(crate) mod caps;
+pub(crate) mod headers;
+pub(crate) mod metrics;
+pub(crate) mod socket;
+pub mod streams;
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use axum::body::{Body, Bytes};
+use axum::extract::ws::WebSocketUpgrade;
+use axum::extract::ws::rejection::WebSocketUpgradeRejection;
+use axum::extract::{FromRef, State};
+use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
+use axum::response::Response;
+use core_api::ApiError;
+use core_api::records::Gate as _;
+use core_authz::RecordGate;
+use core_authz::records::{Identity, RecordCaller};
+use core_modules::admission::{self, InstallCall};
+use core_modules::api::ModulesState;
+use core_modules::call::{CallClient, CallError, Install, PUBLIC_BASE_URL, RouteCall};
+use core_modules::health::{self, Count};
+use core_modules::route_answer::{self, Invalid, Refused, Rules};
+use core_modules::routes::Served;
+use core_settings::api::RequestHead;
+use futures::StreamExt as _;
+use kn_db::Db;
+use kn_egress::{BodyStream, EgressError, StreamLimits, Streamed};
+use kn_jose::call::{Caller, RouteClaim};
+use kn_routes::{Auth, Kind, Route};
+use kn_service::{RequestId, Routes};
+use kn_settings::{Settings, View};
+use serde_json::{Map, Value, json};
+use tokio::sync::mpsc;
+use tokio::time::Instant;
+
+use self::caps::{Budget, Limiter, Reservation, Slot};
+use self::metrics::Metrics;
+use self::streams::{API_ACCESS, Admitted, End, Registration, Streams};
+
+/// Core's route: everything below a tenant's `modules` segment.
+pub const PATH: &str = "/{slug}/modules/{*rest}";
+
+/// `modules.routes.*` (C22), each read from the platform's settings per call: a value changes
+/// only through `ConfigChanged` (rule 3, the settings follower).
+pub mod keys {
+    /// The largest request body of any route.
+    pub const MAX_BODY_BYTES: &str = "modules.routes.max-body-bytes";
+    /// An `http` answer's cap.
+    pub const MAX_RESPONSE_BYTES: &str = "modules.routes.max-response-bytes";
+    /// The media types a module may answer with.
+    pub const RESPONSE_MEDIA_TYPES: &str = "modules.routes.response-media-types";
+    /// The longest silence of a stream.
+    pub const STREAM_IDLE_TIMEOUT_MS: &str = "modules.routes.stream-idle-timeout-ms";
+    /// The longest life of a stream.
+    pub const STREAM_MAX_SECONDS: &str = "modules.routes.stream-max-seconds";
+    /// The largest socket message.
+    pub const WS_MAX_MESSAGE_BYTES: &str = "modules.routes.ws-max-message-bytes";
+    /// Route calls in flight on this replica.
+    pub const MAX_IN_FLIGHT: &str = "modules.routes.max-in-flight";
+    /// Route calls in flight of one tenant.
+    pub const MAX_IN_FLIGHT_PER_TENANT: &str = "modules.routes.max-in-flight-per-tenant";
+    /// `public` route calls in flight of one tenant, within its calls.
+    pub const MAX_IN_FLIGHT_PUBLIC_PER_TENANT: &str = "modules.routes.max-in-flight-public-per-tenant";
+    /// Open streams on this replica.
+    pub const MAX_STREAMS: &str = "modules.routes.max-streams";
+    /// Open streams of one tenant.
+    pub const MAX_STREAMS_PER_TENANT: &str = "modules.routes.max-streams-per-tenant";
+    /// Request body bytes being read and held on this replica.
+    pub const MAX_BUFFERED_BYTES: &str = "modules.routes.max-buffered-bytes";
+}
+
+/// The default of `modules.routes.response-media-types`, when the setting does not read.
+const MEDIA_TYPES: [&str; 11] = [
+    "application/json",
+    "application/*+json",
+    "text/event-stream",
+    "text/plain",
+    "text/csv",
+    "application/pdf",
+    "application/octet-stream",
+    "image/png",
+    "image/jpeg",
+    "image/gif",
+    "image/webp",
+];
+
+/// A refusal of the proxy: the error document and, for a `503`, `Retry-After: 1`.
+pub(crate) struct Refusal {
+    error: ApiError,
+    retry: bool,
+}
+
+impl Refusal {
+    fn new(status: StatusCode, code: &str, detail: &str) -> Self {
+        Self {
+            error: ApiError::new(status, code, detail),
+            retry: false,
+        }
+    }
+
+    fn meta(mut self, key: &str, value: Value) -> Self {
+        let mut meta = Map::new();
+        meta.insert(key.to_owned(), value);
+        self.error = self.error.with_meta(meta);
+        self
+    }
+
+    fn retry(mut self) -> Self {
+        self.retry = true;
+        self
+    }
+
+    fn not_found() -> Self {
+        Self::new(
+            StatusCode::NOT_FOUND,
+            "NOT_FOUND",
+            "No module route matches this request",
+        )
+    }
+
+    fn forbidden() -> Self {
+        Self::new(StatusCode::FORBIDDEN, "FORBIDDEN", "Insufficient permissions")
+    }
+
+    fn invalid_path() -> Self {
+        Self::new(
+            StatusCode::BAD_REQUEST,
+            "INVALID_PATH",
+            "The path cannot be passed to the module",
+        )
+    }
+
+    pub(crate) fn busy() -> Self {
+        Self::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "MODULE_BUSY",
+            "Too many module route calls are open; try again",
+        )
+        .retry()
+    }
+
+    fn too_large(cap: u64) -> Self {
+        ApiError::payload_too_large(cap).into()
+    }
+
+    fn timeout() -> Self {
+        Self::new(
+            StatusCode::GATEWAY_TIMEOUT,
+            "MODULE_TIMEOUT",
+            "The module did not answer in time",
+        )
+    }
+
+    fn unreachable(reason: &str) -> Self {
+        Self::new(
+            StatusCode::BAD_GATEWAY,
+            "MODULE_UNREACHABLE",
+            "The module cannot be called",
+        )
+        .meta("reason", json!(reason))
+    }
+
+    pub(crate) fn invalid(reason: Invalid) -> Self {
+        Self::new(
+            StatusCode::BAD_GATEWAY,
+            "MODULE_RESPONSE_INVALID",
+            "The module's answer cannot be passed on",
+        )
+        .meta("reason", json!(reason.reason()))
+    }
+
+    fn unavailable(code: &str) -> Self {
+        Self::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            code,
+            "The module call cannot be signed now; try again",
+        )
+        .retry()
+    }
+
+    pub(crate) fn code(&self) -> String {
+        self.error.code().to_owned()
+    }
+}
+
+impl From<ApiError> for Refusal {
+    fn from(error: ApiError) -> Self {
+        Self { error, retry: false }
+    }
+}
+
+impl From<Refused> for Refusal {
+    fn from(refused: Refused) -> Self {
+        match refused {
+            Refused::Call => Self::new(
+                StatusCode::BAD_GATEWAY,
+                "MODULE_CALL_REFUSED",
+                "The module refused the platform's call",
+            ),
+            Refused::Error(status) => {
+                Self::new(StatusCode::BAD_GATEWAY, "MODULE_ERROR", "The module failed").meta("status", json!(status))
+            }
+            Refused::Invalid(reason) => Self::invalid(reason),
+        }
+    }
+}
+
+impl From<CallError> for Refusal {
+    /// C17 → Failures. No answer names the module's address.
+    fn from(error: CallError) -> Self {
+        match error {
+            CallError::Signing => Self::unavailable("MODULE_SIGNING_UNAVAILABLE"),
+            CallError::Token => Self::unavailable("MODULE_TOKEN_UNAVAILABLE"),
+            CallError::Invalid | CallError::Egress(EgressError::Request) => Self::invalid_path(),
+            CallError::Egress(EgressError::Timeout) => Self::timeout(),
+            CallError::Egress(EgressError::Blocked(_)) => Self::unreachable("BLOCKED"),
+            CallError::Egress(EgressError::Unreachable) => Self::unreachable("CONNECT"),
+            CallError::Egress(EgressError::Tls) => Self::unreachable("TLS"),
+            CallError::Egress(EgressError::Protocol) => Self::unreachable("RESET"),
+            CallError::Egress(EgressError::TooLarge) => Self::invalid(Invalid::TooLarge),
+        }
+    }
+}
+
+/// The settings of one call.
+#[derive(Clone, Debug)]
+pub(crate) struct Limits {
+    pub(crate) max_body: u64,
+    pub(crate) max_response: u64,
+    pub(crate) media_types: Vec<String>,
+    pub(crate) stream_idle: Duration,
+    pub(crate) stream_max: Duration,
+    pub(crate) ws_max_message: usize,
+    pub(crate) in_flight: u64,
+    pub(crate) in_flight_per_tenant: u64,
+    pub(crate) public_per_tenant: u64,
+    pub(crate) streams: u64,
+    pub(crate) streams_per_tenant: u64,
+    pub(crate) buffered: u64,
+}
+
+impl Limits {
+    /// C22's values, each within its range.
+    pub(crate) fn of(view: &View) -> Self {
+        let media_types: Vec<String> = view
+            .get(keys::RESPONSE_MEDIA_TYPES)
+            .unwrap_or_else(|_| MEDIA_TYPES.map(str::to_owned).to_vec());
+        Self {
+            max_body: view.u64_or(keys::MAX_BODY_BYTES, 4_194_304).clamp(1024, 4_194_304),
+            max_response: view
+                .u64_or(keys::MAX_RESPONSE_BYTES, 16_777_216)
+                .clamp(1024, 67_108_864),
+            media_types,
+            stream_idle: Duration::from_millis(
+                view.u64_or(keys::STREAM_IDLE_TIMEOUT_MS, 300_000)
+                    .clamp(1000, 3_600_000),
+            ),
+            stream_max: Duration::from_secs(view.u64_or(keys::STREAM_MAX_SECONDS, 3600).clamp(60, 86_400)),
+            ws_max_message: usize::try_from(
+                view.u64_or(keys::WS_MAX_MESSAGE_BYTES, 1_048_576)
+                    .clamp(1024, 16_777_216),
+            )
+            .unwrap_or(1_048_576),
+            in_flight: view.u64_or(keys::MAX_IN_FLIGHT, 512).clamp(1, 65_536),
+            in_flight_per_tenant: view.u64_or(keys::MAX_IN_FLIGHT_PER_TENANT, 64).clamp(1, 65_536),
+            public_per_tenant: view.u64_or(keys::MAX_IN_FLIGHT_PUBLIC_PER_TENANT, 16).clamp(1, 65_536),
+            streams: view.u64_or(keys::MAX_STREAMS, 1024).clamp(1, 65_536),
+            streams_per_tenant: view.u64_or(keys::MAX_STREAMS_PER_TENANT, 64).clamp(1, 65_536),
+            buffered: view
+                .u64_or(keys::MAX_BUFFERED_BYTES, 268_435_456)
+                .clamp(4_194_304, 17_179_869_184),
+        }
+    }
+}
+
+struct Inner {
+    gate: RecordGate,
+    db: Db,
+    settings: Settings,
+    calls: Option<CallClient>,
+    modules: Option<ModulesState>,
+    streams: Streams,
+    in_flight: Arc<Limiter>,
+    public: Arc<Limiter>,
+    open: Arc<Limiter>,
+    buffered: Arc<Budget>,
+    metrics: Metrics,
+}
+
+/// The route proxy's state, wired once in `service()`.
+#[derive(Clone)]
+pub struct ModuleRoutes {
+    inner: Arc<Inner>,
+}
+
+impl std::fmt::Debug for ModuleRoutes {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ModuleRoutes").finish_non_exhaustive()
+    }
+}
+
+impl ModuleRoutes {
+    /// The proxy over the record routes' gate, the module call client (`None` in a process that
+    /// makes no module call: every route call is then `503`) and the stream registry.
+    pub fn new(gate: RecordGate, db: Db, settings: Settings, calls: Option<CallClient>, streams: Streams) -> Self {
+        Self {
+            inner: Arc::new(Inner {
+                gate,
+                db,
+                settings,
+                calls,
+                modules: None,
+                streams,
+                in_flight: Arc::default(),
+                public: Arc::default(),
+                open: Arc::default(),
+                buffered: Arc::default(),
+                metrics: Metrics::global(),
+            }),
+        }
+    }
+
+    /// With slice p4/04's call admission and breaker (C13 (8)), over the module host's state.
+    /// Call it before the state is shared.
+    #[must_use]
+    pub fn with_admission(mut self, modules: ModulesState) -> Self {
+        if let Some(inner) = Arc::get_mut(&mut self.inner) {
+            inner.modules = Some(modules);
+        }
+        self
+    }
+
+    /// The stream registry.
+    pub fn streams(&self) -> &Streams {
+        &self.inner.streams
+    }
+
+    /// Route calls in flight on this replica.
+    pub fn in_flight(&self) -> u64 {
+        self.inner.in_flight.open()
+    }
+}
+
+/// Adds the proxy: one handler for every method a module route may declare (`HEAD` arrives on
+/// the `GET` entry).
+pub fn add<S>(routes: Routes<S>) -> Routes<S>
+where
+    S: Clone + Send + Sync + 'static,
+    ModuleRoutes: FromRef<S>,
+{
+    routes
+        .get(PATH, handle)
+        .post(PATH, handle)
+        .put(PATH, handle)
+        .patch(PATH, handle)
+        .delete(PATH, handle)
+}
+
+/// The module id and the rest of a request path: `/{slug}/modules/{moduleId}{rest}`, raw.
+fn split(path: &str) -> Option<(&str, &str)> {
+    let after_slug = path.strip_prefix('/')?.split_once('/')?.1;
+    let below = after_slug.strip_prefix("modules/")?;
+    let (module_id, rest) = match below.find('/') {
+        Some(at) => below.split_at(at),
+        None => (below, ""),
+    };
+    kn_routes::module::is_module_id(module_id).then_some((module_id, rest))
+}
+
+/// C13 (2): an encoded `/` or `\` (either case).
+fn encoded_separator(rest: &str) -> bool {
+    let lower = rest.to_ascii_lowercase();
+    lower.contains("%2f") || lower.contains("%5c")
+}
+
+fn declared_length(headers: &HeaderMap) -> Option<u64> {
+    headers.get(header::CONTENT_LENGTH)?.to_str().ok()?.trim().parse().ok()
+}
+
+/// C13 (6): no `Content-Encoding`, or `identity`.
+fn unencoded(headers: &HeaderMap) -> bool {
+    headers.get_all(header::CONTENT_ENCODING).iter().all(|value| {
+        value
+            .to_str()
+            .is_ok_and(|v| v.split(',').all(|c| matches!(c.trim(), "" | "identity")))
+    })
+}
+
+fn text(headers: &HeaderMap, name: header::HeaderName) -> Option<&str> {
+    headers.get(name).and_then(|value| value.to_str().ok())
+}
+
+/// The route's `timeoutMs`: the derived route holds it as `readMs` less the edge's margin (C3).
+fn timeout_of(route: &Route) -> Duration {
+    let ms = route
+        .timeouts
+        .read_ms
+        .map_or(kn_routes::module::DEFAULT_TIMEOUT_MS, |read| {
+            read.saturating_sub(kn_routes::module::EDGE_READ_MARGIN_MS)
+        });
+    Duration::from_millis(ms.clamp(1, kn_routes::module::MAX_TIMEOUT_MS))
+}
+
+/// What a call holds until it ends.
+pub(crate) struct Held {
+    _call: Slot,
+    _public: Option<Slot>,
+}
+
+/// One admitted route call, after C13 (1)–(8).
+pub(crate) struct Admission {
+    pub(crate) identity: Arc<Identity>,
+    pub(crate) served: Served,
+    pub(crate) key: String,
+    pub(crate) route: Route,
+    pub(crate) rest: String,
+    pub(crate) caller: Option<Caller>,
+    pub(crate) body: Bytes,
+    pub(crate) timeout: Duration,
+    pub(crate) limits: Limits,
+    pub(crate) held: Held,
+    pub(crate) reservation: Reservation,
+    pub(crate) public_base: String,
+    /// What slice p4/04's admission read for the install; `None` without it.
+    pub(crate) install_call: Option<InstallCall>,
+}
+
+impl Admission {
+    pub(crate) fn required(&self) -> bool {
+        self.route.auth != Auth::Public
+    }
+
+    /// What admitted a stream of this call; `None` without the access token's claims (`cexp`,
+    /// `cjti`), which only the edge's `sse` and `ws` routes sign.
+    fn stream(&self, gate: &RecordGate) -> Option<(Admitted, i64)> {
+        let credential = gate.credential(&self.identity)?;
+        let user = gate.subject(&self.identity)?;
+        Some((
+            Admitted {
+                scope: gate.scope(&self.identity),
+                module_id: self.served.module_id.clone(),
+                install: self.served.install_id,
+                key: self.key.clone(),
+                route: self.route.clone(),
+                identity: self.identity.clone(),
+                user,
+                jti: credential.jti,
+            },
+            credential.expires_at,
+        ))
+    }
+}
+
+/// When the access token behind a stream expires, as an instant of this process.
+pub(crate) fn expiry(expires_at: i64) -> Instant {
+    let left = expires_at
+        .saturating_mul(1000)
+        .saturating_sub(kn_revocation::now_ms())
+        .max(0);
+    Instant::now() + Duration::from_millis(u64::try_from(left).unwrap_or(0))
+}
+
+/// The route call of `admission` to its module.
+pub(crate) fn call_of<'a>(
+    admission: &'a Admission,
+    head: &'a RequestHead,
+    path: &'a str,
+    socket: bool,
+    extra: Vec<(header::HeaderName, HeaderValue)>,
+    client: Option<String>,
+) -> RouteCall<'a> {
+    let target = head
+        .uri
+        .path_and_query()
+        .map_or_else(|| head.uri.path(), |target| target.as_str());
+    let mut forwarded = headers::forwarded(&head.headers, !admission.required());
+    forwarded.extend(extra);
+    RouteCall {
+        socket,
+        method: head.method.clone(),
+        path,
+        query: head.uri.query(),
+        body: admission.body.clone(),
+        content_type: text(&head.headers, header::CONTENT_TYPE),
+        idempotency_key: text(&head.headers, header::HeaderName::from_static("idempotency-key")),
+        caller: admission.caller.clone(),
+        route: RouteClaim {
+            key: admission.key.clone(),
+            url: format!("{}{target}", admission.public_base),
+            client,
+        },
+        headers: forwarded,
+        traceparent: None,
+    }
+}
+
+impl ModuleRoutes {
+    /// C13 (1)–(8): the checks before any call. `Err` carries what the metrics count.
+    async fn admit(&self, head: &RequestHead, body: Body) -> Result<Admission, Refusal> {
+        let inner = &self.inner;
+        let gate = &inner.gate;
+        // (1) The assertion, as on every route; never a module's own principal token.
+        let identity = gate.identify(head).await?;
+        if identity.is_service() {
+            return Err(Refusal::forbidden());
+        }
+        // (2) The rest goes on a request line: an encoded separator would not survive it.
+        let (module_id, rest) = split(head.uri.path()).ok_or_else(Refusal::not_found)?;
+        if encoded_separator(rest) {
+            return Err(Refusal::invalid_path());
+        }
+        // (3) The caps, from the assertion's tenant, before anything is read.
+        let tenant = identity.tenant().clone();
+        let platform = inner.settings.platform();
+        let limits = Limits::of(&platform);
+        let call = inner
+            .in_flight
+            .take(tenant.id, limits.in_flight, limits.in_flight_per_tenant)
+            .ok_or_else(Refusal::busy)?;
+        // (4) The install and its served routes, in one short read that ends before the call.
+        let method = kn_routes::Method::parse(head.method.as_str()).ok_or_else(Refusal::not_found)?;
+        let scope = gate.scope(&identity);
+        let mut tx = inner
+            .db
+            .begin_tenant_read(&scope)
+            .await
+            .map_err(|e| ApiError::busy(&e.to_string()))?;
+        let served = core_modules::routes::served_of(&mut tx, module_id)
+            .await
+            .map_err(|e| ApiError::internal(&e))?
+            .ok_or_else(Refusal::not_found)?;
+        let install_call = match &inner.modules {
+            Some(modules) => admission::load(modules, &mut tx, module_id)
+                .await
+                .map_err(|e| ApiError::internal(&e))?,
+            None => None,
+        };
+        let segments: Vec<&str> = head.uri.path().split('/').skip(2).collect();
+        let (key, route) = {
+            let matched = kn_routes::module::find(served.routes.iter().map(|r| &r.route), &segments, method)
+                .ok_or_else(Refusal::not_found)?;
+            let entry = served
+                .routes
+                .iter()
+                .find(|r| r.route.id == matched.id)
+                .ok_or_else(Refusal::not_found)?;
+            (entry.key.clone(), entry.route.clone())
+        };
+        // (5) What the edge checked, again: the caller, `API_ACCESS` and the route's permission.
+        let required = route.auth != Auth::Public;
+        let caller = if required {
+            if gate.subject(&identity).is_none() {
+                return Err(ApiError::unauthorized().into());
+            }
+            let caller = gate.caller(&identity, &mut tx).await?;
+            let permission = route.permission.as_deref().unwrap_or(API_ACCESS);
+            if !gate.permission_result(&caller, API_ACCESS)? || !gate.permission_result(&caller, permission)? {
+                return Err(Refusal::forbidden());
+            }
+            match caller {
+                RecordCaller::User(principal) => Some(Caller {
+                    sub: principal.user_id.to_string(),
+                    user_type: principal.user_type.clone(),
+                    source: None,
+                }),
+                _ => return Err(ApiError::unauthorized().into()),
+            }
+        } else {
+            None
+        };
+        drop(tx);
+        let public = if required {
+            None
+        } else {
+            Some(
+                inner
+                    .public
+                    .take(tenant.id, u64::MAX, limits.public_per_tenant)
+                    .ok_or_else(Refusal::busy)?,
+            )
+        };
+        // (6) The body's hash is signed as received: an encoding is never undone here.
+        if !unencoded(&head.headers) {
+            return Err(Refusal::new(
+                StatusCode::UNSUPPORTED_MEDIA_TYPE,
+                "CONTENT_ENCODING_UNSUPPORTED",
+                "A module route takes an unencoded request body",
+            ));
+        }
+        // (7) The body: the cap before the read, the bytes reserved, the read under the timeout.
+        let timeout = timeout_of(&route);
+        let cap = route
+            .max_body_bytes
+            .unwrap_or(kn_routes::module::DEFAULT_MAX_BODY_BYTES)
+            .min(limits.max_body);
+        if declared_length(&head.headers).is_some_and(|declared| declared > cap) {
+            return Err(Refusal::too_large(cap));
+        }
+        let reservation = inner.buffered.reserve(cap, limits.buffered).ok_or_else(Refusal::busy)?;
+        let read = axum::body::to_bytes(body, usize::try_from(cap).unwrap_or(usize::MAX));
+        let body = match tokio::time::timeout(timeout, read).await {
+            Err(_) => {
+                return Err(Refusal::new(
+                    StatusCode::REQUEST_TIMEOUT,
+                    "REQUEST_TIMEOUT",
+                    "The request body did not arrive in time",
+                ));
+            }
+            Ok(Err(_)) => return Err(Refusal::too_large(cap)),
+            Ok(Ok(body)) => body,
+        };
+        // (8) Slice p4/04's call admission (its C27): the breaker, and the consented base URL.
+        if let Some(call) = &install_call {
+            admission::admit(call).map_err(|refused| match refused {
+                admission::Refusal::NotActive => Refusal::not_found(),
+                admission::Refusal::Degraded { .. } => Refusal::new(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    refused.code(),
+                    "The module is not answering; try again later",
+                )
+                .retry(),
+                admission::Refusal::NotConsented => Refusal::new(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    refused.code(),
+                    "The module cannot be called",
+                ),
+            })?;
+        }
+        let public_base: String = platform.get(PUBLIC_BASE_URL).unwrap_or_default();
+        let public_base = public_base.trim().trim_end_matches('/').to_owned();
+        if public_base.is_empty() {
+            return Err(Refusal::unavailable("MODULE_SIGNING_UNAVAILABLE"));
+        }
+        Ok(Admission {
+            identity: Arc::new(identity),
+            served,
+            key,
+            route,
+            rest: rest.to_owned(),
+            caller,
+            body,
+            timeout,
+            limits,
+            held: Held {
+                _call: call,
+                _public: public,
+            },
+            reservation,
+            public_base,
+            install_call,
+        })
+    }
+
+    /// C13 (9), C14–C19: the call and its answer.
+    async fn call(
+        &self,
+        head: &RequestHead,
+        upgrade: Option<WebSocketUpgrade>,
+        admission: Admission,
+    ) -> Result<Response, Refusal> {
+        let inner = &self.inner;
+        let calls = inner
+            .calls
+            .as_ref()
+            .ok_or_else(|| Refusal::unavailable("MODULE_SIGNING_UNAVAILABLE"))?;
+        let base_url = admission.served.base_url.clone().ok_or_else(Refusal::not_found)?;
+        let tenant = admission.identity.tenant().clone();
+        let install = Install {
+            id: admission.served.install_id,
+            principal: admission.served.principal_id,
+            tenant_id: tenant.id.as_uuid(),
+            tenant_slug: &tenant.slug,
+            base_url: &base_url,
+        };
+        let path = format!("{}{}", kn_jose::call::ROUTES_PATH, admission.rest);
+        let started = Instant::now();
+        match admission.route.kind {
+            Kind::Http => {
+                let client = (!admission.required())
+                    .then(|| inner.gate.client_ip(&admission.identity).map(|ip| ip.to_string()))
+                    .flatten();
+                let call = call_of(&admission, head, &path, false, Vec::new(), client);
+                let limits = StreamLimits {
+                    connect: admission.timeout,
+                    head: admission.timeout,
+                    idle: admission.timeout,
+                    total: Some(admission.timeout),
+                    max_body: admission.limits.max_response,
+                };
+                let answer = calls.send_route(&install, call, limits).await;
+                self.counted(&admission, count_of(answer.as_ref().map(|a| a.status)))
+                    .await;
+                let answer = answer?;
+                let Admission {
+                    route,
+                    limits,
+                    held,
+                    reservation,
+                    timeout,
+                    ..
+                } = admission;
+                drop(reservation);
+                let rules = Rules {
+                    sse: false,
+                    required: route.auth != Auth::Public,
+                    media_types: &limits.media_types,
+                    max_bytes: limits.max_response,
+                };
+                answer_of(answer, rules, started + timeout, held, None, None).await
+            }
+            Kind::Sse => {
+                let (admitted, expires_at) = admission
+                    .stream(&inner.gate)
+                    .ok_or_else(|| Refusal::from(ApiError::unauthorized()))?;
+                let slot = inner
+                    .open
+                    .take(tenant.id, admission.limits.streams, admission.limits.streams_per_tenant)
+                    .ok_or_else(Refusal::busy)?;
+                let call = call_of(&admission, head, &path, false, Vec::new(), None);
+                let limits = StreamLimits {
+                    connect: admission.timeout,
+                    head: admission.timeout,
+                    idle: admission.limits.stream_idle,
+                    total: None,
+                    max_body: u64::MAX,
+                };
+                let answer = calls.send_route(&install, call, limits).await;
+                self.counted(&admission, count_of(answer.as_ref().map(|a| a.status)))
+                    .await;
+                let answer = answer?;
+                let registration = inner.streams.register(admitted).ok_or_else(Refusal::busy)?;
+                let Admission {
+                    limits, held, timeout, ..
+                } = admission;
+                let rules = Rules {
+                    sse: true,
+                    required: true,
+                    media_types: &limits.media_types,
+                    max_bytes: limits.max_response,
+                };
+                let open = Open {
+                    registration,
+                    until: (started + limits.stream_max).min(expiry(expires_at)),
+                    _slot: slot,
+                    metrics: inner.metrics.clone(),
+                };
+                // An answer that is not the event stream is an ordinary one: capped here, since
+                // the stream's own read has no cap.
+                let cap = Some(limits.max_response);
+                answer_of(answer, rules, started + timeout, held, Some(open), cap).await
+            }
+            Kind::Ws => socket::serve(self, head, upgrade, admission, calls, &install, &path).await,
+        }
+    }
+
+    /// Records an admitted call's outcome for the install's breaker (slice p4/04 C28, C29). A
+    /// failed write is logged: the call's own outcome stands.
+    pub(crate) async fn counted(&self, admission: &Admission, count: Count) {
+        let (Some(modules), Some(call)) = (&self.inner.modules, &admission.install_call) else {
+            return;
+        };
+        let scope = self.inner.gate.scope(&admission.identity);
+        let recorded = health::Monitor::new(modules.clone())
+            .record(&scope, health::Subject::of(&call.install), call.had_failures(), count)
+            .await;
+        if let Err(error) = recorded {
+            tracing::warn!(%error, "a module route call's outcome was not recorded for the breaker");
+        }
+    }
+
+    pub(crate) fn open_streams(&self) -> &Arc<Limiter> {
+        &self.inner.open
+    }
+
+    pub(crate) fn gate(&self) -> &RecordGate {
+        &self.inner.gate
+    }
+
+    pub(crate) fn metrics(&self) -> &Metrics {
+        &self.inner.metrics
+    }
+}
+
+/// How a route call counts for the breaker (slice p4/04 C29), from the module's status or why
+/// there is none: a `5xx`, a connection or TLS failure and the deadline are the module's; a `4xx`
+/// is its caller's; a blocked destination or a call never sent is neither.
+pub(crate) fn count_of(sent: Result<StatusCode, &CallError>) -> Count {
+    match sent {
+        Ok(status) if status.is_server_error() => Count::Failure(health::MODULE_STATUS),
+        Ok(status) if status.is_client_error() => Count::Neutral,
+        Ok(_) => Count::Success,
+        Err(CallError::Egress(error @ (EgressError::Unreachable | EgressError::Timeout | EgressError::Tls))) => {
+            Count::Failure(error.code())
+        }
+        Err(_) => Count::Neutral,
+    }
+}
+
+/// An open `sse` stream: its registration, when it must end at the latest, and its slot.
+pub(crate) struct Open {
+    registration: Registration,
+    until: Instant,
+    _slot: Slot,
+    metrics: Metrics,
+}
+
+/// C16: the module's answer as the caller's response, or why it is refused. The body streams
+/// through a task that holds the call's caps until it ends. An ordinary answer is cut (the
+/// response aborted, never completed) past `deadline` or its cap; an event stream (`open`) ends
+/// cleanly with what admitted it.
+pub(crate) async fn answer_of(
+    answer: Streamed,
+    rules: Rules<'_>,
+    deadline: Instant,
+    held: Held,
+    open: Option<Open>,
+    cap: Option<u64>,
+) -> Result<Response, Refusal> {
+    let head = route_answer::head(rules, answer.status, &answer.headers)?;
+    let mut source = answer.body;
+    let mut first = None;
+    if !head.typed {
+        // Without a media type only an empty body may follow.
+        match tokio::time::timeout_at(deadline, next_bytes(&mut source)).await {
+            Err(_) => return Err(Refusal::timeout()),
+            Ok(Some(Err(error))) => return Err(CallError::Egress(error).into()),
+            Ok(Some(Ok(_))) => return Err(Refusal::invalid(Invalid::ContentType)),
+            Ok(None) => {}
+        }
+    } else if !head.stream {
+        // The first chunk before the head goes out, so a module that fails right away is a
+        // `502`, not a cut response.
+        match tokio::time::timeout_at(deadline, next_bytes(&mut source)).await {
+            Err(_) => return Err(Refusal::timeout()),
+            Ok(Some(Err(EgressError::TooLarge))) => return Err(Refusal::invalid(Invalid::TooLarge)),
+            Ok(Some(Err(error))) => return Err(CallError::Egress(error).into()),
+            Ok(Some(Ok(bytes))) => first = Some(bytes),
+            Ok(None) => {}
+        }
+    }
+    let (sender, receiver) = mpsc::channel::<Result<Bytes, std::io::Error>>(8);
+    let stream = head.stream;
+    let open = if stream { open } else { None };
+    let plan = Plan {
+        deadline: (!stream).then_some(deadline),
+        cap: if stream { None } else { cap },
+    };
+    tokio::spawn(pump(source, first, sender, held, plan, open));
+    let body = Body::from_stream(futures::stream::unfold(receiver, |mut receiver| async move {
+        receiver.recv().await.map(|item| (item, receiver))
+    }));
+    let mut response = Response::new(body);
+    *response.status_mut() = head.status;
+    *response.headers_mut() = head.headers;
+    if stream {
+        // An event stream is never buffered on its way out.
+        response
+            .headers_mut()
+            .insert("x-accel-buffering", HeaderValue::from_static("no"));
+    }
+    Ok(response)
+}
+
+/// The next non-empty chunk.
+async fn next_bytes(source: &mut BodyStream) -> Option<Result<Bytes, EgressError>> {
+    loop {
+        match source.next().await {
+            Some(Ok(bytes)) if bytes.is_empty() => {}
+            other => return other,
+        }
+    }
+}
+
+fn cut() -> std::io::Error {
+    std::io::Error::new(std::io::ErrorKind::ConnectionAborted, "the module's answer was cut")
+}
+
+/// An ordinary answer's own bounds, beside the guarded client's.
+struct Plan {
+    deadline: Option<Instant>,
+    cap: Option<u64>,
+}
+
+async fn pump(
+    mut source: BodyStream,
+    first: Option<Bytes>,
+    sender: mpsc::Sender<Result<Bytes, std::io::Error>>,
+    held: Held,
+    plan: Plan,
+    mut open: Option<Open>,
+) {
+    let _held = held;
+    let deadline = plan.deadline;
+    let mut left = plan
+        .cap
+        .map(|cap| cap.saturating_sub(first.as_ref().map_or(0, |b| b.len() as u64)));
+    if let Some(open) = &open {
+        open.metrics.stream(Kind::Sse, 1);
+    }
+    if let Some(first) = first
+        && sender.send(Ok(first)).await.is_err()
+    {
+        return;
+    }
+    let far = Instant::now() + Duration::from_secs(86_400 * 365);
+    let stop_at = match (&open, deadline) {
+        (Some(open), _) => open.until,
+        (None, Some(deadline)) => deadline,
+        (None, None) => far,
+    };
+    loop {
+        let ended = async {
+            match open.as_mut() {
+                Some(open) => open.registration.ended().await,
+                None => std::future::pending::<End>().await,
+            }
+        };
+        tokio::select! {
+            chunk = source.next() => match chunk {
+                Some(Ok(bytes)) => {
+                    if let Some(left) = left.as_mut() {
+                        match left.checked_sub(bytes.len() as u64) {
+                            Some(rest) => *left = rest,
+                            None => {
+                                let _ = sender.send(Err(cut())).await;
+                                break;
+                            }
+                        }
+                    }
+                    if sender.send(Ok(bytes)).await.is_err() {
+                        break;
+                    }
+                }
+                Some(Err(_)) if open.is_none() => {
+                    // Past the cap, the deadline or a reset: the response is never completed.
+                    let _ = sender.send(Err(cut())).await;
+                    break;
+                }
+                // A stream ends by closing the response; the client reconnects.
+                Some(Err(_)) | None => break,
+            },
+            () = tokio::time::sleep_until(stop_at) => {
+                if open.is_none() {
+                    let _ = sender.send(Err(cut())).await;
+                }
+                break;
+            }
+            _ = ended => break,
+            () = sender.closed() => break,
+        }
+    }
+    if let Some(open) = &open {
+        open.metrics.stream(Kind::Sse, -1);
+    }
+}
+
+/// Every method of [`PATH`].
+#[tracing::instrument(
+    name = "module route call",
+    skip_all,
+    fields(kind = tracing::field::Empty, auth = tracing::field::Empty, status = tracing::field::Empty)
+)]
+async fn handle(
+    State(state): State<ModuleRoutes>,
+    request_id: RequestId,
+    head: RequestHead,
+    upgrade: Result<WebSocketUpgrade, WebSocketUpgradeRejection>,
+    body: Body,
+) -> Response {
+    let ctx = core_api::records::context(request_id, &head, &state.inner.settings);
+    let started = std::time::Instant::now();
+    let span = tracing::Span::current();
+    let mut labels = (Kind::Http, Auth::Required);
+    let result = match state.admit(&head, body).await {
+        Ok(admission) => {
+            labels = (admission.route.kind, admission.route.auth);
+            span.record("kind", metrics::kind_label(labels.0));
+            span.record("auth", metrics::auth_label(labels.1));
+            state.call(&head, upgrade.ok(), admission).await
+        }
+        Err(refusal) => Err(refusal),
+    };
+    let (outcome, response) = match result {
+        Ok(response) => (metrics::class(response.status().as_u16()).to_owned(), response),
+        Err(refusal) => {
+            let outcome = refusal.code();
+            let mut response = ctx.error(refusal.error);
+            if refusal.retry {
+                response
+                    .headers_mut()
+                    .insert(header::RETRY_AFTER, HeaderValue::from_static("1"));
+            }
+            (outcome, response)
+        }
+    };
+    span.record("status", response.status().as_u16());
+    state
+        .inner
+        .metrics
+        .call(&outcome, labels.0, labels.1, started.elapsed());
+    tracing::debug!(outcome, "module route call");
+    response
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+
+    #[test]
+    fn the_path_splits_into_the_module_and_the_raw_rest() {
+        assert_eq!(split("/t1/modules/acc-x/plans"), Some(("acc-x", "/plans")));
+        assert_eq!(split("/t1/modules/acc-x"), Some(("acc-x", "")));
+        assert_eq!(split("/t1/modules/acc-x/"), Some(("acc-x", "/")));
+        assert_eq!(split("/t1/modules/acc-x/a%20b/c"), Some(("acc-x", "/a%20b/c")));
+        for no in ["/t1/modules", "/t1/modules/", "/t1/modules/Acc", "/t1/api/x", "/t1"] {
+            assert_eq!(split(no), None, "{no}");
+        }
+    }
+
+    #[test]
+    fn encoded_separators_are_found_in_either_case() {
+        for bad in ["/a%2Fb", "/a%2fb", "/a%5Cb", "/a%5cb"] {
+            assert!(encoded_separator(bad), "{bad}");
+        }
+        assert!(!encoded_separator("/a%20b/c%25"));
+    }
+
+    #[test]
+    fn the_timeout_is_the_route_s_own() {
+        let file = kn_routes::module::check(
+            br#"{"formatVersion":1,"routes":[{"key":"a","path":"/a","methods":["GET"],"auth":"public","timeoutMs":1500}]}"#,
+        )
+        .unwrap();
+        let routes = kn_routes::module::compile("acc-x", &file);
+        assert_eq!(timeout_of(&routes[0]), Duration::from_millis(1500));
+    }
+
+    #[test]
+    fn call_failures_map_to_the_contract() {
+        let code = |error: CallError| {
+            let refusal = Refusal::from(error);
+            (refusal.error.status().as_u16(), refusal.code(), refusal.retry)
+        };
+        assert_eq!(
+            code(CallError::Signing),
+            (503, "MODULE_SIGNING_UNAVAILABLE".into(), true)
+        );
+        assert_eq!(code(CallError::Token), (503, "MODULE_TOKEN_UNAVAILABLE".into(), true));
+        assert_eq!(code(CallError::Invalid), (400, "INVALID_PATH".into(), false));
+        assert_eq!(
+            code(CallError::Egress(EgressError::Timeout)),
+            (504, "MODULE_TIMEOUT".into(), false)
+        );
+        for (error, reason) in [
+            (EgressError::Blocked(kn_egress::Blocked::Address), "BLOCKED"),
+            (EgressError::Unreachable, "CONNECT"),
+            (EgressError::Tls, "TLS"),
+            (EgressError::Protocol, "RESET"),
+        ] {
+            let refusal = Refusal::from(CallError::Egress(error));
+            assert_eq!(refusal.code(), "MODULE_UNREACHABLE");
+            assert_eq!(refusal.error.errors()[0]["meta"]["reason"], reason);
+        }
+        let busy = Refusal::busy();
+        assert_eq!(
+            (busy.error.status().as_u16(), busy.code(), busy.retry),
+            (503, "MODULE_BUSY".into(), true)
+        );
+    }
+
+    #[test]
+    fn metrics_labels_are_outcome_kind_and_auth_only() {
+        let labels = metrics::call_labels("2xx", "http", "public");
+        let keys: Vec<&str> = labels.iter().map(|kv| kv.key.as_str()).collect();
+        assert_eq!(keys, ["outcome", "kind", "auth"]);
+    }
+}

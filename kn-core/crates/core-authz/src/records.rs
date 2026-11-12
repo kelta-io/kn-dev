@@ -111,6 +111,17 @@ impl Identity {
     pub fn slug(&self) -> &str {
         &self.tenant.slug
     }
+
+    /// The URL's tenant, routable when the identity was made.
+    pub fn tenant(&self) -> &Arc<Tenant> {
+        &self.tenant
+    }
+
+    /// Whether the credential is a module's principal token (`amr` `service`, kn-dev spec p4/02):
+    /// the route proxy refuses it on every module route (kn-dev spec p4/06 C13 (1)).
+    pub fn is_service(&self) -> bool {
+        self.amr == Some(kn_service::assertion::Amr::Service)
+    }
 }
 
 /// The assertion's user and the grant read for it in step 2.

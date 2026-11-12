@@ -23,6 +23,7 @@ pub mod flow_records;
 pub mod flow_runs;
 mod lifecycle;
 pub mod migrate;
+pub mod module_routes;
 pub mod module_seed;
 pub mod module_signing;
 pub mod protection;
@@ -329,6 +330,17 @@ pub(crate) fn service_observed(
     // by `ConfigChanged` on `module-signing-keys`.
     let module_rings = core_modules::signing::Rings::new(db.clone(), field_keys.clone());
     let dispatcher = module_rings.follow(dispatcher);
+    // Kn-dev spec p4/06 C20: this replica's open module route streams, checked again after every
+    // other handler applied a change (rule 3), with the realtime socket's revocation view.
+    let module_streams = module_routes::streams::Streams::new(
+        RecordGate::new(auth.clone(), db.clone())
+            .with_authorization(authorization.clone(), settings.clone())
+            .with_security_preparation(preparation.clone()),
+        db.clone(),
+        tenants.clone(),
+        realtime.revocations().clone(),
+    );
+    let dispatcher = module_routes::streams::follow(dispatcher, &registry, &module_streams);
     // Kn-dev spec p4/02 C11, C22: the module call client and its principal-token cache.
     let (module_calls, module_token_invalidations) = match module_signing::calls::client(
         &module_rings,
@@ -529,7 +541,7 @@ pub(crate) fn service_observed(
         settings.clone(),
         internal_token.clone(),
     )
-    .with_calls(module_calls);
+    .with_calls(module_calls.clone());
     let module_rotation = module_signing::rotation_task(
         module_rings.clone(),
         vault_emitter.clone(),
@@ -547,6 +559,18 @@ pub(crate) fn service_observed(
         outbound,
         token: internal_token.clone(),
     })?;
+    // Kn-dev spec p4/06 C13: the module route proxy.
+    let module_route_proxy = module_routes::ModuleRoutes::new(
+        RecordGate::new(auth.clone(), db.clone())
+            .with_authorization(authorization.clone(), settings.clone())
+            .with_security_preparation(preparation.clone()),
+        db.clone(),
+        settings.clone(),
+        module_calls,
+        module_streams.clone(),
+    )
+    .with_admission(modules_state.clone());
+    let module_streams_task = module_streams.task(nats.clone(), settings::broadcast(&settings));
     let state = routes::CoreState::new(
         LayersState::new(
             settings::layers(&db, &tenants),
@@ -597,6 +621,7 @@ pub(crate) fn service_observed(
         config_git,
         modules_state,
         module_signing,
+        module_route_proxy,
     );
     let package_hash = registry.package().hash.clone();
     let body_limit = settings::body_limit(&settings, &tenants);
@@ -762,6 +787,7 @@ pub(crate) fn service_observed(
     if let Some(task) = module_token_invalidations {
         service = service.background_task(task);
     }
+    service = service.background_task(module_streams_task);
     for step in lifecycle::shutdown_steps(db, nats) {
         service = service.shutdown_step(step);
     }

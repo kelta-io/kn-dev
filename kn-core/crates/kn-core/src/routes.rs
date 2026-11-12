@@ -43,6 +43,7 @@ pub struct CoreState {
     config_git: crate::config_git::ConfigGit,
     modules: ModulesState,
     module_signing: crate::module_signing::ModuleSigningState,
+    module_routes: crate::module_routes::ModuleRoutes,
 }
 
 impl std::fmt::Debug for CoreState {
@@ -71,6 +72,7 @@ impl CoreState {
         config_git: crate::config_git::ConfigGit,
         modules: ModulesState,
         module_signing: crate::module_signing::ModuleSigningState,
+        module_routes: crate::module_routes::ModuleRoutes,
     ) -> Self {
         Self {
             layers,
@@ -89,7 +91,14 @@ impl CoreState {
             config_git,
             modules,
             module_signing,
+            module_routes,
         }
+    }
+}
+
+impl FromRef<CoreState> for crate::module_routes::ModuleRoutes {
+    fn from_ref(state: &CoreState) -> Self {
+        state.module_routes.clone()
     }
 }
 
@@ -211,6 +220,7 @@ fn table(routes: Routes<CoreState>) -> Routes<CoreState> {
     let routes = core_modules::health_api::add(routes);
     let routes = core_modules::tasks_api::add(routes);
     let routes = crate::module_signing::add(routes);
+    let routes = crate::module_routes::add(routes);
     core_api::routes::add::<CoreState, RecordGate>(routes)
 }
 

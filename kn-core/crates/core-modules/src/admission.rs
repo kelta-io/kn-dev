@@ -175,7 +175,10 @@ async fn of(state: &ModulesState, tx: &mut TenantTx<'_>, install: Install) -> Re
 /// health probe.
 pub fn admitted(kind: crate::call::CallKind) -> bool {
     use crate::call::CallKind as K;
-    matches!(kind, K::Action | K::ScheduleRun | K::EventDelivery | K::Provides)
+    matches!(
+        kind,
+        K::Action | K::ScheduleRun | K::EventDelivery | K::Provides | K::Route | K::RouteSocket
+    )
 }
 
 #[cfg(test)]

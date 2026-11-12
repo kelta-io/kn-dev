@@ -227,12 +227,14 @@ impl Harness {
     /// With platform settings and the module call client on, kn-identity's grant route at
     /// `identity` and `lookup` as its resolver (kn-dev spec p4/03's lifecycle notices). The
     /// startup task `module signing keys` fills both rings.
-    async fn with_module_calls(
+    /// On a NATS server of its own when `private`.
+    async fn with_module_calls_on(
         pool: PgPoolOptions,
         connect: PgConnectOptions,
         platform: &[(&str, &str)],
         identity: url::Url,
         lookup: core_modules::call::SharedLookup,
+        private: bool,
     ) -> Self {
         let tdb = provisioned(pool, connect, platform).await;
         // Two concurrent applies (C30) each hold more than one connection beside the
@@ -245,7 +247,7 @@ impl Harness {
             identity_internal_url: identity,
             issuer_base: module_calls::ISSUER_BASE.to_owned(),
         });
-        Self::on(tdb, db, false, outbound, Some(lookup)).await
+        Self::on(tdb, db, private, outbound, Some(lookup)).await
     }
 
     /// Every connection through PgBouncer in transaction mode.

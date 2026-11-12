@@ -21,9 +21,13 @@ use std::sync::Arc;
 use bytes::Bytes;
 use futures::future::BoxFuture;
 use http::Method;
-use http::header::{AUTHORIZATION, CONTENT_TYPE, HeaderName, HeaderValue};
-use kn_egress::{Blocked, Egress, EgressError, Limits, Lookup, Policy, Request, Response};
-use kn_jose::call::{CallClaims, CallSubject, Caller, OutgoingCall, normalize_base_url, path_escapes, request_url};
+use http::header::{ACCEPT_ENCODING, AUTHORIZATION, CONTENT_TYPE, HeaderName, HeaderValue};
+use kn_egress::{
+    Blocked, Egress, EgressError, Limits, Lookup, Policy, Request, Response, StreamLimits, Streamed, Upgrade,
+};
+use kn_jose::call::{
+    CallClaims, CallSubject, Caller, OutgoingCall, RouteClaim, normalize_base_url, path_escapes, request_url,
+};
 use kn_settings::{Settings, View};
 use url::{Host, Url};
 use uuid::Uuid;
@@ -79,11 +83,15 @@ pub enum CallKind {
     EventDelivery,
     /// A `provides` operation (slices 06, 07).
     Provides,
+    /// An `http` or `sse` route call (kn-dev spec p4/06 C14).
+    Route,
+    /// A `ws` route call's handshake (kn-dev spec p4/06 C19): a socket gets no principal token.
+    RouteSocket,
 }
 
 impl CallKind {
     /// Every kind.
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 12] = [
         Self::Health,
         Self::Installed,
         Self::Enabled,
@@ -94,13 +102,18 @@ impl CallKind {
         Self::ScheduleRun,
         Self::EventDelivery,
         Self::Provides,
+        Self::Route,
+        Self::RouteSocket,
     ];
 
     /// Whether a call of this kind may use the API, so carries `Kn-Access-Token`: never a health
     /// check, nor the `disabled` and `uninstalled` notices, so an install that gets no work holds
-    /// no live token.
+    /// no live token; nor a socket's handshake, which outlives any token (kn-dev spec p4/06 C19).
     pub fn uses_api(self) -> bool {
-        !matches!(self, Self::Health | Self::Disabled | Self::Uninstalled)
+        !matches!(
+            self,
+            Self::Health | Self::Disabled | Self::Uninstalled | Self::RouteSocket
+        )
     }
 }
 
@@ -147,6 +160,61 @@ pub struct ModuleRequest<'a> {
     pub caller: Option<Caller>,
     /// The trace context.
     pub traceparent: Option<&'a str>,
+}
+
+/// One route call (kn-dev spec p4/06 C14): the caller's request, as the route proxy passes it on.
+#[derive(Clone, Debug)]
+pub struct RouteCall<'a> {
+    /// `true` for a `ws` route's handshake: no principal token (C19).
+    pub socket: bool,
+    /// The request's method.
+    pub method: Method,
+    /// `/routes{rest}`: the path below the base URL.
+    pub path: &'a str,
+    /// The request's raw query, without `?`.
+    pub query: Option<&'a str>,
+    /// The request body's bytes as received.
+    pub body: Bytes,
+    /// The request's `Content-Type`, when it sent one.
+    pub content_type: Option<&'a str>,
+    /// The caller's `Idempotency-Key`, signed as `idk`.
+    pub idempotency_key: Option<&'a str>,
+    /// The caller of a `required` route; `None` on a `public` one.
+    pub caller: Option<Caller>,
+    /// The `route` claim.
+    pub route: RouteClaim,
+    /// The caller's headers the route's rule forwards (the allowlist of a `required` route, all
+    /// but the denylist of a `public` one, a socket's handshake headers). A name the call client
+    /// sets itself ([`RESERVED`]) is dropped.
+    pub headers: Vec<(HeaderName, HeaderValue)>,
+    /// The trace context.
+    pub traceparent: Option<&'a str>,
+}
+
+/// The headers only the call client sets: a forwarded header of one of these names is dropped.
+pub const RESERVED: [&str; 8] = [
+    "authorization",
+    "kn-access-token",
+    "content-type",
+    "content-length",
+    "idempotency-key",
+    "traceparent",
+    "accept-encoding",
+    "host",
+];
+
+/// Everything of a call that is signed or sent, whatever its kind.
+struct Parts<'a> {
+    kind: CallKind,
+    method: &'a Method,
+    path: &'a str,
+    query: Option<&'a str>,
+    body: Option<(&'a Bytes, Option<&'a str>)>,
+    idempotency_key: Option<&'a str>,
+    caller: Option<Caller>,
+    route: Option<RouteClaim>,
+    headers: &'a [(HeaderName, HeaderValue)],
+    traceparent: Option<&'a str>,
 }
 
 /// Why a call was not answered.
@@ -327,7 +395,60 @@ impl CallClient {
         request: ModuleRequest<'_>,
         limits: Limits,
     ) -> Result<Response, CallError> {
-        let url = target(install, &request)?;
+        let parts = Parts {
+            kind: request.kind,
+            method: &request.method,
+            path: request.path,
+            query: request.query,
+            body: request.body.as_ref().map(|b| (&b.bytes, Some(b.content_type))),
+            idempotency_key: request.idempotency_key,
+            caller: request.caller.clone(),
+            route: None,
+            headers: &[],
+            traceparent: request.traceparent,
+        };
+        let (policy, outbound) = self.signed(install, parts).await?;
+        self.egress
+            .send(&policy, outbound, limits)
+            .await
+            .map_err(CallError::Egress)
+    }
+
+    /// Signs and sends an `http` or `sse` route call (kn-dev spec p4/06 C14) and answers once the
+    /// module's response head is read: the body streams under `limits`.
+    pub async fn send_route(
+        &self,
+        install: &Install<'_>,
+        call: RouteCall<'_>,
+        limits: StreamLimits,
+    ) -> Result<Streamed, CallError> {
+        let (policy, outbound) = self.signed(install, route_parts(&call)).await?;
+        self.egress
+            .send_streaming(&policy, outbound, limits)
+            .await
+            .map_err(CallError::Egress)
+    }
+
+    /// Signs and sends a `ws` route's handshake (kn-dev spec p4/06 C19) under the same guard: a
+    /// `101` gives the module's raw response headers and the connection, which the route proxy
+    /// checks as RFC 6455 §4.1 has a client do; any other answer is an ordinary one.
+    pub async fn upgrade_route(
+        &self,
+        install: &Install<'_>,
+        call: RouteCall<'_>,
+        limits: StreamLimits,
+    ) -> Result<Upgrade, CallError> {
+        let (policy, outbound) = self.signed(install, route_parts(&call)).await?;
+        self.egress
+            .upgrade(&policy, outbound, limits)
+            .await
+            .map_err(CallError::Egress)
+    }
+
+    /// The egress policy and the signed request of `parts`: the URL check (C9), the principal
+    /// token of a call that may use the API, the claims and their signature, then the headers.
+    async fn signed(&self, install: &Install<'_>, parts: Parts<'_>) -> Result<(Policy, Request), CallError> {
+        let url = target_of(install, parts.path, parts.query)?;
         let platform = self.settings.platform();
         let policy = policy(&platform).ok_or(CallError::Egress(EgressError::Blocked(Blocked::Address)))?;
         let issuer = issuer(&platform).ok_or(CallError::Signing)?;
@@ -335,7 +456,7 @@ impl CallClient {
             .u64_or(LIFETIME, LIFETIME_DEFAULT)
             .clamp(LIFETIME_MIN, LIFETIME_MAX);
         let ring = self.rings.ring(Purpose::ModuleCall).ok_or(CallError::Signing)?;
-        let token = if request.kind.uses_api() {
+        let token = if parts.kind.uses_api() {
             let who = TokenFor {
                 install: install.id,
                 principal: install.principal,
@@ -346,39 +467,69 @@ impl CallClient {
         } else {
             None
         };
-        let claims = bind(
+        let claims = claims(
             &issuer,
             install,
-            &request,
+            &parts,
             token.as_deref().map(|t| t.expose().as_str()),
             jiff::Timestamp::now().as_second(),
             i64::try_from(lifetime).unwrap_or(30),
             Uuid::new_v4().to_string(),
         );
+        // M14 (kn-dev spec p4/06 C15): a `route` claim exactly on a route path, checked before
+        // anything is signed, so no call core sends is refused for it.
+        if !claims.route_matches_path() {
+            return Err(CallError::Invalid);
+        }
         let assertion = claims.sign(ring.current()).map_err(|_| CallError::Signing)?;
         self.metrics().signed(Purpose::ModuleCall);
-        let mut outbound =
-            Request::new(request.method.clone(), url).header(AUTHORIZATION, sensitive(&format!("Bearer {assertion}"))?);
+        let mut outbound = Request::new(parts.method.clone(), url);
+        for (name, value) in parts.headers {
+            if !RESERVED.contains(&name.as_str()) {
+                outbound = outbound.header(name.clone(), value.clone());
+            }
+        }
+        outbound = outbound.header(AUTHORIZATION, sensitive(&format!("Bearer {assertion}"))?);
         drop(assertion);
         if let Some(token) = &token {
             outbound = outbound.header(ACCESS_TOKEN, sensitive(token.expose())?);
         }
-        if let Some(body) = &request.body {
-            outbound = outbound.header(CONTENT_TYPE, plain(body.content_type)?);
+        if let Some((_, Some(content_type))) = parts.body {
+            outbound = outbound.header(CONTENT_TYPE, plain(content_type)?);
         }
-        if let Some(key) = request.idempotency_key {
+        if let Some(key) = parts.idempotency_key {
             outbound = outbound.header(IDEMPOTENCY_KEY, plain(key)?);
         }
-        if let Some(traceparent) = request.traceparent {
+        if let Some(traceparent) = parts.traceparent {
             outbound = outbound.header(TRACEPARENT, plain(traceparent)?);
         }
-        if let Some(body) = request.body {
-            outbound = outbound.body(body.bytes);
+        if parts.route.is_some() {
+            // C14, C16: a module answers a route call unencoded.
+            outbound = outbound.header(ACCEPT_ENCODING, HeaderValue::from_static("identity"));
         }
-        self.egress
-            .send(&policy, outbound, limits)
-            .await
-            .map_err(CallError::Egress)
+        if let Some((bytes, _)) = parts.body {
+            outbound = outbound.body(bytes.clone());
+        }
+        Ok((policy, outbound))
+    }
+}
+
+fn route_parts<'a>(call: &'a RouteCall<'_>) -> Parts<'a> {
+    Parts {
+        kind: if call.socket {
+            CallKind::RouteSocket
+        } else {
+            CallKind::Route
+        },
+        method: &call.method,
+        path: call.path,
+        query: call.query,
+        body: (!call.body.is_empty() || call.content_type.is_some()).then_some((&call.body, call.content_type)),
+        idempotency_key: call.idempotency_key,
+        caller: call.caller.clone(),
+        route: Some(call.route.clone()),
+        headers: &call.headers,
+        traceparent: call.traceparent,
     }
 }
 
@@ -386,14 +537,19 @@ impl CallClient {
 /// 01 stored it, the path stays below it, and the URL serializes as `htu`, byte for byte; refused
 /// (`DESTINATION_BLOCKED`) for a loopback or link-local address literal.
 pub fn target(install: &Install<'_>, request: &ModuleRequest<'_>) -> Result<Url, CallError> {
+    target_of(install, request.path, request.query)
+}
+
+/// [`target`] of a path and a query.
+pub fn target_of(install: &Install<'_>, path: &str, query: Option<&str>) -> Result<Url, CallError> {
     if normalize_base_url(install.base_url).as_deref() != Some(install.base_url)
-        || !request.path.starts_with('/')
-        || path_escapes(request.path)
-        || request.query.is_some_and(|q| q.contains('#'))
+        || !path.starts_with('/')
+        || path_escapes(path)
+        || query.is_some_and(|q| q.contains('#'))
     {
         return Err(CallError::Invalid);
     }
-    let htu = request_url(install.base_url, request.path, request.query);
+    let htu = request_url(install.base_url, path, query);
     let url = Url::parse(&htu).map_err(|_| CallError::Invalid)?;
     if url.as_str() != htu {
         return Err(CallError::Invalid);
@@ -419,19 +575,56 @@ pub fn bind(
     lifetime_seconds: i64,
     jti: String,
 ) -> CallClaims {
-    let method = request.method.as_str().to_ascii_uppercase();
-    let (body, content_type): (&[u8], Option<&str>) = match &request.body {
-        Some(body) => (&body.bytes, Some(body.content_type)),
+    let parts = Parts {
+        kind: request.kind,
+        method: &request.method,
+        path: request.path,
+        query: request.query,
+        body: request.body.as_ref().map(|b| (&b.bytes, Some(b.content_type))),
+        idempotency_key: request.idempotency_key,
+        caller: request.caller.clone(),
+        route: None,
+        headers: &[],
+        traceparent: request.traceparent,
+    };
+    claims(issuer, install, &parts, token, iat, lifetime_seconds, jti)
+}
+
+/// [`bind`] of a route call (kn-dev spec p4/06 C14): the same claims plus `route`.
+pub fn bind_route(
+    issuer: &str,
+    install: &Install<'_>,
+    call: &RouteCall<'_>,
+    token: Option<&str>,
+    iat: i64,
+    lifetime_seconds: i64,
+    jti: String,
+) -> CallClaims {
+    claims(issuer, install, &route_parts(call), token, iat, lifetime_seconds, jti)
+}
+
+fn claims(
+    issuer: &str,
+    install: &Install<'_>,
+    parts: &Parts<'_>,
+    token: Option<&str>,
+    iat: i64,
+    lifetime_seconds: i64,
+    jti: String,
+) -> CallClaims {
+    let method = parts.method.as_str().to_ascii_uppercase();
+    let (body, content_type): (&[u8], Option<&str>) = match parts.body {
+        Some((bytes, content_type)) => (bytes, content_type),
         None => (&[], None),
     };
     let outgoing = OutgoingCall {
         method: &method,
         base_url: install.base_url,
-        path: request.path,
-        query: request.query,
+        path: parts.path,
+        query: parts.query,
         body,
         content_type,
-        idempotency_key: request.idempotency_key,
+        idempotency_key: parts.idempotency_key,
         access_token: token,
     };
     let subject = CallSubject {
@@ -439,9 +632,8 @@ pub fn bind(
         install_id: &install.id.to_string(),
         tenant_id: &install.tenant_id.to_string(),
         tenant_slug: install.tenant_slug,
-        caller: request.caller.clone(),
-        // A route call's claim (kn-dev spec p4/06 C14) is the route proxy's to set.
-        route: None,
+        caller: parts.caller.clone(),
+        route: parts.route.clone(),
     };
     CallClaims::bind(subject, &outgoing, iat, lifetime_seconds, jti)
 }
@@ -688,7 +880,15 @@ mod tests {
     #[test]
     fn the_token_goes_only_on_calls_that_may_use_the_api() {
         let without: Vec<CallKind> = CallKind::ALL.into_iter().filter(|k| !k.uses_api()).collect();
-        assert_eq!(without, [CallKind::Health, CallKind::Disabled, CallKind::Uninstalled]);
+        assert_eq!(
+            without,
+            [
+                CallKind::Health,
+                CallKind::Disabled,
+                CallKind::Uninstalled,
+                CallKind::RouteSocket
+            ]
+        );
     }
 
     #[test]

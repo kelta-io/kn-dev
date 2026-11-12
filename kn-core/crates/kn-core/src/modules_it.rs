@@ -4,4 +4,6 @@
 
 #![allow(clippy::unwrap_used)]
 
+mod route_calls;
 mod routes;
+mod streams;

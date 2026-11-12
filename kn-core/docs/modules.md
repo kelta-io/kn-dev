@@ -347,8 +347,8 @@ Metrics: `kn_module_calls_total{kind,outcome}`, `kn_module_call_duration_seconds
 A module version declares its HTTP routes, streams, sockets and inbound webhooks in its package's
 `module-routes.json` (kn-protocol `module-routes.v1`; kn-sdk-rust `kn_routes::module`). An install
 serves them under its module prefix, `/{slug}/modules/{moduleId}/…`. The edge matches them and
-routes them to core; core makes the signed module call (`kn_core::module_routes`, part B of the
-slice), so the edge never connects to a module.
+routes them to core; core makes the signed module call (`kn_core::module_routes`, below), so the
+edge never connects to a module.
 
 **The file at fetch** (`core_modules::package::check`, C2). `check` takes the version's `Source`:
 
@@ -402,3 +402,77 @@ handler `module-routes`, `auth: public`, `cors: edge`. `modules` is a reserved f
 **Settings** (`modules.routes.*`, platform scope, guards): the body and answer caps, the answer
 media types (the value check `passive-media-types` refuses types a browser runs or renders), the
 stream limits and the in-flight caps. The route proxy reads them.
+
+## The route proxy (kn-dev spec p4/06 C13–C21)
+
+`kn_core::module_routes` is core's route `/{slug}/modules/{moduleId}{rest}` (**security path**).
+The edge matched the request, checked the credential and the route's permission, and forwarded it
+with its `Kn-Assertion`. Core checks again from the database at the moment of the call: the edge's
+document may lag a disable by its reload, and disable is the kill switch.
+
+**The checks** (`ModuleRoutes::admit`), in this order; nothing is called before the last passes:
+
+1. The assertion verifies (the record gate). `amr` `service` is `403 FORBIDDEN`: a module never
+   calls another module's routes with its principal token.
+2. A rest holding `%2F` or `%5C` (either case) is `400 INVALID_PATH`.
+3. The replica's and the tenant's in-flight caps (`503 MODULE_BUSY`, `Retry-After: 1`), held to the
+   call's end.
+4. One read transaction: `routes::served_of` (the `active` install) and `kn_routes::module::find`
+   (the route for the rest and the method). Anything missing is `404 NOT_FOUND`.
+5. A `required` route: the caller is `ACTIVE` (`401`) and holds `API_ACCESS` and the route's
+   permission (`403`). A `public` route takes the tenant's public cap too.
+6. A request `Content-Encoding` other than `identity` is `415 CONTENT_ENCODING_UNSUPPORTED`.
+7. The body: a declared `Content-Length` over the cap (the smaller of the route's `maxBodyBytes`
+   and `modules.routes.max-body-bytes`) is `413` before a byte is read; the cap's bytes are
+   reserved from `modules.routes.max-buffered-bytes` (`503`); the read runs under the route's
+   `timeoutMs` (`408 REQUEST_TIMEOUT`).
+8. Slice p4/04's call admission (`core_modules::admission::admit`, read in step 4's transaction):
+   an open breaker is `503 MODULE_UNAVAILABLE` with `Retry-After`. The call's outcome then counts
+   for the breaker (`health::Monitor::record`, `module_routes::count_of`): no usable answer, the
+   deadline or a `5xx` is a failure; a `4xx` is the caller's and counts for nothing.
+
+**The call** (`core_modules::call::RouteCall`, `CallClient::send_route` / `upgrade_route`). The URL
+is `{baseUrl}/routes{rest}` and the raw query, byte for byte; the body is the request's bytes. A
+`required` route forwards only `Accept`, `Accept-Language`, `If-Match` and `Last-Event-ID` (plus
+`Content-Type` and `Idempotency-Key`, which the call client signs); a `public` route forwards
+every end-to-end header but the denylist of `module_routes::headers`. The assertion carries
+`route: {key, url}` (`url` is `{platform.public-base-url}` and the request target), `caller` on a
+`required` route, and `route.client` (the assertion's `cip`, never `X-Forwarded-For`) on a
+`public` one. `http` and `sse` calls carry the principal token; a socket's handshake carries none.
+M14 (a `route` claim exactly on a `/routes` path) is checked before anything is signed.
+
+**The answer** (`core_modules::route_answer::head`). `2xx` and `4xx` pass. A `401` on a `required`
+route is `502 MODULE_CALL_REFUSED`; a `5xx` is `502 MODULE_ERROR` (`meta.status`); a `1xx` or
+`3xx`, a media type outside `modules.routes.response-media-types`, a `Content-Encoding`, or a body
+over `modules.routes.max-response-bytes` is `502 MODULE_RESPONSE_INVALID` (`meta.reason`). Only
+`Content-Type`, `Content-Length`, `Content-Disposition`, `Content-Language` and `Retry-After`
+reach the caller, and every type but JSON, plain text, an event stream and images is sent as
+`Content-Disposition: attachment` (the module's `filename` kept). The body streams as it arrives;
+past its cap or the route's deadline the response is aborted, never completed. A call that
+cannot be made is `502 MODULE_UNREACHABLE` (`meta.reason`: `CONNECT`, `TLS`, `BLOCKED`, `RESET`),
+a late status line `504 MODULE_TIMEOUT`. No answer names the module's address.
+
+**Streams** (`module_routes::streams`). An `sse` route's `2xx` (`text/event-stream`, passed chunk
+by chunk) and a `ws` route's socket need the access token's claims (`cexp`, `cjti`, which the edge
+signs on those routes) and a slot of `modules.routes.max-streams` / `-per-tenant`. Each is
+registered with its tenant, install, route and caller, and ends at the earliest of: the module
+closing it; `modules.routes.stream-idle-timeout-ms` of silence; `modules.routes.stream-max-seconds`;
+the token's expiry or its revocation marker (core's realtime revocation view, swept every
+250 ms); the stream check failing; shutdown. The check (`Streams::on_config`, registered after
+every other `ConfigChanged` handler; `kn.inval.principal.<userId>`; a `reloaded` delivery) reads
+the install and the route again (still `active`, served unchanged) and the caller (`ACTIVE`,
+`API_ACCESS`, the route's permission); a tenant that is no longer routable ends all its streams.
+A check that cannot run is retried, and a stream unchecked for 2 s ends.
+
+**Sockets** (`module_routes::socket`). Core opens the module's socket first (kn-egress `upgrade`,
+the handshake signed, no extension offered, the caller's subprotocol entries offered) and checks
+the `101` as RFC 6455 §4.1 has a client do: a wrong `Sec-WebSocket-Accept`, an unoffered
+subprotocol or any extension is `502 MODULE_RESPONSE_INVALID` (`HANDSHAKE`). Any other module
+answer is an ordinary one. Then it relays messages both ways; a message over
+`modules.routes.ws-max-message-bytes` closes both legs with `1009`. Close codes: either side's
+close is passed on; `4001` to the caller at the token's expiry, its revocation or a failed caller
+check; `1001` when the install or route check fails, at the idle or life limit; `1012` at shutdown.
+
+Metrics: `kn_module_route_calls_total{outcome,kind,auth}`,
+`kn_module_route_call_duration_seconds{kind}`, `kn_module_route_streams_open{kind}`; no tenant,
+module or route label. The span `module route call` records `kind`, `auth` and `status` only.
