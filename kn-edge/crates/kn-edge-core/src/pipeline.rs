@@ -46,7 +46,7 @@ use crate::errors::{EdgeError, answers_json_api, is_api_target, render};
 use crate::guest::{self, Budget, GuestDebit, GuestLedger, GuestSlot, GuestSlots, LedgerAnswer};
 use crate::headers::{self, DEFAULT_PROFILE};
 use crate::jwks::Jwks;
-use crate::jwt::{self, Expected, Refusal};
+use crate::jwt::{self, AuthMethod, Expected, Refusal};
 pub use crate::limits::UpstreamTimeouts;
 use crate::metrics::metrics;
 use crate::pat::{self, Pats};
@@ -519,7 +519,7 @@ struct Verified {
     user: Uuid,
     expires_at: i64,
     jti: String,
-    /// `oidc` (an access token) or `pat`.
+    /// `oidc` (a sign-in's access token), `service` (a service principal's) or `pat`.
     amr: &'static str,
 }
 
@@ -1666,6 +1666,13 @@ impl Edge {
         })
         .await
         .map_err(|refusal| refused(refusal.reason(), EdgeError::from_refusal(refusal)))?;
+        let auth_method = token.auth_method;
+        let amr = auth_method.amr();
+        if ws && auth_method == AuthMethod::Service {
+            // A module subscribes through its install, never over the realtime socket (kn-dev
+            // spec p4/02 C18).
+            return Err(refused("service-ws", EdgeError::AccessDenied));
+        }
         // Spec 09b X19: a token issued before the tenant's status changed.
         if token.issued_at < doc.status_changed_at.as_second() {
             return Err(refused(Refusal::Revoked.reason(), EdgeError::InvalidJwt));
@@ -1679,15 +1686,19 @@ impl Edge {
             if token.issued_at < principal.status_changed_at.as_second() {
                 return Err(refused(Refusal::Revoked.reason(), EdgeError::InvalidJwt));
             }
+            // kn-dev spec p4/02 C23: the principal's type matches how its token was issued.
+            if !auth_method.admits(&principal.user_type) {
+                return Err(refused(Refusal::AuthMethod.reason(), EdgeError::InvalidJwt));
+            }
             self.inner
                 .tenant_policies
-                .check(&self.inner.policies, route, principal, AMR_OIDC)
+                .check(&self.inner.policies, route, principal, amr)
         })
         .await
         .map_err(|error| match error {
             EdgeError::UserNotActive => refused("user-not-active", error),
             other => {
-                self.report_denial(caller, route, doc.id, token.user, AMR_OIDC, &other);
+                self.report_denial(caller, route, doc.id, token.user, amr, &other);
                 other
             }
         })?;
@@ -1695,7 +1706,7 @@ impl Edge {
             user: token.user,
             expires_at: token.expires_at,
             jti: token.jti,
-            amr: AMR_OIDC,
+            amr,
         }))
     }
 
@@ -2878,6 +2889,84 @@ mod tests {
         ));
         // The ws idle timeout bounds the tunnel.
         assert_eq!(forwarded.timeouts.idle, Some(Duration::from_millis(3_600_000)));
+    }
+
+    fn assertion_claims(plan: &ForwardPlan) -> Value {
+        use base64::Engine as _;
+        let payload = plan.assertion().unwrap().split('.').nth(1).unwrap();
+        serde_json::from_slice(
+            &base64::engine::general_purpose::URL_SAFE_NO_PAD
+                .decode(payload)
+                .unwrap(),
+        )
+        .unwrap()
+    }
+
+    /// kn-dev spec p4/02 C23, C18: a service principal's token reaches core as `amr` `service`;
+    /// `session-only`, credential issuance and the realtime socket refuse it; and the principal's
+    /// type must match the token's `auth_method` both ways (`401`).
+    #[tokio::test]
+    async fn a_service_token_is_refused_on_session_only_and_forwarded_as_amr_service() {
+        let builder = EdgeBuilder::new();
+        let mut feed = testing::route_feed(1);
+        feed["routes"].as_array_mut().unwrap().push(json!({
+            "id": "core.api.admin.session", "owner": "kn-core", "base": "root", "tenant": true,
+            "path": "/api/admin/session/**", "target": {"service": "kn-core"}, "auth": "required",
+            "permission": "API_ACCESS", "tags": ["admin", "session-only"]
+        }));
+        builder.core.set_routes(feed);
+        builder.core.set_principal_type(builder.user, "SERVICE");
+        let other = builder.core.add_principal(builder.tenant, "ACTIVE", &["API_ACCESS"]);
+        let edge = builder.build_loaded().await;
+        let service = |user: Uuid| {
+            builder.token_with(|claims| {
+                claims["sub"] = json!(user.to_string());
+                claims["auth_method"] = json!("service");
+                claims["client_id"] = json!("kn-module-host");
+                claims["user_type"] = json!("SERVICE");
+                claims["scope"] = json!([]);
+            })
+        };
+        let bearer = format!("Bearer {}", service(builder.user));
+        let request =
+            |method: &str, path: &str, bearer: &str| testing::head(method, path, &[("authorization", bearer)]);
+
+        // An ordinary API route: forwarded, signed as the principal with `amr` `service`.
+        let forwarded = plan(
+            edge.decide(&request("GET", "/acme/api/users", &bearer), Phase::Ready)
+                .await,
+        );
+        let claims = assertion_claims(&forwarded);
+        assert_eq!(claims["amr"], "service");
+        assert_eq!(claims["sub"], builder.user.to_string());
+        assert!(claims.get("cjti").is_none() && claims.get("cexp").is_none());
+
+        // `session-only` and credential issuance admit `oidc` only.
+        for (method, path) in [("GET", "/acme/api/admin/session/x"), ("POST", "/acme/api/me/tokens")] {
+            let refused = reply(edge.decide(&request(method, path, &bearer), Phase::Ready).await);
+            assert_eq!(refused.status, StatusCode::FORBIDDEN, "{path}");
+        }
+
+        // The realtime socket refuses it (C18).
+        let ws = ws_head(&[
+            ("authorization", bearer.as_str()),
+            ("sec-websocket-protocol", "kn.realtime.v1"),
+        ]);
+        assert_eq!(
+            reply(edge.decide(&ws, Phase::Ready).await).status,
+            StatusCode::FORBIDDEN
+        );
+
+        // A sign-in token of a `SERVICE` principal, and a service token of an `INTERNAL` one.
+        let signed_in = format!("Bearer {}", builder.token());
+        let wrong_type = format!("Bearer {}", service(other));
+        for bearer in [signed_in, wrong_type] {
+            let refused = reply(
+                edge.decide(&request("GET", "/acme/api/users", &bearer), Phase::Ready)
+                    .await,
+            );
+            assert_eq!(refused.status, StatusCode::UNAUTHORIZED);
+        }
     }
 
     #[tokio::test]

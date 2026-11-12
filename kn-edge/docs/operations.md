@@ -188,6 +188,22 @@ is checked in this order:
 
 A token of another tenant is not found in the URL's tenant. A `ws` route refuses every PAT.
 
+## Service principal tokens
+
+kn-dev spec p4/02 C23. A module's service principal holds kn-identity's ordinary access token
+with `auth_method` `service` (`client_id` `kn-module-host`). The edge verifies it like any access
+token (step 10) and then:
+
+- takes `amr` `service` from it, for the route check and the signed `Kn-Assertion`;
+- requires the principal's `userType` to be `SERVICE` (and a sign-in token's to be `INTERNAL` or
+  `PORTAL`): a mismatch is `401` (`auth.refused` reason `auth-method`);
+- refuses it on a `ws` route with `403` (reason `service-ws`);
+- refuses it on routes tagged `session-only` or `credential-issuance`, by the seeded policies
+  (`amr != "oidc"`).
+
+Disable and uninstall end its tokens through kn-identity's revocation markers and the
+principal's `statusChangedAt`, as for any user. `access.denied` labels it `service`.
+
 Revocation:
 
 - A revoke reaches every edge through its marker. The marker check runs before the cache and

@@ -20,6 +20,47 @@ pub const MAX_LIFETIME_SECS: i64 = 86_400;
 pub const MAX_TOKEN_BYTES: usize = 16 * 1024;
 /// The `auth_method` of a kn-identity sign-in, which the assertion carries as `amr` `oidc`.
 pub const AUTH_METHOD_INTERNAL: &str = "internal";
+/// The `auth_method` of a module's service principal token (kn-dev spec p4/02 C21), which the
+/// assertion carries as `amr` `service`.
+pub const AUTH_METHOD_SERVICE: &str = "service";
+
+/// How kn-identity issued an access token: its `auth_method` (kn-dev spec p4/02 C23). Any other
+/// value is refused (check 10), so an unknown method fails closed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AuthMethod {
+    /// A sign-in: `amr` `oidc`.
+    Internal,
+    /// A module's service principal: `amr` `service`.
+    Service,
+}
+
+impl AuthMethod {
+    fn parse(value: &str) -> Option<Self> {
+        match value {
+            AUTH_METHOD_INTERNAL => Some(Self::Internal),
+            AUTH_METHOD_SERVICE => Some(Self::Service),
+            _ => None,
+        }
+    }
+
+    /// The `amr` the route check reads and the assertion carries: taken from the token, never
+    /// assumed.
+    pub fn amr(self) -> &'static str {
+        match self {
+            Self::Internal => crate::assertion::AMR_OIDC,
+            Self::Service => crate::assertion::AMR_SERVICE,
+        }
+    }
+
+    /// Whether a principal of `user_type` may hold a token of this method: `service` needs
+    /// `SERVICE`, `internal` needs `INTERNAL` or `PORTAL`. A mismatch is `401`.
+    pub fn admits(self, user_type: &str) -> bool {
+        match self {
+            Self::Internal => matches!(user_type, "INTERNAL" | "PORTAL"),
+            Self::Service => user_type == "SERVICE",
+        }
+    }
+}
 
 /// Why a token was refused. Only [`Refusal::KeysUnavailable`] is not a `401`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -122,6 +163,8 @@ pub struct AccessToken {
     pub issued_at: i64,
     /// `exp`, Unix seconds.
     pub expires_at: i64,
+    /// `auth_method`.
+    pub auth_method: AuthMethod,
 }
 
 fn decode_json(part: &str) -> Result<Map<String, Value>, Refusal> {
@@ -245,9 +288,11 @@ pub async fn verify(
     if claims.get("token_type").and_then(Value::as_str) == Some("refresh") {
         return Err(Refusal::RefreshToken);
     }
-    if claims.get("auth_method").and_then(Value::as_str) != Some(AUTH_METHOD_INTERNAL) {
-        return Err(Refusal::AuthMethod);
-    }
+    let auth_method = claims
+        .get("auth_method")
+        .and_then(Value::as_str)
+        .and_then(AuthMethod::parse)
+        .ok_or(Refusal::AuthMethod)?;
 
     // 11. jti, not revoked. A jti that cannot be a marker key could never be revoked.
     let jti = claims
@@ -263,6 +308,7 @@ pub async fn verify(
         jti: jti.to_owned(),
         issued_at: iat,
         expires_at: exp,
+        auth_method,
     })
 }
 
@@ -669,6 +715,44 @@ mod tests {
                 "{sub}"
             );
         }
+    }
+
+    /// kn-dev spec p4/02 C23: a service principal's token verifies, carries `amr` `service`, and
+    /// only a `SERVICE` principal may hold it.
+    #[tokio::test]
+    async fn auth_method_service_needs_a_service_principal() {
+        let s = setup().await;
+        let token = with_claims(&s, |c| {
+            c["auth_method"] = json!("service");
+            c["client_id"] = json!("kn-module-host");
+            c["user_type"] = json!("SERVICE");
+            c["scope"] = json!([]);
+        })
+        .await
+        .unwrap();
+        assert_eq!(token.auth_method, AuthMethod::Service);
+        assert_eq!(token.auth_method.amr(), crate::assertion::AMR_SERVICE);
+        assert!(AuthMethod::Service.admits("SERVICE"));
+        for user_type in ["INTERNAL", "PORTAL", "GUEST", "service", ""] {
+            assert!(!AuthMethod::Service.admits(user_type), "{user_type}");
+        }
+    }
+
+    /// The other direction: a sign-in token never authenticates a `SERVICE` principal.
+    #[tokio::test]
+    async fn auth_method_internal_refuses_a_service_principal() {
+        let s = setup().await;
+        let token = check(&s, s.issuer.header(), claims(s.tenant)).await.unwrap();
+        assert_eq!(token.auth_method, AuthMethod::Internal);
+        assert_eq!(token.auth_method.amr(), crate::assertion::AMR_OIDC);
+        assert!(AuthMethod::Internal.admits("INTERNAL"));
+        assert!(AuthMethod::Internal.admits("PORTAL"));
+        assert!(!AuthMethod::Internal.admits("SERVICE"));
+        // `Service` in another case is not a method: unknown fails closed.
+        assert_eq!(
+            with_claims(&s, |c| c["auth_method"] = json!("Service")).await,
+            Err(Refusal::AuthMethod)
+        );
     }
 
     #[tokio::test]

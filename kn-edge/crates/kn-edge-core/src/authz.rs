@@ -573,6 +573,49 @@ mod tests {
         assert_eq!(policies.check_as(&plain, &member, crate::assertion::AMR_PAT), Ok(()));
     }
 
+    /// kn-dev spec p4/02 C23: `session-only` admits `oidc` alone, so a service principal's token
+    /// is refused as a PAT is.
+    #[tokio::test]
+    async fn session_only_admits_oidc_only() {
+        let policies = loaded(SEEDED_POLICIES).await;
+        let mut route = admin_route();
+        route.tags.push("session-only".to_owned());
+        let mut admin = principal(&["API_ACCESS"], "INTERNAL");
+        admin.platform_admin = true;
+        assert_eq!(policies.check_as(&route, &admin, crate::assertion::AMR_OIDC), Ok(()));
+        let service = principal(&["API_ACCESS"], "SERVICE");
+        for (who, amr) in [
+            (&admin, crate::assertion::AMR_SERVICE),
+            (&service, crate::assertion::AMR_SERVICE),
+            (&admin, "unknown"),
+        ] {
+            let denied = policies.check_as(&route, who, amr).unwrap_err();
+            assert!(matches!(denied, EdgeError::PolicyDenied(_)), "amr {amr:?}: {denied:?}");
+        }
+    }
+
+    /// kn-dev spec p4/02 C18: a credential-issuance route (a PAT mint, a claim link) admits
+    /// `oidc` alone: `pat`, `service` and any unknown `amr` are refused at the edge.
+    #[tokio::test]
+    async fn credential_issuance_admits_oidc_only() {
+        let policies = loaded(SEEDED_POLICIES).await;
+        let mut route = testing::route("core.api.me.tokens.mint", "/api/me/tokens");
+        route.tags.push("credential-issuance".to_owned());
+        let member = principal(&["API_ACCESS"], "INTERNAL");
+        assert_eq!(policies.check_as(&route, &member, crate::assertion::AMR_OIDC), Ok(()));
+        for amr in [crate::assertion::AMR_PAT, crate::assertion::AMR_SERVICE, "unknown"] {
+            let denied = policies.check_as(&route, &member, amr).unwrap_err();
+            assert!(matches!(denied, EdgeError::PolicyDenied(_)), "amr {amr:?}: {denied:?}");
+        }
+        // An untagged route admits a service principal like any user with the permission.
+        let plain = testing::route("core.api", "/api/**");
+        let service = principal(&["API_ACCESS"], "SERVICE");
+        assert_eq!(
+            policies.check_as(&plain, &service, crate::assertion::AMR_SERVICE),
+            Ok(())
+        );
+    }
+
     #[tokio::test]
     async fn request_construction_error_denies() {
         let policies = loaded(SEEDED_POLICIES).await;

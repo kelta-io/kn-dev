@@ -28,7 +28,7 @@ use kn_audit::{Actor, AuditError, AuditEvent, Client, Target};
 use uuid::Uuid;
 
 use super::reporter::ReportItem;
-use crate::assertion::AMR_PAT;
+use crate::assertion::{AMR_PAT, AMR_SERVICE};
 use crate::client_ip;
 
 /// The catalog name of the edge's one event.
@@ -81,7 +81,12 @@ impl Key {
             client: client_ip::canonical(denial.client),
             route: denial.route.to_owned(),
             method: denial.method.to_owned(),
-            auth_method: if denial.amr == AMR_PAT { "pat" } else { "jwt" },
+            // kn-dev spec p4/02 C18: a service principal is labelled as itself, not `jwt`.
+            auth_method: match denial.amr {
+                AMR_PAT => "pat",
+                AMR_SERVICE => "service",
+                _ => "jwt",
+            },
             permission: denial.permission.map(str::to_owned),
             policy: denial.policy.map(str::to_owned),
         }
@@ -437,6 +442,23 @@ mod tests {
             assert!(matches!(windows.observe(&rotated, at(1), LIMITS, 10), Observed::Repeat));
         }
         assert_eq!(windows.len(), 1);
+    }
+
+    /// kn-dev spec p4/02 C18: a service principal's denial says `service`, not `jwt`, and opens
+    /// its own window.
+    #[test]
+    fn service_is_labelled_service() {
+        let mut windows = Windows::default();
+        let (tenant, user) = (Uuid::now_v7(), Uuid::now_v7());
+        let service = Denial {
+            amr: crate::assertion::AMR_SERVICE,
+            ..denial(tenant, user)
+        };
+        let opened = first(windows.observe(&service, at(0), LIMITS, 10));
+        assert_eq!(details(&opened)["authMethod"], "service");
+        let oidc = first(windows.observe(&denial(tenant, user), at(1), LIMITS, 10));
+        assert_eq!(details(&oidc)["authMethod"], "jwt");
+        assert_eq!(windows.len(), 2);
     }
 
     /// Every dimension the closed event repeats separates windows; a mapped address does not.

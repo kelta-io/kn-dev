@@ -47,7 +47,7 @@ pub struct Principal {
     pub user_id: Uuid,
     /// The user's tenant.
     pub tenant_id: Uuid,
-    /// `INTERNAL` or `PORTAL`.
+    /// `INTERNAL`, `PORTAL` or `SERVICE` (a module's service principal, kn-dev spec p4/02).
     pub user_type: String,
     /// `ACTIVE` or another status.
     pub status: String,

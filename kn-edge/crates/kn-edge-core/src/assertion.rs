@@ -32,6 +32,9 @@ pub const AMR_OIDC: &str = "oidc";
 /// The `amr` of a personal access token (kn-dev spec p2/01 → Edge, step 6).
 pub const AMR_PAT: &str = "pat";
 
+/// The `amr` of a module's service principal token (kn-dev spec p4/02 C23).
+pub const AMR_SERVICE: &str = "service";
+
 /// The DER prefix of a P-256 SubjectPublicKeyInfo, before the 65-byte uncompressed point.
 const SPKI_P256_PREFIX: [u8; 26] = [
     0x30, 0x59, 0x30, 0x13, 0x06, 0x07, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02, 0x01, 0x06, 0x08, 0x2a, 0x86, 0x48, 0xce,
@@ -47,7 +50,8 @@ pub struct Claims<'a> {
     pub tenant: Uuid,
     /// `sub`, with `amr`: the verified user, `None` for an anonymous request.
     pub subject: Option<Uuid>,
-    /// `amr` with `subject`: how the credential was verified, [`AMR_OIDC`] or [`AMR_PAT`].
+    /// `amr` with `subject`: how the credential was verified, [`AMR_OIDC`], [`AMR_PAT`] or
+    /// [`AMR_SERVICE`].
     pub amr: &'a str,
     /// `htm`: the request method.
     pub method: &'a str,

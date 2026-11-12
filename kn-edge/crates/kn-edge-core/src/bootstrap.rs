@@ -664,7 +664,7 @@ fn parse_public_scheme(value: &str) -> Result<PublicScheme, String> {
 
 /// One PKCS#8 P-256 private key. A problem never quotes the text.
 fn parse_signing_key(value: &str) -> Result<Secret<String>, String> {
-    // Like KELTA_MODULE_SIGNING_KEY: a PEM on one line with literal `\n` separators is accepted.
+    // A PEM on one line with literal `\n` separators is accepted.
     let text = value.replace("\\n", "\n");
     let text = text.trim();
     if text.contains("-----BEGIN EC PRIVATE KEY-----") {
