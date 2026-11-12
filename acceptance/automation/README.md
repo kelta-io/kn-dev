@@ -2,7 +2,7 @@
 
 Playwright specs for Phase 3 (Automation, [`specs/p3/README.md`](../../specs/p3/README.md)): scheduled
 jobs, flows, approvals, the vault and the git connector. Kelta Next only. Every case is declared
-with `forSlice('p3/NN')` (`support/slices.ts`, the same file as every suite's), so it is tagged
+with `forSlice('p3/NN')` (`support/slices.ts`, a re-export of `../support/slices.ts`), so it is tagged
 `@p3-NN` and skips until the stack under test has built that slice.
 
 **Status (2026-11-09):** written with specs p3/01–15. Slices p3/01 to p3/14 are built. p3/01's 16 cases (`tests/scheduled-jobs.spec.ts`) passed with `KN_PHASE=3` on a local

@@ -107,8 +107,9 @@ test('map settings are client settings', forSlice('p2/05'), async ({ request }) 
 - **No other check.** Nothing else reads `KN_SLICES` for a slice of Phase 2 or later or compares
   such an id; a helper that needs the answer calls `sliceBuilt('p2/05')` from the same file. A case that also needs an optional
   fixture keeps that skip apart (a runtime `test.skip` with the variable's name).
-- **The files.** Every suite has the same `support/slices.ts`; a new suite copies it.
-  `test/slices.test.mjs` checks the copies and that no other file names a slice of Phase 2 or
+- **The files.** The one source is `acceptance/support/slices.ts`; every suite's
+  `support/slices.ts` is the same two-line re-export of it, and a new suite copies that.
+  `test/slices.test.mjs` checks the re-exports and that no other file names a slice of Phase 2 or
   later.
 - **Phase 1's ids** (`requireSlices('07')`, `slicesBuilt('08')`) predate this: they gate Phase 1
   cases on a stack that has not built all of Phase 1 and are all built at its gate. They are not
