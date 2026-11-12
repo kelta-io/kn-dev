@@ -907,7 +907,7 @@ codes:
     title: Unprocessable Content
     detail: "The module manifest is invalid"
     since: p4/01
-    description: "A fetched module manifest that is not JSON, is not an object, fails `schemas/module/manifest.v2.schema.json`, or fails a cross-reference check (kn-dev spec p4/01 R2, C1–C7, Annex D). One error per violation, each with `meta.pointer`, a JSON pointer into the manifest (at the member a rule refuses, or at the object that lacks a required member; empty for the root), and `meta.constraint`, the constraint code (`required`, `pattern`, `enum`, `type`, `maxValue`, `minValue`, `maxLength`, `minLength`, `additionalProperties`, `minItems`, `maxItems`, `uniqueItems`, `unique`, `baseUrlRequired`, `wasmComponentUnknown`). No `source`: it points into the request, not the fetched document. Nothing past the manifest is fetched and nothing is stored."
+    description: "A fetched module manifest that is not JSON, is not an object, fails `schemas/module/manifest.v2.schema.json`, or fails a cross-reference check (kn-dev spec p4/01 R2, C1–C7, Annex D). One error per violation, each with `meta.pointer`, a JSON pointer into the manifest (at the member a rule refuses, or at the object that lacks a required member; empty for the root), and `meta.constraint`, the constraint code (`required`, `pattern`, `enum`, `type`, `maxValue`, `minValue`, `maxLength`, `minLength`, `additionalProperties`, `minItems`, `maxItems`, `uniqueItems`, `unique`, `baseUrlRequired`, `wasmComponentUnknown`, `apiAccessImplied`). No `source`: it points into the request, not the fetched document. Nothing past the manifest is fetched and nothing is stored."
   - code: UNSUPPORTED_PROTOCOL_VERSION
     status: 422
     title: Unprocessable Content
@@ -1188,6 +1188,9 @@ constraints:
   - code: wasmComponentUnknown
     since: p4/01
     description: "A module manifest's hook or validator whose `wasm.component` names no `wasmComponents[].key` (`INVALID_MANIFEST`, kn-dev spec p4/01 C7). `meta.pointer` is `/<list>/<n>/wasm/component`."
+  - code: apiAccessImplied
+    since: p4/02
+    description: "A module manifest whose `permissions.system` lists `API_ACCESS` (`INVALID_MANIFEST`, kn-dev spec p4/02 C15a): every service principal holds it, so it is never declared. `meta.pointer` is `/permissions/system/<n>`."
 meta:
   - key: diagnostic
     since: p2/29

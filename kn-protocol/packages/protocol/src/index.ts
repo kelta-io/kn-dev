@@ -531,7 +531,7 @@ export type UiBundleManifest = {
 /**
  * Module manifest v2 (2.0.0-draft)
  *
- * A module version's manifest, `kn-module.json` (kn-dev spec p4/01 C1–C7, Annex A). Draft `2.0.0-draft` until the Phase 4 gate: a later Phase 4 slice may amend it, with its reason in its spec. The manifest holds only what the host must know before it calls the module: who it is (`id`, `version`, `tier`), the files it pins by `sha256` (`package`, `ui`, `wasmComponents`), its capabilities (`actions`, `jobs`, `subscriptions`, `hooks`, `validators`), its ports (`provides`, `requires`), the credentials it reads, its egress hosts and the grants its service principal asks for (`permissions`, spec p4/02 C15a). Everything a tenant can see or edit is in the package document (`package-document.v1`), never here (C2). The manifest is fetched unauthenticated: it holds no secret. Closed objects throughout. Rules JSON Schema does not state are kn-core's code checks, each with its own constraint code (`errors.yaml`): keys are unique within each list (`unique`, at the repeated key), a capability's `wasm.component` names a declared `wasmComponents[].key` (`wasmComponentUnknown`), and an `http` capability needs `baseUrl` (`baseUrlRequired`, at its `runtime`). The source rules (C7): a tenant admin's fetch accepts `tier: tenant` only (`TIER_NOT_ALLOWED`), no `native` runtime (`RUNTIME_NOT_ALLOWED`) and no `kn-` id or id the platform registry holds (`MODULE_ID_RESERVED`); the platform operator may register `platform` and `tenant`; `system` and `native` come only from the distribution's seed. A `protocolVersion` other than 2 is `UNSUPPORTED_PROTOCOL_VERSION`, checked before this schema. Every pinned path is relative to the manifest's URL, stays below its directory and is fetched once.
+ * A module version's manifest, `kn-module.json` (kn-dev spec p4/01 C1–C7, Annex A). Draft `2.0.0-draft` until the Phase 4 gate: a later Phase 4 slice may amend it, with its reason in its spec. The manifest holds only what the host must know before it calls the module: who it is (`id`, `version`, `tier`), the files it pins by `sha256` (`package`, `ui`, `wasmComponents`), its capabilities (`actions`, `jobs`, `subscriptions`, `hooks`, `validators`), its ports (`provides`, `requires`), the credentials it reads, its egress hosts and the grants its service principal asks for (`permissions`, spec p4/02 C15a). Everything a tenant can see or edit is in the package document (`package-document.v1`), never here (C2). The manifest is fetched unauthenticated: it holds no secret. Closed objects throughout. Rules JSON Schema does not state are kn-core's code checks, each with its own constraint code (`errors.yaml`): keys are unique within each list (`unique`, at the repeated key), a capability's `wasm.component` names a declared `wasmComponents[].key` (`wasmComponentUnknown`), an `http` capability needs `baseUrl` (`baseUrlRequired`, at its `runtime`), and `permissions` has one `objects` entry per collection and one `fields` entry per field (`unique`) and never lists `API_ACCESS` (`apiAccessImplied`). The source rules (C7): a tenant admin's fetch accepts `tier: tenant` only (`TIER_NOT_ALLOWED`), no `native` runtime (`RUNTIME_NOT_ALLOWED`) and no `kn-` id or id the platform registry holds (`MODULE_ID_RESERVED`); the platform operator may register `platform` and `tenant`; `system` and `native` come only from the distribution's seed. A `protocolVersion` other than 2 is `UNSUPPORTED_PROTOCOL_VERSION`, checked before this schema. Every pinned path is relative to the manifest's URL, stays below its directory and is fetched once.
  *
  * Source: `schemas/module/manifest.v2.schema.json`.
  */
@@ -2735,12 +2735,12 @@ export type ModuleManifestCredential = {
 };
 
 /**
- * The grants the module's service principal asks for (spec p4/02 C15a). Slice p4/01 checks the shape; slice p4/03 resolves each name and bounds consent.
+ * The grants the module's service principal asks for (spec p4/02 C15a). Slice p4/01 checks the shape, with the code checks: one `objects` entry per `collection` and one `fields` entry per `collection` and `field` (`unique`, at the repeated entry's `collection` or `field`), and no `API_ACCESS` in `system` (`apiAccessImplied`). Slice p4/03 resolves each name and bounds consent.
  *
  * Source: `schemas/module/manifest.v2.schema.json#/$defs/permissions`.
  */
 export type ModuleManifestPermissions = {
-  /** System permission names. `API_ACCESS` is always granted. */
+  /** System permission names. `API_ACCESS` is always granted and is never listed (`apiAccessImplied`). */
   system?: string[];
   objects?: ({
     collection: ModuleManifestCollectionName;
