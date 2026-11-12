@@ -156,7 +156,8 @@ has landed in `kn serve`: the suites run through the real edge, and the test edg
    public key set (the public JWKS, or an internal route) is slice 10's decision. (spec 10
    review 2026-11-01, its X8) Decided: kn-identity serves one internal route,
    `GET /internal/jwks`, on a second listener (`KN_IDENTITY_INTERNAL_PORT`) that only the edge
-   reaches, with `KN_INTERNAL_TOKEN` (Internal calls). Slice 09a's build adds it (§8).
+   reaches, with `KN_INTERNAL_TOKEN` (Internal calls). Slice 09a's build adds it (§8). Spec
+   p4/02 C19 adds `POST /internal/oauth2/token` beside it, which core reaches too.
 6. kn-identity calls core only on routes spec 06 defines and names it as a caller of:
    `/internal/tenants` and `/internal/tenants/{id}` (its registry), `/internal/principals/
    {tenantId}/{userId}` (mint authorization, the redeem check, spec 06 Q5, and (review
@@ -389,7 +390,10 @@ refresh JWT).
 | `email`, `preferred_username` (= email), `tenant_id`, `profile_id`, `profile_name`, `user_type`, `auth_method` (`internal`) | always (R16) | — |
 | `email`, `name`, `preferred_username`, `tenant_id`, `profile_id`, `user_type`, `profile_name` | — | only the client's `idTokenClaims` list (C12): scope claims are served by userinfo (claim decisions, Craig 2026-11-01); the SPA client lists these 7 |
 
-No access token is issued without a tenant (R16). Lifetimes come from the client (C15). (spec 10
+No access token is issued without a tenant (R16). Lifetimes come from the client (C15). A module
+service principal's token (spec p4/02 C21) has no `email` or `preferred_username`, `auth_method`
+`service` and `client_id` `kn-module-host`; kn-identity issues it only on the internal listener's
+`POST /internal/oauth2/token`, which core calls (spec p4/02 C19, C20). (spec 10
 review 2026-11-01, its finding 8) An access token's `exp` − `iat` is at most 86400 s: the edge
 refuses a longer-lived token (spec 10 check 8a), and spec 09b sizes the revocation bucket on
 that bound.

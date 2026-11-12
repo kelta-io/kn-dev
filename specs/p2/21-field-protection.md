@@ -222,7 +222,9 @@ secret control is a password-style input, always blank, with "leave blank to kee
 
 Domain table of `KELTA_ENCRYPTION_KEY`: these, identity's `kn-identity/delivery-intent/v1`
 (p2/17), and raw legacy reads. The vault's envelope (`KV`) and AAD (`KN-VAULT`) are spec p3/05
-C5; its rows join `kn protection` (p3/05 C6). HKDF places the master in HMAC's message; the legacy tenant key
+C5; its rows join `kn protection` (p3/05 C6). The module signing keys (spec p4/02 C2) are platform
+vault envelopes of the type `kn-core/module-signing-key`, bound to `{purpose, kid}`: no new key is
+derived. HKDF places the master in HMAC's message; the legacy tenant key
 places it in HMAC's key; raw AES is decrypt-only. A new domain is added here.
 
 Per-tenant keys bound the random-nonce budget per tenant: at most 2³² seals per tenant per

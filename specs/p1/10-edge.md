@@ -387,7 +387,8 @@ counted by reason.
 11. `jti` is present and not in the revocation view (Revocation view).
 
 `auth_method` `internal` (spec 09a) becomes the assertion's `amr` `oidc`; a missing or unknown
-`auth_method` fails. (review 2026-11-01, finding 12) The draft's "the edge does not check
+`auth_method` fails. `auth_method` `service` (spec p4/02 C23) becomes `amr` `service` and is
+accepted only for a service principal (`user_type` `SERVICE`); `internal` is refused for one. (review 2026-11-01, finding 12) The draft's "the edge does not check
 `aud`" is gone: check 6a makes API access client data in kn-identity (Q12).
 
 **Cost.** RS256 verification with `aws-lc-rs` replaces the ES256 `rust_crypto` cost spike i
