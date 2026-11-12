@@ -146,8 +146,9 @@
       "required": ["key"],
       "additionalProperties": false,
       "properties": {
-        "key": { "$ref": "#/$defs/key", "description": "Its palette entry and schemas are the package's `flow-tools` row of kind `module` naming `<id>:<key>`." },
+        "key": { "$ref": "#/$defs/key", "description": "Its palette entry and schemas are the package's `flow-tools` row of kind `module` whose key is `<id>.<key>` (kn-dev spec p4/04 C1): a tool key has no colon, and a module id has no dot, so the first segment is the module's namespace." },
         "runtime": { "$ref": "#/$defs/remoteRuntime" },
+        "permission": { "type": "string", "maxLength": 100, "pattern": "^[A-Z][A-Z0-9_]*$", "description": "A system permission the run's identity must hold to call the action (kn-dev spec p4/04 C7): a name of the tenant's catalog or of the module's own package (`PERMISSION_UNKNOWN` at plan otherwise). Checked by the platform before the call; a run without it raises `Module.Forbidden` and the module is not called. Absent: every run may call the action." },
         "timeoutMs": { "type": "integer", "minimum": 1, "maximum": 120000, "default": 30000 },
         "async": {
           "type": "object",
@@ -163,7 +164,7 @@
       "required": ["key"],
       "additionalProperties": false,
       "properties": {
-        "key": { "$ref": "#/$defs/key", "description": "A package `job-types` key." },
+        "key": { "$ref": "#/$defs/key", "description": "`<id>.<key>` is a package `job-types` key (kn-dev spec p4/04 C15)." },
         "runtime": { "$ref": "#/$defs/remoteRuntime" },
         "timeoutMs": { "type": "integer", "minimum": 1, "maximum": 120000, "default": 30000 }
       }

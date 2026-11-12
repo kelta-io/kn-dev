@@ -1005,6 +1005,30 @@ codes:
     detail: "The install cannot be enabled"
     since: p4/03
     description: "A `PATCH {enabled: true}` whose checks fail (kn-dev spec p4/03 C23): the tenant's declarations, the capability limits, the required ports, the grantable rule, `SYSTEM_COLLECTION_WRITE` and the consent bound for the enabling caller. `meta.blockers` lists them as a plan's `blockers` (`findings`). Nothing changes."
+  - code: MODULE_NOT_ACTIVE
+    status: 409
+    title: Conflict
+    detail: "The module install is not active"
+    since: p4/04
+    description: "A request that needs an `active` install, for one that is `pending`, `failed` or `disabled` (kn-dev spec p4/04): a credential read by the install's principal (`POST /api/module-credential-reads`, C24) and a health check of an install that is not active or has no base URL (`POST /api/tenant-module-health-checks`, C32). Nothing is opened or sent. Also a job run's skip reason for a slot of an install that is not active (C18)."
+  - code: MODULE_TASK_FINAL
+    status: 409
+    title: Conflict
+    detail: "The module task is already final"
+    since: p4/04
+    description: "A completion or a heartbeat of a module task that is not `PENDING` or is past its `expiresAt` (kn-dev spec p4/04 C12, C14), and a completion that repeats with a different outcome. `meta.status` is the task's status (`EXPIRED` for a task past its deadline). Nothing changes and no token is handed out. Repeating the same completion answers `200`."
+  - code: MODULE_TASK_OUTCOME_INVALID
+    status: 422
+    title: Unprocessable Content
+    detail: "The task's outcome does not match the action"
+    since: p4/04
+    description: "A module task completion whose `output` is outside the action's `outputSchema`, or whose `error.name` the action's `flow-tools` row does not list (kn-dev spec p4/04 C12). `meta.constraint` names the failed constraint and `meta.pointer` the member of the output. Nothing changes: the module may complete again."
+  - code: CREDENTIAL_NOT_DECLARED
+    status: 403
+    title: Forbidden
+    detail: "The module's consent does not list this credential"
+    since: p4/04
+    description: "A credential read (`POST /api/module-credential-reads`, kn-dev spec p4/04 C24) of a `key` that is not in the `credentials` of the install's last apply, the consent record. The manifest alone never decides. Nothing is opened."
 constraints:
   - code: maxBytes
     since: p1/04
@@ -1063,9 +1087,12 @@ constraints:
   - code: unique
     since: p1/03
     description: "A value another record of the collection holds, found by the validator: `Value must be unique` (spec p1/03 R9, R15). A duplicate only the database finds is `409` `UNIQUE_VIOLATION`. Also a collection write whose `uniqueConstraints` item the existing records already repeat, pointer `/data/attributes/uniqueConstraints/<i>`, detail `Fields '<a>', '<b>' have duplicate values; remove them before making them unique` (spec p2/05 → Unique constraints contract). (spec p2/04) A grant whose composite natural key (profile and permission, collection or field) another grant holds: pointer on the key's last field. (kn-dev spec p4/01 C7) In a module manifest (`INVALID_MANIFEST`, `meta.pointer`): a key repeated within one list (`wasmComponents`, `actions`, `jobs`, `subscriptions`, `hooks`, `validators`, `credentials`), a port repeated in `provides` or `requires`, or an op repeated in one port."
+  - code: unknownKey
+    since: p4/04
+    description: "A `PATCH /api/tenant-modules/{id}` whose `settings` holds a key the installed version's `module-settings.json` does not define, pointer `/data/attributes/settings/<key>` (kn-dev spec p4/04 C20)."
   - code: immutable
     since: p1/03
-    description: "An update that changes an immutable field to a different non-blank value: `Field is immutable and cannot be updated` (spec p1/03 R7). Also a tier `PATCH` with a different `code`, pointer `/data/attributes/code` (kn-dev spec p2/06). (kn-dev spec p4/01 C16) A `PATCH /api/admin/module-versions/{id}` of any attribute but `withdrawn`, pointer at it. (kn-dev spec p4/03 C1) A `PATCH /api/tenant-modules/{id}` of any attribute but `enabled`, pointer at it."
+    description: "An update that changes an immutable field to a different non-blank value: `Field is immutable and cannot be updated` (spec p1/03 R7). Also a tier `PATCH` with a different `code`, pointer `/data/attributes/code` (kn-dev spec p2/06). (kn-dev spec p4/01 C16) A `PATCH /api/admin/module-versions/{id}` of any attribute but `withdrawn`, pointer at it. (kn-dev spec p4/03 C1, p4/04 C20) A `PATCH /api/tenant-modules/{id}` of any attribute but `enabled` and `settings`, pointer at it."
   - code: systemMaintained
     since: p1/03
     description: "Any supplied value of a system-maintained field, null or equal to the stored value included, by any caller, under kn-dev spec p2/24 (Q3): `Field '<f>' on collection '<c>' is system-maintained and cannot be written through the API` (spec p1/03 R6). Only a typed platform writer holding that field writes it. The four audit attributes are dropped from an API write before this check, never refused (spec p1/08 Q20)."
@@ -1394,7 +1421,7 @@ findings:
     kinds: [blocker]
     detail: "This platform does not run the module's '<list>' yet"
     since: p4/03
-    description: "A manifest list whose contributor is not built yet, at the list's `pointer` (`/actions`, `/jobs`, `/subscriptions`, `/provides`, `/ui`), or the package's `routes.json` (`meta.file`) (kn-dev spec p4/03 C10). Each later slice lifts its list's blocker."
+    description: "A manifest list whose contributor is not built yet, at the list's `pointer` (`/subscriptions`, `/provides`, `/ui`; `/actions` and `/jobs` until kn-dev spec p4/04), or the package's `routes.json` (`meta.file`) (kn-dev spec p4/03 C10). Each later slice lifts its list's blocker."
   - code: PORT_UNAVAILABLE
     kinds: [blocker, warning]
     detail: "No enabled install provides port '<port>' <version>"
@@ -1435,6 +1462,66 @@ findings:
     detail: "No credential named '<key>' yet"
     since: p4/03
     description: "A consented credential read whose key the tenant holds no credential of (kn-dev spec p4/03 C5), at the `credentials` entry's `pointer`."
+  - code: MODULE_TOOL_MISSING
+    kinds: [blocker]
+    detail: "Action '<key>' has no flow-tools row"
+    since: p4/04
+    description: "A manifest action with no `flow-tools` row `<moduleId>.<key>` of kind `module` in the package (kn-dev spec p4/04 C2), at `/actions/<n>`."
+  - code: MODULE_TOOL_UNDECLARED
+    kinds: [blocker]
+    detail: "Tool '<key>' names no action of this module"
+    since: p4/04
+    description: "A package `flow-tools` row of kind `module` whose key names no manifest action, another module's namespace, or whose `owner` is not `module:<moduleId>` (kn-dev spec p4/04 C2). `meta.file` and `meta.key`."
+  - code: MODULE_TOOL_INVALID
+    kinds: [blocker]
+    detail: "Tool '<key>' breaks the rules for a module's tools"
+    since: p4/04
+    description: "A package `flow-tools` row that is not of kind `module`; or whose `maxTimeoutSeconds` is above `ceil(timeoutMs / 1000)` (a sync action) or `async.maxDurationSeconds` (an async one), or whose `timeoutSeconds` is above `maxTimeoutSeconds`; or whose `errors` lists a name starting `States.`, `Flow.`, `Port.` or `Module.`, which are the engine's (kn-dev spec p4/04 C2). `meta.file`, `meta.key` and `meta.member`."
+  - code: MODULE_JOB_TYPE_MISSING
+    kinds: [blocker]
+    detail: "Job '<key>' has no job-types row"
+    since: p4/04
+    description: "A manifest job with no `job-types` row `<moduleId>.<key>` in the package (kn-dev spec p4/04 C15), at `/jobs/<n>`."
+  - code: MODULE_JOB_TYPE_UNDECLARED
+    kinds: [blocker]
+    detail: "Job type '<key>' names no job of this module"
+    since: p4/04
+    description: "A package `job-types` row whose key names no manifest job or another module's namespace, or whose `owner` is not `module:<moduleId>` (kn-dev spec p4/04 C15). `meta.file` and `meta.key`."
+  - code: MODULE_JOB_TYPE_INVALID
+    kinds: [blocker]
+    detail: "Job type '<key>' breaks the rules for a module's job types"
+    since: p4/04
+    description: "A package `job-types` row whose `runsAs` is not `system`, whose `scopes` is not `[\"tenant\"]`, or whose `timeoutSeconds` is above `ceil(timeoutMs / 1000)` (kn-dev spec p4/04 C15). `meta.file`, `meta.key` and `meta.member`."
+  - code: MODULE_SCHEDULE_NOT_OWN
+    kinds: [blocker]
+    detail: "Schedule '<key>' is not of this module's job types"
+    since: p4/04
+    description: "A packaged `scheduled-jobs` row whose `jobType` is not a job type of the same package, or that sets `runAs` (kn-dev spec p4/04 C16). `meta.file` and `meta.key`."
+  - code: MODULE_SETTINGS_INVALID
+    kinds: [blocker]
+    detail: "The module's settings file is not valid"
+    since: p4/04
+    description: "A package `module-settings.json` that fails `module-settings.v1`, repeats a key, has a `schema` outside the settings subset or a `default` outside its schema, or whose serialized defaults pass `modules.settings.max-bytes` (kn-dev spec p4/04 C19). `meta.file`, and `meta.key` when one definition is at fault."
+  - code: MODULE_SETTING_VALUE_INVALID
+    kinds: [blocker]
+    detail: "The value of setting '<key>' does not fit the new version"
+    since: p4/04
+    description: "An upgrade whose target schema refuses the install's value of a setting (kn-dev spec p4/04 C20). `meta.key`. The admin changes the value first."
+  - code: MODULE_CREDENTIAL_TYPE_INVALID
+    kinds: [blocker]
+    detail: "Credential type '<key>' breaks the rules for a module's types"
+    since: p4/04
+    description: "A package `credential-types` row whose `owner` is not `module:<moduleId>`, whose `scopes` is not `[\"tenant\"]`, whose key does not start `<moduleId>-`, or that is `testable` (kn-dev spec p4/04 C22). `meta.file`, `meta.key` and `meta.member`."
+  - code: CREDENTIAL_TYPE_UNKNOWN
+    kinds: [blocker]
+    detail: "Credential type '<type>' does not exist"
+    since: p4/04
+    description: "A manifest `credentials` entry whose `type` resolves in neither the tenant's `credential-types` catalog nor the package (kn-dev spec p4/04 C23), at `/credentials/<n>/type`."
+  - code: CREDENTIAL_UNBOUND
+    kinds: [warning]
+    detail: "Credential '<key>' is not bound to a destination"
+    since: p4/04
+    description: "A consented credential read whose type has no host-valued binding property (kn-dev spec p4/04 C25): the destination check cannot limit where the module uses the secret. At the `credentials` entry's `pointer`."
   - code: MODULE_NOTICE_REFUSED
     kinds: [notice]
     detail: "The module refused the '<event>' notice"

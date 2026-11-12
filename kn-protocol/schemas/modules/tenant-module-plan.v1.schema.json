@@ -120,7 +120,7 @@
       "type": "object",
       "required": ["code", "detail"],
       "additionalProperties": false,
-      "description": "One blocker or warning (C5, Annex D); its code is in `errors.yaml` `findings`, or `codes` for `QUOTA_EXCEEDED` and `REFERENCE_UNRESOLVED`. A finding about the manifest has `pointer` into it (`/permissions/objects/0/collection`). A finding about a package row has `meta.type`, `meta.key` and `meta.file` (the package path, `records/fields.json`); a conflict adds `meta.owner` (`core`, `bundle:<name>`, `module:<id>`). Blocker codes: `CONSENT_EXCEEDS_CALLER` (`meta.grant`; caller-bound, C9: outside the digest), `PERMISSION_UNKNOWN`, `PERMISSION_NOT_GRANTABLE` (`meta.reason` `catalog` or `system-write`, with `meta.collections`), `SYSTEM_COLLECTION_WRITE`, `COLLECTION_UNKNOWN`, `FIELD_UNKNOWN`, `PACKAGE_TYPE_NOT_ALLOWED`, `MODULE_PACKAGE_CONFLICT`, `MODULE_PERMISSION_NOT_ALLOWED`, `MODULE_CAPABILITY_UNSUPPORTED`, `PORT_UNAVAILABLE`, `MODULE_DOWNGRADE_NOT_ALLOWED`, `MODULE_PORT_IN_USE` (`meta.dependants`), `QUOTA_EXCEEDED`, `REFERENCE_UNRESOLVED` and spec p4/11's `WASM_COMPONENT_INVALID`, `WASM_WORLD_UNSUPPORTED`, `WASM_WORLD_MISMATCH`, `WASM_IMPORT_NOT_ALLOWED`, `WASM_CAPABILITY_LIMIT`, `WASM_DECLARATION_INVALID`. Warning codes: `ADOPTED`, `KEPT_TENANT_EDIT` (`meta.pointers`, the item's pointers that differ), `KEPT_TENANT_DELETE`, `ORPHANED`, `CREDENTIAL_MISSING`, `PORT_UNAVAILABLE` (an optional port). Later slices add their codes.",
+      "description": "One blocker or warning (C5, Annex D); its code is in `errors.yaml` `findings`, or `codes` for `QUOTA_EXCEEDED` and `REFERENCE_UNRESOLVED`. A finding about the manifest has `pointer` into it (`/permissions/objects/0/collection`). A finding about a package row has `meta.type`, `meta.key` and `meta.file` (the package path, `records/fields.json`); a conflict adds `meta.owner` (`core`, `bundle:<name>`, `module:<id>`). Blocker codes: `CONSENT_EXCEEDS_CALLER` (`meta.grant`; caller-bound, C9: outside the digest), `PERMISSION_UNKNOWN`, `PERMISSION_NOT_GRANTABLE` (`meta.reason` `catalog` or `system-write`, with `meta.collections`), `SYSTEM_COLLECTION_WRITE`, `COLLECTION_UNKNOWN`, `FIELD_UNKNOWN`, `PACKAGE_TYPE_NOT_ALLOWED`, `MODULE_PACKAGE_CONFLICT`, `MODULE_PERMISSION_NOT_ALLOWED`, `MODULE_CAPABILITY_UNSUPPORTED`, `PORT_UNAVAILABLE`, `MODULE_DOWNGRADE_NOT_ALLOWED`, `MODULE_PORT_IN_USE` (`meta.dependants`), `QUOTA_EXCEEDED`, `REFERENCE_UNRESOLVED` and spec p4/11's `WASM_COMPONENT_INVALID`, `WASM_WORLD_UNSUPPORTED`, `WASM_WORLD_MISMATCH`, `WASM_IMPORT_NOT_ALLOWED`, `WASM_CAPABILITY_LIMIT`, `WASM_DECLARATION_INVALID`. Warning codes: `ADOPTED`, `KEPT_TENANT_EDIT` (`meta.pointers`, the item's pointers that differ), `KEPT_TENANT_DELETE`, `ORPHANED`, `CREDENTIAL_MISSING`, `PORT_UNAVAILABLE` (an optional port). Kn-dev spec p4/04 adds the blockers `MODULE_TOOL_MISSING`, `MODULE_TOOL_UNDECLARED`, `MODULE_TOOL_INVALID`, `MODULE_JOB_TYPE_MISSING`, `MODULE_JOB_TYPE_UNDECLARED`, `MODULE_JOB_TYPE_INVALID`, `MODULE_SCHEDULE_NOT_OWN`, `MODULE_SETTINGS_INVALID`, `MODULE_SETTING_VALUE_INVALID` (`meta.key`), `MODULE_CREDENTIAL_TYPE_INVALID` and `CREDENTIAL_TYPE_UNKNOWN`, and the warning `CREDENTIAL_UNBOUND`. Later slices add their codes.",
       "properties": {
         "code": { "type": "string", "pattern": "^[A-Z][A-Z0-9_]*$", "maxLength": 100 },
         "detail": { "type": "string", "maxLength": 2000 },
@@ -168,13 +168,30 @@
     },
     "capability": {
       "type": "object",
-      "required": ["kind", "key", "runtime", "collections", "reads", "writes", "guestWritable", "disclosure"],
+      "required": ["kind", "key", "runtime"],
       "additionalProperties": false,
-      "description": "One capability the install registers through a contributor (C10, C11). Spec p4/11's wasm `hooks` and `validators` are the first; later slices add their kinds.",
+      "description": "One capability the install registers through a contributor (C10, C11): spec p4/11's wasm `hooks` and `validators` (with `collections`, `reads`, `writes`, `guestWritable` and `disclosure`), and kn-dev spec p4/04's `action` (C2: with `async`, `permission` and `timeoutMs`) and `job` (C15: with `timeoutMs`). Later slices add their kinds.",
+      "allOf": [
+        {
+          "if": { "properties": { "kind": { "enum": ["hook", "validator"] } } },
+          "then": { "required": ["collections", "reads", "writes", "guestWritable", "disclosure"], "properties": { "runtime": { "const": "wasm" } } }
+        },
+        {
+          "if": { "properties": { "kind": { "const": "action" } } },
+          "then": { "required": ["async", "permission", "timeoutMs"], "properties": { "runtime": { "enum": ["http", "native"] } } }
+        },
+        {
+          "if": { "properties": { "kind": { "const": "job" } } },
+          "then": { "required": ["timeoutMs"], "properties": { "runtime": { "enum": ["http", "native"] } } }
+        }
+      ],
       "properties": {
-        "kind": { "enum": ["hook", "validator"] },
+        "kind": { "enum": ["hook", "validator", "action", "job"] },
         "key": { "$ref": "../module/manifest.v2.schema.json#/$defs/key" },
-        "runtime": { "enum": ["wasm"] },
+        "runtime": { "enum": ["wasm", "http", "native"] },
+        "async": { "type": "boolean", "description": "An action that declares `async`: it may answer `202` and complete a module task later (spec p4/04 C10)." },
+        "permission": { "type": ["string", "null"], "maxLength": 100, "pattern": "^[A-Z][A-Z0-9_]*$", "description": "The permission a run's identity needs to call the action (spec p4/04 C7); null when every run may." },
+        "timeoutMs": { "type": "integer", "minimum": 1, "maximum": 120000, "description": "An action's or a job's declared deadline." },
         "collections": {
           "type": "array",
           "minItems": 1,
@@ -188,6 +205,20 @@
         "writes": { "type": "array", "uniqueItems": true, "items": { "$ref": "../module/manifest.v2.schema.json#/$defs/fieldName" } },
         "guestWritable": { "type": "boolean", "description": "Guests may create or edit a bound collection (for `*`: any user collection), at plan time (C11)." },
         "disclosure": { "type": ["string", "null"], "maxLength": 2000, "description": "Spec p4/11's disclosure for a capability with `reads` (\"This module's messages may include what it reads from: …\"), and for `*` that it covers every user collection, including ones added later; null otherwise." }
+      }
+    },
+    "setting": {
+      "type": "object",
+      "required": ["key", "displayName", "default", "set", "value", "dropped"],
+      "additionalProperties": false,
+      "description": "One module setting in a plan (spec p4/04 C20).",
+      "properties": {
+        "key": { "type": "string", "maxLength": 100, "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*){0,3}$", "description": "A `module-settings.v1` key." },
+        "displayName": { "type": ["string", "null"], "maxLength": 120, "description": "Null for a dropped key." },
+        "default": { "description": "The target definition's default; null for a dropped key." },
+        "set": { "type": "boolean", "description": "The install holds its own value of the key." },
+        "value": { "description": "The install's own value; null when `set` is false." },
+        "dropped": { "type": "boolean", "description": "The target version defines no such key: the apply deletes the install's value." }
       }
     },
     "credential": {
@@ -371,7 +402,12 @@
         },
         "blockers": { "type": "array", "items": { "$ref": "#/$defs/finding" }, "description": "A plan with a blocker cannot be applied (`409 PLAN_BLOCKED` with `meta.blockers`). The caller-bound `CONSENT_EXCEEDS_CALLER` is reported for the planning caller and checked again at apply for the applying one (C9)." },
         "warnings": { "type": "array", "items": { "$ref": "#/$defs/finding" } },
-        "settings": { "type": "array", "maxItems": 0, "description": "Empty until slice p4/04 adds module settings (X3)." }
+        "settings": {
+          "type": "array",
+          "maxItems": 200,
+          "items": { "$ref": "#/$defs/setting" },
+          "description": "The module's settings (kn-dev spec p4/04 C20), by `key`: each definition of the target version's `module-settings.json` with its default and the install's own value, and, for an upgrade or an uninstall, each key the install holds a value of that the target no longer defines (`dropped`: the apply deletes the value). A value the target's schema refuses is the blocker `MODULE_SETTING_VALUE_INVALID` (`meta.key`). Empty for a module with no settings."
+        }
       }
     },
     "document": {

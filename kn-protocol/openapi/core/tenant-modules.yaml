@@ -8,7 +8,7 @@ info:
   description: |-
     A tenant admin installs a module version (spec p4/01: the tenant's own store or the platform registry), consents to what it may do, upgrades it, disables and enables it, and uninstalls it (kn-dev spec p4/03).
 
-    `tenant-modules` (`schemas/modules/tenant-module.v1.schema.json`) is one row per installed module: a system collection (`readOnly`, `readPermission: [VIEW_SETUP]`) read through the generic record routes (`openapi/core/records.yaml`: sorted by `moduleId`, filters with spec p2/40's operators, paging, sparse fieldsets). A generic create, update or delete is `403 READ_ONLY_COLLECTION`. Its one write route is the dedicated `PATCH /api/tenant-modules/{id}`, matched before the generic `/{collection}/{id}`, which takes `enabled` only.
+    `tenant-modules` (`schemas/modules/tenant-module.v1.schema.json`) is one row per installed module: a system collection (`readOnly`, `readPermission: [VIEW_SETUP]`) read through the generic record routes (`openapi/core/records.yaml`: sorted by `moduleId`, filters with spec p2/40's operators, paging, sparse fieldsets). A generic create, update or delete is `403 READ_ONLY_COLLECTION`. Its one write route is the dedicated `PATCH /api/tenant-modules/{id}`, matched before the generic `/{collection}/{id}`, which takes `enabled` and `settings` (spec p4/04 C20). The read also shows `resolvedSettings` and the breaker's `health` (spec p4/04 C31); a health check on demand, a module's tasks and its credential reads are `openapi/core/module-tasks.yaml`.
 
     An install, an upgrade and an uninstall are a plan and an apply, as spec p2/31's configuration plan and apply. `POST /api/tenant-module-plans` (`schemas/modules/tenant-module-plan.v1.schema.json`) computes everything the apply would do and writes nothing: no row, history, outbox or cache change, and no write lock. It is not stored, its `id` is its digest, and `VIEW_SETUP` may plan, a personal access token included. `POST /api/tenant-module-applies` repeats the request with `planDigest`: in one transaction it takes spec p2/31's locks, recomputes the plan, refuses another digest, writes the package, the principal, the install, the bindings and the consent record, and enqueues the module's lifecycle notice. `tenant-module-applies` (`schemas/modules/tenant-module-apply.v1.schema.json`) is the log of committed applies: a system collection (`readOnly`, `kind: log`, `readPermission: [VIEW_SETUP]`) on the generic record routes, newest first, whose one writer is that `POST`.
 
@@ -119,13 +119,15 @@ paths:
     patch:
       operationId: updateTenantModule
       x-kn-caller: admin
-      summary: Disables or enables an install (`MANAGE_MODULES` and `CUSTOMIZE_APPLICATION`).
+      summary: Disables or enables an install (`MANAGE_MODULES` and `CUSTOMIZE_APPLICATION`), or sets its settings (`MANAGE_MODULES`).
       description: |-
-        Route `core.tenant-modules`. `enabled` is the one writable attribute: any other is `400 immutable` with `source.pointer` at it (`/data/attributes/version`). Enable and disable take only the tenant guard and the install row, under `config.apply.lock-timeout-ms` (`503 SCHEMA_BUSY` with `Retry-After`), so they serialize with every apply (C23).
+        Route `core.tenant-modules`. `enabled` and `settings` are the writable attributes: any other is `400 immutable` with `source.pointer` at it (`/data/attributes/version`). Enable and disable take only the tenant guard and the install row, under `config.apply.lock-timeout-ms` (`503 SCHEMA_BUSY` with `Retry-After`), so they serialize with every apply (C23).
 
         `{enabled: false}` always succeeds unless a lock times out, and admits a personal access token: it sets `enabled`, suspends the principal (its tokens end), deletes the wasm bindings, enqueues the `disabled` notice and audits `tenant-module.disabled`.
 
         `{enabled: true}` needs a signed-in session (`403 MODULE_CONSENT_NEEDS_SESSION`). It first reruns the checks that depend on the tenant or the catalog (spec p4/11's declarations and capability limits, the required ports, the grantable rule, `SYSTEM_COLLECTION_WRITE`, and the consent bound for the enabling caller, for every grant); any failure is `409 MODULE_ENABLE_BLOCKED` with `meta.blockers`, and nothing changes. Then it resumes the principal, rewrites the bindings, clears `lastError`, enqueues `enabled` (or the held `installed` or `upgraded` notice) and audits `tenant-module.enabled`. Enabling a `failed` install that is already enabled is the retry: it sends its `installed` or `upgraded` notice again. Enabling an `active` or `pending` install changes nothing and answers `200`.
+
+        `settings` (kn-dev spec p4/04 C20) replaces the install's whole settings object. It needs `MANAGE_MODULES` and admits a personal access token: a setting is not consent. Each key is a definition of the installed version's `module-settings.json` (`400 unknownKey` at `/data/attributes/settings/<key>`), and each value is valid against its definition's schema (`400` with the constraint's code at that pointer). It audits `tenant-module.settings-changed` with the changed keys, never the values. The change holds for the next call to the module on every replica. With `enabled` in the same request, both are checked before either is written.
       parameters:
       - name: id
         in: path

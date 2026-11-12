@@ -1,8 +1,8 @@
 # Module protocol v2, Phase 4 (kn-dev ROADMAP → Module protocol v2). The endpoints a module
 # implements (the platform is the client) and the rules a module follows when it calls the
 # platform back. kn-protocol PR #1 stays the reference draft; each Phase 4 slice lands its part
-# here: kn-dev spec p4/02 the authentication below, p4/03 the lifecycle notice, p4/04–p4/06 the
-# other endpoints.
+# here: kn-dev spec p4/02 the authentication below, p4/03 the lifecycle notice, p4/04 actions, jobs
+# and health, p4/05 and p4/06 the other endpoints.
 openapi: 3.1.0
 info:
   title: Kelta Next module protocol
@@ -136,6 +136,146 @@ paths:
           description: Retried with backoff. A timeout and a connection failure are retried the same way.
         default:
           description: Refused; the notice settles as failed. For `installed` and `upgraded` the install's `lastError` is `MODULE_NOTICE_REFUSED` (and `MODULE_NOTICE_UNDELIVERED` once the last attempt fails).
+  /actions/{key}:
+    post:
+      operationId: callAction
+      summary: One call of an action, from a flow task.
+      description: |
+        Kn-dev spec p4/04 C4, C5, Annex A. A flow task whose tool is the package's `flow-tools` row
+        `<moduleId>.<key>` (kind `module`) calls the manifest's action `key`. The body is
+        `schemas/modules/action-call.v1.schema.json`. The assertion's `caller` names the run's
+        identity. The platform sends the call only while the install is `active`, its breaker is
+        closed and the base URL is the consented one, and only when the run's identity holds the
+        action's `permission`, if it declares one. It never repeats a call by itself: a retry is the
+        task's, and is a new attempt with a new `callId` and `Idempotency-Key`. A step repeated after
+        a platform crash repeats both, so the module treats a repeated `Idempotency-Key` as the same
+        call.
+
+        The deadline is the body's `timeoutMs`; past it the task raises `States.Timeout`. The answer
+        is capped at the platform setting `modules.actions.max-response-bytes` (default 1 MiB).
+
+        An action that declares `async` gets `task` in the body and may answer `202`: the step then
+        waits until the module completes the task with `PATCH /api/module-tasks/{id}` as its
+        principal (`openapi/core/module-tasks.yaml`), or until `task.expiresAt`. While it works, the
+        module gets a fresh principal token with `POST /api/module-task-heartbeats`. A `200` to an
+        async call settles the task at once. `202` from an action that is not async fails the task.
+      security:
+      - platformAssertion: []
+      parameters:
+      - name: key
+        in: path
+        required: true
+        schema:
+          $ref: ../schemas/module/manifest.v2.schema.json#/$defs/key
+      - name: Idempotency-Key
+        in: header
+        required: true
+        description: The body's `callId`. Bound by the assertion's `idk` (M10).
+        schema:
+          type: string
+          format: uuid
+      - name: Kn-Access-Token
+        in: header
+        required: true
+        description: An access token of the install's service principal ("Calling the platform" above). Bound by the assertion's `ath` (M10).
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/modules/action-call.v1.schema.json
+      responses:
+        '200':
+          description: The task's output, or a business error the flow may catch by its name.
+          content:
+            application/json:
+              schema:
+                $ref: ../schemas/modules/action-call.v1.schema.json#/$defs/answer
+        '202':
+          description: Accepted (an `async` action only); the body is not read. The module completes `task` later.
+        '502':
+          description: The task raises `Module.Unavailable`, as for `503`, `504`, a connection or TLS failure. `5xx` answers, connection failures and timeouts count against the install's breaker.
+        '503':
+          description: The task raises `Module.Unavailable`.
+        '504':
+          description: The task raises `Module.Unavailable`.
+        default:
+          description: Any other status, a body that is neither shape, an output outside the row's `outputSchema`, an unlisted error name or an answer over the cap fails the task with `States.TaskFailed`. A `4xx` never counts against the breaker.
+  /jobs/{key}:
+    post:
+      operationId: runJob
+      summary: One run of a job, from the platform's scheduler and queue.
+      description: |
+        Kn-dev spec p4/04 C17, Annex B. A run of the package's `job-types` row `<moduleId>.<key>`
+        calls the manifest's job `key`. The body is `schemas/modules/job-call.v1.schema.json`. There
+        is no `caller`. `Idempotency-Key` is the run's id, the same for every attempt of the run.
+        A slot of an install that is not `active` is skipped without a call. A job has no async
+        form.
+      security:
+      - platformAssertion: []
+      parameters:
+      - name: key
+        in: path
+        required: true
+        schema:
+          $ref: ../schemas/module/manifest.v2.schema.json#/$defs/key
+      - name: Idempotency-Key
+        in: header
+        required: true
+        description: The body's `runId`; the same on every attempt. Bound by the assertion's `idk` (M10).
+        schema:
+          type: string
+          format: uuid
+      - name: Kn-Access-Token
+        in: header
+        required: true
+        description: An access token of the install's service principal. Bound by the assertion's `ath` (M10).
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/modules/job-call.v1.schema.json
+      responses:
+        '200':
+          description: The run succeeded; `output` is stored on the run.
+          content:
+            application/json:
+              schema:
+                $ref: ../schemas/modules/job-call.v1.schema.json#/$defs/answer
+        4XX:
+          description: The run fails `HANDLER_FAILED`, with the first `code` of a JSON:API error body as its detail, or the status. Not retried.
+        5XX:
+          description: Transient; the job type's retry decides. A timeout and a connection failure are retried the same way.
+        default:
+          description: '`202`, any other `2xx` and a malformed `200` fail the run `HANDLER_FAILED` (`MODULE_ANSWER_INVALID`).'
+  /health:
+    get:
+      operationId: getHealth
+      summary: Whether the module can serve calls.
+      description: |
+        Kn-dev spec p4/04 C30. Signed like every call, with no `Kn-Access-Token` and no body. The
+        platform calls it while an install's breaker is open (after
+        `modules.breaker.failure-threshold` consecutive calls that got no usable answer), at a
+        backoff from `modules.breaker.open-seconds` to `modules.breaker.max-open-seconds`, and when
+        an admin asks for a check. Healthy is `200` with `{"status": "ok"}`; anything else, a
+        `"degraded"` status included, is a failed check. A healthy probe closes the breaker. The
+        deadline is `modules.health.timeout-ms` (default 2 s).
+      security:
+      - platformAssertion: []
+      responses:
+        '200':
+          description: Healthy when `status` is `ok`.
+          content:
+            application/json:
+              schema:
+                $ref: ../schemas/modules/health.v1.schema.json
+        default:
+          description: Not healthy.
 components:
   securitySchemes:
     platformAssertion:

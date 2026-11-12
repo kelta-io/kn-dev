@@ -460,15 +460,15 @@ test('an event run names its event, its id and when it happened', () => {
   assert.ok(checkRunError({ name: 'Flow.ChainDepthExceeded' }))
 })
 
-test('phase 3 starts flows on eight tenant audit entries, read with MANAGE_USERS', () => {
+test('flows start on eight phase 3 tenant audit entries, read with MANAGE_USERS, and on a module install degrading or recovering (kn-dev spec p4/04 C31)', () => {
   const triggerable = catalog.eventTypes.filter((entry) => entry.triggerable)
   assert.deepEqual(
     triggerable.map((entry) => entry.eventType).sort(),
-    ['account.locked', 'pat.created', 'pat.revoked', 'token.reuse-detected', 'user.profile-changed', 'user.status-changed', 'vault-credential.created', 'vault-credential.deleted'],
+    ['account.locked', 'pat.created', 'pat.revoked', 'tenant-module.degraded', 'tenant-module.recovered', 'token.reuse-detected', 'user.profile-changed', 'user.status-changed', 'vault-credential.created', 'vault-credential.deleted'],
   )
   for (const entry of triggerable) {
     assert.equal(entry.scope, 'tenant', entry.eventType)
-    assert.equal(entry.readPermission, 'MANAGE_USERS', entry.eventType)
+    assert.equal(entry.readPermission, entry.eventType.startsWith('tenant-module.') ? 'VIEW_SETUP' : 'MANAGE_USERS', entry.eventType)
     assert.deepEqual(entry.inputSchema.properties.details, entry.detailsSchema, entry.eventType)
   }
   const codes = new Set(errors.constraints.map((c) => c.code))

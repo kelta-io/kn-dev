@@ -595,7 +595,7 @@ export type ModuleVersion = {
 /**
  * Tenant module v1 (the tenant-modules resource)
  *
- * One tenant's install of one module, at one version (kn-dev spec p4/03 C1, Annex A): a row of the system collection `tenant-modules` (`readOnly`, `readPermission: [VIEW_SETUP]`), read through the generic record routes (`openapi/core/records.yaml`: sorted by `moduleId`, `filter[moduleId]`, `filter[status]` and `filter[enabled]` with spec p2/40's operators, paging, sparse fieldsets). A tenant has at most one install per module id. Generic writes are `403 READ_ONLY_COLLECTION`: an install, an upgrade and an uninstall go through a plan and an apply (`tenant-module-plan.v1`, `tenant-module-apply.v1`). The one write route is `PATCH /api/tenant-modules/{id}` (`openapi/core/tenant-modules.yaml`), which takes `enabled` only. The name, tier, source, origin, URL and base URL are the installed version's; `grants` is the principal's current grants, `API_ACCESS` included. Every attribute but `enabled` is read-only.
+ * One tenant's install of one module, at one version (kn-dev spec p4/03 C1, Annex A): a row of the system collection `tenant-modules` (`readOnly`, `readPermission: [VIEW_SETUP]`), read through the generic record routes (`openapi/core/records.yaml`: sorted by `moduleId`, `filter[moduleId]`, `filter[status]` and `filter[enabled]` with spec p2/40's operators, paging, sparse fieldsets). A tenant has at most one install per module id. Generic writes are `403 READ_ONLY_COLLECTION`: an install, an upgrade and an uninstall go through a plan and an apply (`tenant-module-plan.v1`, `tenant-module-apply.v1`). The one write route is `PATCH /api/tenant-modules/{id}` (`openapi/core/tenant-modules.yaml`), which takes `enabled` and `settings` (kn-dev spec p4/04 C20). The name, tier, source, origin, URL and base URL are the installed version's; `grants` is the principal's current grants, `API_ACCESS` included. Every attribute but `enabled` and `settings` is read-only.
  *
  * Source: `schemas/modules/tenant-module.v1.schema.json`.
  */
@@ -2719,9 +2719,11 @@ export type ModuleManifestWasmComponent = {
 
 /** Source: `schemas/module/manifest.v2.schema.json#/$defs/action`. */
 export type ModuleManifestAction = {
-  /** Its palette entry and schemas are the package's `flow-tools` row of kind `module` naming `<id>:<key>`. */
+  /** Its palette entry and schemas are the package's `flow-tools` row of kind `module` whose key is `<id>.<key>` (kn-dev spec p4/04 C1): a tool key has no colon, and a module id has no dot, so the first segment is the module's namespace. */
   key: ModuleManifestKey;
   runtime?: ModuleManifestRemoteRuntime;
+  /** A system permission the run's identity must hold to call the action (kn-dev spec p4/04 C7): a name of the tenant's catalog or of the module's own package (`PERMISSION_UNKNOWN` at plan otherwise). Checked by the platform before the call; a run without it raises `Module.Forbidden` and the module is not called. Absent: every run may call the action. */
+  permission?: string;
   timeoutMs?: number;
   /** A long-running action (slice p4/04). */
   async?: {
@@ -2731,7 +2733,7 @@ export type ModuleManifestAction = {
 
 /** Source: `schemas/module/manifest.v2.schema.json#/$defs/job`. */
 export type ModuleManifestJob = {
-  /** A package `job-types` key. */
+  /** `<id>.<key>` is a package `job-types` key (kn-dev spec p4/04 C15). */
   key: ModuleManifestKey;
   runtime?: ModuleManifestRemoteRuntime;
   timeoutMs?: number;
@@ -2942,6 +2944,24 @@ export type TenantModuleGrants = {
   })[];
 };
 
+/**
+ * The install's breaker (kn-dev spec p4/04 C28–C31): `degraded` is an open breaker, during which admission refuses every call and a probe job checks `GET {baseUrl}/health` at `retryAt`. Degraded is not a `status`.
+ *
+ * Source: `schemas/modules/tenant-module.v1.schema.json#/$defs/health`.
+ */
+export type TenantModuleHealth = {
+  state: "ok" | "degraded";
+  consecutiveFailures: number;
+  lastFailure: ({
+    code: string;
+    at: string;
+  } | null);
+  /** When the breaker opened; null while `ok`. */
+  since: string | null;
+  /** The next probe; null while `ok`. */
+  retryAt: string | null;
+};
+
 /** Source: `schemas/modules/tenant-module.v1.schema.json#/$defs/toOne`. */
 export type TenantModuleToOne = {
   data: ({
@@ -3022,6 +3042,11 @@ export type TenantModuleAttributes = {
   /** The sequence of the newest notice settled. Equal to `noticeSequence` once every notice has settled. */
   deliveredSequence: number;
   grants: TenantModuleGrants;
+  /** The install's own setting values by key (kn-dev spec p4/04 C20; default `{}`), each valid against its definition in the version's `module-settings.json`. Writable (`PATCH`): a write replaces the whole object. */
+  settings: Record<string, unknown>;
+  /** Each definition's default overlaid by the install's value: the `settings` object every action, job and wasm call carries (spec p4/04 C21). Read-only. */
+  resolvedSettings: Record<string, unknown>;
+  health: TenantModuleHealth;
   installedAt: string;
   /** The newest upgrade's commit; null before one. */
   upgradedAt: string | null;
@@ -3029,7 +3054,7 @@ export type TenantModuleAttributes = {
 };
 
 /**
- * `PATCH /api/tenant-modules/{id}`: `enabled` only. Any other attribute is `400 immutable` with `source.pointer` at it (`/data/attributes/version`).
+ * `PATCH /api/tenant-modules/{id}`: `enabled`, `settings` (kn-dev spec p4/04 C20), or both. Any other attribute is `400 immutable` with `source.pointer` at it (`/data/attributes/version`).
  *
  * Source: `schemas/modules/tenant-module.v1.schema.json#/$defs/update`.
  */
@@ -3038,7 +3063,9 @@ export type TenantModuleUpdate = {
     type: "tenant-modules";
     id: string;
     attributes: {
-      enabled: boolean;
+      enabled?: boolean;
+      /** Replaces the install's whole `settings` object. An unknown key is `400 unknownKey` at `/data/attributes/settings/<key>`; a value outside its definition's schema is `400` with the constraint's code at that pointer. */
+      settings?: Record<string, unknown>;
     };
   };
 };
@@ -3102,7 +3129,7 @@ export type TenantModulePlanRequest = {
 };
 
 /**
- * One blocker or warning (C5, Annex D); its code is in `errors.yaml` `findings`, or `codes` for `QUOTA_EXCEEDED` and `REFERENCE_UNRESOLVED`. A finding about the manifest has `pointer` into it (`/permissions/objects/0/collection`). A finding about a package row has `meta.type`, `meta.key` and `meta.file` (the package path, `records/fields.json`); a conflict adds `meta.owner` (`core`, `bundle:<name>`, `module:<id>`). Blocker codes: `CONSENT_EXCEEDS_CALLER` (`meta.grant`; caller-bound, C9: outside the digest), `PERMISSION_UNKNOWN`, `PERMISSION_NOT_GRANTABLE` (`meta.reason` `catalog` or `system-write`, with `meta.collections`), `SYSTEM_COLLECTION_WRITE`, `COLLECTION_UNKNOWN`, `FIELD_UNKNOWN`, `PACKAGE_TYPE_NOT_ALLOWED`, `MODULE_PACKAGE_CONFLICT`, `MODULE_PERMISSION_NOT_ALLOWED`, `MODULE_CAPABILITY_UNSUPPORTED`, `PORT_UNAVAILABLE`, `MODULE_DOWNGRADE_NOT_ALLOWED`, `MODULE_PORT_IN_USE` (`meta.dependants`), `QUOTA_EXCEEDED`, `REFERENCE_UNRESOLVED` and spec p4/11's `WASM_COMPONENT_INVALID`, `WASM_WORLD_UNSUPPORTED`, `WASM_WORLD_MISMATCH`, `WASM_IMPORT_NOT_ALLOWED`, `WASM_CAPABILITY_LIMIT`, `WASM_DECLARATION_INVALID`. Warning codes: `ADOPTED`, `KEPT_TENANT_EDIT` (`meta.pointers`, the item's pointers that differ), `KEPT_TENANT_DELETE`, `ORPHANED`, `CREDENTIAL_MISSING`, `PORT_UNAVAILABLE` (an optional port). Later slices add their codes.
+ * One blocker or warning (C5, Annex D); its code is in `errors.yaml` `findings`, or `codes` for `QUOTA_EXCEEDED` and `REFERENCE_UNRESOLVED`. A finding about the manifest has `pointer` into it (`/permissions/objects/0/collection`). A finding about a package row has `meta.type`, `meta.key` and `meta.file` (the package path, `records/fields.json`); a conflict adds `meta.owner` (`core`, `bundle:<name>`, `module:<id>`). Blocker codes: `CONSENT_EXCEEDS_CALLER` (`meta.grant`; caller-bound, C9: outside the digest), `PERMISSION_UNKNOWN`, `PERMISSION_NOT_GRANTABLE` (`meta.reason` `catalog` or `system-write`, with `meta.collections`), `SYSTEM_COLLECTION_WRITE`, `COLLECTION_UNKNOWN`, `FIELD_UNKNOWN`, `PACKAGE_TYPE_NOT_ALLOWED`, `MODULE_PACKAGE_CONFLICT`, `MODULE_PERMISSION_NOT_ALLOWED`, `MODULE_CAPABILITY_UNSUPPORTED`, `PORT_UNAVAILABLE`, `MODULE_DOWNGRADE_NOT_ALLOWED`, `MODULE_PORT_IN_USE` (`meta.dependants`), `QUOTA_EXCEEDED`, `REFERENCE_UNRESOLVED` and spec p4/11's `WASM_COMPONENT_INVALID`, `WASM_WORLD_UNSUPPORTED`, `WASM_WORLD_MISMATCH`, `WASM_IMPORT_NOT_ALLOWED`, `WASM_CAPABILITY_LIMIT`, `WASM_DECLARATION_INVALID`. Warning codes: `ADOPTED`, `KEPT_TENANT_EDIT` (`meta.pointers`, the item's pointers that differ), `KEPT_TENANT_DELETE`, `ORPHANED`, `CREDENTIAL_MISSING`, `PORT_UNAVAILABLE` (an optional port). Kn-dev spec p4/04 adds the blockers `MODULE_TOOL_MISSING`, `MODULE_TOOL_UNDECLARED`, `MODULE_TOOL_INVALID`, `MODULE_JOB_TYPE_MISSING`, `MODULE_JOB_TYPE_UNDECLARED`, `MODULE_JOB_TYPE_INVALID`, `MODULE_SCHEDULE_NOT_OWN`, `MODULE_SETTINGS_INVALID`, `MODULE_SETTING_VALUE_INVALID` (`meta.key`), `MODULE_CREDENTIAL_TYPE_INVALID` and `CREDENTIAL_TYPE_UNKNOWN`, and the warning `CREDENTIAL_UNBOUND`. Later slices add their codes.
  *
  * Source: `schemas/modules/tenant-module-plan.v1.schema.json#/$defs/finding`.
  */
@@ -3141,26 +3168,52 @@ export type TenantModulePlanFieldGrant = {
 };
 
 /**
- * One capability the install registers through a contributor (C10, C11). Spec p4/11's wasm `hooks` and `validators` are the first; later slices add their kinds.
+ * One capability the install registers through a contributor (C10, C11): spec p4/11's wasm `hooks` and `validators` (with `collections`, `reads`, `writes`, `guestWritable` and `disclosure`), and kn-dev spec p4/04's `action` (C2: with `async`, `permission` and `timeoutMs`) and `job` (C15: with `timeoutMs`). Later slices add their kinds.
  *
  * Source: `schemas/modules/tenant-module-plan.v1.schema.json#/$defs/capability`.
  */
 export type TenantModulePlanCapability = {
-  kind: "hook" | "validator";
+  kind: "hook" | "validator" | "action" | "job";
   key: ModuleManifestKey;
-  runtime: "wasm";
+  runtime: "wasm" | "http" | "native";
+  /** An action that declares `async`: it may answer `202` and complete a module task later (spec p4/04 C10). */
+  async?: boolean;
+  /** The permission a run's identity needs to call the action (spec p4/04 C7); null when every run may. */
+  permission?: string | null;
+  /** An action's or a job's declared deadline. */
+  timeoutMs?: number;
   /** `["*"]` for a capability bound to every user collection, ones added later included (spec p4/11 C3). */
-  collections: ModuleManifestHookCollection[];
+  collections?: ModuleManifestHookCollection[];
   /** A hook's events. */
   events?: ("beforeCreate" | "beforeUpdate" | "beforeDelete")[];
   /** A validator's operations. */
   operations?: ("create" | "update")[];
-  reads: ModuleManifestCollectionName[];
-  writes: ModuleManifestFieldName[];
+  reads?: ModuleManifestCollectionName[];
+  writes?: ModuleManifestFieldName[];
   /** Guests may create or edit a bound collection (for `*`: any user collection), at plan time (C11). */
-  guestWritable: boolean;
+  guestWritable?: boolean;
   /** Spec p4/11's disclosure for a capability with `reads` ("This module's messages may include what it reads from: …"), and for `*` that it covers every user collection, including ones added later; null otherwise. */
-  disclosure: string | null;
+  disclosure?: string | null;
+} & unknown & unknown & unknown;
+
+/**
+ * One module setting in a plan (spec p4/04 C20).
+ *
+ * Source: `schemas/modules/tenant-module-plan.v1.schema.json#/$defs/setting`.
+ */
+export type TenantModulePlanSetting = {
+  /** A `module-settings.v1` key. */
+  key: string;
+  /** Null for a dropped key. */
+  displayName: string | null;
+  /** The target definition's default; null for a dropped key. */
+  default: unknown;
+  /** The install holds its own value of the key. */
+  set: boolean;
+  /** The install's own value; null when `set` is false. */
+  value: unknown;
+  /** The target version defines no such key: the apply deletes the install's value. */
+  dropped: boolean;
 };
 
 /** Source: `schemas/modules/tenant-module-plan.v1.schema.json#/$defs/credential`. */
@@ -3298,8 +3351,8 @@ export type TenantModulePlanAttributes = {
   /** A plan with a blocker cannot be applied (`409 PLAN_BLOCKED` with `meta.blockers`). The caller-bound `CONSENT_EXCEEDS_CALLER` is reported for the planning caller and checked again at apply for the applying one (C9). */
   blockers: TenantModulePlanFinding[];
   warnings: TenantModulePlanFinding[];
-  /** Empty until slice p4/04 adds module settings (X3). */
-  settings: unknown[];
+  /** The module's settings (kn-dev spec p4/04 C20), by `key`: each definition of the target version's `module-settings.json` with its default and the install's own value, and, for an upgrade or an uninstall, each key the install holds a value of that the target no longer defines (`dropped`: the apply deletes the value). A value the target's schema refuses is the blocker `MODULE_SETTING_VALUE_INVALID` (`meta.key`). Empty for a module with no settings. */
+  settings: TenantModulePlanSetting[];
 };
 
 /** Source: `schemas/modules/tenant-module-plan.v1.schema.json#/$defs/document`. */
@@ -3393,7 +3446,7 @@ export type TenantModuleApplyAttributes = {
     type: string;
   }[];
   capabilities: ({
-    kind: "hook" | "validator";
+    kind: "hook" | "validator" | "action" | "job";
     key: ModuleManifestKey;
   })[];
   /** The package steps by decision: `keep` counts `keep`, `keep-modified` and `keep-deleted`. */

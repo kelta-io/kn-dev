@@ -2063,6 +2063,64 @@
     },
     {
       "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/module-credential-reads",
+      "operationId": "createModuleCredentialRead",
+      "caller": "member",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 201,
+      "file": "openapi/core/module-tasks.yaml",
+      "noLocation": "Nonpersisted answer that carries a secret; its fresh resource id has no GET, list or retained representation."
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/module-task-heartbeats",
+      "operationId": "createModuleTaskHeartbeat",
+      "caller": "member",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 201,
+      "file": "openapi/core/module-tasks.yaml",
+      "noLocation": "Nonpersisted answer that carries a token; its fresh resource id has no GET, list or retained representation."
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/module-tasks/{id}",
+      "operationId": "getModuleTask",
+      "caller": "member",
+      "body": false,
+      "families": [
+        "fields"
+      ],
+      "familyParameters": [
+        "fields[{type}]"
+      ],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/module-tasks.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "PATCH",
+      "path": "/api/module-tasks/{id}",
+      "operationId": "completeModuleTask",
+      "caller": "member",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/module-tasks.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
       "method": "GET",
       "path": "/api/module-versions",
       "operationId": "listModuleVersions",
@@ -2244,6 +2302,20 @@
       "parameters": [],
       "success": 200,
       "file": "openapi/core/tenant-modules.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/tenant-module-health-checks",
+      "operationId": "createTenantModuleHealthCheck",
+      "caller": "admin",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 201,
+      "file": "openapi/core/module-tasks.yaml",
+      "noLocation": "Nonpersisted check; its fresh resource id has no GET, list or retained representation."
     },
     {
       "server": "/{tenantSlug}",

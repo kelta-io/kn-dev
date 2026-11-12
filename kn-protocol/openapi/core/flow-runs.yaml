@@ -55,6 +55,12 @@ info:
     (C9). When a run becomes final, its `PENDING` signals become `DISCARDED` (C13).
 
 
+    Module tasks (kn-dev spec p4/04 C11): a task state whose tool is a module''s `async` action and whose call answered
+    `202` waits the same way, with `waiting.moduleTask: {"id"}` and `until` the task''s deadline. The module''s completion
+    (`PATCH /api/module-tasks/{id}`, `openapi/core/module-tasks.yaml`) resumes it; past the deadline the step raises
+    `States.Timeout`. Cancelling the run cancels the task.
+
+
     A run serves `flowDisplayName`, its pinned version''s `displayName`, or its `flowName` when the version has none
     (kn-dev spec p3/12 C7).
 
@@ -892,3 +898,13 @@ components:
               type:
               - string
               - 'null'
+        moduleTask:
+          type: object
+          description: 'Set when the run waits for an async module action (kn-dev spec p4/04 C11): the `module-tasks` row whose completion, or deadline `until`, resumes the step. `signal` is then null.'
+          required:
+          - id
+          additionalProperties: false
+          properties:
+            id:
+              type: string
+              format: uuid
