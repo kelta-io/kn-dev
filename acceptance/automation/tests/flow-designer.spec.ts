@@ -497,9 +497,13 @@ test.describe('P3.13 flow designer', forSlice('p3/13'), () => {
       await page.goto(uiPath('/flow-runs'));
       await expect(page.getByTestId('data-table')).toBeVisible();
       const rows = page.getByTestId(/^row-\d+$/);
-      await page.getByTestId('filter-flowName').fill(name);
-      await page.getByTestId('filter-flowName').press('Enter');
-      await expect(rows, 'live runs only').toHaveCount(2);
+      // The list can render again without its filter while the shell re-reads the manifest (gate
+      // 43122099218, all-in-one: five manifest reads in 6 s, then all 14 runs): type it until it holds.
+      await expect(async () => {
+        await page.getByTestId('filter-flowName').fill(name);
+        await page.getByTestId('filter-flowName').press('Enter');
+        await expect(rows, 'live runs only').toHaveCount(2, { timeout: 5_000 });
+      }).toPass({ timeout: 30_000 });
       await page.getByTestId('filter-status').selectOption({ label: 'Failed' });
       await expect(rows).toHaveCount(1);
       await expect(rows.first()).toContainText('FAILED');
