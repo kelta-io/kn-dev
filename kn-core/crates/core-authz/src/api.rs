@@ -115,6 +115,7 @@ pub struct AuthzState {
     pub(crate) records: Option<core_api::RecordsState<crate::RecordGate>>,
     /// Kn-dev spec p4/08 C7: the tenant's module bundles for the UI manifest; `None` lists none.
     pub(crate) module_bundles: Option<Arc<dyn core_api::ui_manifest::ModuleBundles>>,
+    pub(crate) isolated_modules: Option<Arc<dyn core_api::ui_manifest::IsolatedModules>>,
 }
 
 impl std::fmt::Debug for AuthzState {
@@ -198,6 +199,13 @@ impl AuthzState {
         self
     }
 
+    /// The manifest's isolated modules (kn-dev spec p4/14 C9).
+    #[must_use]
+    pub fn with_isolated_modules(mut self, isolated: Arc<dyn core_api::ui_manifest::IsolatedModules>) -> Self {
+        self.isolated_modules = Some(isolated);
+        self
+    }
+
     /// Wires the complete production authorization bundle for reports and metadata writes.
     pub fn with_authorization(mut self, authorization: Arc<crate::runtime::TenantAuthorization>) -> Self {
         self.authorization = Some(authorization);
@@ -252,6 +260,7 @@ impl AuthzState {
             views: None,
             records: None,
             module_bundles: None,
+            isolated_modules: None,
         }
     }
 
@@ -728,6 +737,14 @@ async fn manifest(
                 .map_err(|e| core_metadata::WriteError::Database(sqlx::Error::Protocol(e)))?,
             None => Vec::new(),
         };
+        // Kn-dev spec p4/14 C9: the isolated installs, each UI from the isolated index.
+        let isolated = match &state.isolated_modules {
+            Some(isolated) => isolated
+                .installed(&mut tx, &slug)
+                .await
+                .map_err(|e| core_metadata::WriteError::Database(sqlx::Error::Protocol(e)))?,
+            None => Vec::new(),
+        };
         // Kn-dev spec p4/12 C34: the installs' stored routes, in this `TenantTx`.
         let module_routes: Vec<(String, String, String, Value, Option<Value>)> = sqlx::query_as(MANIFEST_MODULE_ROUTES)
             .bind(caller.tenant.id.as_uuid())
@@ -747,6 +764,7 @@ async fn manifest(
             messages,
             inputs,
             installed,
+            isolated,
             module_routes,
         ))
     }
@@ -764,6 +782,7 @@ async fn manifest(
         messages,
         inputs,
         installed,
+        isolated,
         module_routes,
     ) = match read {
         Ok(rows) => rows,
@@ -818,7 +837,11 @@ async fn manifest(
         &menu_input,
         &slot_rows,
         theme_row.as_ref(),
-        &ui_manifest::module_bundles(&installed, &component_rows),
+        &[
+            ui_manifest::module_bundles(&installed, &component_rows),
+            ui_manifest::isolated_modules(&isolated, &component_rows),
+        ]
+        .concat(),
         held,
     )
     .map_err(|e| ApiError::internal(&e))?;

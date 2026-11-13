@@ -307,6 +307,18 @@ pub fn field_errors(failure: &SettingsFailure) -> Vec<FieldError> {
             .iter()
             .map(|v| FieldError::new(&format!("value{}", v.path), v.code, v.message.clone()).with_meta(meta(key)))
             .collect(),
+        SettingsFailure::Shared { key, reason } => {
+            let mut meta = meta(key);
+            meta.insert("reason".into(), json!(reason));
+            vec![
+                FieldError::new(
+                    "value",
+                    "SETTING_INVALID",
+                    format!("Setting '{key}' cannot take this value"),
+                )
+                .with_meta(meta),
+            ]
+        }
         SettingsFailure::Refused(errors) => errors.clone(),
         SettingsFailure::Forbidden(detail) => vec![FieldError::new("_record", "forbidden", detail.clone())],
         SettingsFailure::Denied { code, detail } => vec![FieldError::new("_record", code, detail.clone())],

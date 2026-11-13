@@ -52,7 +52,9 @@ pub fn steps(nats: kn_config::Nats, binary: &'static str, segments: CoreSegments
 /// read, spec p1/10 Q7), then spec p4/06's [`crate::tenancy::WARN_UI_ROUTE_SEGMENTS`] (a
 /// `ui-routes` row under a reserved first segment, C9) and
 /// [`crate::edge::WARN_MODULE_PROFILE_STEP`] (a stored `edge.response-headers` without the
-/// `module` profile, C11), which only warn, then spec p2/32's [`crate::collections::ENQUEUE_SEARCH_REINDEX`].
+/// `module` profile, C11), kn-dev spec p4/14's [`crate::edge::WARN_ISOLATED_UI_PROFILE_STEP`] (C6)
+/// and [`crate::edge::WARN_SHELL_FRAME_SRC_STEP`] (a stored `shell` profile without `frame-src`,
+/// C8), which only warn, then spec p2/32's [`crate::collections::ENQUEUE_SEARCH_REINDEX`].
 /// Later slices append theirs here.
 pub fn database_steps(segments: CoreSegments) -> Vec<Step> {
     vec![
@@ -66,6 +68,8 @@ pub fn database_steps(segments: CoreSegments) -> Vec<Step> {
         crate::tenancy::warn_edge_segments(segments),
         crate::tenancy::warn_ui_route_segments(),
         crate::edge::warn_module_profile_step(),
+        crate::edge::warn_isolated_ui_profile_step(),
+        crate::edge::warn_shell_frame_src_step(),
         crate::collections::enqueue_search_reindex_step(Arc::new(print_line)),
     ]
 }
@@ -541,6 +545,8 @@ mod tests {
                 crate::tenancy::WARN_EDGE_SEGMENTS,
                 crate::tenancy::WARN_UI_ROUTE_SEGMENTS,
                 crate::edge::WARN_MODULE_PROFILE_STEP,
+                crate::edge::WARN_ISOLATED_UI_PROFILE_STEP,
+                crate::edge::WARN_SHELL_FRAME_SRC_STEP,
                 crate::collections::ENQUEUE_SEARCH_REINDEX
             ]
         );
@@ -626,6 +632,83 @@ mod tests {
         assert_eq!(lacking().await.unwrap(), 0);
     }
 
+    async fn store_response_headers(admin: &mut sqlx::PgConnection, value: &str) {
+        sqlx::query("DELETE FROM setting_platform_value WHERE key = 'edge.response-headers'")
+            .execute(&mut *admin)
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO setting_platform_value (id, scope, key, value, updated_at) \
+             VALUES (gen_random_uuid(), 'platform', 'edge.response-headers', $1::jsonb, now())",
+        )
+        .bind(value)
+        .execute(&mut *admin)
+        .await
+        .unwrap();
+    }
+
+    /// Kn-dev spec p4/14 C6: a stored `edge.response-headers` value without `isolated-ui` is
+    /// counted (and warned about), as for `module`; none stored, or one with it, is not.
+    #[sqlx::test(migrations = false)]
+    async fn warns_without_isolated_ui_profile(pool: PgPoolOptions, connect: PgConnectOptions) {
+        let tdb = migrated(pool, connect).await;
+        let db = tdb.db();
+        let lacking = || crate::edge::stored_response_headers_without_isolated_ui_profile(&db);
+        assert_eq!(
+            lacking().await.unwrap(),
+            0,
+            "no stored value: the seeded default has it"
+        );
+        let mut admin = tdb.admin().await;
+        store_response_headers(&mut admin, r#"{"api":{},"module":{},"shell":{}}"#).await;
+        assert_eq!(lacking().await.unwrap(), 1);
+        let report = migrate(&tdb.database(), &[crate::edge::warn_isolated_ui_profile_step()])
+            .await
+            .unwrap();
+        assert_eq!(report.steps, [crate::edge::WARN_ISOLATED_UI_PROFILE_STEP]);
+        store_response_headers(
+            &mut admin,
+            r#"{"api":{},"isolated-ui":{"X-Content-Type-Options":"nosniff"}}"#,
+        )
+        .await;
+        assert_eq!(lacking().await.unwrap(), 0);
+    }
+
+    /// Kn-dev spec p4/14 C8: a stored `shell` profile whose CSP has no `frame-src` is counted (and
+    /// warned about); one with it, a value without a `shell` profile, or none stored, is not.
+    #[sqlx::test(migrations = false)]
+    async fn warns_when_shell_profile_has_no_frame_src(pool: PgPoolOptions, connect: PgConnectOptions) {
+        let tdb = migrated(pool, connect).await;
+        let db = tdb.db();
+        let lacking = || crate::edge::stored_shell_profiles_without_frame_src(&db);
+        assert_eq!(
+            lacking().await.unwrap(),
+            0,
+            "no stored value: the seeded shell has frame-src"
+        );
+        let mut admin = tdb.admin().await;
+        store_response_headers(
+            &mut admin,
+            r#"{"shell":{"Content-Security-Policy":"default-src 'self'; img-src data:"}}"#,
+        )
+        .await;
+        assert_eq!(lacking().await.unwrap(), 1);
+        store_response_headers(&mut admin, r#"{"shell":{"X-Frame-Options":"DENY"}}"#).await;
+        assert_eq!(lacking().await.unwrap(), 1, "no CSP at all: no frame-src");
+        let report = migrate(&tdb.database(), &[crate::edge::warn_shell_frame_src_step()])
+            .await
+            .unwrap();
+        assert_eq!(report.steps, [crate::edge::WARN_SHELL_FRAME_SRC_STEP]);
+        store_response_headers(
+            &mut admin,
+            r#"{"shell":{"content-security-policy":"default-src 'self'; frame-src {isolatedUiOrigin}"}}"#,
+        )
+        .await;
+        assert_eq!(lacking().await.unwrap(), 0);
+        store_response_headers(&mut admin, r#"{"api":{}}"#).await;
+        assert_eq!(lacking().await.unwrap(), 0);
+    }
+
     async fn stream_max_age(nats: &Nats, name: &str) -> Duration {
         let mut stream = nats.jetstream().get_stream(name).await.unwrap();
         stream.info().await.unwrap().config.max_age
@@ -658,6 +741,8 @@ mod tests {
                 crate::tenancy::WARN_EDGE_SEGMENTS,
                 crate::tenancy::WARN_UI_ROUTE_SEGMENTS,
                 crate::edge::WARN_MODULE_PROFILE_STEP,
+                crate::edge::WARN_ISOLATED_UI_PROFILE_STEP,
+                crate::edge::WARN_SHELL_FRAME_SRC_STEP,
                 crate::collections::ENQUEUE_SEARCH_REINDEX
             ]
         );

@@ -117,6 +117,7 @@ pub struct ModulesState {
     /// The sandbox's check of a JavaScript bundle (kn-dev spec p4/11); `None` where no sandbox
     /// runs, and a bundle is then refused.
     pub(crate) code: Option<Arc<dyn crate::contributors::wasm::BundleCheck>>,
+    issuer: Option<String>,
 }
 
 /// What calling a module needs beside the install parts (kn-dev spec p4/04): the signed call
@@ -158,6 +159,7 @@ impl ModulesState {
             installs: None,
             invocation: None,
             code: None,
+            issuer: None,
         }
     }
 
@@ -166,6 +168,20 @@ impl ModulesState {
     pub fn with_bundle_check(mut self, check: Arc<dyn crate::contributors::wasm::BundleCheck>) -> Self {
         self.code = Some(check);
         self
+    }
+
+    /// The state with the issuer base (`KELTA_AUTH_ISSUER_URI`), which the isolated origin may
+    /// not share (kn-dev spec p4/14 C2).
+    #[must_use]
+    pub fn with_issuer(mut self, issuer: Option<String>) -> Self {
+        self.issuer = issuer;
+        self
+    }
+
+    /// The isolated origin while isolated UI is on (kn-dev spec p4/14 C2), from the platform's
+    /// current values.
+    pub fn isolated_origin(&self) -> Option<String> {
+        core_settings::validators::isolated_origin_of(&self.settings().platform(), self.issuer.as_deref())
     }
 
     /// The state with what module calls need (kn-dev spec p4/04).

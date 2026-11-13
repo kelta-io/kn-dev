@@ -367,6 +367,10 @@ fn raw_sql_reads_are_the_checked_list() {
             "core-modules/src/health.rs",
             "core-modules/src/health_api.rs",
             "core-modules/src/installs/store.rs",
+            // Kn-dev spec p4/14 C7, C9: a tenant's runnable installs, their versions' UI digests
+            // and stored UI manifests, read for the isolated index and the manifest's member;
+            // never a field of a record.
+            "core-modules/src/isolated_ui.rs",
             "core-modules/src/keys.rs",
             // Spec p4/01 C15: the module stores; `/api` serves a version only as the
             // `module-versions` resource, which holds no tenant record field.

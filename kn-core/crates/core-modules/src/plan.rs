@@ -926,34 +926,40 @@ pub fn in_use(module_id: &str, before: &Value, after: Option<&Value>, dependants
 /// (kn-dev spec p4/08 C2): what same-origin code can reach.
 pub const UI_DISCLOSURE: &str = "This module's screens run inside Kelta with the full access of whoever opens them, in every workspace that person is signed in to, platform administration included.";
 
-/// `consent.ui` (C5; kn-dev spec p4/08 C2): `null` without a `ui`. A registered version's runs
-/// `same-origin` and lists the package's `components` items in key order with the disclosure; a
-/// tenant version's runs `isolated` (slice p4/14).
+/// The sentence an isolated version's UI carries in its consent (kn-dev spec p4/14 C17, T6,
+/// T11): what code in the sealed frame can reach.
+pub const ISOLATED_DISCLOSURE: &str = "This module's screens run in a sealed frame, apart from your session. They see only what a view passes them, and whatever a view passes them can reach the module's server. They can call this module's own routes as the person using them. Their code is public: anyone with its address can download it.";
+
+/// `consent.ui` (C5; kn-dev spec p4/08 C2, p4/14 C17): `null` without a `ui`. It lists the
+/// package's `components` items in key order with the disclosure of how the UI runs: a registered
+/// version's `same-origin`, a tenant version's `isolated`.
 pub fn ui(manifest: &Value, ui_sha256: Option<&str>, platform: bool, items: &Items) -> Value {
-    match (manifest.get("ui"), ui_sha256) {
-        (Some(_), Some(sha256)) if platform => {
-            let components: Vec<Value> = items
-                .items
-                .iter()
-                .filter(|(node, _)| node.kind == "components")
-                .map(|(node, row)| {
-                    json!({
-                        "key": node.key,
-                        "displayName": row.get("displayName").cloned().unwrap_or(Value::String(node.key.clone())),
-                        "placements": row.get("placements").cloned().unwrap_or_else(|| json!([])),
-                    })
-                })
-                .collect();
+    let (Some(_), Some(sha256)) = (manifest.get("ui"), ui_sha256) else {
+        return Value::Null;
+    };
+    let components: Vec<Value> = items
+        .items
+        .iter()
+        .filter(|(node, _)| node.kind == "components")
+        .map(|(node, row)| {
             json!({
-                "sha256": sha256,
-                "runs": "same-origin",
-                "components": components,
-                "disclosure": UI_DISCLOSURE,
+                "key": node.key,
+                "displayName": row.get("displayName").cloned().unwrap_or(Value::String(node.key.clone())),
+                "placements": row.get("placements").cloned().unwrap_or_else(|| json!([])),
             })
-        }
-        (Some(_), Some(sha256)) => json!({"sha256": sha256, "runs": "isolated"}),
-        _ => Value::Null,
-    }
+        })
+        .collect();
+    let (runs, disclosure) = if platform {
+        ("same-origin", UI_DISCLOSURE)
+    } else {
+        ("isolated", ISOLATED_DISCLOSURE)
+    };
+    json!({
+        "sha256": sha256,
+        "runs": runs,
+        "components": components,
+        "disclosure": disclosure,
+    })
 }
 
 // ---------------------------------------------------------------------------------------------

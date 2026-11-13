@@ -209,7 +209,7 @@ pub(crate) fn safe_document(
         &menus,
         &slot_rows,
         None,
-        // Kn-dev spec p4/08 C7: safe mode runs no module code.
+        // Kn-dev spec p4/08 C7, p4/14 C9: safe mode runs no module code, isolated or not.
         &[],
         held,
     )?;

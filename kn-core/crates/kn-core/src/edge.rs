@@ -614,6 +614,101 @@ pub fn warn_module_profile_step() -> Step {
     })
 }
 
+/// Name of the `migrate` step that warns about a stored `edge.response-headers` value without the
+/// `isolated-ui` profile (kn-dev spec p4/14 C6).
+pub const WARN_ISOLATED_UI_PROFILE_STEP: &str = "warn-response-headers-without-isolated-ui-profile";
+
+/// Name of the `migrate` step that warns about a stored `shell` profile without `frame-src`
+/// (kn-dev spec p4/14 C8).
+pub const WARN_SHELL_FRAME_SRC_STEP: &str = "warn-shell-profile-without-frame-src";
+
+/// The profile of the isolated module UI route (kn-dev spec p4/14 C6).
+pub const ISOLATED_UI_PROFILE: &str = "isolated-ui";
+
+async fn count_stored(db: &Db, label: &'static str, sql: &'static str, profile: &str) -> Result<i64, Failures> {
+    let mut tx = db.begin_platform(label).await?;
+    let count = sqlx::query_scalar(sql)
+        .bind(RESPONSE_HEADERS)
+        .bind(profile)
+        .fetch_one(tx.conn())
+        .await
+        .map_err(|e| {
+            let mut failures = Failures::new();
+            failures.push(format!("read {RESPONSE_HEADERS}: {e}"));
+            failures
+        })?;
+    tx.rollback().await?;
+    Ok(count)
+}
+
+/// How many stored `edge.response-headers` values (the platform's and each tier's) have no
+/// `isolated-ui` profile (kn-dev spec p4/14 C6). Until the value in force has one, isolated module
+/// UI is off (C2).
+pub async fn stored_response_headers_without_isolated_ui_profile(db: &Db) -> Result<i64, Failures> {
+    count_stored(
+        db,
+        WARN_ISOLATED_UI_PROFILE_STEP,
+        "SELECT count(*) FROM setting_platform_value WHERE key = $1 AND NOT (value ? $2)",
+        ISOLATED_UI_PROFILE,
+    )
+    .await
+}
+
+/// How many stored `edge.response-headers` values have a `shell` profile whose
+/// `Content-Security-Policy` has no `frame-src` directive (kn-dev spec p4/14 C8): such a shell
+/// falls back to `default-src` for frames, so it cannot frame the isolated origin.
+pub async fn stored_shell_profiles_without_frame_src(db: &Db) -> Result<i64, Failures> {
+    count_stored(
+        db,
+        WARN_SHELL_FRAME_SRC_STEP,
+        "SELECT count(*) FROM setting_platform_value WHERE key = $1 \
+         AND jsonb_typeof(value -> $2) = 'object' \
+         AND NOT EXISTS (SELECT 1 FROM jsonb_each_text(value -> $2) AS h(name, text) \
+             WHERE lower(h.name) = 'content-security-policy' \
+             AND h.text ~* '(^|;)\\s*frame-src(\\s|;|$)')",
+        "shell",
+    )
+    .await
+}
+
+/// The `migrate` step that logs a warning when a stored `edge.response-headers` value has no
+/// `isolated-ui` profile (kn-dev spec p4/14 C6), as [`warn_module_profile_step`] does for
+/// `module`. It fails only when the values cannot be read.
+pub fn warn_isolated_ui_profile_step() -> Step {
+    Step::new(WARN_ISOLATED_UI_PROFILE_STEP, move |db| {
+        Box::pin(async move {
+            let lacking = stored_response_headers_without_isolated_ui_profile(db).await?;
+            if lacking > 0 {
+                tracing::warn!(
+                    values = lacking,
+                    "a stored edge.response-headers value has no `isolated-ui` profile: isolated module UI \
+                     stays off until the value in force has it; add the `isolated-ui` profile"
+                );
+            }
+            Ok(())
+        })
+    })
+}
+
+/// The `migrate` step that logs a warning when a stored `shell` profile has no `frame-src`
+/// (kn-dev spec p4/14 C8): the operator adds `frame-src {isolatedUiOrigin}` (kn-edge's operator
+/// guide). It fails only when the values cannot be read.
+pub fn warn_shell_frame_src_step() -> Step {
+    Step::new(WARN_SHELL_FRAME_SRC_STEP, move |db| {
+        Box::pin(async move {
+            let lacking = stored_shell_profiles_without_frame_src(db).await?;
+            if lacking > 0 {
+                tracing::warn!(
+                    values = lacking,
+                    "a stored edge.response-headers `shell` profile has no `frame-src`: the shell cannot \
+                     frame isolated module UI; add `frame-src {{isolatedUiOrigin}}`"
+                );
+            }
+            Ok(())
+        })
+    })
+}
+
 #[cfg(test)]
 mod it;
 
@@ -632,7 +727,8 @@ mod tests {
     /// routes, kn-dev spec p4/03's install routes (C1, the apply tagged `session-only`), and spec
     /// p4/02's module JWKS (C5) and module signing key routes (C3, C4, tag `session-only`), and
     /// kn-dev spec p4/06's `core.modules.routes` (C9): the one `module-routes` handler, a public
-    /// tenant route on `/modules/**` answered with CORS by the edge.
+    /// tenant route on `/modules/**` answered with CORS by the edge, and kn-dev spec p4/14's
+    /// `core.ui.isolated` (C3) on the isolated host.
     #[test]
     fn declared_routes_pass_the_validator() {
         let routes = declared_routes().unwrap();
@@ -671,6 +767,7 @@ mod tests {
                 "core.port-calls",
                 "core.modules.jwks",
                 "core.ui.modules",
+                "core.ui.isolated",
                 "core.api.admin.module-signing-keys",
                 "core.api.admin.module-signing-key-rotations",
                 "core.modules.routes"
@@ -689,6 +786,24 @@ mod tests {
         assert_eq!(ports.timeouts.read_ms, Some(35_000));
         assert!(ports.max_body_bytes.is_some_and(|max| max > 4_194_304));
         for route in core {
+            if route.id == "core.ui.isolated" {
+                // Kn-dev spec p4/14 C3: a tenant version's isolated UI files, only on the isolated
+                // host; core sets `Access-Control-Allow-Origin` itself and the edge passes it.
+                assert_eq!(route.base, Base::IsolatedUi);
+                assert!(route.tenant);
+                assert_eq!(route.path, "/module-ui/**");
+                assert_eq!(route.target, Target::Service(Service::Core));
+                assert_eq!(route.auth, Auth::Public);
+                assert_eq!(route.permission, None);
+                assert_eq!(
+                    route.methods,
+                    Some(vec![kn_routes::Method::Get, kn_routes::Method::Head])
+                );
+                assert_eq!(route.cors, kn_routes::Cors::Upstream);
+                assert_eq!(route.response_headers, "isolated-ui");
+                assert!(!route.forward_credentials);
+                continue;
+            }
             assert_eq!(route.base, Base::Root);
             if route.id == "core.modules.routes" {
                 // Kn-dev spec p4/06 C9: the platform row reserves the segment and hands the rest

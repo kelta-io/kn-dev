@@ -7,8 +7,12 @@
 //!   `components` items and the running platform's module surface (`schemas/ui/module-surface.json`,
 //!   vendored from kn-protocol). Each failure is `MODULE_UI_INVALID` at `/ui` with `meta.problem`.
 //! - A version of either source with `components` items and no `ui`: U7.
-//! - A tenant version with a `ui`: `MODULE_CAPABILITY_UNSUPPORTED` at `/ui` alone (C1). Slice
-//!   p4/14 replaces this branch.
+//! - A tenant version with a `ui` (kn-dev spec p4/14 C17, Annex D): its UI runs isolated. While
+//!   isolated UI is off the one blocker is `MODULE_UI_ISOLATION_UNAVAILABLE` at `/ui`; otherwise
+//!   U1, U2, U6–U10 and I1–I5, each failure `MODULE_UI_INVALID`. U3–U5 do not apply: an isolated
+//!   bundle shares nothing with the shell (I4). I5 keeps the module from being its own view
+//!   author: a packaged `ui-views` or `ui-slot-assignments` row that places one of its blocks
+//!   binds only literals and `$message`, and wires none of its events.
 //!
 //! The checks never run at fetch: whether a bundle fits is known only at install, since a platform
 //! upgrade can change the surface.
@@ -27,8 +31,17 @@ use crate::store::FileEntry;
 
 /// The blocker of a bundle that does not fit.
 pub const INVALID: &str = "MODULE_UI_INVALID";
+/// The blocker of a tenant version's UI while isolated UI is off (kn-dev spec p4/14 C2, C17).
+pub const ISOLATION_UNAVAILABLE: &str = "MODULE_UI_ISOLATION_UNAVAILABLE";
 /// The config type of a module's component descriptors.
 pub const COMPONENTS: &str = "components";
+/// The config type of views (I5).
+pub const UI_VIEWS: &str = "ui-views";
+/// The config type of slot assignments (I5).
+pub const UI_SLOT_ASSIGNMENTS: &str = "ui-slot-assignments";
+/// The bindings I5 refuses in a packaged row's props of the module's own block: every kind that
+/// reads data the person can read (`$message` is the module's own copy).
+pub const DATA_BINDINGS: [&str; 4] = ["$source", "$state", "$route", "$formula"];
 /// The vendored module surface (C12).
 pub const SURFACE: &str = include_str!("../../../../schemas/ui/module-surface.json");
 
@@ -120,6 +133,8 @@ pub struct Input<'a> {
     pub manifest: &'a Value,
     /// Whether it is a registry (platform-partition) version.
     pub registered: bool,
+    /// Whether isolated UI is on (kn-dev spec p4/14 C2): read only for a tenant version.
+    pub isolation: bool,
     /// Its stored UI manifest, when it has a `ui`.
     pub ui: Option<&'a [u8]>,
     /// Its stored files, for U10.
@@ -179,17 +194,18 @@ pub fn plan(input: &Input<'_>) -> Planned {
         }
         return out;
     }
-    if !input.registered {
-        // C1: a tenant version's UI runs isolated, slice p4/14.
+    let isolated = !input.registered;
+    if isolated && !input.isolation {
+        // Kn-dev spec p4/14 C2, C17: a tenant version's UI runs only isolated.
         out.blockers.push(Finding::at(
-            "MODULE_CAPABILITY_UNSUPPORTED",
-            "This platform does not run a tenant version's ui yet (slice p4/14)",
+            ISOLATION_UNAVAILABLE,
+            "This platform has no isolated origin for module screens",
             "/ui",
         ));
         return out;
     }
     let Some(document) = input.ui.and_then(|bytes| serde_json::from_slice::<Value>(bytes).ok()) else {
-        // A registered version's UI manifest passed its fetch's checks; one that is gone or
+        // A version's UI manifest passed its fetch's checks; one that is gone or
         // unreadable has nothing to check against, so the bundle cannot load.
         out.blockers.push(invalid(
             "EXPOSE_MISSING",
@@ -221,6 +237,14 @@ pub fn plan(input: &Input<'_>) -> Planned {
                 json!({"key": key}),
             ));
         }
+        // I1 (kn-dev spec p4/14): a frame cannot be a record action.
+        if isolated && kind == "action" {
+            out.blockers.push(invalid(
+                "ISOLATED_KIND",
+                format!("An isolated module exposes blocks only; {key} is an action"),
+                json!({"key": key}),
+            ));
+        }
         // U6
         if !components.contains_key(key.as_str()) {
             out.blockers.push(invalid(
@@ -231,6 +255,19 @@ pub fn plan(input: &Input<'_>) -> Planned {
         }
     }
     let shared = document.get("shared").and_then(Value::as_object).unwrap_or(&empty);
+    // I4: an isolated bundle shares nothing with the shell, so U3–U5 do not apply.
+    if isolated && !shared.is_empty() {
+        let specifiers: Vec<&str> = shared.keys().map(String::as_str).collect();
+        out.blockers.push(invalid(
+            "ISOLATED_SHARED",
+            format!(
+                "An isolated bundle bundles every import; it shares {}",
+                specifiers.join(", ")
+            ),
+            json!({"specifiers": specifiers}),
+        ));
+    }
+    let shared = if isolated { &empty } else { shared };
     for (specifier, entry) in shared {
         // U3
         let Some(offered) = input.surface.specifiers.get(specifier) else {
@@ -308,6 +345,26 @@ pub fn plan(input: &Input<'_>) -> Planned {
                 json!({"key": key}),
             ));
         }
+        // I2, I3 (kn-dev spec p4/14): a frame is placed in views and slots, and holds no children.
+        if isolated && action {
+            out.blockers.push(invalid(
+                "ISOLATED_PLACEMENT",
+                format!("An isolated block is never a record action; {key} is placed as one"),
+                json!({"key": key}),
+            ));
+        }
+        if isolated
+            && row
+                .get("slots")
+                .and_then(Value::as_array)
+                .is_some_and(|slots| !slots.is_empty())
+        {
+            out.blockers.push(invalid(
+                "ISOLATED_SLOTS",
+                format!("An isolated block holds no component slots; {key} declares some"),
+                json!({"key": key}),
+            ));
+        }
         // U9
         let code = |field: &str| !matches!(row.get(field), None | Some(Value::Null));
         if code("codeExport") || code("bundle") {
@@ -317,6 +374,15 @@ pub fn plan(input: &Input<'_>) -> Planned {
                 json!({"key": key}),
             ));
         }
+    }
+    // I5 (kn-dev spec p4/14): the module's own packaged rows bind no data into its blocks.
+    if isolated {
+        let blocks: BTreeSet<&str> = exposes
+            .iter()
+            .filter(|(_, e)| e.get("kind").and_then(Value::as_str) == Some("block"))
+            .map(|(key, _)| key.as_str())
+            .collect();
+        out.blockers.extend(packaged_bindings(input.items, &blocks));
     }
     // U10: the bounds at their current values (one lowered after the fetch).
     let ui_files: Vec<&FileEntry> = input
@@ -344,6 +410,122 @@ pub fn plan(input: &Input<'_>) -> Planned {
                 format!("The bundle exceeds {limit}"),
                 json!({"limit": limit}),
             ));
+        }
+    }
+    out
+}
+
+/// RFC 6901: `~` as `~0`, `/` as `~1`.
+fn escape(token: &str) -> String {
+    token.replace('~', "~0").replace('/', "~1")
+}
+
+/// The pointer of each data binding inside `value` (at `at`): an object member named one of
+/// [`DATA_BINDINGS`], at any depth.
+fn data_bindings(value: &Value, at: &str, out: &mut Vec<String>) {
+    match value {
+        Value::Object(members) => {
+            if members.keys().any(|k| DATA_BINDINGS.contains(&k.as_str())) {
+                out.push(at.to_owned());
+                return;
+            }
+            for (name, inner) in members {
+                data_bindings(inner, &format!("{at}/{}", escape(name)), out);
+            }
+        }
+        Value::Array(items) => {
+            for (index, inner) in items.iter().enumerate() {
+                data_bindings(inner, &format!("{at}/{index}"), out);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn binding_finding(key: &str, kind: &str, name: &str, pointer: &str) -> Finding {
+    invalid(
+        "ISOLATED_BINDING",
+        format!("The packaged {kind} {name} binds data into or wires an event of the isolated block {key}"),
+        json!({"key": key, "type": kind, "name": name, "pointer": pointer}),
+    )
+}
+
+/// Walks a view's node tree for nodes of one of `blocks`.
+fn view_nodes(node: &Value, at: &str, blocks: &BTreeSet<&str>, name: &str, out: &mut Vec<Finding>) {
+    let Some(members) = node.as_object() else {
+        return;
+    };
+    if let Some(key) = members
+        .get("type")
+        .and_then(Value::as_str)
+        .filter(|k| blocks.contains(k))
+    {
+        let mut found = Vec::new();
+        if let Some(props) = members.get("props") {
+            data_bindings(props, &format!("{at}/props"), &mut found);
+        }
+        if let Some(events) = members.get("events").and_then(Value::as_object) {
+            found.extend(events.keys().map(|event| format!("{at}/events/{}", escape(event))));
+        }
+        out.extend(
+            found
+                .iter()
+                .map(|pointer| binding_finding(key, UI_VIEWS, name, pointer)),
+        );
+    }
+    if let Some(slots) = members.get("slots").and_then(Value::as_object) {
+        for (slot, nodes) in slots {
+            for (index, child) in nodes.as_array().into_iter().flatten().enumerate() {
+                view_nodes(
+                    child,
+                    &format!("{at}/slots/{}/{index}", escape(slot)),
+                    blocks,
+                    name,
+                    out,
+                );
+            }
+        }
+    }
+}
+
+/// I5: each packaged `ui-views` and `ui-slot-assignments` row that places one of `blocks` with a
+/// data binding in its props or an event wired.
+pub fn packaged_bindings(items: &Items, blocks: &BTreeSet<&str>) -> Vec<Finding> {
+    let mut out = Vec::new();
+    for (node, row) in &items.items {
+        let name = row.get("name").and_then(Value::as_str).unwrap_or(node.key.as_str());
+        match node.kind.as_str() {
+            UI_VIEWS => {
+                let nodes = row
+                    .get("definition")
+                    .and_then(|d| d.get("nodes"))
+                    .and_then(Value::as_array);
+                for (index, child) in nodes.into_iter().flatten().enumerate() {
+                    view_nodes(child, &format!("/definition/nodes/{index}"), blocks, name, &mut out);
+                }
+            }
+            UI_SLOT_ASSIGNMENTS => {
+                let Some(target) = row.get("target") else { continue };
+                let is_block = target.get("kind").and_then(Value::as_str) == Some("component")
+                    && target
+                        .get("ref")
+                        .and_then(Value::as_str)
+                        .is_some_and(|k| blocks.contains(k));
+                if !is_block {
+                    continue;
+                }
+                let key = target.get("ref").and_then(Value::as_str).unwrap_or_default();
+                let mut found = Vec::new();
+                if let Some(params) = target.get("params") {
+                    data_bindings(params, "/target/params", &mut found);
+                }
+                out.extend(
+                    found
+                        .iter()
+                        .map(|pointer| binding_finding(key, UI_SLOT_ASSIGNMENTS, name, pointer)),
+                );
+            }
+            _ => {}
         }
     }
     out

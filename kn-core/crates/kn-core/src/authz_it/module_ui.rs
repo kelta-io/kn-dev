@@ -21,7 +21,7 @@ const OLD: &str = "acc-ui.old";
 const REGISTRY: &str = "module-versions";
 
 /// One `components` row the module ships for a block.
-fn component(key: &str) -> Value {
+pub(super) fn component(key: &str) -> Value {
     json!({
         "key": key, "displayName": "Plan card", "category": "modules", "version": "1.0.0",
         "placements": ["view", "slot"], "codeExport": null,
@@ -31,7 +31,7 @@ fn component(key: &str) -> Value {
     })
 }
 
-fn sri(bytes: &[u8]) -> String {
+pub(super) fn sri(bytes: &[u8]) -> String {
     format!(
         "sha256-{}",
         base64::engine::general_purpose::STANDARD.encode(sha2::Sha256::digest(bytes))
@@ -40,16 +40,18 @@ fn sri(bytes: &[u8]) -> String {
 
 /// A module version with a UI bundle exposing `blocks`, a `components` row for each, and `extra`
 /// package files.
-struct UiVersion {
-    version: &'static str,
-    blocks: Vec<&'static str>,
-    extra: Vec<Value>,
-    permissions: Value,
+pub(super) struct UiVersion {
+    pub(super) module: &'static str,
+    pub(super) version: &'static str,
+    pub(super) blocks: Vec<&'static str>,
+    pub(super) extra: Vec<Value>,
+    pub(super) permissions: Value,
 }
 
 impl UiVersion {
-    fn new(version: &'static str, blocks: &[&'static str]) -> Self {
+    pub(super) fn new(version: &'static str, blocks: &[&'static str]) -> Self {
         Self {
+            module: MODULE,
             version,
             blocks: blocks.to_vec(),
             extra: Vec::new(),
@@ -58,8 +60,8 @@ impl UiVersion {
     }
 
     /// Serves it on the fixture's host; `(its manifest URL, the UI manifest's sha256)`.
-    fn serve(&self, f: &Fixture) -> (String, String) {
-        let prefix = format!("/m/{MODULE}/{}/ui", self.version);
+    pub(super) fn serve(&self, f: &Fixture) -> (String, String) {
+        let prefix = format!("/m/{}/{}/ui", self.module, self.version);
         let mut exposes = serde_json::Map::new();
         let mut files = serde_json::Map::new();
         for (index, key) in self.blocks.iter().enumerate() {
@@ -76,7 +78,7 @@ impl UiVersion {
                 .insert(format!("{prefix}/{path}"), Served::json(source.into_bytes()));
         }
         let ui = serde_json::to_vec(&json!({
-            "name": MODULE, "version": self.version, "shared": {}, "exposes": exposes, "files": files,
+            "name": self.module, "version": self.version, "shared": {}, "exposes": exposes, "files": files,
         }))
         .unwrap();
         let ui_sha256 = core_modules::sha256_hex(&ui);
@@ -88,7 +90,7 @@ impl UiVersion {
         let mut tree = vec![records("components", json!(rows))];
         tree.extend(self.extra.iter().cloned());
         let version = Version {
-            id: MODULE,
+            id: self.module,
             version: self.version,
             files: tree,
             permissions: self.permissions.clone(),
@@ -140,12 +142,12 @@ fn file_path(ui_sha256: &str, file: &str) -> String {
 }
 
 /// The status of a public `GET` of `path` on `running`.
-async fn file_status(h: &Harness, running: &Running, path: &str) -> StatusCode {
+pub(super) async fn file_status(h: &Harness, running: &Running, path: &str) -> StatusCode {
     h.http.get(running.url(path)).send().await.unwrap().status()
 }
 
 /// Waits up to 10 s for `path` on `running` to answer `expected`.
-async fn file_becomes(h: &Harness, running: &Running, path: &str, expected: StatusCode) {
+pub(super) async fn file_becomes(h: &Harness, running: &Running, path: &str, expected: StatusCode) {
     let mut status = file_status(h, running, path).await;
     for _ in 0..100 {
         if status == expected {
@@ -158,7 +160,7 @@ async fn file_becomes(h: &Harness, running: &Running, path: &str, expected: Stat
 }
 
 /// A second core process on the same database and NATS.
-async fn replica(h: &Harness) -> Running {
+pub(super) async fn replica(h: &Harness) -> Running {
     Running::start(h.db.clone(), h.nats.clone()).await
 }
 
@@ -429,10 +431,10 @@ async fn tenant_modules_changed_sends_manifest_changed(pool: PgPoolOptions, conn
     let _ = ws.close(None).await;
 }
 
-type Ws = tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
+pub(super) type Ws = tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
 
 /// A realtime socket of `tenant`'s admin, as the edge opens it.
-async fn socket(h: &Harness, tenant: &T) -> Ws {
+pub(super) async fn socket(h: &Harness, tenant: &T) -> Ws {
     let path = format!("/{}/ws/realtime", tenant.slug);
     let cexp = i64::try_from(
         std::time::SystemTime::now()
@@ -461,7 +463,7 @@ async fn socket(h: &Harness, tenant: &T) -> Ws {
     ws
 }
 
-async fn next_within(ws: &mut Ws, within: Duration) -> Option<Value> {
+pub(super) async fn next_within(ws: &mut Ws, within: Duration) -> Option<Value> {
     let deadline = tokio::time::Instant::now() + within;
     loop {
         let frame = tokio::time::timeout_at(deadline, ws.next()).await.ok()?;
@@ -524,10 +526,15 @@ async fn ui_rows_run_as_the_admin_and_components_as_module_host(pool: PgPoolOpti
 }
 
 /// C16: an install's components rows carry its package key and version, and are in that tenant's
-/// catalog only.
+/// catalog only; kn-dev spec p4/14 C17: an isolated (tenant) version's rows too.
 #[sqlx::test(migrations = false)]
 async fn components_rows_carry_module_provenance(pool: PgPoolOptions, connect: PgConnectOptions) {
-    let f = Fixture::new(pool, connect, &[]).await;
+    let f = Fixture::new(
+        pool,
+        connect,
+        &[("edge.isolated-ui.origin", "\"https://kelta-modules.example\"")],
+    )
+    .await;
     let (id, _) = registered(&f, &UiVersion::new("1.0.0", &[CARD])).await;
     let (install, _) = f.install(&id).await;
     f.settled(install).await;
@@ -556,6 +563,33 @@ async fn components_rows_carry_module_provenance(pool: PgPoolOptions, connect: P
     };
     assert_eq!(listed(&f.h.b).await, 1);
     assert_eq!(listed(&f.h.a).await, 0, "another tenant's catalog has no such row");
+
+    // An isolated version: tenant b's own, installed with isolated UI on.
+    let mut isolated = UiVersion::new("2.0.0", &["acc-iso.chart"]);
+    isolated.module = "acc-iso";
+    let (url, _) = isolated.serve(&f);
+    let body = json!({ "data": { "type": REGISTRY, "attributes": { "url": url } } });
+    let (status, body) =
+        f.h.call(
+            Method::POST,
+            &api_path(&f.h.b, REGISTRY),
+            &f.h.b,
+            Some(f.h.b.admin),
+            Some(body),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let (install, _) = f.install(&resource_id(&body)).await;
+    assert_eq!(f.settled(install).await.status, "active");
+    let provenance: Vec<(String, String)> = sqlx::query_as(
+        "SELECT package_key, package_version FROM package_resource \
+         WHERE tenant_id = $1 AND resource_type = 'components' AND natural_key LIKE '%acc-iso.chart%'",
+    )
+    .bind(f.h.b.uuid())
+    .fetch_all(&mut admin)
+    .await
+    .unwrap();
+    assert_eq!(provenance, [("module:acc-iso".to_owned(), "2.0.0".to_owned())]);
 }
 
 /// C16: a disabled install keeps its components rows; its bundle leaves the manifest.

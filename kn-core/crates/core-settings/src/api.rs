@@ -334,6 +334,17 @@ pub(crate) fn errors_of(failure: SettingsFailure) -> Vec<ErrorObject> {
                 )
             })
             .collect(),
+        SettingsFailure::Shared { key, reason } => vec![setting(
+            error(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "SETTING_INVALID",
+                format!("Setting '{key}' cannot take this value"),
+            )
+            .with_title("Unprocessable Content")
+            .with_source(Source::Pointer("/data/attributes/value".into()))
+            .with_meta("reason", json!(reason)),
+            &key,
+        )],
         SettingsFailure::Refused(errors) => errors.iter().map(field_error).collect(),
         SettingsFailure::Forbidden(detail) => vec![error(StatusCode::FORBIDDEN, "FORBIDDEN", detail)],
         SettingsFailure::Denied { code, detail } => vec![error(StatusCode::FORBIDDEN, code, detail)],

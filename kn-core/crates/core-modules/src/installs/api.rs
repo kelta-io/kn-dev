@@ -339,8 +339,10 @@ async fn read_before(state: &ModulesState, caller: &Caller, request: &PlanReques
 async fn target_of(state: &ModulesState, scope: &kn_db::TenantScope, version: Version) -> Result<Target, ApiError> {
     let manifest = version.manifest.clone().unwrap_or(Value::Null);
     let files = files_of(state, scope, &version).await?;
+    // Kn-dev spec p4/08 C15, p4/14 C17: a registered version's UI manifest, or a tenant
+    // version's from the tenant's own store; both partitions are checked.
     let ui = match version.files.iter().find(|f| f.kind == Kind::UiManifest) {
-        Some(entry) if version.partition == Partition::Platform => crate::store::file(
+        Some(entry) => crate::store::file(
             state.db(),
             state.blobs.as_ref(),
             scope,
@@ -753,6 +755,8 @@ async fn assemble(
                 module_id: &module_id,
                 manifest: &t.manifest,
                 registered: t.version.partition == Partition::Platform,
+                // Kn-dev spec p4/14 C2: a tenant version's UI needs isolated UI on.
+                isolation: state.isolated_origin().is_some(),
                 ui: t.ui.as_deref(),
                 files: &t.version.files,
                 items: &items,

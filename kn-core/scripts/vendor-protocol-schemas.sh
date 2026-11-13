@@ -77,6 +77,7 @@ files=(
   ui/module-surface.v1.schema.json
   ui/component-contract-vectors.json
   ui/component-compat-vectors.json
+  ui/isolated-frame-vectors.json
 )
 
 if [[ "$ref" == origin/* ]]; then

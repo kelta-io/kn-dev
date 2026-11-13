@@ -26,8 +26,18 @@ pub const UI_ROUTES: &str = "ui-routes";
 pub const UI_SETUP_CATEGORIES: &str = "ui-setup-categories";
 
 /// First path segments a route may not use: the edge and the shell own them under the slug.
-pub const RESERVED_FIRST_SEGMENTS: [&str; 9] = [
-    "api", "auth", "hooks", "login", "modules", "ui", "ws", "internal", "actuator",
+/// `module-ui` is the isolated module UI route's (kn-dev spec p4/14 C3).
+pub const RESERVED_FIRST_SEGMENTS: [&str; 10] = [
+    "api",
+    "auth",
+    "hooks",
+    "login",
+    "modules",
+    "module-ui",
+    "ui",
+    "ws",
+    "internal",
+    "actuator",
 ];
 
 /// At most this many permissions on a route.

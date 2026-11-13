@@ -3175,6 +3175,7 @@ mod module_versions;
 mod identity_security;
 
 mod admin_views;
+mod isolated_ui;
 mod list_views;
 mod menus;
 mod messages;

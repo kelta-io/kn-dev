@@ -20,6 +20,7 @@ pub mod service;
 pub mod tenant_settings;
 pub mod tiers;
 pub mod timeouts;
+pub mod validators;
 pub mod value;
 
 #[cfg(test)]

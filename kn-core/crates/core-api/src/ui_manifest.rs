@@ -25,6 +25,13 @@
 //!   never reaches it. Each block's contract is compiled here from the tenant's `components` row
 //!   ([`contract`]), never read from the bundle. Safe mode answers it empty.
 //!
+//! - `isolatedModules` (kn-dev spec p4/14 C9, Annex C; **security path**): the tenant's installs
+//!   whose UI runs isolated, as `ui-isolated-modules` resources ([`isolated_modules`]): a tenant
+//!   version with a `ui`, `active` or `pending`, only while isolated UI is on. The list comes from
+//!   the [`IsolatedModules`] port, whose index holds tenant versions alone, so a module id is in at
+//!   most one of the two members. Each `frames` URL is on the isolated origin, never the app's.
+//!   Safe mode answers it empty.
+//!
 //! Each included resource carries the fields of its kn-protocol schema, without `id` and
 //! `enabled`, and `links.self` its record URL (a module bundle has no `links`). A member never learns that a setup route exists.
 //! `attributes.version` is the document's stamp ([`stamp`], spec p2/33 R25).
@@ -50,6 +57,9 @@ pub const UI_MANIFESTS: &str = "ui-manifests";
 
 /// The included type of `moduleBundles` (kn-dev spec p4/08 C7).
 pub const UI_MODULE_BUNDLES: &str = "ui-module-bundles";
+
+/// The included type of `isolatedModules` (kn-dev spec p4/14 C9).
+pub const UI_ISOLATED_MODULES: &str = "ui-isolated-modules";
 
 /// The manifest's path under `/{slug}/api`.
 pub const PATH: [&str; 2] = ["ui", "manifest"];
@@ -701,9 +711,11 @@ pub fn integrity(sha256_hex: &str) -> Option<String> {
     ))
 }
 
-/// One `ui-module-bundles` resource, ready to include.
+/// One `ui-module-bundles` or `ui-isolated-modules` resource, ready to include.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ModuleBundle {
+    /// [`UI_MODULE_BUNDLES`] or [`UI_ISOLATED_MODULES`]: the member it joins.
+    pub kind: &'static str,
     /// The install's id.
     pub id: Uuid,
     /// Its attributes (Annex C).
@@ -754,7 +766,91 @@ pub fn module_bundles(installed: &[InstalledBundle], components: &[Map<String, V
             attributes.insert("integrity".into(), json!(integrity));
             attributes.insert("exposes".into(), Value::Object(exposes));
             Some(ModuleBundle {
+                kind: UI_MODULE_BUNDLES,
                 id: bundle.install_id,
+                attributes,
+            })
+        })
+        .collect()
+}
+
+// ---------------------------------------------------------------------------------------------
+// Isolated modules (kn-dev spec p4/14 C1, C9, Annex C). Security path.
+
+/// One install whose UI runs isolated, as the [`IsolatedModules`] port reads it: the install's
+/// facts from the request's `TenantTx`, its UI from the process's isolated index.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct IsolatedInstall {
+    /// The install's id.
+    pub install_id: Uuid,
+    /// The module.
+    pub module_id: String,
+    /// The installed version.
+    pub version: String,
+    /// The module's display name (the attribution line, C18).
+    pub name: String,
+    /// The install's `status`.
+    pub status: String,
+    /// `{isolated origin}/{slug}/module-ui/{moduleId}/{uiSha256}/frames/`.
+    pub frames: String,
+    /// The `block` keys of the stored UI manifest.
+    pub blocks: BTreeSet<String>,
+}
+
+impl IsolatedInstall {
+    /// C9: `active` or `pending`.
+    pub fn runs(&self) -> bool {
+        matches!(self.status.as_str(), "active" | "pending")
+    }
+}
+
+/// The port the manifest reads its isolated modules through (C9). Core-modules implements it; it
+/// answers nothing while isolated UI is off, and only tenant versions the index holds.
+pub trait IsolatedModules: Send + Sync + 'static {
+    /// The installs of `tx`'s tenant (`slug`) whose UI runs isolated.
+    fn installed<'a>(
+        &'a self,
+        tx: &'a mut TenantTx<'_>,
+        slug: &'a str,
+    ) -> BoxFuture<'a, Result<Vec<IsolatedInstall>, String>>;
+}
+
+/// The `isolatedModules` of a tenant (C9, Annex C): one per install that [`IsolatedInstall::runs`],
+/// ordered by module id, each block's contract compiled from the tenant's `components` row with
+/// `slots: []` (I3). An install whose block has no row is left out whole and logged.
+pub fn isolated_modules(installed: &[IsolatedInstall], components: &[Map<String, Value>]) -> Vec<ModuleBundle> {
+    let rows: BTreeMap<&str, &Map<String, Value>> = components.iter().map(|row| (text(row, "key"), row)).collect();
+    let mut installed: Vec<&IsolatedInstall> = installed.iter().filter(|i| i.runs()).collect();
+    installed.sort_by(|a, b| a.module_id.cmp(&b.module_id).then(a.install_id.cmp(&b.install_id)));
+    installed
+        .into_iter()
+        .filter_map(|install| {
+            let mut exposes = Map::new();
+            for key in &install.blocks {
+                let Some(row) = rows.get(key.as_str()) else {
+                    tracing::warn!(
+                        module = %install.module_id,
+                        key = %key,
+                        "an isolated block has no components row; the manifest leaves its module out"
+                    );
+                    return None;
+                };
+                let mut contract = contract(row);
+                contract["slots"] = json!([]);
+                exposes.insert(
+                    key.clone(),
+                    json!({"kind": ExposeKind::Block.as_str(), "contract": contract}),
+                );
+            }
+            let mut attributes = Map::new();
+            attributes.insert("moduleId".into(), json!(install.module_id));
+            attributes.insert("version".into(), json!(install.version));
+            attributes.insert("name".into(), json!(install.name));
+            attributes.insert("frames".into(), json!(install.frames));
+            attributes.insert("exposes".into(), Value::Object(exposes));
+            Some(ModuleBundle {
+                kind: UI_ISOLATED_MODULES,
+                id: install.install_id,
                 attributes,
             })
         })
@@ -765,7 +861,8 @@ pub fn module_bundles(installed: &[InstalledBundle], components: &[Map<String, V
 /// of the tenant `slug`, from every `ui-routes` and `ui-setup-categories` row of the tenant, the
 /// caller's `menus`, the `slots` [`resolve`] kept and the `theme` row the caller's effective
 /// `ui.theme.active` names (spec p2/23), if any, and the tenant's `modules` ([`module_bundles`],
-/// spec p4/08 C7; empty in safe mode).
+/// spec p4/08 C7, and [`isolated_modules`], kn-dev spec p4/14 C9, each joining the member its
+/// `kind` names; empty in safe mode).
 #[allow(clippy::too_many_arguments)]
 pub fn document(
     slug: &str,
@@ -825,10 +922,15 @@ pub fn document(
         .map(|row| resource(UI_SLOT_ASSIGNMENTS, row, &SLOT_ATTRIBUTES, &links))
         .collect();
     let theme = theme.map(|row| resource(UI_THEMES, row, &THEME_ATTRIBUTES, &links));
-    let modules: Vec<Resource> = modules
-        .iter()
-        .map(|bundle| Resource::new(UI_MODULE_BUNDLES, bundle.id.to_string()).attributes(bundle.attributes.clone()))
-        .collect();
+    let of_kind = |kind: &str| -> Vec<Resource> {
+        modules
+            .iter()
+            .filter(|bundle| bundle.kind == kind)
+            .map(|bundle| Resource::new(bundle.kind, bundle.id.to_string()).attributes(bundle.attributes.clone()))
+            .collect()
+    };
+    let isolated = of_kind(UI_ISOLATED_MODULES);
+    let modules = of_kind(UI_MODULE_BUNDLES);
     let identifiers =
         |resources: &[Resource]| -> Vec<Identifier> { resources.iter().map(Resource::identifier).collect() };
     let manifest = Resource::new(UI_MANIFESTS, user_id.to_string())
@@ -842,6 +944,7 @@ pub fn document(
         .relationship("slotAssignments", Relationship::to_many(identifiers(&slots)))
         .relationship("theme", Relationship::to_one(theme.as_ref().map(Resource::identifier)))
         .relationship("moduleBundles", Relationship::to_many(identifiers(&modules)))
+        .relationship("isolatedModules", Relationship::to_many(identifiers(&isolated)))
         .self_link(links.path(&PATH))
         .build()?;
     let included = routes
@@ -852,6 +955,7 @@ pub fn document(
         .chain(slots)
         .chain(theme)
         .chain(modules)
+        .chain(isolated)
         .map(Resource::build)
         .collect::<Result<Vec<_>, _>>()?;
     let mut body = Document::resource(manifest).include(included).to_value();

@@ -30,6 +30,7 @@ pub mod fetch;
 pub mod health;
 pub mod health_api;
 pub mod installs;
+pub mod isolated_ui;
 pub mod jobs;
 pub mod keys;
 pub mod manifest;

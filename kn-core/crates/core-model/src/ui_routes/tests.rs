@@ -187,6 +187,24 @@ fn hooks_is_a_reserved_segment() {
     }
 }
 
+/// Kn-dev spec p4/14 C3: `module-ui` is the isolated module UI route's segment after a slug, so no
+/// route row takes it, and none of the packaged rows does.
+#[test]
+fn module_ui_is_a_reserved_segment() {
+    assert!(RESERVED_FIRST_SEGMENTS.contains(&"module-ui"));
+    for path in ["/module-ui", "/module-ui/acme"] {
+        assert_eq!(check_path(path), Err(PathProblem::Reserved), "{path}");
+    }
+    assert!(check_path("/module-uis").is_ok());
+    for route in core_routes() {
+        assert!(
+            route.path != "/module-ui" && !route.path.starts_with("/module-ui/"),
+            "{}",
+            route.path
+        );
+    }
+}
+
 #[test]
 fn bindings_name_path_parameters() {
     assert!(super::bindings_name_path_parameters(&core_routes()).is_empty());

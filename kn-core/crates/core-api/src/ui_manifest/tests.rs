@@ -965,6 +965,162 @@ fn module_bundles_are_in_the_stamp() {
     assert_eq!(none["data"]["relationships"]["moduleBundles"], json!({"data": []}));
 }
 
+// ---- kn-dev spec p4/14 C9: isolatedModules ----
+
+const ISOLATED_ORIGIN: &str = "https://kelta-modules.example";
+
+fn isolated(id: u8, module: &str, status: &str) -> IsolatedInstall {
+    IsolatedInstall {
+        install_id: Uuid::parse_str(&format!("0193f5b0-1c2d-7e3f-8a4b-5c6d7e8f9b{id:02}")).unwrap(),
+        module_id: module.to_owned(),
+        version: "2.0.0".to_owned(),
+        name: format!("{module} screens"),
+        status: status.to_owned(),
+        frames: format!("{ISOLATED_ORIGIN}/acme/module-ui/{module}/{UI_SHA}/frames/"),
+        blocks: BTreeSet::from([format!("{module}.plan-card")]),
+    }
+}
+
+/// C9: only an install the port returned (a tenant version with a `ui`, read while isolated UI is
+/// on) that is `active` or `pending`; a `failed` or `disabled` install is absent, and with the
+/// port answering nothing (origin unset, a registered version, no `ui`) so is the member.
+#[test]
+fn isolated_modules_lists_tenant_versions_active_and_pending() {
+    let rows = [
+        component("acc-a.plan-card"),
+        component("acc-b.plan-card"),
+        component("acc-c.plan-card"),
+        component("acc-d.plan-card"),
+    ];
+    let installs = [
+        isolated(1, "acc-a", "active"),
+        isolated(2, "acc-b", "pending"),
+        isolated(3, "acc-c", "failed"),
+        isolated(4, "acc-d", "disabled"),
+    ];
+    let modules = isolated_modules(&installs, &rows);
+    let ids: Vec<&Value> = modules.iter().map(|m| &m.attributes["moduleId"]).collect();
+    assert_eq!(ids, [&json!("acc-a"), &json!("acc-b")]);
+    assert!(modules.iter().all(|m| m.kind == UI_ISOLATED_MODULES));
+    assert!(isolated_modules(&[], &rows).is_empty());
+    // A block whose catalog row is gone leaves the whole install out.
+    assert!(isolated_modules(&[isolated(7, "acc-z", "active")], &rows).is_empty());
+    // A registered install's bundle and an isolated install never share a member.
+    let bundles = module_bundles(
+        &[installed(5, "acc-r", "active", true, true)],
+        &[component("acc-r.plan-card")],
+    );
+    let body = with_modules(&[bundles, modules].concat());
+    let member = |name: &str| -> Vec<String> {
+        body["data"]["relationships"][name]["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|i| i["type"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    assert_eq!(member("moduleBundles"), [UI_MODULE_BUNDLES]);
+    assert_eq!(member("isolatedModules"), [UI_ISOLATED_MODULES, UI_ISOLATED_MODULES]);
+}
+
+/// C9, Annex C: ordered by module id; the install's id, the module's name and version, the frames
+/// URL on the isolated origin and each block with its contract; kn-protocol's
+/// `#/$defs/isolatedModule` accepts each.
+#[test]
+fn isolated_modules_shape_and_order() {
+    let rows = [component("acc-b.plan-card"), component("acc-a.plan-card")];
+    let modules = isolated_modules(&[isolated(2, "acc-b", "active"), isolated(1, "acc-a", "active")], &rows);
+    let body = with_modules(&modules);
+    let ids: Vec<&str> = body["data"]["relationships"]["isolatedModules"]["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|identifier| identifier["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        ids,
+        [
+            "0193f5b0-1c2d-7e3f-8a4b-5c6d7e8f9b01",
+            "0193f5b0-1c2d-7e3f-8a4b-5c6d7e8f9b02"
+        ]
+    );
+    let included: Vec<&Value> = body["included"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|r| r["type"] == UI_ISOLATED_MODULES)
+        .collect();
+    assert_eq!(included.len(), 2);
+    assert!(included[0].get("links").is_none(), "a view of the install");
+    assert_eq!(
+        included[0]["attributes"],
+        json!({
+            "moduleId": "acc-a",
+            "version": "2.0.0",
+            "name": "acc-a screens",
+            "frames": format!("{ISOLATED_ORIGIN}/acme/module-ui/acc-a/{UI_SHA}/frames/"),
+            "exposes": {
+                "acc-a.plan-card": {"kind": "block", "contract": {
+                    "version": "1.0.0",
+                    "props": {"type": "object", "additionalProperties": false,
+                        "properties": {"plan": {"type": "string", "maxLength": 80}}},
+                    "slots": [], "events": []}},
+            },
+        })
+    );
+    let mut schema: Value =
+        serde_json::from_str(include_str!("../../../../schemas/ui/ui-manifest.v1.schema.json")).unwrap();
+    let defs = schema["$defs"].take();
+    let schema = json!({"$id": schema["$id"], "$defs": defs, "$ref": "#/$defs/isolatedModule"});
+    let validator = jsonschema::draft202012::options()
+        .with_retriever(UiSchemas)
+        .build(&schema)
+        .unwrap();
+    for module in included {
+        let errors: Vec<String> = validator.iter_errors(module).map(|e| e.to_string()).collect();
+        assert!(errors.is_empty(), "{errors:?}");
+    }
+}
+
+/// C9, I3: an isolated block's contract has no slots, whatever its catalog row says.
+#[test]
+fn isolated_contracts_have_no_slots() {
+    let mut row = component("acc-a.plan-card");
+    row.insert("slots".into(), json!([{"name": "body", "title": "Body"}]));
+    let modules = isolated_modules(&[isolated(1, "acc-a", "active")], &[row]);
+    assert_eq!(
+        modules[0].attributes["exposes"]["acc-a.plan-card"]["contract"]["slots"],
+        json!([])
+    );
+}
+
+/// C9, spec p2/33 R25: the stamp covers the member, so an install change moves it.
+#[test]
+fn isolated_modules_are_in_the_stamp() {
+    let rows = [component("acc-a.plan-card")];
+    let none = with_modules(&[]);
+    let one = with_modules(&isolated_modules(&[isolated(1, "acc-a", "active")], &rows));
+    let mut moved = isolated(1, "acc-a", "active");
+    moved.frames = format!("https://other-modules.example/acme/module-ui/acc-a/{UI_SHA}/frames/");
+    let two = with_modules(&isolated_modules(&[moved], &rows));
+    let stamps = [&none, &one, &two].map(|body| body["data"]["attributes"]["version"].clone());
+    assert_ne!(stamps[0], stamps[1]);
+    assert_ne!(stamps[1], stamps[2], "an origin change moves the stamp");
+    assert_eq!(one["data"]["attributes"]["version"], json!(stamp(&one)));
+}
+
+/// C9: safe mode passes no modules, so the member is empty and nothing of it is included.
+#[test]
+fn safe_manifest_has_no_isolated_modules() {
+    let body = with_modules(&[]);
+    assert_eq!(body["data"]["relationships"]["isolatedModules"], json!({"data": []}));
+    let included = body["included"].as_array().map(Vec::as_slice).unwrap_or_default();
+    assert!(included.iter().all(|r| r["type"] != UI_ISOLATED_MODULES));
+    // The safe manifest passes `&[]` for both members.
+    let safe = include_str!("../../../core-authz/src/safe_mode.rs");
+    assert!(safe.contains("safe mode runs no module code, isolated or not.\n        &[],"));
+}
+
 /// Kn-dev spec p4/12 C34: `moduleRoutes` holds the `required` routes of `active` installs whose
 /// permission the caller holds, by module then key, each with its path below the module prefix
 /// and its declared answer. No public route and no route of a disabled install is listed.

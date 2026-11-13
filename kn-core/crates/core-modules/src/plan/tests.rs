@@ -507,7 +507,7 @@ fn ui_runs_same_origin_only_for_platform_source() {
     assert_eq!(ui(&manifest, Some("cc"), true, &none)["runs"], "same-origin");
     assert_eq!(
         ui(&manifest, Some("cc"), false, &none),
-        json!({"sha256": "cc", "runs": "isolated"})
+        json!({"sha256": "cc", "runs": "isolated", "components": [], "disclosure": ISOLATED_DISCLOSURE})
     );
     assert_eq!(ui(&json!({}), None, false, &none), Value::Null);
 }

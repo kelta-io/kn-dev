@@ -72,7 +72,7 @@ pub fn content_type(path: &str) -> Option<&'static str> {
     (valid && name.ends_with(".js") && name != ".js").then_some("text/javascript; charset=utf-8")
 }
 
-fn module_id_ok(id: &str) -> bool {
+pub(crate) fn module_id_ok(id: &str) -> bool {
     let bytes = id.as_bytes();
     (2..=63).contains(&bytes.len())
         && bytes[0].is_ascii_lowercase()
@@ -81,7 +81,7 @@ fn module_id_ok(id: &str) -> bool {
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || *b == b'-')
 }
 
-fn digest_ok(sha256: &str) -> bool {
+pub(crate) fn digest_ok(sha256: &str) -> bool {
     sha256.len() == 64 && sha256.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
@@ -479,26 +479,38 @@ impl UiFiles {
 
     /// The bytes of blob `sha256`: from the cache, else one read shared by every concurrent miss.
     pub async fn bytes(&self, sha256: &str) -> Result<Option<Bytes>, StoreError> {
+        let store = self.inner.store.clone();
+        let digest = sha256.to_owned();
+        self.bytes_with(sha256, sha256, async move { store.blob(&digest).await }.boxed())
+            .await
+    }
+
+    /// The bytes of blob `sha256` from the shared cache, else `read`, shared by every concurrent
+    /// miss of the same `flight` (kn-dev spec p4/14 C4: a tenant's isolated files come through
+    /// this cache too, each tenant's reads in a flight of its own). The caller checked its index
+    /// first, so the cache answers only digests the caller may serve.
+    pub async fn bytes_with(
+        &self,
+        flight: &str,
+        sha256: &str,
+        read: BoxFuture<'static, Result<Option<Bytes>, StoreError>>,
+    ) -> Result<Option<Bytes>, StoreError> {
         if let Some(bytes) = self.cache().get(sha256) {
             return Ok(Some(bytes));
         }
-        let flight = {
+        let shared = {
             let mut flights = self.inner.flights.lock().unwrap_or_else(PoisonError::into_inner);
             flights
-                .entry(sha256.to_owned())
-                .or_insert_with(|| {
-                    let store = self.inner.store.clone();
-                    let digest = sha256.to_owned();
-                    async move { store.blob(&digest).await }.boxed().shared()
-                })
+                .entry(flight.to_owned())
+                .or_insert_with(|| read.shared())
                 .clone()
         };
-        let read = flight.await;
+        let read = shared.await;
         self.inner
             .flights
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .remove(sha256);
+            .remove(flight);
         if let Ok(Some(bytes)) = &read {
             let bound = (self.inner.cache_bytes)();
             let mut cache = self.cache();
@@ -583,7 +595,7 @@ fn no_store(status: StatusCode, retry: bool) -> Response {
 }
 
 /// Whether `If-None-Match` matches `etag` (RFC 9110 §13.1.2: a weak comparison, `*` matches).
-fn not_modified(headers: &HeaderMap, etag: &str) -> bool {
+pub(crate) fn not_modified(headers: &HeaderMap, etag: &str) -> bool {
     headers
         .get_all(header::IF_NONE_MATCH)
         .iter()

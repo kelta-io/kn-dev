@@ -45,6 +45,7 @@ pub struct CoreState {
     module_signing: crate::module_signing::ModuleSigningState,
     module_routes: crate::module_routes::ModuleRoutes,
     module_ui: core_modules::ui_files::UiFiles,
+    isolated_ui: core_modules::isolated_ui::IsolatedUi,
     internal_calls: crate::internal::InternalCalls,
 }
 
@@ -76,6 +77,7 @@ impl CoreState {
         module_signing: crate::module_signing::ModuleSigningState,
         module_routes: crate::module_routes::ModuleRoutes,
         module_ui: core_modules::ui_files::UiFiles,
+        isolated_ui: core_modules::isolated_ui::IsolatedUi,
         internal_calls: crate::internal::InternalCalls,
     ) -> Self {
         Self {
@@ -97,8 +99,15 @@ impl CoreState {
             module_signing,
             module_routes,
             module_ui,
+            isolated_ui,
             internal_calls,
         }
+    }
+}
+
+impl FromRef<CoreState> for core_modules::isolated_ui::IsolatedUi {
+    fn from_ref(state: &CoreState) -> Self {
+        state.isolated_ui.clone()
     }
 }
 
@@ -244,6 +253,7 @@ fn table(routes: Routes<CoreState>) -> Routes<CoreState> {
     let routes = crate::module_signing::add(routes);
     let routes = crate::module_routes::add(routes);
     let routes = core_modules::ui_files::add(routes);
+    let routes = core_modules::isolated_ui::add(routes);
     core_api::routes::add::<CoreState, RecordGate>(routes)
 }
 
