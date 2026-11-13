@@ -37,7 +37,9 @@ Every command takes `--file` (default: distribution.yaml at the repo root).
   (`catalog/components.json`) differs from the copy the pinned kn-core installs
   (`metadata/system/records/components.json`, spec p2/09 → Releases and skew); the setup copy
   the pinned kn-shell keeps (`mfe/setup/messages/en.json`) differs from the copy the pinned kn-core
-  seeds `ui-messages` from (`metadata/ui-messages.en.json`, spec p2/41 → Copy).
+  seeds `ui-messages` from (`metadata/ui-messages.en.json`, spec p2/41 → Copy); the module surface
+  the pinned kn-shell builds its module facades from (`catalog/module-surface.json`) differs from
+  the copy the pinned kn-core checks plans against (`schemas/ui/module-surface.json`, spec p4/08 C12).
 - **env** prints `export <NAME>_IMAGE=<image@digest>` for every service (the name upper-cased,
   `-` to `_`): `KN_IMAGE`, `KN_CORE_IMAGE`, … The stacks read platform images only from these.
 - **get** prints one value by its dotted key.
@@ -909,6 +911,7 @@ def check(data: dict[str, Any], sources: Sources, root: Path = ROOT, log=print) 
     problems += build_pin_problems(data, sources)
     problems += catalog_problems(data, sources)
     problems += messages_problems(data, sources)
+    problems += surface_problems(data, sources)
     problems += compose_problems(data, root)
 
     want_version = playwright_image_version(data["gate"]["playwright"])
@@ -1013,6 +1016,43 @@ def messages_problems(data: dict[str, Any], sources: Sources) -> list[str]:
     keys = sorted(k for k in a.keys() | b.keys() if a.get(k) != b.get(k))
     named = ", ".join(keys[:10]) + (f" and {len(keys) - 10} more" if len(keys) > 10 else "") if keys else "no key (the bytes differ)"
     return [f"messages: {shell_where} differs from {core_where}: {named}; vendor the shell's en.json into kn-core"]
+
+
+# The module surface (spec p4/08 C12): kn-protocol's `ui/module-surface.json`, vendored by kn-shell
+# (its module facades and loader) and kn-core (the `ui` contributor's plan checks), byte-equal.
+SHELL_SURFACE = ("kn-shell", "catalog/module-surface.json")
+CORE_SURFACE = ("kn-core", "schemas/ui/module-surface.json")
+
+
+def _surface_specifiers(text: str) -> dict[str, Any]:
+    try:
+        doc = json.loads(text)
+    except json.JSONDecodeError:
+        return {}
+    specifiers = doc.get("specifiers") if isinstance(doc, dict) else None
+    return specifiers if isinstance(specifiers, dict) else {}
+
+
+def surface_problems(data: dict[str, Any], sources: Sources) -> list[str]:
+    """The pinned kn-shell's module surface equals, byte for byte, the one the pinned kn-core checks
+    plans against. Neither having one (before spec p4/08) passes; one without the other fails."""
+    services = data["services"]
+    found = {}
+    for name, path in (SHELL_SURFACE, CORE_SURFACE):
+        if name not in services:
+            return []
+        service = services[name]
+        found[name] = (f"{name} {service.get('tag') or service['commit'][:12]} {path}", sources.read(service["repo"], service["commit"], path))
+    (shell_where, shell), (core_where, core) = found[SHELL_SURFACE[0]], found[CORE_SURFACE[0]]
+    if shell == core:
+        return []
+    if shell is None or core is None:
+        missing, present = (shell_where, core_where) if shell is None else (core_where, shell_where)
+        return [f"module surface: {present} exists, {missing} does not: pin a kn-shell and a kn-core of one module surface"]
+    a, b = _surface_specifiers(shell), _surface_specifiers(core)
+    keys = sorted(k for k in a.keys() | b.keys() if a.get(k) != b.get(k))
+    named = ", ".join(keys) if keys else "no specifier (the bytes differ)"
+    return [f"module surface: {shell_where} differs from {core_where}: {named}; vendor kn-protocol's ui/module-surface.json into both"]
 
 
 def compose_problems(data: dict[str, Any], root: Path) -> list[str]:
