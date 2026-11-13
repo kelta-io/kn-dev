@@ -3395,6 +3395,7 @@
     - "kn-dev:acceptance/modules/tests/module-versions.spec.ts"
     - "kn-dev:acceptance/modules/tests/platform-registry.spec.ts"
     - "kn-dev:acceptance/modules/tests/install-consent.spec.ts"
+    - "kn-dev:acceptance/modules/tests/modules-pages.spec.ts"
   notes: |
     Slice p4/01 does the registry half (module versions fetched once by URL and pinned by digest, the platform registry, the distribution's modules as seeded versions), p4/03 the tenant half (installed modules: install and consent, enable, disable, upgrade, uninstall; health is p4/04) and p4/09 the pages.
     built: slice p4/01 (kn-core `core-modules`: manifest v2, the fetch through kn-egress, the platform registry and a tenant's own versions, the module seed step `seed-module-registry`).
@@ -3542,6 +3543,7 @@
     - "kn-acc:api/tests/endpoints/modules-modules.spec.ts › Endpoints: /api/modules (installed modules) › GET /api/modules/{moduleId}/ui-bundle.js"
     - "kn-acc:ui/tests/admin/plugins/plugins.spec.ts"
     - "kn-dev:acceptance/modules/tests/module-ui.spec.ts"
+    - "kn-dev:acceptance/modules/tests/isolated-ui.spec.ts"
   notes: |
     finding: module UI is same-origin today (the JAR signature is the whole trust model).
     planned: slice p4/08
