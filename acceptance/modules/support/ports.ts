@@ -27,7 +27,7 @@ import { moduleId, type Json, type Published, type TreeFile } from './modules';
 import { principalClient } from './principals';
 
 export const PORT_CALLS = '/api/port-calls';
-export const NOTIFY_SEND = 'notify.send';
+export const NOTIFY_SEND = 'kn-notify.send';
 export const TEMPLATES = '/api/message-templates';
 export const MESSAGES = '/api/notify/email-messages';
 /** `notify.modules.max-sends-per-hour` (spec C22). */
@@ -207,7 +207,24 @@ export async function messages(request: APIRequestContext, client: Client, query
   return resourcesOf(result);
 }
 
-/** The `send` input of `notify.send` v1 (spec C22). */
+/**
+ * The tenant's module mail created in the last hour (spec C22's cap counts every non-system caller
+ * together): every page of `filter[source]=module`, newest first, until a message is older.
+ */
+export async function moduleMailInLastHour(request: APIRequestContext, client: Client): Promise<number> {
+  const since = Date.now() - 3_600_000;
+  let counted = 0;
+  for (let page = 1; ; page += 1) {
+    const listed = await messages(request, client, `filter[source]=module&sort=-createdAt&page[size]=100&page[number]=${page}`);
+    for (const item of listed) {
+      if (Date.parse(String(item.attributes.createdAt)) < since) return counted;
+      counted += 1;
+    }
+    if (listed.length < 100) return counted;
+  }
+}
+
+/** The `send` input of `kn-notify.send` v1 (spec C22). */
 export function sendInput(to: string, templateKey: string, variables: Json = { name: 'Ada' }): Json {
   return { to, templateKey, variables };
 }

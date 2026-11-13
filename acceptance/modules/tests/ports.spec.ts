@@ -16,9 +16,13 @@ import type { APIRequestContext } from '@playwright/test';
 
 import { admin, call, errorsOf, expectError, isRecord, resourceOf, resourcesOf, show, tenantB, type Client } from '../support/api';
 import {
+  ACKNOWLEDGE,
+  awaitInstall,
   baseUrlOf,
   blockersOf,
   dropVersionQuietly,
+  installVersion,
+  noticesSettled,
   planOf,
   relatedId,
   section,
@@ -45,6 +49,7 @@ import {
   installPorts,
   message,
   messages,
+  moduleMailInLastHour,
   outcomeOf,
   portCallsOf,
   portOf,
@@ -153,6 +158,11 @@ test.describe('P4.07 ports in the manifest and the plan', forSlice('p4/07'), () 
       provides: [{ port: 'acc-someone-else.lookup', version: 1, operations: [{ op: 'find' }] }],
     });
     expectManifestError(await fetchVersion(request, admin, published.url), '/provides/0/port', 'portNamespace');
+    const distribution = publishPorts(moduleFixture, {
+      space: moduleFixture.space('namespace-kn'),
+      provides: [{ port: NOTIFY_SEND, version: 1, operations: [{ op: 'send' }] }],
+    });
+    expectManifestError(await fetchVersion(request, admin, distribution.url), '/provides/0/port', 'portNamespace');
   });
 
   test('a module that requires a port it provides is refused at fetch', async ({ request, moduleFixture }) => {
@@ -182,7 +192,10 @@ test.describe('P4.07 ports in the manifest and the plan', forSlice('p4/07'), () 
       expect(section(plan, 'consent').capabilities).toEqual(
         expect.arrayContaining([expect.objectContaining({ kind: 'port', port: portOf(id), version: 2, operations: ['find', 'list'] })]),
       );
-      install = await installPorts(request, admin, moduleFixture, { ...declared, space: moduleFixture.space('listed-2') });
+      declared.space.serve('lifecycle', ACKNOWLEDGE);
+      const installId = await installVersion(request, admin, versionId);
+      const active = await awaitInstall(request, admin, installId, (a) => a.status === 'active' && noticesSettled(a));
+      install = { installId, moduleId: id, principalId: relatedId(active, 'principal') ?? '', space: declared.space, versionId };
     } finally {
       await uninstallModule(request, admin, install);
       await dropVersionQuietly(request, admin, versionId);
@@ -206,7 +219,7 @@ test.describe('P4.07 ports in the manifest and the plan', forSlice('p4/07'), () 
     }
   });
 
-  test("notify.send is met by the distribution's kn-notify", async ({ request, moduleFixture }) => {
+  test("kn-notify.send is met by the distribution's kn-notify", async ({ request, moduleFixture }) => {
     // C3, C19
     const { versionId, plan } = await planned(request, moduleFixture, {
       space: moduleFixture.space('needs-notify'),
@@ -236,22 +249,35 @@ test.describe('P4.07 ports in the manifest and the plan', forSlice('p4/07'), () 
     }
   });
 
-  test('an upgrade that drops a port an install requires is refused', async ({ request, moduleFixture }) => {
+  test('an upgrade that drops a port an install requires, or lowers its version, is refused', async ({ request, moduleFixture }) => {
     // C5
-    const { install: provided, port } = await provider(request, moduleFixture);
-    const { install: dependant } = await requirer(request, moduleFixture, port);
-    const next = await storeVersion(
+    const id = moduleId();
+    const port = portOf(id);
+    const provided = await installPorts(request, admin, moduleFixture, {
+      space: moduleFixture.space('provider'),
+      id,
+      provides: [{ port, version: 2, operations: [{ op: 'find' }] }],
+    });
+    const { install: dependant } = await requirer(request, moduleFixture, port, { requires: [{ port, version: 2 }] });
+    const dropped = await storeVersion(request, admin, publishPorts(moduleFixture, { space: provided.space, id, version: '2.0.0', provides: [] }));
+    const lowered = await storeVersion(
       request,
       admin,
-      publishPorts(moduleFixture, { space: provided.space, id: provided.moduleId, version: '2.0.0', provides: [] }),
+      publishPorts(moduleFixture, { space: provided.space, id, version: '2.1.0', provides: [{ port, version: 1, operations: [{ op: 'find' }] }] }),
     );
     try {
-      const plan = await planOf(request, admin, { operation: 'upgrade', installId: provided.installId, versionId: next });
-      expectFinding(blockersOf(plan), 'MODULE_PORT_IN_USE');
+      for (const versionId of [dropped, lowered]) {
+        const plan = await planOf(request, admin, { operation: 'upgrade', installId: provided.installId, versionId });
+        const found = blockersOf(plan).find((finding) => finding.code === 'MODULE_PORT_IN_USE');
+        expect(found, show(plan)).toBeDefined();
+        const dependants = Array.isArray(found?.meta?.dependants) ? found.meta.dependants : [];
+        expect(dependants).toEqual([expect.objectContaining({ tenantModule: dependant.installId, moduleId: dependant.moduleId, port, version: 2 })]);
+      }
     } finally {
       await uninstallModule(request, admin, dependant);
       await uninstallModule(request, admin, provided);
-      await dropVersionQuietly(request, admin, next);
+      await dropVersionQuietly(request, admin, dropped);
+      await dropVersionQuietly(request, admin, lowered);
     }
   });
 
@@ -505,7 +531,7 @@ test.describe('P4.07 the broker', forSlice('p4/07'), () => {
 });
 
 test.describe('P4.07 kn-notify on module v2', forSlice('p4/07'), () => {
-  test("kn-notify's registry version declares its action, its job and notify.send", async ({ request }) => {
+  test("kn-notify's registry version declares its action, its job and kn-notify.send", async ({ request }) => {
     // C19
     const version = await notifyVersion(request);
     expect(version).toMatchObject({ moduleId: 'kn-notify', source: 'platform', origin: 'distribution' });
@@ -553,7 +579,7 @@ test.describe('P4.07 kn-notify on module v2', forSlice('p4/07'), () => {
     }
   });
 
-  test('a module sends mail through notify.send, logged as its own', async ({ request, moduleFixture }) => {
+  test('a module sends mail through kn-notify.send, logged as its own', async ({ request, moduleFixture }) => {
     // R4, C22
     const space = moduleFixture.space('sender');
     const install = await installPorts(request, admin, moduleFixture, { space, requires: [{ port: NOTIFY_SEND, version: 1 }] });
@@ -611,8 +637,7 @@ test.describe('P4.07 kn-notify on module v2', forSlice('p4/07'), () => {
     const templateId = await createTemplate(request, admin, key);
     let capId: string | null = null;
     try {
-      const sent = await messages(request, admin, 'filter[source]=module');
-      capId = await writeTenantSetting(request, admin, MODULE_MAIL_CAP, sent.length + 1);
+      capId = await writeTenantSetting(request, admin, MODULE_MAIL_CAP, (await moduleMailInLastHour(request, admin)) + 1);
       const principal = await principalFor(admin, space);
       const first = outcomeOf(await callPort(request, principal, { port: NOTIFY_SEND, op: 'send', input: sendInput(freshRecipient(), key) }));
       expect(first.outcome, JSON.stringify(first)).toBe('output');
