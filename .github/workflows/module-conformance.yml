@@ -125,7 +125,11 @@ jobs:
             mkdir -p "$token_dir"
             od -An -N16 -tx1 /dev/urandom | tr -d ' \n' > "$token_dir/internal-token"
             docker volume create "$id-token" > /dev/null
-            docker run --rm -i -v "$id-token:/t" --entrypoint sh "$kit" -c 'cat > /t/internal-token' < "$token_dir/internal-token"
+            # The kit image is distroless (no sh, no cat): `docker cp` streams the file from
+            # this runner through the client into a created, never-started container.
+            docker create --name "$id-seed" -v "$id-token:/t" "$kit" > /dev/null
+            docker cp "$token_dir/internal-token" "$id-seed:/t/internal-token"
+            docker rm "$id-seed" > /dev/null
             token_args=(-v "$id-token:/run/kn-conformance:ro")
           fi
           # Leak guard: both containers end after 1 h even if this job dies without its cleanup.
@@ -161,9 +165,12 @@ jobs:
             mounts+=(-v "$ID-token:/run/kn-conformance:ro")
           fi
           if [ -n "$FIXTURES" ]; then
-            # The node's Docker cannot see this checkout: the file goes in by stdin.
+            # The node's Docker cannot see this checkout, and the kit image has no shell:
+            # `docker cp` streams the file through the client into a never-started container.
             docker volume create "$ID-fixtures" > /dev/null
-            docker run --rm -i -v "$ID-fixtures:/f" --entrypoint sh "$KIT" -c 'cat > /f/kn-conformance.json' < "$FIXTURES"
+            docker create --name "$ID-seed" -v "$ID-fixtures:/f" "$KIT" > /dev/null
+            docker cp "$FIXTURES" "$ID-seed:/f/kn-conformance.json"
+            docker rm "$ID-seed" > /dev/null
             mounts+=(-v "$ID-fixtures:/fixtures:ro")
             args+=(--fixtures /fixtures/kn-conformance.json)
           fi
@@ -173,7 +180,8 @@ jobs:
             "${mounts[@]}" "$KIT" "${args[@]}" "${extra[@]}"
           code=$?
           set -e
-          docker run --rm -v "$ID-out:/out" --entrypoint cat "$KIT" /out/report.json > "$out/report.json" 2>/dev/null || true
+          # The exited kit container still holds the report volume; no shell is needed to read it.
+          docker cp "$ID-kit:/out/report.json" "$out/report.json" 2> /dev/null || true
           echo "code=$code" >> "$GITHUB_OUTPUT"
           echo "out=$out" >> "$GITHUB_OUTPUT"
 
@@ -212,6 +220,6 @@ jobs:
         env:
           ID: ${{ steps.stack.outputs.id }}
         run: |
-          docker rm -f "$ID-kit" "$ID-module" > /dev/null 2>&1 || true
+          docker rm -f "$ID-kit" "$ID-module" "$ID-seed" > /dev/null 2>&1 || true
           docker volume rm "$ID-out" "$ID-fixtures" "$ID-token" > /dev/null 2>&1 || true
           docker network rm "$ID" > /dev/null 2>&1 || true
