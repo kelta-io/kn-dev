@@ -330,6 +330,9 @@ pub struct Hooks {
     every: Vec<(String, Arc<dyn AccessHook>)>,
     /// Stage 8a hooks of every collection (spec p2/26), so a new write path cannot miss them.
     every_rules: Vec<(String, Arc<dyn RuleHook>)>,
+    /// The module-binding runtime (kn-dev spec p4/11): stages 6b and 8 and the before-delete
+    /// hooks of every user collection that has bindings.
+    extensions: Option<Arc<dyn crate::extensions::Extensions>>,
 }
 
 impl std::fmt::Debug for Hooks {
@@ -354,6 +357,11 @@ impl Hooks {
     /// The stage 8a hooks bound to every collection, in registration order.
     pub fn every_rules(&self) -> &[(String, Arc<dyn RuleHook>)] {
         &self.every_rules
+    }
+
+    /// The module-binding runtime, when one is wired.
+    pub fn extensions(&self) -> Option<&Arc<dyn crate::extensions::Extensions>> {
+        self.extensions.as_ref()
     }
 
     /// The hooks bound to `collection`.
@@ -385,6 +393,9 @@ impl Hooks {
     pub fn bindings(&self) -> Vec<String> {
         let mut lines: Vec<String> = self.every.iter().map(|(n, _)| format!("* access {n}")).collect();
         lines.extend(self.every_rules.iter().map(|(n, _)| format!("* rules {n}")));
+        if self.extensions.is_some() {
+            lines.push("* extensions module-bindings".to_owned());
+        }
         for (collection, hooks) in &self.by_collection {
             let mut add = |kind: &str, names: Vec<&String>| {
                 lines.extend(names.into_iter().map(|n| format!("{collection} {kind} {n}")));
@@ -440,6 +451,13 @@ impl HooksBuilder {
     #[must_use]
     pub fn rules_every(mut self, name: &str, hook: Arc<dyn RuleHook>) -> Self {
         self.hooks.every_rules.push((name.to_owned(), hook));
+        self
+    }
+
+    /// Wires the module-binding runtime (kn-dev spec p4/11) to every user collection.
+    #[must_use]
+    pub fn extensions(mut self, runtime: Arc<dyn crate::extensions::Extensions>) -> Self {
+        self.hooks.extensions = Some(runtime);
         self
     }
 

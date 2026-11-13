@@ -33,6 +33,7 @@ pub mod caps;
 pub mod check;
 mod compile;
 mod engine;
+pub mod js;
 mod limits;
 mod linker;
 mod shares;

@@ -114,6 +114,9 @@ pub struct ModulesState {
     pub(crate) blobs: Arc<dyn ModuleBlobs>,
     pub(crate) installs: Option<Arc<crate::installs::api::InstallParts>>,
     pub(crate) invocation: Option<Arc<Invocation>>,
+    /// The sandbox's check of a JavaScript bundle (kn-dev spec p4/11); `None` where no sandbox
+    /// runs, and a bundle is then refused.
+    pub(crate) code: Option<Arc<dyn crate::contributors::wasm::BundleCheck>>,
 }
 
 /// What calling a module needs beside the install parts (kn-dev spec p4/04): the signed call
@@ -150,7 +153,15 @@ impl ModulesState {
             blobs,
             installs: None,
             invocation: None,
+            code: None,
         }
+    }
+
+    /// The state with the sandbox's check of a JavaScript bundle (kn-dev spec p4/11).
+    #[must_use]
+    pub fn with_bundle_check(mut self, check: Arc<dyn crate::contributors::wasm::BundleCheck>) -> Self {
+        self.code = Some(check);
+        self
     }
 
     /// The state with what module calls need (kn-dev spec p4/04).

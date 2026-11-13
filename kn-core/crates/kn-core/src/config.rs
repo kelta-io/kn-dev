@@ -38,8 +38,97 @@ pub const VARS: ServiceVars = ServiceVars {
         kn_egress::EXTRA_CA_VAR,
         NOTIFY_INTERNAL_URL_VAR,
         IDENTITY_INTERNAL_URL_VAR,
+        WASM_POOL_SLOTS_VAR,
+        WASM_THREADS_VAR,
+        WASM_COMPILE_THREADS_VAR,
+        WASM_MEMORY_MIB_VAR,
     ],
 };
+
+/// `KN_WASM_POOL_SLOTS` (kn-dev spec p4/11 → Limits, Bootstrap): instances one process runs at
+/// once. Fixed when the engine is built (rule 6).
+pub const WASM_POOL_SLOTS: &str = "KN_WASM_POOL_SLOTS";
+/// `KN_WASM_THREADS`: the guest runtime's worker threads.
+pub const WASM_THREADS: &str = "KN_WASM_THREADS";
+/// `KN_WASM_COMPILE_THREADS`: the compile pool's threads.
+pub const WASM_COMPILE_THREADS: &str = "KN_WASM_COMPILE_THREADS";
+/// `KN_WASM_MEMORY_MIB`: the memory of all stores running at once in the process.
+pub const WASM_MEMORY_MIB: &str = "KN_WASM_MEMORY_MIB";
+
+/// [`WASM_POOL_SLOTS`].
+pub const WASM_POOL_SLOTS_VAR: kn_config::VarSpec = kn_config::VarSpec {
+    name: WASM_POOL_SLOTS,
+    required: false,
+    secret: false,
+    default: Some("64"),
+    format: "integer 1 to 1024: wasm instances one process runs at once",
+};
+/// [`WASM_THREADS`].
+pub const WASM_THREADS_VAR: kn_config::VarSpec = kn_config::VarSpec {
+    name: WASM_THREADS,
+    required: false,
+    secret: false,
+    default: Some("2"),
+    format: "integer 1 to 64: the wasm guest runtime's worker threads",
+};
+/// [`WASM_COMPILE_THREADS`].
+pub const WASM_COMPILE_THREADS_VAR: kn_config::VarSpec = kn_config::VarSpec {
+    name: WASM_COMPILE_THREADS,
+    required: false,
+    secret: false,
+    default: Some("1"),
+    format: "integer 1 to 16: the wasm compile pool's threads",
+};
+/// [`WASM_MEMORY_MIB`].
+pub const WASM_MEMORY_MIB_VAR: kn_config::VarSpec = kn_config::VarSpec {
+    name: WASM_MEMORY_MIB,
+    required: false,
+    secret: false,
+    default: Some("2048"),
+    format: "integer 64 to 65536: MiB of memory of all wasm stores running at once",
+};
+
+/// The sandbox's bootstrap values from `lookup` (a variable's value; `None` when unset; blank is
+/// unset): each an integer in its range, else its default. A value out of range refuses to start
+/// (`78`). The problem names the variable and its range, never more.
+pub fn wasm_bootstrap_from(lookup: impl Fn(&str) -> Option<String>) -> Result<core_wasm::Bootstrap, ConfigErrors> {
+    let defaults = core_wasm::Bootstrap::default();
+    let mut problems = Vec::new();
+    let mut read = |spec: &kn_config::VarSpec, fallback: u64| -> u64 {
+        match lookup(spec.name).map(|v| v.trim().to_owned()).filter(|v| !v.is_empty()) {
+            None => fallback,
+            Some(value) => value.parse::<u64>().unwrap_or_else(|_| {
+                problems.push(ConfigError {
+                    variable: spec.name.to_owned(),
+                    problem: format!("must be an {}", spec.format),
+                });
+                fallback
+            }),
+        }
+    };
+    let bootstrap = core_wasm::Bootstrap {
+        pool_slots: u32::try_from(read(&WASM_POOL_SLOTS_VAR, u64::from(defaults.pool_slots))).unwrap_or(u32::MAX),
+        threads: usize::try_from(read(&WASM_THREADS_VAR, defaults.threads as u64)).unwrap_or(usize::MAX),
+        compile_threads: usize::try_from(read(&WASM_COMPILE_THREADS_VAR, defaults.compile_threads as u64))
+            .unwrap_or(usize::MAX),
+        memory_mib: read(&WASM_MEMORY_MIB_VAR, defaults.memory_mib),
+    };
+    if !problems.is_empty() {
+        return Err(ConfigErrors(problems));
+    }
+    match bootstrap.validate() {
+        Ok(()) => Ok(bootstrap),
+        Err(core_wasm::StartError::Range { name, min, max, .. }) => {
+            Err(key_problem(name, format!("must be an integer {min} to {max}")))
+        }
+        Err(other) => Err(key_problem(WASM_POOL_SLOTS, other.to_string())),
+    }
+}
+
+/// [`wasm_bootstrap_from`] on the process environment.
+pub fn wasm_bootstrap_from_env() -> Result<core_wasm::Bootstrap, ConfigErrors> {
+    wasm_bootstrap_from(|name| std::env::var(name).ok())
+}
 
 /// The extra CA file's variable.
 pub const EXTRA_CA_FILE: &str = kn_egress::EXTRA_CA_VAR.name;
@@ -464,7 +553,11 @@ mod tests {
             [
                 "KN_TLS_EXTRA_CA_FILE",
                 "KN_NOTIFY_INTERNAL_URL",
-                "KN_IDENTITY_INTERNAL_URL"
+                "KN_IDENTITY_INTERNAL_URL",
+                "KN_WASM_POOL_SLOTS",
+                "KN_WASM_THREADS",
+                "KN_WASM_COMPILE_THREADS",
+                "KN_WASM_MEMORY_MIB",
             ]
         );
         egress_roots_from(None).unwrap();

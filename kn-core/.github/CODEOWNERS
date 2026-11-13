@@ -29,3 +29,9 @@
 /crates/kn-core/src/module_routes.rs  @cklinker
 /crates/kn-core/src/module_routes/    @cklinker
 /crates/core-api/src/ui_manifest.rs    @cklinker
+/crates/kn-core/src/extensions.rs    @cklinker
+/crates/kn-core/src/extensions/      @cklinker
+/crates/core-metadata/src/extensions.rs @cklinker
+/crates/core-modules/src/contributors/wasm.rs @cklinker
+/crates/core-wasm/engine/             @cklinker
+/.github/workflows/engine-provenance.yml @cklinker

@@ -10,7 +10,9 @@
 //! of codes and pointers, never a value. This module is the only caller of `run_identity`
 //! (`core_authz::run_identity::only_the_record_tools_build_it`), which [`projection`] also uses
 //! for a record run's state (kn-dev spec p3/07 C6): the values its actor reads, and
-//! [`principal_projection`] for a module delivery's record (kn-dev spec p4/05 C12).
+//! [`principal_projection`] for a module delivery's record (kn-dev spec p4/05 C12). A module's
+//! wasm capability reads and writes as its install's principal through [`principal_read`] and
+//! [`principal_writes`] (kn-dev spec p4/11 → Host functions).
 //!
 //! `approval.submit` (kn-dev spec p3/11 C15) is a record tool too: a `POST /api/approval-requests`
 //! naming the record, as the run's actor, after the record's collection's flow access (`write`)
@@ -134,6 +136,61 @@ pub(crate) async fn principal_projection(
     entry::reader_projection(records, &identity, tx, collection).await
 }
 
+/// The fields of `collection` that module install principal `principal` of `tenant` may write
+/// now, in `tx` (kn-dev spec p4/11 → Stage 6b): what a hook's `change` may set. `None`: the tenant
+/// answers no requests, or the principal may not write the collection.
+///
+/// # Errors
+/// The gate's answer (authorization not converged, a database error).
+pub(crate) async fn principal_writes(
+    records: &RecordsState<RecordGate>,
+    tenant: kn_db::TenantId,
+    principal: Uuid,
+    tx: &mut TenantTx<'_>,
+    collection: &core_model::Collection,
+    create: bool,
+) -> Result<Option<BTreeSet<String>>, ApiError> {
+    let Some(identity) = records.gate().run_identity(tenant, principal) else {
+        return Ok(None);
+    };
+    entry::writer_fields(records, &identity, tx, collection, create).await
+}
+
+/// One record read of a module's wasm capability (kn-dev spec p4/11 → Host functions), as the
+/// install's principal `principal`, in a savepoint of `tx`, the write's own transaction: the
+/// record entry's list or get, so authorization, field security, owner scope and encryption apply
+/// as on the public API. The answer is the route's document; a sealed value is never opened.
+///
+/// # Errors
+/// The route's answer: the status and code it would serve. `401` when the tenant answers no
+/// requests or the principal is no user of it.
+pub(crate) async fn principal_read(
+    records: &RecordsState<RecordGate>,
+    tenant: kn_db::TenantId,
+    principal: Uuid,
+    tx: &mut TenantTx<'_>,
+    collection: &str,
+    operation: ToolOperation,
+    correlation_id: Uuid,
+) -> Result<Value, ApiError> {
+    let Some(identity) = records.gate().run_identity(tenant, principal) else {
+        return Err(ApiError::unauthorized());
+    };
+    let ready = entry::tool_ready(records, &identity).await?;
+    let literal = BTreeSet::new();
+    let call = entry::ToolCall {
+        slug: identity.slug(),
+        collection,
+        operation,
+        run: Uuid::nil(),
+        correlation_id,
+        literal: &literal,
+        module_read: true,
+    };
+    let answer = entry::tool_call(records, &identity, &ready, tx, &call).await?;
+    Ok(answer.document.unwrap_or(Value::Null))
+}
+
 /// The record tools over `records`, keyed for the engine's tool table.
 pub fn tools(records: RecordsState<RecordGate>) -> Tools {
     let shared = Arc::new(records);
@@ -233,6 +290,7 @@ impl Prepared for Ready<'_> {
                 run: self.run,
                 correlation_id: self.root,
                 literal: &self.literal,
+                module_read: false,
             };
             let answer = entry::tool_call(self.records, &self.identity, &self.ready, tx, &call)
                 .await

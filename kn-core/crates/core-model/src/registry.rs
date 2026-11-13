@@ -274,6 +274,10 @@ pub struct Collection {
     pub rollups: Vec<ChildRollup>,
     /// A user collection's active validation rules, in name order (spec p2/26).
     pub rules: Vec<ValidationRule>,
+    /// A user collection's module bindings, in run order (kn-dev spec p4/11): the wasm hooks and
+    /// validators of the tenant's enabled installs. Empty on a system collection, which never
+    /// binds.
+    pub extensions: Vec<crate::ModuleBinding>,
     /// The `collection` row and the definition version a user collection was resolved from: what
     /// its compiled rules are held under (spec p2/26). `None` for a system collection.
     pub definition_stamp: Option<(Uuid, i32)>,
@@ -1301,6 +1305,7 @@ fn resolve(
         to_many: Vec::new(),
         rollups: Vec::new(),
         rules: Vec::new(),
+        extensions: Vec::new(),
         definition_stamp: None,
         identity: None,
     };

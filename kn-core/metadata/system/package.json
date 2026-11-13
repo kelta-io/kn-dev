@@ -34,6 +34,7 @@
     "tenancy",
     "ui",
     "users",
-    "vault"
+    "vault",
+    "wasm"
   ]
 }

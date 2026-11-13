@@ -156,8 +156,8 @@ impl UserCollections {
         self.snapshot().get(tenant, name).cloned()
     }
 
-    /// The `ConfigChanged` handler of `collections` and `fields` (and of `reloaded`): the only
-    /// way the registry changes (rule 3).
+    /// The `ConfigChanged` handler of `collections`, `fields`, `validation-rules` and
+    /// `tenant-modules` (and of `reloaded`): the only way the registry changes (rule 3).
     pub async fn apply(&self, delivery: &ConfigDelivery) -> Result<(), RegistryError> {
         let registry = match self.inner.registry.get() {
             Some(registry) => registry,
@@ -179,6 +179,25 @@ impl UserCollections {
         let Some(changed) = delivery.changed() else {
             return Ok(());
         };
+        // Kn-dev spec p4/11: an install's bindings are part of every collection they bind, and a
+        // `*` binding of every user collection. The whole tenant is read again, whatever the
+        // authorization head says: an enable or a disable need not move it.
+        if delivery.collection() == Some(core_model::module_bindings::TENANT_MODULES) {
+            registry
+                .apply(delivery, |current, _| async move {
+                    let mut next = (*current).clone();
+                    if let Some(scope) = self.scope(tenant).await? {
+                        let mut tx = self.inner.db.begin_tenant(&scope).await?;
+                        let collections = definition::load_all(&mut tx).await?;
+                        tx.commit().await?;
+                        self.inner.tenant_reads.fetch_add(1, Ordering::Relaxed);
+                        next.set_tenant(tenant, collections);
+                    }
+                    Ok::<_, RegistryError>(next)
+                })
+                .await?;
+            return Ok(());
+        }
         let collection = match delivery.collection() {
             Some(COLLECTIONS) => Some(changed.record_id),
             // Spec p2/26: a rule belongs to its collection's definition.

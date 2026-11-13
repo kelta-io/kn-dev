@@ -201,6 +201,42 @@ impl PlatformWriter {
         }
     }
 
+    /// Every purpose, for a test that must classify each one.
+    pub fn all() -> Vec<Self> {
+        vec![
+            Self::DEFINITIONS,
+            Self::GRANT_CLEANUP,
+            Self::BOOTSTRAP,
+            Self::MIGRATE,
+            Self::PACKAGE_INSTALL,
+            Self::CONVERTER,
+            Self::UI_RESET,
+            Self::APPROVALS,
+            Self::MODULE_HOST,
+            #[cfg(any(test, feature = "testing"))]
+            Self::TESTING,
+        ]
+    }
+
+    /// Whether this purpose's record writes run module bindings (kn-dev spec p4/11 C16): only an
+    /// approval's outcome, written for its acting user. The match is exhaustive, so a new purpose
+    /// does not compile until it is classified.
+    pub fn runs_bindings(self) -> bool {
+        match self.0 {
+            Purpose::Approvals => true,
+            Purpose::Definitions
+            | Purpose::GrantCleanup
+            | Purpose::Bootstrap
+            | Purpose::Migrate
+            | Purpose::PackageInstall
+            | Purpose::Converter
+            | Purpose::UiReset
+            | Purpose::ModuleHost => false,
+            #[cfg(any(test, feature = "testing"))]
+            Purpose::Testing => false,
+        }
+    }
+
     /// Whether this purpose declares system-maintained `field` of `collection`.
     pub fn maintains(self, collection: &str, field: &str) -> bool {
         let declared: &[(&str, &str)] = match self.0 {

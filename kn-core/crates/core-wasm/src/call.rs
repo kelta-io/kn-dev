@@ -61,7 +61,7 @@ pub struct Call {
 // a guest can make the host copy here.
 #[derive(ComponentType, Lift)]
 #[component(record)]
-struct RawProblem {
+pub(crate) struct RawProblem {
     field: Option<String>,
     code: Option<String>,
     message: String,
@@ -69,7 +69,7 @@ struct RawProblem {
 
 #[derive(ComponentType, Lift)]
 #[component(variant)]
-enum RawSave {
+pub(crate) enum RawSave {
     #[component(name = "allow")]
     Allow,
     #[component(name = "change")]
@@ -82,7 +82,7 @@ enum RawSave {
 
 #[derive(ComponentType, Lift)]
 #[component(variant)]
-enum RawDelete {
+pub(crate) enum RawDelete {
     #[component(name = "allow")]
     Allow,
     #[component(name = "reject")]
@@ -95,13 +95,13 @@ fn raw_bytes(problem: &RawProblem) -> usize {
     problem.field.as_ref().map_or(0, String::len) + problem.code.as_ref().map_or(0, String::len) + problem.message.len()
 }
 
-fn one(problem: RawProblem, output_bytes: usize) -> Result<Problem, Failure> {
+pub(crate) fn one(problem: RawProblem, output_bytes: usize) -> Result<Problem, Failure> {
     many(vec![problem], output_bytes).map(|mut problems| problems.remove(0))
 }
 
 /// The problems of a verdict: their size against the output cap first, then the protocol
 /// constants.
-fn many(problems: Vec<RawProblem>, output_bytes: usize) -> Result<Vec<Problem>, Failure> {
+pub(crate) fn many(problems: Vec<RawProblem>, output_bytes: usize) -> Result<Vec<Problem>, Failure> {
     if problems.iter().map(raw_bytes).sum::<usize>() > output_bytes {
         return Err(Failure::OutputTooLarge);
     }
@@ -126,7 +126,7 @@ fn many(problems: Vec<RawProblem>, output_bytes: usize) -> Result<Vec<Problem>, 
 }
 
 /// A `change`: its size against the output cap before it is parsed as JSON.
-fn change(json: &str, output_bytes: usize) -> Result<Verdict, Failure> {
+pub(crate) fn change(json: &str, output_bytes: usize) -> Result<Verdict, Failure> {
     if json.len() > output_bytes {
         return Err(Failure::OutputTooLarge);
     }
@@ -137,7 +137,7 @@ fn change(json: &str, output_bytes: usize) -> Result<Verdict, Failure> {
 }
 
 /// What ended a call that gave no verdict.
-fn classify(error: &wasmtime::Error, state: &State) -> (Failure, Option<&'static str>) {
+pub(crate) fn classify(error: &wasmtime::Error, state: &State) -> (Failure, Option<&'static str>) {
     if let Some(failure) = state.failure {
         return (failure, None);
     }
@@ -187,15 +187,15 @@ struct Ran {
     reads: u32,
 }
 
-async fn execute(sandbox: Arc<Sandbox>, code: Arc<Compiled>, call: Call, permit: Permit, logs: SharedLogs) -> Ran {
-    let Call {
-        entry,
-        write,
-        now,
-        limits,
-        host,
-        ..
-    } = call;
+/// A fresh store for one call: its limiter, its epoch deadline and its host-call hook.
+pub(crate) fn store(
+    sandbox: &Sandbox,
+    limits: Limits,
+    now: Duration,
+    host: Box<dyn Host>,
+    permit: &Permit,
+    logs: SharedLogs,
+) -> Store<State> {
     let mut wasi = WasiCtx::builder();
     wasi.stdout(LogStream {
         logs: SharedLogs::clone(&logs),
@@ -268,6 +268,19 @@ async fn execute(sandbox: Arc<Sandbox>, code: Arc<Compiled>, call: Call, permit:
         }
         _ => Ok(()),
     });
+    store
+}
+
+async fn execute(sandbox: Arc<Sandbox>, code: Arc<Compiled>, call: Call, permit: Permit, logs: SharedLogs) -> Ran {
+    let Call {
+        entry,
+        write,
+        now,
+        limits,
+        host,
+        ..
+    } = call;
+    let mut store = store(&sandbox, limits, now, host, &permit, logs);
 
     let result = match store.set_fuel(limits.fuel) {
         Ok(()) => run_entry(&mut store, &code, entry, write, limits.output_bytes).await,
@@ -313,6 +326,9 @@ async fn run_entry(
     output_bytes: usize,
 ) -> wasmtime::Result<Result<Verdict, Failure>> {
     let instance = code.pre.instantiate_async(&mut *store).await?;
+    if let Some(bytecode) = &code.bytecode {
+        return crate::js::run_bundle(store, &instance, code, bytecode, entry, write, output_bytes).await;
+    }
     match entry {
         Entry::BeforeSave => {
             let func = instance.get_typed_func::<(Write,), (RawSave,)>(&mut *store, &code.before_save)?;

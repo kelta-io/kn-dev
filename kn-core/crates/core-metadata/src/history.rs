@@ -251,6 +251,19 @@ pub struct Version {
     /// `changedBy` was projected away, not `null`.
     #[serde(skip)]
     pub changed_by_hidden: bool,
+    /// The fields each install's hooks set on this version, with the install's service principal
+    /// (kn-dev spec p4/11 C19); empty when no hook set one, and on every system collection.
+    #[serde(skip)]
+    pub module_changes: Vec<ModuleChange>,
+}
+
+/// The fields one install's before-save hooks set on a version (kn-dev spec p4/11 C19).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, serde::Deserialize)]
+pub struct ModuleChange {
+    /// The install's service principal.
+    pub principal: Uuid,
+    /// The fields its hooks set, sorted.
+    pub fields: Vec<String>,
 }
 
 /// Who may read a record's history: a read of the record itself (C15). Slice p1/08 implements
@@ -299,6 +312,7 @@ type VersionRow = (
     Option<Uuid>,
     Option<Uuid>,
     Option<Uuid>,
+    Option<String>,
 );
 
 fn to_version(row: VersionRow) -> Result<Version, WriteError> {
@@ -317,6 +331,7 @@ fn to_version(row: VersionRow) -> Result<Version, WriteError> {
         apply_id,
         flow_run,
         approval_request,
+        module_changes,
     ) = row;
     Ok(Version {
         id,
@@ -337,6 +352,11 @@ fn to_version(row: VersionRow) -> Result<Version, WriteError> {
             .transpose()
             .map_err(|e| WriteError::Internal(e.to_string()))?,
         changed_by_hidden: false,
+        module_changes: module_changes
+            .map(|changes| serde_json::from_str(&changes))
+            .transpose()
+            .map_err(|e| WriteError::Internal(e.to_string()))?
+            .unwrap_or_default(),
     })
 }
 
@@ -354,7 +374,7 @@ async fn versions(
     let query = sqlx::query_as::<_, VersionRow>(
         "SELECT v.id, v.collection_id, v.record_id, v.version_number::bigint, v.change_type, v.change_source, \
                 v.changed_by, v.changed_fields::text, v.snapshot::text, \
-                to_char(v.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'), v.field_ids::text, v.apply_id, v.flow_run, NULL::uuid \
+                to_char(v.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'), v.field_ids::text, v.apply_id, v.flow_run, NULL::uuid, NULL::text \
          FROM record_version v JOIN collection c ON c.tenant_id = v.tenant_id AND c.id = v.collection_id \
          WHERE v.tenant_id = $1 AND c.name = $2 AND v.record_id = $3 \
            AND ($4::bigint IS NULL OR v.version_number = $4) \

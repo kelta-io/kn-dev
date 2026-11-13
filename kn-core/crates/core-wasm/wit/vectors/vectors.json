@@ -142,6 +142,43 @@
         "type": "javascript"
       },
       "expect": "WASM_COMPONENT_INVALID"
+    },
+    {
+      "name": "stub",
+      "about": "The conformance stub built on the Rust guest SDK `kn-extension`: every verdict and host function.",
+      "file": "kn-extension-stub.wasm",
+      "sha256": "75fae2c087de7ca585b31e823c8b867a482dc654d31d32abb8a178697e4b9ce5",
+      "declared": {
+        "world": "kn:extension/write@1.0.0",
+        "type": "component"
+      },
+      "expect": "ok",
+      "from": "kelta-io/kn-sdk-rust v0.34.0, crates/kn-extension/stub"
+    },
+    {
+      "name": "stub-net",
+      "about": "The stub that also opens a TCP socket: its `wasi:sockets` imports are its only fault.",
+      "file": "kn-extension-net.wasm",
+      "sha256": "92bd868dd19604205e61120c7970c55028450edcc6832c1ba6d7fe4f5fb7ce75",
+      "declared": {
+        "world": "kn:extension/write@1.0.0",
+        "type": "component"
+      },
+      "expect": "WASM_IMPORT_NOT_ALLOWED",
+      "detail": "wasi:sockets/",
+      "from": "kelta-io/kn-sdk-rust v0.34.0, crates/kn-extension/stub-net"
+    },
+    {
+      "name": "stub-bundle",
+      "about": "The conformance stub as a JavaScript bundle, plus `net`, which calls `fetch`. A bundle's check outside a sandbox is its text only: UTF-8 and no `import` declaration.",
+      "file": "stub.js",
+      "sha256": "98ff4256d079d6c78b066bc64d4d743d75ab2e0117b50dd8582242717218d92f",
+      "declared": {
+        "world": "kn:extension/write@1.0.0",
+        "type": "javascript"
+      },
+      "expect": "ok",
+      "from": "kelta-io/kn-sdk-web 7b72fbf, packages/extension/stub/stub.js (built by `kn-extension bundle`)"
     }
   ]
 }

@@ -50,6 +50,7 @@ pub mod token;
 pub mod ui;
 pub mod ui_files;
 pub mod uninstall;
+pub mod wasm_settings;
 
 use sha2::{Digest as _, Sha256};
 

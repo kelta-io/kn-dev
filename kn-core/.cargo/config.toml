@@ -2,3 +2,9 @@
 # kn-sdk-rust is a private git dependency: fetch with the git CLI so local credentials and CI's
 # url.insteadOf deploy-key rules apply.
 git-fetch-with-cli = true
+
+[build]
+# CI's runner pod sees its node's 48 cores and has 8 CPUs and 10 GiB: 48 parallel rustc and link
+# jobs, cranelift's and wasmtime's among them (kn-dev spec p4/11), pass that memory limit on a cold
+# build and the runner is killed mid-step. Eight jobs keep the build inside the pod.
+jobs = 8

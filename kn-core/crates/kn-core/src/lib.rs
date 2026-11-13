@@ -18,6 +18,7 @@ mod concurrency;
 pub mod config;
 pub mod config_git;
 pub mod edge;
+pub mod extensions;
 pub mod flow_events;
 pub mod flow_records;
 pub mod flow_runs;
@@ -138,6 +139,9 @@ pub fn service(
     let keys = AssertionKeys::from_pems(&bootstrap.assertion_public_keys)?;
     let nats = Nats::connect(&bootstrap.nats, binary, NatsOptions::default())?;
     let (preparation, export) = preparation.with_export_snapshot();
+    // Kn-dev spec p4/11 → Bootstrap: the sandbox's `KN_WASM_*` values, fixed when its engine and
+    // threads are built. A value out of range refuses to start.
+    let wasm = config::wasm_bootstrap_from_env()?;
     service_on(
         Wiring {
             preparation: Arc::new(preparation),
@@ -153,6 +157,7 @@ pub fn service(
             field_keys,
             outbound,
             module_lookup: core_modules::call::SharedLookup(Arc::new(kn_egress::SystemLookup)),
+            wasm,
         },
         migrate_command,
     )
@@ -186,6 +191,8 @@ pub(crate) struct Wiring {
     /// The resolver of module calls, always behind `NeverLocal` (kn-dev spec p4/02 C11): the
     /// system's; a test names a local non-loopback address.
     pub(crate) module_lookup: core_modules::call::SharedLookup,
+    /// The wasm sandbox's bootstrap values (kn-dev spec p4/11): `KN_WASM_*`.
+    pub(crate) wasm: core_wasm::Bootstrap,
 }
 
 /// The core service on a given pool, NATS connection and settings: not ready until the schema
@@ -219,6 +226,7 @@ pub(crate) fn service_observed(
         field_keys,
         outbound,
         module_lookup,
+        wasm,
     } = wiring;
     let authorization = Arc::new(core_authz::runtime::TenantAuthorization::new(
         db.clone(),
@@ -234,8 +242,27 @@ pub(crate) fn service_observed(
     let emitter = settings::emitter(outbox.clone(), &nats, &settings).with_audit(audit_queue.clone());
     let vault_emitter = emitter.clone();
     let grants = Grants::new(db.clone(), tenants.clone(), emitter.clone());
-    let hooks = wiring::hooks_with_authorization(&registry, &settings, &grants, &authorization)
-        .map_err(|problems| problems.join("; "))?;
+    // Kn-dev spec p4/11: the one sandbox of the process and the module-binding runtime on it.
+    // Its code is read from slice 01's store; it reads records through the record entry, bound
+    // below once that exists.
+    let sandbox = core_wasm::Sandbox::start(&wasm)?;
+    let module_bindings = extensions::Runtime::new(
+        sandbox,
+        Arc::new(extensions::code::StoredComponents::new(
+            db.clone(),
+            Arc::new(core_modules::store::PgBlobs),
+            tenants.clone(),
+        )),
+        settings.clone(),
+    );
+    let hooks = wiring::hooks_with_authorization(
+        &registry,
+        &settings,
+        &grants,
+        &authorization,
+        Some(module_bindings.clone()),
+    )
+    .map_err(|problems| problems.join("; "))?;
     // Spec p2/06: the quota catalog feeds the write pipeline's quota stage (8b).
     let quotas = Quotas::new(db.clone(), settings.clone());
     let hooks = Arc::new(hooks);
@@ -330,6 +357,9 @@ pub(crate) fn service_observed(
         &realtime,
     );
     let dispatcher = webhook_registry.follow(dispatcher);
+    // Kn-dev spec p4/11 → Warm-up: after the user-collection registry applied a `tenant-modules`
+    // change, the tenant's enabled bindings' code is compiled in the background.
+    let dispatcher = extensions::follow(dispatcher, &module_bindings, &collections);
     // Kn-dev spec p4/02 C4: the module signing rings, loaded by the startup task and changed only
     // by `ConfigChanged` on `module-signing-keys`.
     let module_rings = core_modules::signing::Rings::new(db.clone(), field_keys.clone());
@@ -393,6 +423,9 @@ pub(crate) fn service_observed(
     )
     // Kn-dev spec p3/12 C1: a single-record read serves the caller's approval state.
     .with_meta(Arc::new(core_approvals::meta::ApprovalMeta));
+    // Kn-dev spec p4/11 → Host functions: a capability's record reads go through this entry, as
+    // its install's principal.
+    module_bindings.bind(records.clone());
     // Kn-dev spec p3/06: the record tools run in their step's transaction, through the record
     // entry the API uses, as the run's actor. Spec p3/10 C2: a `port` entry calls its owner
     // module's flow tool port.
@@ -530,7 +563,9 @@ pub(crate) fn service_observed(
     .with_invocation(core_modules::api::Invocation {
         calls: module_calls.clone(),
         tenants: tenants.clone(),
-    });
+    })
+    // Kn-dev spec p4/11 → Install checks: a JavaScript bundle's check is the engine's compile.
+    .with_bundle_check(module_bindings.clone());
     // Kn-dev spec p4/05 C11: the delivery handler of every install's consumer.
     module_deliveries.set_handler(module_deliveries::DeliveryHandler::new(
         db.clone(),

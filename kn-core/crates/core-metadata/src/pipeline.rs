@@ -12,13 +12,19 @@
 //! 5. Identity, audit and immutable fields (R3, R7, C8).
 //! 6. Coerce (R13), normalize hooks, then defaults on create (defaults hooks, then field
 //!    defaults, R14).
-//! 7. Validate (R8–R16).
-//! 8. Validator hooks (R11, C21).
+//!    6b. Module before-save hooks (kn-dev spec p4/11): a user collection's bindings
+//!    ([`crate::extensions`]), each seeing the record as the earlier ones left it; a `change`
+//!    sets fields that stage 7 then validates.
+//! 7. Validate (R8–R16). An error at a field a hook set last is the hook's (`MODULE_FAILED`
+//!    `invalid-change`), unless the caller's own fields fail too.
+//! 8. Validator hooks (R11, C21), then the module validators (kn-dev spec p4/11), which run only
+//!    when stages 7 and 8 found nothing.
 //!    8a. Validation rules (spec p2/26): the final merged record against the collection's rules
 //!    ([`crate::rules`]); every actor but `Actor::Platform`, and not a cascade's lookup clear.
 //!    8b. Quota (spec p2/06): a `count` quota on the collection refuses a write that would pass
 //!    the tenant's limit ([`crate::quota`]); every actor but `Actor::Platform`.
-//! 9. Stamp (C25, C27).
+//! 9. Stamp (C25, C27): the request's one instant ([`crate::extensions::WriteSession`], kn-dev
+//!    spec p4/11 C18), which is also what a guest's clock read.
 //! 10. Store; then (10b) effect hooks.
 //! 11. History (config kind, C12).
 //! 12. Events: `ConfigChanged` (config kind) and the record-change event (every kind), in the
@@ -26,9 +32,9 @@
 //!
 //! The caller commits with the returned receipts, then echoes them locally (C17).
 //!
-//! Deletes: read-only · delete guards (`409 CONFIRMATION_REQUIRED` unless confirmed), then their
-//! `prepare` (dependent rows deleted through the pipeline) · delete · delete effects · history ·
-//! events.
+//! Deletes: read-only · delete guards (`409 CONFIRMATION_REQUIRED` unless confirmed) · module
+//! before-delete hooks (kn-dev spec p4/11) · the guards' `prepare` (dependent rows deleted through
+//! the pipeline) · delete · delete effects · history · events.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -49,6 +55,7 @@ use crate::actor::{Actor, PlatformWriter, UserAuthorization};
 use crate::admission::{self, Admissions, CreateScope, Write};
 use crate::apply::ApplyContext;
 use crate::error::{FieldError, WriteError};
+use crate::extensions::{Saved, StageCall, WriteSession};
 use crate::graph::NodeId;
 use crate::history::{self, ChangeType, NewVersion, RecordAccess};
 use crate::hooks::{Access, EffectHook, HookContext, Hooks, RuleWarning};
@@ -95,6 +102,9 @@ pub struct Request<'a> {
     /// An approval outcome's write (kn-dev spec p3/11 C9, C10): set only by
     /// [`Request::approval_outcome`].
     approval: Option<Approval>,
+    /// What this request's writes share (kn-dev spec p4/11 C18): one instant, one budget. A write
+    /// with none gets its own.
+    session: Option<&'a WriteSession>,
 }
 
 /// What [`Request::approval_outcome`] adds to the `APPROVALS` writer: the request it acts for and
@@ -144,6 +154,7 @@ impl<'a> Request<'a> {
             correlation_id,
             client,
             skips_rules: false,
+            session: None,
             in_cascade: false,
             workflow: None,
             approval: None,
@@ -170,6 +181,7 @@ impl<'a> Request<'a> {
             correlation_id,
             client: None,
             skips_rules: false,
+            session: None,
             in_cascade: false,
             workflow: Some(Workflow {
                 run,
@@ -203,6 +215,7 @@ impl<'a> Request<'a> {
             correlation_id,
             client: None,
             skips_rules: false,
+            session: None,
             in_cascade: false,
             workflow: None,
             approval: Some(Approval { request, tenant, user }),
@@ -290,6 +303,7 @@ impl<'a> Request<'a> {
             correlation_id,
             client,
             skips_rules: false,
+            session: None,
             in_cascade: false,
             workflow: None,
             approval: None,
@@ -310,6 +324,7 @@ impl<'a> Request<'a> {
             correlation_id,
             client,
             skips_rules: false,
+            session: None,
             in_cascade: false,
             workflow: None,
             approval: None,
@@ -345,6 +360,21 @@ impl<'a> Request<'a> {
         }
     }
 
+    /// The same request within `session` (kn-dev spec p4/11 C18): every write of one request
+    /// shares its instant, its budget and its call count.
+    #[must_use]
+    pub fn within(self, session: &'a WriteSession) -> Self {
+        Self {
+            session: Some(session),
+            ..self
+        }
+    }
+
+    /// The request's session, when its entry made one.
+    pub fn session(&self) -> Option<&'a WriteSession> {
+        self.session
+    }
+
     /// The caller's admissions.
     pub fn admissions(&self) -> Option<&'a Admissions> {
         self.admissions
@@ -360,6 +390,7 @@ impl<'a> Request<'a> {
             correlation_id,
             client,
             skips_rules: false,
+            session: None,
             in_cascade: false,
             workflow: None,
             approval: None,
@@ -438,21 +469,10 @@ impl std::fmt::Debug for Pipeline {
     }
 }
 
-/// The current instant as stored and served: PostgreSQL keeps microseconds.
-fn now_micros() -> jiff::Timestamp {
-    let now = jiff::Timestamp::now();
-    jiff::Timestamp::from_microsecond(now.as_microsecond()).unwrap_or(now)
-}
-
-/// The current instant as stored and served.
-fn now() -> Value {
-    Value::String(now_micros().to_string())
-}
-
-/// The `updatedAt` of an update (spec p1/08 C6): the later of now and the stored value plus one
-/// microsecond, so two updates never share an `ETag`.
-pub(crate) fn next_updated_at(stored: Option<&Value>) -> Value {
-    let now = now_micros();
+/// The `updatedAt` of an update (spec p1/08 C6; kn-dev spec p4/11 C18): the later of `now`, the
+/// request's instant, and the stored value plus one microsecond, so two updates never share an
+/// `ETag` and `updatedAt` still moves forward.
+pub(crate) fn next_updated_at(stored: Option<&Value>, now: jiff::Timestamp) -> Value {
     let after = stored
         .and_then(Value::as_str)
         .and_then(|s| s.parse::<jiff::Timestamp>().ok())
@@ -789,6 +809,35 @@ impl Pipeline {
             }
         }
         Ok(warnings)
+    }
+
+    /// The module-binding runtime and its stage call (kn-dev spec p4/11), when this write runs
+    /// bindings: a user collection that has some, a writer [`crate::extensions::runs_bindings`]
+    /// admits, and no cascade's lookup clear or configuration apply.
+    fn stage<'a>(
+        &'a self,
+        request: &'a Request<'a>,
+        collection: &'a Collection,
+        session: &'a WriteSession,
+    ) -> Option<(&'a dyn crate::extensions::Extensions, StageCall<'a>)> {
+        if collection.extensions.is_empty() || request.skips_rules || self.apply.is_some() {
+            return None;
+        }
+        let runtime = self.hooks.extensions()?;
+        let source = request.data_change_source();
+        if !crate::extensions::runs_bindings(request.actor, source) {
+            return None;
+        }
+        Some((
+            runtime.as_ref(),
+            StageCall {
+                request,
+                collection,
+                session,
+                source,
+                pipeline: self,
+            },
+        ))
     }
 
     /// Stage 10c (spec p2/27): the rollups watching `collection`, which no path can forget.
@@ -1323,6 +1372,14 @@ impl Pipeline {
         refuse_protected(collection, &body)?;
         self.check_security_footprint(collection, None)?;
         self.fence(tx, collection).await?;
+        let own_session;
+        let session = match request.session {
+            Some(session) => session,
+            None => {
+                own_session = WriteSession::new();
+                &own_session
+            }
+        };
         // 1, 1a.
         if request.actor.is_api_caller() && collection.spec.read_only {
             return Err(WriteError::ReadOnly(collection.name().to_owned()));
@@ -1351,9 +1408,19 @@ impl Pipeline {
         if let (Some(owner), Some(field)) = (self.personal_owner, collection.spec.personal_field.as_deref()) {
             body.insert(field.to_owned(), Value::String(owner.to_string()));
         }
+        // 6b.
+        let saved = match self.stage(request, collection, session) {
+            Some((runtime, call)) => runtime.before_save(call, tx, None, &mut body).await?,
+            None => Saved::default(),
+        };
         self.check(tx, request, collection, &body, Mode::Create, None)
             .await
+            .map_err(|e| saved.judge(e, &|field| request.hides(collection.name(), field)))
             .map_err(|e| self.redacted(request, collection, Write::Create, e))?;
+        // 8, the module validators.
+        if let Some((runtime, call)) = self.stage(request, collection, session) {
+            runtime.validate(call, tx, None, &body).await?;
+        }
         protected
             .check(collection, Mode::Create)
             .map_err(|e| self.redacted(request, collection, Write::Create, e))?;
@@ -1379,7 +1446,7 @@ impl Pipeline {
         };
         body.insert("id".into(), Value::String(id.to_string()));
         if collection.field("createdAt").is_some() {
-            let now = now();
+            let now = Value::String(session.now().to_string());
             body.insert("createdAt".into(), now.clone());
             body.insert("updatedAt".into(), now);
             body.insert("createdBy".into(), actor_id.clone());
@@ -1423,6 +1490,7 @@ impl Pipeline {
                 written_protected: &written_protected,
             },
             changed,
+            &saved.changes,
         )
         .await
         .map(|(version, mut pending)| {
@@ -1515,6 +1583,14 @@ impl Pipeline {
         precondition: Precondition<'_>,
     ) -> Result<Written, WriteError> {
         refuse_protected(collection, &body)?;
+        let own_session;
+        let session = match request.session {
+            Some(session) => session,
+            None => {
+                own_session = WriteSession::new();
+                &own_session
+            }
+        };
         let before = self
             .update_admission(tx, request, collection, id, precondition, Some(&body))
             .await?;
@@ -1525,9 +1601,19 @@ impl Pipeline {
         // 6.
         self.coerce_and_normalize(request, collection, Some(&before), &mut body)
             .map_err(|e| self.redacted(request, collection, Write::Update, e))?;
+        // 6b.
+        let saved = match self.stage(request, collection, session) {
+            Some((runtime, call)) => runtime.before_save(call, tx, Some(&before), &mut body).await?,
+            None => Saved::default(),
+        };
         self.check(tx, request, collection, &body, Mode::Update, Some(&before))
             .await
+            .map_err(|e| saved.judge(e, &|field| request.hides(collection.name(), field)))
             .map_err(|e| self.redacted(request, collection, Write::Update, e))?;
+        // 8, the module validators.
+        if let Some((runtime, call)) = self.stage(request, collection, session) {
+            runtime.validate(call, tx, Some(&before), &body).await?;
+        }
         protected
             .check(collection, Mode::Update)
             .map_err(|e| self.redacted(request, collection, Write::Update, e))?;
@@ -1544,7 +1630,10 @@ impl Pipeline {
             let actor_id = tenant
                 .and_then(|t| request.stamp(t))
                 .map_or(Value::Null, |u| Value::String(u.to_string()));
-            body.insert("updatedAt".into(), next_updated_at(before.get("updatedAt")));
+            body.insert(
+                "updatedAt".into(),
+                next_updated_at(before.get("updatedAt"), session.now()),
+            );
             body.insert("updatedBy".into(), actor_id);
         }
         // 10.
@@ -1596,6 +1685,7 @@ impl Pipeline {
                     written_protected: &written_protected,
                 },
                 changed,
+                &saved.changes,
             )
             .await?;
         pending.extend(effects);
@@ -1661,6 +1751,19 @@ impl Pipeline {
                 .await
                 .map_err(|e| Self::without_hidden_dependants(request, e))?;
         }
+        // Kn-dev spec p4/11: the module before-delete hooks, after the guards pass and before
+        // their `prepare`.
+        let own_session;
+        let session = match request.session {
+            Some(session) => session,
+            None => {
+                own_session = WriteSession::new();
+                &own_session
+            }
+        };
+        if let Some((runtime, call)) = self.stage(request, collection, session) {
+            runtime.before_delete(call, tx, &before).await?;
+        }
         let mut prepared = Vec::new();
         for (_, guard) in &hooks.delete_guards {
             let context = self.context(collection, request);
@@ -1689,6 +1792,7 @@ impl Pipeline {
                 id,
                 Change::Deleted { before: &deleted },
                 Vec::new(),
+                &[],
             )
             .await?;
         prepared.extend(pending);
@@ -1736,6 +1840,7 @@ impl Pipeline {
     }
 
     /// Stages 11 and 12.
+    #[allow(clippy::too_many_arguments)]
     async fn finish(
         &self,
         tx: &mut Tx<'_, '_>,
@@ -1744,6 +1849,7 @@ impl Pipeline {
         id: Uuid,
         change: Change<'_>,
         changed_fields: Vec<String>,
+        module_changes: &[history::ModuleChange],
     ) -> Result<(Option<i64>, Vec<PendingReceipt>), WriteError> {
         let tenant = tx
             .tenant()
@@ -1807,6 +1913,7 @@ impl Pipeline {
                     source: request.data_change_source(),
                     flow_run: request.flow_run(),
                     approval_request: request.approval_request(),
+                    module_changes: history::data::module_keys(collection, module_changes),
                 };
                 Some(history::write_data_version(tx, collection, version).await?)
             }

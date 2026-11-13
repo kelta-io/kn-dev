@@ -664,19 +664,22 @@ async fn revert_restores_and_writes_a_new_version(pool: PgPoolOptions, connect: 
 /// in microseconds.
 #[test]
 fn updated_at_strictly_increases() {
+    // Kn-dev spec p4/11 C18: "now" is the request's one instant.
+    let now = crate::extensions::WriteSession::new().now();
     let future = "2999-01-01T00:00:00.000001Z";
     assert_eq!(
-        super::next_updated_at(Some(&Value::String(future.into()))),
+        super::next_updated_at(Some(&Value::String(future.into())), now),
         Value::String("2999-01-01T00:00:00.000002Z".into())
     );
     let past = Value::String("2000-01-01T00:00:00Z".into());
-    let next = super::next_updated_at(Some(&past));
+    let next = super::next_updated_at(Some(&past), now);
     let next: jiff::Timestamp = next.as_str().unwrap().parse().unwrap();
-    assert!(next > "2000-01-01T00:00:00.000001Z".parse::<jiff::Timestamp>().unwrap());
+    assert_eq!(next, now, "a stored stamp before the instant: the instant itself");
     assert_eq!(next.subsec_nanosecond() % 1000, 0, "microseconds only");
-    let mut previous = super::next_updated_at(None);
+    // A stamp not after the stored one moves forward: one instant, a hundred updates.
+    let mut previous = super::next_updated_at(None, now);
     for _ in 0..100 {
-        let next = super::next_updated_at(Some(&previous));
+        let next = super::next_updated_at(Some(&previous), now);
         assert!(
             next.as_str().unwrap().parse::<jiff::Timestamp>().unwrap()
                 > previous.as_str().unwrap().parse::<jiff::Timestamp>().unwrap()

@@ -550,9 +550,12 @@ fn bundle(code: &[u8], declared: &Declared<'_>) -> Result<Checked, Refusal> {
             format!("this platform does not offer '{}'", printable(declared.world)),
         );
     }
-    // The engine's `compile` is the rest of a bundle's check (its syntax, its exports), and the
-    // engine `kn-js-engine` is not vendored yet: until it is, no bundle passes.
-    refuse(Code::ComponentInvalid, "this platform has no JavaScript engine yet")
+    // The engine's `compile` is the rest of a bundle's check (its syntax, its exports, the compile
+    // limits): `Sandbox::compile_bundle` runs it, in the sandbox.
+    Ok(Checked {
+        code_bytes: code.len() as u64,
+        functions: 0,
+    })
 }
 
 /// The line of the first `import` declaration of `source`, skipping comments, strings and

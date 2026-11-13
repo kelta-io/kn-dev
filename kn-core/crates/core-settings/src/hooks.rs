@@ -226,6 +226,53 @@ impl DefaultsHook for UserDefaults {
     }
 }
 
+/// `wasm.write.budget-ms`: the wall clock of every wasm call of one write (kn-dev spec p4/11).
+pub const WASM_BUDGET_MS: &str = "wasm.write.budget-ms";
+/// The request timeout the wasm budget must stay within.
+pub const REQUEST_TIMEOUT_SECONDS: &str = "api.request-timeout-seconds";
+/// The idle-in-transaction timeout the wasm budget must stay below.
+pub const IDLE_IN_TRANSACTION_TIMEOUT_MS: &str = "db.idle-in-transaction-timeout-ms";
+
+/// Why the three values do not agree (kn-dev spec p4/11 → Limits): the wasm budget of one write
+/// must be at most the request timeout and below the idle-in-transaction timeout, so a write's
+/// guests never outlive its request or its transaction. `None`: they agree.
+pub fn budget_refusal(budget_ms: u64, request_timeout_seconds: u64, idle_in_transaction_ms: u64) -> Option<String> {
+    if budget_ms > request_timeout_seconds.saturating_mul(1000) {
+        return Some(format!(
+            "{WASM_BUDGET_MS} ({budget_ms} ms) must be at most {REQUEST_TIMEOUT_SECONDS} ({request_timeout_seconds} s)"
+        ));
+    }
+    if budget_ms >= idle_in_transaction_ms {
+        return Some(format!(
+            "{WASM_BUDGET_MS} ({budget_ms} ms) must be below {IDLE_IN_TRANSACTION_TIMEOUT_MS} \
+             ({idle_in_transaction_ms} ms)"
+        ));
+    }
+    None
+}
+
+/// [`budget_refusal`] for a write of `value` to `key`: the written value with the two others as
+/// `view` resolves them. `None` for any other key, and for a value that is no integer (the
+/// schema check reports it).
+fn budget_cross_check(view: &kn_settings::View, key: &str, value: &Value) -> Option<String> {
+    if ![WASM_BUDGET_MS, REQUEST_TIMEOUT_SECONDS, IDLE_IN_TRANSACTION_TIMEOUT_MS].contains(&key) {
+        return None;
+    }
+    let written = value.as_u64()?;
+    let of = |name: &str, fallback: u64| {
+        if name == key {
+            written
+        } else {
+            view.u64_or(name, fallback)
+        }
+    };
+    budget_refusal(
+        of(WASM_BUDGET_MS, 5000),
+        of(REQUEST_TIMEOUT_SECONDS, 25),
+        of(IDLE_IN_TRANSACTION_TIMEOUT_MS, 60_000),
+    )
+}
+
 struct ValueValidator(Arc<Settings>);
 
 /// The field errors of a refused settings write, as the generic CRUD path reports them.
@@ -313,6 +360,13 @@ impl ValidatorHook for ValueValidator {
                 Ok(definition) => service::tenant_credential_types(&definition.schema),
                 Err(failure) => return Ok(field_errors(&failure)),
             };
+            // Kn-dev spec p4/11 → Limits: a write's wasm budget never outlives its request or its
+            // transaction, whichever of the three values is written.
+            if let Some(refusal) = budget_cross_check(&view, key, &value) {
+                let mut meta = Map::new();
+                meta.insert("setting".into(), json!(key));
+                return Ok(vec![FieldError::new("value", "crossCheck", refusal).with_meta(meta)]);
+            }
             // Spec p3/15 C1: a value naming a tenant credential names one of this tenant's, of an
             // accepted type, locked in this write's transaction, whichever route writes it.
             if let (Some(types), Value::String(name), Tx::Tenant(tenant)) = (types, &value, &mut *tx)
@@ -335,5 +389,23 @@ impl ValidatorHook for ValueValidator {
         reads.push(StoredRead::new(Trigger::Field("value".into()), TENANTS, "edition"));
         reads.push(StoredRead::new(Trigger::AnyUpdate, TENANTS, "edition"));
         reads
+    }
+}
+
+#[cfg(test)]
+mod budget_tests {
+    use super::budget_refusal;
+
+    /// Kn-dev spec p4/11 → Limits (`write_budget_cross_check`).
+    #[test]
+    fn write_budget_cross_check() {
+        assert_eq!(budget_refusal(5000, 25, 60_000), None);
+        assert_eq!(budget_refusal(20_000, 20, 60_000), None, "at most the request timeout");
+        assert!(budget_refusal(26_000, 25, 60_000).is_some(), "past the request timeout");
+        assert!(budget_refusal(5000, 25, 5000).is_some(), "not below the idle timeout");
+        assert!(
+            budget_refusal(5000, 4, 60_000).is_some(),
+            "a lowered request timeout is checked too"
+        );
     }
 }

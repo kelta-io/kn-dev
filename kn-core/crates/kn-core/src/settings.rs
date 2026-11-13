@@ -349,13 +349,16 @@ fn dispatcher_on(
     });
     // Spec p1/07 Q17: the user-collection registry follows `collections` and `fields`; spec
     // p2/05: and `field-types`, whose tenant rows its collections resolve against; spec p2/26:
-    // and `validation-rules`, part of a collection's definition.
+    // and `validation-rules`, part of a collection's definition; kn-dev spec p4/11: and
+    // `tenant-modules`, whose installs' wasm bindings are part of it too.
     for name in [
         COLLECTIONS,
         FIELDS,
         FIELD_TYPES,
         "global-picklists",
         core_model::VALIDATION_RULES,
+        // Kn-dev spec p4/11: a collection's definition carries its module bindings.
+        core_model::module_bindings::TENANT_MODULES,
     ] {
         let collections = collections.clone();
         dispatcher = dispatcher.on(name, move |delivery| {

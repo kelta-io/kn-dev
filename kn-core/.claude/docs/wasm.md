@@ -7,20 +7,23 @@ core that does (kn-dev `specs/p4/README.md`, design call 10).
 process and digest, and runs one call under limits. The bindings (`crates/kn-core/src/extensions/`,
 not built yet) will supply the write, the record reads and the settings.
 
-## What is built, and what is not
+## What is built
 
-| Part | State |
+| Part | Where |
 |---|---|
-| `check` (validate, world, imports, static caps, pool maxima) | built; the module fetch calls it (`core_modules::fetch`, `INVALID_WASM_COMPONENT`) |
-| The engine, the pool, the limits, the linker, one call (`Sandbox::run`) | built |
-| The compiled cache (`Cache`) and the compile pool | built; nothing calls them outside tests yet |
-| `main()` wiring, `KN_WASM_*` bootstrap variables, the `wasm.*` settings | not built |
-| Bindings: `module_wasm_binding`, the pipeline stages 6b and 8, record reads as the principal, the four `MODULE_*` answers | not built |
-| JavaScript bundles (`kn-js-engine`, `engine/`) | not built: a bundle's check refuses it (`WASM_COMPONENT_INVALID`, "no JavaScript engine yet") |
-| The guest SDKs and their stub (kn-sdk-rust, kn-sdk-web) | not built: the tests run the probe guest below |
+| `check` (validate, world, imports, static caps, pool maxima) | `core-wasm`; the module fetch (`core_modules::fetch`, `INVALID_WASM_COMPONENT`) and the install plan (`installs::api::code_findings`) call it |
+| The engine, the pool, the limits, the linker, one call (`Sandbox::run`), the compiled cache | `core-wasm` |
+| JavaScript bundles on the vendored engine (`js.rs`, `engine/`) | `core-wasm` |
+| `KN_WASM_*` bootstrap variables, the sandbox in `service()` | `kn-core` `config`, `lib.rs` |
+| The 28 `wasm.*` settings and the budget cross-check | `metadata/system/platform/setting-definitions.json`, `core_modules::wasm_settings`, `core_settings::hooks::budget_refusal` |
+| Bindings: `module_wasm_binding`, the contributor, the plan checks | migration `0079`, `core_modules::contributors::wasm` |
+| A collection's definition carries its bindings | `core_model::ModuleBinding`, `core_storage::definition`, `UserCollections` (follows `tenant-modules`) |
+| Pipeline stages 6b and 8, before-delete, one instant per request, `moduleChanges` | `core_metadata::extensions`, `pipeline.rs`, `history` |
+| The runtime: budget, pinned code, principal reads, verdicts, telemetry, warm-up | `crates/kn-core/src/extensions/` |
 
-`hooks`, `validators` and `wasmComponents` stay in `core_modules::contributors::UNSUPPORTED` until
-the bindings land, so no install claims a capability nothing runs.
+Not built: a bulk write route (the session already spans every write of one request), the
+caller's locale in `write.locale` (it is `en`), and consent's explicit question for a
+guest-writable collection (`guestWritable` is listed empty).
 
 ## Files
 
@@ -36,6 +39,7 @@ the bindings land, so no install claims a capability nothing runs.
 | `compile.rs` | `Sandbox::compile`: digest, check, then the one `Component::new` |
 | `call.rs` | `Sandbox::run`: one call, and how its end is classified |
 | `cache.rs` | `Cache`: the compiled LRU, single flight, per-tenant compile limits and shares |
+| `js.rs`, `engine/` | The vendored `kn-js-engine.wasm`, its pinned digest, `Sandbox::compile_bundle`, a bundle's call |
 | `wit/` | kn-protocol's WIT and check vectors, vendored (`scripts/vendor-wit.sh`) |
 | `tests/guest/`, `tests/probe.wasm` | The probe guest and its vendored build |
 
@@ -128,8 +132,10 @@ and `records`, and the WASI 0.2 interfaces a standard library needs. The test
 5. Every import is an interface of `ALLOWED_IMPORTS`: `kn:extension` at `1.0`, WASI at `0.2.x`
    with a patch at most the host's (`WASI_PATCH`).
 
-A bundle (`Kind::Javascript`) must be UTF-8 without an `import` declaration, and is then refused
-until the engine is vendored.
+A bundle (`Kind::Javascript`) must be UTF-8 without an `import` declaration. That is all `check`
+does for it, and all the fetch does. The rest of a bundle's check is the engine's `compile`
+(`Sandbox::compile_bundle`): the plan runs it through `contributors::wasm::BundleCheck`, and
+every process runs it once per digest for the cache.
 
 `check::tests::vectors` runs every kn-protocol vector. After a kn-protocol WIT change:
 `scripts/vendor-wit.sh`.
@@ -154,3 +160,81 @@ digest. kn-sdk-rust's stub replaces it when the guest SDK is built.
 are driven by hand (`Epoch::Manual`, `Sandbox::tick`, a manual `Clock`). The one `#[ignore]`d test,
 `a_worst_case_component_at_the_caps_compiles_within_budget`, compiles 4 MiB of code; run it with
 `cargo test -p core-wasm -- --ignored`.
+
+## JavaScript (`js.rs`)
+
+- `engine/kn-js-engine.wasm` is kn-sdk-rust's `crates/kn-js-engine`, vendored with its `sha256`
+  and the tag that built it (`engine/SOURCE`). `Sandbox::start` recomputes the digest and refuses
+  to start on a mismatch. CI's `engine-provenance` rebuilds it from that tag and compares.
+- The engine is compiled once per process, on the compile pool, when the first bundle needs it,
+  through the same linker as a module's component. It has no host function a component lacks.
+- `Sandbox::compile_bundle(source, pinned, world, BundleLimits, Share)` is a sandboxed engine call:
+  `wasm.compile.fuel`, the memory hard cap, `wasm.compile.max-bytecode-bytes`. A syntax error or a
+  compile past its limits is `WASM_COMPONENT_INVALID`; no exported function is
+  `WASM_WORLD_MISMATCH`. The bytecode lives only in the `Compiled` the cache holds, keyed by the
+  bundle's digest and the engine's.
+- A bundle's call passes the bytecode and the `write` to the engine's `javascript` export. An
+  engine error is classified and never returned: `invalid-result` is `invalid-verdict`; an
+  exception is `trap`, or `stack` (`stack overflow`) or `memory` (`out of memory`) by its text.
+- QuickJS burns fuel faster than it fills memory: a JavaScript bomb at the default limits ends
+  on `fuel`, not `memory`.
+
+## Bindings (`core_modules::contributors::wasm`, `core_storage::definition`)
+
+- One `module_wasm_binding` row per capability and collection (`*` is a row of its own) of an
+  install that runs. Install, upgrade and enable replace the install's rows; disable, a failed
+  settle and uninstall delete them. The same transaction bumps the definition version of every
+  user collection the old or new rows bind.
+- `definition::load_all` / `load_one` / `load_by_name` read a collection's rows with it
+  (`Collection::extensions`, in run order: the collection's own by `order`, then the `*` ones).
+- `UserCollections::apply` reloads the whole tenant on `tenant-modules`; the install API already
+  advances `authz_revision`, so the served bundle follows too.
+- Plan checks (`wasm::plan`, beside the contributor list like the subscriptions'):
+  `WASM_DECLARATION_INVALID` (a system or unknown collection, `reads` or `fields` the consent
+  does not read, `writes` it does not write or `module_bindings::unwritable` refuses) and
+  `WASM_CAPABILITY_LIMIT`. The code's check runs again there with the tenant's static caps.
+
+## The stages (`core_metadata::extensions`, `pipeline.rs`)
+
+- `WriteSession` is one request's instant, budget clock, call count and runtime state. The record
+  entry makes one per request (`Request::within`); a write without one gets its own. Stage 9
+  stamps `session.now()`; `next_updated_at` keeps `updatedAt` moving forward.
+- `Pipeline::stage` is the gate: the collection has bindings, the request is no cascade's lookup
+  clear and no apply, and `extensions::runs_bindings(actor, source)` admits the writer.
+- Stage 6b `before_save` may set fields in the body; `Saved::judge` turns stage 7's error at a
+  hook-set field into `MODULE_FAILED` `invalid-change`, unless the caller's own fields fail too.
+- The module validators run after `check` (stages 7 and 8) found nothing, before rules and quota.
+- Before-delete hooks run after the delete guards pass, before their `prepare`.
+- `WriteError::Module` carries the four answers; `core_api::ApiError` serves one error per problem.
+
+## The runtime (`crates/kn-core/src/extensions/`)
+
+- `Extensions::prepare` runs in the record entry before `begin_write`: the tenant's settings are
+  read, each binding's code is waited for (`wasm.compile-wait-ms`) and pinned in the session.
+  Inside the transaction nothing waits: missing code is `compiling` at once.
+- The record entry reads a bound collection's definition version before `perform`
+  (`records::within`); the runtime reads it again per collection and session (`Stage::current`),
+  which covers a cascade's children. A moved version restarts the attempt before any guest runs.
+- One call (`Stage::run`): budget and call count, pinned code, the install is enabled and its
+  principal `ACTIVE`, the principal's projection (`record_tools::principal_projection`), the
+  `write` (`input.rs`), `Sandbox::run` with the reads served on the write's task (`reads.rs`).
+- Reads go through `record_tools::principal_read` (`core_api::records::tool_call` with
+  `module_read`): the record entry's list or get as the principal, in a savepoint, with
+  `TenantTx::bound_statements` at the call's remaining deadline. `find` takes `filter[…]` only.
+- A `change` is checked per call: the field is in `writes`, `unwritable` admits it, and the
+  principal may write it now (`record_tools::principal_writes`).
+- `failurePolicy: ignore` lets a hook's `MODULE_FAILED` or `MODULE_UNAVAILABLE` through, except
+  when a read left the transaction unusable. A changed value that stage 7 refuses is not ignored.
+- `follow` adds the warm-up to the config dispatcher: on `tenant-modules`, the tenant's enabled
+  bindings' digests are compiled in the background.
+
+## Tests
+
+| Where | What |
+|---|---|
+| `core-wasm` `src/tests.rs`, `tests/`, `check/tests.rs`, `cache/tests.rs` | the sandbox, on the probe guest |
+| `core-wasm` `src/js/tests.rs` | the engine and bundles (the spec's `core_wasm::engine::tests` rows) |
+| `kn-core` `extensions/tests.rs` | the runtime's unit tests |
+| `kn-core` `authz_it/module_installs/wasm.rs` | the spec's `kn_core::extensions::it` rows: real fetch, install and record writes, on the stub (`crates/core-wasm/wit/vectors/kn-extension-stub.wasm`, `stub.js`) and the probe |
+| `core-modules` `contributors/wasm/tests.rs` | the plan checks |
+

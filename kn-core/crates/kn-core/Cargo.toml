@@ -29,6 +29,7 @@ core-config-git.workspace = true
 core-events.workspace = true
 core-metadata.workspace = true
 core-modules.workspace = true
+core-wasm.workspace = true
 kn-jose.workspace = true
 core-model.workspace = true
 core-outbox.workspace = true

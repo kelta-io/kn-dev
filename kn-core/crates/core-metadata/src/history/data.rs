@@ -127,6 +127,31 @@ fn keys(collection: &Collection, supplied: &[String], changed: impl Fn(&Field) -
         .collect()
 }
 
+/// `changes` (field names, as the hooks set them) with field keys in place of names (kn-dev spec
+/// p4/11 C19): what a version stores, so a later rename keeps the entry. A name with no key is
+/// left out, and so is an entry left with none.
+pub fn module_keys(collection: &Collection, changes: &[super::ModuleChange]) -> Vec<super::ModuleChange> {
+    let Some(identity) = identity(collection) else {
+        return Vec::new();
+    };
+    changes
+        .iter()
+        .filter_map(|change| {
+            let mut fields: Vec<String> = change
+                .fields
+                .iter()
+                .filter_map(|name| key_of(identity, collection.own_field(name)?))
+                .collect();
+            fields.sort();
+            fields.dedup();
+            (!fields.is_empty()).then_some(super::ModuleChange {
+                principal: change.principal,
+                fields,
+            })
+        })
+        .collect()
+}
+
 /// One version to write.
 #[derive(Clone, Debug)]
 pub struct NewDataVersion {
@@ -146,6 +171,8 @@ pub struct NewDataVersion {
     pub flow_run: Option<Uuid>,
     /// The approval request whose outcome wrote (kn-dev spec p3/11 C10).
     pub approval_request: Option<Uuid>,
+    /// The fields each install's hooks set (kn-dev spec p4/11 C19), in the order the hooks ran.
+    pub module_changes: Vec<super::ModuleChange>,
 }
 
 /// Writes one version in the record's transaction and returns its number; a failure fails the
@@ -166,9 +193,9 @@ pub async fn write_data_version(
     let query = sqlx::query_scalar(
         "INSERT INTO data_record_version (id, tenant_id, collection_id, record_id, version_number, change_type, \
                                           change_source, changed_by, changed_fields, snapshot, created_at, flow_run, \
-                                          approval_request_id) \
+                                          approval_request_id, module_changes) \
          SELECT $1, $2, $3, $4, COALESCE(MAX(version_number), 0) + 1, $5, $6, $7, $8::jsonb, $9::jsonb, \
-                clock_timestamp(), $10, $11 \
+                clock_timestamp(), $10, $11, $12::jsonb \
          FROM data_record_version WHERE tenant_id = $2 AND collection_id = $3 AND record_id = $4 \
          RETURNING version_number",
     )
@@ -182,7 +209,8 @@ pub async fn write_data_version(
     .bind(json!(version.changed_fields).to_string())
     .bind(Value::Object(version.snapshot).to_string())
     .bind(version.flow_run)
-    .bind(version.approval_request);
+    .bind(version.approval_request)
+    .bind((!version.module_changes.is_empty()).then(|| json!(version.module_changes).to_string()));
     let number: i32 = on_conn!(tx, |conn| query.fetch_one(conn).await)?;
     Ok(i64::from(number))
 }
@@ -202,7 +230,7 @@ macro_rules! rows {
         concat!(
             "SELECT id, collection_id, record_id, version_number::bigint, change_type, change_source, \
              changed_by, changed_fields::text, snapshot::text, \
-             to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'), NULL::text, NULL::uuid, flow_run, approval_request_id \
+             to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'), NULL::text, NULL::uuid, flow_run, approval_request_id, module_changes::text \
              FROM data_record_version ",
             $rest
         )
@@ -379,6 +407,27 @@ pub fn project(collection: &Collection, admits: &dyn Fn(&str) -> bool, version: 
                 let field = current.get(key)?;
                 let parent = owner(collection, field);
                 (admits(parent.name()) && !never_reported(parent)).then(|| field.name().to_owned())
+            })
+            .collect();
+        // Kn-dev spec p4/11 C19: the same projection; an entry left with no field is omitted.
+        let changes = std::mem::take(&mut version.module_changes);
+        version.module_changes = changes
+            .into_iter()
+            .filter_map(|change| {
+                let mut fields: Vec<String> = change
+                    .fields
+                    .iter()
+                    .filter_map(|key| {
+                        let field = current.get(key)?;
+                        let parent = owner(collection, field);
+                        (admits(parent.name()) && !never_reported(parent)).then(|| field.name().to_owned())
+                    })
+                    .collect();
+                fields.sort();
+                (!fields.is_empty()).then_some(super::ModuleChange {
+                    principal: change.principal,
+                    fields,
+                })
             })
             .collect();
     }

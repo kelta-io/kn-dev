@@ -86,6 +86,10 @@ pub fn version(
             Relationship::to_one(Some(Identifier::new("approval-requests", request.to_string()))),
         );
     }
+    // Kn-dev spec p4/11 C19: the fields a module's hooks set, with the install's principal.
+    if !version.module_changes.is_empty() {
+        resource = resource.attribute("moduleChanges", json!(version.module_changes));
+    }
     resource.build()
 }
 

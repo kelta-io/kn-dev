@@ -430,6 +430,24 @@ impl From<WriteError> for ApiError {
                 retry_after: false,
                 retry_after_exact: None,
             },
+            // Kn-dev spec p4/11 → What the client sees: one error object per problem.
+            WriteError::Module(module) => Self {
+                status,
+                errors: module
+                    .errors
+                    .iter()
+                    .map(|problem| {
+                        let error = ErrorObject::new(status, module.code, problem.detail.clone())
+                            .with_meta_map(problem.meta.clone());
+                        match &problem.pointer {
+                            Some(pointer) => error.with_source(Source::Pointer(pointer.clone())),
+                            None => error,
+                        }
+                    })
+                    .collect(),
+                retry_after: module.retry_after,
+                retry_after_exact: None,
+            },
             WriteError::Unavailable { code, detail, .. } => Self {
                 retry_after: true,
                 ..Self::new(StatusCode::SERVICE_UNAVAILABLE, code, detail)

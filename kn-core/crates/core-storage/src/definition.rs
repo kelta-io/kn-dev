@@ -9,8 +9,8 @@
 
 use core_catalogs::{FieldTypeCatalog, FieldTypeEntry, ValidationRules};
 use core_model::{
-    Classification, Collection, CollectionSpec, FieldSpec, FlowAccess, Kind, OwnerScope, OwnerSpec, ReferenceSpec,
-    RuleEvent, RuleSeverity, SystemCollectionRegistry, Tenancy, ValidationRule,
+    Classification, Collection, CollectionSpec, FieldSpec, FlowAccess, Kind, ModuleBinding, OwnerScope, OwnerSpec,
+    ReferenceSpec, RuleEvent, RuleSeverity, SystemCollectionRegistry, Tenancy, ValidationRule,
 };
 use kn_db::{DbError, TenantTx};
 use serde_json::{Map, Value};
@@ -180,6 +180,9 @@ pub struct UserCollection {
     /// Its active validation rules, in name order (spec p2/26), read with the definition, so a
     /// rule write's version bump makes a stale pod retry (spec p1/08 C21).
     pub rules: Vec<ValidationRule>,
+    /// Its module bindings, in run order (kn-dev spec p4/11), read with the definition like the
+    /// rules: the rows of `module_wasm_binding` that name it or `*`.
+    pub extensions: Vec<ModuleBinding>,
     /// `trackHistory`: record versions are written (spec p2/30).
     pub track_history: bool,
     /// `flowAccess` (spec p3/06 C12); absent is `write`.
@@ -243,6 +246,7 @@ impl UserCollection {
             .map(|(columns, fields)| core_model::UniqueKey { fields, columns })
             .collect();
         collection.rules = self.rules.clone();
+        collection.extensions = self.extensions.clone();
         collection.definition_stamp = Some((self.id, self.version));
         // Spec p2/21 Annex A: the identities a sealed value binds.
         collection.id = Some(self.id);
@@ -421,6 +425,73 @@ pub async fn stored_rules(tx: &mut TenantTx<'_>, id: Uuid) -> Result<Vec<Validat
     rows.iter().map(|r| rule(r).map(|(_, rule)| rule)).collect()
 }
 
+/// The columns of a `module_wasm_binding` row, in [`binding`]'s order.
+macro_rules! binding_select {
+    ($from:literal) => {
+        concat!(
+            "SELECT collection, tenant_module_id, principal_id, module_id, version, version_id, kind, key, component, \
+                path, sha256, code_type, run_order, spec::text ",
+            $from
+        )
+    };
+}
+
+const BINDINGS: &str = binding_select!("FROM module_wasm_binding WHERE tenant_id = $1");
+
+const COLLECTION_BINDINGS: &str =
+    binding_select!("FROM module_wasm_binding WHERE tenant_id = $1 AND collection IN ($2, '*')");
+
+fn binding(row: &PgRow) -> Result<(String, ModuleBinding), DbError> {
+    let decode = |what: String| DbError::Database(sqlx::Error::Decode(what.into()));
+    let collection: String = row.try_get(0)?;
+    let kind: String = row.try_get(6)?;
+    let code_type: String = row.try_get(11)?;
+    let order: i32 = row.try_get(12)?;
+    let spec: String = row.try_get(13)?;
+    let binding = ModuleBinding {
+        install: row.try_get(1)?,
+        principal: row.try_get(2)?,
+        module: row.try_get(3)?,
+        version: row.try_get(4)?,
+        version_id: row.try_get(5)?,
+        kind: core_model::BindingKind::parse(&kind)
+            .ok_or_else(|| decode(format!("module_wasm_binding.kind: {kind}")))?,
+        key: row.try_get(7)?,
+        every: collection == core_model::module_bindings::EVERY_COLLECTION,
+        component: row.try_get(8)?,
+        path: row.try_get(9)?,
+        sha256: row.try_get(10)?,
+        javascript: code_type == "javascript",
+        order: u32::try_from(order).unwrap_or_default(),
+        spec: serde_json::from_str(&spec).map_err(|e| decode(format!("module_wasm_binding.spec: {e}")))?,
+    };
+    Ok((collection, binding))
+}
+
+/// The bindings of the collection named `name` among `rows` (its own and the `*` ones), in run
+/// order.
+fn bindings_of(rows: &[(String, ModuleBinding)], name: &str) -> Vec<ModuleBinding> {
+    core_model::module_bindings::in_run_order(
+        rows.iter()
+            .filter(|(collection, binding)| binding.every || collection == name)
+            .map(|(_, binding)| binding.clone())
+            .collect(),
+    )
+}
+
+/// The ids of the user collections a binding to `collection` (a name, or `*`) binds: what the wasm
+/// contributor bumps (kn-dev spec p4/11 → Compilation: bindings ride the definition version).
+pub async fn bound_collections(tx: &mut TenantTx<'_>, collection: &str) -> Result<Vec<Uuid>, DbError> {
+    Ok(sqlx::query_scalar(
+        "SELECT id FROM collection WHERE tenant_id = $1 AND system_collection IS NOT TRUE \
+         AND ($2 = '*' OR name = $2) ORDER BY id",
+    )
+    .bind(tx.tenant().as_uuid())
+    .bind(collection)
+    .fetch_all(tx.conn())
+    .await?)
+}
+
 /// A JSON column read as text: `NULL`, or the object it holds.
 fn object(text: Option<String>, name: &str) -> Result<Option<Map<String, Value>>, DbError> {
     match json(text, name)? {
@@ -513,6 +584,7 @@ fn collection(
     fields: Vec<UserField>,
     types: &[FieldTypeEntry],
     rules: Vec<ValidationRule>,
+    bindings: &[(String, ModuleBinding)],
 ) -> Result<UserCollection, DbError> {
     let (
         id,
@@ -534,6 +606,7 @@ fn collection(
         .filter(|t| fields.iter().any(|f| f.type_key == t.key))
         .cloned()
         .collect();
+    let extensions = bindings_of(bindings, &name);
     Ok(UserCollection {
         id,
         name,
@@ -548,6 +621,7 @@ fn collection(
         owner_scope,
         owner_scope_reads: reads,
         rules,
+        extensions,
         track_history,
         flow_access: FlowAccess::parse(&flow_access),
     })
@@ -594,11 +668,18 @@ pub async fn load_all(tx: &mut TenantTx<'_>) -> Result<Vec<UserCollection>, DbEr
         let (collection_id, rule) = rule(row)?;
         rules_of.entry(collection_id).or_default().push(rule);
     }
+    let bindings = sqlx::query(BINDINGS)
+        .bind(tenant)
+        .fetch_all(tx.conn())
+        .await?
+        .iter()
+        .map(binding)
+        .collect::<Result<Vec<_>, _>>()?;
     rows.into_iter()
         .map(|row| {
             let fields = by_collection.remove(&row.0).unwrap_or_default();
             let rules = rules_of.remove(&row.0).unwrap_or_default();
-            collection(row, fields, &types, rules)
+            collection(row, fields, &types, rules, &bindings)
         })
         .collect()
 }
@@ -639,7 +720,15 @@ async fn with_fields(tx: &mut TenantTx<'_>, row: CollectionRow) -> Result<UserCo
         .iter()
         .map(|r| rule(r).map(|(_, rule)| rule))
         .collect::<Result<Vec<_>, _>>()?;
-    collection(row, fields, &types, rules)
+    let bindings = sqlx::query(COLLECTION_BINDINGS)
+        .bind(tx.tenant().as_uuid())
+        .bind(&row.1)
+        .fetch_all(tx.conn())
+        .await?
+        .iter()
+        .map(binding)
+        .collect::<Result<Vec<_>, _>>()?;
+    collection(row, fields, &types, rules, &bindings)
 }
 
 /// The user collection named `name`, read in `tx` (spec p1/08 C21: a registry miss and a stale

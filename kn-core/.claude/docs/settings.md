@@ -156,3 +156,15 @@ limit is the effective value (`null` = unlimited); tier values are core seed con
   test beside them (`.config/nextest.toml`).
 - `seed::defaults_match_appendix_a` pins every seeded default to spec Appendix A: a new
   definition adds its row there.
+
+## The `wasm.*` settings (kn-dev spec p4/11 → Limits)
+
+28 definitions, category `wasm`, each an integer whose schema maximum is its hard cap in
+`core_wasm::caps` (`kn_core::extensions::tests::wasm_settings_definitions` holds the seed, the
+table `core_modules::wasm_settings::DEFINITIONS` and the caps equal). Scopes are platform and
+tier, or platform only: a tenant's own admin cannot raise its limits. `core-wasm` clamps every
+value to its cap whatever a row says.
+
+Writing `wasm.write.budget-ms`, `api.request-timeout-seconds` or
+`db.idle-in-transaction-timeout-ms` is refused (`400`, code `crossCheck`) unless the budget stays
+at most the request timeout and below the idle timeout (`core_settings::hooks::budget_refusal`).

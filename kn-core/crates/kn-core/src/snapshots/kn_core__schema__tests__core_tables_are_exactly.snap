@@ -60,6 +60,7 @@ module_signing_key_rotation
 module_task
 module_version
 module_version_file
+module_wasm_binding
 outbox
 outbox_dead
 outbox_partition

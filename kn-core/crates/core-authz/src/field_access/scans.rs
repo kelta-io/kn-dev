@@ -74,7 +74,13 @@ fn workflow_source_is_set_only_by_its_constructor() {
     // `history.rs` only names it as its column value.
     assert_eq!(
         users_of(&[concat!("ChangeSource::", "Workflow")]),
-        set(&["core-metadata/src/history.rs", "core-metadata/src/pipeline.rs"])
+        // `extensions.rs` only classifies it: which change sources run module bindings (kn-dev
+        // spec p4/11 C16).
+        set(&[
+            "core-metadata/src/extensions.rs",
+            "core-metadata/src/history.rs",
+            "core-metadata/src/pipeline.rs",
+        ])
     );
 }
 
@@ -438,6 +444,12 @@ fn raw_sql_reads_are_the_checked_list() {
             // Spec p3/14: the receiver's registry reads each active webhook flow's name and
             // trigger into memory to route deliveries; it answers no field to anyone.
             "kn-core/src/webhooks.rs",
+            // Kn-dev spec p4/11: the wasm contributor's `module_wasm_binding` rows and the ids of
+            // the collections they bind; the runtime's read of an install's principal status and
+            // its probe of the write's transaction after a failed read. Nothing is served.
+            "core-modules/src/contributors/wasm.rs",
+            "kn-core/src/extensions.rs",
+            "kn-core/src/extensions/reads.rs",
         ])
     );
 }

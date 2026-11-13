@@ -505,6 +505,32 @@ impl Engine {
         }
     }
 
+    /// The module bindings a write to user collection `name` of `tenant` may run, from the
+    /// cached definitions (kn-dev spec p4/11 → Before the transaction): its own, and for a delete
+    /// every before-delete hook of the tenant, since a `MASTER_DETAIL` cascade runs its
+    /// children's. A superset is harmless: the list only says which code to have compiled.
+    pub fn bindings(&self, tenant: kn_db::TenantId, name: &str, delete: bool) -> Vec<core_model::ModuleBinding> {
+        let snapshot = self.users.snapshot();
+        let mut found: Vec<core_model::ModuleBinding> = snapshot
+            .get(tenant, name)
+            .map(|collection| collection.extensions.clone())
+            .unwrap_or_default();
+        if delete {
+            for collection in snapshot.of(tenant) {
+                found.extend(
+                    collection
+                        .extensions
+                        .iter()
+                        .filter(|binding| binding.on_event("beforeDelete"))
+                        .cloned(),
+                );
+            }
+        }
+        found.sort_by(|a, b| a.sha256.cmp(&b.sha256));
+        found.dedup_by(|a, b| a.sha256 == b.sha256 && a.install == b.install);
+        found
+    }
+
     /// The write pipeline.
     pub fn pipeline(&self) -> &Pipeline {
         &self.pipeline

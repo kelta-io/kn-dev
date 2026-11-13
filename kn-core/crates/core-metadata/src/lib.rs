@@ -16,6 +16,7 @@ pub mod define;
 pub mod definitions;
 pub mod error;
 pub mod export;
+pub mod extensions;
 pub mod field_types;
 pub mod fields;
 pub mod flows;

@@ -331,6 +331,12 @@ pub(crate) fn module_store_exceptions() -> Vec<kn_db::testing::Exception> {
         Convention::Ids,
         "keyed by (tenant_module_id, route_key): the key a module's routes file declares",
     )])
+    // Kn-dev spec p4/11: a binding row is keyed by (install, kind, capability key, collection).
+    .chain([Exception::new(
+        "module_wasm_binding",
+        Convention::Ids,
+        "keyed by (install, kind, capability key, collection): the manifest's own keys",
+    )])
     // Kn-dev spec p4/05 C4: a subscription row is keyed by what the fan-out matches on.
     .chain([Exception::new(
         "tenant_module_subscription",
@@ -597,6 +603,7 @@ impl Running {
                 segments: crate::tenancy::CoreSegments::new(None),
                 field_keys: test_field_keys(),
                 outbound,
+                wasm: test_wasm_bootstrap(),
                 module_lookup: module_lookup
                     .unwrap_or_else(|| core_modules::call::SharedLookup(Arc::new(kn_egress::SystemLookup))),
             },
@@ -696,5 +703,16 @@ pub(crate) async fn clock_provider(tdb: &TestDatabase) {
         "GRANT SELECT ON kn_infra.test_clock TO PUBLIC",
     ] {
         sqlx::query(statement).execute(&mut admin).await.unwrap();
+    }
+}
+
+/// A small sandbox for a test service: few slots and little memory, so many test services fit
+/// in one process's address space.
+pub(crate) fn test_wasm_bootstrap() -> core_wasm::Bootstrap {
+    core_wasm::Bootstrap {
+        pool_slots: 4,
+        threads: 1,
+        compile_threads: 1,
+        memory_mib: 256,
     }
 }

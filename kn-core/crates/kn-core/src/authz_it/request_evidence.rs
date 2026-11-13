@@ -75,7 +75,8 @@ async fn request_evidence_rejects_forgery_mismatch_and_concurrent_cross_user_reu
     let tenants = TenantRegistry::new(h.db.clone());
     let settings = crate::settings::over(&h.db, &tenants);
     settings.load().await.unwrap();
-    let hooks = crate::wiring::hooks_with_authorization(&h.registry, &settings, &h.grants, &authorization).unwrap();
+    let hooks =
+        crate::wiring::hooks_with_authorization(&h.registry, &settings, &h.grants, &authorization, None).unwrap();
     let pipeline = Pipeline::new(h.registry.clone(), Arc::new(hooks), h.emitter.clone());
     let authenticator = core_authz::caller::Authenticator::new(
         kn_service::assertion::Verifier::new(h.running.signer.keys(), crate::AUDIENCE),

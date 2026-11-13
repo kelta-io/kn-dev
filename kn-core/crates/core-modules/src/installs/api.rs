@@ -221,6 +221,9 @@ struct Target {
     files: Vec<TreeFile>,
     /// The stored UI manifest of a registered version with a `ui` (kn-dev spec p4/08 C15).
     ui: Option<bytes::Bytes>,
+    /// What `core_wasm::check` refuses of the version's code now (kn-dev spec p4/11 → Install
+    /// checks, at the plan: the engine may have changed since the fetch).
+    code: Vec<Finding>,
 }
 
 /// The facts read before the session.
@@ -349,12 +352,78 @@ async fn target_of(state: &ModulesState, scope: &kn_db::TenantScope, version: Ve
         .map_err(|e| versions::internal(&e))?,
         _ => None,
     };
+    let code = code_findings(state, scope, &version, &manifest).await?;
     Ok(Target {
         version,
         manifest,
         files,
         ui,
+        code,
     })
+}
+
+/// Kn-dev spec p4/11 → Install checks, at the plan: every wasm component of a stored version is
+/// checked again, with the tenant's static caps. A refusal is a blocker with the check's code, a
+/// pointer to the component's manifest entry and a detail that never holds code bytes. The bytes
+/// are read before the plan's transaction, like the package.
+async fn code_findings(
+    state: &ModulesState,
+    scope: &kn_db::TenantScope,
+    version: &Version,
+    manifest: &Value,
+) -> Result<Vec<Finding>, ApiError> {
+    let mut findings = Vec::new();
+    let view = state
+        .settings()
+        .cached_tenant(scope.id())
+        .unwrap_or_else(|| state.settings().platform());
+    let caps = crate::wasm_settings::static_caps(&view);
+    let entries = manifest
+        .get("wasmComponents")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten();
+    for (n, entry) in entries.enumerate() {
+        let (Some(path), Some(world)) = (
+            entry.get("path").and_then(Value::as_str),
+            entry.get("world").and_then(Value::as_str),
+        ) else {
+            continue;
+        };
+        let at = format!("/wasmComponents/{n}");
+        let bytes = crate::store::file(state.db(), state.blobs.as_ref(), scope, version.id, Kind::Wasm, path)
+            .await
+            .map_err(|e| versions::internal(&e))?;
+        let Some(bytes) = bytes else {
+            findings.push(Finding::at(
+                core_wasm::check::Code::ComponentInvalid.as_str(),
+                format!("The stored version has no code at {path}"),
+                &at,
+            ));
+            continue;
+        };
+        let javascript = entry.get("type").and_then(Value::as_str) == Some("javascript");
+        let refused = match (&state.code, javascript) {
+            (Some(check), true) => check.bundle(scope.id(), bytes, &view).await.err(),
+            _ => core_wasm::check(
+                &bytes,
+                &core_wasm::Declared {
+                    world,
+                    kind: if javascript {
+                        core_wasm::Kind::Javascript
+                    } else {
+                        core_wasm::Kind::Component
+                    },
+                    caps,
+                },
+            )
+            .err(),
+        };
+        if let Some(refusal) = refused {
+            findings.push(Finding::at(refusal.code.as_str(), refusal.detail, &at));
+        }
+    }
+    Ok(findings)
 }
 
 /// The tree files of a stored version's package.
@@ -484,6 +553,39 @@ fn side<'a>(version: &'a Version, manifest: &'a Value) -> Side<'a> {
         ui_sha256: version.ui_sha256.as_deref(),
         source: version.partition.as_str(),
     }
+}
+
+/// What [`contributors::wasm::plan`] reads of the tenant (kn-dev spec p4/11): the user collections
+/// the manifest names, resolved from the plan's transaction; what every other running install
+/// binds; the tenant's limit.
+async fn wasm_tenant(
+    state: &ModulesState,
+    session: &mut Session<'_, '_>,
+    manifest: &Value,
+    install: Option<&Install>,
+) -> Result<contributors::wasm::Tenant, ApiError> {
+    let mut tenant = contributors::wasm::Tenant::default();
+    if contributors::wasm::declared(manifest).is_empty() {
+        return Ok(tenant);
+    }
+    let registry = session.registry().clone();
+    let id = session.tx().tenant();
+    for name in contributors::wasm::named_collections(manifest) {
+        let found = core_storage::definition::load_by_name(session.tx(), &name, false)
+            .await
+            .map_err(|e| versions::internal(&e))?;
+        if let Some(resolved) = found.and_then(|user| user.resolve(&registry).ok()) {
+            tenant.collections.insert(name, resolved);
+        }
+    }
+    tenant.bound = contributors::wasm::bound(session.tx(), install.map(|i| i.id)).await?;
+    tenant.user_collections = contributors::wasm::user_collections(session.tx()).await?;
+    let view = state
+        .settings()
+        .cached_tenant(id)
+        .unwrap_or_else(|| state.settings().platform());
+    tenant.max_per_collection = crate::wasm_settings::max_capabilities_per_collection(&view);
+    Ok(tenant)
 }
 
 /// The delete steps' rows that hold data (C27).
@@ -687,6 +789,13 @@ async fn assemble(
             contributed
                 .blockers
                 .extend(contributors::event_types::plan(&module_id, &items, &permissions).blockers);
+            // Kn-dev spec p4/11 → Install checks: the code's check, then the capabilities' tenant
+            // checks (`WASM_DECLARATION_INVALID`, `WASM_CAPABILITY_LIMIT`), bounded by the consent.
+            contributed.blockers.extend(t.code.iter().cloned());
+            let wasm_tenant = wasm_tenant(state, session, &t.manifest, install).await?;
+            let wasm_plan = contributors::wasm::plan(&t.manifest, &catalog, &declared, &wasm_tenant);
+            contributed.blockers.extend(wasm_plan.blockers);
+            contributed.capabilities.extend(wasm_plan.capabilities);
             // Spec p4/06 C5: what the package declares (its `module-routes.json`).
             let packaged = contributors::plan_package(
                 &built,

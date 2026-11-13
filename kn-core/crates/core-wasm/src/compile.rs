@@ -39,8 +39,11 @@ pub struct Compiled {
     pub(crate) before_save: ComponentExportIndex,
     pub(crate) before_delete: ComponentExportIndex,
     pub(crate) validate: ComponentExportIndex,
-    digest: Digest,
-    bytes: usize,
+    /// A JavaScript bundle's bytecode: the code then runs on the engine, whose instance and
+    /// exports the fields above are. `None` for a component.
+    pub(crate) bytecode: Option<Arc<Vec<u8>>>,
+    pub(crate) digest: Digest,
+    pub(crate) bytes: usize,
 }
 
 impl std::fmt::Debug for Compiled {
@@ -100,6 +103,7 @@ impl Sandbox {
             before_save: export(&component, "hooks", "before-save")?,
             before_delete: export(&component, "hooks", "before-delete")?,
             validate: export(&component, "validators", "validate")?,
+            bytecode: None,
             pre,
             digest: *pinned,
             bytes,

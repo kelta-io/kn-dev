@@ -279,9 +279,16 @@ pub fn hooks_with_authorization(
     settings: &Settings,
     grants: &Grants,
     authorization: &Arc<core_authz::runtime::TenantAuthorization>,
+    extensions: Option<Arc<dyn core_metadata::extensions::Extensions>>,
 ) -> Result<Hooks, Vec<String>> {
-    bind_authorization(Hooks::builder(), registry, settings, grants, Some(authorization))
-        .build(&|name| is_bindable(registry, name))
+    let builder = bind_authorization(Hooks::builder(), registry, settings, grants, Some(authorization));
+    // Kn-dev spec p4/11: the module-binding runtime, bound to every user collection that has
+    // bindings (stages 6b and 8, and before a delete).
+    let builder = match extensions {
+        Some(runtime) => builder.extensions(runtime),
+        None => builder,
+    };
+    builder.build(&|name| is_bindable(registry, name))
 }
 
 #[cfg(test)]

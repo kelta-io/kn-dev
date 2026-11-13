@@ -5347,6 +5347,477 @@
       ],
       "exposure": "platform",
       "protected": true
+    },
+    {
+      "key": "wasm.write.fuel",
+      "label": "Wasm fuel per call",
+      "description": "P4/11 limits: Fuel one wasm capability call may burn, host calls included. An endless loop ends here: 422 MODULE_FAILED fuel.",
+      "category": "wasm",
+      "schema": {
+        "type": "integer",
+        "minimum": 1000000,
+        "maximum": 10000000000
+      },
+      "default": 500000000,
+      "allowedScopes": [
+        "platform",
+        "tier"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "wasm.write.memory-mib",
+      "label": "Wasm memory per call (MiB)",
+      "description": "P4/11 limits: Linear memory of one wasm call; past it the call fails 422 MODULE_FAILED memory.",
+      "category": "wasm",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 512
+      },
+      "default": 64,
+      "allowedScopes": [
+        "platform",
+        "tier"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "wasm.write.deadline-ms",
+      "label": "Wasm call deadline",
+      "description": "P4/11 limits: Wall clock of one wasm call; the write's budget left bounds it too. Past it: 503 MODULE_UNAVAILABLE deadline.",
+      "category": "wasm",
+      "schema": {
+        "type": "integer",
+        "minimum": 10,
+        "maximum": 5000
+      },
+      "default": 2000,
+      "allowedScopes": [
+        "platform",
+        "tier"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "wasm.write.budget-ms",
+      "label": "Wasm budget per write",
+      "description": "P4/11 limits: Wall clock of every wasm call of one write. It must stay at most api.request-timeout-seconds and below db.idle-in-transaction-timeout-ms.",
+      "category": "wasm",
+      "schema": {
+        "type": "integer",
+        "minimum": 10,
+        "maximum": 20000
+      },
+      "default": 5000,
+      "allowedScopes": [
+        "platform",
+        "tier"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "wasm.write.max-calls",
+      "label": "Wasm calls per write",
+      "description": "P4/11 limits: Wasm calls in one write, every record and cascade child included; past it: 422 MODULE_FAILED call-limit.",
+      "category": "wasm",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 10000
+      },
+      "default": 1000,
+      "allowedScopes": [
+        "platform",
+        "tier"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "wasm.write.max-host-calls",
+      "label": "Wasm host calls per call",
+      "description": "P4/11 limits: Host calls of one wasm call: log, records and every WASI call; past it: 422 MODULE_FAILED call-limit.",
+      "category": "wasm",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 100000
+      },
+      "default": 10000,
+      "allowedScopes": [
+        "platform",
+        "tier"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "wasm.write.max-input-bytes",
+      "label": "Wasm input max bytes",
+      "description": "P4/11 limits: The size of the write record a capability is given; over it the call does not start (input-too-large).",
+      "category": "wasm",
+      "schema": {
+        "type": "integer",
+        "minimum": 65536,
+        "maximum": 16777216
+      },
+      "default": 262144,
+      "allowedScopes": [
+        "platform",
+        "tier"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "wasm.write.max-output-bytes",
+      "label": "Wasm output max bytes",
+      "description": "P4/11 limits: The size of a verdict, checked before it is parsed (output-too-large), and the bytes all reads of one call return.",
+      "category": "wasm",
+      "schema": {
+        "type": "integer",
+        "minimum": 1024,
+        "maximum": 4194304
+      },
+      "default": 262144,
+      "allowedScopes": [
+        "platform",
+        "tier"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "wasm.write.max-reads",
+      "label": "Wasm record reads per call",
+      "description": "P4/11 limits: records.get and records.find calls of one wasm call.",
+      "category": "wasm",
+      "schema": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 100
+      },
+      "default": 10,
+      "allowedScopes": [
+        "platform",
+        "tier"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "wasm.write.max-read-records",
+      "label": "Wasm records per find",
+      "description": "P4/11 limits: Records one records.find returns; its limit is clamped.",
+      "category": "wasm",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 200
+      },
+      "default": 50,
+      "allowedScopes": [
+        "platform",
+        "tier"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "wasm.write.max-capabilities-per-collection",
+      "label": "Wasm capabilities per collection",
+      "description": "P4/11 limits: Module hooks and validators bound to one collection, checked at install (WASM_CAPABILITY_LIMIT): every write runs each one.",
+      "category": "wasm",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 50
+      },
+      "default": 10,
+      "allowedScopes": [
+        "platform",
+        "tier"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "wasm.max-concurrent-per-tenant",
+      "label": "Wasm calls at once per tenant",
+      "description": "P4/11 limits: Wasm calls of one tenant running at once in one process, at most three quarters of the pool; past it a call waits, then is busy.",
+      "category": "wasm",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1024
+      },
+      "default": 8,
+      "allowedScopes": [
+        "platform",
+        "tier"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "wasm.fuel-per-second-per-tenant",
+      "label": "Wasm fuel per second per tenant",
+      "description": "P4/11 limits: The refill of a tenant's fuel bucket in one process. A call takes its whole fuel before it starts and returns what it did not use.",
+      "category": "wasm",
+      "schema": {
+        "type": "integer",
+        "minimum": 100000000,
+        "maximum": 100000000000
+      },
+      "default": 5000000000,
+      "allowedScopes": [
+        "platform",
+        "tier"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "wasm.max-memory-mib-per-tenant",
+      "label": "Wasm memory per tenant (MiB)",
+      "description": "P4/11 limits: A tenant's share of the process's guest memory: the memory of its wasm stores running at once.",
+      "category": "wasm",
+      "schema": {
+        "type": "integer",
+        "minimum": 64,
+        "maximum": 65536
+      },
+      "default": 512,
+      "allowedScopes": [
+        "platform",
+        "tier"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "wasm.slot-wait-ms",
+      "label": "Wasm slot wait",
+      "description": "P4/11 limits: How long a wasm call waits for a pool slot, a tenant slot and its fuel before 503 MODULE_UNAVAILABLE busy.",
+      "category": "wasm",
+      "schema": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 2000
+      },
+      "default": 100,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "wasm.compile-wait-ms",
+      "label": "Wasm compile wait",
+      "description": "P4/11 limits: How long a write waits, before its transaction, for code that is compiling before 503 MODULE_UNAVAILABLE compiling.",
+      "category": "wasm",
+      "schema": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 30000
+      },
+      "default": 3000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "wasm.cache.max-compiled-bytes",
+      "label": "Wasm compiled cache max bytes",
+      "description": "P4/11 limits: The compiled code one process keeps in memory.",
+      "category": "wasm",
+      "schema": {
+        "type": "integer",
+        "minimum": 16777216,
+        "maximum": 8589934592
+      },
+      "default": 536870912,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "wasm.cache.max-compiled-bytes-per-tenant",
+      "label": "Wasm compiled cache per tenant",
+      "description": "P4/11 limits: One tenant's share of a process's compiled cache; eviction takes from the tenant furthest over its share first.",
+      "category": "wasm",
+      "schema": {
+        "type": "integer",
+        "minimum": 1048576,
+        "maximum": 8589934592
+      },
+      "default": 134217728,
+      "allowedScopes": [
+        "platform",
+        "tier"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "wasm.compile.max-code-bytes",
+      "label": "Wasm code section max bytes",
+      "description": "P4/11 limits: The code sections of one wasm component, checked before it is compiled (WASM_COMPONENT_INVALID).",
+      "category": "wasm",
+      "schema": {
+        "type": "integer",
+        "minimum": 65536,
+        "maximum": 16777216
+      },
+      "default": 4194304,
+      "allowedScopes": [
+        "platform",
+        "tier"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "wasm.compile.max-functions",
+      "label": "Wasm functions per component",
+      "description": "P4/11 limits: Functions in one wasm component, checked before it is compiled.",
+      "category": "wasm",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 100000
+      },
+      "default": 20000,
+      "allowedScopes": [
+        "platform",
+        "tier"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "wasm.compile.max-function-bytes",
+      "label": "Wasm function max bytes",
+      "description": "P4/11 limits: One function body of a wasm component, checked before it is compiled.",
+      "category": "wasm",
+      "schema": {
+        "type": "integer",
+        "minimum": 1024,
+        "maximum": 2097152
+      },
+      "default": 524288,
+      "allowedScopes": [
+        "platform",
+        "tier"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "wasm.compile.max-locals",
+      "label": "Wasm locals per function",
+      "description": "P4/11 limits: Locals in one function of a wasm component, checked before it is compiled.",
+      "category": "wasm",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 50000
+      },
+      "default": 10000,
+      "allowedScopes": [
+        "platform",
+        "tier"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "wasm.compile.fuel",
+      "label": "Wasm bundle compile fuel",
+      "description": "P4/11 limits: The JavaScript engine's fuel to compile one bundle.",
+      "category": "wasm",
+      "schema": {
+        "type": "integer",
+        "minimum": 1000000,
+        "maximum": 10000000000
+      },
+      "default": 2000000000,
+      "allowedScopes": [
+        "platform",
+        "tier"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "wasm.compile.max-bytecode-bytes",
+      "label": "Wasm bundle bytecode max bytes",
+      "description": "P4/11 limits: The compiled bytecode of one JavaScript bundle.",
+      "category": "wasm",
+      "schema": {
+        "type": "integer",
+        "minimum": 65536,
+        "maximum": 67108864
+      },
+      "default": 8388608,
+      "allowedScopes": [
+        "platform",
+        "tier"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "wasm.compile.max-per-hour-per-tenant",
+      "label": "Wasm compiles per hour per tenant",
+      "description": "P4/11 limits: Compiles of one tenant's code in one process in a rolling hour; past it a write that needs code answers compiling.",
+      "category": "wasm",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 10000
+      },
+      "default": 100,
+      "allowedScopes": [
+        "platform",
+        "tier"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "wasm.log.max-lines",
+      "label": "Wasm log lines per call",
+      "description": "P4/11 limits: Guest log lines kept of one wasm call; the rest is dropped and counted.",
+      "category": "wasm",
+      "schema": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 200
+      },
+      "default": 20,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "wasm.log.max-bytes",
+      "label": "Wasm log bytes per call",
+      "description": "P4/11 limits: Guest log bytes kept of one wasm call.",
+      "category": "wasm",
+      "schema": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 65536
+      },
+      "default": 8192,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "wasm.log.max-lines-per-minute-per-tenant",
+      "label": "Wasm log lines per minute per tenant",
+      "description": "P4/11 limits: Guest log lines one tenant writes in one process per minute; the rest is dropped and counted (kn.wasm.log.dropped).",
+      "category": "wasm",
+      "schema": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 100000
+      },
+      "default": 600,
+      "allowedScopes": [
+        "platform",
+        "tier"
+      ],
+      "exposure": "platform"
     }
   ]
 }

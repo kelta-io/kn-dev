@@ -134,6 +134,11 @@ pub enum WriteError {
         /// `Retry-After`, in seconds.
         retry_after_secs: u32,
     },
+    /// A module's wasm capability ended the write (kn-dev spec p4/11 → What the client sees):
+    /// `422 MODULE_REJECTED`, `409 MODULE_CONFLICT`, `422 MODULE_FAILED` or `503
+    /// MODULE_UNAVAILABLE`, one error object per problem.
+    #[error("{}", .0.code)]
+    Module(Box<crate::extensions::ModuleError>),
     /// A database failure: `500`.
     #[error("database: {0}")]
     Database(#[from] sqlx::Error),
@@ -156,6 +161,7 @@ impl WriteError {
             WriteError::Validation(_) => 400,
             WriteError::MethodNotAllowed(_) => 405,
             WriteError::View { status, .. } => *status,
+            WriteError::Module(error) => error.status,
             WriteError::Rule(_) | WriteError::RollupOverflow(_) => 422,
             WriteError::NotFound => 404,
             WriteError::ConfirmationRequired { .. } | WriteError::Conflict { .. } => 409,
@@ -188,6 +194,7 @@ impl WriteError {
             WriteError::MethodNotAllowed(_) => "METHOD_NOT_ALLOWED",
             WriteError::Validation(_) => "VALIDATION_FAILED",
             WriteError::View { .. } => "VIEW_INVALID",
+            WriteError::Module(error) => error.code,
             WriteError::Rule(_) => crate::rules::VALIDATION_RULE_FAILED,
             WriteError::RollupOverflow(_) => "ROLLUP_OVERFLOW",
             WriteError::NotFound => "NOT_FOUND",

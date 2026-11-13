@@ -199,6 +199,8 @@ pub struct Sandbox {
     guest_handle: tokio::runtime::Handle,
     compilers: Mutex<Option<mpsc::Sender<Job>>>,
     stop: Arc<AtomicBool>,
+    /// The JavaScript engine, compiled when the first bundle needs it.
+    pub(crate) js: crate::js::EngineSlot,
 }
 
 impl std::fmt::Debug for Sandbox {
@@ -227,6 +229,8 @@ impl Sandbox {
     pub fn start_with(bootstrap: &Bootstrap, epoch: Epoch, clock: Arc<dyn Clock>) -> Result<Arc<Self>, StartError> {
         bootstrap.validate()?;
         let failed = |error: &dyn std::fmt::Display| StartError::Engine(error.to_string());
+        // The vendored JavaScript engine is the pinned one, or the process does not start.
+        crate::js::check_engine().map_err(|e| failed(&e))?;
         let engine = Engine::new(&config(bootstrap.pool_slots)).map_err(|e| failed(&e))?;
         let linker = crate::linker::linker(&engine).map_err(|e| failed(&e))?;
 
@@ -291,6 +295,7 @@ impl Sandbox {
             stop,
             engine,
             linker,
+            js: crate::js::EngineSlot::default(),
         }))
     }
 

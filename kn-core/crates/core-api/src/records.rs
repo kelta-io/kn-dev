@@ -749,6 +749,8 @@ struct Call<'a, G: Gate> {
     params: &'a [(String, String)],
     /// Who calls the entry.
     origin: Origin<'a>,
+    /// What the request's writes share (kn-dev spec p4/11 C18): one instant, one budget.
+    session: &'a core_metadata::extensions::WriteSession,
 }
 
 impl<G: Gate> Call<'_, G> {
@@ -825,7 +827,7 @@ async fn admit<G: Gate>(
     if matches!(origin, Origin::Tool(_)) && !gate.permission_result(&caller, API_ACCESS)? {
         return Err(ApiError::unauthorized().into());
     }
-    let tool = matches!(origin, Origin::Tool(_));
+    let tool = matches!(origin, Origin::Tool(call) if !call.module_read);
     let admitted = admit_collection(gate, engine, tx, &caller, name, fresh, operation, tool).await;
     let pair = listing.and_then(|listing| Some((listing, gate.record_scope_of(name)?)));
     let (resolved, scope) = match (admitted, pair) {
@@ -1121,6 +1123,16 @@ async fn attempt<G: Gate>(call: &Call<'_, G>, fresh: Fresh) -> Result<Response, 
         Op::Update(id, _) | Op::Delete(id) | Op::Revert(id, _) => Some(id.as_str()),
         _ => None,
     };
+    if operation.is_write() {
+        // Kn-dev spec p4/11 → Before the transaction: the write's bindings are resolved from the
+        // cached definition and their code is compiled and pinned before a connection is taken.
+        let bindings = state
+            .engine
+            .bindings(scope.id(), call.name, matches!(op, Op::Delete(_)));
+        if let (false, Some(runtime)) = (bindings.is_empty(), state.engine.pipeline().hooks().extensions()) {
+            runtime.prepare(scope.id(), call.session, &bindings).await;
+        }
+    }
     let (mut tx, prepared_evidence) = if operation.is_write() {
         state
             .gate
@@ -1376,7 +1388,14 @@ async fn within<G: Gate>(
         op,
         params: call.params,
         origin: call.origin,
+        session: call.session,
     };
+    // Kn-dev spec p4/11 C12: a stale pod never runs a removed binding. A bound collection's
+    // definition version is read before the first call; if it moved, the attempt starts again
+    // from the database before any guest runs.
+    if operation.is_write() && !collection.extensions.is_empty() {
+        state.engine.check_definition(tx, &resolved).await?;
+    }
     // 8 to 10.
     let done = match perform(
         &request_call,
@@ -1636,12 +1655,9 @@ async fn perform<G: Gate>(
     let client = (ip.is_some() || agent.is_some()).then(|| kn_audit::Client::new(ip, agent));
     // A write needs an actor; a read does not. A record tool's is the run's (kn-dev spec p3/06 C5).
     let request = || match (actor, admissions, call.origin) {
-        (Some(actor), Some(admissions), Origin::Http) => Ok(Request::caller(
-            actor,
-            admissions,
-            Some(ctx.request_id.as_str()),
-            client.as_ref(),
-        )),
+        (Some(actor), Some(admissions), Origin::Http) => {
+            Ok(Request::caller(actor, admissions, Some(ctx.request_id.as_str()), client.as_ref()).within(call.session))
+        }
         (Some(actor), Some(admissions), Origin::Tool(tool)) => Ok(Request::workflow(
             actor,
             admissions,
@@ -1649,7 +1665,8 @@ async fn perform<G: Gate>(
             tool.run,
             collection.name(),
             tool.literal,
-        )),
+        )
+        .within(call.session)),
         _ => Err(ApiError::unauthorized()),
     };
     // The caller's entry for this collection: a write has one, or fails closed.
@@ -2295,6 +2312,7 @@ async fn serve<G: Gate>(
     state.gate.preflight(&identity, name, op.guest_route())?;
     let guest = state.gate.is_guest(&identity);
     let (view, formula) = environment(state, &identity).await?;
+    let session = core_metadata::extensions::WriteSession::new();
     let call = Call {
         state,
         ctx,
@@ -2306,6 +2324,7 @@ async fn serve<G: Gate>(
         op,
         params,
         origin: Origin::Http,
+        session: &session,
     };
     let mut fresh = Fresh::Registry;
     // A 503 DATABASE_BUSY is a replica still converging (the bundle was rebuilt between the
@@ -2550,6 +2569,8 @@ pub enum ToolOperation {
     List(Vec<(String, String)>),
     /// `GET /{collection}/_aggregate` with these query parameters.
     Aggregate(Vec<(String, String)>),
+    /// `GET /{collection}/{id}`.
+    Get(String),
 }
 
 /// One record tool call of the record entry.
@@ -2568,6 +2589,10 @@ pub struct ToolCall<'a> {
     /// The attribute names the task writes literally: the system-maintained fields a write may
     /// hold (C5).
     pub literal: &'a std::collections::BTreeSet<String>,
+    /// A module install's principal reads, not a flow (kn-dev spec p4/11 → Host functions): the
+    /// collection's flow access does not apply, since a module reads records as the public API
+    /// lets its principal, and only a list or a get is served.
+    pub module_read: bool,
 }
 
 /// What [`tool_ready`] read before the step's transaction.
@@ -2649,7 +2674,16 @@ pub async fn tool_call<G: Gate>(
             Op::Aggregate,
             params.as_slice(),
         ),
+        ToolOperation::Get(id) => (
+            axum::http::Method::GET,
+            format!("{}/{id}", call.collection),
+            Op::Get(id.clone()),
+            &[][..],
+        ),
     };
+    if call.module_read && !matches!(call.operation, ToolOperation::List(_) | ToolOperation::Get(_)) {
+        return Err(ApiError::forbidden(op.operation().action(), call.collection));
+    }
     // A tool reads its own collection only: an include target would skip its flow access.
     if params.iter().any(|(key, _)| key == "include") {
         return Err(core_query::QueryError::new("include", "a record tool reads no included resources").into());
@@ -2673,6 +2707,7 @@ pub async fn tool_call<G: Gate>(
     };
     let request_id = RequestId::parse(&call.correlation_id.to_string()).unwrap_or_else(RequestId::generate);
     let ctx = context(request_id, &head, &state.settings);
+    let session = core_metadata::extensions::WriteSession::new();
     let entry = Call {
         state,
         ctx: &ctx,
@@ -2684,6 +2719,7 @@ pub async fn tool_call<G: Gate>(
         op: &op,
         params,
         origin: Origin::Tool(call),
+        session: &session,
     };
     let mut fresh = Fresh::Registry;
     loop {
@@ -2852,6 +2888,45 @@ pub async fn reader_projection<G: Gate>(
         readable,
         rows: scope.conditions().to_vec(),
     }))
+}
+
+/// The fields of `collection` that `identity`, a module install's principal, may write now (kn-dev
+/// spec p4/11 → Stage 6b): what a hook's `change` may set, read per call because grants can
+/// narrow after consent. `None` when it may not edit the collection at all.
+///
+/// # Errors
+/// The gate's answer: authorization not converged (`503`), or a database error.
+pub async fn writer_fields<G: Gate>(
+    state: &RecordsState<G>,
+    identity: &G::Identity,
+    tx: &mut TenantTx<'_>,
+    collection: &Collection,
+    create: bool,
+) -> Result<Option<std::collections::BTreeSet<String>>, ApiError> {
+    state.gate.ready(identity).await?;
+    let caller = state.gate.caller(identity, tx).await?;
+    let operation = if create { Operation::Create } else { Operation::Update };
+    match state.gate.access(&caller, tx, collection, operation).await {
+        Ok(_) => {}
+        Err(refused) if refused.status().is_client_error() => return Ok(None),
+        Err(error) => return Err(error),
+    }
+    let admissions = match state.gate.admissions(&caller, collection, operation) {
+        Ok(admissions) => admissions,
+        Err(refused) if refused.status().is_client_error() => return Ok(None),
+        Err(error) => return Err(error),
+    };
+    let Some(entry) = admissions.entry(collection.name()) else {
+        return Ok(None);
+    };
+    Ok(Some(
+        collection
+            .fields
+            .iter()
+            .filter(|f| !f.spec.server_only && !entry.restricts(f.name()) && !entry.hides(f.name()))
+            .map(|f| f.name().to_owned())
+            .collect(),
+    ))
 }
 
 // ---- Seed records (kn-dev spec p2/36 R15–R17) ----------------------------------------------

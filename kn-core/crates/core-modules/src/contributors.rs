@@ -21,6 +21,10 @@
 //! Spec p4/05's subscriptions contributor ([`subscriptions`]) writes the install's subscription
 //! rows; its plan checks, and those of a package's own `event-types` rows ([`event_types`]), read
 //! the tenant's catalog and the consent, so the install API calls them beside this list too.
+//!
+//! Spec p4/11's wasm contributor ([`wasm`]) writes the install's `module_wasm_binding` rows and
+//! bumps the definition version of every collection they bind; its plan checks read the tenant's
+//! collections and the consent, so the install API calls them beside this list as well.
 
 pub mod actions;
 pub mod credentials;
@@ -31,6 +35,7 @@ pub mod routes;
 pub mod subscriptions;
 pub mod templates;
 pub mod ui;
+pub mod wasm;
 
 use std::collections::BTreeSet;
 
@@ -130,15 +135,17 @@ pub trait Contributor: Send + Sync {
 }
 
 /// The manifest lists no contributor serves yet, each with the slice that builds it.
-pub const UNSUPPORTED: [(&str, &str); 3] = [("hooks", "p4/11"), ("validators", "p4/11"), ("wasmComponents", "p4/11")];
+pub const UNSUPPORTED: [(&str, &str); 0] = [];
 
 /// The contributors, in the order their hooks run: the subscriptions contributor (spec p4/05 C4),
-/// the `provides` contributor (spec p4/07 C2; its apply writes nothing), then the routes
-/// contributor, which comes after the wasm bindings (spec p4/06 C5).
+/// the `provides` contributor (spec p4/07 C2; its apply writes nothing), the wasm bindings (spec
+/// p4/11: `hooks`, `validators` and their `wasmComponents`), then the routes contributor, which
+/// comes after the wasm bindings (spec p4/06 C5).
 pub fn contributors() -> Vec<Box<dyn Contributor>> {
     vec![
         Box::new(subscriptions::Subscriptions),
         Box::new(provides::Provides),
+        Box::new(wasm::Wasm),
         Box::new(routes::Routes),
     ]
 }
@@ -239,9 +246,9 @@ mod tests {
         });
         let found = unsupported(&manifest);
         let pointers: Vec<&str> = found.iter().filter_map(|f| f.pointer.as_deref()).collect();
-        // Kn-dev spec p4/05 lifted `subscriptions`, p4/07 `provides`, and p4/08 `ui` (its
-        // contributor's checks).
-        assert_eq!(pointers, ["/hooks"]);
+        // Kn-dev spec p4/05 lifted `subscriptions`, p4/07 `provides`, p4/08 `ui` (its
+        // contributor's checks) and p4/11 `hooks`, `validators` and `wasmComponents`.
+        assert_eq!(pointers, Vec::<&str>::new());
         assert!(found.iter().all(|f| f.code == "MODULE_CAPABILITY_UNSUPPORTED"));
     }
 
@@ -294,8 +301,8 @@ mod tests {
         let built: Vec<&str> = contributors().iter().map(|c| c.list()).collect();
         assert_eq!(
             built,
-            ["subscriptions", "provides", "module-routes.json"],
-            "spec p4/05's subscriptions, p4/07's provides and p4/06's routes contributors"
+            ["subscriptions", "provides", "hooks", "module-routes.json"],
+            "spec p4/05's subscriptions, p4/07's provides, p4/11's wasm bindings and p4/06's routes contributors"
         );
         let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
         let list: Vec<Box<dyn Contributor>> = vec![

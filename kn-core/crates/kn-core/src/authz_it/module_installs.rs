@@ -20,6 +20,7 @@ use crate::testing::{Served, ServedRoutes, https_routes};
 
 pub(crate) mod route_calls;
 pub(crate) mod routes;
+mod wasm;
 
 const VERSIONS: &str = "module-versions";
 const INSTALLS: &str = "tenant-modules";
@@ -168,17 +169,26 @@ impl Fixture {
     /// [`Fixture::stored`] of a version whose manifest also has the members `extra`.
     pub(super) async fn stored_with(&self, version: &Version<'_>, extra: &Value) -> String {
         let url = self.serve_with(version, extra);
-        let body = json!({ "data": { "type": VERSIONS, "attributes": { "url": url } } });
-        let (status, body) = self
-            .h
-            .call(
-                Method::POST,
-                &api_path(&self.h.b, VERSIONS),
-                &self.h.b,
-                Some(self.h.b.admin),
-                Some(body),
-            )
-            .await;
+        let request = json!({ "data": { "type": VERSIONS, "attributes": { "url": url } } });
+        // Right after another install this replica's authorization bundle may still converge:
+        // a `503 DATABASE_BUSY` is retried, as a client would.
+        let (mut status, mut body) = (StatusCode::SERVICE_UNAVAILABLE, Value::Null);
+        for _ in 0..50 {
+            (status, body) = self
+                .h
+                .call(
+                    Method::POST,
+                    &api_path(&self.h.b, VERSIONS),
+                    &self.h.b,
+                    Some(self.h.b.admin),
+                    Some(request.clone()),
+                )
+                .await;
+            if status != StatusCode::SERVICE_UNAVAILABLE {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
         assert_eq!(status, StatusCode::CREATED, "{body}");
         resource_id(&body)
     }

@@ -2919,6 +2919,7 @@ dependencies = [
  "core-storage",
  "core-tenancy",
  "core-vault",
+ "core-wasm",
  "futures",
  "http",
  "http-body",
