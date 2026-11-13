@@ -22,7 +22,7 @@ jobs:
   paths that run the Rust jobs, default every path), `semver-checks` (libraries: compare with the
   latest `v*` tag), `test-timeout-minutes` (the Tests step's budget, compilation included: 1–45,
   default 20; the Rust job's ceiling is 60), `run-ignored` (nextest's `--run-ignored` for the Tests step: `default`, or
-  `only` for a nightly caller, below), `postgres` (database tests, below), `nats` (tests that
+  `only` for a nightly caller, below), `fast-profile` (the fast pass, below), `postgres` (database tests, below), `nats` (tests that
   need NATS with JetStream, below), `sql-guard-allow` (the one crate directory that may hold raw
   SQL and the tenant binding: `crates/kn-db` in kn-sdk-rust, empty everywhere else), `image`,
   `image-name` and `image-push` (the service image, below), `tag-tests` (tag runs, below).
@@ -36,6 +36,17 @@ jobs:
   `tag-tests: true` always does.
 - **Test failure evidence:** nextest uses `--no-fail-fast` to report all failing cases in one
   run. Every failure fails the check; existing timeouts and ignored-test policy still apply.
+- **Fast pass:** with `fast-profile: <name>`, the `Fast tests` step runs that nextest profile of
+  the workspace's `.config/nextest.toml` after Clippy and before the services start
+  (`--no-tests=fail`, the profile's `default-filter` and `fail-fast = true`). It holds the static
+  checks of generated files, snapshots and source scans, so a stale one fails about ten minutes
+  in instead of after the full suite; the Tests step runs them again. It is skipped when
+  `run-ignored` is not `default`. The same profile is the repo's pre-push check (below).
+- **Before every push** of a Rust repo with a fast profile, run its `scripts/precheck.sh`
+  (fmt, the two wiring greps, clippy, the fast profile; a few minutes, no Docker) until green, and
+  the tests of the crates you changed. A failed CI run costs about 30 minutes; the precheck's
+  failures say which command regenerates the file (`KN_UPDATE_DOCS=1 …`, `cargo insta review`,
+  or the owner list to extend).
 - **Image cache integrity:** `kn/Dockerfile` locks the shared target cache for its entire
   build-and-copy RUN and refreshes build-context inputs before Cargo (excluding the target
   cache). This prevents cross-branch timestamps or concurrent cache writes from selecting a
