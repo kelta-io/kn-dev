@@ -7,7 +7,7 @@ p4/<n>` note names the slice that completes it. When a row is split across slice
 says which half each slice does.
 
 **Status (2026-11-12):** 🔵 Building. Slices 01, 02 and 03 are built (kn-core v0.53.0, pinned in
-`distribution.yaml`). Slice 06 is built (kn-sdk-rust v0.30.0, kn-edge v0.8.0, kn-core kelta-io/kn-core#232 and #234 on `main`, not yet in a kn-core release or pinned; `kn/tests/modules.rs` and its black-box cases have not run; spec 06 §10). Slice 11 is building (its contracts and the sandbox crate `core-wasm` are built; spec 11 §10). Slice 04 is built in kn-core `main` (kelta-io/kn-core#231, #233), not yet in a kn-core release; C16's uninstall rule is left (spec 04 §9). Specs 05 and 08 are reviewed and not built. Slices 07, 09, 10 and
+`distribution.yaml`). Slice 06 is built (kn-sdk-rust v0.30.0, kn-edge v0.8.0, kn-core kelta-io/kn-core#232 and #234 on `main`, not yet in a kn-core release or pinned; `kn/tests/modules.rs` and its black-box cases have not run; spec 06 §10). Slice 11 is building (its contracts and the sandbox crate `core-wasm` are built; spec 11 §10). Slice 04 is built in kn-core `main` (kelta-io/kn-core#231, #233, #235), not yet in a kn-core release. Specs 05 and 08 are reviewed and not built. Slices 07, 09, 10 and
 12–15 have no spec yet. The slice list, order and design calls were written on 2026-11-11.
 Craig decided Q1–Q3 on 2026-11-11 (→ Decisions). Every Phase 4 spec is
 approved as written, and Phase 4 PRs merge on green, until the Phase 4 gate (Q2; CLAUDE.md
