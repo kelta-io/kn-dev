@@ -124,7 +124,13 @@ guide and the code disagree, trust the code and fix this guide in the same PR.
     sign-in lookup, PAT issuance), and the wasm sandbox, spec p4/11: kn-core `crates/core-wasm/` and kn-protocol `wit/**`, module routes (spec p4/06:
     kn-core `crates/kn-core/src/module_routes.rs`, `module_routes/` and
     `crates/kn-core/src/edge/internal.rs`, kn-sdk-rust `crates/kn-routes/`), kn-sdk-rust `crates/kn-jose/`, `crates/kn-service/src/assertion.rs` and `crates/kn-module/`
-    (spec p4/10)):
+    (spec p4/10), and billing, spec p4/12: kn-billing `crates/kn-billing/src/webhook/` and
+    `crates/kn-billing/src/stripe/credential.rs` (the Stripe signature check and the secret's
+    handling), `crates/kn-billing/src/routes/` (acting only for the caller, return URLs) and
+    `crates/kn-billing/src/config.rs` (the `KN_BILLING_STRIPE_INSECURE_HTTP` gate); kn-sdk-web
+    `packages/blocks/src/module-route-button/` (the browser's redirect host check); kn-core's
+    `writableBy: module` clamp in `crates/core-authz/` and the route claim's `ui` and `settings`
+    members (already under `crates/kn-core/src/module_routes*` and kn-sdk-rust `crates/kn-jose/`)):
     CODEOWNERS +
     required human review, never auto-merge,
     although other kn-dev PRs are. Auto-merge has appeared on security PRs unasked before:

@@ -92,6 +92,7 @@ import { PACKAGE_PATH, fetchVersion, metaOf } from "../support/modules";
 import {
   ROUTES_FILE,
   errorCodeOf,
+  errorMetaOf,
   routeCall,
   routesFile,
   type RouteAnswer,
@@ -402,6 +403,7 @@ test.describe("P4.12 kn-billing", forSlice("p4/12"), () => {
   test("a return path that is not a plain path is refused at the settings write", async ({
     request,
   }) => {
+    // Setting keys are kebab-case: a module setting key holds no upper-case letter (spec C14, §10).
     const install = installed();
     for (const bad of [
       "//evil.example/x",
@@ -419,21 +421,22 @@ test.describe("P4.12 kn-billing", forSlice("p4/12"), () => {
           data: {
             type: "tenant-modules",
             id: install.installId,
-            attributes: { settings: { successPath: bad } },
+            attributes: { settings: { "success-path": bad } },
           },
         },
       );
       expect(written.status, `${bad}: ${show(written)}`).toBe(400);
       expect(errorsOf(written)[0]?.source?.pointer, bad).toBe(
-        "/data/attributes/settings/successPath",
+        "/data/attributes/settings/success-path",
       );
     }
     const kept = resourceOf(
       await readInstall(request, admin, install.installId),
     ).attributes;
     expect(
-      (kept.resolvedSettings as Record<string, unknown> | undefined)
-        ?.successPath,
+      (kept.resolvedSettings as Record<string, unknown> | undefined)?.[
+        "success-path"
+      ],
     ).toBe("/m/kn-billing/account");
   });
 
@@ -483,9 +486,16 @@ test.describe("P4.12 kn-billing", forSlice("p4/12"), () => {
     refused(await portal(request, admin), 404, "BILLING_NO_CUSTOMER");
     const plan = await createPlan(request, admin);
     const ids = await subscribe(request, plan);
+    // The stack's Stripe is stripe-mock, whose portal session URL is on a `*.stripe.me` host,
+    // never `billing.stripe.com`. So once the member has a customer the module answers `200`
+    // with that URL, and core's host check (spec C19) refuses it: the route declares only
+    // PORTAL_HOST. That proves the customer was found and that core checks the host. The `200`
+    // with a `billing.stripe.com` URL is proven in kn-billing's own tests, against a scripted
+    // Stripe.
     const answer = await portal(request, admin);
-    expect(answer.status, answer.body.toString("utf8")).toBe(200);
-    expect(new URL(String(redirectUrlOf(answer))).host).toBe(PORTAL_HOST);
+    refused(answer, 502, "MODULE_ANSWER_REFUSED");
+    expect(errorMetaOf(answer).route).toBe("portal-sessions");
+    expect(answer.body.toString("utf8")).not.toContain("stripe.me");
     await cancel(request, plan, ids);
   });
 
@@ -1075,10 +1085,20 @@ test.describe("P4.12 kn-billing", forSlice("p4/12"), () => {
       await expect(
         page.getByRole("row").filter({ hasText: String(plan.attributes.name) }),
       ).toContainText("active");
+      // stripe-mock's portal URL is not on PORTAL_HOST, so core refuses the module's answer
+      // (`502 MODULE_ANSWER_REFUSED`, spec C19) and the button shows its error and stays on the
+      // page. The navigation to `billing.stripe.com` is proven in kn-billing's and kn-sdk-web's
+      // own tests.
+      let left = false;
+      page.on("framenavigated", (frame) => {
+        if (frame === page.mainFrame() && new URL(frame.url()).host === PORTAL_HOST) left = true;
+      });
       await page.getByRole("button", { name: "Manage billing" }).click();
-      await page.waitForURL((url) => url.host === PORTAL_HOST, {
+      await expect(page.getByTestId("module-route-button-error")).toBeVisible({
         timeout: 30_000,
       });
+      expect(left, "no navigation to the portal host").toBe(false);
+      expect(new URL(page.url()).pathname).toContain("/m/kn-billing/account");
     } finally {
       await cancel(request, plan, ids);
     }
