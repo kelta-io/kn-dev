@@ -25,7 +25,8 @@ cases). Slice p4/04's 29 ([`specs/p4/04-invocation.md`](../../specs/p4/04-invoca
 `tests/invocation.spec.ts` (module actions in flows, async tasks, module jobs, settings, credential
 reads and health), below. Slice p4/05's 23 ([`specs/p4/05-module-events.md`](../../specs/p4/05-module-events.md), §6):
 `tests/module-events.spec.ts` (subscriptions, deliveries, dead letters and published events), below. Slice p4/07's 25 ([`specs/p4/07-ports-notify.md`](../../specs/p4/07-ports-notify.md), §6):
-`tests/ports.spec.ts` (ports in the manifest and the plan, the broker, kn-notify on module v2), below. The other slice
+`tests/ports.spec.ts` (ports in the manifest and the plan, the broker, kn-notify on module v2), below. Slice p4/14's 16 ([`specs/p4/14-isolated-module-ui.md`](../../specs/p4/14-isolated-module-ui.md), §6):
+`tests/isolated-ui.spec.ts` (a tenant version's UI in a sandboxed frame on the isolated origin, the bridge), below; they typecheck and list, and none has run, since slice p4/14 is not built. The other slice
 extractors add theirs to `tests/`. The suite is in no gate list:
 earlier phases' gates leave later-phase cases out by rule, and slice p4/15 adds it to
 `acceptance/gate/p4.yaml` (with the gate runner image's `npm ci` of this suite and `env.sh`'s
@@ -122,6 +123,26 @@ The module fixture answers WebSocket handshakes on the paths a case gives `serve
 messages. The permission case needs `MEMBER_TOKEN`, the isolation case `TENANT_B_*`, and the preflight
 case `CORS_ORIGIN` (an origin the stack's CORS settings allow for tenant A, as `acceptance/edge/`).
 `errorMetaOf` reads an error's `meta` (`reason`).
+
+## Isolated UI (slice p4/14)
+
+`tests/isolated-ui.spec.ts` writes each isolated bundle by hand with
+[`support/isolated.ts`](support/isolated.ts): one self-contained ES module with no import (an
+isolated bundle shares nothing with the shell, spec I4) that speaks the bridge protocol
+`ui-bridge.v1` itself, so a case watches the wire. Its `mode` prop picks what the frame does once the
+bridge is up (render, probe its reach, try the network, navigate away, call routes, resize and
+navigate, reload), and it shows what it saw under `acc-isolated-*` test ids, which the browser cases
+read through `page.frameLocator`. Each case fetches the version by URL into tenant A (a tenant
+version, so its UI runs isolated) and installs it. The route case serves `routes/hello` in the
+module's space and checks that the one good bridge call, and none of the refused ones, reached it.
+
+The isolated host answers only to its own `Host`, and Node does not resolve `*.localhost`: the
+cases read the isolated origin from the UI manifest's `isolatedModules` and send each request to
+`API_BASE_URL`'s address with that `Host` (`hostFetch`). The stack must set the platform setting
+`edge.isolated-ui.origin`, as `acceptance/gate/fixtures.sh` and `scripts/stack-origin.sh` do with
+`KN_PHASE=4` (spec p4/14 C21). The two setting cases need `PLATFORM_*` and restore the value they
+change; the issuer half of the shared-origin case also reads `OIDC_ISSUER`. The cross-tenant check
+uses `TENANT_B_BASE_URL` when it is set.
 
 ## The module fixture
 
@@ -244,6 +265,7 @@ reads this table as `kn-dev:acceptance/modules/<test>`.
 | `tests/install-consent.spec.ts` | `core.modules.install-plan`, `core.modules.registry` |
 | `tests/wasm-runtime.spec.ts` | `core.modules.invocation` |
 | `tests/module-ui.spec.ts` | `core.modules.ui-bundles`, `sdk.plugin-sdk` |
+| `tests/isolated-ui.spec.ts` | `core.modules.ui-bundles` |
 | `tests/module-routes.spec.ts` | `core.modules.invocation` |
 | `tests/invocation.spec.ts` | `core.modules.invocation` |
 | `tests/module-events.spec.ts` | `core.modules.event-delivery` |
