@@ -3530,7 +3530,7 @@
   decisionSource: reviewed
   why: "one global `__keltaComponentRegistry` bundle → ES-module MFEs with an import map, SHA-256 pinned, served from the Kelta origin; plugins page becomes the component catalog page"
   target: { repo: kn-core, phase: 4 }
-  status: partial
+  status: complete
   owns:
     - "endpoint:worker:GET /api/modules/{moduleId}/ui-bundle.js"
     - "ui-route:/:tenantSlug/plugins"
@@ -3546,7 +3546,7 @@
     - "kn-dev:acceptance/modules/tests/isolated-ui.spec.ts"
   notes: |
     finding: module UI is same-origin today (the JAR signature is the whole trust model).
-    planned: slice p4/08
+    built: slice p4/08 (2026-11-13): registered versions' UI files served same-origin at `/ui/modules/{moduleId}/{uiSha256}/{file}` (kn-core#242), `moduleBundles` in `GET /api/ui/manifest`, the shell's module loader and import-map scope (kn-shell#108, #109), `knModule` and `registerComponent` in kn-sdk-web (#75-#78). Tenant versions' UI stays isolated (slice p4/14).
     Phase 2 delivery (2026-11-02): first-party setup MFE and descriptor/catalog UI are merged (p2/09a, p2/09). Protocol catalog snapshot/config schemas kn-protocol#49/#50 are merged; core catalog kn-core#63 is merged after green CI; latest shell catalog snapshot alignment remains. Third-party module bundles remain Phase 4.
 
 

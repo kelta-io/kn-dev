@@ -1,6 +1,11 @@
 # P4.08 — Module UI: pinned bundles served same-origin, module components in the catalog, the module UI SDK
 
-> **Status:** 🟡 Spec reviewed (Craig, 2026-11-11: "Auto-approve everything"; drafted 2026-11-11).
+> **Status:** ✅ Built (kn-protocol kelta-io/kn-protocol#201 and #204; kn-sdk-web
+> kelta-io/kn-sdk-web#75, #76, #77 and #78; kn-shell kelta-io/kn-shell#108 and #109; kn-core
+> kelta-io/kn-core#242; kn-dev `scripts/distribution.py` module surface check, 2026-11-13). Nothing is
+> released or pinned in `kn` or `distribution.yaml`, and the black-box cases of §6 have not run: they
+> need those pins and a Phase 4 test stack. Spec reviewed: Craig, 2026-11-11: "Auto-approve
+> everything"; drafted 2026-11-11.
 > Security slice: the spec gets the reviewer bot, and its answers are in §9. Code PRs touch
 > security paths: kn-shell `src/boot/**` (the loader's module refs), `index.html` (the import
 > map's scope), `package.json` and `pnpm-lock.yaml` (the two packages become git dependencies),
@@ -14,7 +19,7 @@
 > under rule 10's Phase 4 exception, and each PR body names the security paths it touches.
 > **Repos:** kn-shell, kn-sdk-web, kn-core, kn-protocol, kn-dev (`acceptance/modules/`,
 > `scripts/distribution.py`) · **Extractor session:** the p4/08 extractor session, 2026-11-11
-> (started by the Phase 4 planner session) · **Implementer session:** —
+> (started by the Phase 4 planner session) · **Implementer session:** the p4/08 implementer session, 2026-11-12 to 2026-11-13
 > **Reference:** `kelta-io/kelta` at `f0d4278`. Trust the code at that SHA over any doc. It shows
 > the jobs, not the shapes: Java compatibility is dropped (Craig, 2026-11-02).
 
