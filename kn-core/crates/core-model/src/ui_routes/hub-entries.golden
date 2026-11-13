@@ -9,6 +9,8 @@ core.credentials administration
 core.flow-runs automation
 core.flows automation
 core.login-history administration
+core.module-registry extensions
+core.modules extensions
 core.packages dataModel
 core.platform-credentials administration
 core.profiles administration

@@ -653,6 +653,29 @@ from the tenant's `components` row; actions have none). It is built from the ind
 rows; no blob is read. The safe manifest has none. A `tenant-modules` change is a manifest input,
 so the socket sends `manifest.changed`.
 
+## The modules pages (kn-dev spec p4/09)
+
+The modules screens are rows of core's package, never compiled pages (spec p2/41): nine setup
+routes, seven setup views, the hub category `extensions` and their copy
+([`metadata-package.md`](metadata-package.md) → The modules pages). The views place the generic
+blocks (`kn.record-list`, `kn.record-detail`, `kn.setup-tabs`, `kn.page-header`) and the setup
+bundle's six module blocks and two record actions, whose code is kn-shell's. Two server members
+exist for them:
+
+- **`package` on `module-versions`** (C14; `core_modules::api`). `GET /api/module-versions/{id}`
+  and `GET /api/admin/module-versions/{id}` carry the stored package document as the attribute
+  `package` only when `fields[module-versions]` names it. A list that names it is
+  `400 INVALID_QUERY` at `fields[module-versions]`: one document is up to
+  `modules.package.max-bytes`. The tenant route reads it through `store::file` (spec p4/01 C15),
+  which answers only for a version the tenant can read, after the version's own `404`; the admin
+  route reads the registry's blob in its labelled read. No default fieldset has it.
+- **`ownership` on `config-items`** (C15; `core_authz::config_api`). A row with package provenance
+  says `created` or `adopted` (its `package_resource` row's ownership, spec p4/03 C8); a deleted
+  package row is `created`; a tenant or platform row is `null`.
+
+The tenant pages are under `/setup/modules`, not `/modules`: `modules` is a reserved first segment
+(spec p4/06 C9: the edge sends `/{slug}/modules/**` to the module route proxy).
+
 ## Distribution modules (kn-dev spec p4/01 C21–C23, p4/07 C27, C28, D7)
 
 A distribution module is a platform registry row `origin: distribution`, written by a **seeder**:

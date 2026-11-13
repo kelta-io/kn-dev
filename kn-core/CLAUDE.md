@@ -23,7 +23,10 @@ streams and the sockets), with the route call (`crates/core-modules/src/call.rs`
 the answer rules (`crates/core-modules/src/route_answer.rs`). Spec p4/08 adds the module UI:
 the bundle file route and the `ui` contributor (`crates/core-modules/src/ui_files.rs`,
 `contributors/ui.rs`), the manifest's `moduleBundles` (`crates/core-api/src/ui_manifest.rs`) and the
-module namespace admissions (`crates/core-authz/src/routes.rs`, `slots.rs`).
+module namespace admissions (`crates/core-authz/src/routes.rs`, `slots.rs`). Spec p4/09 (the modules
+pages, seeded rows: `docs/modules.md` → The modules pages) adds the opt-in `package` member of
+`module-versions` (`crates/core-modules/src/api.rs`) and `ownership` on `config-items`
+(`crates/core-authz/src/config_api.rs`).
 
 ## Package map
 

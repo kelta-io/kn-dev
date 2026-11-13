@@ -103,3 +103,55 @@ pub trait Catalog {
     /// collection, or the caller did not load it ([`crate::record_collections`] names them).
     fn collection_fields(&self, collection: &str) -> Option<&[CollectionField]>;
 }
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::Descriptor;
+    use serde_json::Value;
+
+    /// The modules pages' blocks and record actions (kn-dev spec p4/09 Annex B).
+    pub(crate) const MODULE_BLOCKS: [&str; 6] = [
+        "kn.module-versions",
+        "kn.module-plan",
+        "kn.module-header",
+        "kn.module-contents",
+        "kn.module-settings",
+        "kn.module-resources",
+    ];
+    pub(crate) const MODULE_ACTIONS: [&str; 2] =
+        ["core.modules.dead-letter-replay", "core.modules.dead-letter-discard"];
+
+    pub(crate) fn seeded() -> Vec<Value> {
+        let file: Value =
+            serde_json::from_str(include_str!("../../../metadata/system/records/components.json")).unwrap();
+        file["records"].as_array().unwrap().clone()
+    }
+
+    /// kn-dev spec p4/09 C4, C18: each modules block and action is a setup-bundle catalog entry
+    /// that only an author holding `MANAGE_MODULES` may place (spec p2/41 R16), a block in a view
+    /// and an action as a record action. No setup block that writes is left without a permission:
+    /// every `bundle: setup` entry of the two kinds names one.
+    #[test]
+    fn setup_blocks_have_author_permissions() {
+        let records = seeded();
+        let find = |key: &str| {
+            let record = records
+                .iter()
+                .find(|record| record["key"] == key)
+                .unwrap_or_else(|| panic!("{key} is not in the seeded catalog"));
+            Descriptor::from_record(record).unwrap_or_else(|| panic!("{key} is malformed"))
+        };
+        for key in MODULE_BLOCKS {
+            let entry = find(key);
+            assert_eq!(entry.bundle.as_deref(), Some("setup"), "{key}");
+            assert_eq!(entry.author_permission.as_deref(), Some("MANAGE_MODULES"), "{key}");
+            assert_eq!(entry.placements, ["view"], "{key}");
+        }
+        for key in MODULE_ACTIONS {
+            let entry = find(key);
+            assert_eq!(entry.bundle.as_deref(), Some("setup"), "{key}");
+            assert_eq!(entry.author_permission.as_deref(), Some("MANAGE_MODULES"), "{key}");
+            assert_eq!(entry.placements, ["record-action"], "{key}");
+        }
+    }
+}

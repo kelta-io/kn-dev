@@ -1373,6 +1373,178 @@
       ],
       "enabled": true,
       "sortOrder": 0
+    },
+    {
+      "name": "core.modules",
+      "path": "/setup/modules",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.modules",
+        "params": {
+          "slots": true
+        }
+      },
+      "title": "Modules",
+      "description": "Install, upgrade and remove modules, and see what each one adds",
+      "icon": "puzzle",
+      "permissions": [
+        "MANAGE_MODULES",
+        "VIEW_SETUP"
+      ],
+      "setupCategory": "extensions",
+      "enabled": true,
+      "sortOrder": 10
+    },
+    {
+      "name": "core.modules.install",
+      "path": "/setup/modules/install/:version",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.modules.plan",
+        "params": {
+          "operation": "install"
+        }
+      },
+      "title": "Install a module",
+      "permissions": [
+        "MANAGE_MODULES",
+        "VIEW_SETUP"
+      ],
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.modules.upgrade",
+      "path": "/setup/modules/:id/upgrade/:version",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.modules.plan",
+        "params": {
+          "operation": "upgrade"
+        }
+      },
+      "title": "Upgrade a module",
+      "permissions": [
+        "MANAGE_MODULES",
+        "VIEW_SETUP"
+      ],
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.modules.uninstall",
+      "path": "/setup/modules/:id/uninstall",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.modules.plan",
+        "params": {
+          "operation": "uninstall"
+        }
+      },
+      "title": "Uninstall a module",
+      "permissions": [
+        "MANAGE_MODULES",
+        "VIEW_SETUP"
+      ],
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.modules.detail",
+      "path": "/setup/modules/:id",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.modules.detail",
+        "params": {
+          "slots": true
+        }
+      },
+      "title": "Module",
+      "permissions": [
+        "MANAGE_MODULES",
+        "VIEW_SETUP"
+      ],
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.modules.apply",
+      "path": "/setup/modules/applies/:id",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.modules.apply"
+      },
+      "title": "Module change",
+      "permissions": [
+        "MANAGE_MODULES",
+        "VIEW_SETUP"
+      ],
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.modules.dead-letter",
+      "path": "/setup/modules/:id/dead-letters/:letter",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.modules.dead-letter"
+      },
+      "title": "Dead letter",
+      "permissions": [
+        "MANAGE_MODULES",
+        "VIEW_SETUP"
+      ],
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.module-registry",
+      "path": "/module-registry",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.module-registry"
+      },
+      "title": "Module registry",
+      "description": "The module versions every tenant may install",
+      "icon": "package",
+      "permissions": [
+        "MANAGE_TENANTS"
+      ],
+      "setupCategory": "extensions",
+      "enabled": true,
+      "sortOrder": 20
+    },
+    {
+      "name": "core.module-registry.version",
+      "path": "/module-registry/:id",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.module-registry.version"
+      },
+      "title": "Registry version",
+      "permissions": [
+        "MANAGE_TENANTS"
+      ],
+      "enabled": true,
+      "sortOrder": 0
     }
   ]
 }

@@ -258,6 +258,16 @@ fn item_link(links: &LinkBuilder, node: &NodeId) -> String {
     )
 }
 
+/// `ownership` (kn-dev spec p4/09 C15): a package row's `package_resource` ownership as `created`
+/// or `adopted`, `null` for a row no package holds.
+fn ownership_value(ownership: Option<config::Ownership>) -> Value {
+    match ownership {
+        Some(config::Ownership::Created) => json!("created"),
+        Some(config::Ownership::Adopted) => json!("adopted"),
+        None => Value::Null,
+    }
+}
+
 fn item_resource(item: &Item, links: &LinkBuilder, meta: Option<Map<String, Value>>) -> Result<Value, ApiError> {
     let node = &item.node;
     let mut resource = Resource::new(CONFIG_ITEMS, format!("{}/{}", node.kind, node.key))
@@ -267,6 +277,10 @@ fn item_resource(item: &Item, links: &LinkBuilder, meta: Option<Map<String, Valu
         .attribute("modified", json!(item.modified))
         .attribute("packageUpdate", json!(item.package_update))
         .attribute("deleted", json!(false))
+        .attribute("ownership", ownership_value(item.ownership))
+        // The row's id in its collection (kn-dev spec p4/09 C12: a page links an item to its
+        // record screen, whose route takes the record id, not the natural key).
+        .attribute("recordId", json!(item.id))
         .attribute("personal", json!(item.personal))
         .attribute("inTree", json!(item.in_tree))
         .attribute("content", Value::Object(item.content.clone()))
@@ -360,6 +374,9 @@ fn deleted_resource(
         .attribute("modified", json!(true))
         .attribute("packageUpdate", json!(false))
         .attribute("deleted", json!(true))
+        // Only a row recorded `CREATED` is listed as deleted (`reset::deleted`).
+        .attribute("ownership", ownership_value(Some(config::Ownership::Created)))
+        .attribute("recordId", Value::Null)
         .attribute("personal", json!(false))
         .attribute("inTree", json!(false))
         .attribute("content", Value::Object(content))
@@ -761,4 +778,54 @@ async fn impact(
             "links": { "self": LinkBuilder::with_query(&path, query.pairs()) },
         }),
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn item(provenance: &str, ownership: Option<config::Ownership>) -> Item {
+        Item {
+            node: NodeId::new("permissions", "ACME__VIEW"),
+            id: uuid::Uuid::now_v7(),
+            record: Map::new(),
+            content: Map::new(),
+            provenance: provenance.to_owned(),
+            ownership,
+            modified: false,
+            package_update: false,
+            personal: false,
+            in_tree: true,
+            found: Vec::new(),
+        }
+    }
+
+    /// kn-dev spec p4/09 C15: a package row says whether its package created or adopted it; a
+    /// tenant row says `null`; a deleted package row was created by its package.
+    #[test]
+    fn ownership_of_package_rows() {
+        let links = LinkBuilder::new("acme");
+        for (provenance, ownership, expected) in [
+            ("module:acme", Some(config::Ownership::Created), json!("created")),
+            ("module:acme", Some(config::Ownership::Adopted), json!("adopted")),
+            ("core", Some(config::Ownership::Created), json!("created")),
+            (config::TENANT, None, Value::Null),
+        ] {
+            let resource = item_resource(&item(provenance, ownership), &links, None).unwrap();
+            let attributes = resource["attributes"].as_object().unwrap();
+            assert!(attributes.contains_key("ownership"), "{provenance}");
+            assert_eq!(attributes["ownership"], expected, "{provenance}");
+            assert_eq!(attributes["provenance"], json!(provenance));
+            assert!(uuid::Uuid::try_parse(attributes["recordId"].as_str().unwrap()).is_ok());
+        }
+        let deleted = core_metadata::reset::Deleted {
+            node: NodeId::new("permissions", "ACME__VIEW"),
+            provenance: "module:acme".to_owned(),
+            content: Map::new(),
+        };
+        let resource = deleted_resource(&deleted, &[], &links).unwrap();
+        assert_eq!(resource["attributes"]["ownership"], json!("created"));
+        assert_eq!(resource["attributes"]["deleted"], json!(true));
+        assert_eq!(resource["attributes"]["recordId"], Value::Null);
+    }
 }

@@ -13,6 +13,7 @@ mod catalog;
 mod chrome;
 mod definition;
 mod graph;
+mod metadata;
 mod record;
 mod state;
 mod value;

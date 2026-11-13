@@ -100,6 +100,9 @@ const ATTRIBUTES: [&str; 18] = [
     "createdAt",
     "manifest",
 ];
+/// The stored package document (kn-dev spec p4/09 C14): never a default attribute. Only a single
+/// read whose `fields[module-versions]` names it carries it.
+const PACKAGE: &str = "package";
 
 /// The routes' state.
 #[derive(Clone)]
@@ -612,7 +615,14 @@ impl Fields {
             }
             let mut set = BTreeSet::new();
             for name in names {
-                if !ATTRIBUTES.contains(&name) {
+                if name == PACKAGE {
+                    if list {
+                        return Err(invalid_query(
+                            &format!("fields[{TYPE}]"),
+                            format!("'{PACKAGE}' is served by id only"),
+                        ));
+                    }
+                } else if !ATTRIBUTES.contains(&name) {
                     return Err(invalid_query(
                         &format!("fields[{TYPE}]"),
                         format!("Unknown field '{name}'"),
@@ -629,6 +639,14 @@ impl Fields {
         match self {
             Self::All { manifest } => *manifest,
             Self::Named(names) => names.contains("manifest"),
+        }
+    }
+
+    /// Whether the answer carries the package document: only when it is named (C14).
+    fn package(&self) -> bool {
+        match self {
+            Self::All { .. } => false,
+            Self::Named(names) => names.contains(PACKAGE),
         }
     }
 
@@ -765,6 +783,37 @@ fn self_link(links: &LinkBuilder, admin: bool, id: &str) -> String {
     } else {
         links.path(&[TYPE, id])
     }
+}
+
+/// The resource of one version read by id: [`resource`], and the stored package document as
+/// `package` when `fields` names it (kn-dev spec p4/09 C14). `package` is the document the caller
+/// read under the version's own admission, `None` when the fieldset does not ask for it.
+pub fn resource_by_id(
+    version: &Version,
+    links: &LinkBuilder,
+    admin: bool,
+    fields: &Fields,
+    package: Option<Value>,
+) -> Value {
+    let mut resource = resource(version, links, admin, fields);
+    if let (true, Some(package)) = (fields.package(), package) {
+        resource["attributes"][PACKAGE] = package;
+    }
+    resource
+}
+
+/// The package document of `bytes`, as stored: the fetch checked it, so anything else is a fault.
+fn package_document(bytes: &[u8]) -> Result<Value, ApiError> {
+    serde_json::from_slice(bytes).map_err(|e| internal(&format!("a stored package is not JSON: {e}")))
+}
+
+/// The path of `version`'s package document among its files.
+fn package_path(version: &Version) -> Option<&str> {
+    version
+        .files
+        .iter()
+        .find(|f| f.kind == crate::fetch::Kind::Package)
+        .map(|f| f.path.as_str())
 }
 
 /// The Annex C resource of `version`.
@@ -1129,15 +1178,32 @@ async fn get_tenant(
     query: QueryParams,
 ) -> Result<Response, ApiError> {
     let fields = Fields::of(&query, false)?;
-    let TenantCaller { mut tx, .. } = tenant_caller(&state, &head, VIEW_SETUP, false).await?;
+    let TenantCaller { mut tx, scope, .. } = tenant_caller(&state, &head, VIEW_SETUP, false).await?;
     let uuid = Uuid::try_parse(&id).map_err(|_| not_found(&id))?;
     let version = visible(&state, &mut tx, uuid, fields.manifest()).await?;
     tx.commit().await?;
     let version = version.ok_or_else(|| not_found(&id))?;
+    // C14: the package document, through the store's one read (spec p4/01 C15), which answers
+    // only for a version this tenant can read.
+    let package = match package_path(&version).filter(|_| fields.package()) {
+        Some(path) => store::file(
+            state.db(),
+            state.blobs.as_ref(),
+            &scope,
+            version.id,
+            crate::fetch::Kind::Package,
+            path,
+        )
+        .await
+        .map_err(|e| internal(&e))?
+        .map(|bytes| package_document(&bytes))
+        .transpose()?,
+        None => None,
+    };
     let links = LinkBuilder::new(&slug);
     Ok(document(
         StatusCode::OK,
-        json!({ "data": resource(&version, &links, false, &fields) }),
+        json!({ "data": resource_by_id(&version, &links, false, &fields, package) }),
     ))
 }
 
@@ -1406,11 +1472,26 @@ async fn get_admin(
     let uuid = Uuid::try_parse(&id).map_err(|_| not_found(&id))?;
     let mut tx = state.db().begin_platform_read(ADMIN_TX).await?;
     let version = platform::get(&mut tx, uuid, fields.manifest()).await?;
+    // C14: the registry's own blob, in the same labelled read.
+    let package = match version.as_ref().and_then(package_path).filter(|_| fields.package()) {
+        Some(path) => {
+            let digest = version
+                .as_ref()
+                .and_then(|v| v.files.iter().find(|f| f.path == path))
+                .map(|f| f.sha256.clone())
+                .unwrap_or_default();
+            platform::blob(&mut tx, state.blobs.as_ref(), &digest)
+                .await?
+                .map(|bytes| package_document(&bytes))
+                .transpose()?
+        }
+        None => None,
+    };
     tx.commit().await?;
     let version = version.ok_or_else(|| not_found(&id))?;
     Ok(document(
         StatusCode::OK,
-        json!({ "data": resource(&version, &LinkBuilder::new(&slug), true, &fields) }),
+        json!({ "data": resource_by_id(&version, &LinkBuilder::new(&slug), true, &fields, package) }),
     ))
 }
 

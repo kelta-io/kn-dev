@@ -1569,6 +1569,90 @@
                 "keys": "Escape"
               }
             ],
+            "notes": "A WAI-ARIA alert dialog naming its target as the server returned it (R19); focus returns to the menu.",
+            "pattern": "alertdialog"
+          },
+          "authorPermission": "MANAGE_MODULES",
+          "bundle": "setup",
+          "category": "actions",
+          "codeExport": null,
+          "description": "A record action on a module’s dead letter: confirms with the event type and event id, then deletes the letter and returns to the module.",
+          "displayName": "Discard dead letter",
+          "events": [],
+          "icon": "trash",
+          "key": "core.modules.dead-letter-discard",
+          "placements": [
+            "record-action"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {},
+            "type": "object"
+          },
+          "slots": [],
+          "testIds": {
+            "parts": [
+              {
+                "description": "Confirms the discard.",
+                "id": "dead-letter-discard-confirm"
+              }
+            ],
+            "root": "dead-letter-discard"
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
+            "keyboard": [
+              {
+                "action": "Closes the dialog without a change.",
+                "keys": "Escape"
+              }
+            ],
+            "notes": "A WAI-ARIA alert dialog naming its target as the server returned it (R19); focus returns to the menu.",
+            "pattern": "alertdialog"
+          },
+          "authorPermission": "MANAGE_MODULES",
+          "bundle": "setup",
+          "category": "actions",
+          "codeExport": null,
+          "description": "A record action on a module’s dead letter: confirms with the event type and event id, then delivers the event again and returns to the module.",
+          "displayName": "Replay dead letter",
+          "events": [],
+          "icon": "refresh",
+          "key": "core.modules.dead-letter-replay",
+          "placements": [
+            "record-action"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {},
+            "type": "object"
+          },
+          "slots": [],
+          "testIds": {
+            "parts": [
+              {
+                "description": "Confirms the replay.",
+                "id": "dead-letter-replay-confirm"
+              },
+              {
+                "description": "Why the replay was refused.",
+                "id": "dead-letter-replay-error"
+              }
+            ],
+            "root": "dead-letter-replay"
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
+            "keyboard": [
+              {
+                "action": "Closes the dialog without a change.",
+                "keys": "Escape"
+              }
+            ],
             "notes": "A WAI-ARIA dialog with a labelled form.",
             "pattern": "dialog"
           },
@@ -6206,6 +6290,732 @@
         },
         {
           "a11y": {
+            "keyboard": [],
+            "notes": "A titled region holding a list; loading, empty and error states are distinct.",
+            "pattern": "none"
+          },
+          "authorPermission": "MANAGE_MODULES",
+          "bundle": "setup",
+          "category": "setup",
+          "codeExport": null,
+          "description": "One section of what a module version declares, from its manifest and package: access, actions, jobs, subscriptions, events, routes, ports, extensions, UI or files.",
+          "displayName": "Module contents",
+          "events": [],
+          "icon": "list",
+          "key": "kn.module-contents",
+          "placements": [
+            "view"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "install": {
+                "description": "An install's id: the section is of the version it runs. A route binds it.",
+                "title": "Install",
+                "type": "string",
+                "x-kn-bindable": true,
+                "x-kn-order": 2
+              },
+              "scope": {
+                "default": "tenant",
+                "description": "Where `version` is read: the tenant’s versions, or the platform registry.",
+                "enum": [
+                  "tenant",
+                  "platform"
+                ],
+                "title": "Scope",
+                "type": "string",
+                "x-kn-order": 4
+              },
+              "section": {
+                "enum": [
+                  "access",
+                  "actions",
+                  "jobs",
+                  "subscriptions",
+                  "events",
+                  "routes",
+                  "ports",
+                  "extensions",
+                  "ui",
+                  "files"
+                ],
+                "title": "Section",
+                "type": "string",
+                "x-kn-order": 1
+              },
+              "version": {
+                "description": "A module version's id, instead of an install. A route binds it.",
+                "title": "Version",
+                "type": "string",
+                "x-kn-bindable": true,
+                "x-kn-order": 3
+              }
+            },
+            "required": [
+              "section"
+            ],
+            "type": "object"
+          },
+          "slots": [],
+          "testIds": {
+            "parts": [
+              {
+                "description": "The section. An entry adds `-<key>`; `-empty` is shown when the version declares nothing for the section.",
+                "id": "module-contents-{section}"
+              },
+              {
+                "description": "A route's public URL.",
+                "id": "module-route-url-{key}"
+              }
+            ],
+            "root": null
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
+            "keyboard": [
+              {
+                "action": "Moves through the actions.",
+                "keys": "Tab"
+              }
+            ],
+            "notes": "The status is a badge with text; a health answer and a refusal are announced; enable and disable confirm in an alert dialog naming the module.",
+            "pattern": "none"
+          },
+          "authorPermission": "MANAGE_MODULES",
+          "bundle": "setup",
+          "category": "setup",
+          "codeExport": null,
+          "description": "An installed module’s name, version, status and last error, with Disable, Enable, Check health, Upgrade and Uninstall. Re-reads the install while a lifecycle notice is undelivered.",
+          "displayName": "Module header",
+          "events": [],
+          "icon": "puzzle",
+          "key": "kn.module-header",
+          "placements": [
+            "view"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "install": {
+                "description": "The install's id; a route binds it.",
+                "title": "Install",
+                "type": "string",
+                "x-kn-bindable": true,
+                "x-kn-order": 1
+              },
+              "routes": {
+                "additionalProperties": false,
+                "description": "The routes the block opens, by name.",
+                "properties": {
+                  "list": {
+                    "description": "The modules list.",
+                    "title": "List route",
+                    "type": "string",
+                    "x-kn-order": 3,
+                    "x-kn-ref": {
+                      "by": "key",
+                      "onDelete": "restrict",
+                      "scope": "tenant",
+                      "type": "ui-routes"
+                    }
+                  },
+                  "uninstall": {
+                    "description": "Opened with `{id}`.",
+                    "title": "Uninstall plan route",
+                    "type": "string",
+                    "x-kn-order": 2,
+                    "x-kn-ref": {
+                      "by": "key",
+                      "onDelete": "restrict",
+                      "scope": "tenant",
+                      "type": "ui-routes"
+                    }
+                  },
+                  "upgrade": {
+                    "description": "Opened with `{id, version}` for the chosen version.",
+                    "title": "Upgrade plan route",
+                    "type": "string",
+                    "x-kn-order": 1,
+                    "x-kn-ref": {
+                      "by": "key",
+                      "onDelete": "restrict",
+                      "scope": "tenant",
+                      "type": "ui-routes"
+                    }
+                  }
+                },
+                "title": "Routes",
+                "type": "object",
+                "x-kn-order": 2
+              }
+            },
+            "required": [
+              "install"
+            ],
+            "type": "object"
+          },
+          "slots": [],
+          "testIds": {
+            "parts": [
+              {
+                "description": "Checks the module’s health.",
+                "id": "module-check-health"
+              },
+              {
+                "description": "Disables the module after a confirm.",
+                "id": "module-disable"
+              },
+              {
+                "description": "Enables the module, or retries a failed install, after a confirm.",
+                "id": "module-enable"
+              },
+              {
+                "description": "Shown while the module is degraded.",
+                "id": "module-health"
+              },
+              {
+                "description": "The health check’s answer.",
+                "id": "module-health-result"
+              },
+              {
+                "description": "Why the install failed or is degraded.",
+                "id": "module-last-error"
+              },
+              {
+                "description": "The install's status.",
+                "id": "module-status"
+              },
+              {
+                "description": "Confirms the enable or disable.",
+                "id": "module-toggle-confirm"
+              },
+              {
+                "description": "The enable or disable confirmation.",
+                "id": "module-toggle-dialog"
+              },
+              {
+                "description": "Why the change was refused, with its blockers.",
+                "id": "module-toggle-error"
+              },
+              {
+                "description": "The module, as the server named it.",
+                "id": "module-toggle-target"
+              },
+              {
+                "description": "Opens the uninstall plan.",
+                "id": "module-uninstall"
+              },
+              {
+                "description": "Lists the versions above the installed one.",
+                "id": "module-upgrade"
+              },
+              {
+                "description": "Shown with no higher version.",
+                "id": "module-upgrade-none"
+              },
+              {
+                "description": "Opens the upgrade plan to that version.",
+                "id": "module-upgrade-{versionId}"
+              }
+            ],
+            "root": "module-header"
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
+            "keyboard": [
+              {
+                "action": "Moves through the plan and, in the dialog, its checkboxes and buttons.",
+                "keys": "Tab"
+              },
+              {
+                "action": "Closes the consent dialog without a change.",
+                "keys": "Escape"
+              }
+            ],
+            "notes": "Each section is a labelled region; the consent dialog traps focus, names its target as text, and its confirm is disabled until the consent checkbox is checked.",
+            "pattern": "dialog"
+          },
+          "authorPermission": "MANAGE_MODULES",
+          "bundle": "setup",
+          "category": "setup",
+          "codeExport": null,
+          "description": "Plans an install, an upgrade or an uninstall and shows every section of the plan as the server stated it. Applies it only through a consent dialog that names the module and sends the reviewed digest.",
+          "displayName": "Module plan",
+          "events": [],
+          "icon": "shield",
+          "key": "kn.module-plan",
+          "placements": [
+            "view"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "install": {
+                "description": "The install to upgrade or uninstall; a route binds it.",
+                "title": "Install",
+                "type": "string",
+                "x-kn-bindable": true,
+                "x-kn-order": 3
+              },
+              "operation": {
+                "description": "What is planned; a route binds it to a literal parameter.",
+                "enum": [
+                  "install",
+                  "upgrade",
+                  "uninstall"
+                ],
+                "title": "Operation",
+                "type": "string",
+                "x-kn-bindable": true,
+                "x-kn-order": 1
+              },
+              "routes": {
+                "additionalProperties": false,
+                "description": "The routes the block opens, by name.",
+                "properties": {
+                  "done": {
+                    "description": "Opened with `{id}` after an install or an upgrade.",
+                    "title": "Module route",
+                    "type": "string",
+                    "x-kn-order": 1,
+                    "x-kn-ref": {
+                      "by": "key",
+                      "onDelete": "restrict",
+                      "scope": "tenant",
+                      "type": "ui-routes"
+                    }
+                  },
+                  "list": {
+                    "description": "Opened after an uninstall.",
+                    "title": "List route",
+                    "type": "string",
+                    "x-kn-order": 2,
+                    "x-kn-ref": {
+                      "by": "key",
+                      "onDelete": "restrict",
+                      "scope": "tenant",
+                      "type": "ui-routes"
+                    }
+                  }
+                },
+                "title": "Routes",
+                "type": "object",
+                "x-kn-order": 4
+              },
+              "version": {
+                "description": "The module version to install or upgrade to; a route binds it.",
+                "title": "Version",
+                "type": "string",
+                "x-kn-bindable": true,
+                "x-kn-order": 2
+              }
+            },
+            "required": [
+              "operation"
+            ],
+            "type": "object"
+          },
+          "slots": [],
+          "testIds": {
+            "parts": [
+              {
+                "description": "The consent checkbox; never checked by default.",
+                "id": "consent-accept"
+              },
+              {
+                "description": "Allows the destructive steps.",
+                "id": "consent-allow-destructive"
+              },
+              {
+                "description": "Closes the dialog without a change.",
+                "id": "consent-cancel"
+              },
+              {
+                "description": "Applies the reviewed plan.",
+                "id": "consent-confirm"
+              },
+              {
+                "description": "The consent dialog.",
+                "id": "consent-dialog"
+              },
+              {
+                "description": "Why the apply was refused.",
+                "id": "consent-error"
+              },
+              {
+                "description": "The module and version, as the server named them.",
+                "id": "consent-target"
+              },
+              {
+                "description": "One blocker.",
+                "id": "module-plan-blocker-{code}"
+              },
+              {
+                "description": "The blockers.",
+                "id": "module-plan-blockers"
+              },
+              {
+                "description": "The capabilities the module adds.",
+                "id": "module-plan-capabilities"
+              },
+              {
+                "description": "Says the plan changed since it was reviewed.",
+                "id": "module-plan-changed"
+              },
+              {
+                "description": "The credentials the module reads.",
+                "id": "module-plan-credentials"
+              },
+              {
+                "description": "The destructive steps.",
+                "id": "module-plan-destructive"
+              },
+              {
+                "description": "The hosts the module may call.",
+                "id": "module-plan-egress"
+              },
+              {
+                "description": "Says nothing would change.",
+                "id": "module-plan-empty"
+              },
+              {
+                "description": "Why the plan failed.",
+                "id": "module-plan-error"
+              },
+              {
+                "description": "The access the module gets.",
+                "id": "module-plan-grants"
+              },
+              {
+                "description": "The package steps, and the rows kept.",
+                "id": "module-plan-package"
+              },
+              {
+                "description": "On an uninstall: removes the module's data.",
+                "id": "module-plan-remove-data"
+              },
+              {
+                "description": "The ports the module requires.",
+                "id": "module-plan-requires"
+              },
+              {
+                "description": "Opens the consent dialog; disabled while the plan is blocked.",
+                "id": "module-plan-review"
+              },
+              {
+                "description": "The routes the module serves.",
+                "id": "module-plan-routes"
+              },
+              {
+                "description": "The module's settings.",
+                "id": "module-plan-settings"
+              },
+              {
+                "description": "The module, its versions, source, base URL and author.",
+                "id": "module-plan-summary"
+              },
+              {
+                "description": "How the module's UI runs, and its disclosure.",
+                "id": "module-plan-ui"
+              },
+              {
+                "description": "One warning.",
+                "id": "module-plan-warning-{code}"
+              },
+              {
+                "description": "The warnings.",
+                "id": "module-plan-warnings"
+              },
+              {
+                "description": "What an upgrade widens.",
+                "id": "module-plan-widened"
+              }
+            ],
+            "root": "module-plan"
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
+            "keyboard": [
+              {
+                "action": "Moves through the rows and their links.",
+                "keys": "Tab"
+              }
+            ],
+            "notes": "A labelled table; loading, empty and error states are distinct.",
+            "pattern": "table"
+          },
+          "authorPermission": "MANAGE_MODULES",
+          "bundle": "setup",
+          "category": "setup",
+          "codeExport": null,
+          "description": "The configuration rows an installed module’s package wrote, by type and key, each with whether the module created or adopted it and whether the tenant changed it.",
+          "displayName": "Module resources",
+          "events": [],
+          "icon": "box",
+          "key": "kn.module-resources",
+          "placements": [
+            "view"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "install": {
+                "description": "The install's id; a route binds it.",
+                "title": "Install",
+                "type": "string",
+                "x-kn-bindable": true,
+                "x-kn-order": 1
+              },
+              "routes": {
+                "additionalProperties": false,
+                "description": "The routes the block opens, by name.",
+                "properties": {
+                  "item": {
+                    "description": "Opened with `{type, key}` from a row.",
+                    "title": "Item route",
+                    "type": "string",
+                    "x-kn-order": 1,
+                    "x-kn-ref": {
+                      "by": "key",
+                      "onDelete": "restrict",
+                      "scope": "tenant",
+                      "type": "ui-routes"
+                    }
+                  }
+                },
+                "title": "Routes",
+                "type": "object",
+                "x-kn-order": 2
+              }
+            },
+            "required": [
+              "install"
+            ],
+            "type": "object"
+          },
+          "slots": [],
+          "testIds": {
+            "parts": [
+              {
+                "description": "One row, `<type>-<key>`. `-ownership` says whether the module created or adopted it; `-modified` shows when the tenant changed it.",
+                "id": "module-resource-{row}"
+              },
+              {
+                "description": "Shown when the package wrote no row.",
+                "id": "module-resources-empty"
+              }
+            ],
+            "root": "module-resources"
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
+            "keyboard": [
+              {
+                "action": "Moves through the controls and Save.",
+                "keys": "Tab"
+              }
+            ],
+            "notes": "Every control is labelled from its definition; a refusal is an alert at its setting.",
+            "pattern": "form"
+          },
+          "authorPermission": "MANAGE_MODULES",
+          "bundle": "setup",
+          "category": "setup",
+          "codeExport": null,
+          "description": "The settings an installed module defines, each with a control from its schema, the install’s value or the default, and the resolved values. Save sends the whole settings object.",
+          "displayName": "Module settings",
+          "events": [],
+          "icon": "settings",
+          "key": "kn.module-settings",
+          "placements": [
+            "view"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "install": {
+                "description": "The install's id; a route binds it.",
+                "title": "Install",
+                "type": "string",
+                "x-kn-bindable": true,
+                "x-kn-order": 1
+              }
+            },
+            "required": [
+              "install"
+            ],
+            "type": "object"
+          },
+          "slots": [],
+          "testIds": {
+            "parts": [
+              {
+                "description": "Why a setting was refused.",
+                "id": "module-setting-error-{key}"
+              },
+              {
+                "description": "One setting and its control.",
+                "id": "module-setting-{key}"
+              },
+              {
+                "description": "Shown when the module defines no setting.",
+                "id": "module-settings-empty"
+              },
+              {
+                "description": "Saves the settings.",
+                "id": "module-settings-save"
+              },
+              {
+                "description": "Says the settings were saved.",
+                "id": "module-settings-saved"
+              }
+            ],
+            "root": "module-settings"
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
+            "keyboard": [
+              {
+                "action": "Moves through the form, the versions and their actions; Enter in the form fetches.",
+                "keys": "Tab"
+              }
+            ],
+            "notes": "A labelled form above a list per module; a refusal is an alert at its field; every change confirms in an alert dialog naming the version.",
+            "pattern": "none"
+          },
+          "authorPermission": "MANAGE_MODULES",
+          "bundle": "setup",
+          "category": "setup",
+          "codeExport": null,
+          "description": "The module versions of the tenant (its own and the registry’s) or of the platform registry, grouped by module, newest first. Fetches or registers a version by its manifest URL; installs, upgrades, deletes, withdraws and restores a version after a confirm.",
+          "displayName": "Module versions",
+          "events": [],
+          "icon": "puzzle",
+          "key": "kn.module-versions",
+          "placements": [
+            "view"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "routes": {
+                "additionalProperties": false,
+                "description": "The routes the block opens, by name.",
+                "properties": {
+                  "install": {
+                    "description": "Opened with `{version}` for a version the tenant has not installed.",
+                    "title": "Install plan route",
+                    "type": "string",
+                    "x-kn-order": 1,
+                    "x-kn-ref": {
+                      "by": "key",
+                      "onDelete": "restrict",
+                      "scope": "tenant",
+                      "type": "ui-routes"
+                    }
+                  },
+                  "upgrade": {
+                    "description": "Opened with `{id, version}` for a version above the installed one.",
+                    "title": "Upgrade plan route",
+                    "type": "string",
+                    "x-kn-order": 2,
+                    "x-kn-ref": {
+                      "by": "key",
+                      "onDelete": "restrict",
+                      "scope": "tenant",
+                      "type": "ui-routes"
+                    }
+                  },
+                  "version": {
+                    "description": "Opened with `{id}` from a registry version.",
+                    "title": "Version route",
+                    "type": "string",
+                    "x-kn-order": 3,
+                    "x-kn-ref": {
+                      "by": "key",
+                      "onDelete": "restrict",
+                      "scope": "tenant",
+                      "type": "ui-routes"
+                    }
+                  }
+                },
+                "title": "Routes",
+                "type": "object",
+                "x-kn-order": 2
+              },
+              "scope": {
+                "description": "`tenant`: the versions the tenant may install. `platform`: the registry, which answers only a platform admin.",
+                "enum": [
+                  "tenant",
+                  "platform"
+                ],
+                "title": "Scope",
+                "type": "string",
+                "x-kn-order": 1
+              }
+            },
+            "required": [
+              "scope"
+            ],
+            "type": "object"
+          },
+          "slots": [],
+          "testIds": {
+            "parts": [
+              {
+                "description": "The versions of one module.",
+                "id": "module-group-{moduleId}"
+              },
+              {
+                "description": "Confirms a delete, a withdraw or a restore.",
+                "id": "module-version-confirm"
+              },
+              {
+                "description": "One version. Its controls add a suffix: `-install`, `-upgrade`, `-installed`, `-delete`, `-withdraw`, `-restore`, `-withdrawn`.",
+                "id": "module-version-{versionId}"
+              },
+              {
+                "description": "What a registered version's UI can reach, as the server wrote it.",
+                "id": "module-versions-disclosure"
+              },
+              {
+                "description": "Shown with no version.",
+                "id": "module-versions-empty"
+              },
+              {
+                "description": "Fetches or registers the version.",
+                "id": "module-versions-fetch"
+              },
+              {
+                "description": "Why the fetch was refused.",
+                "id": "module-versions-fetch-error"
+              },
+              {
+                "description": "The manifest's optional digest.",
+                "id": "module-versions-sha256"
+              },
+              {
+                "description": "The manifest's URL.",
+                "id": "module-versions-url"
+              }
+            ],
+            "root": "module-versions"
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
             "keyboard": [
               {
                 "action": "Change the selection.",
@@ -7519,7 +8329,8 @@
                       "type": "string"
                     },
                     "value": {
-                      "description": "A scalar, a list of strings for a list operator, or `{\"$user\": \"id\"}`: the signed-in user's id (with nobody signed in, the list reads nothing)."
+                      "description": "A scalar, a list of strings for a list operator, `{\"$user\": \"id\"}`: the signed-in user's id (with nobody signed in, the list reads nothing), or `{\"$route\": \"<param>\"}`: the current route's parameter (without it, the list reads nothing).",
+                      "x-kn-bindable": true
                     }
                   },
                   "required": [
@@ -7863,7 +8674,7 @@
             ],
             "root": "record-list"
           },
-          "version": "1.5.0"
+          "version": "1.6.0"
         },
         {
           "a11y": {
@@ -17589,6 +18400,14 @@
           "icon": "refresh",
           "name": "automation",
           "sortOrder": 40
+        },
+        {
+          "description": "Modules and the platform registry",
+          "displayName": "Extensions",
+          "group": "core",
+          "icon": "puzzle",
+          "name": "extensions",
+          "sortOrder": 50
         }
       ]
     },
@@ -19087,6 +19906,178 @@
             "ref": "core.approvals.detail"
           },
           "title": "Approval process"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "description": "Install, upgrade and remove modules, and see what each one adds",
+          "enabled": true,
+          "icon": "puzzle",
+          "name": "core.modules",
+          "path": "/setup/modules",
+          "permissions": [
+            "MANAGE_MODULES",
+            "VIEW_SETUP"
+          ],
+          "setupCategory": "extensions",
+          "sortOrder": 10,
+          "target": {
+            "kind": "view",
+            "params": {
+              "slots": true
+            },
+            "ref": "core.modules"
+          },
+          "title": "Modules"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.modules.install",
+          "path": "/setup/modules/install/:version",
+          "permissions": [
+            "MANAGE_MODULES",
+            "VIEW_SETUP"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "params": {
+              "operation": "install"
+            },
+            "ref": "core.modules.plan"
+          },
+          "title": "Install a module"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.modules.upgrade",
+          "path": "/setup/modules/:id/upgrade/:version",
+          "permissions": [
+            "MANAGE_MODULES",
+            "VIEW_SETUP"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "params": {
+              "operation": "upgrade"
+            },
+            "ref": "core.modules.plan"
+          },
+          "title": "Upgrade a module"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.modules.uninstall",
+          "path": "/setup/modules/:id/uninstall",
+          "permissions": [
+            "MANAGE_MODULES",
+            "VIEW_SETUP"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "params": {
+              "operation": "uninstall"
+            },
+            "ref": "core.modules.plan"
+          },
+          "title": "Uninstall a module"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.modules.detail",
+          "path": "/setup/modules/:id",
+          "permissions": [
+            "MANAGE_MODULES",
+            "VIEW_SETUP"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "params": {
+              "slots": true
+            },
+            "ref": "core.modules.detail"
+          },
+          "title": "Module"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.modules.apply",
+          "path": "/setup/modules/applies/:id",
+          "permissions": [
+            "MANAGE_MODULES",
+            "VIEW_SETUP"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "ref": "core.modules.apply"
+          },
+          "title": "Module change"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.modules.dead-letter",
+          "path": "/setup/modules/:id/dead-letters/:letter",
+          "permissions": [
+            "MANAGE_MODULES",
+            "VIEW_SETUP"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "ref": "core.modules.dead-letter"
+          },
+          "title": "Dead letter"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "description": "The module versions every tenant may install",
+          "enabled": true,
+          "icon": "package",
+          "name": "core.module-registry",
+          "path": "/module-registry",
+          "permissions": [
+            "MANAGE_TENANTS"
+          ],
+          "setupCategory": "extensions",
+          "sortOrder": 20,
+          "target": {
+            "kind": "view",
+            "ref": "core.module-registry"
+          },
+          "title": "Module registry"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.module-registry.version",
+          "path": "/module-registry/:id",
+          "permissions": [
+            "MANAGE_TENANTS"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "ref": "core.module-registry.version"
+          },
+          "title": "Registry version"
         }
       ]
     },
@@ -26190,6 +27181,843 @@
         },
         {
           "area": "setup",
+          "key": "setup.modules.consent.accept",
+          "locale": "en",
+          "text": "I consent to this module and what it may do"
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.consent.allowDestructive",
+          "locale": "en",
+          "text": "Allow these changes"
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.consent.description",
+          "locale": "en",
+          "text": "Read what the module gets before you consent. Nothing is applied until you confirm."
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.consent.title",
+          "locale": "en",
+          "text": "Review and consent"
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.contents.access",
+          "locale": "en",
+          "text": "Access"
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.contents.actions",
+          "locale": "en",
+          "text": "Actions"
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.contents.empty",
+          "locale": "en",
+          "text": "Nothing declared."
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.contents.events",
+          "locale": "en",
+          "text": "Events"
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.contents.extensions",
+          "locale": "en",
+          "text": "Hooks and validators"
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.contents.files",
+          "locale": "en",
+          "text": "Files"
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.contents.jobs",
+          "locale": "en",
+          "text": "Jobs"
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.contents.ports",
+          "locale": "en",
+          "text": "Ports"
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.contents.routes",
+          "locale": "en",
+          "text": "Routes"
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.contents.subscriptions",
+          "locale": "en",
+          "text": "Subscriptions"
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.contents.ui",
+          "locale": "en",
+          "text": "UI"
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.deadLetter.discard",
+          "locale": "en",
+          "text": "Discard"
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.deadLetter.discardDescription",
+          "locale": "en",
+          "text": "The event is deleted and is not delivered to the module."
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.deadLetter.discardTitle",
+          "locale": "en",
+          "text": "Discard this dead letter?"
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.deadLetter.notActive",
+          "locale": "en",
+          "text": "The module must be active before a dead letter can be replayed."
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.deadLetter.replay",
+          "locale": "en",
+          "text": "Replay"
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.deadLetter.replayDescription",
+          "locale": "en",
+          "text": "The event is delivered to the module again."
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.deadLetter.replayFailed",
+          "locale": "en",
+          "text": "The replay failed."
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.deadLetter.replayTitle",
+          "locale": "en",
+          "text": "Replay this dead letter?"
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.header.acknowledged",
+          "locale": "en",
+          "text": "Acknowledged version"
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.header.checkFailed",
+          "locale": "en",
+          "text": "The health check failed."
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.header.checkHealth",
+          "locale": "en",
+          "text": "Check health"
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.header.disable",
+          "locale": "en",
+          "text": "Disable"
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.header.disableDescription",
+          "locale": "en",
+          "text": "Disabling stops every call, delivery, route and hook of the module and ends its tokens."
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.header.disableTitle",
+          "locale": "en",
+          "text": "Disable this module?"
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.header.enable",
+          "locale": "en",
+          "text": "Enable"
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.header.enableDescription",
+          "locale": "en",
+          "text": "The module is called again and its routes, deliveries and hooks resume."
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.header.enableTitle",
+          "locale": "en",
+          "text": "Enable this module?"
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.header.healthy",
+          "locale": "en",
+          "text": "Healthy: status {status}, {durationMs} ms"
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.header.lastFailure",
+          "locale": "en",
+          "text": "Last failure:"
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.header.moduleId",
+          "locale": "en",
+          "text": "Module id"
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.header.noticeRefused",
+          "locale": "en",
+          "text": "The module refused the change"
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.header.noticeUndelivered",
+          "locale": "en",
+          "text": "The module did not answer"
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.header.retry",
+          "locale": "en",
+          "text": "Retry"
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.header.status",
+          "locale": "en",
+          "text": "Status"
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.header.toggleFailed",
+          "locale": "en",
+          "text": "The change was refused."
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.header.unhealthy",
+          "locale": "en",
+          "text": "Unhealthy: status {status} {code}, {durationMs} ms"
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.header.uninstall",
+          "locale": "en",
+          "text": "Uninstall"
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.header.upgrade",
+          "locale": "en",
+          "text": "Upgrade"
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.header.upgradeNone",
+          "locale": "en",
+          "text": "No newer version is available."
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.header.version",
+          "locale": "en",
+          "text": "Version"
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.list.title",
+          "locale": "en",
+          "text": "Modules"
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.plan.adopted",
+          "locale": "en",
+          "text": "Adopted:"
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.plan.applied",
+          "locale": "en",
+          "text": "Applied."
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.plan.applyFailed",
+          "locale": "en",
+          "text": "The plan was not applied"
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.plan.author",
+          "locale": "en",
+          "text": "Author"
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.plan.baseUrl",
+          "locale": "en",
+          "text": "Runs at"
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.plan.blockers",
+          "locale": "en",
+          "text": "Blockers"
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.plan.capabilities",
+          "locale": "en",
+          "text": "Capabilities"
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.plan.changed",
+          "locale": "en",
+          "text": "The plan changed since you reviewed it. Review it again before you consent."
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.plan.credentialMissing",
+          "locale": "en",
+          "text": "Not set up"
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.plan.credentials",
+          "locale": "en",
+          "text": "Credentials"
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.plan.dataWide",
+          "locale": "en",
+          "text": "All data"
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.plan.destructive",
+          "locale": "en",
+          "text": "Destructive changes"
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.plan.egress",
+          "locale": "en",
+          "text": "Hosts it may call"
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.plan.empty",
+          "locale": "en",
+          "text": "The module is already at this version. There is nothing to apply."
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.plan.failed",
+          "locale": "en",
+          "text": "The plan could not be made"
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.plan.grants",
+          "locale": "en",
+          "text": "Access"
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.plan.guestWritable",
+          "locale": "en",
+          "text": "Writable by guests"
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.plan.kept",
+          "locale": "en",
+          "text": "Kept"
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.plan.misconfigured",
+          "locale": "en",
+          "text": "This plan has no operation, version or install."
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.plan.module",
+          "locale": "en",
+          "text": "Module"
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.plan.noChanges",
+          "locale": "en",
+          "text": "Nothing changed."
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.plan.own",
+          "locale": "en",
+          "text": "Own"
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.plan.package",
+          "locale": "en",
+          "text": "Package"
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.plan.portUnavailable",
+          "locale": "en",
+          "text": "Not available"
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.plan.public",
+          "locale": "en",
+          "text": "Public"
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.plan.records",
+          "locale": "en",
+          "text": {
+            "one": "{count} record",
+            "other": "{count} records"
+          }
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.plan.recordsHidden",
+          "locale": "en",
+          "text": "Records not visible to you"
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.plan.removeData",
+          "locale": "en",
+          "text": "Remove the module's data"
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.plan.requires",
+          "locale": "en",
+          "text": "Required ports"
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.plan.reviewInstall",
+          "locale": "en",
+          "text": "Review and install"
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.plan.reviewUninstall",
+          "locale": "en",
+          "text": "Review and uninstall"
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.plan.reviewUpgrade",
+          "locale": "en",
+          "text": "Review and upgrade"
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.plan.routes",
+          "locale": "en",
+          "text": "Routes"
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.plan.settingDropped",
+          "locale": "en",
+          "text": "Dropped"
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.plan.settings",
+          "locale": "en",
+          "text": "Settings"
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.plan.setupGrade",
+          "locale": "en",
+          "text": "Setup"
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.plan.source",
+          "locale": "en",
+          "text": "Source"
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.plan.title",
+          "locale": "en",
+          "text": "Review the plan"
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.plan.ui",
+          "locale": "en",
+          "text": "UI"
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.plan.version",
+          "locale": "en",
+          "text": "Version"
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.plan.warnings",
+          "locale": "en",
+          "text": "Warnings"
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.plan.widened",
+          "locale": "en",
+          "text": "Widened by this upgrade"
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.registry.title",
+          "locale": "en",
+          "text": "Module registry"
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.registryVersion.title",
+          "locale": "en",
+          "text": "Registry version"
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.resources.deleted",
+          "locale": "en",
+          "text": "Deleted"
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.resources.empty",
+          "locale": "en",
+          "text": "The package wrote no rows."
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.resources.key",
+          "locale": "en",
+          "text": "Key"
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.resources.modified",
+          "locale": "en",
+          "text": "Modified"
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.resources.ownership",
+          "locale": "en",
+          "text": "Ownership"
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.resources.packageUpdate",
+          "locale": "en",
+          "text": "Update waiting"
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.resources.state",
+          "locale": "en",
+          "text": "State"
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.resources.type",
+          "locale": "en",
+          "text": "Type"
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.settings.default",
+          "locale": "en",
+          "text": "default"
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.settings.empty",
+          "locale": "en",
+          "text": "This module defines no settings."
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.settings.resolved",
+          "locale": "en",
+          "text": "resolved"
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.settings.resolvedTitle",
+          "locale": "en",
+          "text": "Resolved settings"
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.settings.save",
+          "locale": "en",
+          "text": "Save"
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.settings.saveFailed",
+          "locale": "en",
+          "text": "The settings were not saved"
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.settings.saved",
+          "locale": "en",
+          "text": "Settings saved."
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.versions.delete",
+          "locale": "en",
+          "text": "Delete"
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.versions.deleteDescription",
+          "locale": "en",
+          "text": "The stored version is removed. An install that uses it blocks the delete."
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.versions.deleteTitle",
+          "locale": "en",
+          "text": "Delete this version?"
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.versions.digests",
+          "locale": "en",
+          "text": "expected {expected}, got {actual}"
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.versions.empty",
+          "locale": "en",
+          "text": "No module versions yet."
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.versions.fetch",
+          "locale": "en",
+          "text": "Fetch a module by URL"
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.versions.fetchButton",
+          "locale": "en",
+          "text": "Fetch"
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.versions.fetchFailed",
+          "locale": "en",
+          "text": "The module could not be fetched."
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.versions.install",
+          "locale": "en",
+          "text": "Install"
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.versions.installed",
+          "locale": "en",
+          "text": "Installed"
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.versions.loadFailed",
+          "locale": "en",
+          "text": "The versions could not be read."
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.versions.reason.blocked",
+          "locale": "en",
+          "text": "the address is not allowed"
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.versions.reason.connect",
+          "locale": "en",
+          "text": "the host is unreachable"
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.versions.reason.redirect",
+          "locale": "en",
+          "text": "the host answered with a redirect"
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.versions.reason.status",
+          "locale": "en",
+          "text": "the host answered with status"
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.versions.reason.timeout",
+          "locale": "en",
+          "text": "the host took too long"
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.versions.reason.tls",
+          "locale": "en",
+          "text": "the host's certificate is not trusted"
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.versions.reason.tooLarge",
+          "locale": "en",
+          "text": "the file is too large"
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.versions.register",
+          "locale": "en",
+          "text": "Register a module by URL"
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.versions.registerButton",
+          "locale": "en",
+          "text": "Register"
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.versions.restore",
+          "locale": "en",
+          "text": "Restore"
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.versions.restoreDescription",
+          "locale": "en",
+          "text": "Tenants can install the version again."
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.versions.restoreTitle",
+          "locale": "en",
+          "text": "Restore this version?"
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.versions.sha256",
+          "locale": "en",
+          "text": "Manifest SHA-256 (optional)"
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.versions.sha256Help",
+          "locale": "en",
+          "text": "When given, the fetched manifest must have this digest."
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.versions.upgrade",
+          "locale": "en",
+          "text": "Upgrade"
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.versions.url",
+          "locale": "en",
+          "text": "Manifest URL"
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.versions.urlHelp",
+          "locale": "en",
+          "text": "The https URL of the module's kn-module.json."
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.versions.withdraw",
+          "locale": "en",
+          "text": "Withdraw"
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.versions.withdrawDescription",
+          "locale": "en",
+          "text": "Tenants can no longer install the version. Installs that use it keep running."
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.versions.withdrawTitle",
+          "locale": "en",
+          "text": "Withdraw this version?"
+        },
+        {
+          "area": "setup",
+          "key": "setup.modules.versions.withdrawn",
+          "locale": "en",
+          "text": "Withdrawn"
+        },
+        {
+          "area": "setup",
+          "key": "setup.viewBuilder.isolatedBinding",
+          "locale": "en",
+          "text": "This block's module can receive what you bind into it"
+        },
+        {
+          "area": "setup",
+          "key": "shell.module.isolatedSource",
+          "locale": "en",
+          "text": "Third-party module · {name} ({moduleId})"
+        },
+        {
+          "area": "setup",
           "key": "shell.setup.all",
           "locale": "en",
           "text": "All"
@@ -29430,6 +31258,810 @@
           "description": "What waits on the caller's decision and what they submitted (kn-dev spec p3/12 C12).",
           "displayName": "Approvals",
           "name": "core.approvals.inbox",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "heading",
+                "kind": "component",
+                "props": {
+                  "title": {
+                    "$message": "setup.modules.list.title"
+                  }
+                },
+                "slots": {},
+                "type": "kn.page-header"
+              },
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "tabs",
+                "kind": "component",
+                "props": {
+                  "label": "Modules",
+                  "tabs": [
+                    {
+                      "label": "Installed",
+                      "value": "installed"
+                    },
+                    {
+                      "label": "Available",
+                      "value": "available"
+                    },
+                    {
+                      "label": "History",
+                      "value": "history"
+                    }
+                  ]
+                },
+                "slots": {
+                  "tab1": [
+                    {
+                      "componentVersion": "1.6.0",
+                      "events": {},
+                      "id": "installed",
+                      "kind": "component",
+                      "props": {
+                        "collection": "tenant-modules",
+                        "columns": [
+                          "name",
+                          "moduleId",
+                          "version",
+                          "status",
+                          "enabled",
+                          "source",
+                          "installedAt"
+                        ],
+                        "defaultSort": "moduleId",
+                        "filters": [
+                          {
+                            "control": "select",
+                            "field": "status",
+                            "label": "Status",
+                            "op": "eq",
+                            "options": [
+                              {
+                                "label": "Any status",
+                                "value": "any"
+                              },
+                              {
+                                "filterValue": "pending",
+                                "label": "Pending",
+                                "value": "pending"
+                              },
+                              {
+                                "filterValue": "active",
+                                "label": "Active",
+                                "value": "active"
+                              },
+                              {
+                                "filterValue": "failed",
+                                "label": "Failed",
+                                "value": "failed"
+                              },
+                              {
+                                "filterValue": "disabled",
+                                "label": "Disabled",
+                                "value": "disabled"
+                              }
+                            ]
+                          }
+                        ],
+                        "routes": {
+                          "detail": "core.modules.detail",
+                          "list": "core.modules"
+                        }
+                      },
+                      "slots": {},
+                      "type": "kn.record-list"
+                    }
+                  ],
+                  "tab2": [
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "available",
+                      "kind": "component",
+                      "props": {
+                        "routes": {
+                          "install": "core.modules.install",
+                          "upgrade": "core.modules.upgrade"
+                        },
+                        "scope": "tenant"
+                      },
+                      "slots": {},
+                      "type": "kn.module-versions"
+                    }
+                  ],
+                  "tab3": [
+                    {
+                      "componentVersion": "1.6.0",
+                      "events": {},
+                      "id": "history",
+                      "kind": "component",
+                      "props": {
+                        "collection": "tenant-module-applies",
+                        "columns": [
+                          "operation",
+                          "moduleId",
+                          "fromVersion",
+                          "toVersion",
+                          "actor",
+                          "createdAt"
+                        ],
+                        "defaultSort": "-createdAt",
+                        "routes": {
+                          "detail": "core.modules.apply",
+                          "list": "core.modules"
+                        }
+                      },
+                      "slots": {},
+                      "type": "kn.record-list"
+                    }
+                  ]
+                },
+                "type": "kn.setup-tabs"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "The tenant's modules: the installs, the versions it may install and the history of changes.",
+          "displayName": "Modules",
+          "name": "core.modules",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "heading",
+                "kind": "component",
+                "props": {
+                  "title": {
+                    "$message": "setup.modules.plan.title"
+                  }
+                },
+                "slots": {},
+                "type": "kn.page-header"
+              },
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "plan",
+                "kind": "component",
+                "props": {
+                  "install": {
+                    "$route": "id"
+                  },
+                  "operation": {
+                    "$route": "operation"
+                  },
+                  "routes": {
+                    "done": "core.modules.detail",
+                    "list": "core.modules"
+                  },
+                  "version": {
+                    "$route": "version"
+                  }
+                },
+                "slots": {},
+                "type": "kn.module-plan"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "The plan of an install, an upgrade or an uninstall, and the consent to it.",
+          "displayName": "Module plan",
+          "name": "core.modules.plan",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "header",
+                "kind": "component",
+                "props": {
+                  "install": {
+                    "$route": "id"
+                  },
+                  "routes": {
+                    "list": "core.modules",
+                    "uninstall": "core.modules.uninstall",
+                    "upgrade": "core.modules.upgrade"
+                  }
+                },
+                "slots": {},
+                "type": "kn.module-header"
+              },
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "tabs",
+                "kind": "component",
+                "props": {
+                  "label": "Module",
+                  "tabs": [
+                    {
+                      "label": "Overview",
+                      "value": "overview"
+                    },
+                    {
+                      "label": "Settings",
+                      "value": "settings"
+                    },
+                    {
+                      "label": "Package",
+                      "value": "package"
+                    },
+                    {
+                      "label": "Activity",
+                      "value": "activity"
+                    }
+                  ]
+                },
+                "slots": {
+                  "tab1": [
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "contents-access",
+                      "kind": "component",
+                      "props": {
+                        "install": {
+                          "$route": "id"
+                        },
+                        "section": "access"
+                      },
+                      "slots": {},
+                      "type": "kn.module-contents"
+                    },
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "contents-actions",
+                      "kind": "component",
+                      "props": {
+                        "install": {
+                          "$route": "id"
+                        },
+                        "section": "actions"
+                      },
+                      "slots": {},
+                      "type": "kn.module-contents"
+                    },
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "contents-jobs",
+                      "kind": "component",
+                      "props": {
+                        "install": {
+                          "$route": "id"
+                        },
+                        "section": "jobs"
+                      },
+                      "slots": {},
+                      "type": "kn.module-contents"
+                    },
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "contents-subscriptions",
+                      "kind": "component",
+                      "props": {
+                        "install": {
+                          "$route": "id"
+                        },
+                        "section": "subscriptions"
+                      },
+                      "slots": {},
+                      "type": "kn.module-contents"
+                    },
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "contents-events",
+                      "kind": "component",
+                      "props": {
+                        "install": {
+                          "$route": "id"
+                        },
+                        "section": "events"
+                      },
+                      "slots": {},
+                      "type": "kn.module-contents"
+                    },
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "contents-routes",
+                      "kind": "component",
+                      "props": {
+                        "install": {
+                          "$route": "id"
+                        },
+                        "section": "routes"
+                      },
+                      "slots": {},
+                      "type": "kn.module-contents"
+                    },
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "contents-ports",
+                      "kind": "component",
+                      "props": {
+                        "install": {
+                          "$route": "id"
+                        },
+                        "section": "ports"
+                      },
+                      "slots": {},
+                      "type": "kn.module-contents"
+                    },
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "contents-extensions",
+                      "kind": "component",
+                      "props": {
+                        "install": {
+                          "$route": "id"
+                        },
+                        "section": "extensions"
+                      },
+                      "slots": {},
+                      "type": "kn.module-contents"
+                    },
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "contents-ui",
+                      "kind": "component",
+                      "props": {
+                        "install": {
+                          "$route": "id"
+                        },
+                        "section": "ui"
+                      },
+                      "slots": {},
+                      "type": "kn.module-contents"
+                    }
+                  ],
+                  "tab2": [
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "settings",
+                      "kind": "component",
+                      "props": {
+                        "install": {
+                          "$route": "id"
+                        }
+                      },
+                      "slots": {},
+                      "type": "kn.module-settings"
+                    }
+                  ],
+                  "tab3": [
+                    {
+                      "componentVersion": "1.0.0",
+                      "events": {},
+                      "id": "resources",
+                      "kind": "component",
+                      "props": {
+                        "install": {
+                          "$route": "id"
+                        },
+                        "routes": {
+                          "item": "core.config.record"
+                        }
+                      },
+                      "slots": {},
+                      "type": "kn.module-resources"
+                    }
+                  ],
+                  "tab4": [
+                    {
+                      "componentVersion": "1.6.0",
+                      "events": {},
+                      "id": "dead-letters",
+                      "kind": "component",
+                      "props": {
+                        "collection": "tenant-module-dead-letters",
+                        "columns": [
+                          "subscription",
+                          "eventType",
+                          "eventId",
+                          "deliveries",
+                          "lastError",
+                          "createdAt"
+                        ],
+                        "defaultSort": "-createdAt",
+                        "fixedFilters": [
+                          {
+                            "field": "tenantModule",
+                            "op": "eq",
+                            "value": {
+                              "$route": "id"
+                            }
+                          }
+                        ],
+                        "routes": {
+                          "detail": "core.modules.dead-letter",
+                          "list": "core.modules.detail"
+                        },
+                        "rowParams": {
+                          "id": "tenantModule",
+                          "letter": "id"
+                        },
+                        "title": "Dead letters"
+                      },
+                      "slots": {},
+                      "type": "kn.record-list"
+                    },
+                    {
+                      "componentVersion": "1.6.0",
+                      "events": {},
+                      "id": "tasks",
+                      "kind": "component",
+                      "props": {
+                        "collection": "module-tasks",
+                        "columns": [
+                          "action",
+                          "status",
+                          "expiresAt",
+                          "lastHeartbeatAt",
+                          "completedAt"
+                        ],
+                        "defaultSort": "-createdAt",
+                        "fixedFilters": [
+                          {
+                            "field": "tenantModule",
+                            "op": "eq",
+                            "value": {
+                              "$route": "id"
+                            }
+                          }
+                        ],
+                        "routes": {
+                          "list": "core.modules.detail"
+                        },
+                        "title": "Tasks"
+                      },
+                      "slots": {},
+                      "type": "kn.record-list"
+                    },
+                    {
+                      "componentVersion": "1.6.0",
+                      "events": {},
+                      "id": "applies",
+                      "kind": "component",
+                      "props": {
+                        "collection": "tenant-module-applies",
+                        "columns": [
+                          "operation",
+                          "moduleId",
+                          "fromVersion",
+                          "toVersion",
+                          "actor",
+                          "createdAt"
+                        ],
+                        "defaultSort": "-createdAt",
+                        "fixedFilters": [
+                          {
+                            "field": "tenantModule",
+                            "op": "eq",
+                            "value": {
+                              "$route": "id"
+                            }
+                          }
+                        ],
+                        "routes": {
+                          "detail": "core.modules.apply",
+                          "list": "core.modules.detail"
+                        },
+                        "title": "Changes"
+                      },
+                      "slots": {},
+                      "type": "kn.record-list"
+                    }
+                  ]
+                },
+                "type": "kn.setup-tabs"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "One installed module: its status and lifecycle, what it declares, its settings, its rows and its activity.",
+          "displayName": "Module",
+          "name": "core.modules.detail",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "record-detail",
+                "kind": "component",
+                "props": {
+                  "collection": "tenant-module-applies",
+                  "id": {
+                    "$route": "id"
+                  },
+                  "routes": {
+                    "list": "core.modules"
+                  }
+                },
+                "slots": {},
+                "type": "kn.record-detail"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "One consent record: what was applied to an install, by whom, and what was consented to.",
+          "displayName": "Module change",
+          "name": "core.modules.apply",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "record-detail",
+                "kind": "component",
+                "props": {
+                  "actions": [
+                    "core.modules.dead-letter-replay",
+                    "core.modules.dead-letter-discard"
+                  ],
+                  "collection": "tenant-module-dead-letters",
+                  "id": {
+                    "$route": "letter"
+                  },
+                  "routes": {
+                    "list": "core.modules.detail"
+                  }
+                },
+                "slots": {},
+                "type": "kn.record-detail"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "One event a module did not take, with replay and discard.",
+          "displayName": "Dead letter",
+          "name": "core.modules.dead-letter",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "heading",
+                "kind": "component",
+                "props": {
+                  "title": {
+                    "$message": "setup.modules.registry.title"
+                  }
+                },
+                "slots": {},
+                "type": "kn.page-header"
+              },
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "versions",
+                "kind": "component",
+                "props": {
+                  "routes": {
+                    "version": "core.module-registry.version"
+                  },
+                  "scope": "platform"
+                },
+                "slots": {},
+                "type": "kn.module-versions"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "The platform registry: the module versions every tenant may install.",
+          "displayName": "Module registry",
+          "name": "core.module-registry",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "heading",
+                "kind": "component",
+                "props": {
+                  "title": {
+                    "$message": "setup.modules.registryVersion.title"
+                  }
+                },
+                "slots": {},
+                "type": "kn.page-header"
+              },
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "contents-files",
+                "kind": "component",
+                "props": {
+                  "scope": "platform",
+                  "section": "files",
+                  "version": {
+                    "$route": "id"
+                  }
+                },
+                "slots": {},
+                "type": "kn.module-contents"
+              },
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "contents-actions",
+                "kind": "component",
+                "props": {
+                  "scope": "platform",
+                  "section": "actions",
+                  "version": {
+                    "$route": "id"
+                  }
+                },
+                "slots": {},
+                "type": "kn.module-contents"
+              },
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "contents-jobs",
+                "kind": "component",
+                "props": {
+                  "scope": "platform",
+                  "section": "jobs",
+                  "version": {
+                    "$route": "id"
+                  }
+                },
+                "slots": {},
+                "type": "kn.module-contents"
+              },
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "contents-subscriptions",
+                "kind": "component",
+                "props": {
+                  "scope": "platform",
+                  "section": "subscriptions",
+                  "version": {
+                    "$route": "id"
+                  }
+                },
+                "slots": {},
+                "type": "kn.module-contents"
+              },
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "contents-routes",
+                "kind": "component",
+                "props": {
+                  "scope": "platform",
+                  "section": "routes",
+                  "version": {
+                    "$route": "id"
+                  }
+                },
+                "slots": {},
+                "type": "kn.module-contents"
+              },
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "contents-ports",
+                "kind": "component",
+                "props": {
+                  "scope": "platform",
+                  "section": "ports",
+                  "version": {
+                    "$route": "id"
+                  }
+                },
+                "slots": {},
+                "type": "kn.module-contents"
+              },
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "contents-extensions",
+                "kind": "component",
+                "props": {
+                  "scope": "platform",
+                  "section": "extensions",
+                  "version": {
+                    "$route": "id"
+                  }
+                },
+                "slots": {},
+                "type": "kn.module-contents"
+              },
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "contents-ui",
+                "kind": "component",
+                "props": {
+                  "scope": "platform",
+                  "section": "ui",
+                  "version": {
+                    "$route": "id"
+                  }
+                },
+                "slots": {},
+                "type": "kn.module-contents"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "One registry version: its files and what it declares.",
+          "displayName": "Registry version",
+          "name": "core.module-registry.version",
           "published": true
         }
       ]

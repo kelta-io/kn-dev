@@ -343,3 +343,51 @@ fn manifest_errors_point_into_the_manifest() {
     );
     assert!(error.errors()[0].get("source").is_none());
 }
+
+/// kn-dev spec p4/09 C14: `package` is never a default attribute, a single read carries it only
+/// when `fields[module-versions]` names it, and a list that names it is refused.
+#[test]
+fn package_is_opt_in_and_by_id_only() {
+    let v = version("acme", "1.0.0", 1);
+    let links = LinkBuilder::new("acme");
+    let document = json!({ "formatVersion": 1, "files": [] });
+
+    // A single read without the name: no `package`, whatever the caller read.
+    let plain = Fields::of(&query("", &ITEM), false).unwrap();
+    assert!(!plain.package());
+    let attributes = resource_by_id(&v, &links, false, &plain, Some(document.clone()))["attributes"].clone();
+    assert!(attributes.get("package").is_none());
+    assert!(attributes.get("manifest").is_some());
+
+    // Named on a single read: the document, beside only the other named attributes.
+    let named = Fields::of(&query("fields[module-versions]=moduleId,package", &ITEM), false).unwrap();
+    assert!(named.package());
+    assert!(!named.manifest());
+    let attributes = resource_by_id(&v, &links, true, &named, Some(document.clone()))["attributes"].clone();
+    assert_eq!(attributes["package"], document);
+    assert_eq!(attributes.as_object().unwrap().len(), 2);
+    // Named, and the version has no stored document: left out, never null.
+    let attributes = resource_by_id(&v, &links, false, &named, None)["attributes"].clone();
+    assert!(attributes.get("package").is_none());
+
+    // A list never serves it, with or without other names.
+    for raw in [
+        "fields[module-versions]=package",
+        "fields[module-versions]=moduleId,package",
+    ] {
+        let error = Fields::of(&query(raw, &LIST), true).unwrap_err();
+        assert_eq!(error.status(), StatusCode::BAD_REQUEST);
+        assert_eq!(error.errors()[0]["code"], kn_jsonapi::INVALID_QUERY);
+        assert_eq!(
+            error.errors()[0].pointer("/source/parameter").and_then(Value::as_str),
+            Some("fields[module-versions]")
+        );
+    }
+    // A list's resource never has the member.
+    let list = Fields::of(&query("", &LIST), true).unwrap();
+    assert!(
+        resource(&v, &links, false, &list)["attributes"]
+            .get("package")
+            .is_none()
+    );
+}

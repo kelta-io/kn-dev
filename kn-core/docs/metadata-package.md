@@ -245,3 +245,23 @@ byte against the pinned kn-shell) and writes the record file from it: one row pe
 order, locale `en`, area `setup`, one row per line. `core_model::package`'s
 `ui_messages_seed_is_the_vendored_copy` fails when the record file is not what the script makes
 from the copy, or when the copy is not canonical (sorted keys, two-space indent, final newline).
+
+## The modules pages
+
+Kn-dev spec p4/09 Annex A seeds the modules screens as rows (`docs/modules.md` → The modules
+pages):
+
+| File | Rows |
+|---|---|
+| `records/ui-setup-categories.json` | `extensions` ("Extensions", icon `puzzle`, `sortOrder` 50) |
+| `records/ui-routes.json` | `core.modules` (`/setup/modules`, hub entry), `core.modules.install`, `.upgrade`, `.uninstall` (one view, `core.modules.plan`, with a literal `operation` parameter), `.detail`, `.apply`, `.dead-letter`: `MANAGE_MODULES`, `VIEW_SETUP`; `core.module-registry` (`/module-registry`, hub entry) and `core.module-registry.version`: `MANAGE_TENANTS` |
+| `records/ui-views.json` | `core.modules` (tabs Installed, Available, History), `core.modules.plan`, `core.modules.detail` (the header, tabs Overview, Settings, Package, Activity), `core.modules.apply`, `core.modules.dead-letter`, `core.module-registry`, `core.module-registry.version` |
+| `records/components.json` | the six `kn.module-*` blocks, the record actions `core.modules.dead-letter-replay` and `-discard` (all `bundle: setup`, `authorPermission: MANAGE_MODULES`) and `kn.record-list` 1.6.0 (a fixed filter bound to `{"$route": …}`): vendored, as every catalog row |
+| `records/ui-messages.json` | the `setup.modules.*` keys, vendored from kn-shell |
+
+The literal-first paths (`/setup/modules/install/:version`, `/setup/modules/applies/:id`) match
+before `/setup/modules/:id`. The detail view's three activity lists are fixed to the install with
+`fixedFilters: [{field: tenantModule, op: eq, value: {"$route": "id"}}]`.
+`core_views::metadata::tests::modules_views_hold_only_catalog_blocks` and
+`core_views::catalog::tests::setup_blocks_have_author_permissions` hold the rows to the catalog,
+and `core_model::ui_routes`' golden file lists the two hub entries.
