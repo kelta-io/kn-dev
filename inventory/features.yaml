@@ -4540,6 +4540,7 @@
     - "kn-acc:ui/tests/auth/forgot-password.spec.ts"
     - "kn-dev:acceptance/identity/tests/admin-reset-delivery.spec.ts"
     - "kn-dev:acceptance/identity/tests/invitation-delivery.spec.ts"
+    - "kn-dev:acceptance/modules/tests/ports.spec.ts"
   notes: |
     Becomes the `notify.send` port in Kelta Next.
     planned: slice p2/07
@@ -4652,6 +4653,7 @@
   tests:
     - "kn-acc:platform/tests/email.spec.ts › Email › a flow's email step sends the mail and logs it as a workflow mail"
     - "kn-dev:acceptance/automation/tests/email-step.spec.ts"
+    - "kn-dev:acceptance/modules/tests/ports.spec.ts"
   notes: |
     Kelta Next (spec p3/10): the `notify.email` port tool of kn-notify's package, run through the module
     tool port (`POST /internal/flow-tools/calls`): a stored `message-templates` key, the recipient, the

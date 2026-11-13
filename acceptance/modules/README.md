@@ -24,7 +24,8 @@ the module namespace, module components in the catalog and the UI manifest, and 
 cases). Slice p4/04's 29 ([`specs/p4/04-invocation.md`](../../specs/p4/04-invocation.md), §6):
 `tests/invocation.spec.ts` (module actions in flows, async tasks, module jobs, settings, credential
 reads and health), below. Slice p4/05's 23 ([`specs/p4/05-module-events.md`](../../specs/p4/05-module-events.md), §6):
-`tests/module-events.spec.ts` (subscriptions, deliveries, dead letters and published events), below. The other slice
+`tests/module-events.spec.ts` (subscriptions, deliveries, dead letters and published events), below. Slice p4/07's 25 ([`specs/p4/07-ports-notify.md`](../../specs/p4/07-ports-notify.md), §6):
+`tests/ports.spec.ts` (ports in the manifest and the plan, the broker, kn-notify on module v2), below. The other slice
 extractors add theirs to `tests/`. The suite is in no gate list:
 earlier phases' gates leave later-phase cases out by rule, and slice p4/15 adds it to
 `acceptance/gate/p4.yaml` (with the gate runner image's `npm ci` of this suite and `env.sh`'s
@@ -215,6 +216,20 @@ routes. The publish cases call `POST /api/module-events` with the token of the `
 and list; none has run, since slice p4/05 is not built. Besides p4/05 they need slices p4/01–p4/04.
 The isolation case needs `TENANT_B_*`, the member case `MEMBER_TOKEN`.
 
+## Ports (slice p4/07)
+
+`tests/ports.spec.ts` installs fixture modules whose manifests declare `provides` and `requires`
+([`support/ports.ts`](support/ports.ts): `publishPorts`, `installPorts`, `portOf`). A port call
+reaches the provider at `{base URL}/ports/{port}/{op}` (spec p4/07 C7), so a case serves that path in
+the provider's space (`servePort`) and reads what arrived with `portCallsOf`; each call is verified
+with `support/module-call.ts`. The requirer calls `POST /api/port-calls` as its principal, with the
+token of its `installed` notice (`principalFor`, `callPort`). The slow-provider case relies on the
+operation's own `timeoutMs` (3000). The kn-notify cases make their own templates (`createTemplate`),
+read kn-notify's email log (`messages`, `message`), and the cap case writes and removes the tenant
+value of `notify.modules.max-sends-per-hour`. They typecheck and list; none has run, since slice
+p4/07 is not built. Besides p4/07 they need slices p4/01–p4/04; the isolation case needs
+`TENANT_B_*`.
+
 ## Inventory rows
 
 Row ids from [`kn-dev/inventory/features.yaml`](https://github.com/kelta-io/kn-dev/blob/main/inventory/features.yaml)
@@ -232,3 +247,4 @@ reads this table as `kn-dev:acceptance/modules/<test>`.
 | `tests/module-routes.spec.ts` | `core.modules.invocation` |
 | `tests/invocation.spec.ts` | `core.modules.invocation` |
 | `tests/module-events.spec.ts` | `core.modules.event-delivery` |
+| `tests/ports.spec.ts` | `notify.internal-email`, `notify.email-alert-action` |
