@@ -5489,7 +5489,7 @@
     - "kn-dev:acceptance/modules/tests/billing.spec.ts"
   notes: |
     finding: zero e2e coverage of billing (ROADMAP gap list); acceptance needs stripe-mock. Security — not auto-merged.
-    planned: slice p4/12
+    built: slice p4/12 (kn-billing v0.1.0 on kn-module: plans, checkout and the portal as module routes with a redirect answer, the Stripe webhook with its ledger, packaged views; kn-core kelta-io/kn-core#248 is not yet in a kn-core release, and its cases have not run).
 
 - id: billing.entitlements-passes
   name: "Entitlements and passes"
@@ -5525,7 +5525,7 @@
     - "harness:BillingModuleScenarioTest#billingEndToEnd"
     - "kn-dev:acceptance/modules/tests/billing.spec.ts"
   notes: |
-    planned: slice p4/12
+    built: slice p4/12 (kn-billing v0.1.0 on kn-module: plans, checkout and the portal as module routes with a redirect answer, the Stripe webhook with its ledger, packaged views; kn-core kelta-io/kn-core#248 is not yet in a kn-core release, and its cases have not run).
     Stripe-signed webhooks reach the module through the platform proxy (`POST /api/modules/webhooks/{tenantId}/{moduleId}`, owned by `core.modules.invocation`); unsigned ones are refused.
 
 - id: billing.legacy-tables

@@ -285,7 +285,8 @@ proxy at `/kn-billing` (spec p4/10 C35), and installs it in tenant A
 address, for the proxy) and `PLATFORM_*`, and skip without them. `stripe-mock` sends no webhooks, so
 a case signs each Stripe event with the credential's `webhookSecret` as Stripe does and posts it to
 the public route. The two redirect-answer cases use a fixture module and need neither. They
-typecheck and list; none has run, since slice p4/12 is not built. Besides p4/12 they need slices
+typecheck and list; none has run yet: slice p4/12 is built (kn-billing `v0.1.0`), but its kn-core
+part is not in a kn-core release and no stack has run them. Besides p4/12 they need slices
 p4/01–p4/06 and p4/10 (kn-billing is built on `kn-module`).
 
 What the cases take from the build (spec p4/12 → As built):
@@ -300,6 +301,16 @@ What the cases take from the build (spec p4/12 → As built):
   and core refused the mock's host, spec C19), and the account page's browser case expects the
   button's error (`module-route-button-error`) and no navigation. kn-billing's own tests prove the
   `200` with a `billing.stripe.com` URL against a scripted Stripe.
+- **The install allows its destructive steps** (`allowDestructive: true`): a new collection with
+  `ownerScope: PORTAL` or `writableBy: module` is an access step, and every access step is
+  destructive (spec p2/31 R18, R21).
+- **The event type is a package row.** The consent case reads the apply record's own `egress`,
+  `credentials` and `capabilities`, and finds `kn-billing.subscription-changed` in `event-types`:
+  the manifest has no `events` member.
+- **The setup page lists `VIEW_SETUP` only and shows no webhook URL** (no catalog block renders a
+  text paragraph; the URL is in kn-billing's README), so its case checks the four tabs and the
+  ledger. Neither billing permission is setup-grade.
+- **The ledger's fields** are `eventType` and `stripeCreatedAt`.
 - **Error copy keys** are `module.kn-billing.error.<CODE with each "_" replaced by "-">`:
   `ui-messages` keys hold no underscore.
 

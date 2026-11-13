@@ -138,8 +138,13 @@ export function installIdOf(applied: ApiResult): string {
 }
 
 /** Installs the stored version `versionId` with consent to its plan; returns the install's id. */
-export async function installVersion(request: APIRequestContext, client: Client, versionId: string): Promise<string> {
-  const { applied } = await planAndApply(request, client, { operation: 'install', versionId });
+export async function installVersion(
+  request: APIRequestContext,
+  client: Client,
+  versionId: string,
+  allowDestructive = false,
+): Promise<string> {
+  const { applied } = await planAndApply(request, client, { operation: 'install', versionId }, allowDestructive);
   return installIdOf(applied);
 }
 
