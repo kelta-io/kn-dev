@@ -288,6 +288,21 @@ the public route. The two redirect-answer cases use a fixture module and need ne
 typecheck and list; none has run, since slice p4/12 is not built. Besides p4/12 they need slices
 p4/01–p4/06 and p4/10 (kn-billing is built on `kn-module`).
 
+What the cases take from the build (spec p4/12 → As built):
+
+- **Setting keys are kebab-case** (`success-path`, `cancel-path`, `portal-return-path`,
+  `webhook-tolerance-seconds`, `ledger-retention-days`): a module setting key holds no upper-case
+  letter, so the settings-write refusal points at `/data/attributes/settings/success-path`.
+- **The portal's `200` is not asserted against the stack.** `stripe-mock` answers a portal session
+  with a URL on a `*.stripe.me` host, never `billing.stripe.com`, which is the only host the
+  `portal-sessions` route declares. So after a checkout completed, the portal case expects core's
+  `502 MODULE_ANSWER_REFUSED` with `meta.route: "portal-sessions"` (the module found the customer
+  and core refused the mock's host, spec C19), and the account page's browser case expects the
+  button's error (`module-route-button-error`) and no navigation. kn-billing's own tests prove the
+  `200` with a `billing.stripe.com` URL against a scripted Stripe.
+- **Error copy keys** are `module.kn-billing.error.<CODE with each "_" replaced by "-">`:
+  `ui-messages` keys hold no underscore.
+
 ## Entitlements and member quotas (slice p4/13)
 
 `tests/entitlements.spec.ts` has two serial groups ([`support/entitlements.ts`](support/entitlements.ts)).
