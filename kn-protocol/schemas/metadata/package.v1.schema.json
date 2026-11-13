@@ -26191,6 +26191,18 @@
         },
         {
           "area": "setup",
+          "key": "setup.viewBuilder.isolatedBinding",
+          "locale": "en",
+          "text": "This block's module can receive what you bind into it"
+        },
+        {
+          "area": "setup",
+          "key": "shell.module.isolatedSource",
+          "locale": "en",
+          "text": "Third-party module · {name} ({moduleId})"
+        },
+        {
+          "area": "setup",
           "key": "shell.setup.all",
           "locale": "en",
           "text": "All"
