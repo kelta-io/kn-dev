@@ -579,7 +579,7 @@ export type ModuleManifest = {
 /**
  * Module version v1 (the module-versions resource)
  *
- * One stored module version as `/api/module-versions` (what a tenant may install: its own versions and the platform registry's) and `/api/admin/module-versions` (the platform registry) answer it (kn-dev spec p4/01 C9, C16, Annex C). A version is a manifest plus the files it pins, fetched once by its manifest's URL through `kn-egress`, every file checked against its digest, and never fetched again. Versions are immutable: every attribute is read-only except `withdrawn` on `/api/admin/module-versions/{id}` (`400 immutable` at any other attribute's pointer). `source` says where it lives: `platform` (the registry) or `tenant` (the tenant's own store, seen only by that tenant). `origin` says how it got there: `distribution` (seeded by `kn migrate`; `url` and `baseUrl` null; `PATCH` and `DELETE` are `409 MODULE_VERSION_READ_ONLY`), `registered` (the platform operator, by URL) or `fetched` (a tenant admin, by URL). A list leaves `manifest` out unless `fields[module-versions]` names it.
+ * One stored module version as `/api/module-versions` (what a tenant may install: its own versions and the platform registry's) and `/api/admin/module-versions` (the platform registry) answer it (kn-dev spec p4/01 C9, C16, Annex C). A version is a manifest plus the files it pins, fetched once by its manifest's URL through `kn-egress`, every file checked against its digest, and never fetched again. Versions are immutable: every attribute is read-only except `withdrawn` on `/api/admin/module-versions/{id}` (`400 immutable` at any other attribute's pointer). `source` says where it lives: `platform` (the registry) or `tenant` (the tenant's own store, seen only by that tenant). `origin` says how it got there: `distribution` (seeded by `kn migrate`; `url` and `baseUrl` null; `PATCH` and `DELETE` are `409 MODULE_VERSION_READ_ONLY`), `registered` (the platform operator, by URL) or `fetched` (a tenant admin, by URL). A list leaves `manifest` out unless `fields[module-versions]` names it. `package`, the stored package document, is served only on a single read that names it in `fields[module-versions]` (kn-dev spec p4/09 C14).
  *
  * Source: `schemas/module/module-version.v1.schema.json`.
  */
@@ -2966,6 +2966,8 @@ export type ModuleVersionAttributes = {
   createdAt: string;
   /** The manifest as fetched. Only when `fields[module-versions]` asks for it on a list; always on a single read. */
   manifest?: ModuleManifest;
+  /** The stored package document (kn-dev spec p4/01 C8), as fetched (kn-dev spec p4/09 C14). Only on a single read (`GET /api/module-versions/{id}`, `GET /api/admin/module-versions/{id}`) whose `fields[module-versions]` names it; a list that names it is `400 INVALID_QUERY` at `fields[module-versions]`, since one document is up to `modules.package.max-bytes`. */
+  package?: unknown;
 };
 
 /** Source: `schemas/module/module-version.v1.schema.json#/$defs/create`. */

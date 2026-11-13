@@ -34,7 +34,7 @@ paths:
       - { name: 'filter[moduleId]', in: query, required: false, schema: { type: string }, description: 'One module id or a comma-separated list.' }
       - { name: 'filter[source]', in: query, required: false, schema: { enum: [tenant, platform] } }
       - { name: 'filter[tier]', in: query, required: false, schema: { enum: [system, platform, tenant] } }
-      - { name: 'fields[module-versions]', in: query, required: false, schema: { type: string }, description: 'A sparse fieldset; `manifest` is left out unless it is named. An unknown name is `400 INVALID_QUERY`.' }
+      - { name: 'fields[module-versions]', in: query, required: false, schema: { type: string }, description: 'A sparse fieldset; `manifest` is left out unless it is named. An unknown name is `400 INVALID_QUERY`. `package` is served by id only: naming it here is `400 INVALID_QUERY` at `fields[module-versions]` (kn-dev spec p4/09 C14).' }
       - { name: sort, in: query, required: false, schema: { enum: [createdAt, -createdAt] }, description: 'Default: by `moduleId`, then semantic version descending.' }
       - $ref: ../common/jsonapi.yaml#/components/parameters/pageNumber
       - $ref: ../common/jsonapi.yaml#/components/parameters/pageSize
@@ -121,7 +121,7 @@ paths:
       description: Needs `VIEW_SETUP`. Another tenant's version is `404`.
       parameters:
       - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
-      - { name: 'fields[module-versions]', in: query, required: false, schema: { type: string }, description: 'A sparse fieldset; without it the resource carries `manifest`.' }
+      - { name: 'fields[module-versions]', in: query, required: false, schema: { type: string }, description: 'A sparse fieldset; without it the resource carries `manifest`. `package` (the stored package document, kn-dev spec p4/09 C14) is left out unless it is named, and is read under the same admission as the version.' }
       responses:
         '200':
           description: The version.
@@ -167,7 +167,7 @@ paths:
       - { name: 'filter[source]', in: query, required: false, schema: { enum: [platform] }, description: 'Every registry version is `platform`.' }
       - { name: 'filter[tier]', in: query, required: false, schema: { enum: [system, platform, tenant] } }
       - { name: 'filter[withdrawn]', in: query, required: false, schema: { enum: ['true', 'false'] } }
-      - { name: 'fields[module-versions]', in: query, required: false, schema: { type: string }, description: 'A sparse fieldset; `manifest` is left out unless it is named.' }
+      - { name: 'fields[module-versions]', in: query, required: false, schema: { type: string }, description: 'A sparse fieldset; `manifest` is left out unless it is named. `package` is served by id only: naming it here is `400 INVALID_QUERY` at `fields[module-versions]` (kn-dev spec p4/09 C14).' }
       - { name: sort, in: query, required: false, schema: { enum: [createdAt, -createdAt] }, description: 'Default: by `moduleId`, then semantic version descending.' }
       - $ref: ../common/jsonapi.yaml#/components/parameters/pageNumber
       - $ref: ../common/jsonapi.yaml#/components/parameters/pageSize
@@ -262,7 +262,7 @@ paths:
       summary: One registry version.
       parameters:
       - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
-      - { name: 'fields[module-versions]', in: query, required: false, schema: { type: string }, description: 'A sparse fieldset; without it the resource carries `manifest`.' }
+      - { name: 'fields[module-versions]', in: query, required: false, schema: { type: string }, description: 'A sparse fieldset; without it the resource carries `manifest`. `package` (the stored package document, kn-dev spec p4/09 C14) is left out unless it is named, and is read under the same admission as the version.' }
       responses:
         '200':
           description: The version.
