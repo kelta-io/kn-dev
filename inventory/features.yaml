@@ -5485,6 +5485,7 @@
     - ".claude/docs/specs/_archive/consumer-alerting/1-portal-billing.md"
   tests:
     - "harness:BillingModuleScenarioTest#billingEndToEnd"
+    - "kn-dev:acceptance/modules/tests/billing.spec.ts"
   notes: |
     finding: zero e2e coverage of billing (ROADMAP gap list); acceptance needs stripe-mock. Security — not auto-merged.
     planned: slice p4/12
@@ -5502,6 +5503,7 @@
   docs: []
   tests:
     - "harness:BillingModuleScenarioTest#billingEndToEnd"
+    - "kn-dev:acceptance/modules/tests/entitlements.spec.ts"
   notes: |
     Actions `resolve-entitlements` and `expire-passes` (hourly module schedule) and the wildcard before-create quota hook of `module:kelta-billing`.
     The JAR-era findings (uncached entitlements, `appliesTo=PORTAL` rules skipped) are fixed in the Rust module (per-tenant TTL caches; portal rules hold for portal members).
@@ -5520,6 +5522,7 @@
   docs: []
   tests:
     - "harness:BillingModuleScenarioTest#billingEndToEnd"
+    - "kn-dev:acceptance/modules/tests/billing.spec.ts"
   notes: |
     planned: slice p4/12
     Stripe-signed webhooks reach the module through the platform proxy (`POST /api/modules/webhooks/{tenantId}/{moduleId}`, owned by `core.modules.invocation`); unsigned ones are refused.
