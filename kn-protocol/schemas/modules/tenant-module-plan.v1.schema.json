@@ -311,12 +311,30 @@
         },
         {
           "type": "object",
-          "required": ["sha256", "runs"],
+          "required": ["sha256", "runs", "components", "disclosure"],
           "additionalProperties": false,
-          "description": "A tenant version's UI: isolated in a sandboxed frame (slice p4/14). Until then its `ui` is the blocker `MODULE_CAPABILITY_UNSUPPORTED` at `/ui`.",
+          "description": "(kn-dev spec p4/14 C17) A tenant version's UI: each placed block runs in a sandboxed frame on the isolated origin, behind the `ui-bridge.v1` message bridge, never as the person. While isolated UI is off the plan holds the blocker `MODULE_UI_ISOLATION_UNAVAILABLE` at `/ui`. An upgrade to a version whose UI digest differs sets `sha256` to the new digest and lists a `ui` widening; `runs` never changes inside one upgrade.",
           "properties": {
-            "sha256": { "$ref": "#/$defs/sha256", "description": "The UI manifest's digest." },
-            "runs": { "const": "isolated" }
+            "sha256": { "$ref": "#/$defs/sha256", "description": "The UI manifest's digest (`uiSha256`)." },
+            "runs": { "const": "isolated" },
+            "components": {
+              "type": "array",
+              "description": "Each `components` item of the package, in key order. An isolated version places blocks only, in views and slot assignments (I1, I2).",
+              "items": {
+                "type": "object",
+                "required": ["key", "displayName", "placements"],
+                "additionalProperties": false,
+                "properties": {
+                  "key": { "type": "string", "maxLength": 200 },
+                  "displayName": { "type": "string", "maxLength": 200 },
+                  "placements": { "type": "array", "items": { "enum": ["view", "slot"] } }
+                }
+              }
+            },
+            "disclosure": {
+              "const": "This module's screens run in a sealed frame, apart from your session. They see only what a view passes them, and whatever a view passes them can reach the module's server. They can call this module's own routes as the person using them. Their code is public: anyone with its address can download it.",
+              "description": "What isolated code can reach, in words (kn-dev spec p4/14 C17, T6, T11)."
+            }
           }
         },
         { "type": "null" }

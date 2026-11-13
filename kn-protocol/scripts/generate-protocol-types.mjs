@@ -79,6 +79,7 @@ const TYPES = [
   ['ViewEffectiveLimits', 'schemas/ui/view-render.v1.schema.json', '/$defs/effectiveLimits'],
   ['ViewDiagnostic', 'schemas/ui/view-validation.v1.schema.json', '/$defs/diagnostic'],
   ['UiBundleManifest', 'schemas/ui/ui-bundle-manifest.v1.schema.json', ''],
+  ['UiBridgeMessage', 'schemas/ui/ui-bridge.v1.schema.json', ''],
   ['ModuleManifest', 'schemas/module/manifest.v2.schema.json', ''],
   ['ModuleVersion', 'schemas/module/module-version.v1.schema.json', ''],
   ['ModuleRoutesFile', 'schemas/module/module-routes.v1.schema.json', ''],
