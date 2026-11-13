@@ -16,6 +16,7 @@ import { createTokenChanges } from '../auth/tokenChanges.ts';
 import { type SignedInSessionDeps, useSignedInSession } from '../auth/useSignedInSession.ts';
 import { BUNDLE_MAP, SHARED_MODULES } from '../boot/bundleMap.ts';
 import { createBundleLoader, createModuleLoader } from '../boot/bundles.ts';
+import { createIsolatedRefs, partitionRefs } from '../boot/isolated/refs.ts';
 import { reloadManifest } from '../boot/loads.ts';
 import type { BootState } from '../boot/machine.ts';
 import { MODULE_SURFACE } from '../boot/moduleSurface.ts';
@@ -110,8 +111,20 @@ export function Workspace({
       ...BUNDLE_MAP.flatMap((bundle) => Object.keys(bundle.exposes)),
     ]);
     const loader = createModuleLoader(MODULE_SURFACE, firstParty, deps.bundles);
-    loader.setRefs(state.loads.moduleBundles);
-    return loader;
+    // The isolated refs (kn-dev spec p4/14 C10): IL6 takes a module id named by both members, or
+    // twice, out of both before either reads its list.
+    const isolated = createIsolatedRefs({
+      origin: deps.origin,
+      issuerOrigin: new URL(config.issuerBase).origin,
+      slug,
+      firstParty,
+    });
+    const apply = (moduleBundles: readonly unknown[], isolatedModules: readonly unknown[]): void => {
+      loader.setRefs(partitionRefs(moduleBundles, isolatedModules).moduleBundles);
+      isolated.setRefs(isolatedModules, moduleBundles);
+    };
+    apply(state.loads.moduleBundles, state.loads.isolatedModules);
+    return { loader, isolated, apply };
   });
 
   const watcher = useMemo(
@@ -120,7 +133,7 @@ export function Workspace({
         version: state.loads.version,
         read: (known) => reloadManifest(client, known, state.loads.safeMode),
         apply: (change) => {
-          modules.setRefs(change.moduleBundles);
+          modules.apply(change.moduleBundles, change.isolatedModules);
           setLoads((current) => ({ ...current, ...change }));
         },
         recheckMs: () => recheckMs(state.loads.settings),
@@ -179,7 +192,12 @@ export function Workspace({
       },
       now: deps.now,
       signOut: () => void signOut(config, slug, deps),
-      modules: { loader: modules, recheck: watcher.recheck, reload: deps.bundles.reload },
+      modules: {
+        loader: modules.loader,
+        isolated: modules.isolated,
+        recheck: watcher.recheck,
+        reload: deps.bundles.reload,
+      },
     }),
     [config, workspace, loads, slug, deps, session, catalog, modules, watcher],
   );

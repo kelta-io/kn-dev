@@ -8,10 +8,12 @@ import { act, screen, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type BundleManifest, createModuleLoader, type ModuleSurface } from '../boot/bundles.ts';
+import { createIsolatedRefs } from '../boot/isolated/refs.ts';
 import { RecordDetailPage } from '../pages/blocks.tsx';
 import { actionKeysIn, ModuleRecordActions } from '../router/recordActions.tsx';
 import type { ModuleHost } from '../shell/context.tsx';
 import { SlotItem } from '../slots/slots.tsx';
+import { SLUG } from '../testing/fakes.ts';
 import { renderWithShell } from '../testing/shell.tsx';
 import { type ModuleComponentProps, ModuleViewBlocks, withModuleBlocks } from './moduleBlocks.tsx';
 
@@ -377,5 +379,100 @@ describe('the module loader reaches every runtime and record page (kn-dev spec p
       { modules: t.host },
     );
     await waitFor(() => expect(screen.getByTestId('actions')).toHaveTextContent('acc-example.resend'));
+  });
+});
+
+describe('isolated keys (kn-dev spec p4/14 C10, C11)', () => {
+  const ISOLATED_ORIGIN = 'https://kelta-modules.example';
+  const isolatedResource = {
+    type: 'ui-isolated-modules',
+    id: '0193f5b0-1c2d-7e3f-8a4b-5c6d7e8f9a0d',
+    attributes: {
+      moduleId: 'acc-frame',
+      version: '1.0.0',
+      name: 'Frame module',
+      frames: `${ISOLATED_ORIGIN}/${SLUG}/module-ui/acc-frame/${'c'.repeat(64)}/frames/`,
+      exposes: {
+        'acc-frame.chart': {
+          kind: 'block',
+          contract: {
+            version: '1.0.0',
+            props: { type: 'object', additionalProperties: false, properties: { label: { type: 'string' } } },
+            slots: [],
+            events: [],
+          },
+        },
+      },
+    },
+  };
+
+  function isolatedHost() {
+    const t = moduleHost();
+    const isolated = createIsolatedRefs({
+      origin: ORIGIN,
+      issuerOrigin: 'https://auth.example',
+      slug: SLUG,
+      firstParty: new Set(),
+    });
+    isolated.setRefs([isolatedResource], [resource()]);
+    return { ...t, isolated, host: { ...t.host, isolated } as ModuleHost };
+  }
+
+  it('an isolated key resolves to the frame element and is checked against its contract', async () => {
+    const t = isolatedHost();
+    renderWithShell(
+      <Page
+        admitted={view([
+          HEADING,
+          node('chart', 'acc-frame.chart', { label: 'Revenue' }),
+          node('bad', 'acc-frame.chart', { size: 'l' }),
+        ])}
+      />,
+      { modules: t.host },
+    );
+    const frame = await screen.findByTestId('view-node-chart-module-frame');
+    expect(frame.tagName).toBe('IFRAME');
+    expect(frame.getAttribute('sandbox')).toBe('allow-scripts');
+    expect(screen.getByTestId('view-node-chart-module-source')).toHaveTextContent(
+      'Third-party module · Frame module (acc-frame)',
+    );
+    expect(screen.getByTestId('view-node-bad-error')).toBeInTheDocument();
+  });
+
+  it('no request to the isolated origin from the shell: no fetch, preload or import()', async () => {
+    const t = isolatedHost();
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    renderWithShell(<Page admitted={view([node('chart', 'acc-frame.chart', { label: 'x' })])} />, {
+      modules: t.host,
+    });
+    await screen.findByTestId('view-node-chart-module-frame');
+    expect(t.fetchImpl).not.toHaveBeenCalled();
+    expect(t.importModule).not.toHaveBeenCalled();
+    expect(fetchSpy.mock.calls.some(([input]) => String(input).startsWith(ISOLATED_ORIGIN))).toBe(false);
+    expect(document.head.querySelector(`link[href^="${ISOLATED_ORIGIN}"]`)).toBeNull();
+  });
+
+  it('a record action key of an isolated module is no record action, and a key it does not expose is unavailable without Retry', async () => {
+    const t = isolatedHost();
+    const detail = node('detail', 'kn.record-detail', {
+      collection: 'accounts',
+      id: '1',
+      actions: ['acc-frame.chart'],
+    });
+    renderWithShell(<ModuleViewBlocks view={view([detail])}>{() => <Probe />}</ModuleViewBlocks>, {
+      modules: t.host,
+    });
+    await waitFor(() => expect(screen.getByTestId('actions')).toHaveTextContent(''));
+    expect(screen.getByTestId('actions').textContent).not.toContain('acc-frame');
+    renderWithShell(<Page admitted={view([node('act', 'acc-frame.resend', {})])} />, { modules: t.host });
+    expect(await screen.findByTestId('view-node-act-module-unavailable')).toBeInTheDocument();
+    expect(screen.queryByTestId('view-node-act-module-retry')).not.toBeInTheDocument();
+  });
+
+  it('a module ref and an isolated ref never share a key: the isolated store keeps its own', () => {
+    const t = isolatedHost();
+    const registry = withModuleBlocks(createViewRegistry(), [CARD, node('chart', 'acc-frame.chart')], t.host);
+    expect(registry.get('acc-example.plan-card')?.Component).not.toBe(registry.get('acc-frame.chart')?.Component);
+    expect(registry.get('acc-frame.chart')?.slots).toEqual([]);
   });
 });

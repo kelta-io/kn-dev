@@ -56,6 +56,52 @@ this image. The chain:
    `react-router`. The `Kn-Script-Hashes` include holds the whole map's hash. B4 checks the scope,
    B16 the module facades' bytes (outside B5's end-user graph).
 
+## Isolated module UI (kn-dev spec p4/14)
+
+A module a tenant admin installed by URL (a tenant version) never runs on the app origin. Its UI
+runs in a sandboxed frame on the **isolated origin** (`edge.isolated-ui.origin`, served by kn-core
+through the edge's isolated host), and reaches the shell only through the message bridge
+`ui-bridge.v1`. Nothing of the frame enters the shell's module graph (C11): the shell never
+fetches, preloads or imports an isolated file and never adds the isolated origin to an import map.
+
+1. **Refs** (C10, `src/boot/isolated/refs.ts`): the manifest's `isolatedModules` (included
+   `ui-isolated-modules`: `moduleId`, `version`, `name`, `frames`, `exposes`), replaced at each
+   re-read. IL1 (module id grammar, not reserved), IL2 (`frames` is absolute, `https` or loopback
+   `http`, on neither `location.origin` nor the issuer's origin, at exactly
+   `/<slug>/module-ui/<moduleId>/<64 hex>/frames/`, no query, fragment or userinfo), IL3 (keys
+   start with `<moduleId>.`, kind `block` only), IL4 (`slots: []`), IL5 (no first-party key) and
+   IL6 (a module id in `moduleBundles` and `isolatedModules`, or twice, refuses every ref of it in
+   both: `partitionRefs`, applied in `Workspace` before either list is read). A refusal is logged
+   once per check, never with a value.
+2. **Resolution** (`src/views/moduleBlocks.tsx`, step 3): a key whose first segment is an
+   isolated ref's `moduleId` resolves to an entry with the ref's contract and the frame element as
+   its component. An isolated key is never a record action (IL3 admits blocks only).
+3. **The frame** (C12, C18, `src/boot/isolated/IsolatedBlock.tsx`): the attribution line
+   `view-node-<id>-module-source` ("Third-party module · {name} ({moduleId})",
+   `shell.module.isolatedSource`, sticky, outside the frame), then `<iframe>` with exactly `src`
+   (`frames` + `encodeURIComponent(key)` + `.html`), `sandbox="allow-scripts"`,
+   `referrerpolicy="no-referrer"`, `title`, `data-testid="view-node-<id>-module-frame"`, `class` and
+   the height (`150px` until the first `resize`). A bridge that ends shows
+   `view-node-<id>-module-unavailable` with Retry, which inserts a new element; the ref leaving
+   shows it without Retry; at most 32 frames per page (`IsolatedRefs.claimFrame`).
+4. **The bridge** (C13, C14, C16, `src/boot/isolated/bridge.ts`): the first exact `hello` from the
+   element's `contentWindow` with origin `"null"`, before its second `load`, gets `connect` with one
+   `MessageChannel` port, then `init`; any second `load` ends the bridge, and no window message is
+   read after `connect`. Each port message is checked against `ui-bridge.v1` and Annex B's limits
+   (`BRIDGE_LIMITS` from `@kn/shell-api/isolated`): `resize` clamped and 30/s, `emit` declared
+   events only and 20/s (to the node's `on` handler), `navigate` to `<moduleId>.` routes of the
+   route table with the person's focus in the frame, one per focus. `bridge.test.ts` runs
+   kn-protocol's vectors (vendored in `@kn/sdk`'s `src/schemas/`).
+5. **Calls** (C15, `src/boot/isolated/calls.ts`): the path grammar first (`BRIDGE_NOT_ALLOWED`),
+   then `@kn/sdk`'s `moduleRoute` on `/{slug}/modules/<ref's moduleId>[path]`, at most four in
+   flight; the reply carries the status (a module's `401` too), `content-type`,
+   `content-disposition`, `content-language`, `retry-after` and the body as an `ArrayBuffer`. A
+   `cancel` aborts the call, and neither gets a reply.
+6. **The view builder** (C17, `mfe/setup/src/blocks/builder/IsolatedBindingNotice.tsx`): beside an
+   isolated block's props, "This block's module can receive what you bind into it"
+   (`setup.viewBuilder.isolatedBinding`); the builder reads the isolated keys from
+   `GET /api/ui/manifest`.
+
 ## Who sees what
 
 `GET /api/ui/manifest` (kn-core) lists only the routes the caller may open, and only the setup

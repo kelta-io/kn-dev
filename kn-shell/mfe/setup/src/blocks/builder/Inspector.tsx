@@ -11,6 +11,7 @@ import { BindingEditor, emptyBinding, isBinding, isMessage } from './Binding.tsx
 import { intoPlace } from './Canvas.tsx';
 import { useBuilder, useBuilderStore } from './context.tsx';
 import { descriptorOf } from './edits.ts';
+import { IsolatedBindingNotice } from './IsolatedBindingNotice.tsx';
 import {
   type BuilderNode,
   type ComponentNode,
@@ -250,6 +251,7 @@ function ComponentProps({ node }: { readonly node: ComponentNode }): ReactNode {
   }
   return (
     <>
+      <IsolatedBindingNotice node={node} />
       <JsonSchemaForm
         schema={schema as FormSchema}
         idPrefix={`builder-prop-${node.id}`}

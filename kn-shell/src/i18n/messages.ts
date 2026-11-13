@@ -91,6 +91,7 @@ export const shellMessages = {
   'shell.bundle.home': 'Go to the home page',
   'shell.module.unavailable': 'This part of the page is not available right now.',
   'shell.module.retry': 'Retry',
+  'shell.module.isolatedSource': 'Third-party module · {name} ({moduleId})',
   'shell.notFound.home': 'Go to the home page',
   'shell.slot.unknown': "This item names the component '{key}', which this version does not have.",
   'shell.slot.failed': 'This item could not be shown.',

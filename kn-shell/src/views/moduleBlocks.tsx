@@ -1,7 +1,9 @@
 // Module keys in views (kn-dev spec p4/08 C10; a security path: key-to-ref resolution). A view
 // node's type resolves in this order: (1) the shell's compiled table and registry (`kn.*`,
-// `shell.*`), (2) first-party bundles under spec p2/41's setup rules, (3) a module ref, only for a
-// key whose first segment is that ref's `moduleId`. A module key becomes a registry entry made from
+// `shell.*`), (2) first-party bundles under spec p2/41's setup rules, (3) a module ref or an
+// isolated ref (kn-dev spec p4/14 C10), only for a key whose first segment is that ref's
+// `moduleId`. An isolated key's component is the frame element (`boot/isolated/IsolatedBlock.tsx`),
+// checked against the ref's contract like any module block; it never enters the module loader. A module key becomes a registry entry made from
 // its ref: the ref's contract, `bundle: null`, and a component that loads the module's code on its
 // first render, never before. A failure is that node's alone (`view-node-<id>-module-unavailable`,
 // with Retry); a key whose owner is not first-party and that no ref exposes shows the same status
@@ -19,12 +21,15 @@ import {
   type ViewRegistry,
   type ViewRegistryEntry,
 } from '@kn/blocks/view-runtime';
-import { Button, Skeleton, useT } from '@kn/ui';
+import { Skeleton } from '@kn/ui';
 import { type ComponentType, type ReactNode, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { FIRST_PARTY_OWNERS, type ModuleLoader, type ModuleRef } from '../boot/bundles.ts';
+import { isolatedBlock } from '../boot/isolated/IsolatedBlock.tsx';
+import type { IsolatedRef, IsolatedRefs } from '../boot/isolated/refs.ts';
 import { nodeTypes, propStrings } from '../pages/viewBlocks.ts';
 import { WithRecordActions } from '../router/recordActions.tsx';
 import { type ModuleHost, useShell } from '../shell/context.tsx';
+import { ModuleUnavailable } from './ModuleUnavailable.tsx';
 
 /** What a module block's component gets: the runtime's props without the record form's controls. */
 export type ModuleComponentProps = Omit<ViewComponentProps, 'form'>;
@@ -39,35 +44,16 @@ export function useModuleRefs(loader: ModuleLoader | undefined): readonly Module
   return useSyncExternalStore(loader?.subscribe ?? noSubscription, () => loader?.refs() ?? NO_REFS);
 }
 
+const NO_ISOLATED: readonly IsolatedRef[] = [];
+
+/** The accepted isolated refs (kn-dev spec p4/14 C10), re-read on each change. */
+export function useIsolatedRefs(refs: IsolatedRefs | undefined): readonly IsolatedRef[] {
+  return useSyncExternalStore(refs?.subscribe ?? noSubscription, () => refs?.refs() ?? NO_ISOLATED);
+}
+
 /** Whether `key`'s first segment is a first-party owner (`kn`, `shell`, `core`). */
 export function isFirstPartyKey(key: string): boolean {
   return FIRST_PARTY_OWNERS.has(key.split('.')[0] ?? '');
-}
-
-function ModuleUnavailable({
-  testId,
-  onRetry,
-  retrying = false,
-}: {
-  readonly testId: string;
-  readonly onRetry?: () => void;
-  readonly retrying?: boolean;
-}): ReactNode {
-  const t = useT();
-  return (
-    <div
-      role="status"
-      data-testid={`${testId}-module-unavailable`}
-      className="flex flex-wrap items-center gap-2 rounded border border-border p-2 text-sm text-muted-foreground"
-    >
-      <span>{t('shell.module.unavailable')}</span>
-      {onRetry === undefined ? null : (
-        <Button testId={`${testId}-module-retry`} size="sm" variant="secondary" disabled={retrying} onClick={onRetry}>
-          {t('shell.module.retry')}
-        </Button>
-      )}
-    </div>
-  );
 }
 
 type BlockState =
@@ -132,6 +118,29 @@ function blockFor(host: ModuleHost, ref: ModuleRef, key: string): ComponentType<
   let component = byRef.get(id);
   if (component === undefined) {
     component = moduleBlock(host, ref, key);
+    byRef.set(id, component);
+  }
+  return component;
+}
+
+/** Each isolated store's components by ref and key, as `blockFor`. */
+const FRAMES = new WeakMap<IsolatedRefs, Map<string, ComponentType<ViewComponentProps>>>();
+
+function isolatedFor(
+  host: ModuleHost,
+  refs: IsolatedRefs,
+  ref: IsolatedRef,
+  key: string,
+): ComponentType<ViewComponentProps> {
+  let byRef = FRAMES.get(refs);
+  if (byRef === undefined) {
+    byRef = new Map();
+    FRAMES.set(refs, byRef);
+  }
+  const id = `${JSON.stringify(ref)}\n${key}`;
+  let component = byRef.get(id);
+  if (component === undefined) {
+    component = isolatedBlock(host, refs, ref, key);
     byRef.set(id, component);
   }
   return component;
@@ -204,7 +213,20 @@ export function withModuleBlocks(base: ViewRegistry, nodes: unknown, host: Modul
     }
     const ref = host.loader.refFor(key);
     const expose = ref?.exposes[key];
-    if (ref !== undefined && expose?.kind === 'block') {
+    // Step (3) holds both kinds of ref (kn-dev spec p4/14 C10): IL6 keeps a module id in one of them.
+    const isolated = ref === undefined ? host.isolated?.refFor(key) : undefined;
+    const isolatedExpose = isolated?.exposes[key];
+    if (host.isolated !== undefined && isolated !== undefined && isolatedExpose !== undefined) {
+      extra.push({
+        key,
+        version: isolatedExpose.contract.version,
+        props: isolatedExpose.contract.props as ValueSchema,
+        slots: [],
+        events: isolatedExpose.contract.events,
+        bundle: null,
+        Component: isolatedFor(host, host.isolated, isolated, key),
+      });
+    } else if (ref !== undefined && expose?.kind === 'block') {
       extra.push({
         key,
         version: expose.contract.version,
@@ -231,10 +253,11 @@ const compiledTable = (): ViewRegistry => {
 export function useModuleRegistry(view: AdmittedView, base?: ViewRegistry): ViewRegistry {
   const { modules } = useShell();
   const refs = useModuleRefs(modules?.loader);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `refs` is what a manifest re-read changes.
+  const isolated = useIsolatedRefs(modules?.isolated);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `refs` and `isolated` are what a manifest re-read changes.
   return useMemo(
     () => withModuleBlocks(base ?? compiledTable(), view.definition.nodes, modules),
-    [base, view, modules, refs],
+    [base, view, modules, refs, isolated],
   );
 }
 

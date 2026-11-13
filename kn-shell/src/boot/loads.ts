@@ -96,6 +96,11 @@ export interface SignedInLoads {
    * module loader (`boot/bundles.ts`) accepts each only after L1–L6.
    */
   readonly moduleBundles: readonly unknown[];
+  /**
+   * The manifest's `ui-isolated-modules` resources, in its order (kn-dev spec p4/14 C9), unread:
+   * `boot/isolated/refs.ts` accepts each only after IL1–IL6.
+   */
+  readonly isolatedModules: readonly unknown[];
   /** The hash of the caller's message catalog (kn-dev spec p2/41): it moves with any copy change. */
   readonly messagesVersion: string | null;
   /**
@@ -271,6 +276,7 @@ export function readUiManifest(document: unknown): {
   readonly slotAssignments: UiSlotRow[];
   readonly theme: UiTheme | null;
   readonly moduleBundles: readonly unknown[];
+  readonly isolatedModules: readonly unknown[];
   readonly messagesVersion: string | null;
   readonly safeModeAvailable: boolean;
   readonly managedByGit: ManagedByGit;
@@ -310,6 +316,7 @@ export function readUiManifest(document: unknown): {
     // A malformed theme is the built-in one: the shell applies a theme whole or not at all.
     theme: theme === undefined ? null : toTheme(theme.attributes),
     moduleBundles: related('moduleBundles', 'ui-module-bundles'),
+    isolatedModules: related('isolatedModules', 'ui-isolated-modules'),
     messagesVersion: str(attributes.messagesVersion),
     safeModeAvailable: attributes.safeModeAvailable === true,
     managedByGit: managedByGitOf(attributes.managedByGit),

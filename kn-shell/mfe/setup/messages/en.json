@@ -1198,6 +1198,8 @@
   "setup.modules.versions.withdrawDescription": "Tenants can no longer install the version. Installs that use it keep running.",
   "setup.modules.versions.withdrawTitle": "Withdraw this version?",
   "setup.modules.versions.withdrawn": "Withdrawn",
+  "setup.viewBuilder.isolatedBinding": "This block's module can receive what you bind into it",
+  "shell.module.isolatedSource": "Third-party module · {name} ({moduleId})",
   "shell.setup.all": "All",
   "shell.setup.clear": "Clear",
   "shell.setup.count": "{count}",

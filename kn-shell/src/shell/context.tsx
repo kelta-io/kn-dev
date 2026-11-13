@@ -7,6 +7,8 @@ import type { IssuerClient } from '../auth/issuerClient.ts';
 import type { PageNavigation } from '../auth/navigation.ts';
 import type { ModuleLoader } from '../boot/bundles.ts';
 import type { ShellConfig } from '../boot/config.ts';
+import type { BridgeDeps } from '../boot/isolated/bridge.ts';
+import type { IsolatedRefs } from '../boot/isolated/refs.ts';
 import type { ManagedByGit, Principal, UiMenuRow, UiSetupCategoryRow, UiSlotRow } from '../boot/loads.ts';
 import type { Workspace } from '../boot/machine.ts';
 import type { ApiFactory } from '../boot/ports.ts';
@@ -70,6 +72,13 @@ export interface ModuleHost {
   readonly recheck: () => Promise<void>;
   /** A full reload: only a person's Retry calls it, with the same ref. */
   readonly reload: () => void;
+  /**
+   * The manifest's isolated refs (kn-dev spec p4/14 C10): a key one of them exposes renders in a
+   * sandboxed frame. Absent: no isolated key resolves.
+   */
+  readonly isolated?: IsolatedRefs;
+  /** The bridge's ports (tests); default the browser's. */
+  readonly bridgeDeps?: BridgeDeps;
 }
 
 const ShellContext = createContext<ShellValue | null>(null);

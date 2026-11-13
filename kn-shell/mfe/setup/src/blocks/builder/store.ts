@@ -110,6 +110,12 @@ export interface BuilderState {
   /** That collection's schema, for its fields; null until read, or when it cannot be. */
   readonly schema: CollectionSchema | null;
   readonly assigning: Assigning;
+  /**
+   * The keys of the tenant's isolated module blocks (kn-dev spec p4/14 C17: the manifest's
+   * `ui-isolated-modules`), whose props the inspector marks: what a view binds into one can reach
+   * the module's server. Empty when the manifest could not be read.
+   */
+  readonly isolatedKeys: readonly string[];
 }
 
 export const VALIDATION_DEBOUNCE_MS = 400;
@@ -185,6 +191,7 @@ export class BuilderStore {
     recordKind: null,
     schema: null,
     assigning: 'none',
+    isolatedKeys: [],
   };
   private readonly listeners = new Set<() => void>();
   private timer: unknown;
@@ -236,16 +243,17 @@ export class BuilderStore {
     try {
       // The message catalog is not needed to edit structure: without it, a `$message` prop shows
       // its key and its copy is not editable.
-      const [row, catalog, messages] = await Promise.all([
+      const [row, catalog, messages, isolatedKeys] = await Promise.all([
         this.readRow(),
         this.readCatalog(),
         this.readMessages().catch(() => null),
+        this.readIsolatedKeys().catch((): readonly string[] => []),
       ]);
       if (row === null) {
         this.set({ phase: 'missing' });
         return;
       }
-      this.set({ phase: 'ready', catalog, messages });
+      this.set({ phase: 'ready', catalog, messages, isolatedKeys });
       this.open(row);
     } catch {
       this.set({ phase: 'failed' });
@@ -305,6 +313,23 @@ export class BuilderStore {
       locale: id,
       messages: typeof messages === 'object' && messages !== null ? (messages as MessageCatalog['messages']) : {},
     };
+  }
+
+  /** The `exposes` keys of the manifest's included `ui-isolated-modules` (kn-dev spec p4/14 C9). */
+  private async readIsolatedKeys(): Promise<readonly string[]> {
+    const reply = await this.api.get<{ readonly included?: unknown }>('/api/ui/manifest');
+    const included = reply.data.included;
+    const keys = new Set<string>();
+    for (const item of Array.isArray(included) ? included : []) {
+      const resource = item as { readonly type?: unknown; readonly attributes?: { readonly exposes?: unknown } };
+      const exposes = resource.attributes?.exposes;
+      if (resource.type === 'ui-isolated-modules' && typeof exposes === 'object' && exposes !== null) {
+        for (const key of Object.keys(exposes)) {
+          keys.add(key);
+        }
+      }
+    }
+    return [...keys].sort();
   }
 
   private async readRow(): Promise<ViewRow | null> {
