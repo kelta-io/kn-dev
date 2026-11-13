@@ -25,7 +25,7 @@ async fn commanded(s: &Stack, caller: Uuid, user: Uuid, kind: &str) -> (Uuid, St
             .unwrap();
     tx.rollback().await.unwrap();
     let body: Value = serde_json::from_slice(request.bytes()).unwrap();
-    let token = body["variables"]["actionUrl"]
+    let token = body["input"]["variables"]["actionUrl"]
         .as_str()
         .unwrap()
         .split_once('#')
@@ -207,23 +207,14 @@ async fn a_superseded_or_revoked_link_never_redeems(pool: PgPoolOptions, connect
 #[sqlx::test(migrations = false)]
 async fn a_tampered_stored_envelope_never_reaches_notify(pool: PgPoolOptions, connect: PgConnectOptions) {
     let calls = Arc::new(AtomicUsize::new(0));
-    let route = {
+    let answer: crate::delivery::notify::testing::Answerer = {
         let calls = calls.clone();
-        axum::Router::new().route(
-            "/internal/notify/send",
-            axum::routing::post(move || {
-                let calls = calls.clone();
-                async move {
-                    calls.fetch_add(1, Ordering::SeqCst);
-                    axum::http::StatusCode::SERVICE_UNAVAILABLE
-                }
-            }),
-        )
+        Arc::new(move |_, _| {
+            calls.fetch_add(1, Ordering::SeqCst);
+            Box::pin(async { (axum::http::StatusCode::SERVICE_UNAVAILABLE, Value::Null) })
+        })
     };
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let base = url::Url::parse(&format!("http://{}/", listener.local_addr().unwrap())).unwrap();
-    tokio::spawn(async move { axum::serve(listener, route).await.unwrap() });
-    let notify = crate::delivery::notify::Client::new(base, Secret::new("synthetic-internal-token".into())).unwrap();
+    let (notify, _bodies, _server) = crate::delivery::notify::testing::harness_broker(answer).await;
     let s = stack_with_notify(pool, connect, Vec::new(), false, Some(1), Some(notify)).await;
     let caller = fixture_command_manager(&s).await;
     let flipped = s.user("tampered@example.test").await;
@@ -526,7 +517,7 @@ async fn a_target_edit_after_the_observation_replans_to_the_current_recipient(
             .unwrap();
     tx.rollback().await.unwrap();
     let body: Value = serde_json::from_slice(request.bytes()).unwrap();
-    assert_eq!(body["to"], "edited-after@example.test");
+    assert_eq!(body["input"]["to"], "edited-after@example.test");
 }
 
 /// F03: a new incarnation (a restore) ends every outstanding link, with no credential written.
@@ -555,33 +546,14 @@ async fn a_new_incarnation_invalidates_an_outstanding_link(pool: PgPoolOptions, 
 /// durable dispatch marker, and a later retry repeats the identical bytes and key.
 #[sqlx::test(migrations = false)]
 async fn concurrent_workers_send_one_identical_request(pool: PgPoolOptions, connect: PgConnectOptions) {
-    let bodies = Arc::new(Mutex::new(Vec::<Vec<u8>>::new()));
     let message = Uuid::now_v7();
-    let route = {
-        let bodies = bodies.clone();
-        axum::Router::new().route(
-            "/internal/notify/send",
-            axum::routing::post(move |body: axum::body::Bytes| {
-                let bodies = bodies.clone();
-                async move {
-                    let replayed = {
-                        let mut values = bodies.lock().unwrap();
-                        values.push(body.to_vec());
-                        values.len() > 1
-                    };
-                    tokio::time::sleep(Duration::from_millis(100)).await;
-                    (
-                        axum::http::StatusCode::CREATED,
-                        axum::Json(json!({"id":message,"status":"QUEUED","locale":"en","replayed":replayed})),
-                    )
-                }
-            }),
-        )
-    };
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let base = url::Url::parse(&format!("http://{}/", listener.local_addr().unwrap())).unwrap();
-    tokio::spawn(async move { axum::serve(listener, route).await.unwrap() });
-    let notify = crate::delivery::notify::Client::new(base, Secret::new("synthetic-internal-token".into())).unwrap();
+    let answer: crate::delivery::notify::testing::Answerer = Arc::new(move |call, _| {
+        Box::pin(async move {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            crate::delivery::notify::testing::output(message, call > 1)
+        })
+    });
+    let (notify, bodies, _server) = crate::delivery::notify::testing::harness_broker(answer).await;
     let s = stack_with_notify(pool, connect, Vec::new(), false, None, Some(notify)).await;
     let caller = fixture_command_manager(&s).await;
     let user = s.user("two-workers@example.test").await;
@@ -598,7 +570,12 @@ async fn concurrent_workers_send_one_identical_request(pool: PgPoolOptions, conn
     assert!(first.is_ok() && second.is_ok());
     let values = bodies.lock().unwrap().clone();
     assert!(!values.is_empty());
-    assert!(values.iter().all(|body| *body == values[0]), "one logical request");
+    assert!(
+        values
+            .iter()
+            .all(|call| call.body == values[0].body && call.tenant == s.tenant),
+        "one logical request"
+    );
     let scope = crate::store::scope(s.tenant_id());
     let mut tx = s.h.state.db.begin_tenant(&scope).await.unwrap();
     let lock = sql::lock_user(&mut tx, user.user_id).await.unwrap();

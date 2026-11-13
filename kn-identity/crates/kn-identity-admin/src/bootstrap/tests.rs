@@ -612,3 +612,39 @@ async fn reset_admin_credential_replaces_the_credential_with_a_link(pool: PgPool
     assert_eq!(open.len(), 1);
     assert_ne!(read_link(&path), read_link(&second));
 }
+
+/// kn-notify's version as its migrate step registers it (kn-dev spec p4/07 C27): kn-protocol's
+/// `modules/kn-notify/` files, copied in `tests/fixtures/modules/kn-notify/`. It is outside
+/// core's compiled index.
+fn kn_notify() -> core_modules::seed::SeedModule {
+    core_modules::seed::check(
+        "kn-notify",
+        bytes::Bytes::from_static(include_bytes!("../../tests/fixtures/modules/kn-notify/kn-module.json")),
+        bytes::Bytes::from_static(include_bytes!("../../tests/fixtures/modules/kn-notify/kn-package.json")),
+    )
+    .unwrap_or_else(|problems| panic!("kn-notify's fixture: {problems:?}"))
+}
+
+/// Kn-dev spec p4/07 C28: once a module outside core's index has registered its own version,
+/// bootstrap loads the distribution set from the registry before it builds the system registry,
+/// so the first tenant is provisioned against the package hash serve checks, not refused as
+/// `PackageNotCurrent`.
+#[sqlx::test(migrations = false)]
+async fn bootstrap_works_after_a_non_core_module_registered(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let tdb = migrated(pool, connect).await;
+    let module = kn_notify();
+    let mut items = Vec::new();
+    kn_core::module_seed::seed(&tdb.db(), &["kn-notify"], std::slice::from_ref(&module), &mut items)
+        .await
+        .unwrap_or_else(|problems| panic!("register kn-notify: {problems:?}"));
+    let report = bootstrap(&config(&tdb, SLUG, EMAIL, None), &BootstrapArgs::default())
+        .await
+        .unwrap();
+    assert!(report.provisioned && report.granted);
+    let loaded = core_modules::seed::keys(core_modules::seed::distribution().unwrap());
+    assert!(loaded.contains(&"kn-notify@2.0.0".to_owned()), "{loaded:?}");
+    let rerun = bootstrap(&config(&tdb, SLUG, EMAIL, None), &BootstrapArgs::default())
+        .await
+        .unwrap();
+    assert_eq!(rerun.tenant, report.tenant);
+}

@@ -757,9 +757,11 @@ pub(crate) async fn harness_with_notify(
         core_keys: crate::core_keys::cache(core.clone()),
         delivery_key: crate::delivery::crypto::Key::derive(&Secret::new([9; 32])).unwrap(),
         notify: notify.unwrap_or_else(|| {
-            crate::delivery::notify::Client::new(
+            crate::delivery::notify::Client::of_identity(
                 url::Url::parse("http://127.0.0.1:1").unwrap(),
                 Secret::new(INTERNAL_TOKEN.to_owned()),
+                &SigningKeys::from_jwk_set(&jwk_set()).unwrap(),
+                &IssuerBase::parse(ISSUER_BASE).unwrap(),
             )
             .unwrap()
         }),

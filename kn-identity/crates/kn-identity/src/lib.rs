@@ -133,7 +133,12 @@ pub fn service(
         core,
         core_keys: core_keys.clone(),
         delivery_key: delivery::crypto::Key::derive(&bootstrap.encryption_key)?,
-        notify: delivery::notify::Client::new(identity.notify_internal_url.clone(), bootstrap.internal_token.clone())?,
+        notify: delivery::notify::Client::of_identity(
+            identity.core_url.clone(),
+            bootstrap.internal_token.clone(),
+            &identity.keys,
+            &identity.issuer,
+        )?,
         kv: KvStore::new(nats_kv.clone()),
         db: db.clone(),
         outbox: outbox.clone(),

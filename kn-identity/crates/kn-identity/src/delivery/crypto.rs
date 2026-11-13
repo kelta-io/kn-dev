@@ -1,5 +1,12 @@
-//! The reviewed v1 delivery-intent binary encoding, using the existing aws-lc stack.
+//! The reviewed delivery-intent binary encoding, using the existing aws-lc stack.
 //! Neither plaintext, the derived key nor the sealed envelope implements `Serialize`.
+//!
+//! Envelope version 2 (spec p4/07 C25) seals the body of core's `POST /internal/port-calls`
+//! (`port`, `op`, `input`, `idempotencyKey`); the tenant and the intent stay bound by the
+//! envelope's AAD, never by the frozen bytes. Version 1 (spec p2/17) sealed kn-notify's former
+//! internal intake body (`tenantId`, `source`, …): a pending version-1 row is opened and mapped
+//! once to the version-2 body at send, and no migration rewrites rows. Every new seal is
+//! version 2.
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -9,10 +16,20 @@ use kn_config::Secret;
 use serde::Deserialize;
 use uuid::Uuid;
 
-/// The one authenticated producer name; it is not selected by a caller.
+/// The one authenticated producer name of a version-1 envelope; it is not selected by a caller.
+/// In version 2 the producer is the signed system call's `sub`, not a body member.
 pub const SOURCE: &str = "kn-identity";
+/// The port every intent is sent through (kn-protocol `schemas/ports/kn-notify.send.v1`).
+pub const PORT: &str = "kn-notify.send";
+/// The port's one operation.
+pub const OP: &str = "send";
 
-/// The closed purposes and their fixed binary tags in the reviewed v1 contract.
+/// The envelope version every new seal writes.
+const VERSION: u8 = 2;
+/// The pre-broker envelope, read only to send a row sealed before the upgrade.
+const VERSION_1: u8 = 1;
+
+/// The closed purposes and their fixed binary tags in the reviewed contract.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
 pub enum Purpose {
@@ -128,10 +145,17 @@ impl Identity {
         self.purpose
     }
 
-    /// The exact reviewed AAD, independent of JSON map order or platform alignment.
+    /// The exact reviewed AAD of the current envelope version, independent of JSON map order or
+    /// platform alignment.
     pub fn aad(self) -> Vec<u8> {
+        self.aad_for(VERSION)
+    }
+
+    /// The AAD of `version`: version 1 binds the template and the producer name, version 2 the
+    /// template, the port and the op. Both bind the tenant, intent, link and purpose.
+    fn aad_for(self, version: u8) -> Vec<u8> {
         let mut bytes = b"KN-ID-INTENT\0".to_vec();
-        bytes.push(1);
+        bytes.push(version);
         bytes.extend_from_slice(self.tenant.as_bytes());
         bytes.extend_from_slice(self.intent.as_bytes());
         bytes.push(u8::from(self.link.is_some()));
@@ -139,7 +163,12 @@ impl Identity {
             bytes.extend_from_slice(link.as_bytes());
         }
         bytes.push(self.purpose as u8);
-        for text in [self.purpose.template(), SOURCE] {
+        let texts: &[&str] = if version == VERSION_1 {
+            &[self.purpose.template(), SOURCE]
+        } else {
+            &[self.purpose.template(), PORT, OP]
+        };
+        for text in texts {
             // These are fixed ASCII grammar-checked contract constants, all under 256 bytes.
             bytes.extend_from_slice(&(text.len() as u32).to_be_bytes());
             bytes.extend_from_slice(text.as_bytes());
@@ -153,9 +182,10 @@ impl Identity {
 #[error("delivery intent could not be authenticated or validated")]
 pub struct Error;
 
+/// The version-1 frozen body (kn-notify's former internal intake), read only to map it.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct Request {
+struct RequestV1 {
     tenant_id: Uuid,
     to: String,
     template_key: String,
@@ -164,6 +194,29 @@ struct Request {
     variables: Variables,
     source: String,
     idempotency_key: Uuid,
+    record: Record,
+}
+
+/// The version-2 frozen body: core's `POST /internal/port-calls` request without `timeoutMs`
+/// (kn-protocol `schemas/modules/port-calls.v1#/$defs/systemRequest`).
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Request {
+    port: String,
+    op: String,
+    input: Input,
+    idempotency_key: Uuid,
+}
+
+/// The `kn-notify.send` input (kn-protocol `schemas/ports/kn-notify.send.v1#/$defs/input`).
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Input {
+    to: String,
+    template_key: String,
+    #[serde(default, deserialize_with = "optional_string")]
+    locale: Option<String>,
+    variables: Variables,
     record: Record,
 }
 
@@ -206,25 +259,33 @@ fn valid_locale(value: &str) -> bool {
         && parts.all(|part| (2..=8).contains(&part.len()) && part.bytes().all(|b| b.is_ascii_alphanumeric()))
 }
 
-fn validate(identity: Identity, bytes: &[u8], limit: usize) -> Result<(), Error> {
+fn bounded(bytes: &[u8], limit: usize) -> Result<(), Error> {
     if bytes.len() > limit || u32::try_from(bytes.len()).is_err() {
         return Err(Error);
     }
-    let request: Request = serde_json::from_slice(bytes).map_err(|_| Error)?;
-    if request.tenant_id != identity.tenant
-        || request.template_key != identity.purpose.template()
-        || request.source != SOURCE
-        || request.idempotency_key != identity.intent
-        || request.record.kind != "users"
-        || request.record.id != identity.user
-        || request.to.len() > 254
-        || request.to.contains(['\r', '\n'])
-        || request.to.parse::<lettre::Address>().is_err()
-        || request.locale.as_ref().is_some_and(|locale| !valid_locale(locale))
+    Ok(())
+}
+
+/// The checks both versions share: the recipient, template, locale, record and the purpose's
+/// closed variables.
+fn check_input(
+    identity: Identity,
+    to: &str,
+    template_key: &str,
+    locale: Option<&str>,
+    variables: &Variables,
+    record: &Record,
+) -> Result<(), Error> {
+    if template_key != identity.purpose.template()
+        || record.kind != "users"
+        || record.id != identity.user
+        || to.len() > 254
+        || to.contains(['\r', '\n'])
+        || to.parse::<lettre::Address>().is_err()
+        || locale.is_some_and(|locale| !valid_locale(locale))
     {
         return Err(Error);
     }
-    let variables = request.variables;
     let present = |value: &Option<String>| value.as_ref().is_some_and(|v| !v.is_empty());
     let timestamp = |value: &Option<String>| value.as_ref().is_some_and(|v| v.parse::<jiff::Timestamp>().is_ok());
     let valid = match identity.purpose {
@@ -255,7 +316,62 @@ fn validate(identity: Identity, bytes: &[u8], limit: usize) -> Result<(), Error>
     Ok(())
 }
 
-/// The original immutable Notify bytes. Debug and serialization cannot expose them.
+/// Version 2: the port and op are the fixed constants and the idempotency key is the intent.
+fn validate(identity: Identity, bytes: &[u8], limit: usize) -> Result<(), Error> {
+    bounded(bytes, limit)?;
+    let request: Request = serde_json::from_slice(bytes).map_err(|_| Error)?;
+    if request.port != PORT || request.op != OP || request.idempotency_key != identity.intent {
+        return Err(Error);
+    }
+    let input = &request.input;
+    check_input(
+        identity,
+        &input.to,
+        &input.template_key,
+        input.locale.as_deref(),
+        &input.variables,
+        &input.record,
+    )
+}
+
+/// Version 1: its `source` must be `kn-identity` and its `tenantId` the row's tenant.
+fn validate_v1(identity: Identity, bytes: &[u8], limit: usize) -> Result<(), Error> {
+    bounded(bytes, limit)?;
+    let request: RequestV1 = serde_json::from_slice(bytes).map_err(|_| Error)?;
+    if request.tenant_id != identity.tenant || request.source != SOURCE || request.idempotency_key != identity.intent {
+        return Err(Error);
+    }
+    check_input(
+        identity,
+        &request.to,
+        &request.template_key,
+        request.locale.as_deref(),
+        &request.variables,
+        &request.record,
+    )
+}
+
+/// Maps a checked version-1 body to the version-2 body: `tenantId`, `source` and
+/// `idempotencyKey` leave the input, which keeps every other member as it was frozen.
+fn map_v1(identity: Identity, bytes: &[u8]) -> Result<Secret<Vec<u8>>, Error> {
+    let serde_json::Value::Object(mut input) = serde_json::from_slice(bytes).map_err(|_| Error)? else {
+        return Err(Error);
+    };
+    for member in ["tenantId", "source", "idempotencyKey"] {
+        input.remove(member).ok_or(Error)?;
+    }
+    body(identity, serde_json::Value::Object(input))
+}
+
+/// The version-2 body around `input`, members in the contract's order.
+fn body(identity: Identity, input: serde_json::Value) -> Result<Secret<Vec<u8>>, Error> {
+    let body = serde_json::json!({
+        "port": PORT, "op": OP, "input": input, "idempotencyKey": identity.intent,
+    });
+    Ok(Secret::new(serde_json::to_vec(&body).map_err(|_| Error)?))
+}
+
+/// The original immutable port-call bytes. Debug and serialization cannot expose them.
 pub struct FrozenRequest(Secret<Vec<u8>>);
 
 impl fmt::Debug for FrozenRequest {
@@ -266,20 +382,18 @@ impl fmt::Debug for FrozenRequest {
 
 impl FrozenRequest {
     /// Serializes trusted recipient/template variables exactly once and validates the complete
-    /// closed Notify shape. `variables` must contain only the fixed purpose's system fields.
+    /// closed port-call shape. `variables` must contain only the fixed purpose's system fields.
     pub fn freeze(
         identity: Identity,
         recipient: &str,
         variables: BTreeMap<&str, &str>,
         limit: usize,
     ) -> Result<Self, Error> {
-        let body = serde_json::json!({
-            "tenantId": identity.tenant, "to": recipient, "templateKey": identity.purpose.template(),
-            "variables": variables, "source": SOURCE, "idempotencyKey": identity.intent,
+        let input = serde_json::json!({
+            "to": recipient, "templateKey": identity.purpose.template(), "variables": variables,
             "record": {"type":"users","id":identity.user}
         });
-        let bytes = Secret::new(serde_json::to_vec(&body).map_err(|_| Error)?);
-        Self::checked(identity, bytes, limit)
+        Self::checked(identity, body(identity, input)?, limit)
     }
 
     fn checked(identity: Identity, bytes: Secret<Vec<u8>>, limit: usize) -> Result<Self, Error> {
@@ -287,7 +401,7 @@ impl FrozenRequest {
         Ok(Self(bytes))
     }
 
-    /// The only plaintext handoff, to the bounded private Notify transport; retries use these
+    /// The only plaintext handoff, to the bounded private broker transport; retries use these
     /// bytes unchanged and never round-trip them through JSON serialization.
     pub fn bytes(&self) -> &[u8] {
         self.0.expose()
@@ -319,8 +433,9 @@ impl Envelope {
     }
 }
 
-fn framing(bytes: &[u8]) -> Result<([u8; 12], &[u8]), Error> {
-    if bytes.len() < 33 || bytes[0] != 1 {
+/// The version, nonce and ciphertext of a version-1 or version-2 envelope (one framing).
+fn framing(bytes: &[u8]) -> Result<(u8, [u8; 12], &[u8]), Error> {
+    if bytes.len() < 33 || !matches!(bytes[0], VERSION_1 | VERSION) {
         return Err(Error);
     }
     let nonce = bytes[1..13].try_into().map_err(|_| Error)?;
@@ -328,7 +443,7 @@ fn framing(bytes: &[u8]) -> Result<([u8; 12], &[u8]), Error> {
     if usize::try_from(length).map_err(|_| Error)?.checked_add(33) != Some(bytes.len()) {
         return Err(Error);
     }
-    Ok((nonce, &bytes[17..]))
+    Ok((bytes[0], nonce, &bytes[17..]))
 }
 
 struct KeyLength;
@@ -348,7 +463,8 @@ impl fmt::Debug for Key {
 }
 
 impl Key {
-    /// HKDF-SHA256 over the decoded existing master; no second bootstrap secret/keyring.
+    /// HKDF-SHA256 over the decoded existing master; no second bootstrap secret/keyring. The
+    /// derivation is unchanged by the envelope version.
     pub fn derive(master: &Secret<[u8; 32]>) -> Result<Self, Error> {
         let prk = hkdf::Salt::new(hkdf::HKDF_SHA256, b"kn-identity/delivery-intent/v1").extract(master.expose());
         let mut key = [0; 32];
@@ -367,21 +483,21 @@ impl Key {
 
     /// Uses a fresh OS CSPRNG nonce for every production seal. No public nonce injection API.
     pub fn seal(&self, identity: Identity, request: &FrozenRequest) -> Result<Envelope, Error> {
-        self.seal_nonce(identity, request, crate::util::random_bytes::<12>())
+        self.seal_raw(identity, VERSION, request.bytes(), crate::util::random_bytes::<12>())
     }
 
-    fn seal_nonce(&self, identity: Identity, request: &FrozenRequest, nonce: [u8; 12]) -> Result<Envelope, Error> {
-        let length = u32::try_from(request.bytes().len()).map_err(|_| Error)?;
-        let mut ciphertext = request.bytes().to_vec();
+    fn seal_raw(&self, identity: Identity, version: u8, plaintext: &[u8], nonce: [u8; 12]) -> Result<Envelope, Error> {
+        let length = u32::try_from(plaintext.len()).map_err(|_| Error)?;
+        let mut ciphertext = plaintext.to_vec();
         self.cipher()?
             .seal_in_place_append_tag(
                 aead::Nonce::assume_unique_for_key(nonce),
-                aead::Aad::from(identity.aad()),
+                aead::Aad::from(identity.aad_for(version)),
                 &mut ciphertext,
             )
             .map_err(|_| Error)?;
         let mut envelope = Vec::with_capacity(ciphertext.len().saturating_add(17));
-        envelope.push(1);
+        envelope.push(version);
         envelope.extend_from_slice(&nonce);
         envelope.extend_from_slice(&length.to_be_bytes());
         envelope.extend_from_slice(&ciphertext);
@@ -389,9 +505,11 @@ impl Key {
     }
 
     /// Authenticates immutable row identity, then validates the original request without
-    /// rebuilding it. Any mismatch retains the stored evidence; there is no plaintext fallback.
+    /// rebuilding it. A version-1 envelope's body is checked as version 1, then mapped once to
+    /// the version-2 body and checked again. Any mismatch retains the stored evidence; there is
+    /// no plaintext fallback.
     pub fn open(&self, identity: Identity, envelope: &Envelope, limit: usize) -> Result<FrozenRequest, Error> {
-        let (nonce, ciphertext) = framing(envelope.bytes())?;
+        let (version, nonce, ciphertext) = framing(envelope.bytes())?;
         if ciphertext.len() > limit.saturating_add(16) {
             return Err(Error);
         }
@@ -400,11 +518,16 @@ impl Key {
             .cipher()?
             .open_in_place(
                 aead::Nonce::assume_unique_for_key(nonce),
-                aead::Aad::from(identity.aad()),
+                aead::Aad::from(identity.aad_for(version)),
                 &mut bytes,
             )
             .map_err(|_| Error)?;
-        FrozenRequest::checked(identity, Secret::new(plaintext.to_vec()), limit)
+        let plaintext = Secret::new(plaintext.to_vec());
+        if version == VERSION_1 {
+            validate_v1(identity, plaintext.expose(), limit)?;
+            return FrozenRequest::checked(identity, map_v1(identity, plaintext.expose())?, limit);
+        }
+        FrozenRequest::checked(identity, plaintext, limit)
     }
 }
 

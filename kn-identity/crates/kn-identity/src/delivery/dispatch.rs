@@ -1,5 +1,5 @@
-//! One bounded delivery attempt. Durable ambiguity precedes HTTP; Notify receives only the
-//! original authenticated bytes, outside all SQL/security locks. Recovery repeats this path.
+//! One bounded delivery attempt. Durable ambiguity precedes HTTP; core's broker receives only
+//! the original authenticated bytes, outside all SQL/security locks. Recovery repeats this path.
 use super::{fence, store};
 use crate::{core_client::security, store::sql};
 use kn_db::TenantId;
@@ -142,7 +142,7 @@ async fn run(state: &crate::web::Identity, tenant: TenantId, id: Uuid, deadline:
             .ok_or(Unavailable)?;
         let accepted = state
             .notify
-            .accept(&request, remaining.min(controls.call_timeout))
+            .accept(tenant.as_uuid(), &request, remaining.min(controls.call_timeout))
             .await;
         // A new ordinary transaction records only this already-dispatched result. It never
         // issues/mints or uses a remote observation as authority to reopen terminal work.

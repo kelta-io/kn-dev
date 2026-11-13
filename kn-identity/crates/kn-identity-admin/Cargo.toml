@@ -35,6 +35,9 @@ tracing.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+bytes.workspace = true
+# kn-notify's registered version (spec p4/07 C27) in the bootstrap test.
+core-modules.workspace = true
 kn-db = { workspace = true, features = ["testing"] }
 tokio = { workspace = true, features = ["test-util"] }
 tracing-subscriber.workspace = true

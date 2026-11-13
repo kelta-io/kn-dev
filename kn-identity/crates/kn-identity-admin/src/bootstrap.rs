@@ -325,12 +325,21 @@ pub fn main_with(
     )
 }
 
-/// Runs bootstrap on `config.database`.
+/// Runs bootstrap on `config.database`. It loads the distribution set from the registry first
+/// (kn-dev spec p4/07 C28, as core's serve, `migrate` and operator commands do), so the system
+/// registry it builds checks the same package hash as serve once a module outside core's index
+/// (kn-notify) has registered its own version; without it the first tenant would be refused as
+/// `PackageNotCurrent`.
 pub async fn run(
     config: &Config,
     args: &BootstrapArgs,
     migrate_command: &'static str,
 ) -> Result<Report, BootstrapError> {
+    let database = config.database.clone();
+    tokio::task::spawn_blocking(move || kn_core::module_seed::load_distribution(&database))
+        .await
+        .map_err(failed("the distribution modules"))?
+        .map_err(failed("the distribution modules"))?;
     let (db, settings, tenants) =
         kn_core::settings::connect(&config.database, DbOptions::default()).map_err(failed("database"))?;
     let result = run_on(&db, &settings, &tenants, config, args, migrate_command).await;

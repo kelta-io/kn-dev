@@ -343,7 +343,7 @@ async fn invitation_command_commits_sealed_intent_and_resend_cancels_previous_ca
             .unwrap();
     let frozen: Value = serde_json::from_slice(request.bytes()).unwrap();
     assert!(
-        frozen["variables"]["actionUrl"]
+        frozen["input"]["variables"]["actionUrl"]
             .as_str()
             .unwrap()
             .starts_with(&format!("{ISSUER_BASE}/{SLUG}/claim#"))
@@ -1242,7 +1242,7 @@ async fn emailed_first_and_reset_purposes_redeem_once_with_current_policy_genera
                 .open(intent.identity, intent.envelope.as_ref().unwrap(), 65536)
                 .unwrap();
         let body: Value = serde_json::from_slice(request.bytes()).unwrap();
-        let url = body["variables"]["actionUrl"].as_str().unwrap();
+        let url = body["input"]["variables"]["actionUrl"].as_str().unwrap();
         let token = url.split_once('#').unwrap().1.to_owned();
         let epoch = intent.credential_epoch;
         tx.rollback().await.unwrap();
@@ -1287,7 +1287,7 @@ async fn emailed_reset_rejects_actual_email_aba_without_replacing_existing_passw
             .open(intent.identity, intent.envelope.as_ref().unwrap(), 65536)
             .unwrap();
     let body: Value = serde_json::from_slice(request.bytes()).unwrap();
-    let token = body["variables"]["actionUrl"]
+    let token = body["input"]["variables"]["actionUrl"]
         .as_str()
         .unwrap()
         .split_once('#')
@@ -1328,40 +1328,20 @@ async fn linkless_notices_retry_without_expiry_and_newer_credential_transition_c
     connect: PgConnectOptions,
 ) {
     use crate::delivery::notices::{self, Transition};
-    use std::sync::{Arc, Mutex};
-    let bodies = Arc::new(Mutex::new(Vec::<Vec<u8>>::new()));
+    use crate::delivery::notify::testing::{answering, harness_broker, output};
     let message = Uuid::now_v7();
-    let handler = bodies.clone();
-    let route = axum::Router::new().route(
-        "/internal/notify/send",
-        axum::routing::post(move |body: axum::body::Bytes| {
-            let bodies = handler.clone();
-            async move {
-                let call = {
-                    let mut bodies = bodies.lock().unwrap();
-                    bodies.push(body.to_vec());
-                    bodies.len()
-                };
-                if call % 2 == 1 {
-                    (
-                        axum::http::StatusCode::SERVICE_UNAVAILABLE,
-                        axum::Json(json!({"error":"synthetic dependency unavailable"})),
-                    )
-                } else {
-                    (
-                        axum::http::StatusCode::CREATED,
-                        axum::Json(json!({"id":message,"status":"QUEUED","locale":"en","replayed":false})),
-                    )
-                }
-            }
-        }),
-    );
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let base = url::Url::parse(&format!("http://{}/", listener.local_addr().unwrap())).unwrap();
-    let server = tokio::spawn(async move {
-        axum::serve(listener, route).await.unwrap();
-    });
-    let notify = crate::delivery::notify::Client::new(base, Secret::new("synthetic-internal-token".into())).unwrap();
+    // The broker stand-in verifies the token and each attempt's system call, as core does.
+    let (notify, bodies, server) = harness_broker(answering(move |call| {
+        if call % 2 == 1 {
+            (
+                axum::http::StatusCode::SERVICE_UNAVAILABLE,
+                json!({"errors":[{"code":"PORT_PROVIDER_UNAVAILABLE"}]}),
+            )
+        } else {
+            output(message, false)
+        }
+    }))
+    .await;
     let s = stack_with_notify(pool, connect, Vec::new(), false, Some(1), Some(notify)).await;
     let user = s.user_with_kind("linkless-portal-retry@example.test", "PORTAL").await;
     let values = s.h.state.settings.platform();
@@ -1482,9 +1462,10 @@ async fn linkless_notices_retry_without_expiry_and_newer_credential_transition_c
         let captured = bodies.lock().unwrap();
         assert_eq!(captured.len(), 4);
         assert!(
-            captured[0] == captured[1] && captured[2] == captured[3],
+            captured[0].body == captured[1].body && captured[2].body == captured[3].body,
             "retry sends immutable original notice bytes"
         );
+        assert!(captured.iter().all(|call| call.tenant == s.tenant));
     }
 
     let id = ids[2];
@@ -1780,7 +1761,11 @@ async fn actual_lock_transition_enqueues_one_linkless_notice_and_locked_retries_
             .open(intent.identity, intent.envelope.as_ref().unwrap(), 65536)
             .unwrap();
     let body: Value = serde_json::from_slice(request.bytes()).unwrap();
-    let unlock: jiff::Timestamp = body["variables"]["unlockAt"].as_str().unwrap().parse().unwrap();
+    let unlock: jiff::Timestamp = body["input"]["variables"]["unlockAt"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap();
     assert_eq!(Some(unlock), credential.locked_until);
     tx.rollback().await.unwrap();
 }
@@ -1841,54 +1826,42 @@ async fn lost_local_acceptance_record_replays_original_notify_key_and_bytes_afte
     pool: PgPoolOptions,
     connect: PgConnectOptions,
 ) {
-    // Actual PostgreSQL/typed locks/private HTTP plus a deterministic Notify contract double.
+    // Actual PostgreSQL/typed locks/private HTTP plus a deterministic broker stand-in.
     // Operation cancellation models loss after remote acceptance; real Notify idempotency and
     // deployed process-death evidence remain separate service/integration requirements.
     let arrived = Arc::new(tokio::sync::Notify::new());
     let release = Arc::new(tokio::sync::Notify::new());
-    let bodies = Arc::new(Mutex::new(Vec::<Vec<u8>>::new()));
     let message = Uuid::now_v7();
-    let route = {
+    let answer: crate::delivery::notify::testing::Answerer = {
         let arrived = arrived.clone();
         let release = release.clone();
-        let bodies = bodies.clone();
-        axum::Router::new().route(
-            "/internal/notify/send",
-            axum::routing::post(move |body: axum::body::Bytes| {
-                let arrived = arrived.clone();
-                let release = release.clone();
-                let bodies = bodies.clone();
-                async move {
-                    let first = {
-                        let mut values = bodies.lock().unwrap();
-                        if let Some(original) = values.first() {
-                            assert!(original.as_slice() == body.as_ref(), "retry body must be identical");
+        let first_body = Arc::new(Mutex::new(None::<Vec<u8>>));
+        Arc::new(move |call, admitted| {
+            let arrived = arrived.clone();
+            let release = release.clone();
+            let first_body = first_body.clone();
+            Box::pin(async move {
+                {
+                    let mut original = first_body.lock().unwrap();
+                    match original.as_ref() {
+                        Some(original) => {
+                            assert!(
+                                original.as_slice() == admitted.body.as_slice(),
+                                "retry body must be identical"
+                            )
                         }
-                        values.push(body.to_vec());
-                        values.len() == 1
-                    };
-                    if first {
-                        arrived.notify_one();
-                        release.notified().await;
+                        None => *original = Some(admitted.body.clone()),
                     }
-                    (
-                        if first {
-                            axum::http::StatusCode::CREATED
-                        } else {
-                            axum::http::StatusCode::OK
-                        },
-                        axum::Json(json!({"id":message,"status":"QUEUED","locale":"en","replayed":!first})),
-                    )
                 }
-            }),
-        )
+                if call == 1 {
+                    arrived.notify_one();
+                    release.notified().await;
+                }
+                crate::delivery::notify::testing::output(message, call > 1)
+            })
+        })
     };
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let base = url::Url::parse(&format!("http://{}/", listener.local_addr().unwrap())).unwrap();
-    let server = tokio::spawn(async move {
-        axum::serve(listener, route).await.unwrap();
-    });
-    let notify = crate::delivery::notify::Client::new(base, Secret::new("synthetic-internal-token".into())).unwrap();
+    let (notify, bodies, server) = crate::delivery::notify::testing::harness_broker(answer).await;
     let s = stack_with_notify(pool, connect, Vec::new(), false, Some(1), Some(notify)).await;
     let caller = fixture_command_manager(&s).await;
     let user = s.user("lost-acceptance@example.test").await;
