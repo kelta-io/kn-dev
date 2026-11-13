@@ -58,7 +58,7 @@ suites:                                # in run order
   - { id: kn-automation, dir: acceptance/automation, cases: 264, timeout: 3600 }
   # Phase 4 (spec p4/15 C1, C2): the module host. Its browser cases sign in as the shell does; the
   # module fixture runs in the suite's one worker.
-  - { id: kn-modules, dir: acceptance/modules, cases: 299, timeout: 3600 }
+  - { id: kn-modules, dir: acceptance/modules, cases: 327, timeout: 3600 }
 
 exclude:
   # Approved for Phase 1 (p1.yaml) and still true of the topologies.

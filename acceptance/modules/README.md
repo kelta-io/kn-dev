@@ -28,7 +28,9 @@ reads and health), below. Slice p4/05's 23 ([`specs/p4/05-module-events.md`](../
 `tests/ports.spec.ts` (ports in the manifest and the plan, the broker, kn-notify on module v2), below. Slice p4/09's 26 ([`specs/p4/09-modules-pages.md`](../../specs/p4/09-modules-pages.md), §6):
 `tests/modules-pages.spec.ts` (the seeded modules pages and the registry pages, and 18 browser cases), below. Slice p4/10's 15 ([`specs/p4/10-module-sdk.md`](../../specs/p4/10-module-sdk.md), §6):
 `tests/module-sdk.spec.ts` (the conformance stub on `kn-module`, installed by URL), below. Slice p4/14's 18 ([`specs/p4/14-isolated-module-ui.md`](../../specs/p4/14-isolated-module-ui.md), §6):
-`tests/isolated-ui.spec.ts` (a tenant version's UI in a sandboxed frame on the isolated origin, the bridge), below; they typecheck and list, and none has run, since slice p4/14 is not built. The other slice
+`tests/isolated-ui.spec.ts` (a tenant version's UI in a sandboxed frame on the isolated origin, the bridge), below; they typecheck and list, and none has run, since slice p4/14 is not built. Slice p4/12's 28 ([`specs/p4/12-billing.md`](../../specs/p4/12-billing.md), §6):
+`tests/billing.spec.ts` (kn-billing against `stripe-mock`: checkout, the portal, the Stripe webhook, its
+pages; and the module-route redirect answer), below. The other slice
 extractors add theirs to `tests/`. Earlier phases' gates leave these
 cases out by rule. The Phase 4 gate list `acceptance/gate/p4.yaml` runs the whole suite as
 `kn-modules` (spec [p4/15](../../specs/p4/15-gate.md) C1, C2): the runner image installs it, `env.sh`
@@ -266,6 +268,18 @@ p4/03's install helpers (`support/installs.ts`). The dead-letter case uses p4/05
 (`support/events.ts`). They typecheck and list; none has run, since slice p4/09 is not built. Besides
 p4/09 they need slices p4/01–p4/05.
 
+## kn-billing (slice p4/12)
+
+`tests/billing.spec.ts` registers kn-billing as the platform admin, through the module fixture's
+proxy at `/kn-billing` (spec p4/10 C35), and installs it in tenant A
+([`support/billing.ts`](support/billing.ts)). kn-billing runs beside the stack with `stripe-mock`
+(spec p4/12 C25) and calls only `stripe-mock`. The cases read `KN_BILLING_URL` (kn-billing's own
+address, for the proxy) and `PLATFORM_*`, and skip without them. `stripe-mock` sends no webhooks, so
+a case signs each Stripe event with the credential's `webhookSecret` as Stripe does and posts it to
+the public route. The two redirect-answer cases use a fixture module and need neither. They
+typecheck and list; none has run, since slice p4/12 is not built. Besides p4/12 they need slices
+p4/01–p4/06 and p4/10 (kn-billing is built on `kn-module`).
+
 ## Inventory rows
 
 Row ids from [`kn-dev/inventory/features.yaml`](https://github.com/kelta-io/kn-dev/blob/main/inventory/features.yaml)
@@ -286,6 +300,7 @@ reads this table as `kn-dev:acceptance/modules/<test>`.
 | `tests/module-events.spec.ts` | `core.modules.event-delivery` |
 | `tests/ports.spec.ts` | `notify.internal-email`, `notify.email-alert-action` |
 | `tests/modules-pages.spec.ts` | `core.modules.registry` |
+| `tests/billing.spec.ts` | `billing.plans-checkout`, `billing.stripe-webhook` |
 
 ## The module SDK (slice p4/10)
 
