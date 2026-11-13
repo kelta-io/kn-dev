@@ -30,7 +30,9 @@ reads and health), below. Slice p4/05's 23 ([`specs/p4/05-module-events.md`](../
 `tests/module-sdk.spec.ts` (the conformance stub on `kn-module`, installed by URL), below. Slice p4/14's 18 ([`specs/p4/14-isolated-module-ui.md`](../../specs/p4/14-isolated-module-ui.md), §6):
 `tests/isolated-ui.spec.ts` (a tenant version's UI in a sandboxed frame on the isolated origin, the bridge), below; they typecheck and list, and none has run, since slice p4/14 is not built. Slice p4/12's 28 ([`specs/p4/12-billing.md`](../../specs/p4/12-billing.md), §6):
 `tests/billing.spec.ts` (kn-billing against `stripe-mock`: checkout, the portal, the Stripe webhook, its
-pages; and the module-route redirect answer), below. The other slice
+pages; and the module-route redirect answer), below. Slice p4/13's 26 ([`specs/p4/13-billing-entitlements.md`](../../specs/p4/13-billing-entitlements.md), §6):
+`tests/entitlements.spec.ts` (core's `user-entitlements` and member quotas with a fixture writer; kn-billing's
+passes, entitlements, maintenance job and `kn-billing.entitlements` port), below; written with the spec, not yet run. The other slice
 extractors add theirs to `tests/`. Earlier phases' gates leave these
 cases out by rule. The Phase 4 gate list `acceptance/gate/p4.yaml` runs the whole suite as
 `kn-modules` (spec [p4/15](../../specs/p4/15-gate.md) C1, C2): the runner image installs it, `env.sh`
@@ -280,6 +282,20 @@ the public route. The two redirect-answer cases use a fixture module and need ne
 typecheck and list; none has run, since slice p4/12 is not built. Besides p4/12 they need slices
 p4/01–p4/06 and p4/10 (kn-billing is built on `kn-module`).
 
+## Entitlements and member quotas (slice p4/13)
+
+`tests/entitlements.spec.ts` has two serial groups ([`support/entitlements.ts`](support/entitlements.ts)).
+The core group installs a fixture module by URL with consent to write `user-entitlements` (spec
+p4/13 C3), takes its principal token from the `installed` notice, and counts rows of a scratch
+collection owned by tenant A's admin against `member-quotas`. It needs slices p4/01–p4/05 and p4/13,
+not kn-billing. The kn-billing group installs kn-billing as `billing.spec.ts` does and signs
+payment-mode Checkout Sessions for passes. Its `beforeAll` turns the packaged
+`kn-billing-maintenance` schedule off, and the cases run it now (`POST /api/job-runs`) instead of
+waiting for its cron; `afterAll` turns it back on. The expiry case waits about 25 s for a pass to
+end. In the core group every member quota counts only its case's own `label` (`where`). In the
+kn-billing group the cases that need a member with no pass run first; passes last 30 days and
+outlive their case, so each later case uses entitlement keys of its own. They typecheck and list; none has run, since slice p4/13 is not built.
+
 ## Inventory rows
 
 Row ids from [`kn-dev/inventory/features.yaml`](https://github.com/kelta-io/kn-dev/blob/main/inventory/features.yaml)
@@ -301,6 +317,7 @@ reads this table as `kn-dev:acceptance/modules/<test>`.
 | `tests/ports.spec.ts` | `notify.internal-email`, `notify.email-alert-action` |
 | `tests/modules-pages.spec.ts` | `core.modules.registry` |
 | `tests/billing.spec.ts` | `billing.plans-checkout`, `billing.stripe-webhook` |
+| `tests/entitlements.spec.ts` | `billing.entitlements-passes` |
 
 ## The module SDK (slice p4/10)
 
