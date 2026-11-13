@@ -358,6 +358,7 @@
         "packageUpdate",
         "deleted",
         "ownership",
+        "recordId",
         "content"
       ],
       "additionalProperties": false,
@@ -395,6 +396,14 @@
             null
           ],
           "description": "How a package came to hold the row, for a module install (kn-dev spec p4/09 C15; the `package_resource` row's ownership, spec p4/03 C8): `created` when the install's apply wrote it, `adopted` when the row was there and the apply only took it over. The same holds for a row of any package (core's own rows are `created`), and a deleted package item is `created`: only a created row is listed as deleted. `null` for an item no package holds: a tenant or platform item. The uninstall plan decides by it (spec p4/03 C27)."
+        },
+        "recordId": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "uuid",
+          "description": "The row's id in its collection (`/api/<type>/<recordId>`), for a client that opens the item's record screen, whose route takes the record id and not the natural key (kn-dev spec p4/09 C12). `null` for a deleted package item, which has no row."
         },
         "content": {
           "type": "object"
