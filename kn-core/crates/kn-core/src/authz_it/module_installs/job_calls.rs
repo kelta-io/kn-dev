@@ -298,3 +298,59 @@ async fn a_packaged_schedule_is_created_at_install_and_removed_at_uninstall(
     let (_, body) = f.h.get(&types, &f.h.b, f.h.b.admin).await;
     assert_eq!(body["data"].as_array().map(Vec::len), Some(0), "{body}");
 }
+
+/// C16: a schedule the tenant added of the module's job type goes with the type. The uninstall
+/// plan lists it under `destructive`, keeps no row as `in-use`, and the apply needs the consent.
+#[sqlx::test(migrations = false)]
+async fn a_tenants_own_schedule_of_the_job_type_goes_with_the_uninstall(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    const OWN: &str = "acc-tenant-own";
+    let f = Fixture::new(pool, connect, &[]).await;
+    let install = installed(&f).await;
+    let body = json!({"data": {"type": SCHEDULES, "attributes": {
+        "name": OWN, "jobType": job_type_key(), "parameters": {}, "cron": "0 0 1 1 *", "timeZone": "UTC"}}});
+    let (status, body) =
+        f.h.call(
+            Method::POST,
+            &api_path(&f.h.b, SCHEDULES),
+            &f.h.b,
+            Some(f.h.b.admin),
+            Some(body),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+
+    let planned = uninstall_of(install, false);
+    let (status, plan) = f.plan(&planned).await;
+    assert_eq!(status, StatusCode::OK, "{plan}");
+    let attributes = &plan["data"]["attributes"];
+    assert_eq!(attributes["blockers"], json!([]), "{plan}");
+    let destructive = attributes["destructive"].as_array().unwrap();
+    for (kind, key) in [
+        ("job-types", job_type_key()),
+        (SCHEDULES, SCHEDULE.to_owned()),
+        (SCHEDULES, OWN.to_owned()),
+    ] {
+        let row = json!({"type": kind, "key": key});
+        assert_eq!(destructive.iter().filter(|d| **d == row).count(), 1, "{row} in {plan}");
+    }
+    assert_eq!(attributes["package"]["kept"], json!([]), "{plan}");
+
+    let digest = plan["data"]["id"].as_str().unwrap();
+    let (status, body) = f.apply(&planned, digest, false).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_eq!(schedules(&f, OWN).await.len(), 1, "a refused apply removes nothing");
+
+    let (status, body) = f.apply(&planned, digest, true).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    assert!(
+        schedules(&f, OWN).await.is_empty(),
+        "the tenant's schedule goes with the type"
+    );
+    assert!(schedules(&f, SCHEDULE).await.is_empty());
+    let types = api_path(&f.h.b, &format!("job-types?filter[key][eq]={}", job_type_key()));
+    let (_, body) = f.h.get(&types, &f.h.b, f.h.b.admin).await;
+    assert_eq!(body["data"].as_array().map(Vec::len), Some(0), "{body}");
+}

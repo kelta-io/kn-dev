@@ -29986,7 +29986,8 @@
           "description": "The job type it runs: a job-types key.",
           "name": "jobType",
           "reference": {
-            "collection": "job-types"
+            "collection": "job-types",
+            "onDelete": "cascade"
           },
           "required": true,
           "type": "STRING",

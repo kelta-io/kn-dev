@@ -318,6 +318,13 @@ host-valued binding property's host must be the host of a consented egress entry
 names a port needs that exact `host:port`; a property with no value, or one that names no host, is
 refused. The checks, their order and the answer are in `vault.md`.
 
+**Schedules of a module's job type** (C16). `scheduled-jobs.jobType` cascades: a schedule goes
+with the `job-types` row it names. A package may ship schedules of its own job types (the `jobs`
+contributor checks them), and a tenant may add its own. An uninstall deletes the type, so the
+plan's `destructive` lists the type and each schedule that goes with it, the tenant's own included
+(`plan::Assembly::destructive` adds a cascade member that has no delete step of its own), and the
+apply needs `allowDestructive`.
+
 **Job calls** (`jobs::JobCalls`, C17, C18). Core's scheduler and queue own every run. A type owned
 by `module:<id>` runs in a registered core handler, else through core-jobs' port when it reaches
 the module (kn-notify, until slice 07), else through `core_jobs::ModuleJobs`, which `JobCalls`

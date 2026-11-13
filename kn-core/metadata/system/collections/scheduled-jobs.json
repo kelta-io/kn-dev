@@ -39,7 +39,8 @@
       "type": "STRING",
       "required": true,
       "reference": {
-        "collection": "job-types"
+        "collection": "job-types",
+        "onDelete": "cascade"
       },
       "validation": {
         "maxLength": 100

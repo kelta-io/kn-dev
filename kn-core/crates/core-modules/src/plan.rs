@@ -577,6 +577,9 @@ pub struct ShownStep {
     pub item_hash: String,
     /// It loses tenant state.
     pub destructive: bool,
+    /// What a delete takes with it: rows that name it by a cascading reference (kn-dev spec
+    /// p4/04 C16: a tenant's schedules of a removed job type).
+    pub cascade: Vec<NodeId>,
     /// A collection delete's record count (C28): `Some(None)` for a caller who cannot read it.
     pub records: Option<Option<i64>>,
 }
@@ -606,6 +609,7 @@ pub fn steps(plan: &Plan, items: &Items) -> Vec<ShownStep> {
                 decision: decision(step.action),
                 item_hash: if removes { String::new() } else { step.item_hash.clone() },
                 destructive: step.destructive,
+                cascade: step.cascade.clone(),
                 records: None,
             }
         })
@@ -621,6 +625,7 @@ pub fn steps(plan: &Plan, items: &Items) -> Vec<ShownStep> {
             decision: "keep",
             item_hash: item_hash(form),
             destructive: false,
+            cascade: Vec::new(),
             records: None,
         })
         .collect();
@@ -1197,11 +1202,25 @@ impl Assembly<'_> {
 
     /// The steps that lose tenant state, as `{type, key}`.
     pub fn destructive(&self) -> Vec<Value> {
-        self.steps
+        let deleted: BTreeSet<&NodeId> = self
+            .steps
             .iter()
-            .filter(|s| s.destructive)
-            .map(|s| json!({"type": s.node.kind, "key": s.node.key}))
-            .collect()
+            .filter(|s| s.decision == "delete")
+            .map(|s| &s.node)
+            .collect();
+        let mut listed: BTreeSet<&NodeId> = BTreeSet::new();
+        let mut out = Vec::new();
+        for step in self.steps.iter().filter(|s| s.destructive) {
+            // A cascade member with no delete step of its own is a row the tenant added or
+            // kept: it goes with the row it names (kn-dev spec p4/04 C16).
+            let members = step.cascade.iter().filter(|m| !deleted.contains(m));
+            for node in std::iter::once(&step.node).chain(members) {
+                if listed.insert(node) {
+                    out.push(json!({"type": node.kind, "key": node.key}));
+                }
+            }
+        }
+        out
     }
 
     /// The digest and Annex B's attributes.

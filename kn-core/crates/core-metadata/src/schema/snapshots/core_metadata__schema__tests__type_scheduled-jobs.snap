@@ -41,7 +41,7 @@ expression: to_canonical_pretty(schema)
       "x-kn-order": 2,
       "x-kn-ref": {
         "by": "key",
-        "onDelete": "restrict",
+        "onDelete": "cascade",
         "scope": "tenant",
         "type": "job-types"
       }

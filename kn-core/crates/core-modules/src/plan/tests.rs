@@ -67,6 +67,7 @@ fn shown(step: &Value) -> ShownStep {
         decision,
         item_hash: step["itemHash"].as_str().unwrap().to_owned(),
         destructive: false,
+        cascade: Vec::new(),
         records: None,
     }
 }
@@ -531,6 +532,7 @@ fn apply_counts_group_kept_rows() {
         decision,
         item_hash: String::new(),
         destructive: false,
+        cascade: Vec::new(),
         records: None,
     };
     let counted = counts(&[
