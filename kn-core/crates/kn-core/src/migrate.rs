@@ -305,6 +305,13 @@ pub fn run_with(
         }
     };
     let segments = CoreSegments::new(issuer.as_ref().map(crate::config::IssuerBase::path));
+    // Kn-dev spec p4/07 C28: the steps build the registry from the registry's distribution set, as
+    // serve does; a database without the schema yet leaves core's index.
+    if let Ok(database) = DatabaseBootstrap::from_env_with(declared)
+        && let Err(code) = crate::cli::load_distribution(&database.database)
+    {
+        return code;
+    }
     kn_db::migrate::main_with_declared(
         binary.name,
         binary.version,

@@ -55,7 +55,7 @@ audit fields first, R2). How they are defined, checked and installed:
 | [`tenant-module-applies`](#tenant-module-applies) | `tenant_module_apply` | core package | `log` |
 | [`tenant-modules`](#tenant-modules) | `tenant_module` | core package | `log` |
 | [`tenant-module-dead-letters`](#tenant-module-dead-letters) | `tenant_module_dead_letter` | core package | `log` |
-| [`message-templates`](#message-templates) | `message_template` | kn-notify package | `config` |
+| [`message-templates`](#message-templates) | `message_template` | core package | `config` |
 
 ## `tenants`
 
@@ -821,8 +821,8 @@ Immutable: `key`, `kind`.
 | `displayName` | `STRING` | `display_name` | required, ≤ 100 chars | The label the designer shows. |
 | `description` | `STRING` | `description` | ≤ 1000 chars | What the tool does. |
 | `category` | `STRING` | `category` | ≤ 50 chars, pattern `^[a-z][a-z0-9-]*$` | The group the designer shows it under. |
-| `kind` | `STRING` | `kind` | required, one of core, port, flow, module, api-operation, script | How it runs: core, a kn-core handler; port, a system module's port; flow, a tenant subflow; module, an installed module's action (kn-dev spec p4/04 C1). api-operation and script are reserved. A tenant writes only flow rows. Immutable. |
-| `owner` | `STRING` | `owner` | ≤ 100 chars, pattern `^(core\|module:[a-z][a-z0-9-]*)$` | Who runs it (kn-dev spec p3/10 C2): core for a core tool; module:<id> for a port tool, whose engine calls that module's flow tool port. A flow row has none. |
+| `kind` | `STRING` | `kind` | required, one of core, flow, module, api-operation, script | How it runs: core, a kn-core handler; flow, a tenant subflow; module, a module's action (kn-dev spec p4/04 C1, p4/07 C20). api-operation and script are reserved. A tenant writes only flow rows. Immutable. |
+| `owner` | `STRING` | `owner` | ≤ 100 chars, pattern `^(core\|module:[a-z][a-z0-9-]*)$` | Who runs it (kn-dev spec p3/10 C2, p4/04 C1): core for a core tool; module:<id> for a module action, which the engine calls through the module protocol. A flow row has none. |
 | `inputSchema` | `JSON` | `input_schema` |  | The JSON Schema (spec p1/04's subset) of a task's parameters. Not on a flow row: the flow's is the tool's. |
 | `outputSchema` | `JSON` | `output_schema` |  | The JSON Schema of the tool's result. Not on a flow row. |
 | `errors` | `JSON` | `errors` |  | The error names the tool raises, which a task's catch and retry may name. |
@@ -1252,7 +1252,7 @@ Module dead letters · table `tenant_module_dead_letter` · core package · kind
 
 Tenant email templates; packaged defaults may be overridden with version history.
 
-Message templates · table `message_template` · kn-notify package · kind `config` · tenancy `tenant` · natural key `key`, `locale`
+Message templates · table `message_template` · core package · kind `config` · tenancy `tenant` · natural key `key`, `locale`
 
 | Field | Type | Column | Rules | Description |
 |---|---|---|---|---|

@@ -301,9 +301,19 @@ pub fn distribution_of(compiled: &[SeedModule], read: &[SeedModule]) -> Vec<Seed
 /// a seed (C22's checks), one per module id: the highest version when a seeder has not yet
 /// withdrawn an older one. Run it in a [`DISTRIBUTION_READ`] transaction.
 pub async fn read_distribution(tx: &mut PlatformTx<'_>) -> Result<Vec<SeedModule>, String> {
+    read_distribution_without(tx, None).await
+}
+
+/// [`read_distribution`] without the versions of `skip`: a seeder reads the set it registers its
+/// module into without the module's older versions, which it replaces and this core may no longer
+/// accept (kn-dev spec p4/07 C27).
+pub async fn read_distribution_without(tx: &mut PlatformTx<'_>, skip: Option<&str>) -> Result<Vec<SeedModule>, String> {
     let rows = platform::distribution(tx).await.map_err(|e| e.to_string())?;
     let mut newest: BTreeMap<String, String> = BTreeMap::new();
     for (_, module_id, version) in rows {
+        if skip == Some(module_id.as_str()) {
+            continue;
+        }
         let keep = newest
             .get(&module_id)
             .is_none_or(|kept| crate::api::compare_versions(&version, kept) == Ordering::Greater);

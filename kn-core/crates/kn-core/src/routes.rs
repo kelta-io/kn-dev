@@ -45,6 +45,7 @@ pub struct CoreState {
     module_signing: crate::module_signing::ModuleSigningState,
     module_routes: crate::module_routes::ModuleRoutes,
     module_ui: core_modules::ui_files::UiFiles,
+    internal_calls: crate::internal::InternalCalls,
 }
 
 impl std::fmt::Debug for CoreState {
@@ -75,6 +76,7 @@ impl CoreState {
         module_signing: crate::module_signing::ModuleSigningState,
         module_routes: crate::module_routes::ModuleRoutes,
         module_ui: core_modules::ui_files::UiFiles,
+        internal_calls: crate::internal::InternalCalls,
     ) -> Self {
         Self {
             layers,
@@ -95,7 +97,14 @@ impl CoreState {
             module_signing,
             module_routes,
             module_ui,
+            internal_calls,
         }
+    }
+}
+
+impl FromRef<CoreState> for crate::internal::InternalCalls {
+    fn from_ref(state: &CoreState) -> Self {
+        state.internal_calls.clone()
     }
 }
 
@@ -230,6 +239,7 @@ fn table(routes: Routes<CoreState>) -> Routes<CoreState> {
     let routes = core_modules::dead_api::add(routes);
     let routes = core_modules::publish::add(routes);
     let routes = core_modules::ports::add(routes);
+    let routes = crate::internal::add(routes);
     let routes = core_modules::tasks_api::add(routes);
     let routes = crate::module_signing::add(routes);
     let routes = crate::module_routes::add(routes);

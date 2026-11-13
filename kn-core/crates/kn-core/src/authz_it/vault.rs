@@ -1806,39 +1806,73 @@ async fn capability_reads_are_audited_once_per_window_with_repeats(pool: PgPoolO
     assert!(!format!("{rows:?}").contains("windowPassword"));
 }
 
-/// A stand-in for kn-notify's internal credential-test route: answers `answer`, records bodies.
-async fn notify_stand_in(answer: Value) -> (url::Url, Arc<Mutex<Vec<Value>>>) {
+/// A stand-in native module under `/modules/<id>`: its `POST /credential-tests/{type}` answers
+/// `answer` and records the request's headers and body.
+async fn native_stand_in(module_id: &str, answer: Value) -> (String, Arc<Mutex<Vec<Value>>>) {
     let seen = Arc::new(Mutex::new(Vec::new()));
     let bodies = seen.clone();
     let app = axum::Router::new().route(
-        "/internal/notify/credential-tests",
-        axum::routing::post(move |headers: axum::http::HeaderMap, body: axum::Json<Value>| {
-            let (bodies, answer) = (bodies.clone(), answer.clone());
-            async move {
-                let bearer = headers
-                    .get("authorization")
-                    .and_then(|v| v.to_str().ok())
-                    .map(str::to_owned);
-                bodies.lock().unwrap().push(json!({"bearer": bearer, "body": body.0}));
-                axum::Json(answer)
-            }
-        }),
+        &format!("/modules/{module_id}/credential-tests/{{type}}"),
+        axum::routing::post(
+            move |axum::extract::Path(kind): axum::extract::Path<String>,
+                  headers: axum::http::HeaderMap,
+                  body: axum::Json<Value>| {
+                let (bodies, answer) = (bodies.clone(), answer.clone());
+                async move {
+                    let header = |name: &str| headers.get(name).and_then(|v| v.to_str().ok()).map(str::to_owned);
+                    bodies.lock().unwrap().push(json!({
+                        "type": kind,
+                        "authorization": header("authorization"),
+                        "accessToken": header("kn-access-token"),
+                        "body": body.0,
+                    }));
+                    axum::Json(answer)
+                }
+            },
+        ),
     );
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     tokio::spawn(async move {
         let _ = axum::serve(listener, app).await;
     });
-    (url::Url::parse(&format!("http://{addr}")).unwrap(), seen)
+    (format!("http://{addr}/modules/{module_id}"), seen)
 }
 
-/// C15, C17, C19: a platform `smtp-login` test is kn-notify's (internal token, the properties
-/// and the opened secret, a bounded timeout), recorded with its code and audited
-/// `platform-credential.tested`; without kn-notify it answers `503` and records nothing.
+fn assertion_claims(authorization: &Value) -> Value {
+    use base64::Engine as _;
+    let token = authorization.as_str().unwrap().strip_prefix("Bearer ").unwrap();
+    let payload = token.split('.').nth(1).unwrap();
+    serde_json::from_slice(
+        &base64::engine::general_purpose::URL_SAFE_NO_PAD
+            .decode(payload)
+            .unwrap(),
+    )
+    .unwrap()
+}
+
+/// Kn-dev spec p4/07 C15, C23 (spec p3/05 C15, C17, C19): a platform `smtp-login` test is its
+/// owner's, a native module: a platform-scope native call `POST {address}/credential-tests/smtp-login`
+/// signed for `kn-native://kn-notify` (no tenant claim, no access token, not the internal
+/// token), with the properties and the opened secret, recorded with its code and audited
+/// `platform-credential.tested`, the secret never in the log or the audit.
 #[sqlx::test(migrations = false)]
-async fn platform_smtp_tests_run_through_kn_notify(pool: PgPoolOptions, connect: PgConnectOptions) {
-    let (notify, seen) = notify_stand_in(json!({"status": "FAILED", "code": "REJECTED", "durationMs": 12})).await;
-    let h = Harness::with_notify(pool, connect, &[], Some(notify)).await;
+async fn a_native_owner_tests_its_type(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let lines = Lines::default();
+    let _guard = tracing::subscriber::set_default(tracing_subscriber::registry().with(lines.clone()));
+    let (address, seen) = native_stand_in(
+        "kn-notify",
+        json!({"status": "FAILED", "code": "REJECTED", "durationMs": 12}),
+    )
+    .await;
+    let native = core_modules::native::NativeAddresses::of([("kn-notify", address.as_str())]).unwrap();
+    let h = Harness::with_native(
+        pool,
+        connect,
+        &[("platform.public-base-url", "\"https://platform.example.test\"")],
+        native,
+    )
+    .await;
     let id = platform_created(&h, "relay", "smtp.example.com", Some("notifyPassword")).await;
     let tests = platform_path(&h, "platform-credential-tests");
     let (status, body) = h
@@ -1856,7 +1890,22 @@ async fn platform_smtp_tests_run_through_kn_notify(pool: PgPoolOptions, connect:
     assert_eq!(attributes(&body)["testedBy"], Value::Null, "{body}");
     let seen = seen.lock().unwrap().clone();
     assert_eq!(seen.len(), 1);
-    assert_eq!(seen[0]["bearer"], json!(format!("Bearer {TOKEN}")));
+    assert_eq!(seen[0]["type"], json!("smtp-login"));
+    assert_eq!(seen[0]["accessToken"], Value::Null);
+    assert_ne!(seen[0]["authorization"], json!(format!("Bearer {TOKEN}")));
+    let claims = assertion_claims(&seen[0]["authorization"]);
+    assert_eq!(claims["aud"], json!("kn-native://kn-notify"), "{claims}");
+    assert_eq!(claims["sub"], json!("kn-notify"), "{claims}");
+    assert_eq!(claims["scope"], json!("platform"), "{claims}");
+    assert_eq!(
+        claims["htu"],
+        json!("kn-native://kn-notify/credential-tests/smtp-login"),
+        "{claims}"
+    );
+    assert!(
+        claims.get("tenant_id").is_none() && claims.get("ath").is_none(),
+        "{claims}"
+    );
     assert_eq!(
         seen[0]["body"],
         json!({"credentialType": "smtp-login", "properties": {"host": "smtp.example.com", "username": "relay-user"},
@@ -1872,9 +1921,14 @@ async fn platform_smtp_tests_run_through_kn_notify(pool: PgPoolOptions, connect:
     assert_eq!(tested.len(), 1, "{rows:?}");
     assert_eq!(tested[0].1, json!({"status": "FAILED", "code": "REJECTED"}));
     assert!(!format!("{rows:?}").contains("notifyPassword"));
+    assert!(
+        !lines.0.lock().unwrap().join("\n").contains("notifyPassword"),
+        "the secret is never logged"
+    );
 }
 
-/// C17: without kn-notify an `smtp-login` test is `503` and records nothing.
+/// C17, kn-dev spec p4/07 C17: an `smtp-login` test is `503` and records nothing while its owner
+/// is not deployed natively: no native address here, or no native capability in its version.
 #[sqlx::test(migrations = false)]
 async fn an_smtp_test_without_kn_notify_is_unavailable(pool: PgPoolOptions, connect: PgConnectOptions) {
     let h = Harness::new(pool, connect).await;

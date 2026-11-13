@@ -109,17 +109,28 @@ fn packages_pass_their_checks() {
     let registry = crate::wiring::registry().unwrap();
     let packages = seed::packages(&registry).unwrap();
     let ids: Vec<&str> = packages.iter().map(Package::key).collect();
-    assert_eq!(ids, ["kn-edge", "kn-identity", "kn-notify", "kn-shell"]);
-    let mut altered = packages[2].clone();
+    assert_eq!(ids, ["kn-edge", "kn-identity", "kn-shell"]);
+    // A module's tenant content must be the checked graph's: kn-notify's (the index's modules ship
+    // none), against the registry of a set that holds it.
+    let mut set = seed::modules().unwrap().to_vec();
+    set.push(crate::testing::kn_notify());
+    let with_notify = crate::wiring::registry_of(
+        set.iter().map(|m| m.metadata().clone()).collect(),
+        core_model::registry::DEFAULT_REGEX_BACKTRACK_LIMIT,
+    )
+    .unwrap();
+    let notify = set.last().unwrap().metadata().clone();
+    assert!(core_metadata::checks::platform_package_problems(&with_notify, &notify).is_empty());
+    let mut altered = notify;
     altered.hash.push('a');
     assert!(
-        core_metadata::checks::platform_package_problems(&registry, &altered)
+        core_metadata::checks::platform_package_problems(&with_notify, &altered)
             .iter()
             .any(|problem| problem.contains("checked compiled registry package"))
     );
-    assert!(packages[3].manifest.setting_namespaces.is_empty());
-    assert!(core_settings::definitions::of_package(&packages[3]).is_empty());
-    for (package, namespace) in packages.iter().zip(["edge", "identity", "notify"]) {
+    assert!(packages[2].manifest.setting_namespaces.is_empty());
+    assert!(core_settings::definitions::of_package(&packages[2]).is_empty());
+    for (package, namespace) in packages.iter().zip(["edge", "identity"]) {
         assert_eq!(package.manifest.setting_namespaces, [namespace]);
         let definitions = core_settings::definitions::of_package(package);
         assert!(!definitions.is_empty());
@@ -457,4 +468,22 @@ async fn an_outside_module_ships_no_route_policies(pool: PgPoolOptions, connect:
         ["module kn-extra: a module outside core's index ships no route-policies.cedar"]
     );
     assert_eq!(rows(&db).await, before);
+}
+
+/// Kn-dev spec p4/07 C16: a native address whose module has no distribution version, or whose
+/// version declares no native capability, is warned; one with a native capability is not.
+#[test]
+fn an_address_without_a_native_capability_is_warned() {
+    let read = vec![
+        ("acc-none".to_owned(), None),
+        (
+            "kn-edge".to_owned(),
+            Some(json!({"id": "kn-edge", "jobs": [{"key": "x", "runtime": "http"}]})),
+        ),
+        (
+            "kn-notify".to_owned(),
+            Some(json!({"jobs": [{"key": "email-log.retention", "runtime": "native"}]})),
+        ),
+    ];
+    assert_eq!(undeclared(&read), ["acc-none", "kn-edge"]);
 }

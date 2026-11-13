@@ -145,6 +145,48 @@ async fn connect(config: &NatsConfig) -> Nats {
     nats
 }
 
+/// kn-notify's version, from kn-protocol's files in `tests/fixtures/modules/kn-notify/`: kn-notify
+/// registers its own version (kn-dev spec p4/07 C27), so core's seed has none.
+pub(crate) fn kn_notify() -> core_modules::seed::SeedModule {
+    core_modules::seed::check(
+        "kn-notify",
+        bytes::Bytes::from_static(include_bytes!(
+            "../../../tests/fixtures/modules/kn-notify/kn-module.json"
+        )),
+        bytes::Bytes::from_static(include_bytes!(
+            "../../../tests/fixtures/modules/kn-notify/kn-package.json"
+        )),
+    )
+    .unwrap_or_else(|problems| panic!("kn-notify's fixture: {problems:?}"))
+}
+
+/// A stack with kn-notify: its migrate step registers [`kn_notify`] (`seed-notify-module`, through
+/// [`crate::module_seed::seed`]: its platform content, its version, and the set installed into every
+/// tenant), and this process then loads the distribution set as serve does. Call it before
+/// anything reads distribution content (the registry, the credential types, the edge routes).
+pub(crate) async fn with_kn_notify(db: &Db) {
+    load_kn_notify();
+    register_kn_notify(db).await;
+}
+
+/// The database half of [`with_kn_notify`]: kn-notify's migrate step.
+pub(crate) async fn register_kn_notify(db: &Db) {
+    let module = kn_notify();
+    let mut items = Vec::new();
+    if let Err(problems) = crate::module_seed::seed(db, &["kn-notify"], std::slice::from_ref(&module), &mut items).await
+    {
+        panic!("register kn-notify: {problems:?}");
+    }
+}
+
+/// The process half of [`with_kn_notify`]: this process's distribution set is core's index and
+/// [`kn_notify`], as serve loads it once kn-notify registered. Before anything reads the set.
+pub(crate) fn load_kn_notify() {
+    if let Err(problems) = core_modules::seed::load(&[kn_notify()]) {
+        panic!("load the distribution set: {problems:?}");
+    }
+}
+
 /// The checked compiled package graph's readiness hash, including module tenant content.
 pub(crate) fn core_hash() -> String {
     crate::wiring::registry()
@@ -231,12 +273,13 @@ pub(crate) fn test_field_keys() -> Arc<core_protection::FieldKeys> {
 /// `localhost.test-only.pem`, which [`https_server`] serves.
 pub(crate) const TEST_CA: &[u8] = include_bytes!("../tests/fixtures/ca.test-only.pem");
 
-/// Core's outbound wiring in tests: webpki plus [`TEST_CA`], and `notify` as kn-notify's address.
-pub(crate) fn outbound(notify: Option<url::Url>) -> crate::config::Outbound {
+/// Core's outbound wiring in tests: webpki plus [`TEST_CA`], and `native` as the native modules'
+/// addresses (kn-dev spec p4/07 C16).
+pub(crate) fn outbound(native: core_modules::native::NativeAddresses) -> crate::config::Outbound {
     match kn_egress::Roots::with_extra_pem(TEST_CA) {
         Ok(roots) => crate::config::Outbound {
             egress_roots: Arc::new(roots),
-            notify_internal_url: notify,
+            native_modules: native,
             principal_tokens: None,
         },
         Err(e) => panic!("the test CA: {e}"),
@@ -552,7 +595,14 @@ impl Running {
         settings: kn_settings::Settings,
         tenants: core_tenancy::TenantRegistry,
     ) -> Self {
-        Self::start_outbound(db, nats, settings, tenants, outbound(None)).await
+        Self::start_outbound(
+            db,
+            nats,
+            settings,
+            tenants,
+            outbound(core_modules::native::NativeAddresses::none()),
+        )
+        .await
     }
 
     /// The core process on `db` with `settings`, `tenants` and `outbound` (the test CA, and

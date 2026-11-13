@@ -22,6 +22,7 @@ pub mod extensions;
 pub mod flow_events;
 pub mod flow_records;
 pub mod flow_runs;
+pub mod internal;
 mod lifecycle;
 pub mod migrate;
 pub mod module_deliveries;
@@ -96,17 +97,14 @@ pub const OUTBOX_RELAY: &str = "outbox relay";
 /// names the target service, whichever binary runs it.
 pub const AUDIENCE: &str = "kn-core";
 
-/// kn-notify's module id: its `module:kn-notify` job types run through the job port on
-/// `KN_NOTIFY_INTERNAL_URL` (spec p3/04 C15).
-pub const NOTIFY_MODULE: &str = "kn-notify";
-
 /// The core service. `segments` are the top-level path segments no tenant slug may take
 /// ([`tenancy::CoreSegments`], built from the issuer base `main()` read: spec p1/06 C6, spec
 /// p1/10 Q7); the segment the issuer base adds is logged once here. `field_keys` is the ring
 /// `main()` built ([`config::field_keys_from_env`], spec p2/21 Annex C). `outbound` holds the
 /// roots of core's outbound TLS `main()` read once from `KN_TLS_EXTRA_CA_FILE`
-/// ([`config::egress_roots_from_env`], spec p3/05 C22) and kn-notify's internal address
-/// (`KN_NOTIFY_INTERNAL_URL`, or the all-in-one binary's loopback listener; C17). `binary` names the NATS
+/// ([`config::egress_roots_from_env`], spec p3/05 C22) and the native modules' addresses
+/// (`KN_NATIVE_MODULE_URLS`, or the all-in-one binary's loopback listener; kn-dev spec p4/07 C16).
+/// `binary` names the NATS
 /// connection (spec p1/05 C23: `kn-core`, or `kn` in the all-in-one binary). `migrate_command` is
 /// the command that migrates this binary's schema and streams, which the startup checks name
 /// while either is behind: [`schema::MIGRATE_COMMAND`] for `kn-core`, `kn migrate` in the
@@ -397,6 +395,17 @@ pub(crate) fn service_observed(
         Some((calls, task)) => (Some(calls), Some(task)),
         None => (None, None),
     };
+    let native_addresses = outbound.native_modules.clone();
+    // Kn-dev spec p4/07 C15, C16: the native call client, when this process reaches any native
+    // module.
+    let native_calls = (!outbound.native_modules.is_empty()).then(|| {
+        core_modules::native::NativeClient::new(
+            outbound.native_modules.clone(),
+            module_rings.clone(),
+            settings.clone(),
+            core_modules::token::Metrics::global(),
+        )
+    });
     let admission_token = internal_token.clone();
     let records = RecordsState::new(
         RecordGate::new(auth.clone(), db.clone())
@@ -427,8 +436,7 @@ pub(crate) fn service_observed(
     // its install's principal.
     module_bindings.bind(records.clone());
     // Kn-dev spec p3/06: the record tools run in their step's transaction, through the record
-    // entry the API uses, as the run's actor. Spec p3/10 C2: a `port` entry calls its owner
-    // module's flow tool port.
+    // entry the API uses, as the run's actor.
     // Kn-dev spec p4/04 C3: the module host calls installed modules' actions. It is built below,
     // from parts made after the engine, and put in this slot there.
     let module_actions = core_flow_runs::ModuleSlot::new();
@@ -437,15 +445,7 @@ pub(crate) fn service_observed(
         settings.clone(),
         job_queue.clone(),
         outbox.clone(),
-        record_tools::tools(records.clone())
-            .with_ports(core_flow_runs::Ports::new(
-                internal_token.clone(),
-                outbound
-                    .notify_internal_url
-                    .clone()
-                    .map(|url| (NOTIFY_MODULE.to_owned(), url)),
-            ))
-            .with_modules(module_actions.clone()),
+        record_tools::tools(records.clone()).with_modules(module_actions.clone()),
     );
     // Spec p3/09 C6: events of triggerable entries start event flows on the same queue.
     let flow_events = Arc::new(kn_nats::work::Work::new(
@@ -562,10 +562,27 @@ pub(crate) fn service_observed(
     // Kn-dev spec p4/04: what a call to a module needs: the signed client and a tenant's slug.
     .with_invocation(core_modules::api::Invocation {
         calls: module_calls.clone(),
+        native: native_calls.clone(),
         tenants: tenants.clone(),
     })
     // Kn-dev spec p4/11 → Install checks: a JavaScript bundle's check is the engine's compile.
     .with_bundle_check(module_bindings.clone());
+    // Kn-dev spec p4/07 C9: the port broker's route for system modules, verifying kn-identity's
+    // system calls with its own JWKS.
+    let internal_calls = internal::InternalCalls::new(
+        modules_state.clone(),
+        settings.clone(),
+        tenants.clone(),
+        internal_token.clone(),
+        outbound
+            .principal_tokens
+            .as_ref()
+            .map(|tokens| internal::Identity {
+                internal_url: tokens.identity_internal_url.clone(),
+                issuer_base: tokens.issuer_base.clone(),
+            })
+            .as_ref(),
+    );
     // Kn-dev spec p4/05 C11: the delivery handler of every install's consumer.
     module_deliveries.set_handler(module_deliveries::DeliveryHandler::new(
         db.clone(),
@@ -588,13 +605,6 @@ pub(crate) fn service_observed(
         core_jobs::engine::Engines {
             audit_queue: audit_queue.clone(),
             monthly_quotas: core_settings::quota::monthly_keys(),
-            modules: core_jobs::module_port::ModulePort::new(
-                internal_token.clone(),
-                outbound
-                    .notify_internal_url
-                    .clone()
-                    .map(|url| (NOTIFY_MODULE.to_owned(), url)),
-            ),
             module_jobs: Some(Arc::new(core_modules::jobs::JobCalls::new(modules_state.clone()))),
             types: vec![
                 (core_flow_runs::JOB_TYPE, Arc::new(flow_run_job)),
@@ -634,6 +644,8 @@ pub(crate) fn service_observed(
         keys: field_keys,
         outbound,
         token: internal_token.clone(),
+        native: native_calls.clone(),
+        tenants: tenants.clone(),
     })?;
     // Kn-dev spec p4/06 C13: the module route proxy.
     let module_route_proxy = module_routes::ModuleRoutes::new(
@@ -699,6 +711,7 @@ pub(crate) fn service_observed(
         module_signing,
         module_route_proxy,
         module_ui.clone(),
+        internal_calls,
     );
     let package_hash = registry.package().hash.clone();
     let body_limit = settings::body_limit(&settings, &tenants);
@@ -746,7 +759,7 @@ pub(crate) fn service_observed(
         .timings(settings::timings(&settings))
         .startup_task(startup::schema_check(db.clone(), migrate_command))
         .startup_task(startup::package_check(db.clone(), package_hash, migrate_command))
-        .startup_task(module_seed::seed_check(db.clone(), migrate_command))
+        .startup_task(module_seed::seed_check(db.clone(), migrate_command, native_addresses))
         .startup_task(startup::outbox_partitions(db.clone(), outbox))
         .startup_task(startup::audit_outbox_partitions(db.clone(), audit_outbox))
         .startup_task(startup::stream_check(nats.clone(), migrate_command))

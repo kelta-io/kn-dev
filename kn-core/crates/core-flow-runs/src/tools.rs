@@ -1,8 +1,8 @@
 //! Tools that run inside a step job (spec p3/03 C4, C8): the engine calls a [`Tool`] outside the
 //! step's transaction, under the task's timeout, with the step's id as its idempotency key, then
 //! commits the result in a second transaction, unless the run moved on meanwhile (a cancel).
-//! `flow.invoke` and subflow tools are child runs. A `port` entry runs through [`Ports`], the
-//! module tool port (kn-dev spec p3/10 C2): its owner module's `POST /internal/flow-tools/calls`.
+//! `flow.invoke` and subflow tools are child runs. A `module` entry runs through the module host
+//! ([`ModuleTool`], kn-dev spec p4/04 C3).
 //!
 //! A [`StepTool`] (kn-dev spec p3/06 C3, C7, C13: the record tools) works in the step's own
 //! transaction instead: [`StepTool::prepare`] runs before the transaction opens, so a step holds
@@ -20,8 +20,6 @@ use kn_db::{TenantScope, TenantTx};
 use kn_outbox::PendingReceipt;
 use serde_json::Value;
 use uuid::Uuid;
-
-use crate::ports::{self, Ports};
 
 /// One call of a tool.
 pub struct ToolCall<'a> {
@@ -100,6 +98,10 @@ pub struct ModuleEntry {
     pub step: String,
     /// The attempt, from 1.
     pub attempt: u32,
+    /// The task state's visit (kn-dev spec p3/10 C3, p4/07 C20): the same for every attempt of
+    /// one visit, new on each visit. The action call's `visitId`, while its `callId` is the
+    /// attempt's.
+    pub visit_id: Uuid,
 }
 
 /// How a module answered an action call (kn-dev spec p4/04 C5, C11).
@@ -151,12 +153,11 @@ impl std::fmt::Debug for ModuleSlot {
     }
 }
 
-/// The tools the engine runs in a step job, by key, the module ports and the module host.
+/// The tools the engine runs in a step job, by key, and the module host.
 #[derive(Clone, Default)]
 pub struct Tools {
     tools: HashMap<String, Arc<dyn Tool>>,
     step: HashMap<String, Arc<dyn StepTool>>,
-    ports: Ports,
     modules: ModuleSlot,
 }
 
@@ -188,18 +189,6 @@ impl Tools {
     /// The step tool `key`.
     pub fn get_step(&self, key: &str) -> Option<Arc<dyn StepTool>> {
         self.step.get(key).cloned()
-    }
-
-    /// Runs every `port` entry through `ports` (kn-dev spec p3/10 C2).
-    #[must_use]
-    pub fn with_ports(mut self, ports: Ports) -> Self {
-        self.ports = ports;
-        self
-    }
-
-    /// The engine of the port entry `entry`.
-    pub fn port(&self, entry: ports::Entry) -> Arc<dyn Tool> {
-        self.ports.tool(entry)
     }
 
     /// Runs every `module` entry through the module host in `slot` (kn-dev spec p4/04 C3).

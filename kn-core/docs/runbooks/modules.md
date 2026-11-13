@@ -144,7 +144,7 @@ the input or the output.
 | `… not-active` | The provider install is disabled or not `active`. Enable it. |
 | `… degraded` | The provider's breaker is open: see A degraded install above. `Retry-After` says when. |
 | `… unreachable` | The provider could not be reached, or answered `502`/`503`/`504`. Check its health and `kn.module.call.duration{kind="port"}`. |
-| `… not-deployed` | A native provider: its transport is not in this build or not configured. |
+| `… not-deployed` | A native provider without an address here: add `<module id>=<url>` to `KN_NATIVE_MODULE_URLS` on every core replica (see A native module is not deployed). |
 | `422 PORT_OPERATION_UNKNOWN` | The provider's version has no `meta.op` for the port. |
 | `504 PORT_TIMEOUT` | The provider did not answer within the least of the operation's and the caller's `timeoutMs`. |
 | `502 PORT_ANSWER_INVALID` | The provider answered another status (`meta.status`) or a body of neither shape (`meta.reason`). Fix the provider. |
@@ -152,6 +152,25 @@ the input or the output.
 
 `kn.module.port_calls{caller_kind, outcome}` counts every call and refusal by outcome. A caller that
 retries should send `idempotencyKey`, so the provider sees one `Idempotency-Key` for the repeats.
+
+A system module's `POST /internal/port-calls` (kn-identity's mail) answers `401` with no body when
+the internal token or its `Kn-System-Call` is refused: core logs the failed check (`S1`–`S9`,
+target `security`), never a claim. `503` with no body means core could not read kn-identity's
+JWKS at `KN_IDENTITY_INTERNAL_URL` (`kn-identity's JWKS could not be read`): check kn-identity's
+internal listener and the shared `KN_INTERNAL_TOKEN`. `404 TENANT_NOT_FOUND` is a tenant that is
+not `ACTIVE`.
+
+## A native module is not deployed
+
+A native module (kn-notify) is reached at its address in `KN_NATIVE_MODULE_URLS` (kn-dev spec p4/07
+C16; [`../modules.md`](../modules.md) → Native calls): `kn serve` sets it itself; a split install
+sets `<module id>=<url>` on every `kn-core` replica, for example
+`kn-notify=http://kn-notify:8081/modules/kn-notify`. A bad value refuses startup (`78`, naming the
+entry's position). Without it the module's flow actions fail `Module.Unavailable` (`not deployed`),
+its job runs retry with `MODULE_UNAVAILABLE`, its ports answer `503` `not-deployed` and the
+credential tests of its types answer `503`. The startup task `module registry seed` warns ("a native
+address names a module that no distribution version declares a native capability for") when the
+registry has no native version of a listed module yet: run that module's migrate.
 
 ## A distribution module changed
 
@@ -161,7 +180,8 @@ migrate) from the platform registry once, at startup (kn-dev spec p4/07 D7;
 
 1. Run the module's migrate (`kn migrate` in the all-in-one image, `kn-notify migrate` in a split
    install) before core's replicas start: the split stack orders it before `kn-core`, and a
-   Kubernetes install orders its Jobs the same way.
+   Kubernetes install orders its Jobs the same way. It registers the version, withdraws the
+   module's older one and installs the module's tenant content into every tenant.
 2. Restart core's replicas (`kubectl rollout restart deployment/kn-core`). Running replicas keep
    the content they started with until then.
 

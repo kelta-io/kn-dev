@@ -1093,9 +1093,15 @@ pub async fn create_test(
         })),
     };
     tx.commit().await?;
-    let (outcome, duration_ms) = credential_test::call(&state.runner, kind.key(), &stored.properties, prepared)
-        .await
-        .map_err(|_| ApiError::from(credential_test::unavailable()))?;
+    let (outcome, duration_ms) = credential_test::call(
+        &state.runner,
+        &kind,
+        super::native::TestScope::Platform,
+        &stored.properties,
+        prepared,
+    )
+    .await
+    .map_err(|_| ApiError::from(credential_test::unavailable()))?;
     let mut tx = state.db.begin_platform(TX).await?;
     let row = TestRow {
         id: Uuid::now_v7(),

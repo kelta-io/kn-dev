@@ -27,7 +27,7 @@ pub mod config_git;
 pub mod credential_test;
 mod github;
 pub mod module_read;
-mod notify;
+mod native;
 pub mod platform;
 pub(crate) mod store;
 pub mod webhook;
@@ -130,10 +130,14 @@ pub(crate) struct VaultParts {
     pub(crate) keys: Arc<core_protection::FieldKeys>,
     pub(crate) outbound: crate::config::Outbound,
     pub(crate) token: kn_config::Secret<String>,
+    /// The native call client (kn-dev spec p4/07 C23): a module-owned type's test.
+    pub(crate) native: Option<core_modules::native::NativeClient>,
+    /// The tenants, for a tenant test's slug.
+    pub(crate) tenants: core_tenancy::TenantRegistry,
 }
 
 impl VaultState {
-    /// The state of `parts`. kn-notify's client exists only when its internal address is set.
+    /// The state of `parts`.
     pub(crate) fn new(parts: VaultParts) -> Result<Self, kn_service::BoxError> {
         let VaultParts {
             records,
@@ -144,19 +148,18 @@ impl VaultState {
             keys,
             outbound,
             token,
+            native,
+            tenants,
         } = parts;
         let egress = Arc::new(
             kn_egress::Egress::new(&outbound.egress_roots).map_err(|e| format!("core's outbound TLS roots: {e}"))?,
         );
-        let notify = outbound
-            .notify_internal_url
-            .as_ref()
-            .and_then(|url| notify::Client::new(url, token.clone()).ok());
+        let owners = native::Owners::new(native, db.clone(), tenants, settings.clone());
         Ok(Self {
             records,
             authz,
             db,
-            runner: credential_test::Runner::new(egress, notify, settings.clone()),
+            runner: credential_test::Runner::new(egress, owners, settings.clone()),
             settings,
             emitter,
             keys,

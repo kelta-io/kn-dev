@@ -428,6 +428,45 @@ mod tests {
         assert!(checked > 100, "{checked}");
     }
 
+    /// Kn-dev spec p4/07 C27, C28: kn-notify registers its own version, so core's compiled seed
+    /// holds no kn-notify module and no row owned by it, and core's own package holds
+    /// `message-templates` (`moduleWrite: user`), whose packaged templates are kn-notify's.
+    #[test]
+    fn the_seed_names_no_kn_notify() {
+        assert!(!core_modules::seed::index().contains(&"kn-notify"));
+        let index: serde_json::Value = serde_json::from_slice(core_modules::seed::index_bytes()).unwrap();
+        assert!(
+            !index["modules"]
+                .as_array()
+                .unwrap()
+                .contains(&serde_json::json!("kn-notify"))
+        );
+        for (id, _, package) in core_modules::seed::files() {
+            assert_ne!(*id, "kn-notify");
+            let package = std::str::from_utf8(package).unwrap();
+            assert!(
+                !package.contains("module:kn-notify"),
+                "{id} ships a row owned by kn-notify"
+            );
+        }
+        let core = core_model::package::core().unwrap();
+        for (path, text) in core_model::package::CORE_FILES {
+            assert!(
+                !text.contains("module:kn-notify"),
+                "{path} has a row owned by kn-notify"
+            );
+        }
+        let registry = registry().unwrap();
+        let templates = registry.get(core_metadata::message_templates::COLLECTION).unwrap();
+        assert_eq!(templates.spec.module_write, Some(core_model::ModuleWrite::User));
+        assert!(
+            core.collections
+                .iter()
+                .any(|c| c.name == core_metadata::message_templates::COLLECTION)
+        );
+        assert!(core.records_of(core_metadata::message_templates::COLLECTION).is_none());
+    }
+
     /// C21: every binding, as startup registers it.
     #[tokio::test]
     async fn bindings() {
@@ -596,7 +635,8 @@ mod tests {
         let types = crate::vault::types_of(&set).unwrap();
         assert!(types.get("extra-login").is_some());
         assert!(crate::vault::embedded_types().get("extra-login").is_none());
-        assert!(types.get("smtp-login").is_some());
+        // Kn-dev spec p4/07 C27: `smtp-login` is kn-notify's, which this registry holds no version of.
+        assert!(types.get("smtp-login").is_none());
         let file = crate::edge::module_routes_file(read_extra).unwrap().unwrap();
         assert_eq!(file.owner, "kn-extra");
 

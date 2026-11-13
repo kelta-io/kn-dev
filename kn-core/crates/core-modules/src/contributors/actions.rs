@@ -390,12 +390,7 @@ mod tests {
     #[test]
     fn reserved_error_names_are_refused() {
         let manifest = json!({"actions": [{"key": "sync"}]});
-        for name in [
-            "States.Timeout",
-            "Flow.Failed",
-            "Port.Unavailable",
-            "Module.Unavailable",
-        ] {
+        for name in ["States.Timeout", "Flow.Failed", "Port.Failed", "Module.Unavailable"] {
             let mut bad = row("acc-example.sync");
             bad["errors"] = json!(["Orders.NotFound", name]);
             let planned = plan("acc-example", &manifest, &items(&[bad]), &none());

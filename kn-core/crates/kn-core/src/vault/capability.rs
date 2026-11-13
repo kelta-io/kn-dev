@@ -436,8 +436,12 @@ mod tests {
 
     use super::*;
 
+    /// The compiled index's types and kn-notify's (`smtp-login`), which kn-notify registers
+    /// (kn-dev spec p4/07 C27).
     fn types() -> CredentialTypes {
-        super::super::embedded_types().clone()
+        let mut set = core_modules::seed::modules().unwrap().to_vec();
+        set.push(crate::testing::kn_notify());
+        super::super::types_of(&set).unwrap()
     }
 
     fn source(credential: Option<&str>, tls: Option<&str>, host: Option<&str>) -> Source {

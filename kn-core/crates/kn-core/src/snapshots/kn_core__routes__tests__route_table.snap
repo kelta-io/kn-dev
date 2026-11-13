@@ -167,11 +167,13 @@ GET /{slug}/api/tenant-module-dead-letters/{id}
 DELETE /{slug}/api/tenant-module-dead-letters/{id}
 POST /{slug}/api/module-events
 POST /{slug}/api/port-calls
+POST /internal/port-calls
 GET /{slug}/api/module-tasks/{id}
 PATCH /{slug}/api/module-tasks/{id}
 POST /{slug}/api/module-task-heartbeats
 GET /api/modules/.well-known/jwks.json
 GET /internal/modules/principal-grant-jwks
+GET /internal/modules/module-call-jwks
 GET /{slug}/api/admin/module-signing-keys
 GET /{slug}/api/admin/module-signing-keys/{id}
 GET /{slug}/api/admin/module-signing-key-rotations

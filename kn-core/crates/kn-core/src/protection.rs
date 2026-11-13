@@ -138,6 +138,9 @@ pub fn protection_with(command: ProtectionCommand, declared: &[ServiceVars]) -> 
         Ok(keys) => keys,
         Err(errors) => return config_errors(&errors),
     };
+    if let Err(code) = crate::cli::load_distribution(&database.database) {
+        return code;
+    }
     let registry = match crate::wiring::registry() {
         Ok(registry) => registry,
         Err(problems) => {

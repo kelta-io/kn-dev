@@ -14,6 +14,7 @@ use crate::module_signing::{Metrics, RotateError};
 
 const JWKS: &str = "/api/modules/.well-known/jwks.json";
 const GRANT_JWKS: &str = "/internal/modules/principal-grant-jwks";
+const MODULE_CALL_JWKS: &str = "/internal/modules/module-call-jwks";
 
 fn admin_path(tenant: &T, resource: &str) -> String {
     format!("/{}/api/admin/{resource}", tenant.slug)
@@ -177,6 +178,34 @@ async fn answers_public_members_only(pool: PgPoolOptions, connect: PgConnectOpti
     let (status, set) = h.internal(Method::GET, GRANT_JWKS, Some(TOKEN), None).await;
     assert_eq!(status, StatusCode::OK, "{set}");
     assert_eq!(kids(&set), grant);
+}
+
+/// Kn-dev spec p4/07 C18: a native module reads the `module-call` ring on the internal listener,
+/// behind the internal token, `no-store`, with the same keys as the public set.
+#[sqlx::test(migrations = false)]
+async fn module_call_jwks_is_internal_and_the_module_call_ring(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let rows = stored(&h).await;
+    let ring = [
+        kid_of(&rows, "module-call", "next").unwrap(),
+        kid_of(&rows, "module-call", "current").unwrap(),
+    ];
+    for token in [None, Some("wrong")] {
+        let (status, _) = h.internal(Method::GET, MODULE_CALL_JWKS, token, None).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+    }
+    let response = h
+        .http
+        .get(h.running.url(MODULE_CALL_JWKS))
+        .bearer_auth(TOKEN)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.headers()["cache-control"], "no-store");
+    let set: Value = json_of(response).await;
+    assert_eq!(kids(&set), ring);
+    assert_eq!(kids(&json_of(jwks(&h).await).await), ring);
 }
 
 /// C6: a strong `ETag`; a matching `If-None-Match` (weak comparison, `*` too) answers `304` with

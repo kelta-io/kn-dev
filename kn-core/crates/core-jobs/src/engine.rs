@@ -11,7 +11,6 @@ use kn_jobs::{Handler, JobQueue, WorkerSettings, Workers};
 use kn_settings::Settings;
 
 use crate::catalog::RUN_KIND;
-use crate::module_port::ModulePort;
 use crate::retention;
 use crate::run::{RunHandler, TypeHandler};
 use crate::scheduler::Scheduler;
@@ -36,9 +35,8 @@ pub struct Engines {
     pub audit_queue: kn_audit::AuditQueue,
     /// The quota keys whose period is a month: the quota catalog (spec p3/04 C13).
     pub monthly_quotas: Vec<String>,
-    /// The modules a `module:<id>` type runs in (spec p3/04 C15).
-    pub modules: ModulePort,
-    /// The caller of every other module's jobs, in the tenant's install (spec p4/04 C17).
+    /// The caller of every module's jobs: natively or in the tenant's install (spec p4/04 C17;
+    /// kn-dev spec p4/07 C21).
     pub module_jobs: Option<Arc<dyn crate::run::ModuleJobs>>,
     /// Job types of crates above this one: `job-types` keys and their engines (spec p3/03:
     /// `flow.run`; spec p3/15: `core.config-git.drift`).
@@ -58,7 +56,7 @@ pub fn scheduler(db: Db, tenants: TenantRegistry, settings: Settings) -> Schedul
     Scheduler::new(db, Arc::new(tenants), settings, queue())
 }
 
-/// The workers, with every job type this core runs and the modules' through the port.
+/// The workers, with every job type this core runs and the modules' through their caller.
 pub fn workers(db: Db, tenants: TenantRegistry, settings: Settings, engines: Engines) -> Workers {
     workers_with(db, tenants, settings, queue(), engines)
 }
@@ -83,7 +81,7 @@ pub fn workers_with(db: Db, tenants: TenantRegistry, settings: Settings, queue: 
         }
     };
     let scopes = move |tenant: TenantId| tenants.get(tenant).map(|t| t.scope());
-    let mut runs = RunHandler::new(db.clone(), settings.clone()).with_modules(engines.modules);
+    let mut runs = RunHandler::new(db.clone(), settings.clone());
     if let Some(module_jobs) = engines.module_jobs {
         runs = runs.with_module_jobs(module_jobs);
     }

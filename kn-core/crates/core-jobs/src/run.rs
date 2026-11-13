@@ -2,8 +2,8 @@
 //! from `QUEUED` to a final status. A run is read, checked and marked `RUNNING` in one
 //! `TenantTx`; its type's handler runs under the queue's timeout; the outcome, the scheduled job's
 //! `lastRunAt` / `lastStatus` and the queue job's end commit together. A type owned by a module
-//! runs in the module: through the job port when one reaches it (spec p3/04 C15,
-//! [`crate::module_port`]), else by calling the tenant's install ([`ModuleJobs`], spec p4/04 C17).
+//! runs in the module: natively when the module has a distribution version, else by calling the
+//! tenant's install ([`ModuleJobs`], spec p4/04 C17; kn-dev spec p4/07 C21).
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -18,7 +18,6 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::catalog;
-use crate::module_port::ModulePort;
 
 /// The ceiling on a run's output, as compact JSON (C13).
 pub const MAX_OUTPUT_KEY: &str = "jobs.run.max-output-bytes";
@@ -107,24 +106,20 @@ pub struct RunHandler {
     dispatch: Dispatch,
 }
 
-/// Who runs each type: core's handlers by key, the port, and the caller of a tenant's install.
+/// Who runs each type: core's handlers by key, and the caller of a module's jobs.
 struct Dispatch {
     types: HashMap<String, Arc<dyn TypeHandler>>,
-    modules: ModulePort,
     module_jobs: Option<Arc<dyn ModuleJobs>>,
 }
 
 impl Dispatch {
-    /// The engine of `ty`: core's; else, for a module's type, the port when it reaches the module
-    /// (spec p3/04 C15), else the tenant's install of it (spec p4/04 C17).
+    /// The engine of `ty`: core's; else, for a module's type, the module's caller (spec p4/04
+    /// C17; kn-dev spec p4/07 C21: natively, or in the tenant's install).
     fn engine(&self, ty: &catalog::JobType) -> Option<Engine> {
         if let Some(handler) = self.types.get(&ty.key) {
             return Some(Engine::Core(handler.clone()));
         }
         let module = ty.module()?;
-        if self.modules.reaches(module) {
-            return Some(Engine::Module(module.to_owned()));
-        }
         self.module_jobs
             .clone()
             .map(|jobs| Engine::Install(jobs, module.to_owned()))
@@ -140,11 +135,9 @@ struct Loaded {
     due_at: jiff::Timestamp,
 }
 
-/// Who runs a type: core's engine, a module through the port, or the tenant's install of a
-/// module.
+/// Who runs a type: core's engine, or a module through its caller.
 enum Engine {
     Core(Arc<dyn TypeHandler>),
-    Module(String),
     Install(Arc<dyn ModuleJobs>, String),
 }
 
@@ -156,7 +149,6 @@ impl RunHandler {
             settings,
             dispatch: Dispatch {
                 types: HashMap::new(),
-                modules: ModulePort::none(),
                 module_jobs: None,
             },
         }
@@ -169,15 +161,8 @@ impl RunHandler {
         self
     }
 
-    /// Runs every `module:<id>` type of a module `modules` reaches through the job port.
-    #[must_use]
-    pub fn with_modules(mut self, modules: ModulePort) -> Self {
-        self.dispatch.modules = modules;
-        self
-    }
-
-    /// Runs every other `module:<id>` type by calling the tenant's install of the module (spec
-    /// p4/04 C17).
+    /// Runs every `module:<id>` type through the module's caller (spec p4/04 C17; kn-dev spec
+    /// p4/07 C21).
     #[must_use]
     pub fn with_module_jobs(mut self, module_jobs: Arc<dyn ModuleJobs>) -> Self {
         self.dispatch.module_jobs = Some(module_jobs);
@@ -248,7 +233,6 @@ impl RunHandler {
         let detached = matches!(&engine, Engine::Core(handler) if handler.detached());
         let result = match engine {
             Engine::Core(handler) => handler.run(type_run).await,
-            Engine::Module(module) => self.dispatch.modules.run(&module, &ty.key, type_run).await,
             Engine::Install(jobs, module) => jobs.run(&module, &ty.key, type_run).await,
         };
         match result {
@@ -514,39 +498,28 @@ mod tests {
     fn which(engine: Option<Engine>) -> &'static str {
         match engine {
             Some(Engine::Core(_)) => "core",
-            Some(Engine::Module(_)) => "port",
             Some(Engine::Install(..)) => "install",
             None => "none",
         }
     }
 
-    /// Spec p4/04 C17: a module's type runs in core's own handler when one is registered, else
-    /// through the port when it reaches the module, else in the tenant's install; without either
-    /// it has no engine (`TARGET_MISSING`). A core type never goes to a module.
+    /// Spec p4/04 C17, kn-dev spec p4/07 C21: a module's type runs in core's own handler when
+    /// one is registered, else through the module's caller; without one it has no engine
+    /// (`TARGET_MISSING`). A core type never goes to a module.
     #[test]
-    fn a_module_type_prefers_its_port_then_its_install() {
-        let port = || {
-            ModulePort::new(
-                kn_config::Secret::new("token".to_owned()),
-                [("ported".to_owned(), url::Url::parse("http://127.0.0.1:9").unwrap())],
-            )
-        };
+    fn a_module_type_prefers_its_own_handler_then_its_caller() {
         let bare = Dispatch {
             types: HashMap::new(),
-            modules: port(),
             module_jobs: None,
         };
-        assert_eq!(which(bare.engine(&ty("ported.sweep", "module:ported"))), "port");
         assert_eq!(which(bare.engine(&ty("other.sync", "module:other"))), "none");
 
         let own: Arc<dyn TypeHandler> = Arc::new(Fixed);
         let full = Dispatch {
             types: HashMap::from([("ported.own".to_owned(), own)]),
-            modules: port(),
             module_jobs: Some(Arc::new(Fixed)),
         };
         assert_eq!(which(full.engine(&ty("ported.own", "module:ported"))), "core");
-        assert_eq!(which(full.engine(&ty("ported.sweep", "module:ported"))), "port");
         assert_eq!(which(full.engine(&ty("other.sync", "module:other"))), "install");
         assert_eq!(which(full.engine(&ty("core.sweep", "core"))), "none");
     }

@@ -66,6 +66,7 @@ fn built_from_embedded_package_without_db() {
             "tenant-module-applies",
             "tenant-modules",
             "tenant-module-dead-letters",
+            "message-templates",
         ]
     );
     assert_eq!(registry.package().key(), "core");
@@ -157,7 +158,7 @@ fn module_package(label: &str) -> Package {
     .to_string();
     Package::parse(&[
         ("package.json", r#"{"formatVersion":1,"id":"kn-notify"}"#),
-        ("collections/message-templates.json", r#"{"name":"message-templates","displayName":"Message templates","table":"message_template","naturalKey":["key","locale"],"fields":[{"name":"key","type":"STRING","required":true},{"name":"locale","type":"STRING","required":true}]}"#),
+        ("collections/mail-drafts.json", r#"{"name":"mail-drafts","displayName":"Mail drafts","table":"mail_draft","naturalKey":["key","locale"],"fields":[{"name":"key","type":"STRING","required":true},{"name":"locale","type":"STRING","required":true}]}"#),
         ("records/permissions.json", &record),
     ], &[], "0.1.0").unwrap()
 }
@@ -177,7 +178,7 @@ fn system_modules_share_one_checked_graph_and_keep_install_identity() {
         .unwrap()
     };
     let registry = build(module.clone());
-    assert!(registry.get("message-templates").is_some());
+    assert!(registry.get("mail-drafts").is_some());
     assert_eq!(registry.content_packages(), &[core.clone(), module.clone()]);
     assert_ne!(registry.package().hash, core.hash);
     assert_ne!(

@@ -894,16 +894,13 @@ async fn seeded_rows(h: &Harness, tenant: &TenantScope) -> Vec<(String, String, 
     .unwrap()
 }
 
+/// Core's own rows: kn-notify's `email-log-retention` comes with its registered version (kn-dev
+/// spec p4/07 C27), which this stack does not have.
 fn expected_rows() -> Vec<(String, String, bool)> {
     let mut rows: Vec<(String, String, bool)> = SEEDED_ROWS
         .iter()
         .map(|(name, ty)| ((*name).to_owned(), (*ty).to_owned(), true))
         .collect();
-    rows.push((
-        "email-log-retention".to_owned(),
-        "notify.email-log.retention".to_owned(),
-        true,
-    ));
     rows.sort();
     rows
 }
@@ -953,93 +950,5 @@ async fn migrate_seeds_rows_for_existing_tenants(pool: PgPoolOptions, connect: P
     .await
     .unwrap();
     assert_eq!(seeded_rows(&h, &h.scope).await, expected_rows());
-    h.stop().await;
-}
-
-/// A stand-in module on loopback answering every request `200` with `answer`; its port and the
-/// requests it read.
-async fn module_server(answer: &'static str) -> (u16, Arc<Mutex<Vec<String>>>) {
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let port = listener.local_addr().unwrap().port();
-    let seen = Arc::new(Mutex::new(Vec::new()));
-    let kept = seen.clone();
-    tokio::spawn(async move {
-        while let Ok((mut socket, _)) = listener.accept().await {
-            let kept = kept.clone();
-            tokio::spawn(async move {
-                let mut read = Vec::new();
-                let mut buf = [0u8; 4096];
-                loop {
-                    let n = socket.read(&mut buf).await.unwrap_or(0);
-                    if n == 0 {
-                        break;
-                    }
-                    read.extend_from_slice(&buf[..n]);
-                    let text = String::from_utf8_lossy(&read).into_owned();
-                    if let Some(end) = text.find("\r\n\r\n") {
-                        let length = text[..end]
-                            .lines()
-                            .filter_map(|line| line.split_once(':'))
-                            .find(|(name, _)| name.eq_ignore_ascii_case("content-length"))
-                            .and_then(|(_, value)| value.trim().parse::<usize>().ok())
-                            .unwrap_or(0);
-                        if read.len() >= end + 4 + length {
-                            break;
-                        }
-                    }
-                }
-                kept.lock().unwrap().push(String::from_utf8_lossy(&read).into_owned());
-                let response = format!(
-                    "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\n\
-                     connection: close\r\n\r\n{answer}",
-                    answer.len()
-                );
-                let _ = socket.write_all(response.as_bytes()).await;
-            });
-        }
-    });
-    (port, seen)
-}
-
-/// C15: the run handler runs a `module:<id>` type through the port and stores the module's output.
-#[sqlx::test(migrations = false)]
-async fn a_module_type_runs_to_succeeded_through_the_port(pool: PgPoolOptions, connect: PgConnectOptions) {
-    let h = Harness::new(pool, connect).await;
-    let answer =
-        r#"{"output":{"dryRun":true,"cutoff":"2026-08-10T00:00:00Z","matched":0,"deleted":0,"remaining":false}}"#;
-    let (port, seen) = module_server(answer).await;
-    let mut engines = super::jobs::engines(&h).await;
-    engines.modules = core_jobs::module_port::ModulePort::new(
-        kn_config::Secret::new("module-token".to_owned()),
-        [(
-            crate::NOTIFY_MODULE.to_owned(),
-            url::Url::parse(&format!("http://127.0.0.1:{port}/")).unwrap(),
-        )],
-    );
-    let workers = core_jobs::engine::workers(
-        h.db.clone(),
-        super::jobs::tenants(&h).await,
-        settings(&h).await,
-        engines,
-    );
-    let (status, body) = h
-        .call(Method::GET, "scheduled-jobs?filter[name][eq]=email-log-retention", None)
-        .await;
-    assert_eq!(status, StatusCode::OK, "{body}");
-    let job = body["data"][0]["id"].as_str().unwrap().to_owned();
-    let run = h.create_document("job-runs", run_now(&job)).await;
-    drain(&workers).await;
-    let (status, body) = h
-        .call(Method::GET, &format!("job-runs/{}", run["id"].as_str().unwrap()), None)
-        .await;
-    assert_eq!(status, StatusCode::OK, "{body}");
-    let done = &body["data"]["attributes"];
-    assert_eq!(done["status"], "SUCCEEDED", "{body}");
-    assert_eq!(done["dryRun"], true);
-    assert_eq!(done["output"]["matched"], 0);
-    let request = seen.lock().unwrap().remove(0);
-    assert!(request.contains("notify.email-log.retention"), "{request}");
-    assert!(request.contains(run["id"].as_str().unwrap()), "{request}");
     h.stop().await;
 }

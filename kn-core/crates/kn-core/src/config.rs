@@ -9,10 +9,10 @@
 //! [`VARS`] declares kn-core's own `KN_*` names (kn-config `ServiceVars`, spec p3/05 C22):
 //! `KN_TLS_EXTRA_CA_FILE`, the extra CA certificates core's outbound TLS trusts beside the webpki
 //! roots, read once into [`kn_egress::Roots`] ([`egress_roots_from_env`]), and the optional
-//! `KN_NOTIFY_INTERNAL_URL`, kn-notify's internal listener, which runs the `smtp-login` credential
-//! tests (C17; [`notify_internal_url_from_env`]). Both go to `service()` in one [`Outbound`]. A
-//! binary that embeds core (the all-in-one `kn`) adds [`VARS`] to its declared names and hands
-//! core its loopback listener as the notify address instead.
+//! `KN_NATIVE_MODULE_URLS`, where each native module is reached (kn-dev spec p4/07 C16;
+//! [`native_modules_from_env`]). Both go to `service()` in one [`Outbound`]. A binary that embeds
+//! core (the all-in-one `kn`) adds [`VARS`] to its declared names and hands core its loopback
+//! listener as each native module's address instead. No name here names a module (rule 0).
 
 use std::env::VarError;
 use std::net::IpAddr;
@@ -36,7 +36,7 @@ pub const VARS: ServiceVars = ServiceVars {
     service: "kn-core",
     vars: &[
         kn_egress::EXTRA_CA_VAR,
-        NOTIFY_INTERNAL_URL_VAR,
+        NATIVE_MODULE_URLS_VAR,
         IDENTITY_INTERNAL_URL_VAR,
         WASM_POOL_SLOTS_VAR,
         WASM_THREADS_VAR,
@@ -133,16 +133,16 @@ pub fn wasm_bootstrap_from_env() -> Result<core_wasm::Bootstrap, ConfigErrors> {
 /// The extra CA file's variable.
 pub const EXTRA_CA_FILE: &str = kn_egress::EXTRA_CA_VAR.name;
 
-/// kn-notify's internal listener, the name kn-identity reads too (spec p3/05 C17).
-pub const NOTIFY_INTERNAL_URL: &str = "KN_NOTIFY_INTERNAL_URL";
+/// Where each native module is reached (kn-dev spec p4/07 C16).
+pub const NATIVE_MODULE_URLS: &str = core_modules::native::ADDRESSES_VAR;
 
-/// [`NOTIFY_INTERNAL_URL`]: optional; unset, a `smtp-login` test answers `503`.
-pub const NOTIFY_INTERNAL_URL_VAR: kn_config::VarSpec = kn_config::VarSpec {
-    name: NOTIFY_INTERNAL_URL,
+/// [`NATIVE_MODULE_URLS`]: optional; unset, every native call is not deployed (C17).
+pub const NATIVE_MODULE_URLS_VAR: kn_config::VarSpec = kn_config::VarSpec {
+    name: NATIVE_MODULE_URLS,
     required: false,
     secret: false,
     default: None,
-    format: "private http:// or https:// URL of kn-notify's internal listener; in kn, its loopback listener",
+    format: "comma-separated <module id>=<http:// or https:// URL>, each module once; in kn, its loopback listener",
 };
 
 /// kn-identity's internal listener, where core requests module principal tokens (kn-dev spec
@@ -173,32 +173,45 @@ pub struct PrincipalTokens {
 pub struct Outbound {
     /// The roots of every outbound TLS connection ([`egress_roots_from_env`]).
     pub egress_roots: std::sync::Arc<EgressRoots>,
-    /// kn-notify's internal listener; `None` when this install runs no kn-notify.
-    pub notify_internal_url: Option<Url>,
+    /// Where each native module is reached (`KN_NATIVE_MODULE_URLS`, kn-dev spec p4/07 C16).
+    pub native_modules: core_modules::native::NativeAddresses,
     /// kn-identity's grant route and the issuer base; `None` in a process that makes no module
     /// call, where every call that needs a token fails with `MODULE_TOKEN_UNAVAILABLE`.
     pub principal_tokens: Option<PrincipalTokens>,
 }
 
 impl Outbound {
-    /// The webpki roots, no notify address and no token client.
+    /// The webpki roots, no native module and no token client.
     pub fn webpki() -> Self {
         Self {
             egress_roots: std::sync::Arc::new(EgressRoots::webpki()),
-            notify_internal_url: None,
+            native_modules: core_modules::native::NativeAddresses::none(),
             principal_tokens: None,
         }
     }
 }
 
-/// `KN_NOTIFY_INTERNAL_URL` from `value` (`None` when unset; blank is unset): an absolute
-/// `http`/`https` URL with a host and without userinfo, query or fragment. The problem never
-/// carries the value.
-pub fn notify_internal_url_from(value: Option<&str>) -> Result<Option<Url>, ConfigErrors> {
-    internal_url_from(NOTIFY_INTERNAL_URL, value)
+/// `KN_NATIVE_MODULE_URLS` from `value` (`None` when unset; blank is unset): comma-separated
+/// `<module id>=<url>`, each id once, each URL an absolute `http`/`https` URL without userinfo,
+/// query or fragment (stored without a trailing `/`). The problem names the entry's position,
+/// never a value.
+pub fn native_modules_from(value: Option<&str>) -> Result<core_modules::native::NativeAddresses, ConfigErrors> {
+    core_modules::native::NativeAddresses::parse(value.unwrap_or_default())
+        .map_err(|error| key_problem(NATIVE_MODULE_URLS, error.to_string()))
 }
 
-/// `KN_IDENTITY_INTERNAL_URL` from `value`, by [`notify_internal_url_from`]'s rules.
+/// [`native_modules_from`] on the process environment.
+pub fn native_modules_from_env() -> Result<core_modules::native::NativeAddresses, ConfigErrors> {
+    match std::env::var(NATIVE_MODULE_URLS) {
+        Ok(value) => native_modules_from(Some(&value)),
+        Err(VarError::NotPresent) => native_modules_from(None),
+        Err(VarError::NotUnicode(_)) => Err(key_problem(NATIVE_MODULE_URLS, "is not valid UTF-8".to_owned())),
+    }
+}
+
+/// `KN_IDENTITY_INTERNAL_URL` from `value` (`None` when unset; blank is unset): an absolute
+/// `http`/`https` URL with a host and without userinfo, query or fragment. The problem never
+/// carries the value.
 pub fn identity_internal_url_from(value: Option<&str>) -> Result<Option<Url>, ConfigErrors> {
     internal_url_from(IDENTITY_INTERNAL_URL, value)
 }
@@ -232,15 +245,6 @@ fn internal_url_from(name: &'static str, value: Option<&str>) -> Result<Option<U
             name,
             "must be a private http:// or https:// URL without userinfo, query or fragment".to_owned(),
         )),
-    }
-}
-
-/// [`notify_internal_url_from`] on the process environment.
-pub fn notify_internal_url_from_env() -> Result<Option<Url>, ConfigErrors> {
-    match std::env::var(NOTIFY_INTERNAL_URL) {
-        Ok(value) => notify_internal_url_from(Some(&value)),
-        Err(VarError::NotPresent) => Ok(None),
-        Err(VarError::NotUnicode(_)) => Err(key_problem(NOTIFY_INTERNAL_URL, "is not valid UTF-8".to_owned())),
     }
 }
 
@@ -493,34 +497,49 @@ mod tests {
         }
     }
 
-    /// Spec p3/05 C17: `KN_NOTIFY_INTERNAL_URL` is optional (unset or blank: no kn-notify); a
-    /// value that is not a plain `http(s)` URL refuses to start naming the variable, never the
-    /// value.
+    /// Kn-dev spec p4/07 C16: `KN_NATIVE_MODULE_URLS` is optional (unset or blank: no native
+    /// module); each entry is `<module id>=<url>`, each id once, each URL a plain `http(s)` one,
+    /// stored without a trailing `/`. A bad value refuses to start naming the variable and the
+    /// entry's position, never a value.
     #[test]
-    fn the_notify_internal_url_is_optional_and_checked() {
-        assert_eq!(notify_internal_url_from(None).unwrap(), None);
-        assert_eq!(notify_internal_url_from(Some("  ")).unwrap(), None);
+    fn native_module_urls_parse_and_refuse() {
+        assert!(native_modules_from(None).unwrap().is_empty());
+        assert!(native_modules_from(Some("  ")).unwrap().is_empty());
+        let addresses = native_modules_from(Some(
+            " kn-notify = http://kn-notify:8081/modules/kn-notify/ ,acc-x=https://x.internal",
+        ))
+        .unwrap();
         assert_eq!(
-            notify_internal_url_from(Some("http://kn-notify:8081"))
-                .unwrap()
-                .map(String::from),
-            Some("http://kn-notify:8081/".to_owned())
+            addresses.get("kn-notify"),
+            Some("http://kn-notify:8081/modules/kn-notify")
         );
-        for bad in [
-            "kn-notify:8081",
-            "ftp://kn-notify",
-            "http://user:sekrit@kn-notify",
-            "http://kn-notify/?sekrit",
-            "http://kn-notify/#sekrit",
+        assert_eq!(addresses.get("acc-x"), Some("https://x.internal"));
+        assert_eq!(addresses.ids().collect::<Vec<_>>(), ["acc-x", "kn-notify"]);
+        assert_eq!(addresses.get("kn-identity"), None);
+        for (bad, problem) in [
+            ("kn-notify", "entry 1 is not <module id>=<url>"),
+            ("kn-notify=http://a,", "entry 2 is not <module id>=<url>"),
+            ("Sekrit=http://a", "entry 1 does not name a module id"),
+            (
+                "kn-notify=http://a,kn-notify=http://b",
+                "entry 2 names a module listed before",
+            ),
+            ("kn-notify=sekrit:8081", "entry 1 is not an absolute"),
+            ("kn-notify=ftp://sekrit", "entry 1 is not an absolute"),
+            ("kn-notify=http://user:sekrit@a", "entry 1 is not an absolute"),
+            ("kn-notify=http://a/?sekrit", "entry 1 is not an absolute"),
+            ("kn-notify=http://a/#sekrit", "entry 1 is not an absolute"),
         ] {
-            let errors = notify_internal_url_from(Some(bad)).unwrap_err();
-            assert_eq!(errors.0[0].variable, NOTIFY_INTERNAL_URL, "{bad}");
+            let errors = native_modules_from(Some(bad)).unwrap_err();
+            assert_eq!(errors.0.len(), 1, "{bad}");
+            assert_eq!(errors.0[0].variable, NATIVE_MODULE_URLS, "{bad}");
+            assert!(errors.0[0].problem.contains(problem), "{bad}: {}", errors.0[0].problem);
             assert!(!errors.to_string().contains("sekrit"), "printed the value: {errors}");
         }
     }
 
     /// Spec p4/02 C22: `KN_IDENTITY_INTERNAL_URL` (kn-identity's internal listener, for the
-    /// principal-token grant) is read like `KN_NOTIFY_INTERNAL_URL`; `serve` requires it.
+    /// principal-token grant) is an optional plain `http(s)` URL; `serve` requires it.
     #[test]
     fn the_identity_internal_url_is_checked() {
         assert_eq!(identity_internal_url_from(None).unwrap(), None);
@@ -552,7 +571,7 @@ mod tests {
             VARS.vars.iter().map(|v| v.name).collect::<Vec<_>>(),
             [
                 "KN_TLS_EXTRA_CA_FILE",
-                "KN_NOTIFY_INTERNAL_URL",
+                "KN_NATIVE_MODULE_URLS",
                 "KN_IDENTITY_INTERNAL_URL",
                 "KN_WASM_POOL_SLOTS",
                 "KN_WASM_THREADS",

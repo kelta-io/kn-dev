@@ -128,23 +128,28 @@ async fn provision_both(tdb: &TestDatabase) {
     emitter.outbox().commit_platform(tx, granted.pending).await.unwrap();
 }
 
-/// A migrated database with both tenants. Without platform settings it is a copy of one
-/// template per Postgres server, provisioned once (its outbox rows still pending, as after a
-/// provision here); platform settings are written first, so those tenants are provisioned per test.
+/// A migrated database with both tenants, on a stack with kn-notify as `kn migrate` leaves it
+/// (kn-dev spec p4/07 C27: kn-notify's step registers its version after core's, and this process
+/// loads the set as serve does). Without platform settings it is a copy of one template per
+/// Postgres server, provisioned once (its outbox rows still pending, as after a provision here);
+/// platform settings are written first, so those tenants are provisioned per test.
 async fn provisioned(pool: PgPoolOptions, connect: PgConnectOptions, platform: &[(&str, &str)]) -> TestDatabase {
+    crate::testing::load_kn_notify();
     if platform.is_empty() {
         let sets = [crate::schema::migrations()];
         let fingerprint = kn_db::testing::migrations_fingerprint(
             &sets,
-            &format!("{}\nauthz_it two tenants", env!("CARGO_PKG_VERSION")),
+            &format!("{}\nauthz_it two tenants with kn-notify", env!("CARGO_PKG_VERSION")),
         );
         return TestDatabase::provision_from_template(pool, connect, &fingerprint, async |tdb| {
             crate::testing::migrate(tdb).await;
+            crate::testing::register_kn_notify(&tdb.db()).await;
             provision_both(tdb).await;
         })
         .await;
     }
     let tdb = migrated(pool, connect).await;
+    crate::testing::register_kn_notify(&tdb.db()).await;
     for (key, value) in platform {
         tdb.run_as_platform(&format!(
             "DELETE FROM setting_platform_value WHERE key = '{key}'; \
@@ -183,26 +188,51 @@ impl Harness {
 
     /// On a NATS server of its own, for a test that stops or restarts it.
     async fn private(pool: PgPoolOptions, connect: PgConnectOptions) -> Self {
-        Self::build(pool, connect, None, true, &[], None).await
+        Self::build(
+            pool,
+            connect,
+            None,
+            true,
+            &[],
+            core_modules::native::NativeAddresses::none(),
+        )
+        .await
     }
 
     async fn with_pool_limit(pool: PgPoolOptions, connect: PgConnectOptions, max: Option<u32>) -> Self {
-        Self::build(pool, connect, max, false, &[], None).await
+        Self::build(
+            pool,
+            connect,
+            max,
+            false,
+            &[],
+            core_modules::native::NativeAddresses::none(),
+        )
+        .await
     }
 
     /// With platform settings `(key, value)` written before the settings load.
     async fn with_settings(pool: PgPoolOptions, connect: PgConnectOptions, settings: &[(&str, &str)]) -> Self {
-        Self::build(pool, connect, None, false, settings, None).await
+        Self::build(
+            pool,
+            connect,
+            None,
+            false,
+            settings,
+            core_modules::native::NativeAddresses::none(),
+        )
+        .await
     }
 
-    /// With platform settings and `notify` as kn-notify's internal address (spec p3/05 C17).
-    async fn with_notify(
+    /// With platform settings and `native` as the native modules' addresses (kn-dev spec p4/07
+    /// C16).
+    async fn with_native(
         pool: PgPoolOptions,
         connect: PgConnectOptions,
         settings: &[(&str, &str)],
-        notify: Option<url::Url>,
+        native: core_modules::native::NativeAddresses,
     ) -> Self {
-        Self::build(pool, connect, None, false, settings, notify).await
+        Self::build(pool, connect, None, false, settings, native).await
     }
 
     async fn build(
@@ -211,7 +241,7 @@ impl Harness {
         max: Option<u32>,
         private: bool,
         platform: &[(&str, &str)],
-        notify: Option<url::Url>,
+        native: core_modules::native::NativeAddresses,
     ) -> Self {
         let tdb = provisioned(pool, connect, platform).await;
         let db = if let Some(max) = max {
@@ -221,7 +251,7 @@ impl Harness {
         } else {
             tdb.db()
         };
-        Self::on(tdb, db, private, crate::testing::outbound(notify), None).await
+        Self::on(tdb, db, private, crate::testing::outbound(native), None).await
     }
 
     /// With platform settings and the module call client on, kn-identity's grant route at
@@ -242,7 +272,7 @@ impl Harness {
         let mut configuration = tdb.database();
         configuration.pool_max = 30;
         let db = tdb.db_for(&configuration);
-        let mut outbound = crate::testing::outbound(None);
+        let mut outbound = crate::testing::outbound(core_modules::native::NativeAddresses::none());
         outbound.principal_tokens = Some(crate::config::PrincipalTokens {
             identity_internal_url: identity,
             issuer_base: module_calls::ISSUER_BASE.to_owned(),
@@ -250,11 +280,37 @@ impl Harness {
         Self::on(tdb, db, private, outbound, Some(lookup)).await
     }
 
+    /// With platform settings, kn-identity's internal listener at `identity` (its JWKS, kn-dev
+    /// spec p4/07 C9) and the native modules at `native`.
+    async fn with_identity(
+        pool: PgPoolOptions,
+        connect: PgConnectOptions,
+        platform: &[(&str, &str)],
+        identity: url::Url,
+        native: core_modules::native::NativeAddresses,
+    ) -> Self {
+        let tdb = provisioned(pool, connect, platform).await;
+        let db = tdb.db();
+        let mut outbound = crate::testing::outbound(native);
+        outbound.principal_tokens = Some(crate::config::PrincipalTokens {
+            identity_internal_url: identity,
+            issuer_base: module_calls::ISSUER_BASE.to_owned(),
+        });
+        Self::on(tdb, db, false, outbound, None).await
+    }
+
     /// Every connection through PgBouncer in transaction mode.
     async fn through_pgbouncer(pool: PgPoolOptions, connect: PgConnectOptions) -> Self {
         let tdb = provisioned(pool, connect, &[]).await;
         let db = tdb.db_for(&tdb.database_via_pgbouncer());
-        Self::on(tdb, db, false, crate::testing::outbound(None), None).await
+        Self::on(
+            tdb,
+            db,
+            false,
+            crate::testing::outbound(core_modules::native::NativeAddresses::none()),
+            None,
+        )
+        .await
     }
 
     async fn on(
@@ -3129,6 +3185,8 @@ mod module_signing;
 mod module_tokens;
 mod module_ui;
 mod modules;
+mod native_jobs;
+mod notify_seed;
 mod record_tools;
 mod recovery;
 mod routes;
@@ -3137,6 +3195,7 @@ mod run_identity;
 mod run_record_scope;
 mod setup_audit;
 mod slots;
+mod system_calls;
 mod themes;
 mod vault;
 mod views;

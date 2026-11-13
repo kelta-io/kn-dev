@@ -51,6 +51,8 @@ pub mod cli;
 pub const JWKS_PATH: &str = "/api/modules/.well-known/jwks.json";
 /// The `principal-grant` keys, for kn-identity (C20).
 pub const GRANT_JWKS_PATH: &str = "/internal/modules/principal-grant-jwks";
+/// The `module-call` ring for native modules (kn-dev spec p4/07 C18), behind the internal token.
+pub const MODULE_CALL_JWKS_PATH: &str = "/internal/modules/module-call-jwks";
 /// The stored keys (C5).
 pub const KEYS_PATH: &str = "/{slug}/api/admin/module-signing-keys";
 /// See [`KEYS_PATH`].
@@ -126,6 +128,7 @@ where
     routes
         .get(JWKS_PATH, jwks)
         .get(GRANT_JWKS_PATH, grant_jwks)
+        .get(MODULE_CALL_JWKS_PATH, module_call_jwks)
         .get_api(
             KEYS_PATH,
             &kn_jsonapi::Policy::NONE,
@@ -214,12 +217,23 @@ async fn jwks(State(state): State<ModuleSigningState>, headers: HeaderMap) -> Re
     key_set(ring.published(), max_age, &headers)
 }
 
+/// `GET /internal/modules/module-call-jwks` (kn-dev spec p4/07 C18): the `module-call` ring's
+/// `next`, `current` and `previous`, for a native module, which is not behind the edge.
+async fn module_call_jwks(State(state): State<ModuleSigningState>, headers: HeaderMap) -> Response {
+    internal_jwks(&state, &headers, Purpose::ModuleCall)
+}
+
 /// `GET /internal/modules/principal-grant-jwks`: the `principal-grant` ring, for kn-identity.
 async fn grant_jwks(State(state): State<ModuleSigningState>, headers: HeaderMap) -> Response {
-    if !is_internal_caller(&headers, &state.token) {
+    internal_jwks(&state, &headers, Purpose::PrincipalGrant)
+}
+
+/// The published keys of the `purpose` ring to an internal caller, `no-store`.
+fn internal_jwks(state: &ModuleSigningState, headers: &HeaderMap, purpose: Purpose) -> Response {
+    if !is_internal_caller(headers, &state.token) {
         return StatusCode::UNAUTHORIZED.into_response();
     }
-    let Some(ring) = state.rings.ring(Purpose::PrincipalGrant) else {
+    let Some(ring) = state.rings.ring(purpose) else {
         return unavailable();
     };
     let mut response = key_set(ring.published(), 0, &HeaderMap::new());

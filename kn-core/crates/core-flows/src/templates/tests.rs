@@ -8,7 +8,7 @@ use crate::FLOW_PARAMETERS_INVALID;
 /// A tool shaped like kn-notify's `notify.email`: a key member and its variables member.
 fn tools() -> BTreeMap<String, Tool> {
     let tool = Tool {
-        kind: "port".into(),
+        kind: "module".into(),
         input_schema: Some(json!({"type": "object", "properties": {
             "to": {"type": "string"},
             "templateKey": {"type": "string", "x-kn-widget": TEMPLATE_KEY},

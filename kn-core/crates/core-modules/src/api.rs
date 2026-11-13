@@ -120,11 +120,15 @@ pub struct ModulesState {
 }
 
 /// What calling a module needs beside the install parts (kn-dev spec p4/04): the signed call
-/// client and the tenant registry, for a tenant's slug.
+/// client, the native call client (kn-dev spec p4/07 C15) and the tenant registry, for a
+/// tenant's slug.
 #[derive(Clone)]
 pub struct Invocation {
     /// The process's call client; `None` where module calls cannot be signed.
     pub calls: Option<crate::call::CallClient>,
+    /// The process's native call client (`KN_NATIVE_MODULE_URLS`); `None` where no native module
+    /// is reached, and every native call is then not deployed (C17).
+    pub native: Option<crate::native::NativeClient>,
     /// The tenants this process knows.
     pub tenants: core_tenancy::registry::TenantRegistry,
 }
@@ -184,6 +188,19 @@ impl ModulesState {
 
     pub(crate) fn settings(&self) -> &kn_settings::Settings {
         self.records.settings()
+    }
+
+    /// The process's native call client, when it reaches any native module (kn-dev spec p4/07
+    /// C15).
+    pub fn native(&self) -> Option<&crate::native::NativeClient> {
+        self.invocation
+            .as_deref()
+            .and_then(|invocation| invocation.native.as_ref())
+    }
+
+    /// The tenants this process knows, when module calls are wired.
+    pub fn tenants(&self) -> Option<&core_tenancy::registry::TenantRegistry> {
+        self.invocation.as_deref().map(|invocation| &invocation.tenants)
     }
 }
 

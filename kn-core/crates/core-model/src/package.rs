@@ -472,6 +472,11 @@ pub const CORE_FILES: &[(&str, &str)] = &[
         "collections/tenant-module-dead-letters.json",
         include_str!("../../../metadata/system/collections/tenant-module-dead-letters.json"),
     ),
+    // Kn-dev spec p4/07 C28: core stores the collection; its packaged templates are kn-notify's.
+    (
+        "collections/message-templates.json",
+        include_str!("../../../metadata/system/collections/message-templates.json"),
+    ),
     (
         "platform/tiers.json",
         include_str!("../../../metadata/system/platform/tiers.json"),

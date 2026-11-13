@@ -72,11 +72,11 @@ pub const STATE_TYPES: [&str; 8] = ["task", "choice", "pass", "wait", "parallel"
 /// mechanism stays for a later state type.
 pub const UNAVAILABLE_STATE_TYPES: [&str; 0] = [];
 
-/// The tool kinds an engine runs today: a `core` or `port` entry exists only with the code that
-/// runs it; tenant `flow` (subflow) tools run since slice p3/03 (C7); a `module` entry is an
-/// installed module's action, which the engine calls at the install's base URL (kn-dev spec p4/04
-/// C1, C3).
-pub const AVAILABLE_TOOL_KINDS: [&str; 4] = ["core", "port", "flow", "module"];
+/// The tool kinds an engine runs today: a `core` entry exists only with the code that runs it;
+/// tenant `flow` (subflow) tools run since slice p3/03 (C7); a `module` entry is a module's
+/// action, which the engine calls through the module host (kn-dev spec p4/04 C1, C3; p4/07 C14).
+/// Spec p3/10's `port` kind is gone (kn-dev spec p4/07 C30).
+pub const AVAILABLE_TOOL_KINDS: [&str; 3] = ["core", "flow", "module"];
 
 /// The `flows.definition.*` limits and `flows.wait.max-seconds` a definition is checked against
 /// (C12; spec p3/08 C3).
@@ -111,7 +111,7 @@ impl Default for Limits {
 /// are its flow's).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Tool {
-    /// `kind`: `core`, `port`, `flow`, …
+    /// `kind`: `core`, `flow`, `module`, …
     pub kind: String,
     /// The schema of the parameters; `None`: anything.
     pub input_schema: Option<Value>,
@@ -185,4 +185,37 @@ impl Problem {
 /// `name` as one JSON pointer token.
 pub(crate) fn escape(name: &str) -> String {
     name.replace('~', "~0").replace('/', "~1")
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+
+    /// Kn-dev spec p4/07 C30: `port` is no tool kind. No engine runs one, so a saved flow naming
+    /// a stored `kind: port` row is not runnable. The `flow-tools` schemas drop the kind with
+    /// kn-notify's seeded port row (C27).
+    #[test]
+    fn port_is_not_a_kind() {
+        assert!(!AVAILABLE_TOOL_KINDS.contains(&"port"));
+        let context = Context {
+            trigger_type: None,
+            tools: BTreeMap::from([(
+                "mail.send".to_owned(),
+                Tool {
+                    kind: "port".into(),
+                    ..Tool::default()
+                },
+            )]),
+            limits: Limits::default(),
+            unavailable_state_types: BTreeSet::new(),
+            signals: BTreeSet::new(),
+        };
+        let definition =
+            json!({"startAt": "Send", "states": {"Send": {"type": "task", "tool": "mail.send", "end": true}}});
+        let problems = not_runnable(&definition, &context);
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert_eq!(problems[0].code, FLOW_NOT_RUNNABLE);
+    }
 }

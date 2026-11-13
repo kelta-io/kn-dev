@@ -10,7 +10,8 @@
 //!    and neither calls out. A type without a test was refused before (`422
 //!    CREDENTIAL_TYPE_NOT_TESTABLE`), so it spends no budget.
 //! 2. **The call**, outside any transaction, by the type's owner: core's `github-token`
-//!    ([`super::github`], through `kn-egress`) or kn-notify's `smtp-login` ([`super::notify`]).
+//!    ([`super::github`], through `kn-egress`), or a type owned by `module:<id>` by that module as
+//!    a native call ([`super::native`], kn-dev spec p4/07 C23: kn-notify's `smtp-login`).
 //!    The secret is dropped when it ends.
 //! 3. **tx2** stores the row (never the destination's body), copies `status`, `code` and
 //!    `testedAt` to the credential, keeps the newest `vault.tests.keep-per-credential`, and audits
@@ -41,7 +42,7 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::store::{self, TestRow};
-use super::{CREDENTIALS, VaultState, notify};
+use super::{CREDENTIALS, VaultState, native};
 
 /// The tests' collection.
 pub const CREDENTIAL_TESTS: &str = "credential-tests";
@@ -114,18 +115,18 @@ impl Outcome {
     }
 }
 
-/// The outbound half of a test: the guarded client and kn-notify's address.
+/// The outbound half of a test: the guarded client and the owners' native calls.
 #[derive(Clone)]
 pub(crate) struct Runner {
     egress: Arc<Egress>,
-    notify: Option<notify::Client>,
+    owners: native::Owners,
     settings: Settings,
 }
 
 impl std::fmt::Debug for Runner {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Runner")
-            .field("notify", &self.notify)
+            .field("owners", &self.owners)
             .finish_non_exhaustive()
     }
 }
@@ -140,26 +141,36 @@ pub(crate) fn policy(view: &View) -> Option<Policy> {
 }
 
 impl Runner {
-    /// The runner of `egress` and kn-notify at `notify` (none: an `smtp-login` test is `503`).
-    pub(crate) fn new(egress: Arc<Egress>, notify: Option<notify::Client>, settings: Settings) -> Self {
+    /// The runner of `egress` (core's own types) and `owners` (a module-owned type's test, kn-dev
+    /// spec p4/07 C23).
+    pub(crate) fn new(egress: Arc<Egress>, owners: native::Owners, settings: Settings) -> Self {
         Self {
             egress,
-            notify,
+            owners,
             settings,
         }
     }
 
-    /// Calls the destination of a `kind` credential with `properties` and `secret`. A test that
-    /// cannot be run (no kn-notify, kn-notify failing, a type without an engine) is `Err`.
+    /// Calls the destination of a `kind` credential in `scope` with `properties` and `secret`:
+    /// core's `github-token` through `kn-egress`; a type owned by `module:<id>`, by that module
+    /// as a native call. A test that cannot be run (the owner not deployed or failing, a type
+    /// without an engine) is `Err`.
     pub(crate) async fn run(
         &self,
-        kind: &str,
+        kind: &CredentialType,
+        scope: native::TestScope,
         properties: &Value,
         secret: &SecretValue,
-    ) -> Result<Outcome, notify::Unavailable> {
+    ) -> Result<Outcome, native::Unavailable> {
         let platform = self.settings.platform();
         let timeout_ms = platform.u64_or(TIMEOUT_MS, 10_000).clamp(1_000, 30_000);
-        match kind {
+        if let Some(module_id) = kind.owner().strip_prefix("module:") {
+            return self
+                .owners
+                .test(module_id, kind.key(), scope, properties, secret, timeout_ms)
+                .await;
+        }
+        match kind.key() {
             "github-token" => {
                 let Some(policy) = policy(&platform) else {
                     return Ok(Outcome::of("DESTINATION_BLOCKED"));
@@ -167,11 +178,7 @@ impl Runner {
                 let timeout = Duration::from_millis(timeout_ms);
                 Ok(super::github::test(&self.egress, &policy, properties, secret, timeout).await)
             }
-            "smtp-login" => match &self.notify {
-                Some(client) => client.test(properties, secret, timeout_ms).await,
-                None => Err(notify::Unavailable),
-            },
-            _ => Err(notify::Unavailable),
+            _ => Err(native::Unavailable),
         }
     }
 }
@@ -256,7 +263,7 @@ pub(crate) fn not_testable_detail(key: &str) -> String {
     format!("Credential type '{key}' has no test")
 }
 
-/// `503`: kn-notify could not run the test; nothing was recorded.
+/// `503`: the type's owner could not run the test; nothing was recorded.
 pub(crate) fn unavailable() -> WriteError {
     WriteError::Unavailable {
         code: "SERVICE_UNAVAILABLE",
@@ -274,15 +281,16 @@ fn milliseconds(started: Option<Instant>) -> u32 {
 /// Runs the call of `prepared` and measures it; the secret is dropped at its end.
 pub(crate) async fn call(
     runner: &Runner,
-    kind: &str,
+    kind: &CredentialType,
+    scope: native::TestScope,
     properties: &Value,
     prepared: Prepared,
-) -> Result<(Outcome, u32), notify::Unavailable> {
+) -> Result<(Outcome, u32), native::Unavailable> {
     match prepared {
         Prepared::Done(outcome) => Ok((outcome, 0)),
         Prepared::Call(secret) => {
             let started = Instant::now();
-            let outcome = runner.run(kind, properties, &secret).await;
+            let outcome = runner.run(kind, scope, properties, &secret).await;
             drop(secret);
             Ok((outcome?, milliseconds(Some(started))))
         }
@@ -389,9 +397,15 @@ pub(crate) async fn tenant(
         })),
     };
     tx.commit().await.map_err(|e| ApiError::internal(&e))?;
-    let (outcome, duration_ms) = call(&state.runner, &key, &properties, prepared)
-        .await
-        .map_err(|_| ApiError::from(unavailable()))?;
+    let (outcome, duration_ms) = call(
+        &state.runner,
+        &kind,
+        native::TestScope::Tenant(tenant),
+        &properties,
+        prepared,
+    )
+    .await
+    .map_err(|_| ApiError::from(unavailable()))?;
     // tx2.
     let mut tx = db.begin_tenant(&scope).await.map_err(|e| ApiError::internal(&e))?;
     let row = TestRow {

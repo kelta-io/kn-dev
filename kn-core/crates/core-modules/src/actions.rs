@@ -7,6 +7,11 @@
 //! action's `permission` against the run's identity (C7); for an async action, the module task
 //! row, committed before the call (C10); the signed call (C4); the breaker's count (C29); the
 //! answer (C5). Core never repeats a call by itself: a retry is the task's (C6).
+//!
+//! A module with a non-withdrawn distribution version (kn-dev spec p4/07 C14) runs its `native`
+//! actions there, at its native address ([`crate::native`]): admitted by C17 there, with the same
+//! body (`settings: {}`), the same permission check and the same answer mapping, and no install,
+//! breaker or principal token.
 
 use std::time::{Duration, Instant};
 
@@ -26,6 +31,7 @@ use crate::api::ModulesState;
 use crate::call::{self, Body, CallError, CallKind, ModuleRequest};
 use crate::contributors::actions::{self as declared, Action};
 use crate::health::{self, Breaker, Monitor, Subject};
+use crate::native;
 
 /// `modules.actions.max-response-bytes`.
 pub const MAX_RESPONSE_BYTES: &str = "modules.actions.max-response-bytes";
@@ -167,6 +173,8 @@ pub fn body(
         .unwrap_or(Value::Null);
     let mut body = Map::new();
     body.insert("callId".to_owned(), json!(call.call_id));
+    // Kn-dev spec p4/07 C20: the visit, the same for every attempt of one visit of the state.
+    body.insert("visitId".to_owned(), json!(entry.visit_id));
     body.insert("action".to_owned(), json!(action.key));
     body.insert("runId".to_owned(), json!(call.run_id));
     body.insert("flowId".to_owned(), json!(call.flow_id.unwrap_or_default()));
@@ -308,6 +316,15 @@ impl ActionCalls {
         if entry.owner.as_deref() != Some(format!("module:{module_id}").as_str()) {
             return Err(failed(format!("the tool {} is not owned by its module", entry.key)));
         }
+        // Kn-dev spec p4/07 C10, C14: a module with a distribution version runs only there, at its
+        // native address, never in an install.
+        let distribution = native::distribution(&self.state, module_id).await.map_err(|e| {
+            tracing::warn!(error = %e, "a module action could not read the registry");
+            unavailable("the registry could not be read")
+        })?;
+        if let Some(version) = distribution {
+            return self.native(entry, call, module_id, action_key, &version).await;
+        }
         let (loaded, identity) = self.read(&call, module_id).await?;
         let Some(loaded) = loaded else {
             return Err(unavailable("not installed"));
@@ -372,14 +389,7 @@ impl ActionCalls {
                 bytes: bytes.into(),
             }),
             idempotency_key: Some(&key),
-            caller: call
-                .actor
-                .zip(identity.user_type.clone())
-                .map(|(actor, user_type)| Caller {
-                    sub: actor.to_string(),
-                    user_type,
-                    source: Some(caller_source(identity.source.as_deref()).to_owned()),
-                }),
+            caller: caller_claim(&call, &identity),
             traceparent: None,
         };
         let limits = kn_egress::Limits {
@@ -405,16 +415,128 @@ impl ActionCalls {
             tracing::warn!(install = %loaded.install.id, error = %error, "a module call's outcome was not recorded");
         }
         let answered = answer(entry, action.max_duration_seconds.is_some(), &sent);
-        let outcome = match &answered {
-            Ok(ModuleAnswer::Output(_)) => "ok",
-            Ok(ModuleAnswer::Accepted) => "accepted",
-            Err(error) if error.name == errors::MODULE_UNAVAILABLE => "unavailable",
-            Err(error) if error.name == errors::TIMEOUT => "timeout",
-            Err(error) if error.name == errors::TASK_FAILED => "failed",
-            Err(_) => "error",
-        };
-        crate::metrics::call("action", outcome, duration);
+        crate::metrics::call("action", outcome(&answered), duration);
         answered
+    }
+}
+
+impl ActionCalls {
+    /// C14–C17 of kn-dev spec p4/07: the action of a distribution module, at its native address.
+    /// Admission (C17), the action's `permission` (spec p4/04 C7), then the signed native call
+    /// with `settings: {}`; no install, no breaker, no principal token.
+    async fn native(
+        &self,
+        entry: &ModuleEntry,
+        call: ToolCall<'_>,
+        module_id: &str,
+        action_key: &str,
+        version: &crate::store::Version,
+    ) -> Result<ModuleAnswer, FlowError> {
+        let not_deployed = || {
+            crate::metrics::call("action", "refused", Duration::ZERO);
+            unavailable(native::NotDeployed)
+        };
+        let action = version
+            .manifest
+            .as_ref()
+            .and_then(|manifest| declared::find(manifest, action_key))
+            .filter(|action| action.runtime == "native");
+        let Some(action) = action else {
+            return Err(unavailable("no such action"));
+        };
+        native::admit(
+            self.state.native(),
+            Some(version),
+            module_id,
+            native::Capability::Action(action_key),
+        )
+        .map_err(|_| not_deployed())?;
+        let Some(client) = self.state.native() else {
+            return Err(not_deployed());
+        };
+        let Some(tenant) = self
+            .state
+            .tenants()
+            .and_then(|tenants| tenants.get(call.tenant.id()))
+            .filter(|tenant| tenant.is_routable())
+        else {
+            return Err(not_deployed());
+        };
+        if action.max_duration_seconds.is_some() {
+            // An async action's task belongs to an install; a native module has none.
+            return Err(failed("a native action cannot be async"));
+        }
+        let (_, identity) = self.read(&call, module_id).await?;
+        if let Some(permission) = action.permission.as_deref()
+            && !self.permitted(&call, &identity, permission)
+        {
+            crate::metrics::call("action", "forbidden", Duration::ZERO);
+            return Err(FlowError::new(
+                errors::MODULE_FORBIDDEN,
+                format!("the run's identity does not hold {permission}"),
+            ));
+        }
+        let remaining = call.deadline.saturating_duration_since(tokio::time::Instant::now());
+        let timeout = deadline(&action, remaining);
+        let platform = self.state.settings().platform();
+        let connect = Breaker::read(&platform).connect;
+        let bytes = serde_json::to_vec(&body(entry, &action, &call, &json!({}), timeout, None))
+            .map_err(|e| failed(format!("the call's body could not be written: {e}")))?;
+        let key = call.call_id.to_string();
+        let path = format!("/actions/{}", action.key);
+        let request = native::NativeRequest {
+            module_id,
+            scope: native::Scope::Tenant {
+                id: call.tenant.id().as_uuid(),
+                slug: &tenant.slug,
+            },
+            method: Method::POST,
+            path: &path,
+            query: None,
+            body: Some(Body {
+                content_type: "application/json",
+                bytes: bytes.into(),
+            }),
+            idempotency_key: Some(&key),
+            caller: caller_claim(&call, &identity),
+            traceparent: None,
+        };
+        let limits = kn_egress::Limits {
+            connect: connect.min(timeout),
+            total: timeout,
+            max_body: max_response_bytes(&platform),
+        };
+        let started = Instant::now();
+        let sent = tokio::time::timeout(timeout + Duration::from_secs(1), client.send(request, limits))
+            .await
+            .unwrap_or(Err(CallError::Egress(EgressError::Timeout)));
+        let duration = started.elapsed();
+        let answered = answer(entry, false, &sent);
+        crate::metrics::call("action", outcome(&answered), duration);
+        answered
+    }
+}
+
+/// The assertion's `caller`: the run's identity, when it has one.
+fn caller_claim(call: &ToolCall<'_>, identity: &Identity) -> Option<Caller> {
+    call.actor
+        .zip(identity.user_type.clone())
+        .map(|(actor, user_type)| Caller {
+            sub: actor.to_string(),
+            user_type,
+            source: Some(caller_source(identity.source.as_deref()).to_owned()),
+        })
+}
+
+/// The metric's outcome label of an answer.
+fn outcome(answered: &Result<ModuleAnswer, FlowError>) -> &'static str {
+    match answered {
+        Ok(ModuleAnswer::Output(_)) => "ok",
+        Ok(ModuleAnswer::Accepted) => "accepted",
+        Err(error) if error.name == errors::MODULE_UNAVAILABLE => "unavailable",
+        Err(error) if error.name == errors::TIMEOUT => "timeout",
+        Err(error) if error.name == errors::TASK_FAILED => "failed",
+        Err(_) => "error",
     }
 }
 

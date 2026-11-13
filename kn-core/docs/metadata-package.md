@@ -204,10 +204,13 @@ owned and installed by each module's separate platform-content step.
 
 ## Notification templates
 
-The `kn-notify` package owns `message-templates` and four English account-mail defaults. Core
-stores this config collection in `message_template` (migration 0018), with generic CRUD, history,
-provenance and config-item/natural-key reads. `VIEW_SETUP` reads and `CUSTOMIZE_APPLICATION`
-writes. The package also grants SEND_EMAIL/VIEW_EMAIL_LOG to System Administrator.
+Core's package owns the `message-templates` collection (`collections/message-templates.json`,
+kn-protocol `packages/core/`, kn-dev spec p4/07 C28), `moduleWrite: user` (C29): a module's package
+may ship templates, written as the consenting admin with provenance. Core stores this config
+collection in `message_template` (migration 0018), with generic CRUD, history, provenance and
+config-item/natural-key reads. `VIEW_SETUP` reads and `CUSTOMIZE_APPLICATION` writes. kn-notify's
+package, which kn-notify registers itself (C27), ships the four English account-mail defaults
+and grants SEND_EMAIL/VIEW_EMAIL_LOG to System Administrator.
 
 A shared `kn-template` validator checks the bounded email syntax, declared variable roots,
 reserved tenant/recipient context and secret-variable exclusion from subjects. Variables use

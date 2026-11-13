@@ -59,9 +59,14 @@ with a `credential` relationship runs the type's test. Needs `MANAGE_CREDENTIALS
    - `github-token` (core, `vault::github`): `GET <apiBaseUrl>/repos/<repository>` through
      `kn-egress` (`net.egress.*` settings, `KN_TLS_EXTRA_CA_FILE`), passed when `permissions.push`
      is true. The answer body is read for that one flag and dropped.
-   - `smtp-login` (kn-notify): `POST /internal/notify/credential-tests` on kn-notify's internal
-     listener (`KN_NOTIFY_INTERNAL_URL`, or `kn`'s loopback listener) with the internal token. No
-     address, a transport failure or a bad answer is `503` and records no row.
+   - A type owned by `module:<id>` (kn-dev spec p4/07 C23; `smtp-login`, kn-notify's): a native
+     call `POST {native address}/credential-tests/{type}` (`vault::native`,
+     `docs/modules.md` → Native calls), platform-scope for a `platform` type (no tenant claim,
+     `scope: "platform"`), body `credential-test-call.v1` (`credentialType`, `properties`,
+     `secret`, `timeoutMs`), answer `{status, code, durationMs}`, never logged. The owner must
+     have a non-withdrawn distribution version that declares a native capability and an address
+     in `KN_NATIVE_MODULE_URLS`; else, or on a transport failure or a bad answer, `503` and no
+     row.
 3. A second transaction stores the row, copies `status`, `code` and `testedAt` to the credential,
    keeps the newest `vault.tests.keep-per-credential` rows, and audits `*.tested` with the status
    and code.

@@ -238,8 +238,8 @@ pub fn main() -> ExitCode {
                 Ok(roots) => std::sync::Arc::new(roots),
                 Err(errors) => return config_errors(&errors),
             };
-            let notify_internal_url = match crate::config::notify_internal_url_from_env() {
-                Ok(url) => url,
+            let native_modules = match crate::config::native_modules_from_env() {
+                Ok(addresses) => addresses,
                 Err(errors) => return config_errors(&errors),
             };
             // Kn-dev spec p4/02 C22: a split serve requests principal tokens from kn-identity's
@@ -265,7 +265,7 @@ pub fn main() -> ExitCode {
             };
             let outbound = crate::config::Outbound {
                 egress_roots,
-                notify_internal_url,
+                native_modules,
                 principal_tokens: Some(principal_tokens),
             };
             let segments = CoreSegments::new(issuer.as_ref().map(IssuerBase::path));
@@ -305,6 +305,9 @@ pub fn ui_with(command: UiCommand, declared: &[ServiceVars]) -> ExitCode {
         Ok(config) => config,
         Err(code) => return code,
     };
+    if let Err(code) = load_distribution(&config.database) {
+        return code;
+    }
     run_command(crate::ui_reset::main(config.database, command))
 }
 
@@ -322,6 +325,9 @@ pub fn config_with(command: ConfigCommand, declared: &[ServiceVars]) -> ExitCode
         Ok(config) => config,
         Err(code) => return code,
     };
+    if let Err(code) = load_distribution(&config.database) {
+        return code;
+    }
     let registry = match crate::wiring::registry() {
         Ok(registry) => registry,
         Err(problems) => {
@@ -709,6 +715,15 @@ pub fn streams_with(binary: &'static str, command: StreamsCommand, declared: &[S
 }
 
 /// Prints one `config error:` line per problem (never a value); exit `78`.
+/// Kn-dev spec p4/07 C28: a command that builds the registry reads the registry's distribution
+/// set first, as serve and `migrate` do ([`crate::module_seed::load_distribution`]).
+pub(crate) fn load_distribution(database: &kn_config::Database) -> Result<(), ExitCode> {
+    crate::module_seed::load_distribution(database).map_err(|error| {
+        eprintln!("error: the distribution modules: {error}");
+        ExitCode::FAILURE
+    })
+}
+
 pub(crate) fn config_errors(errors: &impl std::fmt::Display) -> ExitCode {
     for line in errors.to_string().lines() {
         eprintln!("config error: {line}");

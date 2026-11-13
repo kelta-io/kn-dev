@@ -345,10 +345,19 @@ fn policy(view: &View) -> Option<Policy> {
 }
 
 /// `{platform.public-base-url}/api/modules`, `None` while the setting is blank.
-fn issuer(view: &View) -> Option<String> {
+pub(crate) fn issuer(view: &View) -> Option<String> {
     let base: String = view.get(PUBLIC_BASE_URL).ok()?;
     let base = base.trim().trim_end_matches('/');
     (!base.is_empty()).then(|| format!("{base}/api/modules"))
+}
+
+/// `modules.assertion.lifetime-seconds`, within its range.
+pub(crate) fn lifetime(view: &View) -> i64 {
+    i64::try_from(
+        view.u64_or(LIFETIME, LIFETIME_DEFAULT)
+            .clamp(LIFETIME_MIN, LIFETIME_MAX),
+    )
+    .unwrap_or(30)
 }
 
 fn sensitive(value: &str) -> Result<HeaderValue, CallError> {
@@ -462,9 +471,7 @@ impl CallClient {
         let platform = self.settings.platform();
         let policy = policy(&platform).ok_or(CallError::Egress(EgressError::Blocked(Blocked::Address)))?;
         let issuer = issuer(&platform).ok_or(CallError::Signing)?;
-        let lifetime = platform
-            .u64_or(LIFETIME, LIFETIME_DEFAULT)
-            .clamp(LIFETIME_MIN, LIFETIME_MAX);
+        let lifetime = lifetime(&platform);
         let ring = self.rings.ring(Purpose::ModuleCall).ok_or(CallError::Signing)?;
         let token = if parts.kind.uses_api() {
             let who = TokenFor {
@@ -483,7 +490,7 @@ impl CallClient {
             &parts,
             token.as_deref().map(|t| t.expose().as_str()),
             jiff::Timestamp::now().as_second(),
-            i64::try_from(lifetime).unwrap_or(30),
+            lifetime,
             Uuid::new_v4().to_string(),
         );
         // M14 (kn-dev spec p4/06 C15): a `route` claim exactly on a route path, checked before
@@ -660,7 +667,7 @@ mod tests {
 
     use super::*;
 
-    /// kn-protocol `schemas/modules/module-call-vectors.json`, vendored (adff833).
+    /// kn-protocol `schemas/modules/module-call-vectors.json`, vendored (2ef7a47).
     fn fixture() -> Value {
         serde_json::from_str(include_str!("../tests/fixtures/module-call-vectors.json")).unwrap()
     }
@@ -695,7 +702,9 @@ mod tests {
         serde_json::from_slice(&URL_SAFE_NO_PAD.decode(payload).unwrap()).unwrap()
     }
 
-    /// Every vector a module must accept: core binds the same request to the same claims.
+    /// Every vector a module must accept: core binds the same request to the same claims. A
+    /// native vector (its own `audience`) is [`crate::native`]'s, and a route call's (a `route`
+    /// claim) is the module routes'.
     #[test]
     fn vectors() {
         let all = fixture();
@@ -711,6 +720,9 @@ mod tests {
             let header = |name: &str| headers.get(name).and_then(Value::as_str);
             let assertion = header("authorization").unwrap().strip_prefix("Bearer ").unwrap();
             let expected = claims_of(assertion);
+            if vector.get("audience").is_some() || expected.get("route").is_some() {
+                continue;
+            }
             let url = request["url"].as_str().unwrap();
             let rest = url.strip_prefix(audience).unwrap();
             let (path, query) = match rest.split_once('?') {

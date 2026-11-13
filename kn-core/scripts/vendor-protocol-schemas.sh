@@ -62,7 +62,6 @@ files=(
   approvals/approval-assignment.v1.schema.json
   flows/flow-layout.v1.schema.json
   flows/flow-signals.v1.schema.json
-  internal/flow-tool-call.v1.schema.json
   catalogs/trigger-types.v1.schema.json
   catalogs/flow-tools.v1.schema.json
   vault/credential-type-schema.v1.schema.json

@@ -758,7 +758,8 @@ mod tests {
         let owners: BTreeSet<&str> = routes.iter().map(|r| r.owner.as_str()).collect();
         assert_eq!(
             owners,
-            BTreeSet::from(["core", "kn-edge", "kn-identity", "kn-notify", "kn-shell"])
+            // Kn-dev spec p4/07 C27: kn-notify writes its own routes when it registers.
+            BTreeSet::from(["core", "kn-edge", "kn-identity", "kn-shell"])
         );
         // Spec p1/11 → Serving: the shell's routes, public, with the `shell` headers (spec p2/09a
         // adds `shell.setup`, the setup bundle); its tenant catch-all `/{slug}/**` sits next to
@@ -861,7 +862,8 @@ mod tests {
             api_prefixes(&routes),
             BTreeSet::from(["gone", "pages", "shop"].map(str::to_owned))
         );
-        assert_eq!(module_api_prefixes(), BTreeSet::from(["notify".to_owned()]));
+        // Core's index declares no module API: kn-notify's `/api/notify/**` is its own (C27).
+        assert_eq!(module_api_prefixes(), BTreeSet::new());
     }
 
     /// The declared policy set compiles strictly against the route-check schema.

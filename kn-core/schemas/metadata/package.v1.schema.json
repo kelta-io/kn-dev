@@ -33650,10 +33650,9 @@
           }
         },
         {
-          "description": "How it runs: core, a kn-core handler; port, a system module's port; flow, a tenant subflow; module, an installed module's action (kn-dev spec p4/04 C1). api-operation and script are reserved. A tenant writes only flow rows. Immutable.",
+          "description": "How it runs: core, a kn-core handler; flow, a tenant subflow; module, a module's action (kn-dev spec p4/04 C1, p4/07 C20). api-operation and script are reserved. A tenant writes only flow rows. Immutable.",
           "enum": [
             "core",
-            "port",
             "flow",
             "module",
             "api-operation",
@@ -33664,7 +33663,7 @@
           "type": "STRING"
         },
         {
-          "description": "Who runs it (kn-dev spec p3/10 C2): core for a core tool; module:<id> for a port tool, whose engine calls that module's flow tool port. A flow row has none.",
+          "description": "Who runs it (kn-dev spec p3/10 C2, p4/04 C1): core for a core tool; module:<id> for a module action, which the engine calls through the module protocol. A flow row has none.",
           "name": "owner",
           "type": "STRING",
           "validation": {
@@ -36559,6 +36558,100 @@
         "VIEW_SETUP"
       ],
       "table": "tenant_module_dead_letter"
+    },
+    {
+      "description": "Tenant email templates; packaged defaults may be overridden with version history.",
+      "displayField": "name",
+      "displayName": "Message templates",
+      "fieldGrants": false,
+      "fields": [
+        {
+          "name": "key",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100,
+            "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)*$"
+          }
+        },
+        {
+          "description": "Authored spelling is retained; variants of a key are unique ignoring locale case.",
+          "name": "locale",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 35,
+            "pattern": "^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$"
+          }
+        },
+        {
+          "name": "name",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 200,
+            "minLength": 1
+          }
+        },
+        {
+          "name": "description",
+          "type": "TEXT",
+          "validation": {
+            "maxLength": 2000
+          }
+        },
+        {
+          "name": "subject",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 500,
+            "minLength": 1
+          }
+        },
+        {
+          "name": "html",
+          "required": true,
+          "sidecar": {
+            "extension": "html"
+          },
+          "type": "TEXT",
+          "validation": {
+            "maxLength": 524288,
+            "minLength": 1
+          }
+        },
+        {
+          "name": "text",
+          "sidecar": {
+            "extension": "txt"
+          },
+          "type": "TEXT",
+          "validation": {
+            "maxLength": 524288
+          }
+        },
+        {
+          "description": "Object JSON Schema, at most 256KiB compact UTF-8 JSON; x-kn-secret variables cannot appear in subjects. tenant and recipient are reserved render context roots.",
+          "name": "variables",
+          "required": true,
+          "schema": "https://schemas.kelta.io/kn-protocol/schemas/settings/definition-schema.v1.schema.json",
+          "type": "JSON"
+        }
+      ],
+      "moduleWrite": "user",
+      "name": "message-templates",
+      "naturalKey": [
+        "key",
+        "locale"
+      ],
+      "readPermission": [
+        "VIEW_SETUP"
+      ],
+      "table": "message_template",
+      "writePermission": [
+        "CUSTOMIZE_APPLICATION"
+      ]
     },
     {
       "apply": "seed",

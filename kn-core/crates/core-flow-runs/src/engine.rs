@@ -32,15 +32,12 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::module_tasks;
-use crate::ports;
 use crate::store::{self, Child, End, NewRun, Parked, Position, Run, Step};
 use crate::tools::{ModuleAnswer, ModuleEntry, ModuleTool, StepTool, Tool, ToolCall, Tools};
 use crate::{INVOKE, RunLimits, STEP_KIND};
 
 /// A task's timeout when neither it nor its tool sets one (rule 8: every call has one).
 const DEFAULT_TASK_TIMEOUT: u64 = 60;
-/// The tool kind whose owner module runs it through its flow tool port (kn-dev spec p3/10 C2).
-const PORT: &str = "port";
 /// The tool kind of an installed module's action, which the module host calls (kn-dev spec p4/04
 /// C3).
 const MODULE: &str = "module";
@@ -222,10 +219,20 @@ struct StepCall {
 
 /// What an inline call runs.
 enum Called {
-    /// A core tool or a port.
+    /// A core tool.
     Tool(Arc<dyn Tool>),
     /// A module's action (kn-dev spec p4/04 C3).
     Module(Arc<dyn ModuleTool>, ModuleEntry),
+}
+
+impl Called {
+    /// Kn-dev spec p4/07 C20: a module action's call names the task visit (spec p3/10 C3's call
+    /// id, made when the run enters the state), the same for every attempt of the visit.
+    fn name_the_visit(&mut self, call_id: Uuid) {
+        if let Self::Module(_, entry) = self {
+            entry.visit_id = call_id;
+        }
+    }
 }
 
 struct InlineCall {
@@ -881,16 +888,8 @@ impl Inner {
                 .map(|names| names.iter().filter_map(Value::as_str).map(str::to_owned).collect())
                 .unwrap_or_default()
         };
-        // Kn-dev spec p3/10 C2: a port entry is data; its owner module runs it. Kn-dev spec p4/04
-        // C3: a module entry is data too; the module host calls the install's action.
-        let engine = if tool.kind == PORT {
-            Some(Called::Tool(self.tools.port(ports::Entry {
-                key: key.to_owned(),
-                owner: tool.owner.clone(),
-                output_schema: tool.output_schema.clone(),
-                errors: listed(),
-            })))
-        } else if tool.kind == MODULE {
+        // Kn-dev spec p4/04 C3: a module entry is data; the module host calls the module's action.
+        let engine = if tool.kind == MODULE {
             self.tools.module().map(|host| {
                 Called::Module(
                     host,
@@ -901,6 +900,7 @@ impl Inner {
                         errors: listed(),
                         step: ctx.name.clone(),
                         attempt: u32::try_from(ctx.run.attempt).unwrap_or(1).max(1),
+                        visit_id: Uuid::nil(),
                     },
                 )
             })
@@ -942,7 +942,10 @@ impl Inner {
                 record: ctx.raw.get("record").cloned(),
             }));
         }
-        let Some(tool) = engine else { return Ok(Stepped::Done) };
+        let Some(mut tool) = engine else {
+            return Ok(Stepped::Done);
+        };
+        tool.name_the_visit(call_id);
         Ok(Stepped::Call(InlineCall {
             tool,
             parameters,
@@ -1761,6 +1764,46 @@ mod tests {
 
     fn unavailable() -> FlowError {
         FlowError::new(errors::MODULE_UNAVAILABLE, "HTTP 503")
+    }
+
+    struct NoHost;
+
+    impl ModuleTool for NoHost {
+        fn call<'a>(
+            &'a self,
+            _: &'a ModuleEntry,
+            _: ToolCall<'a>,
+        ) -> futures::future::BoxFuture<'a, Result<ModuleAnswer, FlowError>> {
+            Box::pin(async { Err(unavailable()) })
+        }
+    }
+
+    /// Kn-dev spec p4/07 C20: the action call carries the visit's call id as `visitId`; the
+    /// entry made for the step has none until the visit is known, and a core tool has none.
+    #[test]
+    fn action_call_carries_the_visit_id() {
+        let entry = ModuleEntry {
+            key: "kn-notify.email".to_owned(),
+            owner: Some("module:kn-notify".to_owned()),
+            output_schema: None,
+            errors: Vec::new(),
+            step: "Send".to_owned(),
+            attempt: 2,
+            visit_id: Uuid::nil(),
+        };
+        let visit = Uuid::now_v7();
+        let mut called = Called::Module(Arc::new(NoHost), entry);
+        called.name_the_visit(visit);
+        let Called::Module(_, entry) = &called else {
+            unreachable!()
+        };
+        assert_eq!(entry.visit_id, visit);
+        // A second attempt of the same visit keeps it.
+        called.name_the_visit(visit);
+        let Called::Module(_, entry) = &called else {
+            unreachable!()
+        };
+        assert_eq!(entry.visit_id, visit);
     }
 
     /// Kn-dev spec p4/04 C11: a `202` parks the step on its pending task.

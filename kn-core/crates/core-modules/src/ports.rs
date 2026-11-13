@@ -16,8 +16,8 @@
 //! **The transport seam.** [`Transport`] is how a provider is reached: [`Transport::Http`] is an
 //! install of the tenant, called with spec p4/02's call client, admitted by spec p4/04 C27 and
 //! counted by its breaker (C29); [`Transport::Native`] is a distribution module at its native
-//! address (C15–C17). The native transport is not built yet: a native provider answers
-//! `503 PORT_PROVIDER_UNAVAILABLE` `not-deployed` until it is ([`dispatch`]).
+//! address ([`crate::native`], C15–C17): a native provider without an address in this process
+//! answers `503 PORT_PROVIDER_UNAVAILABLE` `not-deployed`.
 //!
 //! Nothing is cached between calls: the provider and its manifest are read per call, so a disable
 //! or an upgrade on one replica holds for the next call on every replica (rule 3 without a
@@ -980,8 +980,8 @@ struct Sent<'a> {
     traceparent: Option<&'a str>,
 }
 
-/// The transport seam: an `http` provider is called here; a `native` one is not deployed until
-/// the native transport lands (C15–C17).
+/// The transport seam: an `http` provider through spec p4/02's call client, a `native` one at
+/// its native address (C15–C17).
 async fn dispatch(
     state: &ModulesState,
     provider: &Provider,
@@ -990,8 +990,70 @@ async fn dispatch(
 ) -> Result<Answer, PortError> {
     match &provider.transport {
         Transport::Http(loaded) => http(state, loaded, sent, bytes).await,
-        Transport::Native { .. } => Err(PortError::Unavailable(Unavailable::NotDeployed)),
+        Transport::Native { module_id } => native(state, module_id, sent, bytes).await,
     }
+}
+
+/// C7, C12, C15–C17 for a native provider: admitted when this process has the module's address
+/// (the distribution version that provides the operation natively was found by [`choose`]),
+/// then the native call: no `kn-egress`, no `Kn-Access-Token`, no breaker; the deadline as the
+/// client's limits and an outer timer.
+async fn native(
+    state: &ModulesState,
+    module_id: &str,
+    sent: &Sent<'_>,
+    bytes: Sensitive<Bytes>,
+) -> Result<Answer, PortError> {
+    let Some(client) = state
+        .native()
+        .filter(|client| client.addresses().get(module_id).is_some())
+    else {
+        crate::metrics::call("port", "not-deployed", Duration::ZERO);
+        return Err(PortError::Unavailable(Unavailable::NotDeployed));
+    };
+    let platform = state.settings().platform();
+    let max_bytes = usize::try_from(max_payload_bytes(&platform)).unwrap_or(262_144);
+    let connect = Breaker::read(&platform).connect;
+    let path = format!("/ports/{}/{}", sent.request.port, sent.request.op);
+    let key = sent.call_id.to_string();
+    let request = crate::native::NativeRequest {
+        module_id,
+        scope: crate::native::Scope::Tenant {
+            id: sent.tenant.id.as_uuid(),
+            slug: &sent.tenant.slug,
+        },
+        method: Method::POST,
+        path: &path,
+        query: None,
+        body: Some(Body {
+            content_type: "application/json",
+            bytes: bytes.expose().clone(),
+        }),
+        idempotency_key: Some(&key),
+        caller: Some(sent.requester.claim()),
+        traceparent: sent.traceparent,
+    };
+    drop(bytes);
+    let limits = kn_egress::Limits {
+        connect: connect.min(sent.timeout),
+        total: sent.timeout,
+        max_body: max_bytes,
+    };
+    let started = Instant::now();
+    let result = tokio::time::timeout(sent.timeout + GRACE, client.send(request, limits))
+        .await
+        .unwrap_or(Err(CallError::Egress(EgressError::Timeout)));
+    let duration = started.elapsed();
+    let answered = answer(&result, max_bytes);
+    crate::metrics::call(
+        "port",
+        match &answered {
+            Ok(answer) => answer.outcome(),
+            Err(error) => error.outcome(),
+        },
+        duration,
+    );
+    answered
 }
 
 /// C7, C12 for an `http` provider: spec p4/02's call client with `CallKind::Provides` (the

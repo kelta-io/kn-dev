@@ -55,6 +55,7 @@ fn phase1_types_snapshot() {
             "global-picklists",
             "job-types",
             "list-views",
+            "message-templates",
             "permissions",
             "profile-field-permissions",
             "profile-object-permissions",

@@ -61,6 +61,7 @@ fn every_collection_is_served_at_api_name() {
             "tenant-module-applies",
             "module-tasks",
             "tenant-module-dead-letters",
+            "message-templates",
         ]
         .contains(&collection.name())
         {

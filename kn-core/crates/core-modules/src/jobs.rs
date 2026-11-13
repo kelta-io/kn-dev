@@ -15,6 +15,11 @@
 //! 4. The outcome counts for the breaker ([`health::count`], C29), and [`answer`] maps it to the
 //!    run's end.
 //!
+//! A module with a non-withdrawn distribution version runs its `native` jobs there instead
+//! (kn-dev spec p4/07 C14, C21): at its native address ([`crate::native`]), admitted by C17 there
+//! (not deployed is a transient `MODULE_UNAVAILABLE`), with the same body (`settings: {}`), the
+//! same `Idempotency-Key` and the same answer mapping.
+//!
 //! Nothing is cached between calls: a disable, an upgrade or a settings change on one replica
 //! holds for the next call on every replica.
 
@@ -33,6 +38,7 @@ use crate::api::ModulesState;
 use crate::call::{self, Body, CallError, CallKind, ModuleRequest};
 use crate::contributors::jobs::{self as manifest_jobs, Job};
 use crate::health::{self, Breaker, Monitor, Subject};
+use crate::native;
 
 /// The metric label of a job call.
 const KIND: &str = "job";
@@ -43,6 +49,10 @@ pub const ANSWER_INVALID: &str = health::MODULE_ANSWER_INVALID;
 /// The run's code when the tenant has no install of the module, or the installed version no
 /// longer declares the job.
 pub const TARGET_MISSING: &str = "TARGET_MISSING";
+
+/// The run's transient code when a native job is not admitted (kn-dev spec p4/07 C17), as a
+/// degraded install's (spec p4/04 C18).
+pub const MODULE_UNAVAILABLE: &str = "MODULE_UNAVAILABLE";
 
 /// The default of `jobs.run.max-output-bytes`, as core-jobs reads it.
 const MAX_OUTPUT_DEFAULT: u64 = 4096;
@@ -244,12 +254,101 @@ impl JobCalls {
             .unwrap_or(Err(CallError::Egress(EgressError::Timeout)))
     }
 
-    /// One attempt of `run`, of type `job_type`, in the tenant's install of `module`.
+    /// C14–C17 of kn-dev spec p4/07: one attempt of `run` of a distribution module's native job,
+    /// at its native address. Not admitted (C17) is transient `MODULE_UNAVAILABLE`: the type's
+    /// retry may run it once the module is deployed. No install, breaker or principal token, and
+    /// `settings: {}`.
+    async fn native(
+        &self,
+        module: &str,
+        job_type: &str,
+        run: TypeRun<'_>,
+        version: &crate::store::Version,
+    ) -> Result<TypeOutput, TypeFailure> {
+        let key = job_key(module, job_type);
+        let job = key
+            .zip(version.manifest.as_ref())
+            .and_then(|(key, manifest)| manifest_jobs::find(manifest, key))
+            .filter(|job| job.runtime == "native");
+        let Some(job) = job else {
+            return Err(TypeFailure::Refused {
+                code: TARGET_MISSING,
+                detail: format!(
+                    "module {module} version {} declares no native job for type {job_type}",
+                    version.version
+                ),
+            });
+        };
+        let not_deployed = || TypeFailure::Transient(MODULE_UNAVAILABLE.to_owned());
+        native::admit(
+            self.state.native(),
+            Some(version),
+            module,
+            native::Capability::Job(&job.key),
+        )
+        .map_err(|_| not_deployed())?;
+        let (Some(client), Some(tenant)) = (
+            self.state.native(),
+            self.state
+                .tenants()
+                .and_then(|tenants| tenants.get(run.tenant.id()))
+                .filter(|tenant| tenant.is_routable()),
+        ) else {
+            return Err(not_deployed());
+        };
+        let timeout = deadline(&job, run.deadline);
+        let bytes = serde_json::to_vec(&body(&job, &run, &json!({}), timeout))
+            .map_err(|_| TypeFailure::Failed(CallError::Invalid.code().to_owned()))?;
+        let idempotency = run.run_id.to_string();
+        let path = format!("/jobs/{}", job.key);
+        let request = native::NativeRequest {
+            module_id: module,
+            scope: native::Scope::Tenant {
+                id: run.tenant.id().as_uuid(),
+                slug: &tenant.slug,
+            },
+            method: Method::POST,
+            path: &path,
+            query: None,
+            body: Some(Body {
+                content_type: "application/json",
+                bytes: bytes.into(),
+            }),
+            idempotency_key: Some(&idempotency),
+            caller: None,
+            traceparent: None,
+        };
+        let connect = Breaker::read(&self.state.settings().platform()).connect;
+        let limits = kn_egress::Limits {
+            connect: connect.min(timeout),
+            total: timeout,
+            max_body: self.max_body(run.tenant).await,
+        };
+        let started = Instant::now();
+        let sent = tokio::time::timeout(timeout + Duration::from_secs(1), client.send(request, limits))
+            .await
+            .unwrap_or(Err(CallError::Egress(EgressError::Timeout)));
+        let result = answer(&sent);
+        crate::metrics::call(KIND, outcome(&result), started.elapsed());
+        if let Err(failure) = &result {
+            tracing::debug!(module, job_type, run = %run.run_id, ?failure, "a native job call failed");
+        }
+        result
+    }
+
+    /// One attempt of `run`, of type `job_type`: at the native address of a distribution module
+    /// (kn-dev spec p4/07 C14), else in the tenant's install of `module`.
     async fn call(&self, module: &str, job_type: &str, run: TypeRun<'_>) -> Result<TypeOutput, TypeFailure> {
         let missing = |detail: String| TypeFailure::Refused {
             code: TARGET_MISSING,
             detail,
         };
+        let distribution = native::distribution(&self.state, module)
+            .await
+            .map_err(|e| TypeFailure::Transient(format!("the registry could not be read: {e}")))?;
+        if let Some(version) = distribution {
+            return self.native(module, job_type, run, &version).await;
+        }
         let Some(install) = self.load(run.tenant, module).await? else {
             return Err(missing(format!("module {module} is not installed")));
         };

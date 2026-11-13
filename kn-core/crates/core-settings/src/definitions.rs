@@ -254,10 +254,13 @@ mod tests {
 
     use super::*;
 
-    /// A file of kn-notify's seeded package document (`metadata/modules/kn-notify/kn-package.json`).
+    /// A file of kn-notify's package document, kn-protocol's copy in `tests/fixtures/modules/` (kn-notify
+    /// registers its own version, kn-dev spec p4/07 C27).
     fn notify_file(path: &str) -> String {
-        let document: serde_json::Value =
-            serde_json::from_str(include_str!("../../../metadata/modules/kn-notify/kn-package.json")).unwrap();
+        let document: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../tests/fixtures/modules/kn-notify/kn-package.json"
+        ))
+        .unwrap();
         document["files"]
             .as_array()
             .unwrap()

@@ -33,9 +33,6 @@ pub const FLOW_FAILED: &str = "Flow.Failed";
 pub const DEPTH_EXCEEDED: &str = "Flow.DepthExceeded";
 /// A `fail` state without an `error`.
 pub const FAILED: &str = "States.Failed";
-/// A port tool's module refused or dropped the connection, or answered `502`, `503` or `504`
-/// (kn-dev spec p3/10 C2). Catchable; every port entry lists it and retries it.
-pub const PORT_UNAVAILABLE: &str = "Port.Unavailable";
 /// A module action's call was refused at admission (the install is not installed, not active or
 /// degraded), found no connection, a blocked destination, `502`, `503`, `504` or no principal
 /// token, or the install holds too many pending tasks (kn-dev spec p4/04 C5, C10). Catchable;

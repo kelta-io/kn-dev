@@ -210,9 +210,9 @@ are later parts of the slice.
 - **Packaged templates** (`contributors::templates`, C29): a `message-templates` row of a module's
   package has a `key` starting with the module id (`-` written `_`) and a dot
   (`acc_example.welcome`), else the blocker `MODULE_TEMPLATE_KEY_NOT_OWN` (`meta.type`, `meta.key`,
-  `meta.file`). `message-templates` becomes `moduleWrite: user` when its definition moves from
-  kn-notify's seeded package to core's (C28); until then a package's `records/message-templates.json`
-  is `PACKAGE_TYPE_NOT_ALLOWED`, as before.
+  `meta.file`). `message-templates` is core's collection with `moduleWrite: user` (C28, C29): the
+  rows are written as the consenting admin with provenance, so the tenant may edit them and an
+  upgrade keeps the edits.
 
 ## Invocation (kn-dev spec p4/04)
 
@@ -662,14 +662,30 @@ read for a distribution provider) and called. The answer is `201` of type `port-
 `no-provider` (no install of the namespace's module, its version does not provide the port at the
 caller's version, or a distribution version of a `kn-` namespace is missing), `not-active`,
 `degraded` (the breaker is open; `Retry-After` from `retry_at`), `not-deployed` (a native
-provider, or an `http` operation of a distribution module: neither has an install to call yet)
-and `unreachable`. An operation the provider does not offer is `422 PORT_OPERATION_UNKNOWN`
+provider without an address in this process, or an `http` operation of a distribution module,
+which has no install to call) and `unreachable`. An operation the provider does not offer is `422 PORT_OPERATION_UNKNOWN`
 (`meta.op`). The tenant's provider is never searched in another tenant.
 
 **The dispatch seam.** `ports::Provider` holds a `ports::Transport`: `Http(InstallCall)` for an
 install's operation, `Native { module_id }` for a native one. `ports::dispatch` sends `Http` with
-the module call client (`call::CallClient`, `CallKind::Provides`) and answers `Native` with
-`not-deployed` until the native transport (spec p4/07 C15–C17) lands.
+the module call client (`call::CallClient`, `CallKind::Provides`) and `Native` as a native call
+(below) to `POST {native address}/ports/{port}/{op}`, with the same body, `Idempotency-Key` and
+`caller` claim, and no access token.
+
+**The system route** `POST /internal/port-calls` (`kn_core::internal`, C9): a system module's
+port call (kn-identity's mail). `KN_INTERNAL_TOKEN` opens it and names no one; the caller and the
+tenant come from the `Kn-System-Call` header, a `kn-system-call+jwt` signed with kn-identity's
+access-token ring (`kn_jose::system_call`: `iss` the issuer base, `aud`
+`kn-internal://kn-core/internal/port-calls`, `sub`, `tenant_id`, `body_sha256`, a single-use
+`jti`, at most 60 s). Core reads kn-identity's JWKS from `GET {identity internal}/internal/jwks`
+with the token (5 s, 64 KiB, again on an unknown `kid` at most every 10 s, one read at a time) and
+keeps each `jti` until it expires (a map per process). Checks in order: the token, the system call
+(each `401` with no body; `503` while the keys cannot be read), the body (a plain object of the
+public route's members; `module` or `tenantId` is `400`), `sub` a `system`-tier distribution
+module whose manifest `requires` the port (`403 PORT_NOT_DECLARED`), `tenant_id` an `ACTIVE`
+tenant (`404 TENANT_NOT_FOUND`), then the provider as above with the caller `{sub: <module id>,
+user_type: "SYSTEM", source: "port"}`. The answer is `200` with the result as a plain object,
+`no-store`. No rate limit.
 
 **What the provider gets** (C7). `POST {baseUrl}/ports/{port}/{op}` signed with the `module-call`
 ring, `Kn-Access-Token` the **provider install's own** principal token (never the caller's),
@@ -701,6 +717,35 @@ answer each). The route's edge limits allow the largest payload and the longest 
 (no `Debug`, `Display` or `Serialize`), and `call::Body`'s `Debug` prints only its length. Each call
 and each refusal is counted in `kn.module.port_calls{caller_kind, outcome}` and timed in
 `kn.module.call.duration{kind="port"}`; a refusal logs its code and reason only.
+
+## Native calls (kn-dev spec p4/07 C14–C18, C23)
+
+A distribution module's capability with `runtime: native` (an action, a job, a port operation, or
+a credential test of a type it owns) is a signed call at the module's **native address**,
+`KN_NATIVE_MODULE_URLS` (bootstrap: `<module id>=<url>,…`, absolute `http(s)` without userinfo,
+query or fragment, each id once; a bad value exits `78`; `core_modules::native::NativeAddresses`).
+`kn serve` hands core one loopback entry per native module it composes. The startup task `module
+registry seed` warns once about an address whose module no distribution version declares a native
+capability for.
+
+- **The call** (`native::NativeClient`): not through `kn-egress` (the address is the operator's),
+  no redirect, no proxy, `modules.calls.connect-timeout-ms`, the call's deadline and the call
+  kind's cap. Signed with the `module-call` ring: `aud` the native base `kn-native://<id>`, `htu`
+  the native base followed by the path below the address and the query, `sub` the module id, no
+  `Kn-Access-Token` and no `ath`. The one platform-scope call is a `platform` credential type's
+  `POST /credential-tests/{type}`: no `tenant_id` or `tenant_slug`, `scope: "platform"`.
+- **Admission** (`native::admit`, C17): a non-withdrawn distribution version declares the
+  capability natively, this process has the address, and the tenant is `ACTIVE`. Else the action
+  raises `Module.Unavailable` (`not deployed`), the job run is transient `MODULE_UNAVAILABLE`, the
+  port call is `503 PORT_PROVIDER_UNAVAILABLE` (`not-deployed`) and the credential test `503`.
+  A module with a distribution version runs only natively, never through an install. No breaker,
+  no install, no health probe; a native call carries `settings: {}`. A native action cannot be
+  `async` (no install holds its task).
+- **Its keys** (C18): `GET /internal/modules/module-call-jwks` (`module_signing`, behind
+  `KN_INTERNAL_TOKEN`, `no-store`) answers the `module-call` ring's `next`, `current` and
+  `previous`: a split native module is not behind the edge that serves the public set.
+- The registry is read per call (`native::distribution`, one labelled platform read): a seed on
+  one replica holds for the next call on every replica.
 
 ## Module UI (kn-dev spec p4/08)
 
@@ -786,7 +831,12 @@ The tenant pages are under `/setup/modules`, not `/modules`: `modules` is a rese
 A distribution module is a platform registry row `origin: distribution`, written by a **seeder**:
 core's `migrate` step `seed-module-registry` for the modules of its own index (`metadata/modules/`,
 the compiled seed `core_modules::seed::modules()`), and another service's own migrate step for its
-module (kn-notify's `seed-notify-module`, in kn-dev spec p4/07 part 3b).
+module (kn-notify's `seed-notify-module`, after its `provision-notify-stream`, in `kn migrate` and
+`kn-notify migrate`). Core's index (`metadata/modules/index.json`) lists only the modules core
+registers: kn-edge, kn-identity and kn-shell. kn-protocol's `modules/index.json` lists every
+distribution module; `scripts/vendor-modules.sh` copies the files of core's index's ids (each must
+be in kn-protocol's) and refreshes `tests/fixtures/modules/<id>/`, kn-protocol's files of a module
+outside the index that tests read (kn-notify's, through `testing::kn_notify` and `with_kn_notify`).
 
 **Registering** (`kn_core::module_seed`, security path). A seeder builds each module from its two
 files with `core_modules::seed::check(id, manifest_bytes, package_bytes)` (C7's `seed` source, the
@@ -805,6 +855,13 @@ package pin, the package document), then calls:
   steps that follow it, so a fresh install still bumps each table's version once.
   The writes are one `PlatformTx` per resource (the loader's and the route table's), not one for
   the whole module; the row-last order is what makes a partial run safe to retry.
+  The set it checks in is core's index and the registry's other distribution modules, with this
+  module in place of its id's versions, which are not read (`read_distribution_without`): a
+  version an earlier core accepted never blocks its replacement. A module outside core's index
+  then installs that set into every tenant (`Loader::run`, as `load-core-metadata-package` does:
+  each tenant whose install is not current, then `package_state`), since core's step ran before
+  it: its tenant content (kn-notify's `smtp-login`, permissions, schedules, templates) reaches the
+  tenants that exist, and `package_state` is the set's hash.
 - `seed(db, ids, &modules, &mut items)`: `register` for each, then withdraws the distribution
   versions of `ids` (the seeder's own module ids) that `modules` no longer has. It never touches
   another seeder's module, so core's step leaves kn-notify's version, and kn-notify's `2.0.0`
@@ -832,9 +889,15 @@ the pool's acquire timeout, since `kn_core::service` is synchronous. The readers
 - `core_modules::seed::packages` and `metadata_packages` (settings and schema counts in tests).
 
 Core's index modules always come from the compiled seed: the registry holds the same bytes
-(serve's check proves it), and a pod with an older seed serves its own during a rollout. Migrate,
-the operator commands and tests never load, so they read the compiled index. The setting
-definitions themselves are read from `setting_definition` by the settings service, as before.
+(serve's check proves it), and a pod with an older seed serves its own during a rollout. Every
+process that builds the registry loads the set first, so they all install and check one package
+hash (tenant provisioning refuses a `package_state` of another, `PackageNotCurrent`): serve,
+`migrate` (`migrate::run_with`, before its steps are built; a database without the schema yet leaves
+the compiled index), the operator commands `protection`, `config refresh` and `ui reset`
+(`cli::load_distribution`), and another service's runner that provisions tenants (kn-identity's `kn bootstrap` must call the
+public `module_seed::load_distribution` before it builds the registry). Tests read the compiled index
+unless they call `testing::with_kn_notify`. The setting definitions themselves are read from
+`setting_definition` by the settings service, as before.
 
 **D7: startup only.** The set is loaded once and never reloaded: the registry is a process-wide
 immutable value that the pipeline, the loader, the authorization runtime and the router hold, so a
@@ -846,5 +909,5 @@ is behind at startup leaves the compiled index (C10: the process still starts); 
 outside the index that the process did not load ([`runbooks/modules.md`](runbooks/modules.md) →
 A distribution module changed).
 
-`message-templates`' collection definition still comes from kn-notify's package here; it moves to
-core's package with kn-notify `2.0.0` (kn-dev spec p4/07 part 3b), when kn-notify's package drops it.
+`message-templates`' collection definition is core's (`metadata/system/collections/`, C28); kn-notify's
+package ships the packaged templates.

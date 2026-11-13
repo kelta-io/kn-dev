@@ -16,6 +16,7 @@ fn entry() -> ModuleEntry {
         errors: vec!["Orders.NotFound".to_owned()],
         step: "Sync".to_owned(),
         attempt: 2,
+        visit_id: Uuid::nil(),
     }
 }
 
@@ -187,6 +188,7 @@ fn the_body_matches_action_call_v1() {
         keys,
         [
             "callId",
+            "visitId",
             "action",
             "runId",
             "flowId",
@@ -199,6 +201,7 @@ fn the_body_matches_action_call_v1() {
         ]
     );
     assert_eq!(sent["callId"], json!(call.call_id));
+    assert_eq!(sent["visitId"], json!(entry().visit_id));
     assert_eq!(sent["action"], json!("sync-order"));
     assert_eq!(sent["step"], json!("Sync"));
     assert_eq!(sent["attempt"], json!(2));

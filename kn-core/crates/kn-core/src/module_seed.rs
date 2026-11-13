@@ -24,8 +24,11 @@
 //!   (kn-dev spec p4/07 D7: else restart). A withdrawn seed version still passes, so a pod with an
 //!   older seed serves during a rollout. [`version_check`] is the same wait for another service's
 //!   own versions.
-//! - [`load_distribution`]: serve's one platform read of the registry's distribution versions
-//!   (`distribution-modules-read`) before the system collection registry is built (C28, D7).
+//! - [`load_distribution`]: a process's one platform read of the registry's distribution versions
+//!   (`distribution-modules-read`) before the system collection registry is built (C28, D7):
+//!   serve, `migrate` and the operator commands that build the registry.
+//! - A seeder outside core's index also installs the distribution set into every tenant after its
+//!   row is stored, as core's `load-core-metadata-package` does (C27), since that step ran before.
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -182,10 +185,21 @@ pub async fn register(db: &Db, module: &SeedModule, items: &mut Vec<Item>) -> Re
     register_with(db, &Emitter::new(outbox, || None), module, Edge::Register, items).await
 }
 
-/// The distribution set `module` is checked in: core's compiled index, `module` in place of its id's
-/// entry (or after it).
-fn with_module(module: &SeedModule) -> Result<Vec<SeedModule>, Vec<String>> {
-    let mut set = seed::modules()?.to_vec();
+/// The distribution set `module` is checked and installed in: core's compiled index and the
+/// registry's other distribution modules (kn-dev spec p4/07 C28), `module` in place of its id's
+/// entry (or after the others). The registry's versions of `module`'s id are not read: `module`
+/// replaces them.
+async fn with_module(db: &Db, module: &SeedModule) -> Result<Vec<SeedModule>, Vec<String>> {
+    let compiled = seed::modules()?;
+    let read = {
+        let mut tx = db.begin_platform_read(seed::DISTRIBUTION_READ).await.map_err(one)?;
+        let read = seed::read_distribution_without(&mut tx, Some(&module.id))
+            .await
+            .map_err(one)?;
+        tx.commit().await.map_err(one)?;
+        read
+    };
+    let mut set = seed::distribution_of(compiled, &read);
     match set.iter_mut().find(|m| m.id == module.id) {
         Some(entry) => *entry = module.clone(),
         None => set.push(module.clone()),
@@ -213,7 +227,7 @@ async fn register_with(
     edge: Edge,
     items: &mut Vec<Item>,
 ) -> Result<(), Vec<String>> {
-    let set = with_module(module)?;
+    let set = with_module(db, module).await?;
     let outside = !seed::index().contains(&module.id.as_str());
     if outside && module.route_policies().is_some() {
         return Err(one(format!(
@@ -237,7 +251,7 @@ async fn register_with(
     // Content first, row last: a stored row means its content is there. Rerun, it writes nothing.
     {
         let mut content = Vec::new();
-        let loader = Loader::new(Arc::new(registry), emitter.clone());
+        let loader = Loader::new(Arc::new(registry.clone()), emitter.clone());
         loader
             .apply_package_platform_content(db, &mine, &mut content)
             .await
@@ -324,15 +338,61 @@ async fn register_with(
     if let Some(action) = action {
         items.push(item(key, action));
     }
+    if edge == Edge::Register {
+        // Kn-dev spec p4/07 C27: core's own `load-core-metadata-package` ran before this seeder,
+        // so the seeder installs the set with its module into every tenant, as that step does
+        // (one `PlatformTx` per tenant whose install is not current, then `package_state`). Every
+        // process reads the same set from the registry, so their package hashes agree.
+        let mut report = Loader::new(Arc::new(registry), emitter.clone())
+            .run(db, &|_| {})
+            .await
+            .map_err(|failures| failures.iter().map(|f| at(f.to_string())).collect::<Vec<_>>())?;
+        items.append(&mut report.items);
+    }
     Ok(())
 }
 
-/// Serve's startup task [`SEED_TASK`] (C23; kn-dev spec p4/07 D7).
-pub(crate) fn seed_check(db: Db, migrate_command: &'static str) -> StartupTask {
+/// Serve's startup task [`SEED_TASK`] (C23; kn-dev spec p4/07 D7). Once the seed is in place, it
+/// warns about each native address (`KN_NATIVE_MODULE_URLS`) whose module no non-withdrawn
+/// distribution version declares a native capability for (kn-dev spec p4/07 C16): such an
+/// address is never called.
+pub(crate) fn seed_check(
+    db: Db,
+    migrate_command: &'static str,
+    native: core_modules::native::NativeAddresses,
+) -> StartupTask {
     StartupTask::new(SEED_TASK, move || {
-        let db = db.clone();
-        async move { check_seed(&db, migrate_command).await }
+        let (db, native) = (db.clone(), native.clone());
+        async move {
+            check_seed(&db, migrate_command).await?;
+            let mut read = Vec::new();
+            for id in native.ids() {
+                let version = core_modules::native::distribution_in(&db, id).await?;
+                read.push((id.to_owned(), version.and_then(|v| v.manifest)));
+            }
+            for id in undeclared(&read) {
+                tracing::warn!(
+                    module = id,
+                    variable = core_modules::native::ADDRESSES_VAR,
+                    "a native address names a module that no distribution version declares a native capability for"
+                );
+            }
+            Ok(())
+        }
     })
+}
+
+/// Kn-dev spec p4/07 C16: the ids of `read` (an address's module and its distribution manifest)
+/// whose manifest is missing or declares no native capability.
+pub(crate) fn undeclared(read: &[(String, Option<serde_json::Value>)]) -> Vec<&str> {
+    read.iter()
+        .filter(|(_, manifest)| {
+            !manifest
+                .as_ref()
+                .is_some_and(|m| core_modules::native::declares(m, core_modules::native::Capability::Any))
+        })
+        .map(|(id, _)| id.as_str())
+        .collect()
 }
 
 /// Whether every version of core's index is stored with equal digests, and the modules outside the
@@ -403,13 +463,15 @@ pub async fn check_versions(db: &Db, modules: &[SeedModule], migrate_command: &s
     Ok(())
 }
 
-/// Serve's load of the distribution set (kn-dev spec p4/07 C28, D7), before the system collection
-/// registry is built: one platform read [`seed::DISTRIBUTION_READ`] of the registry's
+/// A process's load of the distribution set (kn-dev spec p4/07 C28, D7), before the system
+/// collection registry is built: serve's, `migrate`'s and each operator command's that builds the
+/// registry (another service's runner too, kn-identity's bootstrap), so every process installs and
+/// checks the same package hash. One platform read [`seed::DISTRIBUTION_READ`] of the registry's
 /// non-withdrawn distribution versions, on its own connection and runtime (the services are built
 /// synchronously), within the pool's acquire timeout. A database that is down or a schema that is
 /// behind leaves the compiled index, and [`SEED_TASK`] then waits for a restart if the registry
 /// holds modules outside it. Read at startup only: never reloaded.
-pub(crate) fn load_distribution(database: &kn_config::Database) -> Result<(), BoxError> {
+pub fn load_distribution(database: &kn_config::Database) -> Result<(), BoxError> {
     let options = kn_db::DbOptions::default();
     let deadline = options.acquire_timeout;
     let read = std::thread::scope(|scope| {
@@ -435,7 +497,7 @@ pub(crate) fn load_distribution(database: &kn_config::Database) -> Result<(), Bo
             .map_err(|_| BoxError::from("the distribution read panicked"))?
     });
     let read = read.unwrap_or_else(|e| {
-        tracing::warn!(error = %e, "distribution modules not read from the registry: serving core's index");
+        tracing::warn!(error = %e, "distribution modules not read from the registry: using core's index");
         Vec::new()
     });
     let set = seed::load(&read).map_err(|problems| problems.join("; "))?;

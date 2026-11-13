@@ -39,7 +39,6 @@ pub(super) async fn engines(h: &Harness) -> engine::Engines {
     engine::Engines {
         audit_queue: crate::testing::audit_queue_on(&h.db).await,
         monthly_quotas: core_settings::quota::monthly_keys(),
-        modules: core_jobs::module_port::ModulePort::none(),
         module_jobs: None,
         types: Vec::new(),
         handlers: Vec::new(),

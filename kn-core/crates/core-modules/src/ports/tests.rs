@@ -505,7 +505,7 @@ fn names() {
         "crm.NotFound",
         "Crm.notFound",
         "Flow.X",
-        "Port.Unavailable",
+        "Port.Failed",
         "Crm.Not-Found",
     ] {
         assert!(!is_error_name(name), "{name}");

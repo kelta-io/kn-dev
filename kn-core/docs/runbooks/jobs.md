@@ -107,13 +107,16 @@ the queue like any job, each seeded as an active `scheduled-jobs` row at its own
   run that deleted rows also writes one `audit.retention-applied` entry (`cutoff`, `deleted`).
   Each audit batch lowers `audit_storage_usage` by the rows and their recorded `payload_bytes` in
   the same transaction.
-- **Module types.** A type whose `owner` is `module:<id>` runs in its module: the run handler
-  posts the run to the module's `POST /internal/jobs/runs` (kn-protocol `job-run.v1`) with the
-  internal token and the run's remaining timeout as its deadline. A timeout, a refused
-  connection or a `5xx` is transient (the type's retry); a `4xx` fails the run `HANDLER_FAILED`
-  with the module's code. Core reaches kn-notify at `KN_NOTIFY_INTERNAL_URL`.
-- **Job calls** (kn-dev spec p4/04 C17, C18). A module's type the port does not reach runs in the
-  tenant's install of the module: a signed `POST {baseUrl}/jobs/{key}` (kn-protocol
+- **Native job calls** (kn-dev spec p4/07 C14–C17, C21). A type whose module has a non-withdrawn
+  distribution version runs only natively, never in an install: a signed native call
+  `POST {native address}/jobs/{key}` (`KN_NATIVE_MODULE_URLS`, `docs/modules.md` → Native calls)
+  with the job-call body below, `settings: {}`, `Idempotency-Key` the run's id and no access
+  token. The version must declare the job `runtime: native`, else the run fails `TARGET_MISSING`;
+  no address in this process, or a tenant that is not `ACTIVE`, is transient `MODULE_UNAVAILABLE`
+  (the type's retry runs it once the module is deployed). Answers map as below; a native module
+  has no breaker.
+- **Job calls** (kn-dev spec p4/04 C17, C18). Any other module's type runs in the tenant's install
+  of the module: a signed `POST {baseUrl}/jobs/{key}` (kn-protocol
   `job-call.v1`) with `Idempotency-Key` = the run's id, within the least of the job's `timeoutMs`
   and the run's remaining timeout. `200 {"output": {…}}` is stored on the run. A timeout, a
   transport failure, a `5xx` or no principal token is transient (the type's retry). A `4xx`

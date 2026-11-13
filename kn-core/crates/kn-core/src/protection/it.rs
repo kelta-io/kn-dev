@@ -58,6 +58,8 @@ impl Fixture {
     async fn new(pool: PgPoolOptions, connect: PgConnectOptions) -> Self {
         let tdb = migrated(pool, connect).await;
         let db = tdb.db();
+        // The vault's platform rows include kn-notify's `smtp-login` (kn-dev spec p4/07 C27).
+        crate::testing::with_kn_notify(&db).await;
         let tenants = TenantRegistry::new(db.clone());
         let settings = crate::settings::over(&db, &tenants);
         settings.load().await.unwrap();
