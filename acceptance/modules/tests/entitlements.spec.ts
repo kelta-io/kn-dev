@@ -459,13 +459,25 @@ test.describe('P4.13 entitlements: kn-billing', forSlice('p4/13'), () => {
     expect(applyId, 'the install names its apply').not.toBeNull();
     const apply = await call(request, admin, 'GET', `${APPLIES}/${applyId}`);
     expect(apply.status, show(apply)).toBe(200);
-    const consent = resourceOf(apply).attributes.consent;
-    const text = JSON.stringify(consent);
-    for (const expected of [ENTITLEMENTS_PORT, MAINTENANCE_TYPE.split('.')[1], USER_ENTITLEMENTS, PASSES]) expect(text, expected).toContain(expected);
+    // The record holds what was consented to as its own attributes (`grants`, `egress`,
+    // `credentials`, `capabilities`; kn-protocol `tenant-module-apply.v1`), not under a `consent`
+    // member. A provided port is the capability `{kind: "port", key: <port name>}` and a job
+    // `{kind: "job", key: <manifest key>}` (the p4/07 and p4/04 capability kinds).
+    const consented = resourceOf(apply).attributes;
+    const capabilities = Array.isArray(consented.capabilities) ? consented.capabilities : [];
+    expect(capabilities, 'the entitlements port is a consented capability').toContainEqual({ kind: 'port', key: ENTITLEMENTS_PORT });
+    expect(capabilities, 'the maintenance job is a consented capability').toContainEqual({ kind: 'job', key: MAINTENANCE_TYPE.split('.')[1] });
+    const grants = consented.grants as { system?: string[]; objects?: { collection: string; actions: string[] }[] };
+    const objects = grants.objects ?? [];
+    const actionsOn = (collection: string): string[] => objects.find((grant) => grant.collection === collection)?.actions ?? [];
+    expect(actionsOn(USER_ENTITLEMENTS), 'the writer grants on user-entitlements (spec C19)').toEqual(expect.arrayContaining(['read', 'create', 'edit', 'delete']));
+    expect(actionsOn(PASSES), 'read, create and edit on the passes (spec C19)').toEqual(expect.arrayContaining(['read', 'create', 'edit']));
     // The ledger's prune (spec C17 step 5) needs delete on it (spec C19).
-    const objects = JSON.stringify(consent).match(/\{[^{}]*"kn_billing_stripe_events"[^{}]*\}/g) ?? [];
-    expect(objects.some((grant) => grant.includes('"delete"')), `delete on the ledger in ${text}`).toBe(true);
-    expect(text, 'no VIEW_ALL_DATA: core counts (spec C7)').not.toContain('VIEW_ALL_DATA');
+    expect(actionsOn('kn_billing_stripe_events'), 'delete on the ledger').toContain('delete');
+    expect(JSON.stringify(consented), 'no VIEW_ALL_DATA: core counts (spec C7)').not.toContain('VIEW_ALL_DATA');
+    // The install creates collections with access attributes, so the admin allowed the
+    // destructive steps (spec p2/31 R18, R21).
+    expect(consented.allowDestructive).toBe(true);
   });
 
   test("a canceled subscription deletes the member's row and the default row applies", async ({ request }) => {

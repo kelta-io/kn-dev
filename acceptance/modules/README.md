@@ -323,7 +323,7 @@ collection owned by tenant A's admin against `member-quotas`. It needs slices p4
 not kn-billing. The kn-billing group installs kn-billing as `billing.spec.ts` does and signs
 payment-mode Checkout Sessions for passes. Its `beforeAll` turns the packaged
 `kn-billing-maintenance` schedule off, and the cases run it now (`POST /api/job-runs`) instead of
-waiting for its cron; `afterAll` turns it back on. The expiry case waits about 25 s for a pass to
+waiting for its cron; `afterAll` turns it back on. The consent case reads the install's apply record as `tenant-module-apply.v1` has it: top-level `grants`, `capabilities` (`{kind: "port"|"job", key}`) and `allowDestructive`, not a `consent` member. The expiry case waits about 25 s for a pass to
 end. In the core group every member quota counts only its case's own `label` (`where`). In the
 kn-billing group the cases that need a member with no pass run first; passes last 30 days and
 outlive their case, so each later case uses entitlement keys of its own. They typecheck and list; none has run, since slice p4/13 is not built.

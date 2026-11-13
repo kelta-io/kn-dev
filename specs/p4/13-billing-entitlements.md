@@ -1,7 +1,7 @@
 # P4.13 — kn-billing entitlements and passes
 
-> **Status:** 🟡 Spec reviewed (Craig, 2026-11-11: "Auto-approve everything"; drafted 2026-11-13; the
-> reviewer bot's findings are answered in §9).
+> **Status:** 🔵 Building (2026-11-13: code PRs are open; Craig, 2026-11-11: "Auto-approve everything";
+> drafted 2026-11-13; the reviewer bot's findings are answered in §9).
 > **Security paths it plans** (CLAUDE.md rule 10; the reviewer bot reviewed this spec, §9):
 >
 > - kn-core `crates/core-authz/`: `writableBy: modules` (C2) and the one-writer rule (C3);
@@ -13,7 +13,7 @@
 >
 > **Repos:** kn-core (the two collections, the quota stage, the broker), kn-protocol (schemas, the
 > port contract), kn-billing (passes, entitlements, the port, the job), kn-dev (`acceptance/modules/`).
-> **Extractor session:** the p4/13 extractor session, 2026-11-13. **Implementer session:** none yet.
+> **Extractor session:** the p4/13 extractor session, 2026-11-13. **Implementer session:** the p4/13 implementer session, 2026-11-13.
 > **Reference:** `kelta-io/kelta` at `4d681b2a7`. Trust the code at that SHA over any doc. It shows the
 > jobs, not the shapes: Java compatibility is dropped (Craig, 2026-11-02).
 
