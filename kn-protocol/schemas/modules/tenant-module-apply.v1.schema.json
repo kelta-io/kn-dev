@@ -79,7 +79,7 @@
             "additionalProperties": false,
             "properties": {
               "kind": { "$ref": "tenant-module-plan.v1.schema.json#/$defs/capabilityKind" },
-              "key": { "$ref": "../module/manifest.v2.schema.json#/$defs/key" }
+              "key": { "$ref": "../module/manifest.v2.schema.json#/$defs/key", "description": "The capability's key; for a provided port (`kind: port`, kn-dev spec p4/07 C2) the port's name." }
             }
           }
         },

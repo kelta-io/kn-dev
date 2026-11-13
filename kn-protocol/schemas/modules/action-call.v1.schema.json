@@ -2,10 +2,11 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/modules/action-call.v1.schema.json",
   "title": "Action call v1 (POST {baseUrl}/actions/{key})",
-  "description": "The body of an action call the platform sends to a module (kn-dev spec p4/04 C4, Annex A; `module/openapi.yaml`): `POST {baseUrl}/actions/{key}`, `Content-Type: application/json`, `Idempotency-Key: <callId>`, signed with the module-call assertion and carrying `Kn-Access-Token` (spec p4/02). The tenant and the install are the assertion's `tenant_id` and `sub`, never repeated here. `parameters` were resolved and checked against the action's `flow-tools` row (`inputSchema`) before the call. `task` is present exactly when the manifest's action declares `async`. A step repeated after a crash repeats `callId`; a retry is a new attempt with a new `callId`. A module ignores members it does not know. `$defs/answer` is the `200` answer.",
+  "description": "The body of an action call the platform sends to a module (kn-dev spec p4/04 C4, Annex A; `module/openapi.yaml`): `POST {baseUrl}/actions/{key}`, `Content-Type: application/json`, `Idempotency-Key: <callId>`, signed with the module-call assertion and carrying `Kn-Access-Token` (spec p4/02). The tenant and the install are the assertion's `tenant_id` and `sub`, and the run's identity is its `caller` claim, never repeated here (kn-dev spec p4/07 C20: no `tenantId` or `actor` member). `parameters` were resolved and checked against the action's `flow-tools` row (`inputSchema`) before the call. `task` is present exactly when the manifest's action declares `async`. A step repeated after a crash repeats `callId`; a retry is a new attempt with a new `callId`. A module ignores members it does not know. `$defs/answer` is the `200` answer.",
   "type": "object",
   "required": [
     "callId",
+    "visitId",
     "action",
     "runId",
     "flowId",
@@ -22,6 +23,11 @@
       "type": "string",
       "format": "uuid",
       "description": "The tool call's id; also the `Idempotency-Key`."
+    },
+    "visitId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "The task state's visit (kn-dev spec p4/07 C20; spec p3/10 C3's call id): the same for every attempt of one visit of the state, new on each visit. A module keys an effect that must happen once per visit on it (kn-notify's send takes `flow:<visitId>` as its idempotency key, so a retry after a lost answer still mails once), while `callId` stays per attempt."
     },
     "action": {
       "$ref": "../module/manifest.v2.schema.json#/$defs/key",
@@ -164,6 +170,7 @@
   "examples": [
     {
       "callId": "0193f5a2-7c1e-7b3a-9f10-2d4c5e6f7a8b",
+      "visitId": "0193f5a2-7c1d-7000-8000-000000000001",
       "action": "sync-order",
       "runId": "0193f5a2-7000-7000-8000-000000000001",
       "flowId": "0193f5a1-7000-7000-8000-000000000001",

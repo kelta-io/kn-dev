@@ -120,7 +120,7 @@
       "type": "object",
       "required": ["code", "detail"],
       "additionalProperties": false,
-      "description": "One blocker or warning (C5, Annex D); its code is in `errors.yaml` `findings`, or `codes` for `QUOTA_EXCEEDED` and `REFERENCE_UNRESOLVED`. A finding about the manifest has `pointer` into it (`/permissions/objects/0/collection`). A finding about a package row has `meta.type`, `meta.key` and `meta.file` (the package path, `records/fields.json`); a conflict adds `meta.owner` (`core`, `bundle:<name>`, `module:<id>`). Blocker codes: `CONSENT_EXCEEDS_CALLER` (`meta.grant`; caller-bound, C9: outside the digest), `PERMISSION_UNKNOWN`, `PERMISSION_NOT_GRANTABLE` (`meta.reason` `catalog` or `system-write`, with `meta.collections`), `SYSTEM_COLLECTION_WRITE`, `COLLECTION_UNKNOWN`, `FIELD_UNKNOWN`, `PACKAGE_TYPE_NOT_ALLOWED`, `MODULE_PACKAGE_CONFLICT`, `MODULE_PERMISSION_NOT_ALLOWED`, `MODULE_CAPABILITY_UNSUPPORTED`, `PORT_UNAVAILABLE`, `MODULE_DOWNGRADE_NOT_ALLOWED`, `MODULE_PORT_IN_USE` (`meta.dependants`), `QUOTA_EXCEEDED`, `REFERENCE_UNRESOLVED` and spec p4/11's `WASM_COMPONENT_INVALID`, `WASM_WORLD_UNSUPPORTED`, `WASM_WORLD_MISMATCH`, `WASM_IMPORT_NOT_ALLOWED`, `WASM_CAPABILITY_LIMIT`, `WASM_DECLARATION_INVALID`. Warning codes: `ADOPTED`, `KEPT_TENANT_EDIT` (`meta.pointers`, the item's pointers that differ), `KEPT_TENANT_DELETE`, `ORPHANED`, `CREDENTIAL_MISSING`, `PORT_UNAVAILABLE` (an optional port). Kn-dev spec p4/04 adds the blockers `MODULE_TOOL_MISSING`, `MODULE_TOOL_UNDECLARED`, `MODULE_TOOL_INVALID`, `MODULE_JOB_TYPE_MISSING`, `MODULE_JOB_TYPE_UNDECLARED`, `MODULE_JOB_TYPE_INVALID`, `MODULE_SCHEDULE_NOT_OWN`, `MODULE_SETTINGS_INVALID`, `MODULE_SETTING_VALUE_INVALID` (`meta.key`), `MODULE_CREDENTIAL_TYPE_INVALID` and `CREDENTIAL_TYPE_UNKNOWN`, and the warning `CREDENTIAL_UNBOUND`. Kn-dev spec p4/05 adds the blockers `EVENT_TYPE_UNKNOWN`, `EVENT_TYPE_NOT_SUBSCRIBABLE` (both at `/subscriptions/<n>/eventTypes/<m>`), `SUBSCRIPTION_NOT_READABLE` and `COLLECTION_UNKNOWN` at `/subscriptions/<n>/collections/<m>`, `SUBSCRIPTION_NOT_PERMITTED`, `MODULE_SUBSCRIPTION_INVALID` (`meta.member`), `MODULE_EVENT_TYPE_INVALID` (`meta.file`, `meta.key`, `meta.member`) and `EVENT_TYPE_IN_USE` (`meta.key`, `meta.flows`), and lifts `MODULE_CAPABILITY_UNSUPPORTED` for `subscriptions`. Later slices add their codes.",
+      "description": "One blocker or warning (C5, Annex D); its code is in `errors.yaml` `findings`, or `codes` for `QUOTA_EXCEEDED` and `REFERENCE_UNRESOLVED`. A finding about the manifest has `pointer` into it (`/permissions/objects/0/collection`). A finding about a package row has `meta.type`, `meta.key` and `meta.file` (the package path, `records/fields.json`); a conflict adds `meta.owner` (`core`, `bundle:<name>`, `module:<id>`). Blocker codes: `CONSENT_EXCEEDS_CALLER` (`meta.grant`; caller-bound, C9: outside the digest), `PERMISSION_UNKNOWN`, `PERMISSION_NOT_GRANTABLE` (`meta.reason` `catalog` or `system-write`, with `meta.collections`), `SYSTEM_COLLECTION_WRITE`, `COLLECTION_UNKNOWN`, `FIELD_UNKNOWN`, `PACKAGE_TYPE_NOT_ALLOWED`, `MODULE_PACKAGE_CONFLICT`, `MODULE_PERMISSION_NOT_ALLOWED`, `MODULE_CAPABILITY_UNSUPPORTED`, `PORT_UNAVAILABLE`, `MODULE_DOWNGRADE_NOT_ALLOWED`, `MODULE_PORT_IN_USE` (`meta.dependants`), `QUOTA_EXCEEDED`, `REFERENCE_UNRESOLVED` and spec p4/11's `WASM_COMPONENT_INVALID`, `WASM_WORLD_UNSUPPORTED`, `WASM_WORLD_MISMATCH`, `WASM_IMPORT_NOT_ALLOWED`, `WASM_CAPABILITY_LIMIT`, `WASM_DECLARATION_INVALID`. Warning codes: `ADOPTED`, `KEPT_TENANT_EDIT` (`meta.pointers`, the item's pointers that differ), `KEPT_TENANT_DELETE`, `ORPHANED`, `CREDENTIAL_MISSING`, `PORT_UNAVAILABLE` (an optional port). Kn-dev spec p4/04 adds the blockers `MODULE_TOOL_MISSING`, `MODULE_TOOL_UNDECLARED`, `MODULE_TOOL_INVALID`, `MODULE_JOB_TYPE_MISSING`, `MODULE_JOB_TYPE_UNDECLARED`, `MODULE_JOB_TYPE_INVALID`, `MODULE_SCHEDULE_NOT_OWN`, `MODULE_SETTINGS_INVALID`, `MODULE_SETTING_VALUE_INVALID` (`meta.key`), `MODULE_CREDENTIAL_TYPE_INVALID` and `CREDENTIAL_TYPE_UNKNOWN`, and the warning `CREDENTIAL_UNBOUND`. Kn-dev spec p4/05 adds the blockers `EVENT_TYPE_UNKNOWN`, `EVENT_TYPE_NOT_SUBSCRIBABLE` (both at `/subscriptions/<n>/eventTypes/<m>`), `SUBSCRIPTION_NOT_READABLE` and `COLLECTION_UNKNOWN` at `/subscriptions/<n>/collections/<m>`, `SUBSCRIPTION_NOT_PERMITTED`, `MODULE_SUBSCRIPTION_INVALID` (`meta.member`), `MODULE_EVENT_TYPE_INVALID` (`meta.file`, `meta.key`, `meta.member`) and `EVENT_TYPE_IN_USE` (`meta.key`, `meta.flows`), and lifts `MODULE_CAPABILITY_UNSUPPORTED` for `subscriptions`. Kn-dev spec p4/07 builds `MODULE_PORT_IN_USE` (C5: an uninstall or an upgrade, `meta.dependants` `{tenantModule, moduleId, port, version}`), adds `MODULE_TEMPLATE_KEY_NOT_OWN` (C29: `meta.file`, `meta.key`) and lifts `MODULE_CAPABILITY_UNSUPPORTED` for `provides`. Later slices add their codes.",
       "properties": {
         "code": { "type": "string", "pattern": "^[A-Z][A-Z0-9_]*$", "maxLength": 100 },
         "detail": { "type": "string", "maxLength": 2000 },
@@ -228,7 +228,20 @@
         "disclosure": { "type": "string", "maxLength": 2000, "description": "On a `public` route: \"Anyone can call this route without signing in. The module answers it with its own grants, and receives each caller's address and request headers.\" On a route whose permission is `API_ACCESS`: \"Every user who can use the API can call this route. The module answers it with its own grants.\" Absent otherwise." }
       }
     },
-    "capabilityKind": { "enum": ["hook", "validator", "action", "job", "route", "subscription"], "description": "The kinds an apply row's `capabilities` name (`tenant-module-apply.v1`)." },
+    "portCapability": {
+      "type": "object",
+      "required": ["kind", "port", "version", "operations", "runtime"],
+      "additionalProperties": false,
+      "description": "One port the install provides (kn-dev spec p4/07 C2), listed by the `provides` contributor in the consent. Its apply writes nothing: the broker reads the installed version's manifest per call (C10). An upgrade that adds an operation widens (spec p4/03 C25).",
+      "properties": {
+        "kind": { "const": "port" },
+        "port": { "$ref": "../module/manifest.v2.schema.json#/$defs/port" },
+        "version": { "type": "integer", "minimum": 1 },
+        "operations": { "type": "array", "minItems": 1, "maxItems": 50, "uniqueItems": true, "items": { "$ref": "../module/manifest.v2.schema.json#/$defs/portOp" }, "description": "The provided operations' `op`s, in the manifest's order." },
+        "runtime": { "enum": ["http", "native"], "description": "The operations' runtime; a tenant install's is always `http`." }
+      }
+    },
+    "capabilityKind": { "enum": ["hook", "validator", "action", "job", "route", "subscription", "port"], "description": "The kinds an apply row's `capabilities` name (`tenant-module-apply.v1`)." },
     "setting": {
       "type": "object",
       "required": ["key", "displayName", "default", "set", "value", "dropped"],
@@ -255,13 +268,15 @@
     },
     "requirement": {
       "type": "object",
-      "required": ["port", "version", "optional", "provider"],
+      "required": ["port", "version", "optional", "provider", "description"],
       "additionalProperties": false,
+      "description": "One required port in the consent (kn-dev spec p4/03 C12; kn-dev spec p4/07 C3): the admin sees which module will serve it before consenting.",
       "properties": {
         "port": { "$ref": "../module/manifest.v2.schema.json#/$defs/port" },
         "version": { "type": "integer", "minimum": 1 },
         "optional": { "type": "boolean" },
-        "provider": { "type": ["string", "null"], "maxLength": 64, "description": "The module id that provides the port at the version or later (an enabled install of the tenant or a distribution version, C12); null for none: the blocker `PORT_UNAVAILABLE`, or its warning for an optional port." }
+        "provider": { "type": ["string", "null"], "maxLength": 64, "description": "The module id that provides the port at the version or later: the module named by the port's first segment, as an enabled install of the tenant whose installed version provides it or as the non-withdrawn distribution version that does (`kn-notify` for `kn-notify.send`); null for none: the blocker `PORT_UNAVAILABLE`, or its warning for an optional port." },
+        "description": { "type": ["string", "null"], "maxLength": 500, "description": "The provider's `provides[].description` of the port; null without a provider or a description." }
       }
     },
     "ui": {
@@ -337,7 +352,7 @@
             "fields": { "type": "array", "items": { "$ref": "#/$defs/fieldGrant" } }
           }
         },
-        "capabilities": { "type": "array", "items": { "oneOf": [{ "$ref": "#/$defs/capability" }, { "$ref": "#/$defs/routeCapability" }] }, "description": "Each capability a contributor registers: spec p4/11's hooks and validators, kn-dev spec p4/04's actions and jobs, and kn-dev spec p4/06's routes (`kind: route`)." },
+        "capabilities": { "type": "array", "items": { "oneOf": [{ "$ref": "#/$defs/capability" }, { "$ref": "#/$defs/routeCapability" }, { "$ref": "#/$defs/portCapability" }] }, "description": "Each capability a contributor registers: spec p4/11's hooks and validators, kn-dev spec p4/04's actions and jobs, kn-dev spec p4/06's routes (`kind: route`), and kn-dev spec p4/07's provided ports (`kind: port`)." },
         "egress": {
           "type": "array",
           "uniqueItems": true,
@@ -580,7 +595,7 @@
             ],
             "egress": ["modules.example.com:443"],
             "credentials": [{ "key": "stripe", "type": "api-key", "present": false }],
-            "requires": [{ "port": "notify.send", "version": 1, "optional": false, "provider": "kn-notify" }],
+            "requires": [{ "port": "kn-notify.send", "version": 1, "optional": false, "provider": "kn-notify", "description": "Sends email from your tenant with its message templates." }],
             "ui": null,
             "widened": []
           },

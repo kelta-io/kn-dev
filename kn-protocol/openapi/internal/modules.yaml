@@ -1,5 +1,5 @@
-# kn-core's internal module routes (kn-dev spec p4/02 C20). Never routed by the edge (it answers
-# 404 for `/internal/**`). Plain JSON, like every internal route.
+# kn-core's internal module routes (kn-dev spec p4/02 C20, p4/07 C9, C18). Never routed by the edge
+# (it answers 404 for `/internal/**`). Plain JSON, like every internal route.
 openapi: 3.1.0
 info:
   title: Kelta Next internal modules
@@ -9,7 +9,98 @@ info:
     `Authorization: Bearer <token>`, compared in constant time; a missing or wrong token answers
     401 with no body. Served by kn-core on its internal listener (the loopback listener in
     `kn serve`).
+
+    After kn-dev spec p4/07 (C26), `KN_INTERNAL_TOKEN` is accepted only by the system modules'
+    internal routes: core's, kn-identity's and the edge's `/internal/**`. kn-notify accepts it on
+    none, and still presents it to core for its reads. On `POST /internal/port-calls` the token
+    only opens the route: it names no caller.
 paths:
+  /internal/port-calls:
+    post:
+      operationId: createSystemPortCall
+      summary: A system module calls a port through core's broker (caller kn-identity).
+      description: |
+        Kn-dev spec p4/07 C9, C25, Annex C. **The caller and the tenant come from a signed system
+        call, never from the body.** The request carries `Kn-System-Call`, a `kn-system-call+jwt`
+        (`schemas/modules/system-call.v1.schema.json`) signed by the system module with a key of
+        kn-identity's access-token ring, which core already trusts (`GET /internal/jwks`): `iss` the
+        issuer base, `aud` exactly `kn-internal://kn-core/internal/port-calls`, `sub` the module id,
+        `tenant_id`, `body_sha256` over the exact body, a single-use `jti`, `exp` at most 60 s after
+        `iat` (30 s skew). The body (`schemas/modules/port-calls.v1.schema.json#/$defs/systemRequest`)
+        is `port`, `op`, `input` and optional `idempotencyKey` and `timeoutMs`, as on the public
+        route; `module` and `tenantId` are refused members.
+
+        Checks, in order: the token (`401`, no body); the system call, S1–S9 of
+        `schemas/modules/system-call-vectors.json` (`401`, no body: a missing call, a bad signature,
+        `typ`, `aud`, digest, expiry or a replayed `jti`); the body (`400` at its pointer, `400
+        maxBytes` past `modules.ports.max-payload-bytes`); `sub` is a `system`-tier distribution
+        module whose seeded manifest `requires` the port, else `403 PORT_NOT_DECLARED`; `tenant_id`
+        names an `ACTIVE` tenant, else `404 TENANT_NOT_FOUND`; then the provider, as on the public
+        route (`openapi/core/port-calls.yaml`): `503 PORT_PROVIDER_UNAVAILABLE`, `422
+        PORT_OPERATION_UNKNOWN`, and the call's own `504 PORT_TIMEOUT`, `503` (`unreachable`) and
+        `502 PORT_ANSWER_INVALID`. No rate limit: a system module is the platform's own code. The
+        call id is the UUIDv5 with the caller `module:<sub>`. `input`, `output` and `error.cause`
+        are never logged. kn-sdk-rust's `kn-jose` `system_call` builds and checks the assertion.
+      security:
+        - internalToken: []
+      parameters:
+        - name: Kn-System-Call
+          in: header
+          required: true
+          description: The system call (`schemas/modules/system-call.v1.schema.json`), signed for this request.
+          schema: { type: string, maxLength: 8192 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '../../schemas/modules/port-calls.v1.schema.json#/$defs/systemRequest' }
+      responses:
+        '200':
+          description: The call's outcome, C8's attributes as a plain object; only `outcome` `output` confirms a send to kn-identity (C25).
+          headers:
+            Cache-Control: { schema: { const: no-store } }
+          content:
+            application/json:
+              schema: { $ref: '../../schemas/modules/port-calls.v1.schema.json#/$defs/result' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401':
+          description: A missing or wrong internal token, or a system call that fails its checks. No body.
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+        '502': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+        '504': { $ref: '#/components/responses/Error' }
+  /internal/modules/module-call-jwks:
+    get:
+      operationId: getModuleCallJwks
+      summary: The public keys of core's `module-call` ring (callers the native modules, kn-notify).
+      description: |
+        Kn-dev spec p4/07 C18. A native module verifies every call core makes to it (M1–M12, its
+        native base `kn-native://<id>` as the audience) with these keys, since the public module
+        JWKS (`{platform.public-base-url}/api/modules/.well-known/jwks.json`) sits behind the edge,
+        which a split service does not call. The ring's `next`, `current` and `previous` keys when
+        present, in that order, each with the public members of
+        `schemas/modules/module-jwks.v1.schema.json` only: the same keys as the public JWKS. Served
+        from core's in-memory ring, `Cache-Control: no-store`. The module reads it with a deadline
+        and a 64 KiB answer cap, refetches it in its `ConfigChanged` handler for
+        `module-signing-keys` (dropping a `kid` the answer no longer lists), and on an unknown `kid`
+        at most once per 10 s, single-flight (M3).
+      security:
+        - internalToken: []
+      responses:
+        '200':
+          description: The `module-call` ring's public keys.
+          headers:
+            Cache-Control: { schema: { const: no-store } }
+          content:
+            application/jwk-set+json:
+              schema: { $ref: '../../schemas/modules/module-jwks.v1.schema.json' }
+        '401':
+          description: A missing or wrong internal token.
+        '503':
+          description: The ring is not loaded yet (the startup task `module signing keys` has not finished).
+
   /internal/modules/principal-grant-jwks:
     get:
       operationId: getPrincipalGrantJwks
@@ -45,3 +136,9 @@ components:
       type: http
       scheme: bearer
       description: KN_INTERNAL_TOKEN.
+  responses:
+    Error:
+      description: The JSON:API error envelope (codes in errors.yaml).
+      content:
+        application/vnd.api+json:
+          schema: { $ref: '../../schemas/jsonapi/error-document.schema.json' }

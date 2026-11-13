@@ -562,7 +562,7 @@ codes:
     detail: "No template '<key>' for locale '<locale>' or its fallbacks"
     source: pointer
     since: p2/07
-    description: "kn-notify's send (`openapi/notify/email-messages.yaml`, `openapi/internal/notify.yaml`): the tenant has no `message-templates` row with the key in the chosen locale, its language or `notify.templates.default-locale` (kn-dev spec p2/07 → Locale choice). Pointer `/data/attributes/templateKey` (the public send). Nothing is queued."
+    description: "kn-notify's send (`openapi/notify/email-messages.yaml`, the port `kn-notify.send`, which answers `Notify.UnknownTemplate` instead): the tenant has no `message-templates` row with the key in the chosen locale, its language or `notify.templates.default-locale` (kn-dev spec p2/07 → Locale choice). Pointer `/data/attributes/templateKey` (the public send). Nothing is queued."
   - code: TEMPLATE_RENDER_FAILED
     status: 400
     title: Bad Request
@@ -575,7 +575,7 @@ codes:
     title: Too Many Requests
     detail: "This tenant has sent <n> mails through the API in the last hour"
     since: p2/07
-    description: "kn-notify's public send: the tenant's API sends in the rolling hour reached `notify.api.max-sends-per-hour` (kn-dev spec p2/07 C14). `Retry-After` is the seconds until the oldest counted send leaves the hour. Mail sent through `notify.send` is never counted or refused."
+    description: "kn-notify's public send: the tenant's API sends in the rolling hour reached `notify.api.max-sends-per-hour` (kn-dev spec p2/07 C14). `Retry-After` is the seconds until the oldest counted send leaves the hour. Mail sent through the port `kn-notify.send` (kn-dev spec p4/07 C22) is never counted or refused here."
   - code: NOT_ACCEPTABLE
     status: 406
     title: Not Acceptable
@@ -987,7 +987,7 @@ codes:
     title: Unprocessable Content
     detail: "The module manifest is invalid"
     since: p4/01
-    description: "A fetched module manifest that is not JSON, is not an object, fails `schemas/module/manifest.v2.schema.json`, or fails a cross-reference check (kn-dev spec p4/01 R2, C1–C7, Annex D). One error per violation, each with `meta.pointer`, a JSON pointer into the manifest (at the member a rule refuses, or at the object that lacks a required member; empty for the root), and `meta.constraint`, the constraint code (`required`, `pattern`, `enum`, `type`, `maxValue`, `minValue`, `maxLength`, `minLength`, `additionalProperties`, `minItems`, `maxItems`, `uniqueItems`, `unique`, `baseUrlRequired`, `wasmComponentUnknown`, `apiAccessImplied`, `writesOnStar`). No `source`: it points into the request, not the fetched document. Nothing past the manifest is fetched and nothing is stored."
+    description: "A fetched module manifest that is not JSON, is not an object, fails `schemas/module/manifest.v2.schema.json`, or fails a cross-reference check (kn-dev spec p4/01 R2, C1–C7, Annex D). One error per violation, each with `meta.pointer`, a JSON pointer into the manifest (at the member a rule refuses, or at the object that lacks a required member; empty for the root), and `meta.constraint`, the constraint code (`required`, `pattern`, `enum`, `type`, `maxValue`, `minValue`, `maxLength`, `minLength`, `additionalProperties`, `minItems`, `maxItems`, `uniqueItems`, `unique`, `baseUrlRequired`, `wasmComponentUnknown`, `apiAccessImplied`, `writesOnStar`, and kn-dev spec p4/07's `portNamespace` and `portSelf`). No `source`: it points into the request, not the fetched document. Nothing past the manifest is fetched and nothing is stored."
   - code: UNSUPPORTED_PROTOCOL_VERSION
     status: 422
     title: Unprocessable Content
@@ -1122,6 +1122,36 @@ codes:
     source: pointer
     since: p4/05
     description: "A `POST /api/module-events` whose `payload` is outside the entry's `inputSchema` (kn-dev spec p4/05 C22). `source.pointer` is `/data/attributes/payload` followed by the failing member's pointer, and `meta.constraint` the constraint's code. Nothing is published."
+  - code: PORT_NOT_DECLARED
+    status: 403
+    title: Forbidden
+    detail: "The caller does not require port '<port>'"
+    since: p4/07
+    description: "A port call (kn-dev spec p4/07 C8, C9) of a port the caller did not consent to: on `POST /api/port-calls`, a `port` that is not in the `requires` of the calling install's last apply (the consent record; the manifest alone never decides); on `POST /internal/port-calls`, a system call whose `sub` is not a `system`-tier distribution module whose seeded manifest `requires` the port. `meta.port` is the port. Nothing is called."
+  - code: PORT_PROVIDER_UNAVAILABLE
+    status: 503
+    title: Service Unavailable
+    detail: "No provider can serve port '<port>'"
+    since: p4/07
+    description: "A port call whose provider cannot be called (kn-dev spec p4/07 C10, C12, C17). `meta.port` is the port and `meta.reason` why: `no-provider` (no provider in the tenant, or its version is below the caller's), `not-active` (the provider install is not `active`), `degraded` (its breaker is open; with `Retry-After` from the breaker's `retry_at`), `not-deployed` (a native provider without an address in this process) or `unreachable` (a connection or TLS failure, a blocked destination, the provider's `502`, `503` or `504`, or no principal token for it). The caller decides what an unavailable provider means; core never repeats the call."
+  - code: PORT_OPERATION_UNKNOWN
+    status: 422
+    title: Unprocessable Content
+    detail: "Port '<port>' has no operation '<op>'"
+    since: p4/07
+    description: "A port call whose `op` is not one of the provider's operations for the port, in the provider's installed (or distribution) version (kn-dev spec p4/07 C10). `meta.port` and `meta.op`. Nothing is called."
+  - code: PORT_TIMEOUT
+    status: 504
+    title: Gateway Timeout
+    detail: "Port '<port>' did not answer in time"
+    since: p4/07
+    description: "A port call whose deadline passed before the provider answered (kn-dev spec p4/07 C12): the least of the operation's `timeoutMs` and the caller's `timeoutMs`. `meta.port`. The provider may still have acted: the caller retries with the same `idempotencyKey`."
+  - code: PORT_ANSWER_INVALID
+    status: 502
+    title: Bad Gateway
+    detail: "Port '<port>' answered outside the protocol"
+    since: p4/07
+    description: "A port call whose provider answered a status other than `200`, `502`, `503` and `504`, or a `200` body that is neither `{\"output\": <object>}` nor `{\"error\": {name, cause?}}` (`schemas/modules/port-call.v1.schema.json#/$defs/answer`), or over `modules.ports.max-payload-bytes` (kn-dev spec p4/07 C12). `meta.port`, and `meta.status` (the provider's status) or `meta.reason` (`shape`, `too-large`). The provider's body is never echoed."
 constraints:
   - code: maxBytes
     since: p1/04
@@ -1351,6 +1381,12 @@ constraints:
   - code: apiAccessImplied
     since: p4/02
     description: "A module manifest whose `permissions.system` lists `API_ACCESS` (`INVALID_MANIFEST`, kn-dev spec p4/02 C15a): every service principal holds it, so it is never declared. `meta.pointer` is `/permissions/system/<n>`."
+  - code: portNamespace
+    since: p4/07
+    description: "A module manifest's `provides` port whose first segment is not the module's own `id` (`INVALID_MANIFEST`, kn-dev spec p4/07 C1). No exception, the distribution's seed included (`kn-notify.send`); a tenant module's id never starts `kn-`, so it can never provide a distribution module's port. `meta.pointer` is `/provides/<n>/port`."
+  - code: portSelf
+    since: p4/07
+    description: "A module manifest that requires a port it provides (`INVALID_MANIFEST`, kn-dev spec p4/07 C1). `meta.pointer` is `/requires/<n>/port`."
 meta:
   - key: diagnostic
     since: p2/29
@@ -1363,7 +1399,7 @@ meta:
     description: The names of a composite unique key's fields (`UNIQUE_VIOLATION`, spec p1/08 R26), or of a config item's natural key (`UNIQUE_VIOLATION`, kn-dev spec p2/08 K1).
   - key: dependants
     since: p2/08
-    description: "The first 50 config items that keep a delete or a rename from happening, as `{type, key, path}` (`IN_USE`, kn-dev spec p2/08 G2, G4)."
+    description: "The first 50 config items that keep a delete or a rename from happening, as `{type, key, path}` (`IN_USE`, kn-dev spec p2/08 G2, G4). (kn-dev spec p4/07 C5) The enabled installs that require a port of a provider an uninstall or an upgrade would remove, as `{tenantModule, moduleId, port, version}` (`MODULE_PORT_IN_USE`)."
   - key: dependantCount
     since: p2/08
     description: The number of those items (`IN_USE`).
@@ -1438,10 +1474,10 @@ meta:
     description: "The module version's file an error is about, relative to the manifest's directory (`MODULE_FETCH_FAILED`, `MODULE_DIGEST_MISMATCH`, `INVALID_PACKAGE`, `INVALID_UI_BUNDLE`; kn-dev spec p4/01; `INVALID_WASM_COMPONENT`, kn-dev spec p4/11: the component's path)."
   - key: reason
     since: p4/01
-    description: "Why a module fetch failed (`MODULE_FETCH_FAILED`): `CONNECT`, `TLS`, `TIMEOUT`, `STATUS`, `REDIRECT`, `CONTENT_TYPE`, `CONTENT_ENCODING`, `TOO_LARGE` or `DEADLINE`. Why a route call could not be made (`MODULE_UNREACHABLE`: `CONNECT`, `TLS`, `BLOCKED`, `RESET`) or its answer not passed on (`MODULE_RESPONSE_INVALID`: `STATUS`, `CONTENT_TYPE`, `CONTENT_ENCODING`, `TOO_LARGE`, `HANDSHAKE`; kn-dev spec p4/06 C16, C17). (kn-dev spec p4/11) Why a module's hook or validator could not answer: `MODULE_FAILED`'s `fuel`, `memory`, `stack`, `trap`, `invalid-verdict`, `invalid-change`, `input-too-large`, `output-too-large`, `call-limit`, `forbidden`; `MODULE_UNAVAILABLE`'s `deadline`, `busy`, `compiling`, `unavailable`."
+    description: "Why a module fetch failed (`MODULE_FETCH_FAILED`): `CONNECT`, `TLS`, `TIMEOUT`, `STATUS`, `REDIRECT`, `CONTENT_TYPE`, `CONTENT_ENCODING`, `TOO_LARGE` or `DEADLINE`. Why a route call could not be made (`MODULE_UNREACHABLE`: `CONNECT`, `TLS`, `BLOCKED`, `RESET`) or its answer not passed on (`MODULE_RESPONSE_INVALID`: `STATUS`, `CONTENT_TYPE`, `CONTENT_ENCODING`, `TOO_LARGE`, `HANDSHAKE`; kn-dev spec p4/06 C16, C17). (kn-dev spec p4/11) Why a module's hook or validator could not answer: `MODULE_FAILED`'s `fuel`, `memory`, `stack`, `trap`, `invalid-verdict`, `invalid-change`, `input-too-large`, `output-too-large`, `call-limit`, `forbidden`; `MODULE_UNAVAILABLE`'s `deadline`, `busy`, `compiling`, `unavailable`. (kn-dev spec p4/07 C10, C12) Why a port call's provider could not serve it (`PORT_PROVIDER_UNAVAILABLE`): `no-provider`, `not-active`, `degraded`, `not-deployed`, `unreachable`; or why its answer was refused (`PORT_ANSWER_INVALID`): `shape`, `too-large`."
   - key: status
     since: p4/01
-    description: "The HTTP status the module's host answered (`MODULE_FETCH_FAILED` `STATUS`), or the module's `5xx` on a route call (`MODULE_ERROR`, kn-dev spec p4/06 C16)."
+    description: "The HTTP status the module's host answered (`MODULE_FETCH_FAILED` `STATUS`), or the module's `5xx` on a route call (`MODULE_ERROR`, kn-dev spec p4/06 C16), or a port provider's status other than `200`, `502`, `503` and `504` (`PORT_ANSWER_INVALID`, kn-dev spec p4/07 C12)."
   - key: expected
     since: p4/01
     description: "The digest a module file was pinned to, lower-case hex (`MODULE_DIGEST_MISMATCH`)."
@@ -1466,6 +1502,12 @@ meta:
   - key: blockers
     since: p4/03
     description: "A module plan's blockers, each `{code, detail, pointer?, meta?}` (`findings`; `PLAN_BLOCKED` of a module apply, `MODULE_ENABLE_BLOCKED`; kn-dev spec p4/03 C5, C23)."
+  - key: port
+    since: p4/07
+    description: "The port a port call names (`PORT_NOT_DECLARED`, `PORT_PROVIDER_UNAVAILABLE`, `PORT_OPERATION_UNKNOWN`, `PORT_TIMEOUT`, `PORT_ANSWER_INVALID`; kn-dev spec p4/07)."
+  - key: op
+    since: p4/07
+    description: "The operation a port call names that the provider does not offer (`PORT_OPERATION_UNKNOWN`, kn-dev spec p4/07 C10)."
 notServed:
   - code: COLLECTION_REFERENCED
     status: 409
@@ -1584,7 +1626,7 @@ findings:
     kinds: [blocker, warning]
     detail: "No enabled install provides port '<port>' <version>"
     since: p4/03
-    description: "A `requires` entry with no provider of the port at that version or later among the tenant's enabled installs and the distribution's versions (kn-dev spec p4/03 C12), at `/requires/<n>`. A blocker for a required port, a warning for an `optional` one."
+    description: "A `requires` entry with no provider of the port at that version or later among the tenant's enabled installs and the distribution's versions (kn-dev spec p4/03 C12; kn-dev spec p4/07 C3: the provider is the module named by the port's first segment, an enabled install of the tenant whose installed version provides it, or the non-withdrawn distribution version that does), at `/requires/<n>`. A blocker for a required port, a warning for an `optional` one. Enable reruns the check."
   - code: MODULE_DOWNGRADE_NOT_ALLOWED
     kinds: [blocker]
     detail: "An upgrade cannot go to a lower version"
@@ -1594,7 +1636,12 @@ findings:
     kinds: [blocker]
     detail: "Enabled installs require a port this module provides"
     since: p4/03
-    description: "An uninstall of the provider of a port an enabled install requires (kn-dev spec p4/03 C29). `meta.dependants` names them. Disable is not refused for it."
+    description: "An uninstall of the provider of a port an enabled install requires without `optional` (kn-dev spec p4/03 C29, built by kn-dev spec p4/07 C5); or an upgrade of the provider whose new version drops such a port or provides it at a version below a dependant's. `meta.dependants` lists `{tenantModule, moduleId, port, version}`. Disable is not refused for it: it is the kill switch, and the dependants' calls then fail `PORT_PROVIDER_UNAVAILABLE`."
+  - code: MODULE_TEMPLATE_KEY_NOT_OWN
+    kinds: [blocker]
+    detail: "Template '<key>' is not in the module's namespace"
+    since: p4/07
+    description: "A packaged `message-templates` row whose `key` does not start with the module id, `-` written `_`, and a dot (`acc_example.welcome` for `acc-example`; kn-dev spec p4/07 C29). `meta.file` and `meta.key`."
   - code: ADOPTED
     kinds: [warning]
     detail: "The module adopts the tenant's '<type>' '<key>'"

@@ -1,4 +1,5 @@
-// kn-dev spec p4/02 C7–C13, M1–M12, and kn-dev spec p4/06 C14, C15 (M14, the `route` claim): the
+// kn-dev spec p4/02 C7–C13, M1–M12, kn-dev spec p4/06 C14, C15 (M14, the `route` claim), and kn-dev
+// spec p4/07 C7, C15 (native bases, the platform-scope credential test, the `port` caller): the
 // module-call vectors verify as they say, with the
 // reference verifier of scripts/module-call.mjs; their key, JWKS, normalization and path cases are
 // consistent; and every valid vector's assertion is the contract's header and claims.
@@ -8,7 +9,7 @@ import { test } from 'node:test'
 import Ajv2020 from 'ajv/dist/2020.js'
 import addFormats from 'ajv-formats'
 
-import { CALL_TYP, isRoutePath, normalizeBaseUrl, pathEscapes, readVectors, sha256, thumbprint, verifyCall } from './module-call.mjs'
+import { CALL_TYP, isNativeBase, isRoutePath, normalizeBaseUrl, pathEscapes, readVectors, sha256, thumbprint, verifyCall } from './module-call.mjs'
 
 const vectors = readVectors()
 const ajv = new Ajv2020({ strict: false })
@@ -19,9 +20,10 @@ const assertion = ajv.compile(read('schemas/modules/module-call-assertion.v1.sch
 const jwks = ajv.getSchema('https://schemas.kelta.io/kn-protocol/schemas/modules/module-jwks.v1.schema.json')
 
 const bodyOf = (vector) => Buffer.from(vector.request.body, 'base64')
+const audienceOf = (vector) => vector.audience ?? vectors.audience
 const contextOf = (vector) => ({
   issuer: vectors.issuer,
-  audience: vectors.audience,
+  audience: audienceOf(vector),
   keys: vectors.jwks.keys,
   now: vector.now,
   skew: vectors.skew,
@@ -51,19 +53,72 @@ test('every vector verifies to its expected result, one check at a time', () => 
   }
 })
 
-test('every check M1 to M12 and M14 has a failing vector', () => {
+test('every check M1 to M14 has a failing vector', () => {
   const checks = new Set(vectors.vectors.filter((v) => !v.expect.ok).map((v) => v.expect.check))
-  for (const n of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14]) assert.equal(checks.has(`M${n}`), true, `M${n}`)
+  for (const n of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]) assert.equal(checks.has(`M${n}`), true, `M${n}`)
+})
+
+test('a native call is signed for its native base, without a token, and the two audiences never cross (kn-dev spec p4/07 C15)', () => {
+  const { base, address } = vectors.native
+  assert.equal(base, 'kn-native://kn-notify')
+  assert.equal(isNativeBase(base), true)
+  assert.equal(isNativeBase(vectors.audience), false)
+  const native = vectors.vectors.filter((v) => isNativeBase(audienceOf(v)))
+  assert.ok(native.length >= 8)
+  for (const vector of native.filter((v) => v.request.url.startsWith(base))) {
+    assert.equal(vector.receivedUrl, `${address}${vector.request.url.slice(base.length)}`, vector.name)
+  }
+  for (const vector of native.filter((v) => v.expect.ok)) {
+    const { claims } = decoded(vector)
+    assert.deepEqual([claims.aud, claims.sub], [base, 'kn-notify'], vector.name)
+    assert.ok(claims.htu.startsWith(`${base}/`), vector.name)
+    assert.equal(claims.ath, undefined, vector.name)
+    assert.equal(Object.keys(vector.request.headers).some((h) => h.toLowerCase() === 'kn-access-token'), false, vector.name)
+  }
+  const crossing = (name) => vectors.vectors.find((v) => v.name === name)
+  const nativeAtHttp = crossing('native-assertion-at-an-http-module')
+  assert.equal(decoded(nativeAtHttp).claims.aud, base)
+  assert.equal(audienceOf(nativeAtHttp), vectors.audience)
+  const httpAtNative = crossing('http-assertion-at-a-native-module')
+  assert.equal(decoded(httpAtNative).claims.aud, vectors.audience)
+  assert.equal(audienceOf(httpAtNative), base)
+  for (const vector of [nativeAtHttp, httpAtNative]) assert.equal(vector.expect.check, 'M6')
+})
+
+test('the platform scope is taken only on a native credential test, without a tenant (kn-dev spec p4/07 C15)', () => {
+  const claimsOrNull = (v) => {
+    try {
+      return decoded(v).claims
+    } catch {
+      return null
+    }
+  }
+  const scoped = vectors.vectors.filter((v) => claimsOrNull(v)?.scope !== undefined)
+  const accepted = scoped.filter((v) => v.expect.ok)
+  assert.deepEqual(accepted.map((v) => v.name), ['native-platform-credential-test'])
+  const [test] = accepted
+  const { claims } = decoded(test)
+  assert.equal(claims.scope, 'platform')
+  assert.equal(Object.hasOwn(claims, 'tenant_id') || Object.hasOwn(claims, 'tenant_slug'), false)
+  assert.equal(test.request.method, 'POST')
+  assert.match(test.request.url, /^kn-native:\/\/kn-notify\/credential-tests\/smtp-login$/)
+  for (const vector of scoped.filter((v) => !v.expect.ok)) assert.equal(vector.expect.check, 'M13', vector.name)
+  assert.ok(scoped.some((v) => !isNativeBase(audienceOf(v))), 'an http module refuses scope too')
+  assert.ok(scoped.some((v) => !v.request.url.includes('/credential-tests/')), 'scope on another path is refused')
+  // Every caller user type of a port call: an install's principal and a system module.
+  const types = vectors.vectors.filter((v) => v.expect.ok).map((v) => decoded(v).claims.caller).filter(Boolean)
+  assert.ok(types.some((c) => c.user_type === 'SYSTEM' && c.source === 'port' && c.sub === 'kn-identity'))
+  assert.ok(types.some((c) => c.user_type === 'SERVICE' && c.source === 'port'))
 })
 
 test('the route claim is on a call at or below {base path}/routes and on no other (M14, kn-dev spec p4/06 C15)', () => {
   for (const vector of vectors.vectors.filter((v) => v.expect.ok)) {
     const { claims } = decoded(vector)
-    assert.equal(claims.route !== undefined, isRoutePath(vector.request.url, vectors.audience), vector.name)
+    assert.equal(claims.route !== undefined, isRoutePath(vector.request.url, audienceOf(vector)), vector.name)
   }
   for (const vector of vectors.vectors.filter((v) => v.expect.check === 'M14')) {
     const { claims } = decoded(vector)
-    assert.notEqual(claims.route !== undefined, isRoutePath(vector.request.url, vectors.audience), vector.name)
+    assert.notEqual(claims.route !== undefined, isRoutePath(vector.request.url, audienceOf(vector)), vector.name)
     // Every other check passes: with the claim made consistent, only M14 stood in the way.
     const verdict = verifyCall({ ...vector.request, body: bodyOf(vector) }, contextOf(vector))
     assert.equal(verdict.reason, 'route claim and path')

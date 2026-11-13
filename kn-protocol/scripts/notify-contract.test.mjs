@@ -17,9 +17,10 @@ const collection = ajv.compile({ $ref: 'package#/$defs/CollectionSpec' })
 const root = 'modules/kn-notify/package'
 
 test('notify templates use the shared collection definition and separate permissions', () => {
-  const definition = read(`${root}/collections/message-templates.json`)
+  const definition = read('packages/core/collections/message-templates.json')
   assert.equal(collection(definition), true, JSON.stringify(collection.errors))
   assert.deepEqual(definition.naturalKey, ['key', 'locale'])
+  assert.equal(definition.moduleWrite, 'user', 'a module ships templates as the consenting admin (kn-dev spec p4/07 C29)')
   assert.deepEqual(definition.readPermission, ['VIEW_SETUP'])
   assert.deepEqual(definition.writePermission, ['CUSTOMIZE_APPLICATION'])
   const permissions = read(`${root}/records/permissions.json`)
@@ -60,7 +61,7 @@ test('notification work carries only the message ID and rejects mail content', (
   }
   assert.equal(queued({}), false)
   assert.equal(queued({ messageId: 'not-a-uuid' }), false)
-  const definition = read(`${root}/collections/message-templates.json`)
+  const definition = read('packages/core/collections/message-templates.json')
   assert.equal(definition.fields.find(field => field.name === 'variables').schema,
     'https://schemas.kelta.io/kn-protocol/schemas/settings/definition-schema.v1.schema.json')
 })
@@ -91,7 +92,7 @@ test('GET projections allow exact sparse fields while POST guarantees the comple
   assert.equal(sparse(resource), true, JSON.stringify(sparse.errors))
   assert.equal(created({ jsonapi: { version: '1.1' }, data: resource }), false)
   const full = structuredClone(resource)
-  full.attributes = { to: 'ada@example.com', templateKey: 'user.invite', locale: 'en', subject: 'Hi', status: 'QUEUED', attempts: 0, lastError: null, source: 'api', createdAt: '2026-11-03T08:00:00Z', sentAt: null }
+  full.attributes = { to: 'ada@example.com', templateKey: 'user.invite', locale: 'en', subject: 'Hi', status: 'QUEUED', attempts: 0, lastError: null, source: 'api', module: null, createdAt: '2026-11-03T08:00:00Z', sentAt: null }
   full.relationships = { record: { data: null }, sentBy: { data: null }, flowRun: { data: null } }
   assert.equal(created({ jsonapi: { version: '1.1' }, data: full }), true, JSON.stringify(created.errors))
   delete resource.attributes

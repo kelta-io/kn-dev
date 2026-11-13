@@ -6,7 +6,7 @@
 // Order: a `protocolVersion` that is an integer other than 2 is `UNSUPPORTED_PROTOCOL_VERSION` and
 // nothing else is checked; then the schema, each violation its own `INVALID_MANIFEST`; then, on a
 // manifest the schema accepts, the cross-references (`unique`, `wasmComponentUnknown`,
-// `baseUrlRequired`, and spec p4/02 C15a's `permissions` keys: `unique`, `apiAccessImplied`),
+// `baseUrlRequired`, kn-dev spec p4/07 C1's `portNamespace` and `portSelf`, and spec p4/02 C15a's `permissions` keys: `unique`, `apiAccessImplied`),
 // each its own `INVALID_MANIFEST`; then, when those pass too, the source
 // rules: `TIER_NOT_ALLOWED`, `RUNTIME_NOT_ALLOWED`, `MODULE_ID_RESERVED`. Every problem is
 // `{code, pointer}` (a JSON pointer into the manifest, `meta.pointer` of the error), and an
@@ -81,6 +81,15 @@ export function crossReferenceProblems(manifest) {
   duplicates(manifest.provides ?? [], 'port', '/provides', out)
   duplicates(manifest.requires ?? [], 'port', '/requires', out)
   for (const [i, port] of (manifest.provides ?? []).entries()) duplicates(port.operations ?? [], 'op', `/provides/${i}/operations`, out)
+  // Kn-dev spec p4/07 C1: a provided port is in the module's own namespace, with no exception (the
+  // distribution's seed included), and a module never requires a port it provides.
+  for (const [i, port] of (manifest.provides ?? []).entries()) {
+    if (port.port.split('.')[0] !== manifest.id) out.push({ code: 'INVALID_MANIFEST', constraint: 'portNamespace', pointer: `/provides/${i}/port` })
+  }
+  const provided = new Set((manifest.provides ?? []).map((port) => port.port))
+  for (const [i, port] of (manifest.requires ?? []).entries()) {
+    if (provided.has(port.port)) out.push({ code: 'INVALID_MANIFEST', constraint: 'portSelf', pointer: `/requires/${i}/port` })
+  }
   // Spec p4/02 C15a: `API_ACCESS` is always granted, so it is never listed; one `objects` entry per
   // collection and one `fields` entry per field of a collection.
   const permissions = manifest.permissions ?? {}
@@ -146,7 +155,8 @@ export function manifestProblems(manifest, source, validate, registryIds = new S
   }
   const protocol = manifest.protocolVersion
   if (Number.isInteger(protocol) && protocol !== 2) return [{ code: 'UNSUPPORTED_PROTOCOL_VERSION', pointer: '/protocolVersion' }]
-  if (!validate(manifest)) return validate.errors.map(schemaProblem)
+  // An `if` keyword's own error only says its `then` failed, which that failure reports itself.
+  if (!validate(manifest)) return validate.errors.filter((error) => error.keyword !== 'if').map(schemaProblem)
   const references = crossReferenceProblems(manifest)
   if (references.length > 0) return references
   return sourceProblems(manifest, source, registryIds)

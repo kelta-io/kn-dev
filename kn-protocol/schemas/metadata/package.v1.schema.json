@@ -30898,10 +30898,9 @@
           }
         },
         {
-          "description": "How it runs: core, a kn-core handler; port, a system module's port; flow, a tenant subflow; module, an installed module's action (kn-dev spec p4/04 C1). api-operation and script are reserved. A tenant writes only flow rows. Immutable.",
+          "description": "How it runs: core, a kn-core handler; flow, a tenant subflow; module, a module's action (kn-dev spec p4/04 C1, p4/07 C20). api-operation and script are reserved. A tenant writes only flow rows. Immutable.",
           "enum": [
             "core",
-            "port",
             "flow",
             "module",
             "api-operation",
@@ -30912,7 +30911,7 @@
           "type": "STRING"
         },
         {
-          "description": "Who runs it (kn-dev spec p3/10 C2): core for a core tool; module:<id> for a port tool, whose engine calls that module's flow tool port. A flow row has none.",
+          "description": "Who runs it (kn-dev spec p3/10 C2, p4/04 C1): core for a core tool; module:<id> for a module action, which the engine calls through the module protocol. A flow row has none.",
           "name": "owner",
           "type": "STRING",
           "validation": {

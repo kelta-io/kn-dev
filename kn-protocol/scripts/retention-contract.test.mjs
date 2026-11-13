@@ -1,6 +1,7 @@
-// Retention job types and the module job port (kn-dev spec p3/04 C3, C10, C14, C15): one output
-// shape for every retention type, kn-notify's catalog row and seeded schedule, the port's request
-// and answer, and the audit entry an armed audit sweep writes.
+// Retention job types (kn-dev spec p3/04 C3, C10, C14): one output shape for every retention type,
+// kn-notify's catalog row and seeded schedule, the native job call that runs it (kn-dev spec p4/07
+// C21: `POST /jobs/email-log.retention`, `schemas/modules/job-call.v1`), and the audit entry an
+// armed audit sweep writes.
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -15,11 +16,12 @@ const ajv = new Ajv({ strict: false })
 addFormats(ajv)
 const outputSchema = read('schemas/jobs/retention-output.v1.schema.json')
 const output = ajv.compile(outputSchema)
-const port = read('schemas/internal/job-run.v1.schema.json')
-ajv.addSchema(port)
-const request = ajv.getSchema(`${port.$id}#/$defs/request`)
-const answer = ajv.getSchema(`${port.$id}#/$defs/answer`)
+ajv.addSchema(read('schemas/module/manifest.v2.schema.json'))
+const call = read('schemas/modules/job-call.v1.schema.json')
+ajv.addSchema(call)
+const request = ajv.getSchema(call.$id)
 const notify = 'modules/kn-notify/package'
+const manifest = read('modules/kn-notify/kn-module.json')
 
 // A schema's validating shape: annotations (title, description, examples, $id) left out.
 function shape(schema) {
@@ -47,7 +49,7 @@ test('the retention output has exactly its five members', () => {
 test("kn-notify's retention type takes no parameters and answers the retention output", () => {
   const { collection, records } = read(`${notify}/records/job-types.json`)
   assert.equal(collection, 'job-types')
-  assert.deepEqual(records.map((r) => r.key), ['notify.email-log.retention'])
+  assert.deepEqual(records.map((r) => r.key), ['kn-notify.email-log.retention'])
   const [type] = records
   assert.equal(type.owner, 'module:kn-notify')
   assert.equal(type.runsAs, 'system')
@@ -65,7 +67,7 @@ test("kn-notify seeds one active schedule of its type, without parameters, and t
     {
       name: 'email-log-retention',
       description: records[0].description,
-      jobType: 'notify.email-log.retention',
+      jobType: 'kn-notify.email-log.retention',
       parameters: {},
       cron: '7 4 * * *',
       timeZone: 'UTC',
@@ -84,19 +86,25 @@ test("kn-notify seeds one active schedule of its type, without parameters, and t
   for (const s of [window, dryRun]) assert.equal(s.category, 'retention')
 })
 
-test('the job port carries the run and answers its output', () => {
+test("the type is kn-notify's native job email-log.retention, its key the module's namespace (kn-dev spec p4/07 C21)", () => {
+  const [type] = read(`${notify}/records/job-types.json`).records
+  const [job] = manifest.jobs
+  assert.deepEqual(manifest.jobs.map((j) => j.key), ['email-log.retention'])
+  assert.equal(type.key, `${manifest.id}.${job.key}`)
+  assert.equal(job.runtime, 'native')
+  assert.equal(job.timeoutMs, type.timeoutSeconds * 1000, 'the manifest deadline is the catalog row\'s')
   const run = {
     runId: '019a4b2c-3d4e-7f50-8a61-000000000401',
-    tenantId: '7d3c3a5e-1f2b-4c6d-8e9f-0a1b2c3d4e5f',
-    jobType: 'notify.email-log.retention',
+    job: job.key,
     dueAt: '2026-11-08T04:07:00Z',
+    attempt: 1,
     parameters: {},
+    settings: {},
+    timeoutMs: job.timeoutMs,
   }
   assert.equal(request(run), true, JSON.stringify(request.errors))
-  assert.equal(request({ ...run, userId: run.tenantId }), false)
-  assert.equal(request({ ...run, jobType: 'Retention' }), false)
-  assert.equal(answer({ output: { dryRun: true, cutoff: run.dueAt, matched: 0, deleted: 0, remaining: false } }), true)
-  assert.equal(answer({ status: 'SUCCEEDED' }), false)
+  assert.equal(request({ ...run, tenantId: '7d3c3a5e-1f2b-4c6d-8e9f-0a1b2c3d4e5f' }), false, 'the tenant is the assertion\'s')
+  assert.equal(request({ ...run, jobType: type.key }), false, 'the call names the manifest job, not the catalog key')
 })
 
 test('an armed audit sweep writes one tenant audit entry with its cutoff and count', () => {

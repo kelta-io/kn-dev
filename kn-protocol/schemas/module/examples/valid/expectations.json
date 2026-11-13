@@ -16,5 +16,11 @@
   },
   "wasm-hook-and-validator": {
     "source": "fetched"
+  },
+  "ports": {
+    "source": "fetched"
+  },
+  "native-job": {
+    "source": "seed"
   }
 }

@@ -110,6 +110,8 @@ const KN_VOCABULARY = [
   'x-kn-access',
   'x-kn-grants',
   'x-kn-contrast-pairs',
+  // A port call id's UUIDv5 namespace (kn-dev spec p4/07 C11, schemas/modules/port-call.v1).
+  'x-kn-call-id-namespace',
 ]
 ajv.addVocabulary(KN_VOCABULARY)
 const formatErrors = (errors) => (errors ?? []).map((e) => `${e.instancePath || '/'} ${e.keyword}: ${e.message}`).join('; ')

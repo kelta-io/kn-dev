@@ -1,6 +1,9 @@
-# kn-notify's internal port and core's template read (kn-dev spec p2/07 → The notify.send port,
-# Core's template read). Never routed by the edge (it answers 404 for `/internal/**`). Plain JSON,
-# like every internal route; errors use the JSON:API error envelope of `errors.yaml`.
+# Core's template read for kn-notify (kn-dev spec p2/07 → Core's template read). Never routed by the
+# edge (it answers 404 for `/internal/**`). Plain JSON, like every internal route; errors use the
+# JSON:API error envelope of `errors.yaml`. Kn-dev spec p4/07 C24, C30 removed kn-notify's internal
+# routes (`/internal/notify/send`, `/internal/notify/credential-tests`, `/internal/jobs/runs`,
+# `/internal/flow-tools/calls`): core calls kn-notify with signed native calls (`module/openapi.yaml`),
+# and kn-notify accepts `KN_INTERNAL_TOKEN` on no route.
 openapi: 3.1.0
 info:
   title: Kelta Next internal notify
@@ -8,141 +11,11 @@ info:
   description: |
     Authenticated with the shared internal secret `KN_INTERNAL_TOKEN` as
     `Authorization: Bearer <token>`, compared in constant time; a missing or wrong token answers
-    401 with no body. Per-caller credentials replace it in Phase 4 (spec p1/06 X3).
-
-    `POST /internal/notify/send` is served by kn-notify on its internal listener
-    (`KN_NOTIFY_INTERNAL_PORT` in a split install; the loopback listener in `kn serve`). Callers:
-    kn-identity (slice p2/17: invites, admin resets, password-changed and account-locked mail).
-    A flow's email step does not call it: it is kn-notify's `notify.email` tool, below.
+    401 with no body.
 
     `GET /internal/message-templates/{tenantId}/{key}` is served by kn-core. Caller: kn-notify,
     on every send (no cache).
-
-    `POST /internal/notify/credential-tests` is served by kn-notify (kn-dev spec p3/05 C17).
-    Caller: kn-core, running an `smtp-login` platform credential's test. Neither body is logged.
-
-    `POST /internal/jobs/runs` is served by kn-notify (kn-dev spec p3/04 C15): the module job port.
-    Caller: kn-core's run handler, for a `job-types` entry owned by `module:kn-notify`
-    (`notify.email-log.retention`), with a deadline of the run's remaining timeout.
-
-    `POST /internal/flow-tools/calls` is served by kn-notify (kn-dev spec p3/10 C2): the module
-    tool port. Caller: kn-core's flow engine, for a `flow-tools` entry of `kind: port` owned by
-    `module:kn-notify` (`notify.email`), with a deadline of the task's remaining timeout.
 paths:
-  /internal/notify/send:
-    post:
-      operationId: notifySend
-      summary: Queues one templated mail in a tenant (kn-notify).
-      security:
-        - internalToken: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: '../../schemas/internal/notify-send.v1.schema.json' }
-      responses:
-        '201':
-          description: Queued.
-          content:
-            application/json:
-              schema: { $ref: '../../schemas/internal/notify-send.v1.schema.json#/$defs/answer' }
-        '200':
-          description: An idempotent replay; nothing queued.
-          content:
-            application/json:
-              schema: { $ref: '../../schemas/internal/notify-send.v1.schema.json#/$defs/answer' }
-        '400': { $ref: '#/components/responses/Error' }
-        '401':
-          description: A missing or wrong internal token.
-        '404': { $ref: '#/components/responses/Error' }
-        '503': { $ref: '#/components/responses/Error' }
-  /internal/notify/credential-tests:
-    post:
-      operationId: notifyCredentialTest
-      summary: Tests an opened smtp-login credential against the relay (kn-notify).
-      security:
-        - internalToken: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: '../../schemas/internal/notify-credential-test.v1.schema.json#/$defs/request' }
-      responses:
-        '200':
-          description: How the test went; a failed test is a 200 with its code.
-          headers:
-            Cache-Control:
-              schema: { const: no-store }
-          content:
-            application/json:
-              schema: { $ref: '../../schemas/internal/notify-credential-test.v1.schema.json#/$defs/answer' }
-        '400': { $ref: '#/components/responses/Error' }
-        '401':
-          description: A missing or wrong internal token.
-        '503': { $ref: '#/components/responses/Error' }
-  /internal/jobs/runs:
-    post:
-      operationId: notifyJobRun
-      summary: Runs one of the module's job types for a tenant and answers its output (kn-notify).
-      description: |
-        Core's queue owns the run; the module runs it and answers. `runId` is the idempotency key:
-        a repeated call runs the job again, which every module type makes safe (a retention run is
-        idempotent). An unknown `jobType` or parameters its type refuses answer `400`; an unknown
-        or inactive tenant `404`; `503` until the service is admitted or when its database fails.
-      security:
-        - internalToken: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: '../../schemas/internal/job-run.v1.schema.json#/$defs/request' }
-      responses:
-        '200':
-          description: The run's output.
-          content:
-            application/json:
-              schema: { $ref: '../../schemas/internal/job-run.v1.schema.json#/$defs/answer' }
-        '400': { $ref: '#/components/responses/Error' }
-        '401':
-          description: A missing or wrong internal token.
-        '404': { $ref: '#/components/responses/Error' }
-        '503': { $ref: '#/components/responses/Error' }
-  /internal/flow-tools/calls:
-    post:
-      operationId: notifyFlowToolCall
-      summary: Runs one of the module's flow tools for a task visit and answers its output or its named error (kn-notify).
-      description: |
-        `notify.email` (kn-dev spec p3/10 C1, C4–C14) queues one mail through the send of
-        `notify.send` with `source` `flow`, `idempotencyKey` `flow:<callId>` (a repeated call
-        answers the first message and queues nothing), `flowRun` the run, `sentBy` the actor and
-        `record` the parameter's (absent: the call's `record`; `null`: none). No `SEND_EMAIL` is
-        needed: the flow's author chose the template and the recipients. Send checks map to the
-        tool's errors, answered `200` with `error`: `UNKNOWN_TEMPLATE` is `Notify.UnknownTemplate`;
-        a variable, recipient, reserved-name or secret-variable refusal or a render failure is
-        `Notify.Invalid` (`cause` the constraint codes and pointers, never a value); more of the
-        tenant's flow mail in the last hour than `notify.flows.max-sends-per-hour` is
-        `Notify.LimitExceeded` (`cause` the seconds until the oldest counted send leaves the hour;
-        a replayed call is not counted). Core's template read failing or timing out answers `503`.
-        An unknown tool or a body that is not the request answers `400`; an unknown or inactive
-        tenant `404`.
-      security:
-        - internalToken: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: '../../schemas/internal/flow-tool-call.v1.schema.json#/$defs/request' }
-      responses:
-        '200':
-          description: The tool's output, or a named tool error.
-          content:
-            application/json:
-              schema: { $ref: '../../schemas/internal/flow-tool-call.v1.schema.json#/$defs/answer' }
-        '400': { $ref: '#/components/responses/Error' }
-        '401':
-          description: A missing or wrong internal token.
-        '404': { $ref: '#/components/responses/Error' }
-        '503': { $ref: '#/components/responses/Error' }
   /internal/message-templates/{tenantId}/{key}:
     get:
       operationId: getMessageTemplateVariants

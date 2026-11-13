@@ -531,7 +531,7 @@ export type UiBundleManifest = {
 /**
  * Module manifest v2 (2.0.0-draft)
  *
- * A module version's manifest, `kn-module.json` (kn-dev spec p4/01 C1–C7, Annex A). Draft `2.0.0-draft` until the Phase 4 gate: a later Phase 4 slice may amend it, with its reason in its spec. The manifest holds only what the host must know before it calls the module: who it is (`id`, `version`, `tier`), the files it pins by `sha256` (`package`, `ui`, `wasmComponents`), its capabilities (`actions`, `jobs`, `subscriptions`, `hooks`, `validators`), its ports (`provides`, `requires`), the credentials it reads, its egress hosts and the grants its service principal asks for (`permissions`, spec p4/02 C15a). Everything a tenant can see or edit is in the package document (`package-document.v1`), never here (C2). The manifest is fetched unauthenticated: it holds no secret. Closed objects throughout. Rules JSON Schema does not state are kn-core's code checks, each with its own constraint code (`errors.yaml`): keys are unique within each list (`unique`, at the repeated key), a capability's `wasm.component` names a declared `wasmComponents[].key` (`wasmComponentUnknown`), an `http` capability needs `baseUrl` (`baseUrlRequired`, at its `runtime`), and `permissions` has one `objects` entry per collection and one `fields` entry per field (`unique`) and never lists `API_ACCESS` (`apiAccessImplied`). The source rules (C7): a tenant admin's fetch accepts `tier: tenant` only (`TIER_NOT_ALLOWED`), no `native` runtime (`RUNTIME_NOT_ALLOWED`) and no `kn-` id or id the platform registry holds (`MODULE_ID_RESERVED`), and no source may use the ids `kn`, `core`, `shell`, `tenant` or `label` (`MODULE_ID_RESERVED`, kn-dev spec p4/08 C24); the platform operator may register `platform` and `tenant`; `system` and `native` come only from the distribution's seed. A `protocolVersion` other than 2 is `UNSUPPORTED_PROTOCOL_VERSION`, checked before this schema. Every pinned path is relative to the manifest's URL, stays below its directory and is fetched once.
+ * A module version's manifest, `kn-module.json` (kn-dev spec p4/01 C1–C7, Annex A). Draft `2.0.0-draft` until the Phase 4 gate: a later Phase 4 slice may amend it, with its reason in its spec. The manifest holds only what the host must know before it calls the module: who it is (`id`, `version`, `tier`), the files it pins by `sha256` (`package`, `ui`, `wasmComponents`), its capabilities (`actions`, `jobs`, `subscriptions`, `hooks`, `validators`), its ports (`provides`, `requires`), the credentials it reads, its egress hosts and the grants its service principal asks for (`permissions`, spec p4/02 C15a). Everything a tenant can see or edit is in the package document (`package-document.v1`), never here (C2). The manifest is fetched unauthenticated: it holds no secret. Closed objects throughout. Rules JSON Schema does not state are kn-core's code checks, each with its own constraint code (`errors.yaml`): keys are unique within each list (`unique`, at the repeated key), a capability's `wasm.component` names a declared `wasmComponents[].key` (`wasmComponentUnknown`), an `http` capability needs `baseUrl` (`baseUrlRequired`, at its `runtime`), a `provides` port's first segment is the module's `id` (`portNamespace`, kn-dev spec p4/07 C1), a module does not require a port it provides (`portSelf`), and `permissions` has one `objects` entry per collection and one `fields` entry per field (`unique`) and never lists `API_ACCESS` (`apiAccessImplied`). The source rules (C7): a tenant admin's fetch accepts `tier: tenant` only (`TIER_NOT_ALLOWED`), no `native` runtime (`RUNTIME_NOT_ALLOWED`) and no `kn-` id or id the platform registry holds (`MODULE_ID_RESERVED`), and no source may use the ids `kn`, `core`, `shell`, `tenant` or `label` (`MODULE_ID_RESERVED`, kn-dev spec p4/08 C24); the platform operator may register `platform` and `tenant`; `system` and `native` come only from the distribution's seed. A `protocolVersion` other than 2 is `UNSUPPORTED_PROTOCOL_VERSION`, checked before this schema. Every pinned path is relative to the manifest's URL, stays below its directory and is fetched once.
  *
  * Source: `schemas/module/manifest.v2.schema.json`.
  */
@@ -563,7 +563,9 @@ export type ModuleManifest = {
   subscriptions?: ModuleManifestSubscription[];
   hooks?: ModuleManifestHook[];
   validators?: ModuleManifestValidator[];
+  /** The ports the module serves (kn-dev spec p4/07 C1). Ports are unique (`unique`). */
   provides?: ModuleManifestProvided[];
+  /** The ports the module calls through core (kn-dev spec p4/07 C3). Ports are unique (`unique`); none is also in `provides` (`portSelf`). */
   requires?: ModuleManifestRequired[];
   /** The named credentials the module reads (slice p4/04). Keys are unique (`unique`). */
   credentials?: ModuleManifestCredential[];
@@ -2803,6 +2805,7 @@ export type ModuleManifestJob = {
   /** `<id>.<key>` is a package `job-types` key (kn-dev spec p4/04 C15). */
   key: ModuleManifestKey;
   runtime?: ModuleManifestRemoteRuntime;
+  /** One run attempt's deadline. At most 120000 for an `http` job and 3600000 for a `native` one (kn-dev spec p4/07 C19): a native job runs in the platform's own process. */
   timeoutMs?: number;
 };
 
@@ -2850,33 +2853,49 @@ export type ModuleManifestValidator = {
   reads?: ModuleManifestCollectionName[];
 };
 
-/** Source: `schemas/module/manifest.v2.schema.json#/$defs/port`. */
+/**
+ * A port name, `<namespace>.<name>`, at least two segments (kn-dev spec p4/07 C1). A provided port's first segment is the providing module's `id` (`portNamespace`), so a port has one provider by construction: `kn-notify.send` is kn-notify's. A version is additive: a provider of version `M` serves calls of every version up to `M`, and a contract that drops an operation is a new port name.
+ *
+ * Source: `schemas/module/manifest.v2.schema.json#/$defs/port`.
+ */
 export type ModuleManifestPort = string;
 
 /**
- * A port the module serves (slice p4/07).
+ * One operation of a port: the path's `{op}` in `POST {base}/ports/{port}/{op}` (`module/openapi.yaml`).
+ *
+ * Source: `schemas/module/manifest.v2.schema.json#/$defs/portOp`.
+ */
+export type ModuleManifestPortOp = string;
+
+/**
+ * A port the module serves (kn-dev spec p4/07 C1, C2). Its `port`'s first segment is the module's `id` (`portNamespace`), and a port appears once in `provides` (`unique`). Core calls each operation as `POST {base}/ports/{port}/{op}`, brokering a requirer's call (C6–C12).
  *
  * Source: `schemas/module/manifest.v2.schema.json#/$defs/provided`.
  */
 export type ModuleManifestProvided = {
   port: ModuleManifestPort;
   version: number;
-  /** Ops are unique within a port (`unique`). */
+  /** What the port does, shown in a requirer's consent (kn-dev spec p4/07 C3, C22). */
+  description?: string;
+  /** Ops are unique within a port (`unique`). An `http` operation needs `baseUrl` (`baseUrlRequired`). */
   operations: {
-    op: ModuleManifestKey;
+    op: ModuleManifestPortOp;
     runtime?: ModuleManifestRemoteRuntime;
+    /** The operation's deadline; a call's is the least of this and the caller's `timeoutMs` (kn-dev spec p4/07 C12). */
     timeoutMs?: number;
   }[];
 };
 
 /**
- * A port the module needs (slices p4/03, p4/07).
+ * A port the module calls through core (`POST /{slug}/api/port-calls`; kn-dev spec p4/03 C12, p4/07 C3, C8). A port appears once in `requires` (`unique`), and a module does not require a port it provides (`portSelf`).
  *
  * Source: `schemas/module/manifest.v2.schema.json#/$defs/required`.
  */
 export type ModuleManifestRequired = {
   port: ModuleManifestPort;
+  /** Met by a provider of the port at this version or later (kn-dev spec p4/07 C3). */
   version: number;
+  /** An unmet optional port warns (`PORT_UNAVAILABLE`) instead of blocking the plan, and does not keep its provider from being uninstalled (`MODULE_PORT_IN_USE`). */
   optional?: boolean;
 };
 
@@ -3224,7 +3243,7 @@ export type TenantModulePlanRequest = {
 };
 
 /**
- * One blocker or warning (C5, Annex D); its code is in `errors.yaml` `findings`, or `codes` for `QUOTA_EXCEEDED` and `REFERENCE_UNRESOLVED`. A finding about the manifest has `pointer` into it (`/permissions/objects/0/collection`). A finding about a package row has `meta.type`, `meta.key` and `meta.file` (the package path, `records/fields.json`); a conflict adds `meta.owner` (`core`, `bundle:<name>`, `module:<id>`). Blocker codes: `CONSENT_EXCEEDS_CALLER` (`meta.grant`; caller-bound, C9: outside the digest), `PERMISSION_UNKNOWN`, `PERMISSION_NOT_GRANTABLE` (`meta.reason` `catalog` or `system-write`, with `meta.collections`), `SYSTEM_COLLECTION_WRITE`, `COLLECTION_UNKNOWN`, `FIELD_UNKNOWN`, `PACKAGE_TYPE_NOT_ALLOWED`, `MODULE_PACKAGE_CONFLICT`, `MODULE_PERMISSION_NOT_ALLOWED`, `MODULE_CAPABILITY_UNSUPPORTED`, `PORT_UNAVAILABLE`, `MODULE_DOWNGRADE_NOT_ALLOWED`, `MODULE_PORT_IN_USE` (`meta.dependants`), `QUOTA_EXCEEDED`, `REFERENCE_UNRESOLVED` and spec p4/11's `WASM_COMPONENT_INVALID`, `WASM_WORLD_UNSUPPORTED`, `WASM_WORLD_MISMATCH`, `WASM_IMPORT_NOT_ALLOWED`, `WASM_CAPABILITY_LIMIT`, `WASM_DECLARATION_INVALID`. Warning codes: `ADOPTED`, `KEPT_TENANT_EDIT` (`meta.pointers`, the item's pointers that differ), `KEPT_TENANT_DELETE`, `ORPHANED`, `CREDENTIAL_MISSING`, `PORT_UNAVAILABLE` (an optional port). Kn-dev spec p4/04 adds the blockers `MODULE_TOOL_MISSING`, `MODULE_TOOL_UNDECLARED`, `MODULE_TOOL_INVALID`, `MODULE_JOB_TYPE_MISSING`, `MODULE_JOB_TYPE_UNDECLARED`, `MODULE_JOB_TYPE_INVALID`, `MODULE_SCHEDULE_NOT_OWN`, `MODULE_SETTINGS_INVALID`, `MODULE_SETTING_VALUE_INVALID` (`meta.key`), `MODULE_CREDENTIAL_TYPE_INVALID` and `CREDENTIAL_TYPE_UNKNOWN`, and the warning `CREDENTIAL_UNBOUND`. Kn-dev spec p4/05 adds the blockers `EVENT_TYPE_UNKNOWN`, `EVENT_TYPE_NOT_SUBSCRIBABLE` (both at `/subscriptions/<n>/eventTypes/<m>`), `SUBSCRIPTION_NOT_READABLE` and `COLLECTION_UNKNOWN` at `/subscriptions/<n>/collections/<m>`, `SUBSCRIPTION_NOT_PERMITTED`, `MODULE_SUBSCRIPTION_INVALID` (`meta.member`), `MODULE_EVENT_TYPE_INVALID` (`meta.file`, `meta.key`, `meta.member`) and `EVENT_TYPE_IN_USE` (`meta.key`, `meta.flows`), and lifts `MODULE_CAPABILITY_UNSUPPORTED` for `subscriptions`. Later slices add their codes.
+ * One blocker or warning (C5, Annex D); its code is in `errors.yaml` `findings`, or `codes` for `QUOTA_EXCEEDED` and `REFERENCE_UNRESOLVED`. A finding about the manifest has `pointer` into it (`/permissions/objects/0/collection`). A finding about a package row has `meta.type`, `meta.key` and `meta.file` (the package path, `records/fields.json`); a conflict adds `meta.owner` (`core`, `bundle:<name>`, `module:<id>`). Blocker codes: `CONSENT_EXCEEDS_CALLER` (`meta.grant`; caller-bound, C9: outside the digest), `PERMISSION_UNKNOWN`, `PERMISSION_NOT_GRANTABLE` (`meta.reason` `catalog` or `system-write`, with `meta.collections`), `SYSTEM_COLLECTION_WRITE`, `COLLECTION_UNKNOWN`, `FIELD_UNKNOWN`, `PACKAGE_TYPE_NOT_ALLOWED`, `MODULE_PACKAGE_CONFLICT`, `MODULE_PERMISSION_NOT_ALLOWED`, `MODULE_CAPABILITY_UNSUPPORTED`, `PORT_UNAVAILABLE`, `MODULE_DOWNGRADE_NOT_ALLOWED`, `MODULE_PORT_IN_USE` (`meta.dependants`), `QUOTA_EXCEEDED`, `REFERENCE_UNRESOLVED` and spec p4/11's `WASM_COMPONENT_INVALID`, `WASM_WORLD_UNSUPPORTED`, `WASM_WORLD_MISMATCH`, `WASM_IMPORT_NOT_ALLOWED`, `WASM_CAPABILITY_LIMIT`, `WASM_DECLARATION_INVALID`. Warning codes: `ADOPTED`, `KEPT_TENANT_EDIT` (`meta.pointers`, the item's pointers that differ), `KEPT_TENANT_DELETE`, `ORPHANED`, `CREDENTIAL_MISSING`, `PORT_UNAVAILABLE` (an optional port). Kn-dev spec p4/04 adds the blockers `MODULE_TOOL_MISSING`, `MODULE_TOOL_UNDECLARED`, `MODULE_TOOL_INVALID`, `MODULE_JOB_TYPE_MISSING`, `MODULE_JOB_TYPE_UNDECLARED`, `MODULE_JOB_TYPE_INVALID`, `MODULE_SCHEDULE_NOT_OWN`, `MODULE_SETTINGS_INVALID`, `MODULE_SETTING_VALUE_INVALID` (`meta.key`), `MODULE_CREDENTIAL_TYPE_INVALID` and `CREDENTIAL_TYPE_UNKNOWN`, and the warning `CREDENTIAL_UNBOUND`. Kn-dev spec p4/05 adds the blockers `EVENT_TYPE_UNKNOWN`, `EVENT_TYPE_NOT_SUBSCRIBABLE` (both at `/subscriptions/<n>/eventTypes/<m>`), `SUBSCRIPTION_NOT_READABLE` and `COLLECTION_UNKNOWN` at `/subscriptions/<n>/collections/<m>`, `SUBSCRIPTION_NOT_PERMITTED`, `MODULE_SUBSCRIPTION_INVALID` (`meta.member`), `MODULE_EVENT_TYPE_INVALID` (`meta.file`, `meta.key`, `meta.member`) and `EVENT_TYPE_IN_USE` (`meta.key`, `meta.flows`), and lifts `MODULE_CAPABILITY_UNSUPPORTED` for `subscriptions`. Kn-dev spec p4/07 builds `MODULE_PORT_IN_USE` (C5: an uninstall or an upgrade, `meta.dependants` `{tenantModule, moduleId, port, version}`), adds `MODULE_TEMPLATE_KEY_NOT_OWN` (C29: `meta.file`, `meta.key`) and lifts `MODULE_CAPABILITY_UNSUPPORTED` for `provides`. Later slices add their codes.
  *
  * Source: `schemas/modules/tenant-module-plan.v1.schema.json#/$defs/finding`.
  */
@@ -3314,11 +3333,26 @@ export type TenantModulePlanRouteCapability = {
 };
 
 /**
+ * One port the install provides (kn-dev spec p4/07 C2), listed by the `provides` contributor in the consent. Its apply writes nothing: the broker reads the installed version's manifest per call (C10). An upgrade that adds an operation widens (spec p4/03 C25).
+ *
+ * Source: `schemas/modules/tenant-module-plan.v1.schema.json#/$defs/portCapability`.
+ */
+export type TenantModulePlanPortCapability = {
+  kind: "port";
+  port: ModuleManifestPort;
+  version: number;
+  /** The provided operations' `op`s, in the manifest's order. */
+  operations: ModuleManifestPortOp[];
+  /** The operations' runtime; a tenant install's is always `http`. */
+  runtime: "http" | "native";
+};
+
+/**
  * The kinds an apply row's `capabilities` name (`tenant-module-apply.v1`).
  *
  * Source: `schemas/modules/tenant-module-plan.v1.schema.json#/$defs/capabilityKind`.
  */
-export type TenantModulePlanCapabilityKind = "hook" | "validator" | "action" | "job" | "route" | "subscription";
+export type TenantModulePlanCapabilityKind = "hook" | "validator" | "action" | "job" | "route" | "subscription" | "port";
 
 /**
  * One module setting in a plan (spec p4/04 C20).
@@ -3349,13 +3383,19 @@ export type TenantModulePlanCredential = {
   present: boolean;
 };
 
-/** Source: `schemas/modules/tenant-module-plan.v1.schema.json#/$defs/requirement`. */
+/**
+ * One required port in the consent (kn-dev spec p4/03 C12; kn-dev spec p4/07 C3): the admin sees which module will serve it before consenting.
+ *
+ * Source: `schemas/modules/tenant-module-plan.v1.schema.json#/$defs/requirement`.
+ */
 export type TenantModulePlanRequirement = {
   port: ModuleManifestPort;
   version: number;
   optional: boolean;
-  /** The module id that provides the port at the version or later (an enabled install of the tenant or a distribution version, C12); null for none: the blocker `PORT_UNAVAILABLE`, or its warning for an optional port. */
+  /** The module id that provides the port at the version or later: the module named by the port's first segment, as an enabled install of the tenant whose installed version provides it or as the non-withdrawn distribution version that does (`kn-notify` for `kn-notify.send`); null for none: the blocker `PORT_UNAVAILABLE`, or its warning for an optional port. */
   provider: string | null;
+  /** The provider's `provides[].description` of the port; null without a provider or a description. */
+  description: string | null;
 };
 
 /** Source: `schemas/modules/tenant-module-plan.v1.schema.json#/$defs/ui`. */
@@ -3406,8 +3446,8 @@ export type TenantModulePlanConsent = {
     objects: TenantModulePlanObjectGrant[];
     fields: TenantModulePlanFieldGrant[];
   };
-  /** Each capability a contributor registers: spec p4/11's hooks and validators, kn-dev spec p4/04's actions and jobs, and kn-dev spec p4/06's routes (`kind: route`). */
-  capabilities: ((TenantModulePlanCapability | TenantModulePlanRouteCapability))[];
+  /** Each capability a contributor registers: spec p4/11's hooks and validators, kn-dev spec p4/04's actions and jobs, kn-dev spec p4/06's routes (`kind: route`), and kn-dev spec p4/07's provided ports (`kind: port`). */
+  capabilities: ((TenantModulePlanCapability | TenantModulePlanRouteCapability | TenantModulePlanPortCapability))[];
   /** Exact `host:port` names: the base URL's host first, then the manifest's `egress.hosts`. */
   egress: string[];
   credentials: TenantModulePlanCredential[];
@@ -3587,6 +3627,7 @@ export type TenantModuleApplyAttributes = {
   }[];
   capabilities: {
     kind: TenantModulePlanCapabilityKind;
+    /** The capability's key; for a provided port (`kind: port`, kn-dev spec p4/07 C2) the port's name. */
     key: ModuleManifestKey;
   }[];
   /** The package steps by decision: `keep` counts `keep`, `keep-modified` and `keep-deleted`. */
