@@ -5658,6 +5658,7 @@
             "maxLength": 200,
             "title": "Label",
             "type": "string",
+            "x-kn-bindable": true,
             "x-kn-order": 2
           },
           "module": {
@@ -5700,7 +5701,7 @@
         ],
         "root": "module-route-button"
       },
-      "version": "1.0.0"
+      "version": "1.0.1"
     },
     {
       "a11y": {
