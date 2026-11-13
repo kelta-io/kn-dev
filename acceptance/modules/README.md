@@ -25,7 +25,7 @@ cases). Slice p4/04's 29 ([`specs/p4/04-invocation.md`](../../specs/p4/04-invoca
 `tests/invocation.spec.ts` (module actions in flows, async tasks, module jobs, settings, credential
 reads and health), below. Slice p4/05's 23 ([`specs/p4/05-module-events.md`](../../specs/p4/05-module-events.md), §6):
 `tests/module-events.spec.ts` (subscriptions, deliveries, dead letters and published events), below. Slice p4/07's 25 ([`specs/p4/07-ports-notify.md`](../../specs/p4/07-ports-notify.md), §6):
-`tests/ports.spec.ts` (ports in the manifest and the plan, the broker, kn-notify on module v2), below. Slice p4/14's 16 ([`specs/p4/14-isolated-module-ui.md`](../../specs/p4/14-isolated-module-ui.md), §6):
+`tests/ports.spec.ts` (ports in the manifest and the plan, the broker, kn-notify on module v2), below. Slice p4/14's 18 ([`specs/p4/14-isolated-module-ui.md`](../../specs/p4/14-isolated-module-ui.md), §6):
 `tests/isolated-ui.spec.ts` (a tenant version's UI in a sandboxed frame on the isolated origin, the bridge), below; they typecheck and list, and none has run, since slice p4/14 is not built. The other slice
 extractors add theirs to `tests/`. The suite is in no gate list:
 earlier phases' gates leave later-phase cases out by rule, and slice p4/15 adds it to

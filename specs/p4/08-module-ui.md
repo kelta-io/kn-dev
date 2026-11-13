@@ -541,7 +541,7 @@ install itself is `tenant-modules/{id}` (spec p4/03).
 
 A tenant version with a `ui` is not checked here: it keeps `MODULE_CAPABILITY_UNSUPPORTED` (C1).
 That branch of the contributor is the one slice 14 replaces (built by spec [p4/14](14-isolated-module-ui.md) C17: U1, U2,
-U6–U10 and I1–I4, `consent.ui.runs: "isolated"`).
+U6–U10 and I1–I5, `consent.ui.runs: "isolated"`).
 
 A component's descriptor is also validated against `component.v1` by the `components` type
 validator, as every package row is (spec p2/09 P1). That failure is the plan's ordinary item error.

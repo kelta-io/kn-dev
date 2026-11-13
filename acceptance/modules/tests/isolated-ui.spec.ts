@@ -15,8 +15,8 @@
 import type { APIRequestContext, FrameLocator, Page } from '@playwright/test';
 
 import { admin, call, isRecord, need, platformAdmin, resourceOf, show, tenantB, uniqueName, until, type ApiResult, type Client, type Resource } from '../support/api';
-import { browserConfigured, recordCspViolations, recordRequests, signIn, test, viewPath } from '../support/browser';
-import { blockersOf, dropVersionQuietly, patchEnabled, planOf, section, uninstallQuietly, type Finding } from '../support/installs';
+import { browserConfigured, recordCspViolations, recordRequests, signIn, test, uiPath, viewPath } from '../support/browser';
+import { blockersOf, dropVersionQuietly, patchEnabled, planAndApply, planOf, section, storeVersion, uninstallQuietly, type Finding } from '../support/installs';
 import {
   ISOLATED_DISCLOSURE,
   ISOLATED_ORIGIN_SETTING,
@@ -25,6 +25,7 @@ import {
   framesOf,
   hostFetch,
   installIsolated,
+  isolatedModulesOf,
   isolatedOf,
   moduleBundlesOf,
   platformValue,
@@ -37,10 +38,12 @@ import {
   type IsolatedInstall,
   type IsolatedOptions,
 } from '../support/isolated';
+import { assertionOf, claimsOf } from '../support/module-call';
 import type { FixtureSpace, ModuleFixture } from '../support/module-fixture.mjs';
 import { fetchVersion, moduleId, storedOf, type Json, type TreeFile } from '../support/modules';
 import { routeCallsOf, routesFile } from '../support/routes';
 import { forSlice } from '../support/slices';
+import { records } from '../support/ui';
 import { expect } from '../support/test';
 
 // ---------------------------------------------------------------------------------------------
@@ -118,11 +121,16 @@ function slugOf(client: Client): string {
 async function installed(
   request: APIRequestContext,
   fixture: ModuleFixture,
-  options: IsolatedOptions & { readonly packageFiles?: readonly TreeFile[]; readonly space?: FixtureSpace; readonly name?: string } = {},
+  options: IsolatedOptions & {
+    readonly packageFiles?: readonly TreeFile[] | ((id: string) => readonly TreeFile[]);
+    readonly space?: FixtureSpace;
+    readonly name?: string;
+  } = {},
 ): Promise<IsolatedInstall & { readonly id: string; readonly key: string; readonly space: FixtureSpace }> {
   const id = moduleId();
   const space = options.space ?? fixture.space('p414-module');
-  const install = await installIsolated(request, admin, fixture, { ...options, id, space }, made);
+  const packageFiles = typeof options.packageFiles === 'function' ? options.packageFiles(id) : options.packageFiles;
+  const install = await installIsolated(request, admin, fixture, { ...options, packageFiles, id, space }, made);
   return { ...install, id, key: `${id}.widget`, space };
 }
 
@@ -155,6 +163,38 @@ function definition(nodes: readonly Json[]): Json {
 /** A node `mod` that places isolated component `key` in `mode`. */
 function frameNode(key: string, mode: FrameMode, props: Json = {}): Json {
   return { kind: 'component', id: 'mod', type: key, componentVersion: '1.0.0', props: { label: 'from the view', mode, ...props }, slots: {}, events: {} };
+}
+
+/** A packaged `ui-views` row (spec p4/08 C13) named `name`, holding `nodes`, with `state` and `actions`. */
+function packagedView(name: string, nodes: readonly Json[], extra: { readonly state?: Json; readonly actions?: Json } = {}): Json {
+  return {
+    name,
+    displayName: 'Acceptance module page',
+    active: true,
+    published: true,
+    requiredPermission: null,
+    definition: { ...definition(nodes), state: extra.state ?? {}, actions: extra.actions ?? {} },
+  };
+}
+
+/** The `sub` of every JWT the shell's session stores hold (`kelta_auth_tokens:<slug>`), and every string of 20+ characters there. */
+async function sessionSecrets(page: Page): Promise<{ readonly subs: string[]; readonly secrets: string[] }> {
+  const stored = await page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith('kelta_auth_tokens:')).map((key) => localStorage.getItem(key) ?? ''));
+  const subs: string[] = [];
+  const secrets: string[] = [];
+  for (const value of stored) {
+    const parsed: unknown = JSON.parse(value);
+    if (!isRecord(parsed)) continue;
+    for (const field of Object.values(parsed)) {
+      if (typeof field !== 'string' || field.length < 20) continue;
+      secrets.push(field);
+      const parts = field.split('.');
+      if (parts.length !== 3) continue;
+      const claims: unknown = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'));
+      if (isRecord(claims) && typeof claims.sub === 'string') subs.push(claims.sub);
+    }
+  }
+  return { subs, secrets };
 }
 
 /** Creates a published view of tenant A holding `nodes`; returns its name. */
@@ -254,13 +294,95 @@ test.describe('P4.14 isolated module UI', forSlice('p4/14'), () => {
     }
   });
 
-  test("without an isolated origin, a tenant version's UI is a blocker", async ({ request, moduleFixture }) => {
-    // spec C2, C9, C17
+  test("a module's own view may not bind data into its isolated block or wire its events", async ({ request, moduleFixture }) => {
+    // spec C17, Annex D I5, T6, T15: the module author is never its own view author.
+    const variants: {
+      readonly label: string;
+      readonly row: (id: string) => Json;
+      readonly pointer: string | null;
+    }[] = [
+      {
+        label: 'a $state binding into its props',
+        row: (id) =>
+          packagedView(`${id}.page`, [frameNode(`${id}.widget`, 'render', { label: { $state: 'secret' } })], {
+            state: { secret: { schema: { type: 'string' }, default: 'from the view state' } },
+          }),
+        pointer: '/definition/nodes/1/props/label',
+      },
+      {
+        label: 'one of its events wired to an action',
+        row: (id) => ({
+          ...packagedView(`${id}.page`, [{ ...frameNode(`${id}.widget`, 'render'), events: { selected: ['notify'] } }], {
+            actions: { notify: { kind: 'toast', message: 'Selected', severity: 'info' } },
+          }),
+        }),
+        pointer: '/definition/nodes/1/events/selected',
+      },
+      { label: 'literal props only (the control)', row: (id) => packagedView(`${id}.page`, [frameNode(`${id}.widget`, 'render')]), pointer: null },
+    ];
+    for (const variant of variants) {
+      const id = moduleId();
+      const { published } = publishIsolated(moduleFixture, {
+        id,
+        space: moduleFixture.space('p414-binding'),
+        packageFiles: [records('ui-views', [variant.row(id)])],
+      });
+      const versionId = made.version(storedOf(await fetchVersion(request, admin, published.url)).id);
+      const plan = await planOf(request, admin, { operation: 'install', versionId });
+      const blockers = blockersOf(plan);
+      if (variant.pointer === null) {
+        expect(blockers, `${variant.label}: ${show(plan)}`).toEqual([]);
+        continue;
+      }
+      expectFinding(blockers, 'MODULE_UI_INVALID', { problem: 'ISOLATED_BINDING', key: `${id}.widget`, type: 'ui-views', name: `${id}.page`, pointer: variant.pointer }, '/ui');
+    }
+  });
+
+  test('an upgrade that changes the isolated bundle shows it in the plan, and the frames follow the new digest', async ({ request, moduleFixture }) => {
+    // spec C17, R3
+    const module = await installed(request, moduleFixture);
+    const before = (await awaitRef(request, module.id)) as Resource;
+    const next = publishIsolated(moduleFixture, { id: module.id, version: '1.1.0', space: module.space });
+    expect(next.published.uiSha256, 'a new version, a new bundle').not.toBe(module.published.uiSha256);
+    const versionId = made.version(await storeVersion(request, admin, next.published));
+    const { plan } = await planAndApply(request, admin, { operation: 'upgrade', installId: module.installId, versionId });
+    const consent = section(plan, 'consent');
+    expect(isRecord(consent.ui) ? consent.ui.runs : null).toBe('isolated');
+    expect(isRecord(consent.ui) ? consent.ui.sha256 : null).toBe(next.published.uiSha256);
+    const widened = Array.isArray(consent.widened) ? consent.widened.filter(isRecord) : [];
+    expect(widened.some((entry) => entry.kind === 'ui'), JSON.stringify(consent.widened)).toBe(true);
+
+    const after = await until(
+      () => readManifest(request, admin),
+      (result) => isolatedOf(result, module.id)?.attributes.version === '1.1.0',
+      30_000,
+    );
+    const ref = isolatedOf(after, module.id) as Resource;
+    expect(framesOf(ref).pathname).toBe(`/${slugOf(admin)}/module-ui/${module.id}/${next.published.uiSha256}/frames/`);
+    expect(framesOf(ref).pathname).not.toBe(framesOf(before).pathname);
+    expect((await hostFetch(admin, frameUrl(ref, module.key))).status).toBe(200);
+  });
+
+  test("without an isolated origin, a tenant version's UI is a blocker and no frame is admitted", async ({ request, moduleFixture }) => {
+    // spec C2, C8, C9, C17
     const platform = operator();
+    const module = await installed(request, moduleFixture);
+    await awaitRef(request, module.id);
     const before = await platformValue(request, platform, ISOLATED_ORIGIN_SETTING);
     made.setting(ISOLATED_ORIGIN_SETTING, before);
     const written = await putPlatformValue(request, platform, ISOLATED_ORIGIN_SETTING, '');
     expect([200, 201], show(written)).toContain(written.status);
+
+    // C9: the member empties for an install that stays active; C8: the shell frames nothing.
+    const emptied = await until(() => readManifest(request, admin), (result) => isolatedModulesOf(result).length === 0, 30_000);
+    expect(isolatedModulesOf(emptied)).toEqual([]);
+    const shellUrl = `${new URL(admin.base).origin}/${slugOf(admin)}/`;
+    const shell = await until(
+      () => hostFetch(admin, shellUrl),
+      (answer) => JSON.stringify(directivesOf(answer.headers['content-security-policy']).get('frame-src')) === JSON.stringify(["'none'"]),
+      30_000,
+    );
+    expect(directivesOf(shell.headers['content-security-policy']).get('frame-src')).toEqual(["'none'"]);
 
     const id = moduleId();
     const { published } = publishIsolated(moduleFixture, { id, space: moduleFixture.space('p414-off') });
@@ -273,7 +395,6 @@ test.describe('P4.14 isolated module UI', forSlice('p4/14'), () => {
     const blockers = blockersOf(plan);
     expectFinding(blockers, 'MODULE_UI_ISOLATION_UNAVAILABLE', {}, '/ui');
     expect(blockers.filter((finding) => finding.code === 'MODULE_CAPABILITY_UNSUPPORTED')).toEqual([]);
-    expect((await readManifest(request, admin)).body.data).toBeDefined();
   });
 
   test("the isolated origin cannot be the app's or the issuer's", async ({ request }) => {
@@ -281,7 +402,12 @@ test.describe('P4.14 isolated module UI', forSlice('p4/14'), () => {
     const platform = operator();
     const before = await platformValue(request, platform, ISOLATED_ORIGIN_SETTING);
     made.setting(ISOLATED_ORIGIN_SETTING, before);
-    const refused = [new URL(admin.base).origin];
+    // The app origin is the stored `platform.public-base-url` when there is one. A value core
+    // wrongly accepted would still never capture the app host: the edge treats it as unset (C2),
+    // so the restore below stays reachable.
+    const publicBase = await platformValue(request, platform, 'platform.public-base-url');
+    const app = typeof publicBase?.attributes.value === 'string' && publicBase.attributes.value !== '' ? publicBase.attributes.value : admin.base;
+    const refused = [new URL(app).origin];
     const issuer = process.env.OIDC_ISSUER?.trim();
     if (issuer !== undefined && issuer !== '') refused.push(new URL(issuer).origin);
     for (const origin of refused) {
@@ -342,7 +468,9 @@ test.describe('P4.14 isolated module UI', forSlice('p4/14'), () => {
     const frame = await hostFetch(admin, frameUrl(ref, module.key));
     expect(frame.status, frame.body).toBe(200);
     expect(frame.headers['content-type']).toBe('text/html; charset=utf-8');
-    expect(frame.headers['cache-control']).toBe('public, max-age=31536000, immutable');
+    expect(frame.headers['cache-control'], 'a frame document is revalidated: its template and profile may change').toBe('no-cache');
+    expect(frame.headers.etag).toMatch(/^"[0-9a-f]{64}"$/);
+    expect(frame.headers['access-control-allow-origin']).toBe('*');
     expect(frame.headers['x-content-type-options']).toBe('nosniff');
     expect(frame.headers['referrer-policy']).toBe('no-referrer');
     expect(frame.headers['x-frame-options']).toBeUndefined();
@@ -417,10 +545,22 @@ test.describe('P4.14 isolated module UI', forSlice('p4/14'), () => {
     expect((await hostFetch(admin, url(slug, sha, asset))).status).toBe(200);
 
     const otherDigest = sha.replace(/^./, sha.startsWith('0') ? '1' : '0');
-    for (const target of [url(slug, otherDigest, asset), url(slug, sha, 'assets/other.js'), url(slug, sha, 'assets/../ui-manifest.json'), url(slug, sha, 'frames/acc-other.widget.html')]) {
+    // Raw paths: `new URL` would collapse `..` before it is sent (spec Annex A compares bytes).
+    const raw = (file: string): { origin: string; path: string } => ({ origin: frames.origin, path: `/${slug}/module-ui/${module.id}/${sha}/${file}` });
+    const misses = [
+      url(slug, otherDigest, asset),
+      url(slug, sha, 'assets/other.js'),
+      url(slug, sha, 'frames/acc-other.widget.html'),
+      raw('assets/../ui-manifest.json'),
+      raw('assets/%2e%2e/ui-manifest.json'),
+      raw('assets%2f..%2fui-manifest.json'),
+      raw(asset.replace('assets/', 'assets/%2e/')),
+    ];
+    for (const target of misses) {
+      const label = typeof target === 'string' ? target : target.path;
       const answer = await hostFetch(admin, target);
-      expect(answer.status, target).toBe(404);
-      expect(answer.headers['cache-control'], target).toBe('no-store');
+      expect(answer.status, label).toBe(404);
+      expect(answer.headers['cache-control'], label).toBe('no-store');
     }
     if (tenantB !== null) {
       expect((await hostFetch(admin, url(slugOf(tenantB), sha, asset))).status, "tenant B's path to tenant A's files").toBe(404);
@@ -428,9 +568,10 @@ test.describe('P4.14 isolated module UI', forSlice('p4/14'), () => {
 
     // Stored but not installed: a second version of another module, never installed.
     const id = moduleId();
-    const { published } = publishIsolated(moduleFixture, { id, space: moduleFixture.space('p414-stored') });
-    made.version(storedOf(await fetchVersion(request, admin, published.url)).id);
-    expect((await hostFetch(admin, `${frames.origin}/${slug}/module-ui/${id}/${published.uiSha256}/${asset}`)).status, 'a stored version that is not installed').toBe(404);
+    const stored = publishIsolated(moduleFixture, { id, space: moduleFixture.space('p414-stored') });
+    made.version(storedOf(await fetchVersion(request, admin, stored.published.url)).id);
+    const storedAsset = stored.ui.bundle.assets[0].path;
+    expect((await hostFetch(admin, `${frames.origin}/${slug}/module-ui/${id}/${stored.published.uiSha256}/${storedAsset}`)).status, 'a stored version that is not installed').toBe(404);
 
     // Disable is the kill switch for the files too (spec C4).
     expect((await patchEnabled(request, admin, module.installId, false)).status).toBe(200);
@@ -460,8 +601,17 @@ test.describe('P4.14 isolated module UI', forSlice('p4/14'), () => {
     const module = await installed(request, moduleFixture, { name: 'Acceptance isolated' });
     const ref = (await awaitRef(request, module.id)) as Resource;
     const violations = await recordCspViolations(page);
-    const urls = recordRequests(page);
-    await openFrame(page, request, module.key, 'render');
+    const requests: { readonly url: string; readonly main: boolean }[] = [];
+    page.on('request', (sent) => {
+      let main = false;
+      try {
+        main = sent.frame() === page.mainFrame();
+      } catch {
+        main = false; // a service worker's request has no frame
+      }
+      requests.push({ url: sent.url(), main });
+    });
+    await openFrame(page, request, module.key, 'render', { height: 4000 });
 
     const element = page.getByTestId('view-node-mod-module-frame');
     await expect(element).toHaveAttribute('sandbox', 'allow-scripts');
@@ -471,12 +621,26 @@ test.describe('P4.14 isolated module UI', forSlice('p4/14'), () => {
     const frame = frameOf(page);
     await expect(frame.getByTestId('acc-isolated-text')).toHaveText(`${module.key} from the view`);
     await expect(frame.getByTestId('acc-isolated-origin')).toHaveText('null');
-    await expect(page.getByTestId('view-node-mod-module-source')).toContainText('Acceptance isolated');
     await expect(page.getByTestId('view-node-heading')).toBeVisible();
 
+    // The attribution (spec C18): fixed shell words, the name and the id, above the frame, and in
+    // view however tall the frame grows.
+    const source = page.getByTestId('view-node-mod-module-source');
+    await expect(source).toContainText('Third-party module');
+    await expect(source).toContainText('Acceptance isolated');
+    await expect(source).toContainText(module.id);
+    await expect(element).toHaveCSS('height', '4000px');
+    const line = await source.boundingBox();
+    const box = await element.boundingBox();
+    expect(line !== null && box !== null && line.y + line.height <= box.y + 1, 'the line is above the frame').toBe(true);
+    await element.evaluate((node) => node.scrollIntoView({ block: 'end' }));
+    await expect(source, 'the line stays in view at the frame\'s end').toBeInViewport();
+
     // The shell itself never fetched an isolated file (spec C11): only the frame's document did.
-    const isolated = urls.filter((url) => new URL(url).origin === framesOf(ref).origin);
-    expect(isolated.length).toBeGreaterThan(0);
+    const isolatedOrigin = framesOf(ref).origin;
+    const fromIsolated = (entry: { readonly url: string }): boolean => entry.url.startsWith(`${isolatedOrigin}/`);
+    expect(requests.filter((entry) => entry.main && fromIsolated(entry)), 'a main-frame request to the isolated origin').toEqual([]);
+    expect(requests.some((entry) => !entry.main && entry.url === frameUrl(ref, module.key)), 'the frame loaded its document').toBe(true);
     expect(await violations()).toEqual([]);
   });
 
@@ -493,41 +657,49 @@ test.describe('P4.14 isolated module UI', forSlice('p4/14'), () => {
     expect(probe.ownStorage, 'an opaque origin has no storage').toBe('SecurityError');
     expect(probe.cookie, 'an opaque origin has no cookie').toBe('SecurityError');
 
-    const received = await frame.getByTestId('acc-isolated-received').textContent();
-    const stored = await page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith('kelta_auth_tokens:')).map((key) => localStorage.getItem(key) ?? ''));
-    const secrets: string[] = [];
-    for (const value of stored) {
-      const parsed: unknown = JSON.parse(value);
-      if (isRecord(parsed)) for (const field of Object.values(parsed)) if (typeof field === 'string' && field.length >= 20) secrets.push(field);
-    }
+    const received = (await frame.getByTestId('acc-isolated-received').textContent()) ?? '[]';
+    const { secrets } = await sessionSecrets(page);
     expect(secrets.length, 'the shell holds a session').toBeGreaterThan(0);
-    for (const secret of secrets) expect(received?.includes(secret), 'a token reached the frame').toBe(false);
-    const types = (JSON.parse(received ?? '[]') as Record<string, unknown>[]).map((message) => message.type);
-    expect(types).toEqual(['init']);
-    const init = (JSON.parse(received ?? '[]') as Record<string, unknown>[])[0];
-    expect(Object.keys(init).sort()).toEqual(['direction', 'key', 'locale', 'messages', 'props', 'testId', 'theme', 'type']);
+    // Every message the frame got so far, `init` and any `props` or `context` after it.
+    for (const secret of secrets) expect(received.includes(secret), 'a token reached the frame').toBe(false);
+    const messages = JSON.parse(received) as Record<string, unknown>[];
+    expect(messages[0]?.type, 'init comes first').toBe('init');
+    for (const message of messages) expect(['init', 'props', 'context', 'reply'], JSON.stringify(message.type)).toContain(message.type);
+    expect(Object.keys(messages[0]).sort()).toEqual(['direction', 'key', 'locale', 'messages', 'props', 'testId', 'theme', 'type']);
   });
 
   test('(browser) the frame\'s network is closed, and it cannot navigate away from the isolated origin', async ({ page, request, moduleFixture }) => {
     // spec C6, C8, T6
     needBrowser();
     const module = await installed(request, moduleFixture);
-    await awaitRef(request, module.id);
+    const ref = (await awaitRef(request, module.id)) as Resource;
+    const frames = framesOf(ref);
     const app = new URL(admin.base).origin;
-    const target = `${app}/${slugOf(admin)}/api/ui/manifest`;
+    // The target is the module's own pinned file on its own origin: it answers 200 with
+    // `Access-Control-Allow-Origin: *`, so only the frame's CSP can stop the fetch (spec C6).
+    const target = `${frames.origin}${frames.pathname.replace(/frames\/$/, '')}${module.ui.bundle.assets[0].path}?probe`;
+    const control = await hostFetch(admin, target);
+    expect(control.status, 'the control fetch outside the frame').toBe(200);
+    expect(control.headers['access-control-allow-origin']).toBe('*');
+
     const urls = recordRequests(page);
     await openFrame(page, request, module.key, 'network', { target });
     const result = await shown(frameOf(page), 'acc-isolated-result');
     expect(result.fetch).toBe('TypeError');
     expect(result.image).toBe('blocked');
-    expect(urls.filter((url) => url === target), 'the frame reached the API').toEqual([]);
+    expect(result.dataImage, 'a data: image still draws: the CSP, not a broken page, blocked the others').toBe('ok');
+    const seen = result.violations as string[];
+    expect(seen.some((entry) => entry.startsWith('connect-src ') && entry.includes(frames.origin)), JSON.stringify(seen)).toBe(true);
+    expect(seen.some((entry) => entry.startsWith('img-src ') && entry.includes(frames.origin)), JSON.stringify(seen)).toBe(true);
+    expect(urls.filter((url) => url === target), 'the frame reached the network').toEqual([]);
 
-    // A navigation of the frame to any other origin is refused by the shell's frame-src (spec C8).
-    const escape = await createView(request, [frameNode(module.key, 'escape', { target: `${app}/${slugOf(admin)}/login` })]);
-    const violations = await recordCspViolations(page);
+    // A navigation of the frame to any other origin is refused by the shell's frame-src (spec C8):
+    // the shell sees the frame leave and turns the block unavailable.
+    const login = `${app}/${slugOf(admin)}/login`;
+    const escape = await createView(request, [frameNode(module.key, 'escape', { target: login })]);
     await page.goto(viewPath(escape));
-    await expect.poll(async () => (await violations()).some((entry) => entry.startsWith('frame-src')), { timeout: 30_000 }).toBe(true);
-    expect(page.frames().some((frame) => frame.url().startsWith(`${app}/${slugOf(admin)}/login`)), 'the frame left the isolated origin').toBe(false);
+    await expect(page.getByTestId('view-node-mod-module-unavailable')).toBeVisible({ timeout: 30_000 });
+    expect(page.frames().some((frame) => frame.url().startsWith(login)), 'the frame left the isolated origin').toBe(false);
   });
 
   test("(browser) the bridge calls only the module's own routes, as the person", async ({ page, request, moduleFixture }) => {
@@ -549,7 +721,7 @@ test.describe('P4.14 isolated module UI', forSlice('p4/14'), () => {
     const answer = first.result as Record<string, unknown>;
     expect(answer.status).toBe(200);
     expect((answer.body as Record<string, unknown>).arrayBuffer).toBe('{"hello":"module"}');
-    expect(Object.keys(answer.headers as Record<string, unknown>).every((name) => ['content-type', 'content-disposition', 'content-language', 'retry-after', 'etag'].includes(name))).toBe(true);
+    expect(Object.keys(answer.headers as Record<string, unknown>).every((name) => ['content-type', 'content-disposition', 'content-language', 'retry-after'].includes(name))).toBe(true);
     for (const bad of calls.slice(1)) {
       expect(bad.reply.ok, bad.path).toBe(false);
       expect((bad.reply.error as Record<string, unknown>).code, bad.path).toBe('BRIDGE_NOT_ALLOWED');
@@ -558,19 +730,46 @@ test.describe('P4.14 isolated module UI', forSlice('p4/14'), () => {
     const received = routeCallsOf(space);
     expect(received.map((entry) => entry.path)).toEqual([`${space.prefix}routes/hello`]);
     expect(received[0].query).toBe('?q=1');
+    const assertion = assertionOf(received[0]);
+    expect(assertion, 'the route call carries a signed assertion').not.toBeNull();
+    const { claims } = claimsOf(assertion as string);
+    const caller = isRecord(claims.caller) ? claims.caller.sub : null;
+    const { subs } = await sessionSecrets(page);
+    expect(subs, 'the caller is the signed-in person').toContain(caller);
   });
 
   test('(browser) resize and navigate reach the shell within their bounds', async ({ page, request, moduleFixture }) => {
     // spec C14
     needBrowser();
-    const module = await installed(request, moduleFixture);
+    const module = await installed(request, moduleFixture, {
+      packageFiles: (id) => [
+        records('ui-views', [packagedView(`${id}.page`, [])]),
+        records('ui-routes', [
+          {
+            name: `${id}.page`,
+            path: `/m/${id}/page`,
+            area: 'app',
+            chrome: 'app',
+            title: 'Acceptance module page',
+            enabled: true,
+            sortOrder: 0,
+            target: { kind: 'view', ref: `${id}.page` },
+          },
+        ]),
+      ],
+    });
     await awaitRef(request, module.id);
-    await openFrame(page, request, module.key, 'resize', { route: `${module.id}.missing`, foreignRoute: 'tenant.home' });
-    const result = await shown(frameOf(page), 'acc-isolated-result');
+    await openFrame(page, request, module.key, 'resize', { route: `${module.id}.missing`, foreignRoute: 'tenant.home', goRoute: `${module.id}.page` });
+    const frame = frameOf(page);
+    const result = await shown(frame, 'acc-isolated-result');
     await expect(page.getByTestId('view-node-mod-module-frame')).toHaveCSS('height', '321px');
     expect((result.navigate as Record<string, unknown>).ok).toBe(false);
     expect(((result.navigate as Record<string, unknown>).error as Record<string, unknown>).code).toBe('ROUTE_UNKNOWN');
     expect(((result.foreign as Record<string, unknown>).error as Record<string, unknown>).code).toBe('BRIDGE_NOT_ALLOWED');
+
+    // A click in the frame (user activation) navigates to the module's own route.
+    await frame.getByTestId('acc-isolated-go').click();
+    await expect.poll(() => new URL(page.url()).pathname).toBe(new URL(uiPath(`/m/${module.id}/page`)).pathname);
   });
 
   test('(browser) a frame that loads a second document is torn down, and Retry makes a new one', async ({ page, request, moduleFixture }) => {
@@ -587,8 +786,22 @@ test.describe('P4.14 isolated module UI', forSlice('p4/14'), () => {
     await expect(page.getByTestId('view-node-mod-module-frame')).toHaveCount(0);
     await expect(page.getByTestId('view-node-heading')).toBeVisible();
     const before = documents;
+    // Count every frame the shell inserts from here: Retry makes exactly one, and that one
+    // reloads again and is torn down again (the mode reloads on every start).
+    await page.evaluate(() => {
+      const scope = globalThis as unknown as { __accFrames: number };
+      scope.__accFrames = 0;
+      new MutationObserver((changes) => {
+        for (const change of changes) {
+          for (const node of Array.from(change.addedNodes)) {
+            if (node instanceof Element && node.matches('[data-testid="view-node-mod-module-frame"]')) scope.__accFrames += 1;
+          }
+        }
+      }).observe(document.body, { childList: true, subtree: true });
+    });
     await page.getByTestId('view-node-mod-module-retry').click();
-    await expect(page.getByTestId('view-node-mod-module-frame')).toHaveCount(1);
+    await expect.poll(() => page.evaluate(() => (globalThis as unknown as { __accFrames: number }).__accFrames)).toBe(1);
+    await expect(page.getByTestId('view-node-mod-module-unavailable')).toBeVisible({ timeout: 30_000 });
     expect(documents, 'Retry never reloads the page').toBe(before);
   });
 

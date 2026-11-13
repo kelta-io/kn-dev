@@ -5,8 +5,9 @@
  *
  * `isolatedUi` writes what `knModule({ isolated: true })` would build (spec C19), by hand, so a
  * case watches the wire: one self-contained ES module with no import (an isolated bundle shares
- * nothing with the shell, I4) that speaks `ui-bridge.v1` itself (spec Annex B). It posts `hello`,
- * takes the `connect` port, and renders into `#kn-module-root`:
+ * nothing with the shell, I4) that speaks `ui-bridge.v1` itself (spec Annex B). It posts `hello`
+ * every 100 ms until it takes a `connect` port (only from `parent`, exactly one port, once), and
+ * renders into `#kn-module-root`:
  *
  *   acc-isolated-text      the component key and its `label` prop
  *   acc-isolated-origin    `self.origin` (an opaque frame says "null")
@@ -14,14 +15,17 @@
  *   acc-isolated-result    what its `mode` prop did, as JSON
  *
  * Its `mode` prop picks what the frame does after `init`:
- *   render    nothing more.
+ *   render    sends `resize` to `height` when the prop is set; nothing more.
  *   probe     tries `parent.document`, `parent.localStorage`, its own `localStorage` and
  *             `document.cookie`, and reports each as `ok` or the error's name.
- *   network   tries `fetch(target)` and an image of `target`, and reports each.
+ *   network   tries `fetch(target)`, an image of `target` and a `data:` image, and reports each
+ *             with the CSP violations the frame saw (`directive URL`).
  *   escape    navigates its own document to `target`.
  *   call      calls `path` (GET), then each of `badPaths`, and reports every reply.
- *   resize    sends `resize` 321, then `navigate` to `route`, then to `foreignRoute`, and reports.
- *   reload    reloads its own document once (a second document).
+ *   resize    sends `resize` 321, then `navigate` to `route`, then to `foreignRoute`, and reports;
+ *             then shows the button `acc-isolated-go`, whose click sends `navigate` to `goRoute`
+ *             and shows the reply as `acc-isolated-go-result`.
+ *   reload    reloads its own document (a second document).
  *
  * The isolated host (spec C3) answers only to its own `Host`, which Node does not resolve for
  * `*.localhost` (CLAUDE.md → Split stack): `isolatedFetch` connects to `API_BASE_URL`'s address
@@ -41,7 +45,7 @@ import { descriptorOf, records } from './ui';
 
 /** The plan's `consent.ui.disclosure` for an isolated version (spec C17). */
 export const ISOLATED_DISCLOSURE =
-  "This module's screens run in a sealed frame, apart from your session. They see only what a view passes them, and they can call this module's own routes as the person using them.";
+  "This module's screens run in a sealed frame, apart from your session. They see only what a view passes them, and whatever a view passes them can reach the module's server. They can call this module's own routes as the person using them. Their code is public: anyone with its address can download it.";
 
 /** The isolated origin setting (spec C2). */
 export const ISOLATED_ORIGIN_SETTING = 'edge.isolated-ui.origin';
@@ -61,8 +65,13 @@ const PROPS_SCHEMA: Json = {
     badPaths: { type: 'array', maxItems: 16, items: { type: 'string', maxLength: 512 } },
     route: { type: 'string', maxLength: 200 },
     foreignRoute: { type: 'string', maxLength: 200 },
+    goRoute: { type: 'string', maxLength: 200 },
+    height: { type: 'integer', minimum: 0, maximum: 8192 },
   },
 };
+
+/** The events every hand-written isolated block declares. */
+export const ISOLATED_EVENTS = ['selected'];
 
 /** One component of a hand-written isolated bundle. */
 export interface IsolatedComponent {
@@ -121,20 +130,30 @@ function request(message) {
   return new Promise((resolve) => { pending.set(id, resolve); port.postMessage({ ...message, id }); });
 }
 function attempt(run) { try { run(); return "ok"; } catch (error) { return error && error.name ? error.name : "error"; } }
+const violations = [];
+document.addEventListener("securitypolicyviolation", (event) => violations.push(event.effectiveDirective + " " + event.blockedURI));
 async function act(init) {
   const props = init.props || {};
   const result = {};
   switch (props.mode) {
+    case "render":
+      if (typeof props.height === "number") port.postMessage({ type: "resize", height: props.height });
+      break;
     case "probe":
       result.parentDocument = attempt(() => parent.document.title);
       result.parentStorage = attempt(() => parent.localStorage.length);
       result.ownStorage = attempt(() => localStorage.length);
       result.cookie = attempt(() => document.cookie);
       break;
-    case "network":
+    case "network": {
+      const image = (src) => new Promise((resolve) => { const img = new Image(); img.onload = () => resolve("ok"); img.onerror = () => resolve("blocked"); img.src = src; });
       try { await fetch(props.target); result.fetch = "ok"; } catch (error) { result.fetch = error && error.name ? error.name : "error"; }
-      result.image = await new Promise((resolve) => { const img = new Image(); img.onload = () => resolve("ok"); img.onerror = () => resolve("blocked"); img.src = props.target; });
+      result.image = await image(props.target);
+      result.dataImage = await image("data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7");
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      result.violations = violations.slice();
       break;
+    }
     case "escape":
       location.href = props.target;
       return;
@@ -145,11 +164,17 @@ async function act(init) {
       }
       break;
     }
-    case "resize":
+    case "resize": {
       port.postMessage({ type: "resize", height: 321 });
       result.navigate = plain(await request({ type: "navigate", route: props.route, params: {} }));
       result.foreign = plain(await request({ type: "navigate", route: props.foreignRoute, params: {} }));
+      const go = document.createElement("button");
+      go.setAttribute("data-testid", "acc-isolated-go");
+      go.textContent = "Open the module page";
+      go.addEventListener("click", async () => show("acc-isolated-go-result", JSON.stringify(plain(await request({ type: "navigate", route: props.goRoute, params: {} })))));
+      root.appendChild(go);
       break;
+    }
     case "reload":
       location.reload();
       return;
@@ -174,18 +199,21 @@ function onPortMessage(event) {
 }
 window.addEventListener("message", (event) => {
   const data = event.data;
-  if (port !== null || event.source !== parent || !data || data.kn !== "bridge" || data.type !== "connect" || event.ports.length !== 1) return;
+  if (port !== null || event.source !== parent || !data || data.kn !== "bridge" || data.type !== "connect" || data.protocol !== 1 || event.ports.length !== 1) return;
   port = event.ports[0];
   port.onmessage = onPortMessage;
+  clearInterval(hello);
 });
-parent.postMessage({ kn: "bridge", type: "hello", protocol: 1 }, "*");
+const sayHello = () => parent.postMessage({ kn: "bridge", type: "hello", protocol: 1 }, "*");
+const hello = setInterval(sayHello, 100);
+sayHello();
 export const served = ${JSON.stringify(id)};
 `;
 }
 
 /** The `component.v1` descriptor of an isolated block `key` (spec C17: a view or slot block, no slots). */
 export function isolatedDescriptor(key: string): Json {
-  return { ...descriptorOf(key, 'block'), propsSchema: PROPS_SCHEMA, placements: ['view', 'slot'] };
+  return { ...descriptorOf(key, 'block'), propsSchema: PROPS_SCHEMA, events: ISOLATED_EVENTS, placements: ['view', 'slot'] };
 }
 
 /** Writes module `id`'s isolated UI bundle and its descriptor rows (spec C19, Annex A). */
@@ -329,17 +357,26 @@ function flatten(headers: IncomingHttpHeaders): Record<string, string> {
   return out;
 }
 
+/** A raw request target: `path` is sent as written, never normalized (no `..` collapse). */
+export interface RawTarget {
+  readonly origin: string;
+  readonly path: string;
+}
+
 /**
  * One request for `url` (on any host the stack's edge serves), sent to `API_BASE_URL`'s address
- * with `url`'s `Host`. No credential unless `headers` holds one; follows no redirect; asserts nothing.
+ * with `url`'s `Host`. A `RawTarget` sends its path byte for byte. No credential unless `headers`
+ * holds one; follows no redirect; asserts nothing.
  */
 export function hostFetch(
   client: Client,
-  url: string,
+  url: string | RawTarget,
   method: 'GET' | 'HEAD' | 'POST' = 'GET',
   headers: Record<string, string> = {},
 ): Promise<HostAnswer> {
-  const target = new URL(url);
+  const target = new URL(typeof url === 'string' ? url : url.origin);
+  const path = typeof url === 'string' ? `${target.pathname}${target.search}` : url.path;
+  const shown = typeof url === 'string' ? url : `${url.origin}${url.path}`;
   const edge = new URL(client.base);
   const send = edge.protocol === 'https:' ? httpsRequest : httpRequest;
   return new Promise((resolve, reject) => {
@@ -349,7 +386,7 @@ export function hostFetch(
         hostname: edge.hostname,
         port: edge.port === '' ? undefined : Number(edge.port),
         method,
-        path: `${target.pathname}${target.search}`,
+        path,
         headers: { ...headers, host: target.host },
         servername: target.hostname,
         timeout: 30_000,
@@ -363,7 +400,7 @@ export function hostFetch(
         incoming.on('error', reject);
       },
     );
-    outgoing.on('timeout', () => outgoing.destroy(new Error(`timeout: ${method} ${url}`)));
+    outgoing.on('timeout', () => outgoing.destroy(new Error(`timeout: ${method} ${shown}`)));
     outgoing.on('error', reject);
     outgoing.end();
   });

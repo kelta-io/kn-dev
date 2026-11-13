@@ -390,8 +390,10 @@ insecure-request option; on any other host it never does.
     any other value is a defect error and is never fetched. An absolute URL, another slug or a
     path outside `/api/` is refused before `fetch`.
     (Amended 2026-11-13 by spec [p4/14](../p4/14-isolated-module-ui.md) C15.) One more call, `moduleRoute`, accepts only
-    `/{slug}/modules/<moduleId>/…` paths and sends `Authorization` only there: the isolated
-    module bridge's route calls.
+    `/{slug}/modules/<moduleId>` and `/{slug}/modules/<moduleId>/…` paths and sends
+    `Authorization` only there: the isolated module bridge's route calls. It has no `401`
+    handling: it never refreshes after an answer, resends or ends the session (a module's `401`
+    must not sign the person out); it refreshes before sending only a token already past `exp`.
   - (review 2026-11-01, finding 3) **Issuer calls** (discovery, token, revocation, end-session
     URL, password change, the claim-link mint) use a separate client in `src/auth/`, with the
     same timeout. It sends `Authorization` only to two issuer paths, `{issuerBase}/{slug}/auth/
