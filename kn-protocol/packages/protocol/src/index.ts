@@ -3069,7 +3069,11 @@ export type ModuleManifestPinnedFile = {
  */
 export type ModuleManifestKey = string;
 
-/** Source: `schemas/module/manifest.v2.schema.json#/$defs/collectionName`. */
+/**
+ * A collection's `name`: the pattern and length of `collection-definition.v1`'s `name`, so a core collection (`user-entitlements`, `tenant-modules`) and a tenant's hyphenated one are both named. It types a permission or field grant's `collection`, a subscription's `collections` and a hook's `reads`.
+ *
+ * Source: `schemas/module/manifest.v2.schema.json#/$defs/collectionName`.
+ */
 export type ModuleManifestCollectionName = string;
 
 /**

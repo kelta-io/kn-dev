@@ -135,3 +135,17 @@ test('the new codes are catalogued: three 422 member-quota codes, a blocker, the
   const plan = read('schemas/modules/tenant-module-plan.v1.schema.json')
   assert.ok(JSON.stringify(plan).includes('ENTITLEMENTS_WRITER_CONFLICT'))
 })
+
+test("a manifest names a collection as a collection can be named, hyphen included (C19)", () => {
+  const manifest = read('schemas/module/manifest.v2.schema.json')
+  const definition = read('schemas/metadata/collection-definition.v1.schema.json')
+  const name = definition.$defs?.collection?.properties?.name ?? definition.properties?.name
+  assert.equal(manifest.$defs.collectionName.pattern, name.pattern, 'one grammar for a collection name')
+  assert.equal(manifest.$defs.collectionName.maxLength, name.maxLength)
+  const collection = new RegExp(manifest.$defs.collectionName.pattern)
+  for (const ok of ['gadgets', 'user-entitlements', 'tenant-modules', 'member_quotas', 'a1-b_2']) assert.ok(collection.test(ok), ok)
+  for (const bad of ['', '-x', '_x', '1x', 'User', 'a b', 'a.b', 'a/b']) assert.ok(!collection.test(bad), bad)
+  const hook = new RegExp(manifest.$defs.hookCollection.pattern)
+  assert.ok(hook.test('*') && hook.test('user-accounts') && !hook.test('**') && !hook.test('-x'))
+  assert.equal(manifest.$defs.fieldName.pattern, '^[a-zA-Z][a-zA-Z0-9_]*$', 'a field name is unchanged')
+})
