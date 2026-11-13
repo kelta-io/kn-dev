@@ -595,6 +595,13 @@ the same `404 VIEW_NOT_FOUND`. `area` other than exactly `app` reads as setup.
 
 ## Tests
 
+**Before every push, run `scripts/precheck.sh`** until it passes: fmt, the two wiring greps CI
+runs, clippy and nextest's `fast` profile (`.config/nextest.toml`: the source scans of
+`core-authz/src/field_access/scans.rs`, the generated schemas and docs, the schema, wiring and route
+snapshots). It needs no Docker and takes a few minutes once built; CI runs the same profile first
+(`fast-profile: fast`), but only after a fresh compile. A new static check of that kind joins the
+profile's `default-filter`; a test that needs a database or NATS never does.
+
 `/verify` runs everything. Database tests need Postgres and PgBouncer:
 `eval "$(~/GitHub/kn-dev/scripts/test-db.sh up)"` first (CI's `postgres: true` does the same).
 Each is a `#[sqlx::test(migrations = false)]` test on its own database, provisioned with the role

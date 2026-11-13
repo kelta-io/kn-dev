@@ -18,7 +18,7 @@ permissions:
 
 jobs:
   ci:
-    uses: kelta-io/kn-dev/.github/workflows/rust-ci.yml@c2f245e11ecfcb16a23a5e33d374c622ffb4fc85
+    uses: kelta-io/kn-dev/.github/workflows/rust-ci.yml@ec87e25d2aac8136fdb89affa30fac4654e6c45f
     # Image builds ./Dockerfile on every push to main or a tag and pushes
     # ghcr.io/kelta-io/kn-core:<version> and :<commit> on a v* tag (kn-dev spec p1/12, D4). A pull
     # request pushes nothing, so it skips the build: a second full compile there only held a
@@ -30,6 +30,9 @@ jobs:
       # Includes compilation: the expanded suite reached 715/738 passing before 20m cutoff, and
       # 1638/1696 (p3/01 with p3/02) before the 30m one; 45 is the template's bound.
       test-timeout-minutes: 45
+      # The static checks first (.config/nextest.toml, profile fast; scripts/precheck.sh runs the
+      # same before a push), so a stale generated file fails before the full suite starts.
+      fast-profile: fast
       # Schema, migrate and startup tests run on sqlx::test databases (spec p1/02 §6).
       postgres: true
       image: ${{ github.event_name == 'push' }}

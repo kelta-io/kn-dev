@@ -30,3 +30,18 @@ threads-required = "num-test-threads"
 [[profile.default.overrides]]
 filter = 'package(kn-core) & not test(concurrency::it::)'
 test-group = 'docker-fixtures'
+
+# The fast pass (scripts/precheck.sh, and CI's first Tests pass): the static checks that guard
+# generated files, snapshots and the source scans. They need no database, NATS or Docker and run
+# in seconds, so a stale schema, snapshot or allow-list fails here, not after the full suite.
+# The full suite runs them again.
+[profile.fast]
+fail-fast = true
+default-filter = '''
+  (package(core-authz) & test(field_access::scans::))
+  | (package(core-model) & (test(package::tests::) | test(schema::)))
+  | (package(core-metadata) & (test(schema::tests::) | test(checks::)))
+  | (package(kn-core) & (test(wiring::tests::) | test(routes::tests::)
+      | test(=tests::published_config_schemas_are_generated)
+      | binary(metadata_docs) | binary(events_doc)))
+'''
