@@ -1768,7 +1768,7 @@ slice (`P1·04` = Phase 1 slice 04) or phase that introduces it. A blank default
 | Item | Class | Becomes | Scopes | Default | Owner · lands | Note |
 |---|---|---|---|---|---|---|
 | `kelta.modules.allowed-hosts`<br>env `KELTA_MODULE_ALLOWED_HOSTS`<br>`kelta-worker/src/main/resources/application.yml:92` | setting | `modules.allowed-hosts` (protected) | P | `[]` | not built: `net.egress.allowed-hosts` is the one list (spec p4/04 C26) |  |
-| `kelta.modules.external.event-backoff`<br>env `KELTA_MODULES_EXTERNAL_EVENT_BACKOFF`<br>`kelta-worker/src/main/resources/application.yml:102` | setting | `modules.events.retry-backoff-seconds` | P | `[5, 30, 120, 600, 3600]` | core · P4 | a list of integers instead of `5s,30s,2m,10m,1h` |
+| `kelta.modules.external.event-backoff`<br>env `KELTA_MODULES_EXTERNAL_EVENT_BACKOFF`<br>`kelta-worker/src/main/resources/application.yml:102` | setting | `modules.events.backoff-seconds` | P | `[5, 30, 120, 600, 3600]` | core · P4·05 | a list of integers instead of `5s,30s,2m,10m,1h` (spec p4/05 C25) |
 | `kelta.modules.external.reconcile-enabled`<br>env `KELTA_MODULES_EXTERNAL_RECONCILE_ENABLED`<br>`kelta-worker/src/main/resources/application.yml:97` | setting (job row) | job `module-reconcile`: `enabled` | — | true | core · P4 |  |
 | `kelta.modules.external.reconcile-interval-ms`<br>env `KELTA_MODULES_EXTERNAL_RECONCILE_INTERVAL_MS`<br>`kelta-worker/src/main/resources/application.yml:98` | setting (job row) | job `module-reconcile`: `schedule` | — | every 60 s | core · P4 |  |
 | `kelta.modules.issuer`<br>env `KELTA_MODULE_ISSUER`, `EXTERNAL_BASE_URL`<br>`kelta-worker/src/main/resources/application.yml:87` | dropped | — | — | — | — | derived, as today: `platform.public-base-url` + `/api/modules` |

@@ -3496,7 +3496,7 @@
     - "kn-dev:acceptance/modules/tests/module-routes.spec.ts"
     - "kn-dev:acceptance/modules/tests/invocation.spec.ts"
   notes: |
-    planned: slice p4/04 (spec written 2026-11-12: actions as `flow-tools` rows of kind `module`, module tasks, module job types, install-scoped settings, the `modules.credential` read capability, one shared breaker per install)
+    planned: slice p4/04
     built: slice p4/04, the calls half (kn-core `core-modules` actions, jobs, tasks, settings, admission, health; `core-flow-runs` module tasks; `vault::module_read`). Not yet in a kn-core release; its black-box cases run in the Phase 4 gate.
     planned: slice p4/06
     planned: slice p4/11
@@ -3519,7 +3519,8 @@
     - "kn-dev:acceptance/modules/tests/module-events.spec.ts"
   notes: |
     finding: dead letters are neither listed nor replayable today.
-    planned: slice p4/05 (spec written 2026-11-12: `subscriptions[]` name `event-types` entries; core's fan-out fills `KN_MODULE_DELIVERIES`, one work consumer per install; dead letters in `event_dead_letter`, replayed by `kn events dead` and by the admin; a module publishes its own `event-types` entries through `POST /api/module-events`)
+    planned: slice p4/05
+    built: slice p4/05 (kn-core `core-modules` subscriptions and event-types contributors, deliveries, dead letters and their replay, the publish route; `kn_core::module_fanout` and `module_deliveries`). Not yet in a kn-core release; its black-box cases run in the Phase 4 gate.
 
 - id: core.modules.ui-bundles
   name: "Module UI bundles and plugins page"
