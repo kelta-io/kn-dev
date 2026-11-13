@@ -167,7 +167,9 @@ async function consent(page: Page, allowDestructive = false): Promise<void> {
   await page.getByTestId('module-plan-review').click();
   const dialog = page.getByTestId('consent-dialog');
   await expect(dialog).toBeVisible();
-  if (allowDestructive) await dialog.getByTestId('consent-allow-destructive').check();
+  // The checkbox exists only when the plan has destructive steps (spec C10).
+  const destructive = dialog.getByTestId('consent-allow-destructive');
+  if (allowDestructive && (await destructive.count()) > 0) await destructive.check();
   await dialog.getByTestId('consent-accept').check();
   await dialog.getByTestId('consent-confirm').click();
 }
@@ -694,7 +696,11 @@ test.describe('P4.09 modules pages: the shell', forSlice('p4/09'), () => {
       const row = page.getByTestId('record-list').getByRole('row').filter({ hasText: 'record.created' });
       await row.getByRole('link').first().click();
       await expect(page).toHaveURL(new RegExp(`/setup/modules/${install.installId}/dead-letters/${deadLetter?.id}$`));
-      await page.getByTestId('dead-letter-replay').click();
+      // A record action is an entry of the record page's More actions menu; its confirm
+      // dialog is `dead-letter-replay` (spec C16).
+      await page.getByRole('button', { name: 'More actions' }).click();
+      await page.getByRole('menuitem', { name: 'Replay' }).click();
+      await expect(page.getByTestId('dead-letter-replay')).toBeVisible();
       await page.getByTestId('dead-letter-replay-confirm').click();
       await expect(page).toHaveURL(new RegExp(`/setup/modules/${install.installId}$`), { timeout: 30_000 });
       await awaitDeadLetters(request, admin, install.installId, 0);
