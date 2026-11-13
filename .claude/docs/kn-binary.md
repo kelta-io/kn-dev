@@ -52,7 +52,7 @@ spec p1/10) runs the edge in front of core and identity:
   (`kn/tests/notify.rs › identity_mail_goes_through_core_to_notify`). Every native call's issuer
   is `{platform.public-base-url}/api/modules`: while that platform setting is blank, native calls
   fail with `MODULE_SIGNING_UNAVAILABLE` (identity's mail retries), so each `notify.rs` case sets it.
-  A serve started before `kn migrate` turns ready only after a restart (D7:
+  A serve started before `kn migrate` needs a restart after it (D7:
   `kn/tests/process.rs › serve_names_kn_migrate_until_migrated`).
 - The realtime socket (spec p2/02): the edge upgrades `/{slug}/ws/realtime` (route
   `realtime.socket`, kind `ws`) after the bearer check and tunnels it to core on the loopback

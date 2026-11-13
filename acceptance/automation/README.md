@@ -45,7 +45,10 @@ p3/10's 11 cases (`tests/email-step.spec.ts`) passed twice on a local all-in-one
 from the slice's kn-core branch and kn-notify v0.4.0, with `MAILPIT_URL` the stack's Mailpit API,
 run with `KN_PHASE=3 KN_SLICES=p3/10`; the record-trigger case skips until p3/07. A run of the whole
 suite on that stack with `KN_SLICES` naming p3/01 to p3/05 and p3/10 passed all 101 selected cases.
-The other slices' cases have not run. The suite is in no gate list yet: the Phase 1 and Phase 2
+From slice p4/07 the email step's tool is `kn-notify.email` and the retention job type
+`kn-notify.email-log.retention` (`support/mail.ts`, `support/retention.ts`): the email-step and
+retention cases passed with `KN_PHASE=4 KN_SLICES=p4/07` on a local all-in-one Phase 4 test stack
+(2026-11-13). The other slices' cases have not run. The suite is in no gate list yet: the Phase 1 and Phase 2
 gates leave later-phase cases out by rule, and this suite is new, so their `cases:` counts are
 unchanged. Slice p3/16 adds it to `acceptance/gate/p3.yaml`.
 

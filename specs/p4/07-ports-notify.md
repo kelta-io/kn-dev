@@ -4,8 +4,9 @@
 > settings, `package.v1`); kelta-io/kn-sdk-rust#81 (v0.32.0: `kn-jose`'s native base, the
 > platform-scope credential test and system calls); kelta-io/kn-core#240, #241, #246, #249 and #250,
 > released in kn-core v0.55.0; kn-notify v2.0.0, kn-identity v0.8.0 and kn-edge v0.9.2; `kn` on them
-> in kn-dev (this spec's implementer PR). Not yet pinned in `distribution.yaml`; the black-box cases
-> typecheck and list and have not run (they need a stack on these releases). §9 → As built.
+> in kn-dev (kelta-io/kn-dev#561). Not yet pinned in `distribution.yaml`. The black-box cases
+> passed on a local all-in-one Phase 4 test stack built from that PR (2026-11-13): `ports.spec.ts`'
+> 25, and `acceptance/automation`'s email-step (12) and retention (10) cases. §9 → As built.
 > Spec reviewed (Craig, 2026-11-11: "Auto-approve everything"; drafted 2026-11-12).
 > Not a security slice in the README's list, but its code PRs touch security paths: kn-core
 > `crates/core-modules/` (the port broker `ports`, the native transport `native` and its signing, the
@@ -393,10 +394,13 @@ the note is the build.
   index, and serve's `module registry seed` then waits for a restart if the registry holds modules
   outside it. A kn-notify package change needs core's replicas restarted. The split stack orders
   `kn-core` after `kn-notify-migrate` (`compose.split.p4.yaml`). So a `kn serve` started on an
-  empty schema stays unready after `kn migrate` until it restarts, and its `module registry seed`
-  says so ("restart it once `kn migrate` has run"): `kn/tests/process.rs ›
-  serve_names_kn_migrate_until_migrated` now checks the notice and the restart (spec p1/02 R13,
-  C16 still hold: 503 and "run `kn migrate`" before, 200 after).
+  empty schema needs a restart after `kn migrate`: `kn/tests/process.rs ›
+  serve_names_kn_migrate_until_migrated` restarts it (spec p1/02 R13, C16 still hold: 503 and
+  "run `kn migrate`" before, 200 after). Its `module registry seed` names the restart ("restart it
+  once `kn migrate` has run") only when it rechecks after migrate registered kn-notify: core's
+  check can pass between migrate's `seed-module-registry` and `seed-notify-module` (seen in CI),
+  and then that process turns ready without kn-notify's content. A kn-core follow-up: the check
+  should also wait for the modules that the distribution's own seeders register.
 - **Native calls need the module issuer** (C15, spec p4/02 C8): core signs a native call with
   `iss` = `{platform.public-base-url}/api/modules`, so while that setting is blank every native
   call fails with `MODULE_SIGNING_UNAVAILABLE`: kn-identity's mail (retried until the setting is
@@ -444,6 +448,10 @@ the note is the build.
   `jti`. Since kn-identity's own notices now reach each case's SMTP server, the `notify.rs` sinks
   run on a thread of their own (a sink on the test's runtime stalled `kn serve`'s shutdown while
   kn-notify was mid-delivery) and each case reads the message with its own subject.
+- **A case fixed on its first run** (2026-11-13, local all-in-one Phase 4 test stack):
+  `acceptance/modules/tests/ports.spec.ts › a module sends mail through kn-notify.send, logged as
+  its own` sent the recipient's address as part of its `idempotencyKey`, and C8's pattern has no
+  `@` (core answered `400 pattern`, as it should). The case now uses the address's local part.
 
 ## Annex A — kn-notify's manifest (`2.0.0`)
 

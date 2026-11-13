@@ -8,7 +8,7 @@
  * cases read kn-notify's email log and make their own templates.
  *
  * Status (2026-11-13): slice p4/07 is built (kn-core v0.55.0, kn-notify v2.0.0, kn-identity v0.8.0);
- * the cases list and typecheck, and none has run yet. The isolation case needs `TENANT_B_*`.
+ * all 25 passed on a local all-in-one Phase 4 test stack. The isolation case needs `TENANT_B_*`.
  *
  * Tokens are never printed: a principal token is used only as a client's bearer.
  */
@@ -588,7 +588,7 @@ test.describe('P4.07 kn-notify on module v2', forSlice('p4/07'), () => {
     try {
       const principal = await principalFor(admin, space);
       const to = freshRecipient();
-      const asked = { port: NOTIFY_SEND, op: 'send', input: sendInput(to, key), idempotencyKey: `welcome-${to}` };
+      const asked = { port: NOTIFY_SEND, op: 'send', input: sendInput(to, key), idempotencyKey: `welcome-${to.split('@')[0]}` };
       const sent = outcomeOf(await callPort(request, principal, asked));
       expect(sent).toMatchObject({ provider: 'kn-notify', outcome: 'output', output: expect.objectContaining({ replayed: false, locale: 'en' }) });
       const id = String((sent.output as Record<string, unknown>).id);
