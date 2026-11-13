@@ -4,6 +4,7 @@
 import type { RecordAction } from '@kn/shell-api';
 import type { Messages } from '@kn/ui';
 import { CollectionDeleteDialog } from '../blocks/pages/collections/actions.tsx';
+import { DeadLetterDiscardDialog, DeadLetterReplayDialog } from '../blocks/pages/modules/deadLetters.tsx';
 import { ProfileCopyAction, ProfileEditAction } from '../blocks/pages/profiles/actions.tsx';
 import { SETUP_MESSAGES } from '../i18n.ts';
 import { CredentialTestRecordDialog } from './credentialTest.tsx';
@@ -83,5 +84,25 @@ export const credentialTestAction: RecordAction & { readonly messages: Messages 
   labelKey: 'core.credentialTest.action',
   visible: ({ permissions }) => permissions.systemPermissions.MANAGE_CREDENTIALS === true,
   Dialog: CredentialTestRecordDialog,
+  messages: SETUP_MESSAGES,
+};
+
+/**
+ * `core.modules.dead-letter-replay` and `core.modules.dead-letter-discard` (kn-dev spec p4/09 C16):
+ * a module's dead letter delivered again, or deleted, after a confirm. Both need `MANAGE_MODULES`.
+ */
+export const deadLetterReplayAction: RecordAction & { readonly messages: Messages } = {
+  key: 'core.modules.dead-letter-replay',
+  labelKey: 'setup.modules.deadLetter.replay',
+  visible: ({ permissions }) => permissions.systemPermissions.MANAGE_MODULES === true,
+  Dialog: DeadLetterReplayDialog,
+  messages: SETUP_MESSAGES,
+};
+
+export const deadLetterDiscardAction: RecordAction & { readonly messages: Messages } = {
+  key: 'core.modules.dead-letter-discard',
+  labelKey: 'setup.modules.deadLetter.discard',
+  visible: ({ permissions }) => permissions.systemPermissions.MANAGE_MODULES === true,
+  Dialog: DeadLetterDiscardDialog,
   messages: SETUP_MESSAGES,
 };

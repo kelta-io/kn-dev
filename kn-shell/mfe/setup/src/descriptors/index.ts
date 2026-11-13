@@ -25,6 +25,16 @@ import { configGitDescriptor } from './config-git.ts';
 import { credentialEditorDescriptor, credentialsTestDescriptor, platformCredentialsDescriptor } from './credentials.ts';
 import { flowDesignerDescriptor, flowRunDescriptor, jobRunsDescriptor } from './flows.ts';
 import {
+  deadLetterDiscardDescriptor,
+  deadLetterReplayDescriptor,
+  moduleContentsDescriptor,
+  moduleHeaderDescriptor,
+  modulePlanDescriptor,
+  moduleResourcesDescriptor,
+  moduleSettingsDescriptor,
+  moduleVersionsDescriptor,
+} from './modules.ts';
+import {
   adminChangesDescriptor,
   collectionBasicsDescriptor,
   collectionCardsDescriptor,
@@ -108,4 +118,13 @@ export const DESCRIPTORS: readonly ComponentDescriptor[] = [
   flowDesignerDescriptor,
   flowRunDescriptor,
   jobRunsDescriptor,
+  // Spec p4/09: the modules pages.
+  moduleVersionsDescriptor,
+  modulePlanDescriptor,
+  moduleHeaderDescriptor,
+  moduleContentsDescriptor,
+  moduleSettingsDescriptor,
+  moduleResourcesDescriptor,
+  deadLetterReplayDescriptor,
+  deadLetterDiscardDescriptor,
 ];

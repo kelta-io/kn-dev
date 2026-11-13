@@ -24,6 +24,16 @@ export interface PrivilegedConfirmProps {
   readonly onDone?: (() => void) | undefined;
   /** Shown under the target, such as a diff. */
   readonly children?: ReactNode;
+  /** A block's own test ids (kn-dev spec p4/09 Annex B); the defaults are `confirm-dialog-*`. */
+  readonly testIds?:
+    | {
+        readonly dialog?: string | undefined;
+        readonly target?: string | undefined;
+        readonly confirm?: string | undefined;
+      }
+    | undefined;
+  /** A refusal the caller words itself, such as a list of blockers; null for the default message. */
+  readonly renderError?: ((error: unknown) => ReactNode | null) | undefined;
 }
 
 type Stage = { readonly kind: 'confirm' } | { readonly kind: 'cascade'; readonly count: number };
@@ -44,6 +54,8 @@ export function PrivilegedConfirm({
   onConfirm,
   onDone,
   children,
+  testIds,
+  renderError,
 }: PrivilegedConfirmProps): ReactNode {
   const t = useT();
   const [stage, setStage] = useState<Stage>({ kind: 'confirm' });
@@ -78,11 +90,16 @@ export function PrivilegedConfirm({
 
   const body = (
     <>
-      <p data-testid="confirm-dialog-target" className="break-words font-medium font-mono text-fg text-sm">
+      <p
+        data-testid={testIds?.target ?? 'confirm-dialog-target'}
+        className="break-words font-medium font-mono text-fg text-sm"
+      >
         {target}
       </p>
       {children}
-      {error === null ? null : (
+      {error === null ? null : (renderError?.(error) ?? null) !== null ? (
+        renderError?.(error)
+      ) : (
         <ErrorMessage
           title={classifyError(error) === 'busy' ? t('blocks.error.busy') : t('blocks.error.title')}
           detail={isApiError(error) ? error.detail : null}
@@ -100,7 +117,8 @@ export function PrivilegedConfirm({
         title={title}
         description={description}
         confirmLabel={label}
-        confirmTestId="confirm-dialog-confirm"
+        confirmTestId={testIds?.confirm ?? 'confirm-dialog-confirm'}
+        testId={testIds?.dialog}
         tone={tone}
         busy={busy}
         onConfirm={() => void run()}
@@ -113,7 +131,8 @@ export function PrivilegedConfirm({
         title={t('blocks.delete.cascadeTitle')}
         description={t('blocks.delete.cascade', { count: stage.kind === 'cascade' ? stage.count : 0 })}
         confirmLabel={label}
-        confirmTestId="confirm-dialog-confirm"
+        confirmTestId={testIds?.confirm ?? 'confirm-dialog-confirm'}
+        testId={testIds?.dialog}
         tone={tone}
         busy={busy}
         onConfirm={() => void run()}

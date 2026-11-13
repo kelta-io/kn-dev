@@ -95,6 +95,22 @@ describe('setup messages', () => {
     expect(SETUP_MESSAGES).toEqual(parsed);
   });
 
+  it("the modules copy fits kn-core's ui-messages key (kn-dev spec p4/09 C1)", () => {
+    // kn-core seeds these as `ui-messages` rows, whose key has no underscore: a server code such as
+    // `TOO_LARGE` is mapped to a key in the block, never spliced into one.
+    const keys = Object.keys(SETUP_MESSAGES).filter((key) => key.startsWith('setup.modules.'));
+    expect(keys.length).toBeGreaterThan(100);
+    expect(keys.filter((key) => !/^[a-z][a-zA-Z0-9]*(\.[a-zA-Z0-9-]+)+$/.test(key))).toEqual([]);
+    // Every modules key the code names, in a `t()` call or in a map of keys, has its message.
+    const named = new Set<string>();
+    for (const file of sourceFiles(SRC)) {
+      for (const match of readFileSync(file, 'utf8').matchAll(/'(setup\.modules\.[A-Za-z0-9.-]+)'/g)) {
+        named.add(match[1] as string);
+      }
+    }
+    expect([...named].filter((key) => !Object.hasOwn(SETUP_MESSAGES, key))).toEqual([]);
+  });
+
   it('plural forms use Intl.PluralRules', () => {
     const t = createTranslate(SETUP_MESSAGES, 'en');
     expect(t('core.resources.count', { count: 0 })).toBe('0 collections');

@@ -25,6 +25,12 @@ import { ComponentSpec } from './pages/components/ComponentSpec.tsx';
 import { DependantsList } from './pages/components/DependantsList.tsx';
 import { SetupDirectory } from './pages/hub/SetupDirectory.tsx';
 import { SetupStats } from './pages/hub/SetupStats.tsx';
+import { ModuleContents } from './pages/modules/ModuleContents.tsx';
+import { ModuleHeader } from './pages/modules/ModuleHeader.tsx';
+import { ModulePlan } from './pages/modules/ModulePlan.tsx';
+import { ModuleResources } from './pages/modules/ModuleResources.tsx';
+import { ModuleSettings } from './pages/modules/ModuleSettings.tsx';
+import { ModuleVersions } from './pages/modules/ModuleVersions.tsx';
 import { Packages } from './pages/packages/Packages.tsx';
 import { ProfileHeader } from './pages/profiles/actions.tsx';
 import { GrantMatrix } from './pages/profiles/GrantMatrix.tsx';
@@ -80,3 +86,11 @@ export const credentialEditorBlock = defineBlock('kn.credential-editor', Credent
 
 // Spec p3/15: the git page.
 export const configGitBlock = defineBlock('kn.config-git', ConfigGit);
+
+// Spec p4/09: the modules pages.
+export const moduleVersionsBlock = defineBlock('kn.module-versions', ModuleVersions);
+export const modulePlanBlock = defineBlock('kn.module-plan', ModulePlan);
+export const moduleHeaderBlock = defineBlock('kn.module-header', ModuleHeader);
+export const moduleContentsBlock = defineBlock('kn.module-contents', ModuleContents);
+export const moduleSettingsBlock = defineBlock('kn.module-settings', ModuleSettings);
+export const moduleResourcesBlock = defineBlock('kn.module-resources', ModuleResources);

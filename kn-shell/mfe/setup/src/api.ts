@@ -32,3 +32,26 @@ export const FLOW_RUNS = 'flow-runs';
 export const FLOW_RUN_STEPS = 'flow-run-steps';
 export const USERS = 'users';
 export const FLOW_RUN_JOB_TYPE = 'flow.run';
+// The modules pages' resources (kn-dev spec p4/09; specs p4/01, p4/03, p4/04, p4/05): the two
+// version stores, a tenant's installs, the plan and apply routes, the health check, the dead-letter
+// replay, and the config item list a package's rows are read through.
+export const MODULE_VERSIONS = 'module-versions';
+export const MODULE_VERSIONS_PATH: `/api/${string}` = '/api/module-versions';
+export const REGISTRY_VERSIONS_PATH: `/api/${string}` = '/api/admin/module-versions';
+export const TENANT_MODULES_PATH: `/api/${string}` = '/api/tenant-modules';
+export const TENANT_MODULE_PLANS = 'tenant-module-plans';
+export const TENANT_MODULE_PLANS_PATH: `/api/${string}` = '/api/tenant-module-plans';
+export const TENANT_MODULE_APPLIES = 'tenant-module-applies';
+export const TENANT_MODULE_APPLIES_PATH: `/api/${string}` = '/api/tenant-module-applies';
+export const TENANT_MODULE_HEALTH_CHECKS = 'tenant-module-health-checks';
+export const TENANT_MODULE_HEALTH_CHECKS_PATH: `/api/${string}` = '/api/tenant-module-health-checks';
+export const TENANT_MODULE_DEAD_LETTERS = 'tenant-module-dead-letters';
+export const TENANT_MODULE_DEAD_LETTERS_PATH: `/api/${string}` = '/api/tenant-module-dead-letters';
+export const TENANT_MODULE_DEAD_LETTER_REPLAYS = 'tenant-module-dead-letter-replays';
+export const TENANT_MODULE_DEAD_LETTER_REPLAYS_PATH: `/api/${string}` = '/api/tenant-module-dead-letter-replays';
+/** The config items of one type (kn-dev spec p2/19): a package's rows by `filter[provenance]`. */
+export const configItemsPath = (type: string): `/api/${string}` =>
+  `/api/admin/config/types/${encodeURIComponent(type)}/items`;
+/** The files of a module version's package the pages read (specs p4/04, p4/06). */
+export const MODULE_ROUTES_FILE = 'module-routes.json';
+export const MODULE_SETTINGS_FILE = 'module-settings.json';

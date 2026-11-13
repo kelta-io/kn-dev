@@ -358,6 +358,90 @@
             "keys": "Escape"
           }
         ],
+        "notes": "A WAI-ARIA alert dialog naming its target as the server returned it (R19); focus returns to the menu.",
+        "pattern": "alertdialog"
+      },
+      "authorPermission": "MANAGE_MODULES",
+      "bundle": "setup",
+      "category": "actions",
+      "codeExport": null,
+      "description": "A record action on a module’s dead letter: confirms with the event type and event id, then deletes the letter and returns to the module.",
+      "displayName": "Discard dead letter",
+      "events": [],
+      "icon": "trash",
+      "key": "core.modules.dead-letter-discard",
+      "placements": [
+        "record-action"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "slots": [],
+      "testIds": {
+        "parts": [
+          {
+            "description": "Confirms the discard.",
+            "id": "dead-letter-discard-confirm"
+          }
+        ],
+        "root": "dead-letter-discard"
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "keyboard": [
+          {
+            "action": "Closes the dialog without a change.",
+            "keys": "Escape"
+          }
+        ],
+        "notes": "A WAI-ARIA alert dialog naming its target as the server returned it (R19); focus returns to the menu.",
+        "pattern": "alertdialog"
+      },
+      "authorPermission": "MANAGE_MODULES",
+      "bundle": "setup",
+      "category": "actions",
+      "codeExport": null,
+      "description": "A record action on a module’s dead letter: confirms with the event type and event id, then delivers the event again and returns to the module.",
+      "displayName": "Replay dead letter",
+      "events": [],
+      "icon": "refresh",
+      "key": "core.modules.dead-letter-replay",
+      "placements": [
+        "record-action"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "slots": [],
+      "testIds": {
+        "parts": [
+          {
+            "description": "Confirms the replay.",
+            "id": "dead-letter-replay-confirm"
+          },
+          {
+            "description": "Why the replay was refused.",
+            "id": "dead-letter-replay-error"
+          }
+        ],
+        "root": "dead-letter-replay"
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "keyboard": [
+          {
+            "action": "Closes the dialog without a change.",
+            "keys": "Escape"
+          }
+        ],
         "notes": "A WAI-ARIA dialog with a labelled form.",
         "pattern": "dialog"
       },
@@ -4990,6 +5074,732 @@
           }
         ],
         "root": "menu-tree"
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "keyboard": [],
+        "notes": "A titled region holding a list; loading, empty and error states are distinct.",
+        "pattern": "none"
+      },
+      "authorPermission": "MANAGE_MODULES",
+      "bundle": "setup",
+      "category": "setup",
+      "codeExport": null,
+      "description": "One section of what a module version declares, from its manifest and package: access, actions, jobs, subscriptions, events, routes, ports, extensions, UI or files.",
+      "displayName": "Module contents",
+      "events": [],
+      "icon": "list",
+      "key": "kn.module-contents",
+      "placements": [
+        "view"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "install": {
+            "description": "An install's id: the section is of the version it runs. A route binds it.",
+            "title": "Install",
+            "type": "string",
+            "x-kn-bindable": true,
+            "x-kn-order": 2
+          },
+          "scope": {
+            "default": "tenant",
+            "description": "Where `version` is read: the tenant’s versions, or the platform registry.",
+            "enum": [
+              "tenant",
+              "platform"
+            ],
+            "title": "Scope",
+            "type": "string",
+            "x-kn-order": 4
+          },
+          "section": {
+            "enum": [
+              "access",
+              "actions",
+              "jobs",
+              "subscriptions",
+              "events",
+              "routes",
+              "ports",
+              "extensions",
+              "ui",
+              "files"
+            ],
+            "title": "Section",
+            "type": "string",
+            "x-kn-order": 1
+          },
+          "version": {
+            "description": "A module version's id, instead of an install. A route binds it.",
+            "title": "Version",
+            "type": "string",
+            "x-kn-bindable": true,
+            "x-kn-order": 3
+          }
+        },
+        "required": [
+          "section"
+        ],
+        "type": "object"
+      },
+      "slots": [],
+      "testIds": {
+        "parts": [
+          {
+            "description": "The section. An entry adds `-<key>`; `-empty` is shown when the version declares nothing for the section.",
+            "id": "module-contents-{section}"
+          },
+          {
+            "description": "A route's public URL.",
+            "id": "module-route-url-{key}"
+          }
+        ],
+        "root": null
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "keyboard": [
+          {
+            "action": "Moves through the actions.",
+            "keys": "Tab"
+          }
+        ],
+        "notes": "The status is a badge with text; a health answer and a refusal are announced; enable and disable confirm in an alert dialog naming the module.",
+        "pattern": "none"
+      },
+      "authorPermission": "MANAGE_MODULES",
+      "bundle": "setup",
+      "category": "setup",
+      "codeExport": null,
+      "description": "An installed module’s name, version, status and last error, with Disable, Enable, Check health, Upgrade and Uninstall. Re-reads the install while a lifecycle notice is undelivered.",
+      "displayName": "Module header",
+      "events": [],
+      "icon": "puzzle",
+      "key": "kn.module-header",
+      "placements": [
+        "view"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "install": {
+            "description": "The install's id; a route binds it.",
+            "title": "Install",
+            "type": "string",
+            "x-kn-bindable": true,
+            "x-kn-order": 1
+          },
+          "routes": {
+            "additionalProperties": false,
+            "description": "The routes the block opens, by name.",
+            "properties": {
+              "list": {
+                "description": "The modules list.",
+                "title": "List route",
+                "type": "string",
+                "x-kn-order": 3,
+                "x-kn-ref": {
+                  "by": "key",
+                  "onDelete": "restrict",
+                  "scope": "tenant",
+                  "type": "ui-routes"
+                }
+              },
+              "uninstall": {
+                "description": "Opened with `{id}`.",
+                "title": "Uninstall plan route",
+                "type": "string",
+                "x-kn-order": 2,
+                "x-kn-ref": {
+                  "by": "key",
+                  "onDelete": "restrict",
+                  "scope": "tenant",
+                  "type": "ui-routes"
+                }
+              },
+              "upgrade": {
+                "description": "Opened with `{id, version}` for the chosen version.",
+                "title": "Upgrade plan route",
+                "type": "string",
+                "x-kn-order": 1,
+                "x-kn-ref": {
+                  "by": "key",
+                  "onDelete": "restrict",
+                  "scope": "tenant",
+                  "type": "ui-routes"
+                }
+              }
+            },
+            "title": "Routes",
+            "type": "object",
+            "x-kn-order": 2
+          }
+        },
+        "required": [
+          "install"
+        ],
+        "type": "object"
+      },
+      "slots": [],
+      "testIds": {
+        "parts": [
+          {
+            "description": "Checks the module’s health.",
+            "id": "module-check-health"
+          },
+          {
+            "description": "Disables the module after a confirm.",
+            "id": "module-disable"
+          },
+          {
+            "description": "Enables the module, or retries a failed install, after a confirm.",
+            "id": "module-enable"
+          },
+          {
+            "description": "Shown while the module is degraded.",
+            "id": "module-health"
+          },
+          {
+            "description": "The health check’s answer.",
+            "id": "module-health-result"
+          },
+          {
+            "description": "Why the install failed or is degraded.",
+            "id": "module-last-error"
+          },
+          {
+            "description": "The install's status.",
+            "id": "module-status"
+          },
+          {
+            "description": "Confirms the enable or disable.",
+            "id": "module-toggle-confirm"
+          },
+          {
+            "description": "The enable or disable confirmation.",
+            "id": "module-toggle-dialog"
+          },
+          {
+            "description": "Why the change was refused, with its blockers.",
+            "id": "module-toggle-error"
+          },
+          {
+            "description": "The module, as the server named it.",
+            "id": "module-toggle-target"
+          },
+          {
+            "description": "Opens the uninstall plan.",
+            "id": "module-uninstall"
+          },
+          {
+            "description": "Lists the versions above the installed one.",
+            "id": "module-upgrade"
+          },
+          {
+            "description": "Shown with no higher version.",
+            "id": "module-upgrade-none"
+          },
+          {
+            "description": "Opens the upgrade plan to that version.",
+            "id": "module-upgrade-{versionId}"
+          }
+        ],
+        "root": "module-header"
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "keyboard": [
+          {
+            "action": "Moves through the plan and, in the dialog, its checkboxes and buttons.",
+            "keys": "Tab"
+          },
+          {
+            "action": "Closes the consent dialog without a change.",
+            "keys": "Escape"
+          }
+        ],
+        "notes": "Each section is a labelled region; the consent dialog traps focus, names its target as text, and its confirm is disabled until the consent checkbox is checked.",
+        "pattern": "dialog"
+      },
+      "authorPermission": "MANAGE_MODULES",
+      "bundle": "setup",
+      "category": "setup",
+      "codeExport": null,
+      "description": "Plans an install, an upgrade or an uninstall and shows every section of the plan as the server stated it. Applies it only through a consent dialog that names the module and sends the reviewed digest.",
+      "displayName": "Module plan",
+      "events": [],
+      "icon": "shield",
+      "key": "kn.module-plan",
+      "placements": [
+        "view"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "install": {
+            "description": "The install to upgrade or uninstall; a route binds it.",
+            "title": "Install",
+            "type": "string",
+            "x-kn-bindable": true,
+            "x-kn-order": 3
+          },
+          "operation": {
+            "description": "What is planned; a route binds it to a literal parameter.",
+            "enum": [
+              "install",
+              "upgrade",
+              "uninstall"
+            ],
+            "title": "Operation",
+            "type": "string",
+            "x-kn-bindable": true,
+            "x-kn-order": 1
+          },
+          "routes": {
+            "additionalProperties": false,
+            "description": "The routes the block opens, by name.",
+            "properties": {
+              "done": {
+                "description": "Opened with `{id}` after an install or an upgrade.",
+                "title": "Module route",
+                "type": "string",
+                "x-kn-order": 1,
+                "x-kn-ref": {
+                  "by": "key",
+                  "onDelete": "restrict",
+                  "scope": "tenant",
+                  "type": "ui-routes"
+                }
+              },
+              "list": {
+                "description": "Opened after an uninstall.",
+                "title": "List route",
+                "type": "string",
+                "x-kn-order": 2,
+                "x-kn-ref": {
+                  "by": "key",
+                  "onDelete": "restrict",
+                  "scope": "tenant",
+                  "type": "ui-routes"
+                }
+              }
+            },
+            "title": "Routes",
+            "type": "object",
+            "x-kn-order": 4
+          },
+          "version": {
+            "description": "The module version to install or upgrade to; a route binds it.",
+            "title": "Version",
+            "type": "string",
+            "x-kn-bindable": true,
+            "x-kn-order": 2
+          }
+        },
+        "required": [
+          "operation"
+        ],
+        "type": "object"
+      },
+      "slots": [],
+      "testIds": {
+        "parts": [
+          {
+            "description": "The consent checkbox; never checked by default.",
+            "id": "consent-accept"
+          },
+          {
+            "description": "Allows the destructive steps.",
+            "id": "consent-allow-destructive"
+          },
+          {
+            "description": "Closes the dialog without a change.",
+            "id": "consent-cancel"
+          },
+          {
+            "description": "Applies the reviewed plan.",
+            "id": "consent-confirm"
+          },
+          {
+            "description": "The consent dialog.",
+            "id": "consent-dialog"
+          },
+          {
+            "description": "Why the apply was refused.",
+            "id": "consent-error"
+          },
+          {
+            "description": "The module and version, as the server named them.",
+            "id": "consent-target"
+          },
+          {
+            "description": "One blocker.",
+            "id": "module-plan-blocker-{code}"
+          },
+          {
+            "description": "The blockers.",
+            "id": "module-plan-blockers"
+          },
+          {
+            "description": "The capabilities the module adds.",
+            "id": "module-plan-capabilities"
+          },
+          {
+            "description": "Says the plan changed since it was reviewed.",
+            "id": "module-plan-changed"
+          },
+          {
+            "description": "The credentials the module reads.",
+            "id": "module-plan-credentials"
+          },
+          {
+            "description": "The destructive steps.",
+            "id": "module-plan-destructive"
+          },
+          {
+            "description": "The hosts the module may call.",
+            "id": "module-plan-egress"
+          },
+          {
+            "description": "Says nothing would change.",
+            "id": "module-plan-empty"
+          },
+          {
+            "description": "Why the plan failed.",
+            "id": "module-plan-error"
+          },
+          {
+            "description": "The access the module gets.",
+            "id": "module-plan-grants"
+          },
+          {
+            "description": "The package steps, and the rows kept.",
+            "id": "module-plan-package"
+          },
+          {
+            "description": "On an uninstall: removes the module's data.",
+            "id": "module-plan-remove-data"
+          },
+          {
+            "description": "The ports the module requires.",
+            "id": "module-plan-requires"
+          },
+          {
+            "description": "Opens the consent dialog; disabled while the plan is blocked.",
+            "id": "module-plan-review"
+          },
+          {
+            "description": "The routes the module serves.",
+            "id": "module-plan-routes"
+          },
+          {
+            "description": "The module's settings.",
+            "id": "module-plan-settings"
+          },
+          {
+            "description": "The module, its versions, source, base URL and author.",
+            "id": "module-plan-summary"
+          },
+          {
+            "description": "How the module's UI runs, and its disclosure.",
+            "id": "module-plan-ui"
+          },
+          {
+            "description": "One warning.",
+            "id": "module-plan-warning-{code}"
+          },
+          {
+            "description": "The warnings.",
+            "id": "module-plan-warnings"
+          },
+          {
+            "description": "What an upgrade widens.",
+            "id": "module-plan-widened"
+          }
+        ],
+        "root": "module-plan"
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "keyboard": [
+          {
+            "action": "Moves through the rows and their links.",
+            "keys": "Tab"
+          }
+        ],
+        "notes": "A labelled table; loading, empty and error states are distinct.",
+        "pattern": "table"
+      },
+      "authorPermission": "MANAGE_MODULES",
+      "bundle": "setup",
+      "category": "setup",
+      "codeExport": null,
+      "description": "The configuration rows an installed module’s package wrote, by type and key, each with whether the module created or adopted it and whether the tenant changed it.",
+      "displayName": "Module resources",
+      "events": [],
+      "icon": "box",
+      "key": "kn.module-resources",
+      "placements": [
+        "view"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "install": {
+            "description": "The install's id; a route binds it.",
+            "title": "Install",
+            "type": "string",
+            "x-kn-bindable": true,
+            "x-kn-order": 1
+          },
+          "routes": {
+            "additionalProperties": false,
+            "description": "The routes the block opens, by name.",
+            "properties": {
+              "item": {
+                "description": "Opened with `{type, key}` from a row.",
+                "title": "Item route",
+                "type": "string",
+                "x-kn-order": 1,
+                "x-kn-ref": {
+                  "by": "key",
+                  "onDelete": "restrict",
+                  "scope": "tenant",
+                  "type": "ui-routes"
+                }
+              }
+            },
+            "title": "Routes",
+            "type": "object",
+            "x-kn-order": 2
+          }
+        },
+        "required": [
+          "install"
+        ],
+        "type": "object"
+      },
+      "slots": [],
+      "testIds": {
+        "parts": [
+          {
+            "description": "One row, `<type>-<key>`. `-ownership` says whether the module created or adopted it; `-modified` shows when the tenant changed it.",
+            "id": "module-resource-{row}"
+          },
+          {
+            "description": "Shown when the package wrote no row.",
+            "id": "module-resources-empty"
+          }
+        ],
+        "root": "module-resources"
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "keyboard": [
+          {
+            "action": "Moves through the controls and Save.",
+            "keys": "Tab"
+          }
+        ],
+        "notes": "Every control is labelled from its definition; a refusal is an alert at its setting.",
+        "pattern": "form"
+      },
+      "authorPermission": "MANAGE_MODULES",
+      "bundle": "setup",
+      "category": "setup",
+      "codeExport": null,
+      "description": "The settings an installed module defines, each with a control from its schema, the install’s value or the default, and the resolved values. Save sends the whole settings object.",
+      "displayName": "Module settings",
+      "events": [],
+      "icon": "settings",
+      "key": "kn.module-settings",
+      "placements": [
+        "view"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "install": {
+            "description": "The install's id; a route binds it.",
+            "title": "Install",
+            "type": "string",
+            "x-kn-bindable": true,
+            "x-kn-order": 1
+          }
+        },
+        "required": [
+          "install"
+        ],
+        "type": "object"
+      },
+      "slots": [],
+      "testIds": {
+        "parts": [
+          {
+            "description": "Why a setting was refused.",
+            "id": "module-setting-error-{key}"
+          },
+          {
+            "description": "One setting and its control.",
+            "id": "module-setting-{key}"
+          },
+          {
+            "description": "Shown when the module defines no setting.",
+            "id": "module-settings-empty"
+          },
+          {
+            "description": "Saves the settings.",
+            "id": "module-settings-save"
+          },
+          {
+            "description": "Says the settings were saved.",
+            "id": "module-settings-saved"
+          }
+        ],
+        "root": "module-settings"
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "keyboard": [
+          {
+            "action": "Moves through the form, the versions and their actions; Enter in the form fetches.",
+            "keys": "Tab"
+          }
+        ],
+        "notes": "A labelled form above a list per module; a refusal is an alert at its field; every change confirms in an alert dialog naming the version.",
+        "pattern": "none"
+      },
+      "authorPermission": "MANAGE_MODULES",
+      "bundle": "setup",
+      "category": "setup",
+      "codeExport": null,
+      "description": "The module versions of the tenant (its own and the registry’s) or of the platform registry, grouped by module, newest first. Fetches or registers a version by its manifest URL; installs, upgrades, deletes, withdraws and restores a version after a confirm.",
+      "displayName": "Module versions",
+      "events": [],
+      "icon": "puzzle",
+      "key": "kn.module-versions",
+      "placements": [
+        "view"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "routes": {
+            "additionalProperties": false,
+            "description": "The routes the block opens, by name.",
+            "properties": {
+              "install": {
+                "description": "Opened with `{version}` for a version the tenant has not installed.",
+                "title": "Install plan route",
+                "type": "string",
+                "x-kn-order": 1,
+                "x-kn-ref": {
+                  "by": "key",
+                  "onDelete": "restrict",
+                  "scope": "tenant",
+                  "type": "ui-routes"
+                }
+              },
+              "upgrade": {
+                "description": "Opened with `{id, version}` for a version above the installed one.",
+                "title": "Upgrade plan route",
+                "type": "string",
+                "x-kn-order": 2,
+                "x-kn-ref": {
+                  "by": "key",
+                  "onDelete": "restrict",
+                  "scope": "tenant",
+                  "type": "ui-routes"
+                }
+              },
+              "version": {
+                "description": "Opened with `{id}` from a registry version.",
+                "title": "Version route",
+                "type": "string",
+                "x-kn-order": 3,
+                "x-kn-ref": {
+                  "by": "key",
+                  "onDelete": "restrict",
+                  "scope": "tenant",
+                  "type": "ui-routes"
+                }
+              }
+            },
+            "title": "Routes",
+            "type": "object",
+            "x-kn-order": 2
+          },
+          "scope": {
+            "description": "`tenant`: the versions the tenant may install. `platform`: the registry, which answers only a platform admin.",
+            "enum": [
+              "tenant",
+              "platform"
+            ],
+            "title": "Scope",
+            "type": "string",
+            "x-kn-order": 1
+          }
+        },
+        "required": [
+          "scope"
+        ],
+        "type": "object"
+      },
+      "slots": [],
+      "testIds": {
+        "parts": [
+          {
+            "description": "The versions of one module.",
+            "id": "module-group-{moduleId}"
+          },
+          {
+            "description": "Confirms a delete, a withdraw or a restore.",
+            "id": "module-version-confirm"
+          },
+          {
+            "description": "One version. Its controls add a suffix: `-install`, `-upgrade`, `-installed`, `-delete`, `-withdraw`, `-restore`, `-withdrawn`.",
+            "id": "module-version-{versionId}"
+          },
+          {
+            "description": "What a registered version's UI can reach, as the server wrote it.",
+            "id": "module-versions-disclosure"
+          },
+          {
+            "description": "Shown with no version.",
+            "id": "module-versions-empty"
+          },
+          {
+            "description": "Fetches or registers the version.",
+            "id": "module-versions-fetch"
+          },
+          {
+            "description": "Why the fetch was refused.",
+            "id": "module-versions-fetch-error"
+          },
+          {
+            "description": "The manifest's optional digest.",
+            "id": "module-versions-sha256"
+          },
+          {
+            "description": "The manifest's URL.",
+            "id": "module-versions-url"
+          }
+        ],
+        "root": "module-versions"
       },
       "version": "1.0.0"
     },

@@ -278,5 +278,45 @@
     "kind": "block",
     "entry": "src/blocks/flows/index.ts",
     "export": "jobRunsBlock"
+  },
+  "kn.module-versions": {
+    "kind": "block",
+    "entry": "src/blocks/index.ts",
+    "export": "moduleVersionsBlock"
+  },
+  "kn.module-plan": {
+    "kind": "block",
+    "entry": "src/blocks/index.ts",
+    "export": "modulePlanBlock"
+  },
+  "kn.module-header": {
+    "kind": "block",
+    "entry": "src/blocks/index.ts",
+    "export": "moduleHeaderBlock"
+  },
+  "kn.module-contents": {
+    "kind": "block",
+    "entry": "src/blocks/index.ts",
+    "export": "moduleContentsBlock"
+  },
+  "kn.module-settings": {
+    "kind": "block",
+    "entry": "src/blocks/index.ts",
+    "export": "moduleSettingsBlock"
+  },
+  "kn.module-resources": {
+    "kind": "block",
+    "entry": "src/blocks/index.ts",
+    "export": "moduleResourcesBlock"
+  },
+  "core.modules.dead-letter-replay": {
+    "kind": "action",
+    "entry": "src/core/actions.ts",
+    "export": "deadLetterReplayAction"
+  },
+  "core.modules.dead-letter-discard": {
+    "kind": "action",
+    "entry": "src/core/actions.ts",
+    "export": "deadLetterDiscardAction"
   }
 }

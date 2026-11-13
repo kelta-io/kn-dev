@@ -536,6 +536,214 @@
   },
   {
     "events": [],
+    "key": "kn.module-contents",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "install": {
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "scope": {
+          "default": "tenant",
+          "enum": [
+            "tenant",
+            "platform"
+          ],
+          "type": "string"
+        },
+        "section": {
+          "enum": [
+            "access",
+            "actions",
+            "jobs",
+            "subscriptions",
+            "events",
+            "routes",
+            "ports",
+            "extensions",
+            "ui",
+            "files"
+          ],
+          "type": "string"
+        },
+        "version": {
+          "type": "string",
+          "x-kn-bindable": true
+        }
+      },
+      "required": [
+        "section"
+      ],
+      "type": "object"
+    },
+    "slots": [],
+    "version": "1.0.0"
+  },
+  {
+    "events": [],
+    "key": "kn.module-header",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "install": {
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "routes": {
+          "additionalProperties": false,
+          "properties": {
+            "list": {
+              "type": "string"
+            },
+            "uninstall": {
+              "type": "string"
+            },
+            "upgrade": {
+              "type": "string"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "required": [
+        "install"
+      ],
+      "type": "object"
+    },
+    "slots": [],
+    "version": "1.0.0"
+  },
+  {
+    "events": [],
+    "key": "kn.module-plan",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "install": {
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "operation": {
+          "enum": [
+            "install",
+            "upgrade",
+            "uninstall"
+          ],
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "routes": {
+          "additionalProperties": false,
+          "properties": {
+            "done": {
+              "type": "string"
+            },
+            "list": {
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
+        "version": {
+          "type": "string",
+          "x-kn-bindable": true
+        }
+      },
+      "required": [
+        "operation"
+      ],
+      "type": "object"
+    },
+    "slots": [],
+    "version": "1.0.0"
+  },
+  {
+    "events": [],
+    "key": "kn.module-resources",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "install": {
+          "type": "string",
+          "x-kn-bindable": true
+        },
+        "routes": {
+          "additionalProperties": false,
+          "properties": {
+            "item": {
+              "type": "string"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "required": [
+        "install"
+      ],
+      "type": "object"
+    },
+    "slots": [],
+    "version": "1.0.0"
+  },
+  {
+    "events": [],
+    "key": "kn.module-settings",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "install": {
+          "type": "string",
+          "x-kn-bindable": true
+        }
+      },
+      "required": [
+        "install"
+      ],
+      "type": "object"
+    },
+    "slots": [],
+    "version": "1.0.0"
+  },
+  {
+    "events": [],
+    "key": "kn.module-versions",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "routes": {
+          "additionalProperties": false,
+          "properties": {
+            "install": {
+              "type": "string"
+            },
+            "upgrade": {
+              "type": "string"
+            },
+            "version": {
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
+        "scope": {
+          "enum": [
+            "tenant",
+            "platform"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "scope"
+      ],
+      "type": "object"
+    },
+    "slots": [],
+    "version": "1.0.0"
+  },
+  {
+    "events": [],
     "key": "kn.outlet",
     "props": {
       "additionalProperties": false,
