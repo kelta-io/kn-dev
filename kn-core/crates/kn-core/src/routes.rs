@@ -229,6 +229,7 @@ fn table(routes: Routes<CoreState>) -> Routes<CoreState> {
     let routes = core_modules::health_api::add(routes);
     let routes = core_modules::dead_api::add(routes);
     let routes = core_modules::publish::add(routes);
+    let routes = core_modules::ports::add(routes);
     let routes = core_modules::tasks_api::add(routes);
     let routes = crate::module_signing::add(routes);
     let routes = crate::module_routes::add(routes);

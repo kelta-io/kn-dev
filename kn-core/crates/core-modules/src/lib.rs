@@ -15,6 +15,7 @@
 //! - Spec p4/06: the routes file's checks at fetch ([`package`]), the routes contributor
 //!   ([`contributors::routes`]) and the table of an install's derived routes ([`routes`]); the
 //!   route call ([`call::RouteCall`]) and what a module's answer becomes ([`route_answer`]).
+//! - Spec p4/07: the port broker and `POST /{slug}/api/port-calls` ([`ports`]).
 
 pub mod actions;
 pub mod admission;
@@ -35,6 +36,7 @@ pub mod metrics;
 pub mod module_settings;
 pub mod package;
 pub mod plan;
+pub mod ports;
 pub mod principals;
 pub mod publish;
 pub mod ring;

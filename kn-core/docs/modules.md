@@ -597,6 +597,74 @@ root run id or the request's id, `timestamp` `occurredAt` or now. The answer is 
 `Location`. A repeat with the same id is the same message, which the stream's duplicate window
 drops.
 
+## Ports and the broker (kn-dev spec p4/07)
+
+A module **provides** a port in its manifest (`provides`: the port, its version and its
+operations, each with a `runtime` and an optional `timeoutMs`) and **requires** one in
+`requires`. A port is named in its provider's namespace (`<module id>.<name>`), so a tenant has at
+most one provider of a port: the tenant's install of that module, or, for a namespace starting
+`kn-`, the distribution version of that module (C4, C10). Nothing registers a provider: the broker
+(`core_modules::ports`) reads it per call, so a disable or an upgrade on one replica holds for the
+next call on every replica (rule 3 without a registry).
+
+**The public route** `POST /{slug}/api/port-calls` (route `core.port-calls`, `ports::add`, C8)
+runs as an install's principal. The checks run in order, and none calls anything: the caller is
+the `SERVICE` principal of an install (`403 FORBIDDEN`); the install is `active` (`409
+MODULE_NOT_ACTIVE`); the body (`port`, `op`, `input` an object, optional `idempotencyKey` and
+`timeoutMs` 100–30000; `400` at the member's pointer, `input` over `modules.ports.max-payload-bytes`
+is `400 maxBytes`); the port is in the `requires` of the install's **last apply** (the consent
+the admin gave, stored as `tenant_module_apply.requires`, never the manifest alone: `403
+PORT_NOT_DECLARED`); the install's rate, `modules.ports.max-calls-per-minute`
+(`tenant_module_budget.port_calls`, `429 RATE_LIMIT_EXCEEDED` with `Retry-After`). Then the
+provider is found (`ports::find`, one short `TenantTx` for an install's provider or one platform
+read for a distribution provider) and called. The answer is `201` of type `port-calls` with
+`Cache-Control: no-store` and no `Location`: `id` the `callId`, `port`, `op`, `version`,
+`provider`, `outcome` (`output` or `error`), `output`, `error` and `durationMs`.
+
+**The provider** (`ports::choose`, C10). `503 PORT_PROVIDER_UNAVAILABLE` with `meta.reason`:
+`no-provider` (no install of the namespace's module, its version does not provide the port at the
+caller's version, or a distribution version of a `kn-` namespace is missing), `not-active`,
+`degraded` (the breaker is open; `Retry-After` from `retry_at`), `not-deployed` (a native
+provider, or an `http` operation of a distribution module: neither has an install to call yet)
+and `unreachable`. An operation the provider does not offer is `422 PORT_OPERATION_UNKNOWN`
+(`meta.op`). The tenant's provider is never searched in another tenant.
+
+**The dispatch seam.** `ports::Provider` holds a `ports::Transport`: `Http(InstallCall)` for an
+install's operation, `Native { module_id }` for a native one. `ports::dispatch` sends `Http` with
+the module call client (`call::CallClient`, `CallKind::Provides`) and answers `Native` with
+`not-deployed` until the native transport (spec p4/07 C15–C17) lands.
+
+**What the provider gets** (C7). `POST {baseUrl}/ports/{port}/{op}` signed with the `module-call`
+ring, `Kn-Access-Token` the **provider install's own** principal token (never the caller's),
+`Idempotency-Key` the `callId`, `traceparent` when the request had a valid one, and the assertion's
+`caller` claim `{sub: <caller principal>, user_type: "SERVICE", source: "port"}` (kn-jose
+`SOURCE_PORT`). The body is `port-call.v1`: `callId`, `port`, `version` (the caller's required
+version), `op`, `input` (the caller's bytes, verbatim), `caller` (`{module, tier, tenantModule}`)
+and `timeoutMs`.
+
+**Idempotency** (C11). With `idempotencyKey`, `callId` is the UUIDv5
+(`5fe5ef97-380a-4c88-8200-b3f11752057a`) of the tenant id, the caller (`tenant-module:<id>` or
+`module:<id>`), the port, the operation and the key, each followed by a newline (`ports::call_id`;
+kn-protocol `port-call-vectors.json`). Without it, a new UUIDv7. Core never retries a port call.
+
+**The answer** (`ports::answer`, C12). A `200` of exactly `{"output": {…}}` or `{"error": {"name",
+"cause"?}}` within the payload cap is the outcome. The deadline (the least of the operation's
+`timeoutMs`, default 10 s, and the caller's) is `504 PORT_TIMEOUT`, enforced by `kn_egress::Limits`
+and an outer timer; a connection, TLS or blocked failure, no principal token, and the provider's
+`502`, `503` or `504` are `503 PORT_PROVIDER_UNAVAILABLE` `unreachable`; any other status is `502
+PORT_ANSWER_INVALID` with `meta.status`, and a body of neither shape or over the cap is `502` with
+`meta.reason` `shape` or `too-large`. The breaker counts the call as spec p4/04 C29 says.
+
+**Settings** (C13; platform scope, guard settings): `modules.ports.max-calls-per-minute` (1–60000,
+default 600) and `modules.ports.max-payload-bytes` (1024–4194304, default 262144; the input and the
+answer each). The route's edge limits allow the largest payload and the longest deadline
+(`maxBodyBytes` 4259840, `readMs` 35000).
+
+**Bodies are never logged.** `input` and `output` are `ports::Sensitive<Bytes>` from parse to send
+(no `Debug`, `Display` or `Serialize`), and `call::Body`'s `Debug` prints only its length. Each call
+and each refusal is counted in `kn.module.port_calls{caller_kind, outcome}` and timed in
+`kn.module.call.duration{kind="port"}`; a refusal logs its code and reason only.
+
 ## Module UI (kn-dev spec p4/08)
 
 A registered (platform registry) version may ship a UI bundle: blocks and record actions the

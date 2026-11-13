@@ -46,4 +46,5 @@ default-filter = '''
       | test(routes::tests::)
       | test(=tests::published_config_schemas_are_generated)
       | binary(metadata_docs) | binary(events_doc)))
+  | (package(core-settings) & test(seed::tests::))
 '''

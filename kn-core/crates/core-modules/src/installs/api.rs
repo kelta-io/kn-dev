@@ -1720,6 +1720,11 @@ async fn apply_in(
         egress: consent.get("egress").unwrap_or(&empty),
         credentials: consent.get("credentials").unwrap_or(&empty),
         capabilities: &capabilities(consent),
+        requires: &if request.operation == Operation::Uninstall {
+            json!([])
+        } else {
+            requires(consent)
+        },
         counts: &assembled.counts,
         actor: actor_id,
         request_id: correlation,
@@ -1809,6 +1814,20 @@ fn capabilities(consent: &Value) -> Value {
             .into_iter()
             .flatten()
             .map(|c| json!({"kind": c.get("kind"), "key": c.get("key")}))
+            .collect::<Vec<_>>()
+    )
+}
+
+/// The consent's required ports as the apply stores them (kn-dev spec p4/07 C8): `{port, version,
+/// optional}` each, so a port call is admitted by what the admin consented to.
+fn requires(consent: &Value) -> Value {
+    json!(
+        consent
+            .get("requires")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .map(|r| json!({"port": r.get("port"), "version": r.get("version"), "optional": r.get("optional")}))
             .collect::<Vec<_>>()
     )
 }

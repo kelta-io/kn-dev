@@ -131,6 +131,28 @@ A module that stops answering opens its breaker: deliveries wait until `retryAt`
 and are not spent meanwhile. A durable that a removed install left behind is deleted at the next
 start (startup task `module delivery consumers`).
 
+## A port call that fails
+
+A module's `POST /<slug>/api/port-calls` (kn-dev spec p4/07; [`../modules.md`](../modules.md) →
+Ports and the broker) answers an error document whose `code` and `meta` say why. No log line holds
+the input or the output.
+
+| Answer | Look at |
+|---|---|
+| `403 PORT_NOT_DECLARED` | The caller's last apply does not require `meta.port`. Upgrade or re-apply the caller with the port in its manifest's `requires`, and consent. |
+| `503 PORT_PROVIDER_UNAVAILABLE` `no-provider` | The tenant has no install of the port's module, or its version provides an older port version. Install or upgrade the provider. |
+| `… not-active` | The provider install is disabled or not `active`. Enable it. |
+| `… degraded` | The provider's breaker is open: see A degraded install above. `Retry-After` says when. |
+| `… unreachable` | The provider could not be reached, or answered `502`/`503`/`504`. Check its health and `kn.module.call.duration{kind="port"}`. |
+| `… not-deployed` | A native provider: its transport is not in this build or not configured. |
+| `422 PORT_OPERATION_UNKNOWN` | The provider's version has no `meta.op` for the port. |
+| `504 PORT_TIMEOUT` | The provider did not answer within the least of the operation's and the caller's `timeoutMs`. |
+| `502 PORT_ANSWER_INVALID` | The provider answered another status (`meta.status`) or a body of neither shape (`meta.reason`). Fix the provider. |
+| `429 RATE_LIMIT_EXCEEDED` | The caller passed `modules.ports.max-calls-per-minute`. |
+
+`kn.module.port_calls{caller_kind, outcome}` counts every call and refusal by outcome. A caller that
+retries should send `idempotencyKey`, so the provider sees one `Idempotency-Key` for the repeats.
+
 ## A distribution module changed
 
 Core reads distribution modules outside its own index (kn-notify's, registered by kn-notify's

@@ -132,13 +132,23 @@ pub struct Install<'a> {
     pub base_url: &'a str,
 }
 
-/// A body and its type.
-#[derive(Clone, Debug)]
+/// A body and its type. Its `Debug` shows the type and the length, never the bytes: a port
+/// call's body carries the caller's data (kn-dev spec p4/07 C6).
+#[derive(Clone)]
 pub struct Body<'a> {
     /// `Content-Type`.
     pub content_type: &'a str,
     /// The bytes as sent.
     pub bytes: Bytes,
+}
+
+impl std::fmt::Debug for Body<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Body")
+            .field("content_type", &self.content_type)
+            .field("len", &self.bytes.len())
+            .finish()
+    }
 }
 
 /// One call.

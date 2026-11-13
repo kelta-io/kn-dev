@@ -495,6 +495,11 @@ pub mod platform {
     const DELETE: &str = "DELETE FROM module_version WHERE id = $1";
     const DISTRIBUTION: &str = "SELECT id, module_id, version FROM module_version \
          WHERE origin = 'distribution' AND NOT withdrawn";
+    const DISTRIBUTION_OF: &str = concat!(
+        "SELECT ",
+        columns!("true"),
+        " FROM module_version WHERE module_id = $1 AND origin = 'distribution' AND NOT withdrawn"
+    );
 
     /// The version `module_id` `version`.
     pub async fn find(
@@ -659,6 +664,26 @@ pub mod platform {
     /// The distribution versions not withdrawn: (id, module id, version).
     pub async fn distribution(tx: &mut PlatformTx<'_>) -> Result<Vec<(Uuid, String, String)>, sqlx::Error> {
         sqlx::query_as(DISTRIBUTION).fetch_all(tx.conn()).await
+    }
+
+    /// The non-withdrawn distribution version of `module_id`, with its manifest (kn-dev spec p4/07
+    /// C10): the highest version when more than one is not withdrawn. Its files are not read.
+    pub async fn distribution_of(tx: &mut PlatformTx<'_>, module_id: &str) -> Result<Option<Version>, sqlx::Error> {
+        let rows = sqlx::query(DISTRIBUTION_OF)
+            .bind(module_id)
+            .fetch_all(tx.conn())
+            .await?;
+        let mut versions = rows
+            .iter()
+            .map(|row| version_of(row, Partition::Platform))
+            .collect::<Result<Vec<_>, _>>()?;
+        versions.sort_by(
+            |a, b| match (semver::Version::parse(&a.version), semver::Version::parse(&b.version)) {
+                (Ok(a), Ok(b)) => a.cmp(&b),
+                _ => a.version.cmp(&b.version),
+            },
+        );
+        Ok(versions.pop())
     }
 
     /// The bytes of `sha256` in the registry.

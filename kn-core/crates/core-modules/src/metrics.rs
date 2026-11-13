@@ -13,6 +13,7 @@ struct Instruments {
     calls: Counter<u64>,
     call_duration: Histogram<f64>,
     breaker: Counter<u64>,
+    port_calls: Counter<u64>,
 }
 
 fn instruments() -> &'static Instruments {
@@ -41,6 +42,10 @@ fn instruments() -> &'static Instruments {
                 .u64_counter("kn.module.breaker.transitions")
                 .with_description("Module breaker transitions: opened or closed (spec p4/04 C31).")
                 .build(),
+            port_calls: meter
+                .u64_counter("kn.module.port_calls")
+                .with_description("Port calls through core's broker by caller kind and outcome (spec p4/07 C13).")
+                .build(),
         }
     })
 }
@@ -56,7 +61,7 @@ pub fn notice(event: &str, outcome: &'static str) {
     instruments().notices.add(1, &notice_labels(event, outcome));
 }
 
-/// One call to a module of `kind` (`action`, `job`, `health`): its outcome and how long it took.
+/// One call to a module of `kind` (`action`, `job`, `health`, `port`): its outcome and how long it took.
 pub fn call(kind: &'static str, outcome: &'static str, duration: std::time::Duration) {
     let instruments = instruments();
     instruments.calls.add(1, &call_labels(kind, outcome));
@@ -68,6 +73,19 @@ pub fn call(kind: &'static str, outcome: &'static str, duration: std::time::Dura
 /// One breaker transition: `opened` or `closed`.
 pub fn breaker(transition: &'static str) {
     instruments().breaker.add(1, &[KeyValue::new("transition", transition)]);
+}
+
+/// One port call (kn-dev spec p4/07 C13): `caller_kind` `install` or `system`, and its outcome
+/// (`output`, `error`, or the refusal's reason). No module, port or tenant label.
+pub fn port_call(caller_kind: &'static str, outcome: &'static str) {
+    instruments().port_calls.add(1, &port_call_labels(caller_kind, outcome));
+}
+
+fn port_call_labels(caller_kind: &'static str, outcome: &'static str) -> [KeyValue; 2] {
+    [
+        KeyValue::new("caller_kind", caller_kind),
+        KeyValue::new("outcome", outcome),
+    ]
 }
 
 fn call_labels(kind: &'static str, outcome: &'static str) -> [KeyValue; 2] {
@@ -106,5 +124,7 @@ mod tests {
         assert_eq!(keys(&notice_labels("installed", "acknowledged")), ["event", "outcome"]);
         // Spec p4/04 C31: no module or tenant label on a call.
         assert_eq!(keys(&call_labels("action", "ok")), ["kind", "outcome"]);
+        // Spec p4/07 C13: a port call's labels are the caller kind and the outcome only.
+        assert_eq!(keys(&port_call_labels("install", "output")), ["caller_kind", "outcome"]);
     }
 }

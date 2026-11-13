@@ -83,7 +83,7 @@ const LOCK_BY_MODULE: &str = select!("module_id = $2", " FOR UPDATE");
 const ENABLED: &str = select!("enabled", " ORDER BY module_id");
 const COUNT: &str = "SELECT count(*) FROM tenant_module WHERE tenant_id = $1";
 const BY_PRINCIPAL: &str = select!("principal_id = $2", "");
-const CONSENT: &str = "SELECT egress, credentials FROM tenant_module_apply \
+const CONSENT: &str = "SELECT egress, credentials, requires FROM tenant_module_apply \
      WHERE tenant_id = $1 AND id = $2 AND tenant_module_id = $3";
 const USING_TENANT_VERSION: &str =
     "SELECT id FROM tenant_module WHERE tenant_id = $1 AND tenant_module_version_id = $2 LIMIT 1";
@@ -134,6 +134,7 @@ macro_rules! take_budget {
 const TAKE_HEALTH_CHECK: &str = take_budget!("health_checks", "health_checks_started_at");
 const TAKE_CREDENTIAL_READ: &str = take_budget!("credential_reads", "credential_reads_started_at");
 const TAKE_EVENT_PUBLISH: &str = take_budget!("events_published", "events_published_started_at");
+const TAKE_PORT_CALL: &str = take_budget!("port_calls", "port_calls_started_at");
 const SET_SETTINGS: &str = "UPDATE tenant_module SET settings = $3, updated_at = now(), updated_by = $4 \
      WHERE tenant_id = $1 AND id = $2";
 const SET_DEFINITIONS: &str = "UPDATE tenant_module SET setting_defaults = $3, settings = $4, updated_at = now() \
@@ -162,6 +163,8 @@ pub enum Budget {
     CredentialRead,
     /// Published events (`modules.events.publish-max-per-minute`, kn-dev spec p4/05 C22).
     EventPublish,
+    /// Port calls (`modules.ports.max-calls-per-minute`, kn-dev spec p4/07 C8).
+    PortCall,
 }
 
 /// Takes one request of the install's `kind` budget, `max` per minute (kn-dev spec p4/04 C24, C32);
@@ -181,6 +184,7 @@ pub async fn take_budget(
         Budget::HealthCheck => TAKE_HEALTH_CHECK,
         Budget::CredentialRead => TAKE_CREDENTIAL_READ,
         Budget::EventPublish => TAKE_EVENT_PUBLISH,
+        Budget::PortCall => TAKE_PORT_CALL,
     };
     let (count, elapsed): (i32, f64) = sqlx::query_as(sql)
         .bind(tenant)
@@ -506,6 +510,8 @@ pub struct ApplyRow<'a> {
     pub credentials: &'a Value,
     /// The capabilities, each `{kind, key}`.
     pub capabilities: &'a Value,
+    /// The required ports, each `{port, version, optional}` (kn-dev spec p4/07 C8).
+    pub requires: &'a Value,
     /// The package counts.
     pub counts: &'a Value,
     /// The consenting admin.
@@ -517,8 +523,8 @@ pub struct ApplyRow<'a> {
 const INSERT_APPLY: &str = "INSERT INTO tenant_module_apply (id, tenant_id, operation, module_id, tenant_module_id, \
      module_version_id, from_version, to_version, manifest_sha256, package_sha256, plan_digest, widened, \
      remove_data, allow_destructive, grants, egress, credentials, capabilities, counts, actor_id, request_id, \
-     created_by, updated_by) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, \
-     $18, $19, $20, $21, $20, $20)";
+     requires, created_by, updated_by) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, \
+     $16, $17, $18, $19, $20, $21, $22, $20, $20)";
 
 /// Inserts the consent record `row`.
 ///
@@ -548,6 +554,7 @@ pub async fn insert_apply(tx: &mut TenantTx<'_>, row: &ApplyRow<'_>) -> Result<(
         .bind(row.counts)
         .bind(row.actor)
         .bind(row.request_id)
+        .bind(row.requires)
         .execute(tx.conn())
         .await?;
     Ok(())
@@ -714,6 +721,9 @@ pub struct Consent {
     pub egress: Vec<String>,
     /// The consented credentials: each `key` and the `type` it was consented as.
     pub credentials: Vec<(String, String)>,
+    /// The consented required ports: each `port` and the `version` it was consented at (kn-dev
+    /// spec p4/07 C8).
+    pub requires: Vec<(String, u64)>,
 }
 
 impl Consent {
@@ -726,21 +736,21 @@ impl Consent {
     }
 }
 
-/// The consent record of the apply `apply` of the install `install`: its `egress` and
-/// `credentials`. `None` when the install has no such apply. An entry that is not of the stored
+/// The consent record of the apply `apply` of the install `install`: its `egress`, `credentials`
+/// and `requires`. `None` when the install has no such apply. An entry that is not of the stored
 /// shape is left out, so it consents to nothing.
 ///
 /// # Errors
 /// The query's.
 pub async fn consent(tx: &mut TenantTx<'_>, install: Uuid, apply: Uuid) -> Result<Option<Consent>, sqlx::Error> {
     let tenant = tx.tenant().as_uuid();
-    let row: Option<(Value, Value)> = sqlx::query_as(CONSENT)
+    let row: Option<(Value, Value, Value)> = sqlx::query_as(CONSENT)
         .bind(tenant)
         .bind(apply)
         .bind(install)
         .fetch_optional(tx.conn())
         .await?;
-    Ok(row.map(|(egress, credentials)| Consent {
+    Ok(row.map(|(egress, credentials, requires)| Consent {
         egress: egress
             .as_array()
             .into_iter()
@@ -757,6 +767,12 @@ pub async fn consent(tx: &mut TenantTx<'_>, install: Uuid, apply: Uuid) -> Resul
                     entry.get("type")?.as_str()?.to_owned(),
                 ))
             })
+            .collect(),
+        requires: requires
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|entry| Some((entry.get("port")?.as_str()?.to_owned(), entry.get("version")?.as_u64()?)))
             .collect(),
     }))
 }

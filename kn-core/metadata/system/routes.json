@@ -452,6 +452,24 @@
       "maxBodyBytes": 262144
     },
     {
+      "id": "core.port-calls",
+      "base": "root",
+      "tenant": true,
+      "path": "/api/port-calls",
+      "methods": [
+        "POST"
+      ],
+      "target": {
+        "service": "kn-core"
+      },
+      "auth": "required",
+      "permission": "API_ACCESS",
+      "timeouts": {
+        "readMs": 35000
+      },
+      "maxBodyBytes": 4259840
+    },
+    {
       "id": "core.modules.jwks",
       "base": "root",
       "tenant": false,

@@ -166,6 +166,7 @@ POST /{slug}/api/tenant-module-dead-letter-replays
 GET /{slug}/api/tenant-module-dead-letters/{id}
 DELETE /{slug}/api/tenant-module-dead-letters/{id}
 POST /{slug}/api/module-events
+POST /{slug}/api/port-calls
 GET /{slug}/api/module-tasks/{id}
 PATCH /{slug}/api/module-tasks/{id}
 POST /{slug}/api/module-task-heartbeats

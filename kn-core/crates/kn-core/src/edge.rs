@@ -668,6 +668,7 @@ mod tests {
                 "core.module-task-heartbeats",
                 "core.module-credential-reads",
                 "core.module-events",
+                "core.port-calls",
                 "core.modules.jwks",
                 "core.ui.modules",
                 "core.api.admin.module-signing-keys",
@@ -682,6 +683,11 @@ mod tests {
             let admin = route.id.starts_with("core.api.admin.");
             assert_eq!(route.tags.iter().any(|t| t == "session-only"), admin, "{}", route.id);
         }
+        // Kn-dev spec p4/07 C8, C12, C13: a port call waits for its provider up to 30 s, and its
+        // body holds an input of up to the setting's ceiling.
+        let ports = core.iter().find(|r| r.id == "core.port-calls").unwrap();
+        assert_eq!(ports.timeouts.read_ms, Some(35_000));
+        assert!(ports.max_body_bytes.is_some_and(|max| max > 4_194_304));
         for route in core {
             assert_eq!(route.base, Base::Root);
             if route.id == "core.modules.routes" {

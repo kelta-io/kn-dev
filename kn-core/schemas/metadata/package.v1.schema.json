@@ -37331,6 +37331,40 @@
             "platform"
           ],
           "category": "modules",
+          "default": 600,
+          "description": "P4/07 C8, C13: how many port calls one install may make in a minute through POST /api/port-calls; past it the call answers 429 RATE_LIMIT_EXCEEDED with Retry-After.",
+          "exposure": "platform",
+          "guard": true,
+          "key": "modules.ports.max-calls-per-minute",
+          "label": "Port calls per minute",
+          "schema": {
+            "maximum": 60000,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "modules",
+          "default": 262144,
+          "description": "P4/07 C8, C12, C13: the most bytes a port call's input and its provider's answer may each have; a larger input is 400 maxBytes, a larger answer 502 PORT_ANSWER_INVALID.",
+          "exposure": "platform",
+          "guard": true,
+          "key": "modules.ports.max-payload-bytes",
+          "label": "Port call payload limit",
+          "schema": {
+            "maximum": 4194304,
+            "minimum": 1024,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "modules",
           "default": 2000,
           "description": "P4/04 C30: the deadline of one health check (GET {baseUrl}/health).",
           "exposure": "platform",

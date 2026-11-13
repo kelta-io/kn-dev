@@ -344,6 +344,13 @@ All three tables have the forced `tenant_isolation` policy.
 
 `tenant_module_subscription` has the forced `tenant_isolation` policy.
 
+### Port calls (migration 0080, kn-dev spec p4/07)
+
+| Table | Holds |
+|---|---|
+| `tenant_module_apply.requires` | the ports the apply consented to, `[{port, version, optional}]`: `POST /api/port-calls` admits a port only when the install's last apply lists it; `[]` for an uninstall and for applies before 0080 |
+| `tenant_module_budget.port_calls`, `.port_calls_started_at` | the install's one-minute window of port calls (`modules.ports.max-calls-per-minute`) |
+
 ### Service principals (migration 0069, kn-dev spec p4/02)
 
 A module install's service principal is a `platform_user` row with `user_type` `SERVICE` (C14),

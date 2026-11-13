@@ -596,6 +596,9 @@ mod tests {
         ("modules.ui.max-files", r#"500"#, "P", "platform", false),
         // Kn-dev spec p4/08 C25.
         ("modules.ui.cache-bytes", r#"67108864"#, "P", "platform", false),
+        // Kn-dev spec p4/07 C8, C13.
+        ("modules.ports.max-calls-per-minute", r#"600"#, "P", "platform", false),
+        ("modules.ports.max-payload-bytes", r#"262144"#, "P", "platform", false),
         // Kn-dev spec p4/11 → Limits: the 28 wasm.* settings.
         ("wasm.write.fuel", r#"500000000"#, "P T", "admin", false),
         ("wasm.write.memory-mib", r#"64"#, "P T", "admin", false),

@@ -315,6 +315,21 @@ module's namespace, C29), and the manifest constraints `portNamespace` and `port
 (`422 INVALID_MANIFEST`, C1). `PORT_UNAVAILABLE` (spec p4/03 C12) keeps its code; `PORT_CONFLICT`
 is never built (C4).
 
+Port calls (`POST /{slug}/api/port-calls`, kn-dev spec p4/07 C8–C12, `docs/modules.md` → Ports and
+the broker):
+
+| Status | Code | When |
+|---|---|---|
+| 403 | `FORBIDDEN` | The caller is not the `SERVICE` principal of an install |
+| 409 | `MODULE_NOT_ACTIVE` | The calling install is not `active` |
+| 400 | `INVALID_PAYLOAD`, `pattern`, `maxBytes` (`meta.maxBytes`), `minValue`, `maxValue` | A missing, unknown or ill-typed member, at its pointer; `input` over `modules.ports.max-payload-bytes` |
+| 403 | `PORT_NOT_DECLARED` (`meta.port`) | The port is not in the `requires` of the caller's last apply |
+| 429 | `RATE_LIMIT_EXCEEDED` (`Retry-After`) | Past `modules.ports.max-calls-per-minute` for the install |
+| 503 | `PORT_PROVIDER_UNAVAILABLE` (`meta.port`, `meta.reason`: `no-provider`, `not-active`, `degraded` with `Retry-After`, `not-deployed`, `unreachable`) | No provider to call, or it could not be reached (also its `502`, `503`, `504`) |
+| 422 | `PORT_OPERATION_UNKNOWN` (`meta.port`, `meta.op`) | The provider's version has no such operation |
+| 504 | `PORT_TIMEOUT` (`meta.port`) | The call's deadline passed |
+| 502 | `PORT_ANSWER_INVALID` (`meta.port`, `meta.status` or `meta.reason`: `shape`, `too-large`) | Another status, or a body of neither shape or over the cap |
+
 The module route proxy (`/{slug}/modules/**`, kn-dev spec p4/06 C13–C17; JSON:API error documents
 although the route is outside `/api`):
 
