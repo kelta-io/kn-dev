@@ -157,8 +157,11 @@ jobs:
           mkdir -p "$out"
           docker volume create "$ID-out" > /dev/null
           args=(run --listen 0.0.0.0:9000 --issuer "$ISSUER" --target "http://module:$MODULE_PORT"
-                --wait-seconds 120 --report /out/report.json)
-          mounts=(-v "$ID-out:/out")
+                --wait-seconds 120 --report /home/nonroot/report.json)
+          # The kit runs as 65532 (distroless nonroot), and a new volume at /out would be root's.
+          # A new volume mounted at /home/nonroot copies that directory from the image, owner
+          # included, so the kit can write its report there.
+          mounts=(-v "$ID-out:/home/nonroot")
           args+=(--manifest "${MANIFEST:-http://module:$MODULE_PORT/.well-known/kn-module.json}")
           if [ -n "$NATIVE" ]; then
             args+=(--native "$NATIVE" --internal-token-file /run/kn-conformance/internal-token)
@@ -181,7 +184,7 @@ jobs:
           code=$?
           set -e
           # The exited kit container still holds the report volume; no shell is needed to read it.
-          docker cp "$ID-kit:/out/report.json" "$out/report.json" 2> /dev/null || true
+          docker cp "$ID-kit:/home/nonroot/report.json" "$out/report.json" 2> /dev/null || true
           echo "code=$code" >> "$GITHUB_OUTPUT"
           echo "out=$out" >> "$GITHUB_OUTPUT"
 
