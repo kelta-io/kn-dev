@@ -22,7 +22,8 @@
           { "$ref": "#/$defs/menu" },
           { "$ref": "#/$defs/slotAssignment" },
           { "$ref": "#/$defs/theme" },
-          { "$ref": "#/$defs/moduleBundle" }
+          { "$ref": "#/$defs/moduleBundle" },
+          { "$ref": "#/$defs/isolatedModule" }
         ]
       }
     },
@@ -30,6 +31,74 @@
     "meta": { "type": "object" }
   },
   "$defs": {
+    "moduleRouteEntry": {
+      "type": "object",
+      "required": [
+        "module",
+        "key",
+        "path",
+        "methods"
+      ],
+      "additionalProperties": false,
+      "description": "One module route of the manifest's `moduleRoutes` (kn-dev spec p4/12 C34).",
+      "properties": {
+        "module": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{1,62}$",
+          "description": "The module id."
+        },
+        "key": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,55}$",
+          "description": "The route's `key` in the installed version's `module-routes.json`."
+        },
+        "path": {
+          "type": "string",
+          "maxLength": 256,
+          "description": "The route's path below `/{slug}/modules/{module}`, as the file declares it (`/` for the prefix itself). A caller posts to `/{slug}/modules/{module}` followed by it (nothing for `/`)."
+        },
+        "methods": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "GET",
+              "HEAD",
+              "POST",
+              "PUT",
+              "PATCH",
+              "DELETE"
+            ]
+          }
+        },
+        "answer": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "hosts"
+          ],
+          "properties": {
+            "kind": {
+              "const": "redirect"
+            },
+            "hosts": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 8,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "maxLength": 253,
+                "pattern": "^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])?$"
+              }
+            }
+          },
+          "description": "The route's `answer` as `module-routes.v1` declares it. Present when the route declares a redirect answer: the browser navigates to the answered URL only when it is `https` and its host is in `hosts`."
+        }
+      }
+    },
     "links": {
       "type": "object",
       "required": ["self"],
@@ -40,7 +109,7 @@
       "required": ["type", "id"],
       "additionalProperties": false,
       "properties": {
-        "type": { "type": "string", "enum": ["ui-routes", "ui-setup-categories", "ui-menus", "ui-slot-assignments", "ui-themes", "ui-module-bundles"] },
+        "type": { "type": "string", "enum": ["ui-routes", "ui-setup-categories", "ui-menus", "ui-slot-assignments", "ui-themes", "ui-module-bundles", "ui-isolated-modules"] },
         "id": { "type": "string", "format": "uuid" }
       }
     },
@@ -69,6 +138,14 @@
               "enum": ["off", "warn", "block"],
               "description": "The tenant's `config.managed-by-git` (kn-dev spec p2/37 R18). Setup pages show `block` as read-only with a banner naming the repository's job and `warn` as a banner. Presentation only: the write hook is the control. Absent means `off`."
             },
+            "moduleRoutes": {
+              "type": "array",
+              "maxItems": 512,
+              "description": "(kn-dev spec p4/12 C34) The module routes this caller may call: each `required` route of the tenant's `active` installs whose `permission` the caller holds, ordered by `module`, then `key`. No `public` route and no route of a disabled, pending or failed install. Computed from the routes core serves (kn-dev spec p4/06 C8) and the caller's permissions, cached with the manifest. `kn.module-route-button` finds its route here and hides itself when it is absent. Core always sends the member; a reader takes a document without it as `[]`.",
+              "items": {
+                "$ref": "#/$defs/moduleRouteEntry"
+              }
+            },
             "safeModeAvailable": {
               "type": "boolean",
               "description": "True when the caller may enter safe mode in this tenant: current `CUSTOMIZE_APPLICATION`, or an effective platform-admin grant here (kn-dev spec p2/41 → Recovery, Q3). The shell shows the \"Open safe mode\" link on not-found, `view-error` and the fallback frame only when it is true. Presentation only: the `/api/ui/safe/**` routes decide eligibility again."
@@ -77,7 +154,7 @@
         },
         "relationships": {
           "type": "object",
-          "required": ["routes", "setupCategories", "menus", "favorites", "slotAssignments", "theme", "moduleBundles"],
+          "required": ["routes", "setupCategories", "menus", "favorites", "slotAssignments", "theme", "moduleBundles", "isolatedModules"],
           "properties": {
             "routes": {
               "type": "object",
@@ -172,6 +249,22 @@
                 }
               }
             },
+            "isolatedModules": {
+              "type": "object",
+              "required": ["data"],
+              "description": "(kn-dev spec p4/14 C9) The tenant's installs whose UI runs isolated: a tenant version with a `ui`, status `active` or `pending`, ordered by `moduleId`, each included; empty while isolated UI is off (the platform setting `edge.isolated-ui.origin` empty or refused, or no `isolated-ui` profile in `edge.response-headers`). Separate from `moduleBundles`, and a module id is in at most one of the two. The same list for every caller with `API_ACCESS`, covered by `version`. `GET /api/ui/safe/manifest` answers it empty: safe mode runs no module code.",
+              "properties": {
+                "data": {
+                  "type": "array",
+                  "items": {
+                    "allOf": [
+                      { "$ref": "#/$defs/identifier" },
+                      { "properties": { "type": { "const": "ui-isolated-modules" } } }
+                    ]
+                  }
+                }
+              }
+            },
             "theme": {
               "type": "object",
               "required": ["data"],
@@ -218,6 +311,52 @@
               "additionalProperties": { "$ref": "#/$defs/moduleExpose" }
             }
           }
+        }
+      }
+    },
+    "isolatedModule": {
+      "type": "object",
+      "required": ["type", "id", "attributes"],
+      "additionalProperties": false,
+      "description": "(kn-dev spec p4/14 C9, Annex C) Where an isolated install's frames are; kn-shell renders one sandboxed frame per placed block, after its checks IL1–IL6, and never fetches, preloads or imports a file of it. A view of the install `tenant-modules/{id}`, not an addressable record: no `links`.",
+      "properties": {
+        "type": { "const": "ui-isolated-modules" },
+        "id": { "type": "string", "format": "uuid", "description": "The install's id." },
+        "attributes": {
+          "type": "object",
+          "required": ["moduleId", "version", "name", "frames", "exposes"],
+          "additionalProperties": false,
+          "properties": {
+            "moduleId": { "type": "string", "pattern": "^[a-z][a-z0-9-]{1,62}$" },
+            "version": { "type": "string", "minLength": 1, "maxLength": 64, "description": "The installed module version." },
+            "name": { "type": "string", "minLength": 1, "maxLength": 200, "description": "The module's display name, shown as text in the attribution line above each frame (C18), always beside the module id." },
+            "frames": {
+              "type": "string",
+              "maxLength": 512,
+              "pattern": "^https?://[a-z0-9.:\\[\\]-]+/[a-z][a-z0-9-]{1,61}[a-z0-9]/module-ui/[a-z][a-z0-9-]{1,62}/[0-9a-f]{64}/frames/$",
+              "description": "The absolute URL `{isolated origin}/{slug}/module-ui/{moduleId}/{uiSha256}/frames/`; a frame's `src` is it followed by `encodeURIComponent(key)` and `.html`. The shell refuses a ref whose origin is its own or the issuer's, or whose path is not exactly this for the current slug (IL2)."
+            },
+            "exposes": {
+              "type": "object",
+              "description": "Each `block` key of the stored UI manifest's `exposes` (`<moduleId>.<name>`), with the contract compiled from the tenant's `components` row of that key, whose `slots` are always `[]` (I3). An isolated version exposes blocks only (I1).",
+              "propertyNames": { "maxLength": 100, "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$" },
+              "additionalProperties": { "$ref": "#/$defs/isolatedExpose" }
+            }
+          }
+        }
+      }
+    },
+    "isolatedExpose": {
+      "type": "object",
+      "required": ["kind", "contract"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": { "const": "block" },
+        "contract": {
+          "allOf": [
+            { "$ref": "#/$defs/componentContract" },
+            { "properties": { "slots": { "maxItems": 0 } } }
+          ]
         }
       }
     },
@@ -366,6 +505,30 @@
         "attributes": {
           "version": "0000000000000000000000000000000000000000000000000000000000000001",
           "messagesVersion": "0000000000000000000000000000000000000000000000000000000000000002",
+          "moduleRoutes": [
+            {
+              "module": "acc-billing",
+              "key": "checkout-sessions",
+              "path": "/checkout-sessions",
+              "methods": [
+                "POST"
+              ],
+              "answer": {
+                "kind": "redirect",
+                "hosts": [
+                  "checkout.example.com"
+                ]
+              }
+            },
+            {
+              "module": "acc-billing",
+              "key": "plans",
+              "path": "/plans",
+              "methods": [
+                "GET"
+              ]
+            }
+          ],
           "safeModeAvailable": true
         },
         "relationships": {
@@ -382,6 +545,9 @@
           "theme": { "data": null },
           "moduleBundles": {
             "data": [{ "type": "ui-module-bundles", "id": "0193f5b0-1c2d-7e3f-8a4b-5c6d7e8f9a0b" }]
+          },
+          "isolatedModules": {
+            "data": [{ "type": "ui-isolated-modules", "id": "0193f5b0-1c2d-7e3f-8a4b-5c6d7e8f9a0c" }]
           },
           "menus": {
             "data": [{ "type": "ui-menus", "id": "019a3d6e-1111-7c3a-9b1e-4d2f8a6c0301" }]
@@ -412,6 +578,27 @@
                 }
               },
               "acc-example.resend": { "kind": "action", "contract": null }
+            }
+          }
+        },
+        {
+          "type": "ui-isolated-modules",
+          "id": "0193f5b0-1c2d-7e3f-8a4b-5c6d7e8f9a0c",
+          "attributes": {
+            "moduleId": "acc-charts",
+            "version": "1.0.0",
+            "name": "Example charts",
+            "frames": "https://kelta-modules.example/acme/module-ui/acc-charts/3e22d240f790b59fdd7763b4c9a0e7bdffc346b5ce665693474b4ed8c87b1bc1/frames/",
+            "exposes": {
+              "acc-charts.chart": {
+                "kind": "block",
+                "contract": {
+                  "version": "1.0.0",
+                  "props": { "type": "object", "additionalProperties": false, "properties": { "label": { "type": "string", "maxLength": 80 } } },
+                  "slots": [],
+                  "events": ["selected"]
+                }
+              }
             }
           }
         },
@@ -525,6 +712,7 @@
           "slotAssignments": { "data": [] },
           "theme": { "data": null },
           "moduleBundles": { "data": [] },
+          "isolatedModules": { "data": [] },
           "menus": { "data": [] },
           "favorites": { "data": null }
         },

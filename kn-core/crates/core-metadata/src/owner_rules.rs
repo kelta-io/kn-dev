@@ -76,7 +76,11 @@ async fn is_owner(tx: &mut Tx<'_, '_>, collection: Uuid, name: &str) -> Result<b
 }
 
 impl OwnerRules {
-    async fn collection(tx: &mut Tx<'_, '_>, after: &Record) -> Result<Vec<FieldError>, WriteError> {
+    /// `in_apply`: the write is one step of a config or package apply, whose fields are written
+    /// after their collection. An owner field that does not exist yet is then accepted here and
+    /// judged when its row is created ([`Self::created`]); if the apply never creates it, the
+    /// stored owner cannot resolve and the collection is closed (spec p2/25 C17).
+    async fn collection(tx: &mut Tx<'_, '_>, after: &Record, in_apply: bool) -> Result<Vec<FieldError>, WriteError> {
         let scope = text(after, "ownerScope").unwrap_or(NONE);
         if !SCOPES.contains(&scope) {
             let message = format!("Unknown owner scope '{scope}'; expected NONE, PORTAL or ALL");
@@ -104,12 +108,36 @@ impl OwnerRules {
             }
             _ => None,
         };
+        if row.is_none() && in_apply {
+            return Ok(Vec::new());
+        }
         let valid =
             row.is_some_and(|row: (String, bool, Option<String>)| lookup_to_users(&row.0, row.1, row.2.as_deref()));
         if valid {
             Ok(Vec::new())
         } else {
             Ok(refused("ownerField", INVALID_OWNER_FIELD, invalid_field(field)))
+        }
+    }
+
+    /// A new field that its collection already names as its owner field (an apply wrote the
+    /// collection first) must be what R11 asks of an owner field.
+    async fn created(tx: &mut Tx<'_, '_>, after: &Record) -> Result<Vec<FieldError>, WriteError> {
+        let (Some(name), Some(parent)) = (
+            text(after, "name"),
+            text(after, "collectionId").and_then(|id| Uuid::parse_str(id).ok()),
+        ) else {
+            return Ok(Vec::new());
+        };
+        if name == OWNER_AUDIT_FIELD || !is_owner(tx, parent, name).await? {
+            return Ok(Vec::new());
+        }
+        let active = after.get("active").and_then(serde_json::Value::as_bool).unwrap_or(true);
+        let kind = text(after, "fieldType").unwrap_or_default();
+        if lookup_to_users(kind, active, text(after, "referenceTarget")) {
+            Ok(Vec::new())
+        } else {
+            Ok(refused("fieldType", INVALID_OWNER_FIELD, invalid_field(name)))
         }
     }
 
@@ -173,11 +201,11 @@ impl ValidatorHook for OwnerRules {
     ) -> BoxFuture<'a, Result<Vec<FieldError>, WriteError>> {
         async move {
             if context.collection.name() == COLLECTIONS {
-                return Self::collection(tx, after).await;
+                return Self::collection(tx, after, context.pipeline.apply().is_some()).await;
             }
             match before {
                 Some(before) => Self::field(tx, before, after).await,
-                None => Ok(Vec::new()),
+                None => Self::created(tx, after).await,
             }
         }
         .boxed()
@@ -196,7 +224,13 @@ impl ValidatorHook for OwnerRules {
                 })
                 .collect();
         }
-        StoredRead::each(&Trigger::AnyUpdate, COLLECTIONS, &["ownerField", "ownerScope"])
+        let mut reads = StoredRead::each(&Trigger::AnyUpdate, COLLECTIONS, &["ownerField", "ownerScope"]);
+        reads.extend(StoredRead::each(
+            &Trigger::AnyCreate,
+            COLLECTIONS,
+            &["ownerField", "ownerScope"],
+        ));
+        reads
     }
 }
 

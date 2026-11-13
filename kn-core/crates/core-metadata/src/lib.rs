@@ -51,9 +51,12 @@ pub mod theme;
 pub mod ui_messages;
 pub mod unique_constraints;
 pub mod validate;
+pub mod writable_by;
 
 #[cfg(test)]
 mod testing;
+#[cfg(test)]
+mod tests;
 
 pub use actor::{Actor, Amr, AuthSubject, PlatformWriter, UserAuthorization, ViewCeilings};
 pub use admission::{AdmissionFacts, AdmissionSource, Admissions, CreateScope, OwnerAdmission, WriteAdmission};

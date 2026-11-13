@@ -73,6 +73,12 @@ pub const PAGE_SIZE_MAX: &str = "query.page-size.max-http";
 
 /// One page of tenants, in slug order, with the count of every match. `$1` and `$2` are the
 /// optional status and slug filters.
+/// Every install's stored module routes with its `status` (kn-dev spec p4/12 C34): the UI
+/// manifest lists the `required` ones of `active` installs the caller may call.
+const MANIFEST_MODULE_ROUTES: &str = "SELECT r.module_id, m.status, r.route_key, r.definition, r.answer \
+     FROM tenant_module_route r \
+     JOIN tenant_module m ON m.tenant_id = r.tenant_id AND m.id = r.tenant_module_id \
+     WHERE r.tenant_id = $1 ORDER BY r.module_id COLLATE \"C\", r.route_key COLLATE \"C\"";
 const TENANT_PAGE: &str = "SELECT id, slug, name, edition, status, parent_tenant_id, \
      (extract(epoch FROM created_at) * 1000000)::bigint, (extract(epoch FROM updated_at) * 1000000)::bigint \
      FROM tenant WHERE ($1::text IS NULL OR status = $1) AND ($2::text IS NULL OR slug = $2) \
@@ -722,6 +728,12 @@ async fn manifest(
                 .map_err(|e| core_metadata::WriteError::Database(sqlx::Error::Protocol(e)))?,
             None => Vec::new(),
         };
+        // Kn-dev spec p4/12 C34: the installs' stored routes, in this `TenantTx`.
+        let module_routes: Vec<(String, String, String, Value, Option<Value>)> = sqlx::query_as(MANIFEST_MODULE_ROUTES)
+            .bind(caller.tenant.id.as_uuid())
+            .fetch_all(tx.conn())
+            .await
+            .map_err(core_metadata::WriteError::Database)?;
         Ok::<_, core_metadata::WriteError>((
             route_rows,
             category_rows,
@@ -735,6 +747,7 @@ async fn manifest(
             messages,
             inputs,
             installed,
+            module_routes,
         ))
     }
     .await;
@@ -751,6 +764,7 @@ async fn manifest(
         messages,
         inputs,
         installed,
+        module_routes,
     ) = match read {
         Ok(rows) => rows,
         Err(error) => {
@@ -818,6 +832,25 @@ async fn manifest(
     extra.insert(
         "safeModeAvailable".into(),
         Value::Bool(crate::safe_mode::eligible(&caller)),
+    );
+    // Kn-dev spec p4/12 C34: the module routes the caller may call, for `kn.module-route-button`.
+    let module_routes: Vec<ui_manifest::ModuleRouteRow> = module_routes
+        .into_iter()
+        .map(
+            |(module, status, key, definition, answer)| ui_manifest::ModuleRouteRow {
+                module,
+                status,
+                key,
+                definition,
+                answer,
+            },
+        )
+        .collect();
+    extra.insert(
+        "moduleRoutes".into(),
+        Value::Array(ui_manifest::module_routes(&module_routes, |name| {
+            caller.principal.has(name)
+        })),
     );
     // Spec p2/37 R13: the tenant's `config.managed-by-git` mode, for the shell's banner.
     extra.insert("managedByGit".into(), Value::String(managed_by_git));

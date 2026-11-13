@@ -936,6 +936,64 @@ pub fn overlay_labels(
     }
 }
 
+/// One stored module route of a tenant's install, as the manifest reads it (kn-dev spec p4/12
+/// C34): the install's module and `status`, the route's key, its derived route and its declared
+/// answer.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ModuleRouteRow {
+    /// The install's module id.
+    pub module: String,
+    /// The install's `status`: only an `active` install serves routes.
+    pub status: String,
+    /// The route's key in the version's `module-routes.json`.
+    pub key: String,
+    /// The derived route (kn-routes), as stored.
+    pub definition: Value,
+    /// The route's declared answer (`{"kind": "redirect", "hosts"}`), if any.
+    pub answer: Option<Value>,
+}
+
+/// The permission every signed-in API caller holds: a `required` route without one needs it.
+const API_ACCESS: &str = "API_ACCESS";
+
+/// The manifest's `moduleRoutes` (kn-dev spec p4/12 C34): the `required` routes of the tenant's
+/// `active` installs whose permission the caller holds (`held`), ordered by module then key. Each
+/// has `module`, `key`, `path` (below `/{slug}/modules/{module}`; `/` for the prefix itself),
+/// `methods`, and `answer` when the route declares one. No `public` route and no route of an
+/// install that is not `active` is listed.
+pub fn module_routes(rows: &[ModuleRouteRow], held: impl Fn(&str) -> bool) -> Vec<Value> {
+    let mut out: Vec<(&str, &str, Value)> = rows
+        .iter()
+        .filter(|row| row.status == "active")
+        .filter(|row| row.definition.get("auth").and_then(Value::as_str) == Some("required"))
+        .filter(|row| {
+            held(
+                row.definition
+                    .get("permission")
+                    .and_then(Value::as_str)
+                    .unwrap_or(API_ACCESS),
+            )
+        })
+        .filter_map(|row| {
+            let prefix = format!("/modules/{}", row.module);
+            let below = row.definition.get("path")?.as_str()?.strip_prefix(&prefix)?;
+            let path = if below.is_empty() { "/" } else { below };
+            let mut entry = json!({
+                "module": row.module,
+                "key": row.key,
+                "path": path,
+                "methods": row.definition.get("methods").cloned().unwrap_or_else(|| json!([])),
+            });
+            if let Some(answer) = &row.answer {
+                entry["answer"] = answer.clone();
+            }
+            Some((row.module.as_str(), row.key.as_str(), entry))
+        })
+        .collect();
+    out.sort_by(|a, b| (a.0, a.1).cmp(&(b.0, b.1)));
+    out.into_iter().map(|(_, _, entry)| entry).collect()
+}
+
 /// `body` (a [`document`]) with `extra` attributes beside `version`, stamped again over the
 /// document that holds them (spec p2/41: `safeModeAvailable`, `messagesVersion`), so the stamp
 /// moves with them.

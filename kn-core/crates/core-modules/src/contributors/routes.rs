@@ -54,6 +54,10 @@ pub fn capability(module_id: &str, route: &ModuleRoute) -> Value {
     if let Some(disclosure) = disclosure {
         entry["disclosure"] = json!(disclosure);
     }
+    // Kn-dev spec p4/12 C19: the hosts a redirect answer may send the caller's browser to.
+    if let Some(answer) = &route.answer {
+        entry["answer"] = crate::routes::answer_json(answer);
+    }
     entry
 }
 
@@ -132,7 +136,12 @@ impl Contributor for Routes {
                 .map_err(|problem| problem.detail())?
                 .unwrap_or_default();
             let routes = module::compile(target.module_id, &file);
-            crate::routes::replace(tx, target.install_id, target.module_id, &routes)
+            let answers = file
+                .routes
+                .iter()
+                .filter_map(|route| Some((route.key.clone(), crate::routes::answer_json(route.answer.as_ref()?))))
+                .collect();
+            crate::routes::replace(tx, target.install_id, target.module_id, &routes, &answers)
                 .await
                 .map_err(|e| e.to_string())?;
             crate::routes::check_set(tx).await?;

@@ -77,6 +77,20 @@ pub struct CollectionInput {
     /// A stored owner configuration that cannot hold (spec p2/25 C17): every action is forbidden
     /// on this collection alone, and the rest of the tenant keeps working.
     pub closed: bool,
+    /// `writableBy: module` (kn-dev spec p4/12 C32): the profiles that may create, edit or delete
+    /// its records, the service profiles of the owning module's installs. Every other profile's
+    /// grant is clamped to read, whatever it holds. `None`: the grants decide.
+    pub writers: Option<BTreeSet<Uuid>>,
+}
+
+/// Whether `collection` lets `profile` hold `action` at all: a read always, a write unless the
+/// collection is its module's alone (kn-dev spec p4/12 C32).
+pub(crate) fn may_write(collection: &CollectionInput, profile: &Uuid, action: Action) -> bool {
+    action == Action::Read
+        || collection
+            .writers
+            .as_ref()
+            .is_none_or(|writers| writers.contains(profile))
 }
 
 /// Complete pure compiler input. The loader must read all of these plus the revision in one
@@ -456,7 +470,7 @@ fn fingerprint(
             json!({"id": c.id, "name": c.access.name,
         "system": c.access.system, "readOnly": c.access.read_only,
         "readPermission": c.access.read_permission, "writePermission": c.access.write_permission,
-        "config": c.config, "closed": c.closed,
+        "config": c.config, "closed": c.closed, "writers": c.writers,
         "owner": c.owner.as_ref().map(|o| json!({"field": o.field, "scope": format!("{:?}", o.scope), "reads": o.reads}))})
         })
         .collect();
@@ -760,6 +774,9 @@ impl Compiled {
                     let identities = collections
                         .iter()
                         .filter(|collection| {
+                            if !may_write(collection, id, action) {
+                                return false;
+                            }
                             if guest {
                                 return !admin && guest_grants(profile, collection, action);
                             }
@@ -780,6 +797,7 @@ impl Compiled {
                     .iter()
                     .filter(|collection| {
                         !guest
+                            && may_write(collection, id, action)
                             && grants_action(profile, &input.catalog, collection, action, false)
                             && absent_only(profile, collection, action)
                     })
@@ -1159,7 +1177,7 @@ impl Compiled {
 
     /// Whether a user may do `action` on at least some rows of `collection`.
     #[cfg(test)]
-    fn allowed(&self, principal: &Principal, collection: Uuid, action: Action) -> Result<bool, Refused> {
+    pub(crate) fn allowed(&self, principal: &Principal, collection: Uuid, action: Action) -> Result<bool, Refused> {
         self.decide(Subject::User(principal), collection, action)
             .map(|decided| decided.allows())
     }
@@ -1227,6 +1245,7 @@ mod tests {
             owner: None,
             config: false,
             closed: false,
+            writers: None,
         }
     }
 

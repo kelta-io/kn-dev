@@ -350,3 +350,4 @@ although the route is outside `/api`):
 | 502 | `MODULE_ERROR` (`meta.status`) | The module answered `5xx` |
 | 502 | `MODULE_CALL_REFUSED` | The module answered `401` on a `required` route |
 | 502 | `MODULE_RESPONSE_INVALID` (`meta.reason`: `STATUS`, `CONTENT_TYPE`, `CONTENT_ENCODING`, `TOO_LARGE`, `HANDSHAKE`) | The module's answer cannot be passed on |
+| 502 | `MODULE_ANSWER_REFUSED` (`meta.route`: the route's key) | The module's answer on a route that declares a redirect answer is not a JSON:API document with an `https` URL to a declared host, or is over 16 KiB (kn-dev spec p4/12 C19) |

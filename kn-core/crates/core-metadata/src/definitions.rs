@@ -183,30 +183,32 @@ pub fn bind(builder: HooksBuilder, config: Config) -> HooksBuilder {
     });
     let collections = Arc::new(crate::collections::CollectionRules::new(config.clone()));
     let fields = Arc::new(crate::fields::FieldRules::new(config));
-    crate::field_types::FieldTypeRules::bind(crate::owner_rules::bind(crate::picklists::bind(builder)))
-        .pre_lock(FIELDS, COLLECTION_FIRST, collection_first)
-        .effect(
-            core_model::kernel::FIELD_TYPES,
-            crate::search_index::FIELD_TYPE_SEARCH,
-            field_type_search,
-        )
-        .access(COLLECTIONS, DDL_LOCK_FIRST, first.clone())
-        .access(FIELDS, DDL_LOCK_FIRST, first.clone())
-        .access("global-picklists", DDL_LOCK_FIRST, first.clone())
-        // Spec p2/26: a rule's save reads the definition, and the limit counts under this lock.
-        .access(core_model::VALIDATION_RULES, DDL_LOCK_FIRST, first)
-        .normalize(COLLECTIONS, NAME, collections.clone())
-        .validator(COLLECTIONS, NAME, collections.clone())
-        .effect(COLLECTIONS, NAME, collections.clone())
-        .delete_guard(COLLECTIONS, NAME, collections.clone())
-        .delete_effect(COLLECTIONS, NAME, collections)
-        .normalize(FIELDS, NAME, fields.clone())
-        .defaults(FIELDS, NAME, fields.clone())
-        .validator(FIELDS, NAME, fields.clone())
-        .effect(FIELDS, NAME, fields.clone())
-        .delete_guard(FIELDS, NAME, fields.clone())
-        .delete_effect(FIELDS, NAME, fields.clone())
-        .ownership(FIELDS, NAME, fields)
+    crate::field_types::FieldTypeRules::bind(crate::writable_by::bind(crate::owner_rules::bind(
+        crate::picklists::bind(builder),
+    )))
+    .pre_lock(FIELDS, COLLECTION_FIRST, collection_first)
+    .effect(
+        core_model::kernel::FIELD_TYPES,
+        crate::search_index::FIELD_TYPE_SEARCH,
+        field_type_search,
+    )
+    .access(COLLECTIONS, DDL_LOCK_FIRST, first.clone())
+    .access(FIELDS, DDL_LOCK_FIRST, first.clone())
+    .access("global-picklists", DDL_LOCK_FIRST, first.clone())
+    // Spec p2/26: a rule's save reads the definition, and the limit counts under this lock.
+    .access(core_model::VALIDATION_RULES, DDL_LOCK_FIRST, first)
+    .normalize(COLLECTIONS, NAME, collections.clone())
+    .validator(COLLECTIONS, NAME, collections.clone())
+    .effect(COLLECTIONS, NAME, collections.clone())
+    .delete_guard(COLLECTIONS, NAME, collections.clone())
+    .delete_effect(COLLECTIONS, NAME, collections)
+    .normalize(FIELDS, NAME, fields.clone())
+    .defaults(FIELDS, NAME, fields.clone())
+    .validator(FIELDS, NAME, fields.clone())
+    .effect(FIELDS, NAME, fields.clone())
+    .delete_guard(FIELDS, NAME, fields.clone())
+    .delete_effect(FIELDS, NAME, fields.clone())
+    .ownership(FIELDS, NAME, fields)
 }
 
 /// The string value of `name`.

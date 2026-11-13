@@ -936,3 +936,47 @@ fn component_compat_vectors() {
         }
     }
 }
+
+/// Kn-dev spec p4/12 C19: a new redirect answer and an added host widen, at the answer's own
+/// pointer; a removed host or answer does not, and a new route carries its answer.
+#[test]
+fn redirect_host_widens() {
+    let route = |answer: Option<Value>| {
+        let mut route = json!({"key": "checkout", "path": "/checkout", "methods": ["POST"], "auth": "required",
+            "permission": "API_ACCESS"});
+        if let Some(answer) = answer {
+            route["answer"] = answer;
+        }
+        route
+    };
+    let redirect = |hosts: &[&str]| json!({"kind": "redirect", "hosts": hosts});
+    let file = |answer: Option<Value>| routes_file(json!([route(answer)]));
+    let widened = |before: Option<Value>, after: Option<Value>| route_widening(Some(&file(before)), Some(&file(after)));
+
+    let one = redirect(&["checkout.example.com"]);
+    let two = redirect(&["checkout.example.com", "pay.example.com"]);
+    for (name, before, after) in [
+        ("a new redirect answer", None, Some(one.clone())),
+        ("an added host", Some(one.clone()), Some(two.clone())),
+    ] {
+        let found = widened(before.clone(), after.clone());
+        assert_eq!(found.len(), 1, "{name}: {found:?}");
+        assert_eq!(found[0]["kind"], "capability", "{name}");
+        assert_eq!(found[0]["file"], "module-routes.json", "{name}");
+        assert_eq!(found[0]["pointer"], "/routes/0/answer", "{name}");
+        assert_eq!(found[0]["before"], json!(before), "{name}");
+        assert_eq!(found[0]["after"], json!(after), "{name}");
+    }
+    for (name, before, after) in [
+        ("a removed host", Some(two.clone()), Some(one.clone())),
+        ("a removed answer", Some(one.clone()), None),
+        ("the same hosts", Some(two.clone()), Some(two.clone())),
+    ] {
+        assert!(widened(before, after).is_empty(), "{name}");
+    }
+    // A new route with a redirect answer widens once, as a route, and shows its hosts.
+    let found = route_widening(None, Some(&file(Some(one.clone()))));
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0]["pointer"], "/routes/0");
+    assert_eq!(found[0]["after"]["answer"], one);
+}

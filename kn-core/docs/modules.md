@@ -521,6 +521,43 @@ Metrics: `kn_module_route_calls_total{outcome,kind,auth}`,
 `kn_module_route_call_duration_seconds{kind}`, `kn_module_route_streams_open{kind}`; no tenant,
 module or route label. The span `module route call` records `kind`, `auth` and `status` only.
 
+## Redirect answers, the shell base and settings on a route call (kn-dev spec p4/12 C19, C33, C34)
+
+**A redirect answer.** A `required`, `POST`-only route of `module-routes.json` may declare
+`answer: {kind: "redirect", hosts: […]}` (`kn_routes::module::check` refuses it anywhere else:
+`422 INVALID_PACKAGE`, `ROUTES`, `/routes/<n>/answer`). The derived edge route does not carry it:
+the routes contributor stores it beside the route in `tenant_module_route.answer`, and
+`routes::served_of` hands the proxy its hosts. For such a route the proxy
+(`module_routes::redirect_of`) reads every module `2xx` itself, at most 16 KiB, and
+`route_answer::redirect_document` checks it: a JSON:API document whose `data.attributes.url` is an
+absolute `https` URL with no userinfo, the default port and a host among the declared ones. Core
+then answers `200` with a document it writes: `data.type` and `data.id` copied, the URL
+re-serialized from its parsed form, nothing else. Anything else is `502 MODULE_ANSWER_REFUSED`
+with `meta.route` the route's key, and the module's URL is never shown. Any other status passes
+as on every route. The plan lists the answer under the route's capability; a new redirect answer
+or an added host widens at `/routes/<n>/answer`.
+
+**The route claim** (`module_routes::route_claim`) also signs:
+
+- `ui`: the tenant's shell base, `platform.ui-base-url` (else `platform.public-base-url`) joined
+  with `/{slug}`, no trailing slash. A module builds return URLs from it, never from its caller.
+- `settings`: the install's resolved settings (`routes::settings_of`, the defaults of the installed
+  version's `module-settings.json` overlaid by the install's values), present exactly when the
+  version declares settings. They are read with the install in the call's `TenantTx`. The claims
+  are one request header, so resolved settings past 8 KiB are never signed: the call answers
+  `503 MODULE_SIGNING_UNAVAILABLE`.
+
+**`moduleRoutes` in the UI manifest.** `GET /api/ui/manifest` has the attribute `moduleRoutes`
+(`core_api::ui_manifest::module_routes`): the `required` routes of the tenant's `active` installs
+whose permission the caller holds, by module then key, each `{module, key, path, methods}` and
+`answer` when declared. `path` is the file's path, below `/{slug}/modules/{module}`. No `public`
+route and no route of an install that is not `active` is listed. It is computed with the manifest
+on each read and is under its `version` stamp; the install's `manifest.changed` event (spec p4/08
+C8) tells an open shell to read it again.
+
+**A collection only its module writes** (C32). A collection a module's package creates may set
+`writableBy: module`; see [authorization](authorization.md#collections-only-their-module-writes-kn-dev-spec-p412-c32).
+
 ## Module events (kn-dev spec p4/05)
 
 A module subscribes to events in its manifest's `subscriptions` (`key`, `eventTypes`, optional

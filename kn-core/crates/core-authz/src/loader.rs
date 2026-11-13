@@ -46,6 +46,16 @@ const OBJECTS: &str = "SELECT g.profile_id, g.collection_id, g.can_create, g.can
 const FIELD_GRANTS: &str = "SELECT g.profile_id, g.field_id, g.visibility \
     FROM profile_field_permission g JOIN field f ON f.tenant_id = g.tenant_id AND f.id = g.field_id \
     WHERE g.tenant_id = $1 AND coalesce(f.active, true) ORDER BY g.profile_id, g.field_id";
+/// The collections only their module writes (kn-dev spec p4/12 C32), each with the module whose
+/// package created it; a collection without that provenance has no writer.
+pub const MODULE_WRITTEN: &str = "SELECT c.id, p.package_key FROM collection c \
+    LEFT JOIN package_resource p ON p.tenant_id = c.tenant_id AND p.resource_type = 'collections' \
+    AND p.resource_id = c.id AND p.package_key LIKE 'module:%' \
+    WHERE c.tenant_id = $1 AND c.writable_by = 'module' ORDER BY c.id, p.package_key";
+/// Each install's module and its principal's profile.
+pub const MODULE_PROFILES: &str = "SELECT m.module_id, u.profile_id FROM tenant_module m \
+    JOIN platform_user u ON u.tenant_id = m.tenant_id AND u.id = m.principal_id \
+    WHERE m.tenant_id = $1 AND u.profile_id IS NOT NULL ORDER BY m.module_id";
 /// The served set of module routes (kn-dev spec p4/06 C7): the rows of the installs whose `status`
 /// is `active`, in one query joined to `tenant_module`, sorted by route id.
 pub const SERVED_MODULE_ROUTES: &str = "SELECT r.definition FROM tenant_module_route r \
@@ -211,6 +221,28 @@ where
         .fetch_all(tx.conn())
         .await
         .map_err(refused)?;
+    let module_profiles: Vec<(String, Uuid)> = sqlx::query_as(MODULE_PROFILES)
+        .bind(id)
+        .fetch_all(tx.conn())
+        .await
+        .map_err(refused)?;
+    let module_written: Vec<(Uuid, Option<String>)> = sqlx::query_as(MODULE_WRITTEN)
+        .bind(id)
+        .fetch_all(tx.conn())
+        .await
+        .map_err(refused)?;
+    let mut writers: BTreeMap<Uuid, BTreeSet<Uuid>> = BTreeMap::new();
+    for (collection, package) in module_written {
+        let set = writers.entry(collection).or_default();
+        if let Some(module) = package.as_deref().and_then(|key| key.strip_prefix("module:")) {
+            set.extend(
+                module_profiles
+                    .iter()
+                    .filter(|(id, _)| id == module)
+                    .map(|(_, profile)| *profile),
+            );
+        }
+    }
     let mut collections = Vec::new();
     let mut served = BTreeMap::new();
     for (id, name, system) in rows {
@@ -255,6 +287,7 @@ where
             owner,
             config: resolved.spec.kind == core_model::Kind::Config,
             closed,
+            writers: writers.remove(&id),
         });
         served.insert(id, resolved);
     }

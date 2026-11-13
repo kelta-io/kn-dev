@@ -5,18 +5,21 @@
 //! `active` (spec p4/03 C21), read in one query joined to `tenant_module` ([`served`] for the
 //! edge's tenant document, [`served_of`] for one module's route calls).
 
+use std::collections::BTreeMap;
+
 use kn_db::TenantTx;
 use kn_routes::Route;
-use kn_routes::module::InstalledRoutes;
-use serde_json::Value;
+use kn_routes::module::{Answer, InstalledRoutes};
+use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
 const DELETE: &str = "DELETE FROM tenant_module_route WHERE tenant_id = $1 AND tenant_module_id = $2";
-const INSERT: &str = "INSERT INTO tenant_module_route (tenant_id, tenant_module_id, module_id, route_key, definition) \
-     VALUES ($1, $2, $3, $4, $5)";
+const INSERT: &str = "INSERT INTO tenant_module_route (tenant_id, tenant_module_id, module_id, route_key, definition, \
+     answer) VALUES ($1, $2, $3, $4, $5, $6)";
 const ALL: &str = "SELECT module_id, definition FROM tenant_module_route WHERE tenant_id = $1 \
      ORDER BY module_id COLLATE \"C\", route_key COLLATE \"C\"";
-const SERVED_OF: &str = "SELECT m.id, m.version, m.base_url, m.principal_id, r.route_key, r.definition \
+const SERVED_OF: &str = "SELECT m.id, m.version, m.base_url, m.principal_id, m.setting_defaults, m.settings, \
+     r.route_key, r.definition, r.answer \
      FROM tenant_module m \
      LEFT JOIN tenant_module_route r ON r.tenant_id = m.tenant_id AND r.tenant_module_id = m.id \
      WHERE m.tenant_id = $1 AND m.module_id = $2 AND m.status = 'active' \
@@ -47,7 +50,30 @@ pub fn key_of<'a>(module_id: &str, route: &'a Route) -> Option<&'a str> {
         .strip_prefix('.')
 }
 
-/// Makes the install's rows exactly `routes` (install and upgrade).
+/// A route's declared answer as stored (kn-dev spec p4/12 C19): `{"kind": "redirect", "hosts"}`.
+pub fn answer_json(answer: &Answer) -> Value {
+    match answer {
+        Answer::Redirect { hosts } => json!({"kind": "redirect", "hosts": hosts}),
+    }
+}
+
+/// The hosts of a stored redirect answer; `None` for no answer or a kind this release lacks.
+fn redirect_hosts(answer: Option<&Value>) -> Result<Option<Vec<String>>, RouteStoreError> {
+    let Some(answer) = answer else {
+        return Ok(None);
+    };
+    let hosts = (answer["kind"] == "redirect")
+        .then(|| serde_json::from_value::<Vec<String>>(answer["hosts"].clone()).ok())
+        .flatten()
+        .filter(|hosts| !hosts.is_empty());
+    // An answer kind a newer release wrote must not pass as the module's own bytes.
+    hosts
+        .map(Some)
+        .ok_or_else(|| RouteStoreError::Definition("a stored route answer is not a redirect answer".to_owned()))
+}
+
+/// Makes the install's rows exactly `routes` (install and upgrade); `answers` holds each
+/// declared answer by route key.
 ///
 /// # Errors
 /// The database's refusal, or a route whose id is not `module.<moduleId>.<key>`.
@@ -56,6 +82,7 @@ pub async fn replace(
     install_id: Uuid,
     module_id: &str,
     routes: &[Route],
+    answers: &BTreeMap<String, Value>,
 ) -> Result<(), RouteStoreError> {
     delete(tx, install_id).await?;
     let tenant = tx.tenant().as_uuid();
@@ -69,6 +96,7 @@ pub async fn replace(
             .bind(module_id)
             .bind(key)
             .bind(definition)
+            .bind(answers.get(key))
             .execute(tx.conn())
             .await?;
     }
@@ -127,6 +155,17 @@ pub async fn served(tx: &mut TenantTx<'_>) -> Result<Vec<Value>, RouteStoreError
         .await?)
 }
 
+/// The resolved settings a route call signs (kn-dev spec p4/12 C33; spec p4/04 C21): each default
+/// of the installed version's `module-settings.json` overlaid by the install's own value. `None`
+/// when the version declares no setting, so its route claim carries none.
+pub fn settings_of(defaults: &Value, own: &Value) -> Option<Map<String, Value>> {
+    defaults
+        .as_object()
+        .is_some_and(|defaults| !defaults.is_empty())
+        .then(|| crate::module_settings::resolve(defaults, own))
+        .and_then(|resolved| resolved.as_object().cloned())
+}
+
 /// An `active` install and the routes it serves: what a route call reads (spec p4/06 C13 (4)).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Served {
@@ -140,6 +179,9 @@ pub struct Served {
     pub base_url: Option<String>,
     /// The install's service principal.
     pub principal_id: Uuid,
+    /// The install's resolved settings (spec p4/04 C21), when the installed version declares
+    /// any: the route claim's `settings` (kn-dev spec p4/12 C33).
+    pub settings: Option<Map<String, Value>>,
     /// Its derived routes, by key.
     pub routes: Vec<ServedRoute>,
 }
@@ -151,12 +193,25 @@ pub struct ServedRoute {
     pub key: String,
     /// The derived route, as the edge matched it.
     pub route: Route,
+    /// The hosts of its declared redirect answer (kn-dev spec p4/12 C19); `None`: the module's
+    /// own bytes.
+    pub redirect_hosts: Option<Vec<String>>,
 }
 
 /// The `active` install of `module_id` and its routes, in one read (C7's query); `None` when the
 /// tenant has no install of the module, or it is `pending`, `failed` or `disabled`.
 pub async fn served_of(tx: &mut TenantTx<'_>, module_id: &str) -> Result<Option<Served>, RouteStoreError> {
-    type Row = (Uuid, String, Option<String>, Uuid, Option<String>, Option<Value>);
+    type Row = (
+        Uuid,
+        String,
+        Option<String>,
+        Uuid,
+        Value,
+        Value,
+        Option<String>,
+        Option<Value>,
+        Option<Value>,
+    );
     let tenant = tx.tenant().as_uuid();
     let rows: Vec<Row> = sqlx::query_as(SERVED_OF)
         .bind(tenant)
@@ -164,19 +219,21 @@ pub async fn served_of(tx: &mut TenantTx<'_>, module_id: &str) -> Result<Option<
         .fetch_all(tx.conn())
         .await?;
     let mut served: Option<Served> = None;
-    for (install_id, version, base_url, principal_id, key, definition) in rows {
+    for (install_id, version, base_url, principal_id, defaults, own, key, definition, answer) in rows {
         let entry = served.get_or_insert_with(|| Served {
             install_id,
             module_id: module_id.to_owned(),
             version,
             base_url,
             principal_id,
+            settings: settings_of(&defaults, &own),
             routes: Vec::new(),
         });
         if let (Some(key), Some(definition)) = (key, definition) {
             entry.routes.push(ServedRoute {
                 key,
                 route: route(definition)?,
+                redirect_hosts: redirect_hosts(answer.as_ref())?,
             });
         }
     }

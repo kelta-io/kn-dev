@@ -171,6 +171,8 @@ fields on write uniqueConstraint: fields.fieldType
 fields on write uniqueConstraint: fields.name
 fields on write uniqueConstraint: fields.relationshipType
 fields on AnyCreate: collections.name
+fields on AnyCreate: collections.ownerField
+fields on AnyCreate: collections.ownerScope
 fields on AnyCreate: field-types.companions
 fields on AnyCreate: field-types.computed
 fields on AnyCreate: field-types.key

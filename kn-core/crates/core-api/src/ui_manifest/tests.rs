@@ -964,3 +964,62 @@ fn module_bundles_are_in_the_stamp() {
     assert_eq!(one["data"]["attributes"]["version"], json!(stamp(&one)));
     assert_eq!(none["data"]["relationships"]["moduleBundles"], json!({"data": []}));
 }
+
+/// Kn-dev spec p4/12 C34: `moduleRoutes` holds the `required` routes of `active` installs whose
+/// permission the caller holds, by module then key, each with its path below the module prefix
+/// and its declared answer. No public route and no route of a disabled install is listed.
+#[test]
+fn module_routes_by_permission() {
+    let row = |module: &str, status: &str, key: &str, path: &str, auth: &str, permission: Option<&str>| {
+        let mut definition = json!({
+            "id": format!("module.{module}.{key}"), "owner": format!("module:{module}"),
+            "path": format!("/modules/{module}{path}"), "methods": ["POST"], "auth": auth,
+        });
+        if let Some(permission) = permission {
+            definition["permission"] = json!(permission);
+        }
+        ModuleRouteRow {
+            module: module.into(),
+            status: status.into(),
+            key: key.into(),
+            definition,
+            answer: None,
+        }
+    };
+    let redirect = json!({"kind": "redirect", "hosts": ["checkout.example.com"]});
+    let mut checkout = row(
+        "pay",
+        "active",
+        "checkout",
+        "/checkout",
+        "required",
+        Some("PAY__MEMBER"),
+    );
+    checkout.answer = Some(redirect.clone());
+    let rows = vec![
+        row("pay", "active", "webhook", "/webhooks/in", "public", None),
+        row("pay", "active", "portal", "/portal", "required", Some("PAY__MANAGE")),
+        checkout,
+        row("pay", "active", "root", "", "required", Some("API_ACCESS")),
+        row("off", "disabled", "run", "/run", "required", Some("API_ACCESS")),
+        row("late", "pending", "run", "/run", "required", Some("API_ACCESS")),
+        row("apps", "active", "run", "/run", "required", None),
+    ];
+    let listed = module_routes(&rows, |name| matches!(name, "API_ACCESS" | "PAY__MEMBER"));
+    assert_eq!(
+        listed,
+        vec![
+            json!({"module": "apps", "key": "run", "path": "/run", "methods": ["POST"]}),
+            json!({"module": "pay", "key": "checkout", "path": "/checkout", "methods": ["POST"], "answer": redirect}),
+            json!({"module": "pay", "key": "root", "path": "/", "methods": ["POST"]}),
+        ]
+    );
+    // A caller who holds nothing sees none, and no caller ever sees the public or the disabled.
+    assert!(module_routes(&rows, |_| false).is_empty());
+    let all = module_routes(&rows, |_| true);
+    assert!(
+        all.iter()
+            .all(|route| route["key"] != "webhook" && route["module"] != "off" && route["module"] != "late")
+    );
+    assert_eq!(all.len(), 4);
+}

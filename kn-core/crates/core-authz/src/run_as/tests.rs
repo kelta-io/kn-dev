@@ -25,6 +25,7 @@ fn collection(n: u128, system: bool, permissions: Option<Vec<String>>) -> Collec
         owner: None,
         config: false,
         closed: false,
+        writers: None,
     }
 }
 

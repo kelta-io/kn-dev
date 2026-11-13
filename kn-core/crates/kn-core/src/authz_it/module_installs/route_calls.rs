@@ -885,11 +885,17 @@ pub(crate) async fn route_claim_url_and_client_only_on_public_routes(pool: PgPoo
             "key": "hook",
             "url": format!("{base}/{slug}/modules/{MODULE}/webhooks/stripe?x=1"),
             "client": "203.0.113.77",
+            // Kn-dev spec p4/12 C33: the shell base, here the public base (no `platform.ui-base-url`).
+            "ui": format!("{base}/{slug}"),
         })
     );
     assert_eq!(
         claims_of(&plans)["route"],
-        json!({ "key": "plans", "url": format!("{base}/{slug}/modules/{MODULE}/plans?page=2") })
+        json!({
+            "key": "plans",
+            "url": format!("{base}/{slug}/modules/{MODULE}/plans?page=2"),
+            "ui": format!("{base}/{slug}"),
+        })
     );
 }
 

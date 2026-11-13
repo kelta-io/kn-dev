@@ -75,6 +75,11 @@ use self::streams::{API_ACCESS, Admitted, End, Registration, Streams};
 /// Core's route: everything below a tenant's `modules` segment.
 pub const PATH: &str = "/{slug}/modules/{*rest}";
 
+/// `platform.ui-base-url`: where the shell is served, when it is not `platform.public-base-url`.
+const UI_BASE_URL: &str = "platform.ui-base-url";
+/// The most bytes of resolved settings a route claim carries: the claims are one request header.
+const SETTINGS_CLAIM_MAX_BYTES: usize = 8 * 1024;
+
 /// `modules.routes.*` (C22), each read from the platform's settings per call: a value changes
 /// only through `ConfigChanged` (rule 3, the settings follower).
 pub mod keys {
@@ -193,6 +198,17 @@ impl Refusal {
             "The module cannot be called",
         )
         .meta("reason", json!(reason))
+    }
+
+    /// Kn-dev spec p4/12 C19: a declared redirect answer core cannot pass on. `meta.route` is the
+    /// route's key; nothing of the module's answer is shown.
+    pub(crate) fn answer_refused(key: &str) -> Self {
+        Self::new(
+            StatusCode::BAD_GATEWAY,
+            "MODULE_ANSWER_REFUSED",
+            "The module's answer cannot be passed on",
+        )
+        .meta("route", json!(key))
     }
 
     pub(crate) fn invalid(reason: Invalid) -> Self {
@@ -456,6 +472,10 @@ pub(crate) struct Admission {
     pub(crate) held: Held,
     pub(crate) reservation: Reservation,
     pub(crate) public_base: String,
+    /// The tenant's shell base: the route claim's `ui` (kn-dev spec p4/12 C33).
+    pub(crate) ui_base: String,
+    /// The hosts of the route's declared redirect answer (kn-dev spec p4/12 C19).
+    pub(crate) redirect_hosts: Option<Vec<String>>,
     /// What slice p4/04's admission read for the install; `None` without it.
     pub(crate) install_call: Option<InstallCall>,
 }
@@ -495,6 +515,38 @@ pub(crate) fn expiry(expires_at: i64) -> Instant {
     Instant::now() + Duration::from_millis(u64::try_from(left).unwrap_or(0))
 }
 
+/// The tenant's shell base (kn-dev spec p4/12 C33): `platform.ui-base-url`, else
+/// `platform.public-base-url`, joined with `/{slug}`, with no trailing slash.
+pub(crate) fn ui_base(ui: &str, public: &str, slug: &str) -> String {
+    let ui = ui.trim().trim_end_matches('/');
+    let base = if ui.is_empty() {
+        public.trim().trim_end_matches('/')
+    } else {
+        ui
+    };
+    format!("{base}/{slug}")
+}
+
+/// The signed `route` claim of a route call: the entry's key, the public URL the caller used, the
+/// client address on a public route, the shell base and, when the installed version declares
+/// settings, the install's resolved settings (kn-dev spec p4/12 C33).
+pub(crate) fn route_claim(
+    key: &str,
+    public_base: &str,
+    target: &str,
+    client: Option<String>,
+    ui_base: &str,
+    settings: Option<serde_json::Map<String, Value>>,
+) -> RouteClaim {
+    RouteClaim {
+        key: key.to_owned(),
+        url: format!("{public_base}{target}"),
+        client,
+        ui: Some(ui_base.to_owned()),
+        settings,
+    }
+}
+
 /// The route call of `admission` to its module.
 pub(crate) fn call_of<'a>(
     admission: &'a Admission,
@@ -519,11 +571,14 @@ pub(crate) fn call_of<'a>(
         content_type: text(&head.headers, header::CONTENT_TYPE),
         idempotency_key: text(&head.headers, header::HeaderName::from_static("idempotency-key")),
         caller: admission.caller.clone(),
-        route: RouteClaim {
-            key: admission.key.clone(),
-            url: format!("{}{target}", admission.public_base),
+        route: route_claim(
+            &admission.key,
+            &admission.public_base,
+            target,
             client,
-        },
+            &admission.ui_base,
+            admission.served.settings.clone(),
+        ),
         headers: forwarded,
         traceparent: None,
     }
@@ -571,7 +626,7 @@ impl ModuleRoutes {
             None => None,
         };
         let segments: Vec<&str> = head.uri.path().split('/').skip(2).collect();
-        let (key, route) = {
+        let (key, route, redirect_hosts) = {
             let matched = kn_routes::module::find(served.routes.iter().map(|r| &r.route), &segments, method)
                 .ok_or_else(Refusal::not_found)?;
             let entry = served
@@ -579,7 +634,7 @@ impl ModuleRoutes {
                 .iter()
                 .find(|r| r.route.id == matched.id)
                 .ok_or_else(Refusal::not_found)?;
-            (entry.key.clone(), entry.route.clone())
+            (entry.key.clone(), entry.route.clone(), entry.redirect_hosts.clone())
         };
         // (5) What the edge checked, again: the caller, `API_ACCESS` and the route's permission.
         let required = route.auth != Auth::Public;
@@ -666,6 +721,14 @@ impl ModuleRoutes {
         if public_base.is_empty() {
             return Err(Refusal::unavailable("MODULE_SIGNING_UNAVAILABLE"));
         }
+        let ui: String = platform.get(UI_BASE_URL).unwrap_or_default();
+        let ui_base = ui_base(&ui, &public_base, &tenant.slug);
+        // The claims travel in one request header: settings past the bound are never signed.
+        if served.settings.as_ref().is_some_and(|settings| {
+            serde_json::to_vec(settings).map_or(true, |bytes| bytes.len() > SETTINGS_CLAIM_MAX_BYTES)
+        }) {
+            return Err(Refusal::unavailable("MODULE_SIGNING_UNAVAILABLE"));
+        }
         Ok(Admission {
             identity: Arc::new(identity),
             served,
@@ -682,6 +745,8 @@ impl ModuleRoutes {
             },
             reservation,
             public_base,
+            ui_base,
+            redirect_hosts,
             install_call,
         })
     }
@@ -732,9 +797,16 @@ impl ModuleRoutes {
                     held,
                     reservation,
                     timeout,
+                    redirect_hosts,
+                    key,
                     ..
                 } = admission;
                 drop(reservation);
+                // Kn-dev spec p4/12 C19: a declared redirect answer is read and rewritten by core
+                // on every `2xx`; any other status passes as on every route.
+                if let Some(hosts) = redirect_hosts.filter(|_| answer.status.is_success()) {
+                    return redirect_of(answer, &hosts, &key, started + timeout, held).await;
+                }
                 let rules = Rules {
                     sse: false,
                     required: route.auth != Auth::Public,
@@ -896,6 +968,48 @@ pub(crate) async fn answer_of(
     Ok(response)
 }
 
+/// Kn-dev spec p4/12 C19: the answer of a route that declares a redirect answer, from the module's
+/// `2xx`. Core reads at most [`route_answer::REDIRECT_MAX_BYTES`], checks the document and its URL
+/// against the consented `hosts`, and answers `200` with a document it writes itself. Anything
+/// else is `502 MODULE_ANSWER_REFUSED` with the route's key; the module's URL is never echoed.
+pub(crate) async fn redirect_of(
+    answer: Streamed,
+    hosts: &[String],
+    key: &str,
+    deadline: Instant,
+    held: Held,
+) -> Result<Response, Refusal> {
+    let mut source = answer.body;
+    let mut body = Vec::new();
+    loop {
+        match tokio::time::timeout_at(deadline, next_bytes(&mut source)).await {
+            Err(_) => return Err(Refusal::timeout()),
+            Ok(Some(Err(EgressError::TooLarge))) => return Err(Refusal::answer_refused(key)),
+            Ok(Some(Err(error))) => return Err(CallError::Egress(error).into()),
+            Ok(Some(Ok(bytes))) => {
+                if body.len() + bytes.len() > route_answer::REDIRECT_MAX_BYTES {
+                    return Err(Refusal::answer_refused(key));
+                }
+                body.extend_from_slice(&bytes);
+            }
+            Ok(None) => break,
+        }
+    }
+    drop(held);
+    redirect_response(hosts, key, &body)
+}
+
+/// The caller's response for a module's redirect answer `body`, or the refusal.
+pub(crate) fn redirect_response(hosts: &[String], key: &str, body: &[u8]) -> Result<Response, Refusal> {
+    let document = route_answer::redirect_document(hosts, body).ok_or_else(|| Refusal::answer_refused(key))?;
+    let mut response = Response::new(Body::from(document.to_string()));
+    response.headers_mut().insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("application/vnd.api+json"),
+    );
+    Ok(response)
+}
+
 /// The next non-empty chunk.
 async fn next_bytes(source: &mut BodyStream) -> Option<Result<Bytes, EgressError>> {
     loop {
@@ -1042,6 +1156,240 @@ mod tests {
     #![allow(clippy::unwrap_used)]
 
     use super::*;
+
+    fn hosts() -> Vec<String> {
+        vec!["checkout.example.com".to_owned(), "pay.example.com".to_owned()]
+    }
+
+    fn redirect_body(url: &str) -> Vec<u8> {
+        json!({"data": {"type": "redirects", "id": "cs_1", "attributes": {"url": url}}})
+            .to_string()
+            .into_bytes()
+    }
+
+    async fn answered(body: &[u8]) -> Result<Value, Refusal> {
+        let response = redirect_response(&hosts(), "checkout-sessions", body)?;
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(response.headers()[header::CONTENT_TYPE], "application/vnd.api+json");
+        let bytes = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        Ok(serde_json::from_slice(&bytes).unwrap())
+    }
+
+    /// Kn-dev spec p4/12 C19: a declared redirect answer passes only as a JSON:API document whose
+    /// URL is absolute `https`, without userinfo, on the default port, to a declared host, within
+    /// 16 KiB. Everything else is `502 MODULE_ANSWER_REFUSED` with the route's key.
+    #[tokio::test]
+    async fn redirect_answer_checked() {
+        let passed = answered(&redirect_body("https://checkout.example.com/c/pay/cs_1#x")).await;
+        assert_eq!(
+            passed.ok().unwrap(),
+            json!({"data": {"type": "redirects", "id": "cs_1",
+                "attributes": {"url": "https://checkout.example.com/c/pay/cs_1#x"}}})
+        );
+        // The explicit default port is the default port; a document without an id passes.
+        let no_id = json!({"data": {"type": "redirects", "attributes": {"url": "https://pay.example.com:443/p"}}});
+        let passed = answered(no_id.to_string().as_bytes()).await.ok().unwrap();
+        assert_eq!(passed["data"]["attributes"]["url"], "https://pay.example.com/p");
+        assert!(passed["data"].get("id").is_none());
+
+        let mut large = redirect_body("https://checkout.example.com/");
+        large.extend(std::iter::repeat_n(b' ', route_answer::REDIRECT_MAX_BYTES));
+        let refused: Vec<(&str, Vec<u8>)> = vec![
+            ("another host", redirect_body("https://evil.example.net/c")),
+            (
+                "a subdomain of a declared host",
+                redirect_body("https://x.checkout.example.com/"),
+            ),
+            (
+                "a declared host as a suffix",
+                redirect_body("https://checkout.example.com.evil.example.net/"),
+            ),
+            ("http", redirect_body("http://checkout.example.com/c")),
+            (
+                "another scheme",
+                redirect_body("javascript://checkout.example.com/%0aalert(1)"),
+            ),
+            ("userinfo", redirect_body("https://user@checkout.example.com/c")),
+            ("a password", redirect_body("https://user:pw@checkout.example.com/c")),
+            (
+                "a host behind userinfo",
+                redirect_body("https://checkout.example.com@evil.example.net/"),
+            ),
+            ("another port", redirect_body("https://checkout.example.com:8443/c")),
+            ("a relative URL", redirect_body("/c/pay")),
+            ("a scheme-relative URL", redirect_body("//checkout.example.com/c")),
+            ("an address literal", redirect_body("https://192.0.2.1/c")),
+            (
+                "no URL",
+                json!({"data": {"type": "redirects", "attributes": {}}})
+                    .to_string()
+                    .into_bytes(),
+            ),
+            (
+                "a URL that is not a string",
+                json!({"data": {"type": "redirects", "attributes": {"url": 1}}})
+                    .to_string()
+                    .into_bytes(),
+            ),
+            (
+                "no type",
+                json!({"data": {"attributes": {"url": "https://checkout.example.com/"}}})
+                    .to_string()
+                    .into_bytes(),
+            ),
+            (
+                "an id that is not a string",
+                json!({"data": {"type": "r", "id": 7, "attributes": {"url": "https://checkout.example.com/"}}})
+                    .to_string()
+                    .into_bytes(),
+            ),
+            (
+                "an error document",
+                json!({"errors": [{"code": "X"}]}).to_string().into_bytes(),
+            ),
+            ("an array", b"[]".to_vec()),
+            ("not JSON", b"<html>https://checkout.example.com/</html>".to_vec()),
+            ("an empty body", Vec::new()),
+            ("more than 16 KiB", large),
+        ];
+        for (name, body) in refused {
+            let refusal = answered(&body).await.err().unwrap_or_else(|| panic!("{name} passed"));
+            assert_eq!(refusal.error.status(), StatusCode::BAD_GATEWAY, "{name}");
+            assert_eq!(refusal.code(), "MODULE_ANSWER_REFUSED", "{name}");
+            assert_eq!(
+                refusal.error.errors()[0]["meta"]["route"],
+                "checkout-sessions",
+                "{name}"
+            );
+        }
+    }
+
+    /// C19: core answers the URL as it parsed it, so core and the browser read one string.
+    #[tokio::test]
+    async fn redirect_url_reserialized() {
+        for (sent, served) in [
+            ("https://CHECKOUT.example.com", "https://checkout.example.com/"),
+            (
+                "https://checkout.example.com:443/a/../b",
+                "https://checkout.example.com/b",
+            ),
+            (
+                "https://checkout.example.com/a b?q=1 2",
+                "https://checkout.example.com/a%20b?q=1%202",
+            ),
+            ("  https://checkout.example.com/c\t", "https://checkout.example.com/c"),
+            ("https:\\\\checkout.example.com\\c", "https://checkout.example.com/c"),
+        ] {
+            let document = answered(&redirect_body(sent))
+                .await
+                .ok()
+                .unwrap_or_else(|| panic!("{sent}"));
+            assert_eq!(document["data"]["attributes"]["url"], served, "{sent}");
+            // Nothing of the module's document but the type and the id is passed on.
+            assert_eq!(document["data"].as_object().unwrap().len(), 3);
+        }
+        let extra = json!({"data": {"type": "redirects", "id": "1", "attributes": {"url": "https://pay.example.com/", "html": "<b>"},
+            "links": {"self": "https://evil.example.net/"}}, "meta": {"x": 1}, "included": []});
+        let document = answered(extra.to_string().as_bytes()).await.ok().unwrap();
+        assert_eq!(
+            document,
+            json!({"data": {"type": "redirects", "id": "1", "attributes": {"url": "https://pay.example.com/"}}})
+        );
+    }
+
+    /// C19: a refused answer never shows the module's URL, in the detail or in `meta`.
+    #[tokio::test]
+    async fn redirect_url_never_echoed() {
+        for url in [
+            "https://evil.example.net/secret-path?token=abc",
+            "http://checkout.example.com/secret-path",
+        ] {
+            let refusal = answered(&redirect_body(url)).await.err().unwrap();
+            let shown = serde_json::to_string(&refusal.error.errors()).unwrap();
+            for part in ["evil.example.net", "secret-path", "token=abc", "checkout.example.com"] {
+                assert!(!shown.contains(part), "{shown}");
+            }
+        }
+    }
+
+    /// Kn-dev spec p4/12 C33: `route.ui` is `platform.ui-base-url`, else
+    /// `platform.public-base-url`, joined with `/{slug}`, with no trailing slash.
+    #[test]
+    fn route_claim_carries_the_ui_base() {
+        assert_eq!(
+            ui_base("https://app.example.com", "https://api.example.com", "acme"),
+            "https://app.example.com/acme"
+        );
+        assert_eq!(
+            ui_base(" https://app.example.com/ ", "https://api.example.com", "acme"),
+            "https://app.example.com/acme"
+        );
+        // Unset or blank: the public base.
+        assert_eq!(
+            ui_base("", "https://api.example.com/", "acme"),
+            "https://api.example.com/acme"
+        );
+        assert_eq!(
+            ui_base("  ", "https://api.example.com", "acme"),
+            "https://api.example.com/acme"
+        );
+        let claim = route_claim(
+            "checkout-sessions",
+            "https://api.example.com",
+            "/acme/modules/pay/checkout?x=1",
+            None,
+            &ui_base("https://app.example.com", "https://api.example.com", "acme"),
+            None,
+        );
+        assert_eq!(claim.ui.as_deref(), Some("https://app.example.com/acme"));
+        assert_eq!(claim.url, "https://api.example.com/acme/modules/pay/checkout?x=1");
+        let signed = serde_json::to_value(&claim).unwrap();
+        assert_eq!(signed["ui"], "https://app.example.com/acme");
+        // A public route's claim carries it too, beside the client address.
+        let public = route_claim(
+            "hook",
+            "https://api.example.com",
+            "/acme/modules/pay/hook",
+            Some("192.0.2.7".into()),
+            "https://api.example.com/acme",
+            None,
+        );
+        assert_eq!(public.ui.as_deref(), Some("https://api.example.com/acme"));
+        assert_eq!(public.client.as_deref(), Some("192.0.2.7"));
+    }
+
+    /// C33: the claim's `settings` are the install's resolved settings when the installed version
+    /// declares any (the tenant's value over the default), and absent when it declares none.
+    #[test]
+    fn route_claim_carries_resolved_settings() {
+        use core_modules::routes::settings_of;
+        let claim = |settings| {
+            route_claim(
+                "k",
+                "https://api.example.com",
+                "/t/modules/m/k",
+                None,
+                "https://api.example.com/t",
+                settings,
+            )
+        };
+        let defaults = json!({"successPath": "/m/pay/account", "tolerance": 300});
+        // Declared, nothing set: the defaults.
+        let signed = serde_json::to_value(claim(settings_of(&defaults, &json!({})))).unwrap();
+        assert_eq!(signed["settings"], defaults);
+        // The tenant's value is what is signed; a key the version does not define is not.
+        let own = json!({"tolerance": 120, "gone": true});
+        let signed = serde_json::to_value(claim(settings_of(&defaults, &own))).unwrap();
+        assert_eq!(
+            signed["settings"],
+            json!({"successPath": "/m/pay/account", "tolerance": 120})
+        );
+        // Not declared: no member, whatever the install row holds.
+        for own in [json!({}), json!({"tolerance": 120})] {
+            let signed = serde_json::to_value(claim(settings_of(&json!({}), &own))).unwrap();
+            assert!(signed.get("settings").is_none(), "{signed}");
+        }
+    }
 
     #[test]
     fn the_path_splits_into_the_module_and_the_raw_rest() {

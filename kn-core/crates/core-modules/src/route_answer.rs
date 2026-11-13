@@ -275,6 +275,53 @@ pub fn head(rules: Rules<'_>, module_status: StatusCode, module: &HeaderMap) -> 
     })
 }
 
+/// The most bytes of a module answer core reads on a route that declares a redirect answer
+/// (kn-dev spec p4/12 C19).
+pub const REDIRECT_MAX_BYTES: usize = 16 * 1024;
+
+/// Kn-dev spec p4/12 C19: the document core answers for a route whose declared answer is a
+/// redirect, from the module's `2xx` body. The body is a JSON:API document whose
+/// `data.attributes.url` is an absolute `https` URL with no userinfo, the default port and a host
+/// in `hosts`. Core's document copies `data.type` and `data.id` and re-serializes the URL from
+/// its parsed form (WHATWG), so core and the caller's browser read one string. `None`: the answer
+/// is refused, whatever the reason; the caller is never told the URL.
+pub fn redirect_document(hosts: &[String], body: &[u8]) -> Option<serde_json::Value> {
+    use serde_json::Value;
+    if body.len() > REDIRECT_MAX_BYTES {
+        return None;
+    }
+    let document: Value = serde_json::from_slice(body).ok()?;
+    let data = document.get("data")?.as_object()?;
+    let kind = data.get("type")?.as_str().filter(|kind| !kind.is_empty())?;
+    let id = match data.get("id") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(id)) => Some(id.as_str()),
+        Some(_) => return None,
+    };
+    let sent = data.get("attributes")?.get("url")?.as_str()?;
+    let url = url::Url::parse(sent).ok()?;
+    let host = match url.host()? {
+        url::Host::Domain(host) => host,
+        url::Host::Ipv4(_) | url::Host::Ipv6(_) => return None,
+    };
+    if url.scheme() != "https"
+        || !url.username().is_empty()
+        || url.password().is_some()
+        // `port()` is `None` for no port and for the scheme's default, which is all that passes.
+        || url.port().is_some()
+        || !hosts.iter().any(|declared| declared == host)
+    {
+        return None;
+    }
+    let mut out = serde_json::Map::new();
+    out.insert("type".to_owned(), Value::String(kind.to_owned()));
+    if let Some(id) = id {
+        out.insert("id".to_owned(), Value::String(id.to_owned()));
+    }
+    out.insert("attributes".to_owned(), serde_json::json!({"url": url.as_str()}));
+    Some(serde_json::json!({"data": out}))
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used)]

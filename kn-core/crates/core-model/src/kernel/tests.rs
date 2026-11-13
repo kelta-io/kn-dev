@@ -156,6 +156,15 @@ fn kernel_matches_reference() {
                 let fields = expected["fields"].as_array_mut().unwrap();
                 let at = fields.iter().position(|f| f["name"] == "ownerScopeReads").unwrap() + 1;
                 fields.insert(at, flow);
+                // Kn-dev spec p4/12 C32: `writableBy` is an access attribute (after `ownerScopeReads`).
+                let writable = added["fields"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|x| x["name"] == "writableBy")
+                    .unwrap()
+                    .clone();
+                expected["fields"].as_array_mut().unwrap().insert(at, writable);
                 // Spec p2/25 §7, C18: `ownerScope` is the exact enum.
                 field_mut(&mut expected, "ownerScope").insert("enumValues".into(), json!(["NONE", "PORTAL", "ALL"]));
             }

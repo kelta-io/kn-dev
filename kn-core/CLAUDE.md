@@ -28,7 +28,12 @@ pages, seeded rows: `docs/modules.md` → The modules pages) adds the opt-in `pa
 `module-versions` (`crates/core-modules/src/api.rs`) and `ownership` on `config-items`
 (`crates/core-authz/src/config_api.rs`). Spec p4/07 adds the port broker
 (`crates/core-modules/src/ports.rs`, `ports/`: `POST /{slug}/api/port-calls`, the consent check, the
-provider's own token and the caller claim).
+provider's own token and the caller claim). Spec p4/12 adds the redirect answer of a module
+route and the route claim's `ui` and `settings` (`crates/kn-core/src/module_routes.rs`,
+`crates/core-modules/src/route_answer.rs`, `routes.rs`), `writableBy: module`
+(`crates/core-metadata/src/writable_by.rs`, the clamp in `crates/core-authz/src/compiler.rs` and
+`loader.rs`) and `moduleRoutes` in the UI manifest (`crates/core-api/src/ui_manifest.rs`):
+`docs/modules.md` → Redirect answers, `docs/authorization.md` → Collections only their module writes.
 
 ## Package map
 

@@ -427,6 +427,13 @@ fn collections_collection() -> CollectionSpec {
                     "Whether owner scoping also hides other people's records from reads; false keeps reads open and \
                      limits only writes.",
                 ),
+                // Kn-dev spec p4/12 C32: package-only; core-metadata's `writable_by` rule refuses any
+                // other writer, and core-authz clamps every other caller's grant to read.
+                field("writableBy", "STRING").max(10).one_of(&["module"]).access().describe(
+                    "Who may write the collection's records beyond the grants: module (only the install \
+                     principals of the module whose package created the collection). Set by a module's \
+                     package only.",
+                ),
                 // Spec p3/06 C12: a package sets its collections' in their definition.
                 field("flowAccess", "STRING")
                     .max(5)

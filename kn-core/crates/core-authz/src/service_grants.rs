@@ -117,6 +117,7 @@ mod tests {
             owner: None,
             config: false,
             closed: false,
+            writers: None,
         }
     }
 

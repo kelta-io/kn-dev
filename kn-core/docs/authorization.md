@@ -267,7 +267,10 @@ Three collection attributes narrow what a caller holding a grant may touch: `own
 beside object and field grants, so a write of them alone moves the revision and the outbox.
 `core-metadata::owner_rules` is their validator: the owner field is `createdBy` or a `LOOKUP` to
 `users`, and it can be neither deactivated nor deleted while it is named
-(`INVALID_OWNER_FIELD`, `INVALID_OWNER_SCOPE`).
+(`INVALID_OWNER_FIELD`, `INVALID_OWNER_SCOPE`). Inside a config or package apply the collection is
+written before its fields, so an owner field that does not exist yet is accepted there and judged
+when its row is created (kn-dev spec p4/12 C4); a field the apply never creates leaves the
+collection closed (C17).
 
 - **The decision.** `compiler::decide` takes the `Subject` (user type, held permissions, guest)
   and the `OwnerRule` and answers a row condition or all rows, per action. `ALL` scopes every
@@ -301,6 +304,22 @@ carries the budgets (C23), so no production route admits a guest yet.
   one sorted `unknownAttribute` list. A required field `Guest` cannot write closes the create with
   a `400` and no pointer. Audit columns and owner fields are hidden from guests (C25).
 - **Concurrency.** Guest requests count against `GUEST_KEY`, a separate limit from the tenant's.
+
+## Collections only their module writes (kn-dev spec p4/12 C32)
+
+`collections.writableBy` (`collection.writable_by`, migration `0084`) is `module` or absent. It is
+package-only: core-metadata's `writable_by` validator refuses a write that sets, changes or clears
+it outside a module's package apply (`400 WRITABLE_BY_IMMUTABLE` at `writableBy`), so a tenant can
+neither mark a collection nor open a marked one.
+
+The loader gives each marked collection its `writers` (`CollectionInput::writers`): the profiles of
+the service principals of the installs of the module whose package created it (its
+`package_resource` row, `module:<id>`). In the compile, a profile outside that set enters none of
+the collection's create, edit or delete sets, whatever object grant, data permission
+(`MODIFY_ALL_DATA`) or platform-admin grant it holds, so such a write is `403 FORBIDDEN`. Reads
+are untouched. The writers are in the bundle's input hash. A marked collection whose module is no
+longer installed (an uninstall that kept its data) has no writer: it stays readable and nobody
+writes it until the module is installed again.
 
 ## Setup grade and author limits (spec p2/41)
 

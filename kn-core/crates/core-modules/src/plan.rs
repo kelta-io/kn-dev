@@ -1167,13 +1167,16 @@ pub fn route_widening(before: Option<&ModuleRoutesFile>, after: Option<&ModuleRo
     let mut out = Vec::new();
     for (n, route) in after.routes.iter().enumerate() {
         let (was, now) = match olds.get(route.key.as_str()) {
-            None => (
-                Value::Null,
-                json!({
+            None => {
+                let mut now = json!({
                     "key": route.key, "path": route.path, "methods": route.methods, "kind": route.kind,
                     "auth": route.auth(), "permission": route.permission(),
-                }),
-            ),
+                });
+                if let Some(answer) = &route.answer {
+                    now["answer"] = crate::routes::answer_json(answer);
+                }
+                (Value::Null, now)
+            }
             Some(old) => {
                 let mut was = Map::new();
                 let mut now = Map::new();
@@ -1199,6 +1202,23 @@ pub fn route_widening(before: Option<&ModuleRoutesFile>, after: Option<&ModuleRo
                 if route.path != old.path {
                     was.insert("path".into(), json!(old.path));
                     now.insert("path".into(), json!(route.path));
+                }
+                // Kn-dev spec p4/12 C19: a new redirect answer, or a host it adds, widens at the
+                // answer's own pointer; a removed answer or host does not.
+                let hosts = |route: &ModuleRoute| route.answer.as_ref().map(|answer| answer.hosts().to_vec());
+                if let Some(added) = hosts(route)
+                    && added
+                        .iter()
+                        .any(|host| !hosts(old).is_some_and(|had| had.contains(host)))
+                {
+                    let mut entry = widening(
+                        "capability",
+                        format!("/routes/{n}/answer"),
+                        json!(old.answer.as_ref().map(crate::routes::answer_json)),
+                        json!(route.answer.as_ref().map(crate::routes::answer_json)),
+                    );
+                    entry["file"] = json!(MODULE_ROUTES);
+                    out.push(entry);
                 }
                 if now.is_empty() {
                     continue;

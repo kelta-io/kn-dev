@@ -1259,3 +1259,225 @@ mod job_calls;
 mod port_calls;
 mod publish;
 mod subscriptions;
+
+/// Kn-dev spec p4/12 C32: a module's package marks a collection `writableBy: module`. The tenant
+/// admin reads it and cannot write its records or clear the mark; the loader's writer set is the
+/// install's own principal profile.
+#[sqlx::test(migrations = false)]
+async fn a_module_mirror_collection_is_written_only_by_its_module(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect, &[]).await;
+    let mut marked = collection_row("acc_mirror_items", "Mirror");
+    marked["writableBy"] = json!("module");
+    // The owner field is a field of the same package, written after its collection: the owner
+    // rule accepts it inside the apply and judges the field's row when it is created.
+    marked["ownerField"] = json!("member");
+    marked["ownerScope"] = json!("PORTAL");
+    let member = json!({ "collectionId": "acc_mirror_items", "name": "member", "fieldType": "LOOKUP",
+        "displayName": "Member", "referenceCollectionId": "users" });
+    let version = f
+        .stored(&Version {
+            id: "acc-mirror",
+            version: "1.0.0",
+            files: vec![
+                records(
+                    "collections",
+                    json!([marked, collection_row("acc_mirror_notes", "Notes")]),
+                ),
+                records("fields", json!([member])),
+                records("permissions", json!([permission_row("ACC_MIRROR__USE")])),
+            ],
+            permissions: json!({ "system": ["ACC_MIRROR__USE"], "objects": [
+                { "collection": "acc_mirror_items", "actions": ["read", "create", "edit"] }] }),
+        })
+        .await;
+    // The mark is an access attribute, so the plan asks for the admin's explicit allowance.
+    let applied = f.applied(&install_of(&version), true).await;
+    let install: Uuid = applied["data"]["relationships"]["tenantModule"]["data"]["id"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    let row = f.settled(install).await;
+    assert_eq!(row.status, "active", "{row:?}");
+
+    // The loader's inputs: the marked collection's writers are the install's principal profile.
+    let mut admin = f.h.tdb.admin().await;
+    let written: Vec<(Uuid, Option<String>)> = sqlx::query_as(core_authz::loader::MODULE_WRITTEN)
+        .bind(f.h.b.uuid())
+        .fetch_all(&mut admin)
+        .await
+        .unwrap();
+    let marked_id: Uuid =
+        sqlx::query_scalar("SELECT id FROM collection WHERE tenant_id = $1 AND name = 'acc_mirror_items'")
+            .bind(f.h.b.uuid())
+            .fetch_one(&mut admin)
+            .await
+            .unwrap();
+    assert_eq!(written, vec![(marked_id, Some("module:acc-mirror".to_owned()))]);
+    let profiles: Vec<(String, Uuid)> = sqlx::query_as(core_authz::loader::MODULE_PROFILES)
+        .bind(f.h.b.uuid())
+        .fetch_all(&mut admin)
+        .await
+        .unwrap();
+    let profile: Uuid = sqlx::query_scalar("SELECT profile_id FROM platform_user WHERE id = $1")
+        .bind(row.principal)
+        .fetch_one(&mut admin)
+        .await
+        .unwrap();
+    assert_eq!(profiles, vec![("acc-mirror".to_owned(), profile)]);
+    let owner: (Option<String>, Option<String>) =
+        sqlx::query_as("SELECT owner_field, owner_scope FROM collection WHERE tenant_id = $1 AND id = $2")
+            .bind(f.h.b.uuid())
+            .bind(marked_id)
+            .fetch_one(&mut admin)
+            .await
+            .unwrap();
+    assert_eq!(owner, (Some("member".to_owned()), Some("PORTAL".to_owned())));
+    drop(admin);
+
+    // The tenant admin reads the mirror and writes nothing in it; the unmarked collection of the
+    // same package takes the admin's write.
+    let records_of = |name: &str| api_path(&f.h.b, name);
+    let mut read = (StatusCode::SERVICE_UNAVAILABLE, Value::Null);
+    for _ in 0..100 {
+        read =
+            f.h.call(
+                Method::GET,
+                &records_of("acc_mirror_items"),
+                &f.h.b,
+                Some(f.h.b.admin),
+                None,
+            )
+            .await;
+        if read.0 != StatusCode::SERVICE_UNAVAILABLE {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert_eq!(read.0, StatusCode::OK, "{}", read.1);
+    let body = |kind: &str| json!({ "data": { "type": kind, "attributes": {} } });
+    let (status, answer) =
+        f.h.call(
+            Method::POST,
+            &records_of("acc_mirror_items"),
+            &f.h.b,
+            Some(f.h.b.admin),
+            Some(body("acc_mirror_items")),
+        )
+        .await;
+    assert_eq!(
+        (status, code(&answer)),
+        (StatusCode::FORBIDDEN, "FORBIDDEN"),
+        "{answer}"
+    );
+    let (status, answer) =
+        f.h.call(
+            Method::POST,
+            &records_of("acc_mirror_notes"),
+            &f.h.b,
+            Some(f.h.b.admin),
+            Some(body("acc_mirror_notes")),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{answer}");
+
+    // The mark is the package's: a tenant edit cannot clear it, and a tenant cannot set it.
+    let collections = api_path(&f.h.b, "collections");
+    let patch = |id: Uuid, value: Value| json!({ "data": { "type": "collections", "id": id, "attributes": { "writableBy": value } } });
+    let (status, answer) =
+        f.h.call(
+            Method::PATCH,
+            &format!("{collections}/{marked_id}"),
+            &f.h.b,
+            Some(f.h.b.admin),
+            Some(patch(marked_id, Value::Null)),
+        )
+        .await;
+    assert_eq!(
+        (status, code(&answer)),
+        (StatusCode::BAD_REQUEST, "WRITABLE_BY_IMMUTABLE"),
+        "{answer}"
+    );
+    assert_eq!(
+        answer["errors"][0]["source"]["pointer"], "/data/attributes/writableBy",
+        "{answer}"
+    );
+    let mut admin = f.h.tdb.admin().await;
+    let notes: Uuid =
+        sqlx::query_scalar("SELECT id FROM collection WHERE tenant_id = $1 AND name = 'acc_mirror_notes'")
+            .bind(f.h.b.uuid())
+            .fetch_one(&mut admin)
+            .await
+            .unwrap();
+    drop(admin);
+    let (status, answer) =
+        f.h.call(
+            Method::PATCH,
+            &format!("{collections}/{notes}"),
+            &f.h.b,
+            Some(f.h.b.admin),
+            Some(patch(notes, json!("module"))),
+        )
+        .await;
+    assert_eq!(
+        (status, code(&answer)),
+        (StatusCode::BAD_REQUEST, "WRITABLE_BY_IMMUTABLE"),
+        "{answer}"
+    );
+}
+
+/// Spec p2/25 R11 inside an apply (kn-dev spec p4/12 C4): a package collection may name a field of
+/// the same package as its owner field, though the collection's row is written first. The field is
+/// judged when its row is created, so one that is no lookup to `users` refuses the apply.
+#[sqlx::test(migrations = false)]
+async fn a_package_collection_owned_by_its_own_field_applies(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect, &[]).await;
+    let version = |id: &'static str, collection: &'static str, field: Value| Version {
+        id,
+        version: "1.0.0",
+        files: vec![
+            records(
+                "collections",
+                json!([{ "name": collection, "displayName": "Owned", "ownerField": "member", "ownerScope": "PORTAL" }]),
+            ),
+            records("fields", json!([field])),
+        ],
+        permissions: json!({ "system": [], "objects": [{ "collection": collection, "actions": ["read"] }] }),
+    };
+    let lookup = json!({ "collectionId": "acc_owned_items", "name": "member", "fieldType": "LOOKUP",
+        "displayName": "Member", "referenceCollectionId": "users" });
+    let stored = f.stored(&version("acc-owned", "acc_owned_items", lookup)).await;
+    let applied = f.applied(&install_of(&stored), true).await;
+    assert_eq!(applied["data"]["attributes"]["operation"], "install", "{applied}");
+    let mut admin = f.h.tdb.admin().await;
+    let owner: (Option<String>, Option<String>) = sqlx::query_as(
+        "SELECT owner_field, owner_scope FROM collection WHERE tenant_id = $1 AND name = 'acc_owned_items'",
+    )
+    .bind(f.h.b.uuid())
+    .fetch_one(&mut admin)
+    .await
+    .unwrap();
+    assert_eq!(owner, (Some("member".to_owned()), Some("PORTAL".to_owned())));
+    drop(admin);
+
+    // An owner field that is not a lookup to users is refused where its row is created, and the
+    // apply writes nothing.
+    let text = json!({ "collectionId": "acc_plain_items", "name": "member", "fieldType": "STRING",
+        "displayName": "Member" });
+    let stored = f.stored(&version("acc-plain", "acc_plain_items", text)).await;
+    let planned = install_of(&stored);
+    let digest = f.digest(&planned).await;
+    let (status, answer) = f.apply(&planned, &digest, true).await;
+    assert_eq!(
+        (status, code(&answer)),
+        (StatusCode::BAD_REQUEST, "INVALID_OWNER_FIELD"),
+        "{answer}"
+    );
+    let count =
+        f.h.count(
+            "SELECT count(*) FROM collection WHERE tenant_id = $1 AND name = 'acc_plain_items'",
+            &f.h.b,
+        )
+        .await;
+    assert_eq!(count, 0);
+}

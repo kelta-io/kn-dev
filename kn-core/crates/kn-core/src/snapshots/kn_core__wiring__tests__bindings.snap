@@ -13,6 +13,7 @@ collections normalize owner-rules
 collections normalize user-definitions
 collections validator system-definition-guard
 collections validator owner-rules
+collections validator writable-by
 collections validator user-definitions
 collections validator reference-guard
 collections effect user-definitions

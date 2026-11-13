@@ -81,6 +81,7 @@ fn world() -> World {
         owner: None,
         config: false,
         closed: false,
+        writers: None,
     }];
     let profiles = BTreeMap::from([(
         profile,

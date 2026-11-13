@@ -66,6 +66,8 @@ pub mod service_grants;
 pub mod slots;
 pub mod snapshot;
 pub mod tenant_edge;
+#[cfg(test)]
+mod tests;
 pub mod trigger_permission;
 pub mod ui_messages;
 pub mod users;

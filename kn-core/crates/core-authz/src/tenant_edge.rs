@@ -243,6 +243,7 @@ mod tests {
                     owner: None,
                     config: false,
                     closed: false,
+                    writers: None,
                 }],
                 fields: BTreeMap::new(),
                 field_rows: Vec::new(),
