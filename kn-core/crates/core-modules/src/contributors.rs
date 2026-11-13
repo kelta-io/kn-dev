@@ -15,6 +15,9 @@
 //! files. The routes contributor ([`routes`], spec p4/06 C5) is the first: it serves
 //! `module-routes.json`.
 //!
+//! Spec p4/07's `provides` contributor ([`provides`]) lists the ports in the consent and writes
+//! nothing; packaged `message-templates` rows are checked by [`templates`] beside the list.
+//!
 //! Spec p4/05's subscriptions contributor ([`subscriptions`]) writes the install's subscription
 //! rows; its plan checks, and those of a package's own `event-types` rows ([`event_types`]), read
 //! the tenant's catalog and the consent, so the install API calls them beside this list too.
@@ -23,8 +26,10 @@ pub mod actions;
 pub mod credentials;
 pub mod event_types;
 pub mod jobs;
+pub mod provides;
 pub mod routes;
 pub mod subscriptions;
+pub mod templates;
 
 use std::collections::BTreeSet;
 
@@ -124,8 +129,7 @@ pub trait Contributor: Send + Sync {
 }
 
 /// The manifest lists no contributor serves yet, each with the slice that builds it.
-pub const UNSUPPORTED: [(&str, &str); 5] = [
-    ("provides", "p4/07"),
+pub const UNSUPPORTED: [(&str, &str); 4] = [
     ("ui", "p4/08 and p4/14"),
     ("hooks", "p4/11"),
     ("validators", "p4/11"),
@@ -133,9 +137,14 @@ pub const UNSUPPORTED: [(&str, &str); 5] = [
 ];
 
 /// The contributors, in the order their hooks run: the subscriptions contributor (spec p4/05 C4),
-/// then the routes contributor, which comes after the wasm bindings (spec p4/06 C5).
+/// the `provides` contributor (spec p4/07 C2; its apply writes nothing), then the routes
+/// contributor, which comes after the wasm bindings (spec p4/06 C5).
 pub fn contributors() -> Vec<Box<dyn Contributor>> {
-    vec![Box::new(subscriptions::Subscriptions), Box::new(routes::Routes)]
+    vec![
+        Box::new(subscriptions::Subscriptions),
+        Box::new(provides::Provides),
+        Box::new(routes::Routes),
+    ]
 }
 
 /// A present manifest list without a contributor, as the blocker at its pointer.
@@ -234,7 +243,7 @@ mod tests {
         });
         let found = unsupported(&manifest);
         let pointers: Vec<&str> = found.iter().filter_map(|f| f.pointer.as_deref()).collect();
-        // Kn-dev spec p4/05 lifted `subscriptions`.
+        // Kn-dev spec p4/05 lifted `subscriptions`, p4/07 `provides`.
         assert_eq!(pointers, ["/ui", "/hooks"]);
         assert!(found.iter().all(|f| f.code == "MODULE_CAPABILITY_UNSUPPORTED"));
     }
@@ -244,7 +253,7 @@ mod tests {
         let manifest = json!({
             "egress": {"hosts": ["api.example.com:443"]},
             "credentials": [{"key": "relay", "type": "smtp-login"}],
-            "requires": [{"port": "mail.send", "version": 1}],
+            "requires": [{"port": "acc-mail.send", "version": 1}],
             "permissions": {"system": [], "objects": [], "fields": []},
         });
         assert!(unsupported(&manifest).is_empty());
@@ -288,8 +297,8 @@ mod tests {
         let built: Vec<&str> = contributors().iter().map(|c| c.list()).collect();
         assert_eq!(
             built,
-            ["subscriptions", "module-routes.json"],
-            "spec p4/05's subscriptions and p4/06's routes contributors"
+            ["subscriptions", "provides", "module-routes.json"],
+            "spec p4/05's subscriptions, p4/07's provides and p4/06's routes contributors"
         );
         let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
         let list: Vec<Box<dyn Contributor>> = vec![

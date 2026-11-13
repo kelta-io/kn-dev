@@ -66,8 +66,9 @@ fn annex_d_fixtures() {
     let invalid = expectations("invalid");
     assert_eq!(
         invalid.len(),
-        20,
-        "Annex D lists 16 fixtures; spec p4/02 C15a adds the three permissions ones, spec p4/11 `wasm-writes-on-star`"
+        31,
+        "Annex D lists 16 fixtures; spec p4/02 C15a adds the three permissions ones, spec p4/11 `wasm-writes-on-star`, \
+         spec p4/07 the ten port ones and `job-http-timeout-too-long`"
     );
     for (name, want) in &invalid {
         let raw = std::fs::read(examples("invalid").join(format!("{name}.json"))).unwrap();
@@ -136,7 +137,7 @@ fn rules_by_source() {
     // A native provides operation is the seed's alone too.
     let mut document = base("platform");
     document["provides"] =
-        json!([{ "port": "acme.port", "version": 1, "operations": [{ "op": "do", "runtime": "native" }] }]);
+        json!([{ "port": "acme-example.port", "version": 1, "operations": [{ "op": "do", "runtime": "native" }] }]);
     assert!(problems(&document, Source::Seed).is_empty());
     assert_eq!(
         problems(&document, Source::Registered),
@@ -226,7 +227,7 @@ fn http_needs_base_url() {
     assert!(invalid_at(&found, "/actions/0/runtime", BASE_URL_REQUIRED), "{found:?}");
     // A provides operation defaults to http too.
     let mut ports = base("tenant");
-    ports["provides"] = json!([{ "port": "acme.port", "version": 1, "operations": [{ "op": "do" }] }]);
+    ports["provides"] = json!([{ "port": "acme-example.port", "version": 1, "operations": [{ "op": "do" }] }]);
     let found = problems(&ports, Source::Fetched);
     assert!(
         invalid_at(&found, "/provides/0/operations/0", BASE_URL_REQUIRED),
@@ -421,4 +422,123 @@ fn permissions_shape() {
             "{permissions}: want {constraint} at {pointer}, got {found:?}"
         );
     }
+}
+
+/// Kn-dev spec p4/07 C1: a provided port is in the module's namespace (no exception, the seed's
+/// too), a port is listed once in `provides` and once in `requires`, a module does not require a
+/// port it provides, the port and op patterns, and C19's job deadlines by runtime.
+#[test]
+fn port_namespace_unique_and_self() {
+    let provider = |port: &str| {
+        let mut document = base("tenant");
+        document["baseUrl"] = json!("https://modules.example.com/api");
+        document["provides"] = json!([{ "port": port, "version": 1, "operations": [{ "op": "send" }] }]);
+        document
+    };
+    assert!(problems(&provider("acme-example.mail"), Source::Fetched).is_empty());
+    assert!(problems(&provider("acme-example.mail.v2"), Source::Fetched).is_empty());
+    // Another module's namespace, a distribution module's included, from every source.
+    for port in ["acme.mail", "kn-notify.send", "acme-example-x.mail"] {
+        for source in [Source::Fetched, Source::Registered, Source::Seed] {
+            let found = problems(&provider(port), source);
+            assert!(
+                invalid_at(&found, "/provides/0/port", PORT_NAMESPACE),
+                "{port} {source:?}: {found:?}"
+            );
+        }
+    }
+    // One segment is not a port name.
+    let found = problems(&provider("acme-example"), Source::Fetched);
+    assert!(invalid_at(&found, "/provides/0/port", "pattern"), "{found:?}");
+
+    // The seed: kn-notify's port is `kn-notify.send`, and no seeded module provides outside its id.
+    let mut seeded = base("platform");
+    seeded["id"] = json!("kn-notify");
+    seeded["provides"] =
+        json!([{ "port": "kn-notify.send", "version": 1, "operations": [{ "op": "send", "runtime": "native" }] }]);
+    assert!(problems(&seeded, Source::Seed).is_empty());
+    seeded["provides"][0]["port"] = json!("notify.send");
+    let found = problems(&seeded, Source::Seed);
+    assert!(invalid_at(&found, "/provides/0/port", PORT_NAMESPACE), "{found:?}");
+    for module in crate::seed::modules().unwrap() {
+        for entry in module.manifest.document["provides"].as_array().into_iter().flatten() {
+            assert_eq!(port_namespace(entry["port"].as_str().unwrap()), module.id);
+        }
+    }
+
+    // `unique`: once in provides, once in requires.
+    let mut document = provider("acme-example.mail");
+    document["provides"] = json!([
+        { "port": "acme-example.mail", "version": 1, "operations": [{ "op": "send" }] },
+        { "port": "acme-example.mail", "version": 2, "operations": [{ "op": "send" }] }
+    ]);
+    document["requires"] = json!([
+        { "port": "billing.invoices", "version": 1 },
+        { "port": "billing.invoices", "version": 2, "optional": true }
+    ]);
+    let found = problems(&document, Source::Fetched);
+    assert!(invalid_at(&found, "/provides/1/port", "unique"), "{found:?}");
+    assert!(invalid_at(&found, "/requires/1/port", "unique"), "{found:?}");
+
+    // `portSelf`.
+    let mut document = provider("acme-example.mail");
+    document["requires"] = json!([
+        { "port": "billing.invoices", "version": 1 },
+        { "port": "acme-example.mail", "version": 1, "optional": true }
+    ]);
+    let found = problems(&document, Source::Fetched);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(invalid_at(&found, "/requires/1/port", PORT_SELF), "{found:?}");
+    document["requires"][1]["port"] = json!("billing");
+    let found = problems(&document, Source::Fetched);
+    assert!(invalid_at(&found, "/requires/1/port", "pattern"), "{found:?}");
+
+    // An http operation needs baseUrl.
+    let mut document = provider("acme-example.mail");
+    document.as_object_mut().unwrap().remove("baseUrl");
+    let found = problems(&document, Source::Fetched);
+    assert!(
+        invalid_at(&found, "/provides/0/operations/0", BASE_URL_REQUIRED),
+        "{found:?}"
+    );
+
+    // The op pattern and at most 50 operations.
+    let long = "a".repeat(64);
+    for op in ["Send", "send.now", long.as_str()] {
+        let mut document = provider("acme-example.mail");
+        document["provides"][0]["operations"][0]["op"] = json!(op);
+        let found = problems(&document, Source::Fetched);
+        assert!(
+            invalid_at(&found, "/provides/0/operations/0/op", "pattern"),
+            "{op}: {found:?}"
+        );
+    }
+    assert!(is_port_op(&"a".repeat(63)));
+    let mut document = provider("acme-example.mail");
+    document["provides"][0]["operations"] = Value::Array(
+        (0..=MAX_PORT_OPERATIONS)
+            .map(|i| json!({ "op": format!("op{i}") }))
+            .collect(),
+    );
+    let found = problems(&document, Source::Fetched);
+    assert!(invalid_at(&found, "/provides/0/operations", "maxItems"), "{found:?}");
+
+    // C19: a job's deadline by runtime.
+    let mut document = base("platform");
+    document["baseUrl"] = json!("https://modules.example.com/api");
+    document["jobs"] = json!([{ "key": "sweep", "timeoutMs": 120_000 }]);
+    assert!(problems(&document, Source::Seed).is_empty());
+    let mut found = Vec::new();
+    job_timeout_problems(&json!({"jobs": [{ "key": "sweep", "timeoutMs": 120_001 }]}), &mut found);
+    assert!(invalid_at(&found, "/jobs/0/timeoutMs", "maxValue"), "{found:?}");
+    let mut found = Vec::new();
+    job_timeout_problems(
+        &json!({"jobs": [
+            { "key": "sweep", "runtime": "native", "timeoutMs": 600_000 },
+            { "key": "long", "runtime": "native", "timeoutMs": 3_600_001 }
+        ]}),
+        &mut found,
+    );
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(invalid_at(&found, "/jobs/1/timeoutMs", "maxValue"), "{found:?}");
 }

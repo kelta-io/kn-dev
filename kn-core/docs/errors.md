@@ -308,6 +308,12 @@ carries a private member or an envelope.
 
 Plan blockers and warnings, and `lastError`'s notice codes (`MODULE_NOTICE_REFUSED` with
 `meta.status`, `MODULE_NOTICE_UNDELIVERED`), are kn-dev spec p4/03 Annex D's.
+Kn-dev spec p4/07 adds the plan blockers `MODULE_PORT_IN_USE` (`meta.dependants`: a provider's
+uninstall or upgrade while an enabled install requires its port, C5) and
+`MODULE_TEMPLATE_KEY_NOT_OWN` (`meta.type`, `meta.key`, `meta.file`: a packaged template outside the
+module's namespace, C29), and the manifest constraints `portNamespace` and `portSelf`
+(`422 INVALID_MANIFEST`, C1). `PORT_UNAVAILABLE` (spec p4/03 C12) keeps its code; `PORT_CONFLICT`
+is never built (C4).
 
 The module route proxy (`/{slug}/modules/**`, kn-dev spec p4/06 C13–C17; JSON:API error documents
 although the route is outside `/api`):

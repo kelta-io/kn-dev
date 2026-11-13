@@ -177,6 +177,43 @@ Metrics: `kn_module_applies_total{operation,outcome}`,
 label. Audit (category `module`): `tenant-module.installed`, `.upgraded`, `.enabled`, `.disabled`,
 `.uninstalled`, `.failed`, `.notice-failed`, `.apply-refused` (best effort).
 
+## Ports in the plan (kn-dev spec p4/07 C1–C5, C29)
+
+A module declares the ports it `provides` and the ports it `requires`. This part builds the
+manifest rules and the plan; the broker (`POST /api/port-calls`), native calls and kn-notify's move
+are later parts of the slice.
+
+- **At fetch** (`manifest::reference_problems`, every source, the seed included), each
+  `422 INVALID_MANIFEST` at its pointer: a provided port's first segment is the module's id
+  (`portNamespace` at `/provides/<n>/port`), so a port's provider is unique by construction and
+  `PORT_CONFLICT` cannot occur (C4); a port is named `<namespace>.<name>` (at least two segments,
+  `pattern`); an `op` matches `^[a-z][a-z0-9-]{0,62}$` and is unique within its port; a port has
+  1–50 operations; a port is listed once in `provides` and once in `requires` (`unique`); a module
+  does not require a port it provides (`portSelf` at `/requires/<n>/port`); an `http` operation
+  needs `baseUrl` (`baseUrlRequired`). A job's `timeoutMs` is 1–120000 for `http` and 1–3600000 for
+  `native` (C19).
+- **The `provides` contributor** (`contributors::provides`, C2) lifts `MODULE_CAPABILITY_UNSUPPORTED`
+  at `/provides`. Its plan lists each port as `{kind: "port", port, version, operations, runtime}`;
+  its apply writes nothing: the broker reads the installed version's manifest per call, so there is
+  no port table and no cache (rule 3).
+- **Required ports** (`plan::requires`, C3): met by the module the port's namespace names, when an
+  enabled install of the tenant (its installed version) or the non-withdrawn distribution version
+  provides the port at the required version or later. The consent's `requires` entry is
+  `{port, version, optional, provider, description}` (`provider` the module id or `null`,
+  `description` the provider's). Unmet is the blocker `PORT_UNAVAILABLE` at `/requires/<n>`, or its
+  warning for an `optional` port. Enable reruns the plan, so the check holds there too.
+- **`MODULE_PORT_IN_USE`** (`plan::in_use`, C5): the uninstall plan of a provider is blocked while
+  another enabled install requires one of the installed version's ports without `optional`; the
+  upgrade plan when the new version drops such a port or serves it below the dependant's version.
+  `meta.dependants` lists `{tenantModule, moduleId, port, version}`. Disable is never refused: it
+  is the kill switch.
+- **Packaged templates** (`contributors::templates`, C29): a `message-templates` row of a module's
+  package has a `key` starting with the module id (`-` written `_`) and a dot
+  (`acc_example.welcome`), else the blocker `MODULE_TEMPLATE_KEY_NOT_OWN` (`meta.type`, `meta.key`,
+  `meta.file`). `message-templates` becomes `moduleWrite: user` when its definition moves from
+  kn-notify's seeded package to core's (C28); until then a package's `records/message-templates.json`
+  is `PACKAGE_TYPE_NOT_ALLOWED`, as before.
+
 ## Invocation (kn-dev spec p4/04)
 
 What an installed module does when the platform calls it: module settings, call admission, the

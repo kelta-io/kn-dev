@@ -229,6 +229,8 @@ struct Before {
     installed_files: Vec<TreeFile>,
     target: Option<Target>,
     providers: Vec<plan::Provided>,
+    /// The ports the tenant's other enabled installs require (kn-dev spec p4/07 C5).
+    dependants: Vec<plan::Required>,
 }
 
 async fn read_before(state: &ModulesState, caller: &Caller, request: &PlanRequest) -> Result<Before, ApiError> {
@@ -289,15 +291,15 @@ async fn read_before(state: &ModulesState, caller: &Caller, request: &PlanReques
         None => None,
     };
     let mut providers = Vec::new();
+    let mut dependants = Vec::new();
     for other in store::enabled(&mut tx).await? {
         if install.as_ref().is_some_and(|i| i.id == other.id) {
             continue;
         }
         if let Some(version) = versions::visible(state, &mut tx, other.version_id(), true).await? {
-            providers.extend(plan::provides(
-                &version.module_id,
-                version.manifest.as_ref().unwrap_or(&Value::Null),
-            ));
+            let manifest = version.manifest.as_ref().unwrap_or(&Value::Null);
+            providers.extend(plan::provides(&version.module_id, manifest));
+            dependants.extend(plan::required(other.id, &version.module_id, manifest));
         }
     }
     tx.commit().await?;
@@ -325,6 +327,7 @@ async fn read_before(state: &ModulesState, caller: &Caller, request: &PlanReques
         installed_files,
         target,
         providers,
+        dependants,
     })
 }
 
@@ -592,6 +595,18 @@ async fn assemble(
         _ => 0,
     };
 
+    // Kn-dev spec p4/07 C5: a provider an enabled install requires is not uninstalled, and an
+    // upgrade keeps each port its dependants require at their version.
+    if let (Operation::Uninstall | Operation::Upgrade, Some(old)) = (operation, &before.installed) {
+        let old_manifest = old.manifest.clone().unwrap_or(Value::Null);
+        blockers.extend(plan::in_use(
+            &module_id,
+            &old_manifest,
+            target.map(|t| &t.manifest),
+            &before.dependants,
+        ));
+    }
+
     // C5, C9–C12, C25: grants, capabilities, egress, credentials, ports, the UI, widening.
     let declared = target.map(|t| grants::declared(&t.manifest)).unwrap_or_default();
     let mut widened = Vec::new();
@@ -615,6 +630,8 @@ async fn assemble(
             for planned in [
                 contributors::actions::plan(&module_id, &t.manifest, &items, &permissions),
                 contributors::jobs::plan(&module_id, &t.manifest, &items),
+                // Kn-dev spec p4/07 C29: a packaged template is in the module's namespace.
+                contributors::templates::plan(&module_id, &items),
             ] {
                 contributed.blockers.extend(planned.blockers);
                 contributed.warnings.extend(planned.warnings);

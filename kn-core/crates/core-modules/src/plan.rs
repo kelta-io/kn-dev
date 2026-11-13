@@ -738,25 +738,70 @@ pub fn credentials(manifest: &Value, present: &BTreeSet<String>) -> (Vec<Value>,
     (shown, warnings)
 }
 
-/// A port a version provides: `(module id, port, version)`.
-pub type Provided = (String, String, u64);
+/// A port a version provides (kn-dev spec p4/07 C3).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Provided {
+    /// The providing module's id.
+    pub module: String,
+    /// The port.
+    pub port: String,
+    /// The version it serves, and every version below (C1).
+    pub version: u64,
+    /// The port's `description`, shown in a requirer's consent.
+    pub description: Option<String>,
+}
 
 /// The `provides` of a manifest.
 pub fn provides(module_id: &str, manifest: &Value) -> Vec<Provided> {
     list(manifest, "provides")
         .iter()
         .filter_map(|entry| {
-            Some((
-                module_id.to_owned(),
-                entry.get("port")?.as_str()?.to_owned(),
-                entry.get("version")?.as_u64()?,
-            ))
+            Some(Provided {
+                module: module_id.to_owned(),
+                port: entry.get("port")?.as_str()?.to_owned(),
+                version: entry.get("version")?.as_u64()?,
+                description: entry.get("description").and_then(Value::as_str).map(str::to_owned),
+            })
         })
         .collect()
 }
 
-/// C12: each `requires` entry with its provider; a required port without one is the blocker
-/// `PORT_UNAVAILABLE`, an optional one its warning.
+/// A port an enabled install requires (kn-dev spec p4/07 C5).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Required {
+    /// The requiring install.
+    pub tenant_module: Uuid,
+    /// Its module.
+    pub module_id: String,
+    /// The port.
+    pub port: String,
+    /// The least version it needs.
+    pub version: u64,
+    /// Whether it runs without the port.
+    pub optional: bool,
+}
+
+/// The `requires` of an install's manifest.
+pub fn required(tenant_module: Uuid, module_id: &str, manifest: &Value) -> Vec<Required> {
+    list(manifest, "requires")
+        .iter()
+        .filter_map(|entry| {
+            Some(Required {
+                tenant_module,
+                module_id: module_id.to_owned(),
+                port: entry.get("port")?.as_str()?.to_owned(),
+                version: entry.get("version").and_then(Value::as_u64).unwrap_or(1),
+                optional: entry.get("optional").and_then(Value::as_bool) == Some(true),
+            })
+        })
+        .collect()
+}
+
+/// Spec p4/03 C12, kn-dev spec p4/07 C3: each `requires` entry with its provider, the module
+/// named by the port's namespace (C1, C4), when one of `providers` (the tenant's enabled installs
+/// and the non-withdrawn distribution versions) provides the port at the version or later. A
+/// required port without one is the blocker `PORT_UNAVAILABLE` at `/requires/<n>`, an optional
+/// one its warning. The consent entry is `{port, version, optional, provider, description}`.
 pub fn requires(manifest: &Value, providers: &[Provided]) -> (Vec<Value>, Vec<Finding>, Vec<Finding>) {
     let mut shown = Vec::new();
     let mut blockers = Vec::new();
@@ -765,11 +810,10 @@ pub fn requires(manifest: &Value, providers: &[Provided]) -> (Vec<Value>, Vec<Fi
         let port = entry.get("port").and_then(Value::as_str).unwrap_or_default();
         let version = entry.get("version").and_then(Value::as_u64).unwrap_or(1);
         let optional = entry.get("optional").and_then(Value::as_bool) == Some(true);
+        let namespace = crate::manifest::port_namespace(port);
         let provider = providers
             .iter()
-            .filter(|(_, p, v)| p == port && *v >= version)
-            .map(|(module, _, _)| module.clone())
-            .min();
+            .find(|p| p.module == namespace && p.port == port && p.version >= version);
         if provider.is_none() {
             let finding = Finding::at(
                 "PORT_UNAVAILABLE",
@@ -782,9 +826,50 @@ pub fn requires(manifest: &Value, providers: &[Provided]) -> (Vec<Value>, Vec<Fi
                 blockers.push(finding);
             }
         }
-        shown.push(json!({"port": port, "version": version, "optional": optional, "provider": provider}));
+        shown.push(json!({
+            "port": port,
+            "version": version,
+            "optional": optional,
+            "provider": provider.map(|p| p.module.clone()),
+            "description": provider.and_then(|p| p.description.clone()),
+        }));
     }
     (shown, blockers, warnings)
+}
+
+/// Kn-dev spec p4/07 C5: `MODULE_PORT_IN_USE`. The uninstall plan of a provider (`after` is
+/// `None`) is blocked while an enabled install requires, without `optional`, a port the installed
+/// version (`before`) provides; the upgrade plan when the new version drops such a port or
+/// provides it at a version below the dependant's. `meta.dependants` lists
+/// `{tenantModule, moduleId, port, version}`. Disabling is never refused: it is the kill switch.
+pub fn in_use(module_id: &str, before: &Value, after: Option<&Value>, dependants: &[Required]) -> Option<Finding> {
+    let old = provides(module_id, before);
+    let new = after.map(|manifest| provides(module_id, manifest));
+    let blocked: Vec<Value> = dependants
+        .iter()
+        .filter(|d| !d.optional && old.iter().any(|p| p.port == d.port))
+        .filter(|d| match &new {
+            None => true,
+            Some(new) => !new.iter().any(|p| p.port == d.port && p.version >= d.version),
+        })
+        .map(|d| {
+            json!({
+                "tenantModule": d.tenant_module.to_string(),
+                "moduleId": d.module_id,
+                "port": d.port,
+                "version": d.version,
+            })
+        })
+        .collect();
+    if blocked.is_empty() {
+        return None;
+    }
+    let detail = if after.is_none() {
+        "An enabled install requires a port this module provides"
+    } else {
+        "An enabled install requires a port this version drops or serves at a lower version"
+    };
+    Some(Finding::new("MODULE_PORT_IN_USE", detail).with_meta(json!({"dependants": blocked})))
 }
 
 /// Annex B's `consent.ui`: the bundle and how it runs (`same-origin` for a `platform`-source

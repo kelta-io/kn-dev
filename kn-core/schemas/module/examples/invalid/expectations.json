@@ -114,5 +114,71 @@
     "code": "INVALID_MANIFEST",
     "constraint": "writesOnStar",
     "pointer": "/hooks/0/writes"
+  },
+  "port-outside-namespace": {
+    "source": "fetched",
+    "code": "INVALID_MANIFEST",
+    "constraint": "portNamespace",
+    "pointer": "/provides/0/port"
+  },
+  "port-kn-notify-by-tenant": {
+    "source": "fetched",
+    "code": "INVALID_MANIFEST",
+    "constraint": "portNamespace",
+    "pointer": "/provides/0/port"
+  },
+  "port-self-required": {
+    "source": "fetched",
+    "code": "INVALID_MANIFEST",
+    "constraint": "portSelf",
+    "pointer": "/requires/0/port"
+  },
+  "port-one-segment": {
+    "source": "fetched",
+    "code": "INVALID_MANIFEST",
+    "constraint": "pattern",
+    "pointer": "/requires/0/port"
+  },
+  "port-duplicate-op": {
+    "source": "fetched",
+    "code": "INVALID_MANIFEST",
+    "constraint": "unique",
+    "pointer": "/provides/0/operations/1/op"
+  },
+  "port-bad-op": {
+    "source": "fetched",
+    "code": "INVALID_MANIFEST",
+    "constraint": "pattern",
+    "pointer": "/provides/0/operations/0/op"
+  },
+  "port-description-too-long": {
+    "source": "fetched",
+    "code": "INVALID_MANIFEST",
+    "constraint": "maxLength",
+    "pointer": "/provides/0/description"
+  },
+  "port-version-zero": {
+    "source": "fetched",
+    "code": "INVALID_MANIFEST",
+    "constraint": "minValue",
+    "pointer": "/requires/0/version"
+  },
+  "port-timeout-too-long": {
+    "source": "fetched",
+    "code": "INVALID_MANIFEST",
+    "constraint": "maxValue",
+    "pointer": "/provides/0/operations/0/timeoutMs"
+  },
+  "port-http-without-base-url": {
+    "source": "fetched",
+    "code": "INVALID_MANIFEST",
+    "constraint": "baseUrlRequired",
+    "pointer": "/provides/0/operations/0"
+  },
+  "job-http-timeout-too-long": {
+    "source": "fetched",
+    "code": "INVALID_MANIFEST",
+    "constraint": "maxValue",
+    "pointer": "/jobs/0/timeoutMs"
   }
 }

@@ -4,8 +4,9 @@
 //! [`check`] runs, in order: JSON, the protocol version (`UNSUPPORTED_PROTOCOL_VERSION`), kn-protocol's
 //! `manifest.v2.schema.json` (one [`Problem::Invalid`] per violation, at its pointer, with the
 //! keyword's constraint code), the cross-references (`unique`, `wasmComponentUnknown`,
-//! `baseUrlRequired`, `baseUrl`'s form, and spec p4/02 C15a's `permissions` keys: `unique`,
-//! `apiAccessImplied`) and then [`Source`]'s rules (`TIER_NOT_ALLOWED`,
+//! `baseUrlRequired`, `baseUrl`'s form, spec p4/02 C15a's `permissions` keys: `unique`,
+//! `apiAccessImplied`, and spec p4/07 C1's ports: the port and op patterns, `portNamespace`,
+//! `portSelf`, and C19's job deadlines by runtime) and then [`Source`]'s rules (`TIER_NOT_ALLOWED`,
 //! `RUNTIME_NOT_ALLOWED`, `MODULE_ID_RESERVED`). The schema is the contract: this module reads only
 //! the members its rules need, so a later slice that amends the schema (p4/02 `permissions`, p4/11
 //! the hook and validator fields) changes no code here.
@@ -36,6 +37,17 @@ pub const WRITES_ON_STAR: &str = "writesOnStar";
 pub const API_ACCESS_IMPLIED: &str = "apiAccessImplied";
 /// The permission every service principal holds (spec p4/02 C15a).
 const API_ACCESS: &str = "API_ACCESS";
+/// The constraint code of a provided port outside the module's namespace (kn-dev spec p4/07 C1):
+/// a port's first segment is its provider's id.
+pub const PORT_NAMESPACE: &str = "portNamespace";
+/// The constraint code of a required port the module itself provides (kn-dev spec p4/07 C1).
+pub const PORT_SELF: &str = "portSelf";
+/// The most operations a provided port has (kn-dev spec p4/07 C1).
+pub const MAX_PORT_OPERATIONS: usize = 50;
+/// The bound of an `http` job's `timeoutMs` (kn-dev spec p4/07 C19).
+pub const MAX_HTTP_JOB_TIMEOUT_MS: u64 = 120_000;
+/// The bound of a `native` job's `timeoutMs` (kn-dev spec p4/07 C19).
+pub const MAX_NATIVE_JOB_TIMEOUT_MS: u64 = 3_600_000;
 
 /// Where a version comes from: what its manifest may declare (C7).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -443,6 +455,135 @@ fn permission_problems(document: &Value, problems: &mut Vec<Problem>) {
     }
 }
 
+/// `^[a-z][a-z0-9-]*$`: one segment of a port name.
+fn is_segment(segment: &str) -> bool {
+    let mut chars = segment.chars();
+    chars.next().is_some_and(|c| c.is_ascii_lowercase())
+        && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+}
+
+/// A port name (kn-dev spec p4/07 C1): `^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$`, at least two
+/// segments.
+pub fn is_port_name(name: &str) -> bool {
+    let segments: Vec<&str> = name.split('.').collect();
+    segments.len() >= 2 && segments.iter().all(|s| is_segment(s))
+}
+
+/// A port operation (kn-dev spec p4/07 C1): `^[a-z][a-z0-9-]{0,62}$`.
+pub fn is_port_op(op: &str) -> bool {
+    op.len() <= 63 && is_segment(op)
+}
+
+/// The namespace of a port: its first segment, the id of the one module that may provide it
+/// (kn-dev spec p4/07 C1, C4).
+pub fn port_namespace(port: &str) -> &str {
+    port.split('.').next().unwrap_or(port)
+}
+
+/// Kn-dev spec p4/07 C1: the port and op patterns, at most [`MAX_PORT_OPERATIONS`] operations, a
+/// provided port in the module's own namespace (`portNamespace`, no exception: the seed's too),
+/// and no required port the module provides (`portSelf`). `unique` and `baseUrlRequired` are the
+/// lists' and the capabilities' own checks.
+fn port_problems(document: &Value, problems: &mut Vec<Problem>) {
+    let id = document.get("id").and_then(Value::as_str).unwrap_or_default();
+    let mut provided = BTreeSet::new();
+    for (p, entry) in document
+        .get("provides")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .enumerate()
+    {
+        if let Some(port) = entry.get("port").and_then(Value::as_str) {
+            provided.insert(port);
+            if !is_port_name(port) {
+                problems.push(Problem::invalid(
+                    format!("/provides/{p}/port"),
+                    "pattern",
+                    "A port is named <module id>.<name>",
+                ));
+            } else if port_namespace(port) != id {
+                problems.push(Problem::invalid(
+                    format!("/provides/{p}/port"),
+                    PORT_NAMESPACE,
+                    "A module provides only ports named after its own id",
+                ));
+            }
+        }
+        let operations = entry.get("operations").and_then(Value::as_array);
+        if operations.is_some_and(|o| o.len() > MAX_PORT_OPERATIONS) {
+            problems.push(Problem::invalid(
+                format!("/provides/{p}/operations"),
+                "maxItems",
+                format!("A port has at most {MAX_PORT_OPERATIONS} operations"),
+            ));
+        }
+        for (o, operation) in operations.into_iter().flatten().enumerate() {
+            if let Some(op) = operation.get("op").and_then(Value::as_str)
+                && !is_port_op(op)
+            {
+                problems.push(Problem::invalid(
+                    format!("/provides/{p}/operations/{o}/op"),
+                    "pattern",
+                    "An operation is a lower-case name of at most 63 characters",
+                ));
+            }
+        }
+    }
+    for (r, entry) in document
+        .get("requires")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .enumerate()
+    {
+        let Some(port) = entry.get("port").and_then(Value::as_str) else {
+            continue;
+        };
+        if !is_port_name(port) {
+            problems.push(Problem::invalid(
+                format!("/requires/{r}/port"),
+                "pattern",
+                "A port is named <module id>.<name>",
+            ));
+        } else if provided.contains(port) {
+            problems.push(Problem::invalid(
+                format!("/requires/{r}/port"),
+                PORT_SELF,
+                "A module does not require a port it provides",
+            ));
+        }
+    }
+}
+
+/// Kn-dev spec p4/07 C19: a job's `timeoutMs` is 1–120000 for `http` and 1–3600000 for
+/// `native`, whatever bound the schema states.
+fn job_timeout_problems(document: &Value, problems: &mut Vec<Problem>) {
+    for (j, job) in document
+        .get("jobs")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .enumerate()
+    {
+        let Some(timeout) = job.get("timeoutMs").and_then(Value::as_u64) else {
+            continue;
+        };
+        let bound = if runtime(job, Some("http")) == Some("native") {
+            MAX_NATIVE_JOB_TIMEOUT_MS
+        } else {
+            MAX_HTTP_JOB_TIMEOUT_MS
+        };
+        if timeout > bound {
+            problems.push(Problem::invalid(
+                format!("/jobs/{j}/timeoutMs"),
+                "maxValue",
+                format!("This job's timeoutMs is at most {bound}"),
+            ));
+        }
+    }
+}
+
 /// The cross-references of a schema-valid manifest (C7): unique keys per list, a `wasm.component`
 /// that a `wasmComponents` entry declares, `baseUrl` for an `http` capability, `baseUrl`'s form,
 /// and the `permissions` keys (spec p4/02 C15a).
@@ -456,6 +597,8 @@ pub fn reference_problems(document: &Value) -> Vec<Problem> {
     duplicates(document, "credentials", "key", &mut problems);
     duplicates(document, "provides", "port", &mut problems);
     duplicates(document, "requires", "port", &mut problems);
+    port_problems(document, &mut problems);
+    job_timeout_problems(document, &mut problems);
     for (p, port) in document
         .get("provides")
         .and_then(Value::as_array)

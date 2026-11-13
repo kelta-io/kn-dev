@@ -329,34 +329,152 @@ fn base_url_origin_change_widens() {
     }
 }
 
+fn provided(module: &str, port: &str, version: u64, description: Option<&str>) -> Provided {
+    Provided {
+        module: module.to_owned(),
+        port: port.to_owned(),
+        version,
+        description: description.map(str::to_owned),
+    }
+}
+
+/// Spec p4/03 C12, kn-dev spec p4/07 C3: a required port is met by its namespace's module at the
+/// version or later, an enabled install's or a distribution version's; the consent names the
+/// provider and its description.
 #[test]
 fn required_port_needs_an_enabled_or_distribution_provider() {
     let manifest = json!({"requires": [
-        {"port": "mail.send", "version": 1},
-        {"port": "search.index", "version": 2, "optional": true},
-        {"port": "files.store", "version": 3},
+        {"port": "kn-notify.send", "version": 1},
+        {"port": "acc-search.index", "version": 2, "optional": true},
+        {"port": "acc-files.store", "version": 3},
     ]});
     let providers = vec![
-        ("notify".to_owned(), "mail.send".to_owned(), 1),
-        ("search".to_owned(), "search.index".to_owned(), 1),
-        ("files-b".to_owned(), "files.store".to_owned(), 3),
-        ("files-a".to_owned(), "files.store".to_owned(), 4),
+        // The distribution's kn-notify.
+        provided("kn-notify", "kn-notify.send", 1, Some("Sends one templated mail.")),
+        // An enabled install below the version.
+        provided("acc-search", "acc-search.index", 1, None),
+        // A later version meets an earlier requirement.
+        provided("acc-files", "acc-files.store", 4, Some("Stores files.")),
     ];
     let (shown, blockers, warnings) = requires(&manifest, &providers);
-    assert_eq!(shown[0]["provider"], "notify");
-    assert_eq!(shown[1]["provider"], Value::Null);
     assert_eq!(
-        shown[2]["provider"], "files-a",
-        "the least module id that provides the version"
+        shown[0],
+        json!({"port": "kn-notify.send", "version": 1, "optional": false, "provider": "kn-notify",
+            "description": "Sends one templated mail."})
     );
+    assert_eq!(
+        shown[1],
+        json!({"port": "acc-search.index", "version": 2, "optional": true, "provider": null,
+            "description": null})
+    );
+    assert_eq!(shown[2]["provider"], "acc-files");
+    assert_eq!(shown[2]["description"], "Stores files.");
     assert!(blockers.is_empty());
     assert_eq!(warnings.len(), 1);
     assert_eq!(warnings[0].code, "PORT_UNAVAILABLE");
     assert_eq!(warnings[0].pointer.as_deref(), Some("/requires/1"));
 
-    let (_, blockers, _) = requires(&manifest, &providers[1..]);
+    // No provider: the blocker at the entry.
+    let (shown, blockers, _) = requires(&manifest, &providers[1..]);
+    assert_eq!(shown[0]["provider"], Value::Null);
     assert_eq!(blockers.len(), 1);
+    assert_eq!(blockers[0].code, "PORT_UNAVAILABLE");
     assert_eq!(blockers[0].pointer.as_deref(), Some("/requires/0"));
+
+    // Only the port's namespace provides it: another module's entry for the name (a version
+    // stored before C1) is no provider.
+    let foreign = vec![provided("acc-other", "kn-notify.send", 1, None)];
+    let (_, blockers, _) = requires(
+        &json!({"requires": [{"port": "kn-notify.send", "version": 1}]}),
+        &foreign,
+    );
+    assert_eq!(blockers.len(), 1);
+
+    // `provides` reads the description.
+    let found = provides(
+        "acc-files",
+        &json!({"provides": [{"port": "acc-files.store", "version": 4, "description": "Stores files.",
+            "operations": [{"op": "put"}]}]}),
+    );
+    assert_eq!(
+        found,
+        [provided("acc-files", "acc-files.store", 4, Some("Stores files."))]
+    );
+}
+
+fn provider_manifest(ports: &[(&str, u64)]) -> Value {
+    json!({"provides": ports.iter().map(|(port, version)| json!({
+        "port": port, "version": version, "operations": [{"op": "send"}]
+    })).collect::<Vec<_>>()})
+}
+
+fn dependant(install: u128, module: &str, port: &str, version: u64, optional: bool) -> Vec<Required> {
+    required(
+        Uuid::from_u128(install),
+        module,
+        &json!({"requires": [{"port": port, "version": version, "optional": optional}]}),
+    )
+}
+
+/// Kn-dev spec p4/07 C5: an uninstall of a provider an enabled install requires is in use, and
+/// names the dependants.
+#[test]
+fn uninstall_of_a_required_provider_is_in_use() {
+    let before = provider_manifest(&[("acc-mail.send", 2), ("acc-mail.lists", 1)]);
+    let mut dependants = dependant(1, "acc-crm", "acc-mail.send", 1, false);
+    dependants.extend(dependant(2, "acc-shop", "acc-other.thing", 1, false));
+    let finding = in_use("acc-mail", &before, None, &dependants).expect("in use");
+    assert_eq!(finding.code, "MODULE_PORT_IN_USE");
+    assert_eq!(
+        finding.meta,
+        Some(json!({"dependants": [{
+            "tenantModule": Uuid::from_u128(1).to_string(),
+            "moduleId": "acc-crm",
+            "port": "acc-mail.send",
+            "version": 1,
+        }]}))
+    );
+    // Nothing requires its ports: no blocker.
+    assert_eq!(in_use("acc-mail", &before, None, &dependants[1..]), None);
+    assert_eq!(in_use("acc-mail", &before, None, &[]), None);
+}
+
+/// Kn-dev spec p4/07 C5: an upgrade that drops a required port, or serves it below a dependant's
+/// version, is in use; one that keeps it at the version or later is not.
+#[test]
+fn an_upgrade_that_drops_a_required_port_is_in_use() {
+    let before = provider_manifest(&[("acc-mail.send", 2), ("acc-mail.lists", 1)]);
+    let mut dependants = dependant(1, "acc-crm", "acc-mail.send", 2, false);
+    dependants.extend(dependant(2, "acc-shop", "acc-mail.lists", 1, false));
+
+    let dropped = provider_manifest(&[("acc-mail.send", 2)]);
+    let finding = in_use("acc-mail", &before, Some(&dropped), &dependants).expect("dropped");
+    let listed = &finding.meta.as_ref().unwrap()["dependants"];
+    assert_eq!(listed.as_array().unwrap().len(), 1);
+    assert_eq!(listed[0]["moduleId"], "acc-shop");
+    assert_eq!(listed[0]["port"], "acc-mail.lists");
+
+    let lowered = provider_manifest(&[("acc-mail.send", 1), ("acc-mail.lists", 1)]);
+    let finding = in_use("acc-mail", &before, Some(&lowered), &dependants).expect("lowered");
+    let listed = &finding.meta.as_ref().unwrap()["dependants"];
+    assert_eq!(listed.as_array().unwrap().len(), 1);
+    assert_eq!(listed[0]["moduleId"], "acc-crm");
+    assert_eq!(listed[0]["version"], 2);
+
+    let kept = provider_manifest(&[("acc-mail.send", 3), ("acc-mail.lists", 1), ("acc-mail.extra", 1)]);
+    assert_eq!(in_use("acc-mail", &before, Some(&kept), &dependants), None);
+    // Enable plans the installed version against itself: nothing is dropped.
+    assert_eq!(in_use("acc-mail", &before, Some(&before), &dependants), None);
+}
+
+/// Kn-dev spec p4/07 C5: an optional dependant blocks neither an uninstall nor an upgrade.
+#[test]
+fn an_optional_dependant_does_not_block() {
+    let before = provider_manifest(&[("acc-mail.send", 2)]);
+    let dependants = dependant(1, "acc-crm", "acc-mail.send", 2, true);
+    assert_eq!(in_use("acc-mail", &before, None, &dependants), None);
+    let dropped = provider_manifest(&[]);
+    assert_eq!(in_use("acc-mail", &before, Some(&dropped), &dependants), None);
 }
 
 #[test]
