@@ -29,13 +29,19 @@ info:
     A module MUST refuse a call that fails any check below, with `401` and no body detail; the
     one exception is M3's `503`. The checks run in this order.
     `schemas/modules/module-call-vectors.json` carries a fixed test key, requests, their
-    assertions and the expected result of each check.
+    assertions and the expected result of each check. kn-sdk-rust's `kn-conformance` (kn-dev spec
+    p4/10) checks a running module, in any language, against M1–M14: it plays the platform with its
+    own key and makes every refusal case on purpose.
+
+    A module ignores request body members it does not know. The schemas' `additionalProperties:
+    false` binds what the platform sends today, not what a module accepts, so a platform release
+    that adds a member never breaks a deployed module.
 
     | # | Check |
     |---|---|
     | M1 | `Authorization` is `Bearer` and a compact JWS of at most 8 KiB. |
     | M2 | Header `typ` is `kn-module-call+jwt` (case-insensitive) and `alg` is `ES256`. Any other `alg`, `none` included, fails before a key is looked up. `crit` fails. `jku`, `jwk`, `x5u` and `x5c` are ignored. `kid` is required. |
-    | M3 | The key comes only from the JWKS of the issuer the module is configured to trust, at `{iss}/.well-known/jwks.json`, never from the token. Only keys with `kty` `EC`, `crv` `P-256`, `use` `sig` or absent, and `alg` `ES256` or absent are kept. The module caches the set for at most the answer's `max-age`, capped at 1 h. An unknown `kid` starts at most one refetch per 10 s, single-flight. While the `kid` is unknown and the last fetch failed, the module answers `503`, so the platform retries instead of failing for good. The JWKS fetch follows no redirect, allows at most 64 KiB and times out. |
+    | M3 | The key comes only from the JWKS of the issuer the module is configured to trust, at `{iss}/.well-known/jwks.json`, never from the token. Only keys with `kty` `EC`, `crv` `P-256`, `use` `sig` or absent, and `alg` `ES256` or absent are kept. The module caches the set for at most the answer's `max-age`, capped at 1 h. An unknown `kid` starts at most one refetch per 10 s, single-flight. While the `kid` is unknown and the last fetch failed, the module answers `503`, so the platform retries instead of failing for good. The JWKS fetch follows no redirect, allows at most 64 KiB and times out. An operator may configure one other URL for the same issuer's set (a module beside the platform that reaches it by an internal route, kn-dev spec p4/10 C4); it is `https` unless the issuer itself is `http`, and `iss` is still checked (M5). |
     | M4 | The signature verifies. |
     | M5 | `iss` equals the configured issuer exactly. |
     | M6 | `aud` equals the module's own base URL, normalized (kn-dev spec p4/02 C9: WHATWG URL serialization, `https`, no userinfo, query or fragment, no default port, no trailing `/`, the path's percent-encoding as given), exactly. |
@@ -93,7 +99,9 @@ info:
     consented to. A health check, a `ws` route's handshake and the `disabled` and `uninstalled`
     notices carry none. The
     module uses the token only as `Authorization: Bearer` toward
-    `{platform.public-base-url}/{tenant_slug}/api/…`. It never parses the token to decide
+    `{platform.public-base-url}/{tenant_slug}/api/…`, or toward the one API base its operator
+    configured in place of the public base (the same API by an internal route, kn-dev spec p4/10
+    C4; `https` unless the issuer is `http`). It never parses the token to decide
     anything, never sends it elsewhere, and never keeps it past the call (or past the task, for an
     asynchronous action). A disabled or uninstalled install's tokens are refused at once.
 
@@ -220,7 +228,8 @@ paths:
         `installed` introduces an install (M13). A `2xx` to `installed` or `upgraded` acknowledges
         the version: the install becomes `active`. Any status other than `2xx`, `408`, `425`, `429`
         and `5xx` refuses it: the install is left `failed` until an admin enables it again, which
-        resends the notice. A refused `enabled`, `disabled` or `uninstalled` is logged and audited,
+        resends the notice. kn-sdk-rust's `kn-module` answers `422` to refuse; any status but the
+        retryable ones refuses equally. A refused `enabled`, `disabled` or `uninstalled` is logged and audited,
         and changes nothing. `enabled` and `disabled` go only to a module that acknowledged a
         version, and `uninstalled` only to one that did. The `disabled` and `uninstalled` notices
         are sent after the commit that suspends or retires the principal, and carry no token.
