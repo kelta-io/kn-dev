@@ -15,6 +15,9 @@
 # ones add `module-fixture` (kn/tests/compose.rs).
 x-kn-phase: 4
 
+# kn-billing and stripe-mock, in the compose profile `billing` (spec p4/12 C25).
+include: [compose/kn-billing.yaml]
+
 services:
   kn-core:
     environment:
@@ -31,3 +34,12 @@ configs:
   # (compose.split.p4.gate.yaml).
   test-ca-bundle:
     file: ./compose/test-ca-bundle.test-only.pem
+
+secrets:
+  # kn-billing's build (compose/kn-billing.yaml, profile `billing`) reads kn-billing's repo and its
+  # kn-sdk-rust dependency with the GitHub token, as compose.yaml's builds do. The split stack
+  # builds nothing else, so only this overlay declares them.
+  github_token:
+    environment: GH_TOKEN
+  GIT_AUTH_TOKEN:
+    environment: GH_TOKEN

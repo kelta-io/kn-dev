@@ -61,6 +61,12 @@ const PHASE_FOUR_GATE_OVERLAYS: [(&str, &str); 2] = [
 ];
 const TEST_CA_BUNDLE_CONTENT: &str = "KN_GATE_TEST_CA_BUNDLE";
 
+/// Spec p4/12 C25: kn-billing and `stripe-mock`, one shared definition which only the Phase 4 test
+/// overlays include, and the flag that lets kn-billing call the mock over plain HTTP.
+const BILLING_FILE: &str = "compose/kn-billing.yaml";
+const BILLING_INSECURE_HTTP: &str = "KN_BILLING_STRIPE_INSECURE_HTTP";
+const STRIPE_MOCK: &str = "stripe-mock";
+
 /// Every compose file of the stacks: the all-in-one stack, its test and gate overrides, the
 /// infrastructure both topologies include, and the split stack with its overrides (spec p1/12).
 const FILES: [&str; 7] = [
@@ -1151,7 +1157,11 @@ fn phase_four_test_overlays_trust_the_bundle_and_resolve_the_fixture() {
     for (overlay, core) in PHASE_FOUR_TEST_OVERLAYS {
         let file = load(overlay);
         assert_eq!(file["x-kn-phase"], serde_json::json!(4), "{overlay}");
-        assert!(includes(&file).is_empty(), "{overlay} includes nothing");
+        assert_eq!(
+            includes(&file),
+            [BILLING_FILE],
+            "{overlay} includes kn-billing's overlay alone"
+        );
         assert_eq!(services(&file), [core], "{overlay} changes only {core}");
         let target = env(&file, core, EXTRA_CA_FILE);
         let source = stand_in_ca_config(overlay, &file, core);
@@ -1187,6 +1197,17 @@ fn only_the_phase_four_test_overlays_add_the_module_fixture() {
             .collect();
         if PHASE_FOUR_TEST_OVERLAYS.iter().any(|(overlay, _)| *overlay == name) {
             assert!(!named.is_empty(), "{name}");
+        } else if name == BILLING_FILE {
+            // kn-billing's base URL is the fixture's proxied prefix (spec p4/12 C25): a name it is
+            // called by, never a host entry or a CA it trusts.
+            assert_eq!(
+                named,
+                [(
+                    "services.kn-billing.environment.KN_MODULE_BASE_URL".to_owned(),
+                    "https://module-fixture:8443/kn-billing".to_owned()
+                )],
+                "{name}"
+            );
         } else {
             assert!(
                 named.is_empty(),
@@ -1222,5 +1243,79 @@ fn the_phase_four_gate_overlays_reset_the_fixture_name_and_pass_the_bundle_by_co
         for key in ["secrets", "volumes", "networks"] {
             assert!(gate.get(key).is_none(), "{gate_name} has {key}");
         }
+    }
+}
+
+/// Spec p4/12 C25: `stripe-mock` and kn-billing's plain-HTTP flag exist in one file,
+/// `compose/kn-billing.yaml`, which only the Phase 4 test overlays include. No other compose file
+/// sets the flag or names the mock, so no install calls a Stripe stand-in or lowers kn-billing's
+/// transport. The mock is pinned by digest and publishes no port; both services start only in the
+/// compose profile `billing`; kn-billing's own port is on loopback.
+#[test]
+fn only_the_p4_test_overlays_run_stripe_mock_and_insecure_http() {
+    let billing = load(BILLING_FILE);
+    assert_eq!(billing["x-kn-phase"], serde_json::json!(4), "{BILLING_FILE}");
+    assert!(includes(&billing).is_empty(), "{BILLING_FILE} includes nothing");
+    assert_eq!(services(&billing), ["kn-billing", STRIPE_MOCK], "{BILLING_FILE}");
+
+    let mock = &billing["services"][STRIPE_MOCK];
+    let image = mock["image"].as_str().unwrap_or_default();
+    assert!(
+        image.starts_with("stripe/stripe-mock@sha256:") && !image.contains("${"),
+        "{BILLING_FILE}: {STRIPE_MOCK} is pinned by digest, got {image}"
+    );
+    assert!(
+        mock.get("ports").is_none(),
+        "{BILLING_FILE}: {STRIPE_MOCK} publishes no port"
+    );
+    assert!(
+        mock.get("build").is_none(),
+        "{BILLING_FILE}: {STRIPE_MOCK} builds nothing"
+    );
+
+    let module = &billing["services"]["kn-billing"];
+    assert_eq!(env(&billing, "kn-billing", BILLING_INSECURE_HTTP), "true");
+    assert_eq!(
+        env(&billing, "kn-billing", "KN_BILLING_STRIPE_API_BASE"),
+        "http://stripe-mock:12111",
+        "{BILLING_FILE}: kn-billing calls the mock on the stack's network"
+    );
+    for service in [mock, module] {
+        assert_eq!(
+            service["profiles"],
+            serde_json::json!(["billing"]),
+            "{BILLING_FILE}: both services start only in the profile `billing`"
+        );
+    }
+    let ports: Vec<&str> = module["ports"]
+        .as_array()
+        .map(|items| items.iter().filter_map(Value::as_str).collect())
+        .unwrap_or_default();
+    assert_eq!(
+        ports,
+        ["127.0.0.1:${KN_DEV_BILLING_PORT:-8091}:8080"],
+        "{BILLING_FILE}: kn-billing's own port is on loopback"
+    );
+
+    for name in compose_files() {
+        let file = load(&name);
+        let overlay = PHASE_FOUR_TEST_OVERLAYS.iter().any(|(overlay, _)| *overlay == name);
+        assert_eq!(
+            includes(&file).contains(&BILLING_FILE.to_owned()),
+            overlay,
+            "{name}: only the Phase 4 test overlays include {BILLING_FILE}"
+        );
+        if name == BILLING_FILE {
+            continue;
+        }
+        let mut flags = Vec::new();
+        settings(&file, BILLING_INSECURE_HTTP, "", &mut flags);
+        assert!(flags.is_empty(), "{name} sets {BILLING_INSECURE_HTTP}: {flags:?}");
+        let mocks = mentions_of(&file, STRIPE_MOCK);
+        assert!(mocks.is_empty(), "{name} names {STRIPE_MOCK}: {mocks:?}");
+        assert!(
+            file["services"].get(STRIPE_MOCK).is_none() && file["services"].get("kn-billing").is_none(),
+            "{name} defines a service of {BILLING_FILE}"
+        );
     }
 }
