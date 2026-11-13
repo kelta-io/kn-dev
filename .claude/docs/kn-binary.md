@@ -95,7 +95,10 @@ spec p1/10) runs the edge in front of core and identity:
 seed, kn-core `metadata/modules/`, as `origin: distribution` platform registry versions, then their
 packages' platform content; it replaced `load-system-module-packages`), `edge-routes`,
 `edge-route-policies`, `reconcile-collection-tables`,
-`warn-tenants-on-edge-segments` and `enqueue-search-reindex`, then identity's
+`warn-tenants-on-edge-segments`, `warn-ui-routes-on-reserved-segments` (spec p4/06 C9: a
+`ui-routes` row under a reserved first segment) and `warn-response-headers-without-module-profile`
+(C11: a stored `edge.response-headers` without the `module` profile), which only warn, and
+`enqueue-search-reindex`, then identity's
 `provision-identity-buckets`), reading only the
 `DATABASE_*` and `NATS_*` values through `kn_core::migrate::run`. A service with a schema joins
 both lists, and its `service()` gets `kn::MIGRATE_COMMAND`, so a schema that is behind logs "run

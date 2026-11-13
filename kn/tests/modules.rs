@@ -7,8 +7,14 @@
 //! One `kn serve` runs in this process, so the test knows its loopback address and builds the
 //! token client from the outbound values [`kn::ServeConfig::core_outbound`] hands core. The
 //! principal's lifecycle runs as slice p4/03 will run it: `core_modules::principals` on core's
-//! write pipeline, in the tenant's `TenantTx`, committed with its receipts. No module call is made
-//! (slice p4/03 adds the installs that make them).
+//! write pipeline, in the tenant's `TenantTx`, committed with its receipts.
+//!
+//! Module routes (spec p4/06 C9, C10, C14, C19): a `kn serve` child process, a module installed by
+//! the tenant admin through the public API, and the admin's calls to the module's `http`, `sse`
+//! and `ws` routes under `/{slug}/modules/{moduleId}/…`, through the edge to a recording HTTPS
+//! module. Module calls never go to a loopback address (spec p4/02 C11), so the module listens on
+//! this machine's own address, with a certificate for that address from a CA made per run, which
+//! `KN_TLS_EXTRA_CA_FILE` hands core.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, missing_docs)]
 
@@ -28,7 +34,7 @@ use kn_db::testing::TestDatabase;
 use kn_db::{Db, TenantId, TenantScope};
 use kn_nats::testing::NatsServer;
 use kn_service::{Exit, Process, SignalSender, Signals, Timings};
-use serde_json::Value;
+use serde_json::{Value, json};
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use tokio::net::TcpListener;
 use uuid::Uuid;
@@ -396,4 +402,536 @@ async fn resume_revives_no_token(pool: PgPoolOptions, connect: PgConnectOptions)
     );
     second.stop();
     stack.stop().await;
+}
+
+// --- Module routes through the edge (spec p4/06) ---
+
+/// The routes module's id.
+const ROUTES_MODULE: &str = "acc-routes";
+/// Every wait of the route test: a bound on each step, never a fixed sleep.
+const WAIT: Duration = Duration::from_secs(20);
+
+/// One request the recording module received: its head (request line and headers) and body.
+#[derive(Clone, Debug)]
+struct Seen {
+    head: String,
+    body: Vec<u8>,
+}
+
+impl Seen {
+    fn target(&self) -> &str {
+        self.head.split(' ').nth(1).unwrap_or_default()
+    }
+
+    fn header(&self, name: &str) -> Option<String> {
+        self.head.split("\r\n").skip(1).find_map(|line| {
+            let (n, v) = line.split_once(':')?;
+            n.trim().eq_ignore_ascii_case(name).then(|| v.trim().to_owned())
+        })
+    }
+}
+
+/// This machine's address on its default route: not loopback or link-local, so core's module
+/// calls admit it. Connecting a UDP socket sends nothing.
+fn local_address() -> std::net::IpAddr {
+    let socket = std::net::UdpSocket::bind("0.0.0.0:0").unwrap();
+    socket.connect("192.0.2.1:9").unwrap();
+    let ip = socket.local_addr().unwrap().ip();
+    assert!(!core_modules::call::is_local(ip), "no non-loopback address: {ip}");
+    ip
+}
+
+/// A CA made for this run and a server certificate it issued for `ip`: the CA's PEM (for
+/// `KN_TLS_EXTRA_CA_FILE`) and the module's TLS acceptor.
+fn module_tls(ip: std::net::IpAddr) -> (String, tokio_rustls::TlsAcceptor) {
+    use rcgen::{BasicConstraints, CertificateParams, CertifiedIssuer, DnType, IsCa, KeyPair, KeyUsagePurpose};
+    use tokio_rustls::rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
+    let mut ca = CertificateParams::new(Vec::<String>::new()).unwrap();
+    ca.distinguished_name
+        .push(DnType::CommonName, "kn modules test-only CA");
+    ca.is_ca = IsCa::Ca(BasicConstraints::Constrained(0));
+    ca.key_usages = vec![KeyUsagePurpose::KeyCertSign, KeyUsagePurpose::CrlSign];
+    let ca = CertifiedIssuer::self_signed(ca, KeyPair::generate().unwrap()).unwrap();
+    let key = KeyPair::generate().unwrap();
+    let leaf = CertificateParams::new(vec![ip.to_string()])
+        .unwrap()
+        .signed_by(&key, &ca)
+        .unwrap();
+    let config = tokio_rustls::rustls::ServerConfig::builder_with_provider(Arc::new(
+        tokio_rustls::rustls::crypto::aws_lc_rs::default_provider(),
+    ))
+    .with_safe_default_protocol_versions()
+    .unwrap()
+    .with_no_client_auth()
+    .with_single_cert(
+        vec![CertificateDer::from(leaf.der().to_vec())],
+        PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(key.serialize_der())),
+    )
+    .unwrap();
+    (ca.pem(), tokio_rustls::TlsAcceptor::from(Arc::new(config)))
+}
+
+/// The head and the `Content-Length` body of one request.
+async fn read_request<S: tokio::io::AsyncRead + Unpin>(stream: &mut S) -> Option<Seen> {
+    use tokio::io::AsyncReadExt as _;
+    let mut read = Vec::new();
+    let mut buf = [0u8; 16 * 1024];
+    let end = loop {
+        if let Some(at) = read.windows(4).position(|w| w == b"\r\n\r\n") {
+            break at + 4;
+        }
+        match stream.read(&mut buf).await {
+            Ok(0) | Err(_) => return None,
+            Ok(n) => read.extend_from_slice(&buf[..n]),
+        }
+    };
+    let head = String::from_utf8_lossy(&read[..end]).into_owned();
+    let mut seen = Seen {
+        head,
+        body: read[end..].to_vec(),
+    };
+    let length: usize = seen.header("content-length").and_then(|v| v.parse().ok()).unwrap_or(0);
+    while seen.body.len() < length {
+        match stream.read(&mut buf).await {
+            Ok(0) | Err(_) => break,
+            Ok(n) => seen.body.extend_from_slice(&buf[..n]),
+        }
+    }
+    Some(seen)
+}
+
+fn http_answer(status: u16, content_type: &str, body: &[u8]) -> Vec<u8> {
+    let mut out = format!(
+        "HTTP/1.1 {status} X\r\ncontent-type: {content_type}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
+        body.len()
+    )
+    .into_bytes();
+    out.extend_from_slice(body);
+    out
+}
+
+/// The recording module on `ip`: its version files, its lifecycle notices (`200 {}`), and its
+/// routes: `/routes/events` an event stream, `/routes/live` a WebSocket echo, any other
+/// `/routes/…` a JSON echo of the request target and body.
+struct RoutesModule {
+    port: u16,
+    seen: Arc<std::sync::Mutex<Vec<Seen>>>,
+    task: tokio::task::JoinHandle<()>,
+}
+
+impl Drop for RoutesModule {
+    fn drop(&mut self) {
+        self.task.abort();
+    }
+}
+
+impl RoutesModule {
+    async fn start(ip: std::net::IpAddr, acceptor: tokio_rustls::TlsAcceptor, routes: Value) -> Self {
+        let listener = TcpListener::bind((ip, 0)).await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let files = Arc::new(version_files(&format!("https://{}", SocketAddr::new(ip, port)), routes));
+        let seen: Arc<std::sync::Mutex<Vec<Seen>>> = Arc::default();
+        let recorded = seen.clone();
+        let task = tokio::spawn(async move {
+            while let Ok((tcp, _)) = listener.accept().await {
+                let (acceptor, files, recorded) = (acceptor.clone(), files.clone(), recorded.clone());
+                tokio::spawn(async move {
+                    let Ok(mut tls) = acceptor.accept(tcp).await else {
+                        return;
+                    };
+                    let Some(request) = read_request(&mut tls).await else {
+                        return;
+                    };
+                    recorded.lock().unwrap().push(request.clone());
+                    answer(tls, &files, request).await;
+                });
+            }
+        });
+        Self { port, seen, task }
+    }
+
+    /// The manifest's URL, as the admin hands it to `POST /api/module-versions`.
+    fn manifest_url(&self, ip: std::net::IpAddr) -> String {
+        format!(
+            "https://{}/m/{ROUTES_MODULE}/1.0.0/kn-module.json",
+            SocketAddr::new(ip, self.port)
+        )
+    }
+
+    /// The route calls received, oldest first.
+    fn route_calls(&self) -> Vec<Seen> {
+        self.seen
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|seen| seen.target().starts_with("/routes/"))
+            .cloned()
+            .collect()
+    }
+}
+
+/// The version's `kn-module.json` and `kn-package.json` by path: protocol 2, the module at
+/// `base_url`, no grants, and the package's `module-routes.json` holding `routes`.
+fn version_files(base_url: &str, routes: Value) -> std::collections::HashMap<String, Vec<u8>> {
+    use sha2::Digest as _;
+    let files = json!([
+        { "path": "package.json",
+          "content": json!({ "formatVersion": 1, "id": ROUTES_MODULE, "settingNamespaces": [] }).to_string() },
+        { "path": "module-routes.json",
+          "content": json!({ "formatVersion": 1, "routes": routes }).to_string() },
+    ]);
+    let package = serde_json::to_vec(&json!({ "formatVersion": 1, "files": files })).unwrap();
+    let sha256: String = sha2::Sha256::digest(&package)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    let manifest = json!({
+        "protocolVersion": 2,
+        "id": ROUTES_MODULE,
+        "version": "1.0.0",
+        "name": "Routes test module",
+        "tier": "tenant",
+        "baseUrl": base_url,
+        "permissions": { "system": [], "objects": [], "fields": [] },
+        "package": { "path": "kn-package.json", "sha256": sha256 },
+    });
+    let prefix = format!("/m/{ROUTES_MODULE}/1.0.0");
+    std::collections::HashMap::from([
+        (
+            format!("{prefix}/kn-module.json"),
+            serde_json::to_vec(&manifest).unwrap(),
+        ),
+        (format!("{prefix}/kn-package.json"), package),
+    ])
+}
+
+/// The module's answer to `request` on its connection.
+async fn answer(
+    mut tls: tokio_rustls::server::TlsStream<tokio::net::TcpStream>,
+    files: &std::collections::HashMap<String, Vec<u8>>,
+    request: Seen,
+) {
+    use futures_util::{SinkExt as _, StreamExt as _};
+    use tokio::io::AsyncWriteExt as _;
+    use tokio_tungstenite::tungstenite::{Message, handshake::derive_accept_key, protocol::Role};
+    let target = request.target().to_owned();
+    let path = target.split('?').next().unwrap_or_default();
+    let raw = if let Some(file) = files.get(path) {
+        http_answer(200, "application/json", file)
+    } else if path == "/lifecycle" {
+        http_answer(200, "application/json", b"{}")
+    } else if path == "/routes/events" {
+        // An event stream: one event, then open until the caller goes.
+        let head = b"HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\nconnection: close\r\n\r\n";
+        if tls.write_all(head).await.is_ok() && tls.write_all(b"data: hello\n\n").await.is_ok() {
+            let _ = tls.flush().await;
+            let mut rest = [0u8; 64];
+            let _ = tokio::io::AsyncReadExt::read(&mut tls, &mut rest).await;
+        }
+        return;
+    } else if path == "/routes/live" {
+        // RFC 6455's server handshake, picking the first offered subprotocol, then an echo.
+        let accept = derive_accept_key(request.header("sec-websocket-key").unwrap_or_default().as_bytes());
+        let mut head = format!(
+            "HTTP/1.1 101 Switching Protocols\r\nupgrade: websocket\r\nconnection: Upgrade\r\nsec-websocket-accept: {accept}\r\n"
+        );
+        if let Some(first) = request
+            .header("sec-websocket-protocol")
+            .and_then(|offered| offered.split(',').next().map(|p| p.trim().to_owned()))
+        {
+            head.push_str(&format!("sec-websocket-protocol: {first}\r\n"));
+        }
+        head.push_str("\r\n");
+        if tls.write_all(head.as_bytes()).await.is_err() {
+            return;
+        }
+        let mut socket = tokio_tungstenite::WebSocketStream::from_raw_socket(tls, Role::Server, None).await;
+        while let Some(Ok(message)) = socket.next().await {
+            let Message::Text(text) = message else { continue };
+            if socket
+                .send(Message::text(format!("echo:{}", text.as_str())))
+                .await
+                .is_err()
+            {
+                break;
+            }
+        }
+        return;
+    } else if path.starts_with("/routes/") {
+        let echo = json!({ "target": target, "body": String::from_utf8_lossy(&request.body) });
+        http_answer(200, "application/json", echo.to_string().as_bytes())
+    } else {
+        http_answer(404, "application/json", b"{}")
+    };
+    let _ = tls.write_all(&raw).await;
+    let _ = tls.shutdown().await;
+}
+
+/// The tenant admin's JSON:API calls through the edge.
+struct Api {
+    http: reqwest::Client,
+    base: String,
+    token: String,
+}
+
+impl Api {
+    async fn call(&self, method: &str, path: &str, body: Option<Value>) -> (u16, Value) {
+        let mut request = self
+            .http
+            .request(method.parse().unwrap(), format!("{}{path}", self.base))
+            .bearer_auth(&self.token)
+            .header("accept", "application/vnd.api+json");
+        if let Some(body) = body {
+            request = request
+                .header("content-type", "application/vnd.api+json")
+                .body(body.to_string());
+        }
+        let response = request.send().await.unwrap();
+        let status = response.status().as_u16();
+        let text = response.text().await.unwrap();
+        (status, serde_json::from_str(&text).unwrap_or(Value::String(text)))
+    }
+
+    /// `GET /api/me` until it answers `200`: metadata admission answers `503` until it is loaded.
+    async fn ready(&self) {
+        let started = Instant::now();
+        loop {
+            let (status, body) = self.call("GET", "/api/me", None).await;
+            if status == 200 {
+                return;
+            }
+            assert_eq!(status, 503, "{body}");
+            assert!(started.elapsed() < WAIT, "metadata admission did not recover");
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    }
+
+    async fn created(&self, path: &str, body: Value) -> Value {
+        let (status, body) = self.call("POST", path, Some(body)).await;
+        assert_eq!(status, 201, "POST {path}: {body}");
+        body
+    }
+
+    async fn platform_setting(&self, key: &str, value: Value) {
+        self.created(
+            "/api/admin/setting-values",
+            json!({"data":{"type":"setting-values","attributes":{"scope":"platform","key":key,"value":value}}}),
+        )
+        .await;
+    }
+
+    /// Plans the install of stored version `version`, consents to the plan's digest, and waits
+    /// until the install is `active` with every lifecycle notice delivered; the install's id.
+    async fn install(&self, version: &str) -> String {
+        let relationships = json!({ "moduleVersion": { "data": { "type": "module-versions", "id": version } } });
+        let (status, plan) = self
+            .call(
+                "POST",
+                "/api/tenant-module-plans",
+                Some(
+                    json!({"data":{"type":"tenant-module-plans","attributes":{"operation":"install"},
+                    "relationships":relationships}}),
+                ),
+            )
+            .await;
+        assert_eq!(status, 200, "{plan}");
+        assert_eq!(plan["data"]["attributes"]["blockers"], json!([]), "{plan}");
+        let digest = plan["data"]["id"].as_str().unwrap();
+        let applied = self
+            .created(
+                "/api/tenant-module-applies",
+                json!({"data":{"type":"tenant-module-applies",
+                    "attributes":{"operation":"install","planDigest":digest,"allowDestructive":false},
+                    "relationships":relationships}}),
+            )
+            .await;
+        let install = applied["data"]["relationships"]["tenantModule"]["data"]["id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let started = Instant::now();
+        loop {
+            let (status, read) = self.call("GET", &format!("/api/tenant-modules/{install}"), None).await;
+            assert_eq!(status, 200, "{read}");
+            let attributes = &read["data"]["attributes"];
+            if attributes["status"] == "active" && attributes["deliveredSequence"] == attributes["noticeSequence"] {
+                return install;
+            }
+            assert!(started.elapsed() < WAIT, "the install never settled: {read}");
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    }
+}
+
+/// C9, C10, C14, C19 in `kn serve`: the tenant admin installs a module whose package declares an
+/// `http`, an `sse` and a `ws` route, all `required` with `API_ACCESS`; the admin's calls under
+/// `/acme/modules/{moduleId}/…` pass the edge's derived route, reach core's route proxy and the
+/// module at `{baseUrl}/routes{rest}` with the raw query and body, signed with the route and the
+/// caller and without the user's token, and the module's answers reach the client: the JSON body,
+/// the stream's first event, and the socket's echo.
+#[sqlx::test(migrations = false)]
+async fn a_module_route_through_the_edge_reaches_a_recording_module(pool: PgPoolOptions, connect: PgConnectOptions) {
+    use futures_util::{SinkExt as _, StreamExt as _};
+    use tokio_tungstenite::tungstenite::{Message, client::IntoClientRequest as _, http::HeaderValue};
+
+    let ip = local_address();
+    let (ca, acceptor) = module_tls(ip);
+    let required = |key: &str, path: &str, methods: &[&str], kind: &str| {
+        json!({ "key": key, "path": path, "methods": methods, "auth": "required",
+                "permission": "API_ACCESS", "kind": kind })
+    };
+    let module = RoutesModule::start(
+        ip,
+        acceptor,
+        json!([
+            required("orders", "/orders/**", &["GET", "POST"], "http"),
+            required("events", "/events", &["GET"], "sse"),
+            required("live", "/live", &["GET"], "ws"),
+        ]),
+    )
+    .await;
+    let ca_file = std::env::temp_dir().join(format!("kn-modules-ca-{}.pem", Uuid::now_v7()));
+    std::fs::write(&ca_file, ca).unwrap();
+
+    let tdb = TestDatabase::provision(pool, connect).await;
+    let url = database_url(&tdb);
+    let nats = NatsServer::start();
+    assert!(migrate(&url, &nats).status.success());
+    let port = free_port();
+    let claim = common::bootstrap_with_claim_link(&url, port);
+    let extra = [("KN_TLS_EXTRA_CA_FILE", ca_file.display().to_string())];
+    let serve = Serve::start_with_env(&url, &nats, port, port, "warn", &extra);
+    common::wait_for("readiness", Duration::from_secs(90), || {
+        common::status(port, "/actuator/health/readiness") == Some(200)
+    });
+    let client = Client::new(port);
+    client.claim(&claim).await;
+    let (access, user) = client.sign_in().await;
+    let api = Api {
+        http: reqwest::Client::builder().timeout(WAIT).build().unwrap(),
+        base: format!("{}/{}", common::origin(port), common::SLUG),
+        token: access.clone(),
+    };
+    api.ready().await;
+    // The module's address is private: the operator lists it (spec p4/02 C11). The module
+    // assertion's issuer is the platform's public origin.
+    api.platform_setting(
+        "net.egress.allowed-hosts",
+        json!([SocketAddr::new(ip, module.port).to_string()]),
+    )
+    .await;
+    api.platform_setting("platform.public-base-url", json!(common::origin(port)))
+        .await;
+    let stored = api
+        .created(
+            "/api/module-versions",
+            json!({"data":{"type":"module-versions","attributes":{"url":module.manifest_url(ip)}}}),
+        )
+        .await;
+    api.install(stored["data"]["id"].as_str().unwrap()).await;
+    let prefix = format!("/{}/modules/{ROUTES_MODULE}", common::SLUG);
+
+    // http: the query byte for byte, the body as sent, the module's JSON back to the client.
+    let (status, got) = api
+        .call("GET", &format!("/modules/{ROUTES_MODULE}/orders/42?q=a%20b&x=1"), None)
+        .await;
+    assert_eq!(status, 200, "{got}");
+    assert_eq!(got["target"], "/routes/orders/42?q=a%20b&x=1", "{got}");
+    let posted = api
+        .http
+        .post(format!("{}{prefix}/orders", common::origin(port)))
+        .bearer_auth(&access)
+        .header("content-type", "application/json")
+        .body(r#"{"qty":3}"#)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(posted.status(), 200);
+    let got: Value = serde_json::from_str(&posted.text().await.unwrap()).unwrap();
+    assert_eq!(got, json!({ "target": "/routes/orders", "body": r#"{"qty":3}"# }));
+    let calls = module.route_calls();
+    let [get, post] = calls.as_slice() else {
+        panic!("two route calls: {calls:?}")
+    };
+    assert!(get.head.starts_with("GET "), "{}", get.head);
+    assert!(post.head.starts_with("POST "), "{}", post.head);
+    assert_eq!(post.body, br#"{"qty":3}"#);
+    let assertion = get.header("authorization").unwrap();
+    let signed = claims(assertion.strip_prefix("Bearer ").unwrap());
+    assert_eq!(signed["route"]["key"], "orders", "{signed}");
+    assert_eq!(signed["caller"]["sub"], user["sub"], "{signed}");
+    assert!(get.header("kn-access-token").is_some(), "the principal token");
+    assert!(
+        !get.head.contains(&access) && !post.head.contains(&access),
+        "the user's token never reaches the module"
+    );
+
+    // sse: the first event reaches the client while the stream stays open.
+    let streams = reqwest::Client::builder().build().unwrap();
+    let mut events = tokio::time::timeout(
+        WAIT,
+        streams
+            .get(format!("{}{prefix}/events", common::origin(port)))
+            .bearer_auth(&access)
+            .header("accept", "text/event-stream")
+            .send(),
+    )
+    .await
+    .expect("the stream's head within the wait")
+    .unwrap();
+    assert_eq!(events.status(), 200);
+    assert_eq!(events.headers()["content-type"], "text/event-stream");
+    let mut first = Vec::new();
+    while !first.ends_with(b"\n\n") {
+        let chunk = tokio::time::timeout(WAIT, events.chunk())
+            .await
+            .expect("the first event within the wait")
+            .unwrap()
+            .expect("the stream stays open");
+        first.extend_from_slice(&chunk);
+    }
+    assert_eq!(first, b"data: hello\n\n");
+    drop(events);
+
+    // ws: the module's chosen subprotocol, then a message relayed both ways.
+    let mut request = format!("ws://127.0.0.1:{port}{prefix}/live")
+        .into_client_request()
+        .unwrap();
+    let headers = request.headers_mut();
+    headers.insert(
+        "authorization",
+        HeaderValue::from_str(&format!("Bearer {access}")).unwrap(),
+    );
+    headers.insert("sec-websocket-protocol", HeaderValue::from_static("echo.v1"));
+    let (mut socket, response) = tokio::time::timeout(WAIT, tokio_tungstenite::connect_async(request))
+        .await
+        .expect("the handshake within the wait")
+        .unwrap();
+    assert_eq!(response.status(), 101);
+    assert_eq!(response.headers()["sec-websocket-protocol"], "echo.v1");
+    socket.send(Message::text("one")).await.unwrap();
+    let echoed = loop {
+        match tokio::time::timeout(WAIT, socket.next())
+            .await
+            .expect("the echo within the wait")
+        {
+            Some(Ok(Message::Text(text))) => break text.as_str().to_owned(),
+            Some(Ok(Message::Ping(_) | Message::Pong(_))) => {}
+            other => panic!("not a text message: {other:?}"),
+        }
+    };
+    assert_eq!(echoed, "echo:one");
+    let _ = socket.close(None).await;
+    let shake = module
+        .route_calls()
+        .into_iter()
+        .find(|seen| seen.target() == "/routes/live")
+        .expect("the module's handshake");
+    assert!(
+        shake.header("kn-access-token").is_none(),
+        "no principal token on a socket"
+    );
+
+    serve.stop();
+    std::fs::remove_file(&ca_file).unwrap();
 }
