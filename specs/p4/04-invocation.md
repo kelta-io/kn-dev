@@ -1,8 +1,7 @@
 # P4.04 — Invocation: actions, jobs, async tasks, settings, credential reads, health
 
-> **Status:** ✅ Built (kn-core kelta-io/kn-core#231 and #233, 2026-11-12; not yet in a kn-core
-> release, and its black-box cases have not run: they need the gate stack). One rule is not
-> built: C16's removal of a tenant's own schedules of a module's job type at uninstall (→ §9).
+> **Status:** ✅ Built (kn-core kelta-io/kn-core#231, #233 and #235, 2026-11-12; not yet in a
+> kn-core release, and its black-box cases have not run: they need the gate stack).
 > Spec reviewed (Craig, 2026-11-11: "Auto-approve everything"; drafted 2026-11-12).
 > Not a security slice in the README's list, but its code PRs touch security paths: kn-core
 > `crates/core-modules/` (call admission, the action and job engines, tasks, health), the vault's
@@ -325,10 +324,10 @@ closed list) and `tenant-module.settings-changed`; `vault-credential.read` gains
 
 What the build changed or left, each with its reason. The rules above carry the corrected text.
 
-- **Not built: C16's uninstall rule.** A tenant's own schedule of a module's job type is not
-  listed under `destructive` and removed with the type. Today the uninstall keeps the `job-types`
-  row as `in-use` (an orphan) and the tenant's schedule stays; its runs end `TARGET_MISSING`. The
-  removal loop of the install API must add those `scheduled-jobs` rows as destructive delete steps.
+- **C16's uninstall rule is a cascade** (kelta-io/kn-core#235): `scheduled-jobs.jobType` has
+  `onDelete: cascade`, so a schedule goes with the `job-types` row it names, and the uninstall
+  plan's `destructive` lists each schedule that goes with the type, the tenant's own included.
+  A tenant deleting a job type of its own takes its schedules the same way.
 - **The call id is per attempt** (C4, C6): spec p3/10 C3's call id is per visit and kept across
   retries, so a module call's id is derived from it and the attempt number.
 - **The health probe is a queue kind** (`modules.health-probe`), not a `job-types` row (C30).
