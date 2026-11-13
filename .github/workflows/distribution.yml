@@ -44,6 +44,8 @@ on:
       - scripts/gate_test.sh
       - scripts/test-db.sh
       - scripts/test_test_db.py
+      - scripts/stack-origin.sh
+      - scripts/test_stack_origin.py
       - scripts/test_gate_workflow.py
       - scripts/test_gate_producers.py
       - scripts/test_rust_ci.py
@@ -78,6 +80,8 @@ on:
       - scripts/gate_test.sh
       - scripts/test-db.sh
       - scripts/test_test_db.py
+      - scripts/stack-origin.sh
+      - scripts/test_stack_origin.py
       - scripts/test_gate_workflow.py
       - scripts/test_gate_producers.py
       - scripts/test_rust_ci.py
