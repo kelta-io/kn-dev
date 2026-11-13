@@ -3401,7 +3401,7 @@
     built: slice p4/01 (kn-core `core-modules`: manifest v2, the fetch through kn-egress, the platform registry and a tenant's own versions, the module seed step `seed-module-registry`).
     built: slice p4/03 (the tenant half: `tenant-modules` with its derived `status`, enable and disable as the kill switch, upgrade and uninstall through spec p2/31's engine, the lifecycle notices).
     deferred: health, actions and provisioned resources of an install — slice p4/04 (spec p4/03 §1)
-    planned: slice p4/09
+    built: slice p4/09 (the pages: seeded setup routes and views under `/setup/modules` and `/module-registry`, six setup blocks and two record actions in kn-shell `mfe/setup`, `package` on `module-versions`, `ownership` and `recordId` on `config-items`; not yet in a kn-core release, and its cases have not run).
 
 - id: core.modules.install-plan
   name: "Module install by URL: plan, consent, install, upgrade, uninstall plan"
