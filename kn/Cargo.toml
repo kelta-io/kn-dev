@@ -91,6 +91,12 @@ tokio-rustls = { version = "0.26", default-features = false, features = ["aws_lc
 # tests/common: unique claim-link file names.
 uuid = { version = "1", features = ["v7"] }
 
+# Line tables only: backtraces keep file and line, and each test binary is a third of its size
+# with full debuginfo (wasmtime and cranelift arrived with kn-core v0.54.0), so linking the test
+# binaries in parallel fits the CI runner's memory.
+[profile.dev]
+debug = "line-tables-only"
+
 # kn-identity's password hashing at full speed in test builds too (as in kn-identity's workspace):
 # an unoptimized argon2id takes seconds per hash.
 [profile.dev.package.argon2]
