@@ -6,14 +6,14 @@ schema: 1
 phase: 4
 name: phase-4
 services:                    # deployables: tag, commit, image by digest
-  kn:          { repo: kelta-io/kn-dev, commit: 96dca378953cf8156777036b811cc234f8f8fa89, path: kn, image: ghcr.io/kelta-io/kn@sha256:07b7ab0397373c7754feb7ef054a56beb51e440e892a62dbed53199d75433328 }
-  kn-core:     { repo: kelta-io/kn-core, tag: v0.53.0, commit: cc6c5b3e41da5f00784767674796f0e2e64d41c4, image: ghcr.io/kelta-io/kn-core@sha256:63ea7dbfd7fcbbacb0ba5fa67de9fd040a9b1b716a4b2d29513d395c205cc459 }
-  kn-edge:     { repo: kelta-io/kn-edge, tag: v0.7.2, commit: 01165fc455a0ae5ddedbb52bc656e3c9a7cc7ba4, image: ghcr.io/kelta-io/kn-edge@sha256:83cdb53c40cd379717dd009c9eda7494ad433dbb11ac7dac739956dc8ce728b8 }
-  kn-identity: { repo: kelta-io/kn-identity, tag: v0.7.3, commit: 1dc9ef99a364db798a8a6e871b1a0c9784096b43, image: ghcr.io/kelta-io/kn-identity@sha256:475e47f6a368113a1f68fbb8801ab2b75f376f83bf98f076e80a710b44d7ae99 }
-  kn-notify:   { repo: kelta-io/kn-notify, tag: v0.4.13, commit: b94c46e5443696923e34ecc8dc66242c69c2994e, image: ghcr.io/kelta-io/kn-notify@sha256:4901ebd5b2004e720b578f5145b9480bcc529445471f3e5d5f7649874f044346 }
+  kn:          { repo: kelta-io/kn-dev, commit: 5f29d7a335ae3ee9fac7b5f125acdcdda85fe8bf, path: kn, image: ghcr.io/kelta-io/kn@sha256:0dbc8bf208b9db784fcfcac959a1ead028d2e98e275d7b07334cf92608cfae69 }
+  kn-core:     { repo: kelta-io/kn-core, tag: v0.54.0, commit: 72aa6525882df1545741bad4deadbc70869aa9d8, image: ghcr.io/kelta-io/kn-core@sha256:3ff0610756421feac97c9cc86a797de61995dbd4af94b16c04b0603a40df7858 }
+  kn-edge:     { repo: kelta-io/kn-edge, tag: v0.8.0, commit: b6c156ad7310f95e9d61e74ba084dca3701a45ca, image: ghcr.io/kelta-io/kn-edge@sha256:bac409e39cc8f7be7a124f8d4a609edb941f4ebdb4590e0cd3b41162a233ca1d }
+  kn-identity: { repo: kelta-io/kn-identity, tag: v0.7.4, commit: e2c84bcc1f2d35a06d8da29a2acd61bc5438fdaf, image: ghcr.io/kelta-io/kn-identity@sha256:bf231c8afa93d77fdb452bfbe90baf84bd391238ff5bee86e3fedffe9ce0fae5 }
+  kn-notify:   { repo: kelta-io/kn-notify, tag: v0.4.14, commit: c1697b457cd43dbaf496ef3df2445a2b73eb7ba2, image: ghcr.io/kelta-io/kn-notify@sha256:00fe36fb286dd4bbe5670423c14474f8a4e3502c30cc2aa49ff6ce6187583734 }
   kn-shell:    { repo: kelta-io/kn-shell, tag: v0.9.4, commit: f94dfcc13753112a55ce18f9ab17e8c446abae74, image: ghcr.io/kelta-io/kn-shell@sha256:8bb821c1c3e04cef178e7379344e3b7352b43ff28ec559e90a46d5112d35bb00 }
 libraries:                   # every kelta-io git dependency of a service, discovered by `pin`
-  kn-sdk-rust: { repo: kelta-io/kn-sdk-rust, tag: v0.28.2, commit: f81dc85c5a95ca6c81744f347daa9a1885e9dcbf }
+  kn-sdk-rust: { repo: kelta-io/kn-sdk-rust, tag: v0.30.0, commit: c80d3da629e99c07deeff6008fb2ceb95c5c1404 }
   kn-sdk-web:  { repo: kelta-io/kn-sdk-web, tag: v0.8.2, commit: 1dccbcfaf3c33d108f628880ee97d52bfe9ff308 }
   pingora:     { repo: kelta-io/pingora, tag: 0.9.0-kn.4, commit: 4d4b4943eb51b1ec0f19ad93c280b8f22c83b9cf }
 infrastructure:              # third-party images of the stacks
