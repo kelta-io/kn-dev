@@ -46,6 +46,7 @@ core-metadata = { workspace = true, features = ["testing"] }
 core-query = { workspace = true, features = ["testing"] }
 kn-settings = { workspace = true, features = ["testing"] }
 insta = { workspace = true, features = ["json"] }
+jsonschema.workspace = true
 jiff.workspace = true
 tokio = { workspace = true, features = ["macros", "rt"] }
 tower.workspace = true

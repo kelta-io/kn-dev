@@ -181,6 +181,7 @@ POST /{slug}/modules/{*rest}
 PUT /{slug}/modules/{*rest}
 PATCH /{slug}/modules/{*rest}
 DELETE /{slug}/modules/{*rest}
+GET /ui/modules/{module_id}/{ui_sha256}/{*file}
 POST /{slug}/api/formula-checks
 GET /{slug}/api/{collection}
 POST /{slug}/api/{collection}

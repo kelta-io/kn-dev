@@ -209,6 +209,8 @@ pub(crate) fn safe_document(
         &menus,
         &slot_rows,
         None,
+        // Kn-dev spec p4/08 C7: safe mode runs no module code.
+        &[],
         held,
     )?;
     let mut extra = Map::new();

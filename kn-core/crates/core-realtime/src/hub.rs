@@ -80,6 +80,8 @@ pub fn manifest_input(collection: &str) -> bool {
             | "profile-system-permissions"
             | "profile-object-permissions"
             | "permissions"
+            // Kn-dev spec p4/08 C8: an install's apply, disable or settle changes `moduleBundles`.
+            | "tenant-modules"
     )
 }
 
@@ -1291,10 +1293,16 @@ mod tests {
             "ui-slot-assignments",
             "ui-views",
             "ui-messages",
+            "components",
+            "tenant-modules",
         ] {
             assert!(manifest_input(input), "{input}");
         }
         assert!(!manifest_input("accounts"));
+        assert!(
+            !manifest_input("module-versions"),
+            "the registry changes no tenant's manifest"
+        );
     }
 
     #[test]

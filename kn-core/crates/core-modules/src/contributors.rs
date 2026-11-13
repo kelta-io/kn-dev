@@ -30,6 +30,7 @@ pub mod provides;
 pub mod routes;
 pub mod subscriptions;
 pub mod templates;
+pub mod ui;
 
 use std::collections::BTreeSet;
 
@@ -129,12 +130,7 @@ pub trait Contributor: Send + Sync {
 }
 
 /// The manifest lists no contributor serves yet, each with the slice that builds it.
-pub const UNSUPPORTED: [(&str, &str); 4] = [
-    ("ui", "p4/08 and p4/14"),
-    ("hooks", "p4/11"),
-    ("validators", "p4/11"),
-    ("wasmComponents", "p4/11"),
-];
+pub const UNSUPPORTED: [(&str, &str); 3] = [("hooks", "p4/11"), ("validators", "p4/11"), ("wasmComponents", "p4/11")];
 
 /// The contributors, in the order their hooks run: the subscriptions contributor (spec p4/05 C4),
 /// the `provides` contributor (spec p4/07 C2; its apply writes nothing), then the routes
@@ -243,8 +239,9 @@ mod tests {
         });
         let found = unsupported(&manifest);
         let pointers: Vec<&str> = found.iter().filter_map(|f| f.pointer.as_deref()).collect();
-        // Kn-dev spec p4/05 lifted `subscriptions`, p4/07 `provides`.
-        assert_eq!(pointers, ["/ui", "/hooks"]);
+        // Kn-dev spec p4/05 lifted `subscriptions`, p4/07 `provides`, and p4/08 `ui` (its
+        // contributor's checks).
+        assert_eq!(pointers, ["/hooks"]);
         assert!(found.iter().all(|f| f.code == "MODULE_CAPABILITY_UNSUPPORTED"));
     }
 

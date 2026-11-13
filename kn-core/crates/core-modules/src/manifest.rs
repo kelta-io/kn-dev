@@ -26,6 +26,16 @@ pub const SCHEMA: &str = include_str!("../../../schemas/module/manifest.v2.schem
 /// The id prefix only the platform's versions may use (C7).
 pub const PLATFORM_PREFIX: &str = "kn-";
 
+/// The module ids no source may use (kn-dev spec p4/08 C24): the component catalog's first-party
+/// owner segments (`kn`, `core`, `shell`) and the tenant prefixes of the `ui-*` types (`tenant`,
+/// `label`). A module's component keys and row names start with its id.
+pub const CATALOG_OWNER_IDS: [&str; 5] = ["kn", "core", "shell", "tenant", "label"];
+
+/// Whether `id` is one of [`CATALOG_OWNER_IDS`].
+pub fn is_catalog_owner_id(id: &str) -> bool {
+    CATALOG_OWNER_IDS.contains(&id)
+}
+
 /// The constraint code of an `http` capability without `baseUrl`.
 pub const BASE_URL_REQUIRED: &str = "baseUrlRequired";
 /// The constraint code of a `wasm.component` no `wasmComponents` entry declares.
@@ -713,10 +723,10 @@ pub fn source_problems(document: &Value, source: Source) -> Vec<Problem> {
             }
         }
     }
-    if source == Source::Fetched
-        && text(document, "id")
-            .as_deref()
-            .is_some_and(|id| id.starts_with(PLATFORM_PREFIX))
+    let id = text(document, "id");
+    let id = id.as_deref();
+    if (source == Source::Fetched && id.is_some_and(|id| id.starts_with(PLATFORM_PREFIX)))
+        || id.is_some_and(is_catalog_owner_id)
     {
         problems.push(Problem::IdReserved);
     }

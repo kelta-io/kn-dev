@@ -38,6 +38,10 @@ pub const PLACEHOLDERS: &str = "messagePlaceholders";
 /// The prefixes a key the package does not ship must start with.
 pub const TENANT_PREFIXES: [&str; 2] = ["tenant.", "label."];
 
+/// The first segment of a module's message keys, `module.<id>.` (kn-dev spec p4/08 C13). No
+/// shipped key has the form `module.<x>.<more>` (C24).
+pub const MODULE_PREFIX: &str = "module.";
+
 /// The longest text, in characters, of each form.
 pub const MAX_TEXT: usize = 2000;
 
@@ -157,11 +161,42 @@ pub fn packaged(registry: &core_model::SystemCollectionRegistry) -> BTreeMap<Str
     keys
 }
 
+/// The module of a key in a module's namespace, `module.<id>.<more>` (kn-dev spec p4/08 C13).
+pub fn key_module(key: &str) -> Option<&str> {
+    let rest = key.strip_prefix(MODULE_PREFIX)?;
+    let (id, more) = rest.split_once('.')?;
+    (!id.is_empty() && !more.is_empty()).then_some(id)
+}
+
 /// The rule problems of a row: a reserved key on a create, and, for a packaged key, a form with
 /// a placeholder the package does not have or a row that drops one it has.
-pub fn rule_problems(record: &Record, created: bool, packaged: &BTreeMap<String, BTreeSet<String>>) -> Vec<FieldError> {
+///
+/// Kn-dev spec p4/08 C13: a key of module `<id>`'s namespace is created only by that module's own
+/// package apply (`module`), whose text is the package's. Its placeholders are the module
+/// package's: every later write but that module's apply keeps the stored row's (`before`), which
+/// only the module's package ever set.
+pub fn rule_problems(
+    record: &Record,
+    before: Option<&Record>,
+    module: Option<&str>,
+    packaged: &BTreeMap<String, BTreeSet<String>>,
+) -> Vec<FieldError> {
     let key = record.get("key").and_then(Value::as_str).unwrap_or_default();
-    let Some(expected) = packaged.get(key) else {
+    let created = before.is_none();
+    let module_package;
+    let expected = match (packaged.get(key), key_module(key)) {
+        (Some(expected), _) => Some(expected),
+        (None, Some(id)) if module == Some(id) => return Vec::new(),
+        (None, Some(_)) => match before {
+            Some(stored) => {
+                module_package = stored.get("text").map(all_placeholders).unwrap_or_default();
+                Some(&module_package)
+            }
+            None => None,
+        },
+        (None, None) => None,
+    };
+    let Some(expected) = expected else {
         if created && !TENANT_PREFIXES.iter().any(|prefix| key.starts_with(prefix)) {
             return vec![FieldError::new(
                 "key",
@@ -238,7 +273,8 @@ impl ValidatorHook for Rules {
             if !shape.is_empty() {
                 return Ok(shape);
             }
-            Ok(rule_problems(after, before.is_none(), &packaged(context.registry)))
+            let module = context.pipeline.apply().and_then(crate::apply::ApplyContext::module);
+            Ok(rule_problems(after, before, module, &packaged(context.registry)))
         }
         .boxed()
     }

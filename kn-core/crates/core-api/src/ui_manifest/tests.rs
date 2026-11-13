@@ -94,6 +94,7 @@ fn manifest(held: &[&str]) -> Value {
         &menus,
         &[],
         None,
+        &[],
         |name| held.contains(&name),
     )
     .unwrap()
@@ -289,6 +290,7 @@ fn served(items: Value) -> Value {
         &menus,
         &[],
         None,
+        &[],
         |_| true,
     )
     .unwrap();
@@ -453,6 +455,7 @@ fn a_served_slot_row_holds_neither_profile_nor_active() {
         &menus,
         &rows,
         None,
+        &[],
         |_| false,
     )
     .unwrap();
@@ -490,7 +493,7 @@ fn the_theme_is_a_to_one_relationship_with_its_presentation_only() {
     }))
     .unwrap();
     let user = Uuid::parse_str(USER).unwrap();
-    let body = document("acme", user, &[], &[], &menus, &[], Some(&row), |_| false).unwrap();
+    let body = document("acme", user, &[], &[], &menus, &[], Some(&row), &[], |_| false).unwrap();
     assert_eq!(kn_jsonapi::check::document(&body), Vec::new());
     assert_eq!(
         body["data"]["relationships"]["theme"]["data"],
@@ -506,7 +509,7 @@ fn the_theme_is_a_to_one_relationship_with_its_presentation_only() {
     assert_eq!(names, expected);
     assert_eq!(attributes["defaultMode"], json!("dark"));
 
-    let none = document("acme", user, &[], &[], &menus, &[], None, |_| false).unwrap();
+    let none = document("acme", user, &[], &[], &menus, &[], None, &[], |_| false).unwrap();
     assert_eq!(none["data"]["relationships"]["theme"], json!({ "data": null }));
 }
 
@@ -720,4 +723,244 @@ fn a_malformed_route_row_does_not_stop_the_manifest() {
     );
     let names: Vec<&str> = menus.iter().map(|row| text(row, "name")).collect();
     assert_eq!(names, ["app"]);
+}
+
+// ---- kn-dev spec p4/08 C7: moduleBundles ----
+
+const UI_SHA: &str = "f0ec4fdf8c993f4013f2c11d49f58fb6b5527906f5acbd61ddfdcdd192386b9a";
+
+fn component(key: &str) -> Row {
+    row(json!({
+        "id": "019a3d6e-0000-7000-a000-000000000001",
+        "key": key,
+        "displayName": "Plan card",
+        "version": "1.0.0",
+        "placements": ["view", "slot"],
+        "bundle": null,
+        "codeExport": null,
+        "propsSchema": {"type": "object", "additionalProperties": false,
+            "properties": {"plan": {"type": "string", "maxLength": 80, "title": "Plan"}}},
+        "slots": [],
+        "events": [],
+    }))
+}
+
+fn installed(id: u8, module: &str, status: &str, registered: bool, ui: bool) -> InstalledBundle {
+    InstalledBundle {
+        install_id: Uuid::parse_str(&format!("0193f5b0-1c2d-7e3f-8a4b-5c6d7e8f9a{id:02}")).unwrap(),
+        module_id: module.to_owned(),
+        version: "1.1.0".to_owned(),
+        status: status.to_owned(),
+        registered,
+        ui: ui.then(|| BundleUi {
+            ui_sha256: UI_SHA.to_owned(),
+            exposes: BTreeMap::from([
+                (format!("{module}.plan-card"), ExposeKind::Block),
+                (format!("{module}.resend"), ExposeKind::Action),
+            ]),
+        }),
+    }
+}
+
+fn with_modules(modules: &[ModuleBundle]) -> Value {
+    let menus = MenuRows {
+        shared: &[],
+        favorites: None,
+        collections: &[],
+        components: &[],
+        readable: &|_| false,
+    };
+    document(
+        "acme",
+        Uuid::parse_str(USER).unwrap(),
+        &[],
+        &[],
+        &menus,
+        &[],
+        None,
+        modules,
+        |_| false,
+    )
+    .unwrap()
+}
+
+/// C1 (b), C7, R3, R10: only an install of a registered version with a `ui`, `active` or
+/// `pending`; a tenant version, a failed or disabled install and a version without a UI are absent.
+#[test]
+fn module_bundles_lists_registered_active_and_pending_installs() {
+    let rows = [
+        component("acc-a.plan-card"),
+        component("acc-b.plan-card"),
+        component("acc-c.plan-card"),
+    ];
+    let installs = [
+        installed(1, "acc-a", "active", true, true),
+        installed(2, "acc-b", "pending", true, true),
+        installed(3, "acc-c", "active", false, true),
+        installed(4, "acc-d", "failed", true, true),
+        installed(5, "acc-e", "disabled", true, true),
+        installed(6, "acc-f", "active", true, false),
+    ];
+    let bundles = module_bundles(&installs, &rows);
+    let modules: Vec<&Value> = bundles.iter().map(|b| &b.attributes["moduleId"]).collect();
+    assert_eq!(modules, [&json!("acc-a"), &json!("acc-b")]);
+    // A block whose catalog row is gone leaves the whole bundle out (the shell's L5).
+    assert!(module_bundles(&[installed(7, "acc-z", "active", true, true)], &rows).is_empty());
+}
+
+/// C7, Annex C: ordered by module id, the install's id, the file route's manifest path, the SRI
+/// integrity and each expose with its kind.
+#[test]
+fn module_bundles_order_and_shape() {
+    let rows = [component("acc-b.plan-card"), component("acc-a.plan-card")];
+    let bundles = module_bundles(
+        &[
+            installed(2, "acc-b", "active", true, true),
+            installed(1, "acc-a", "active", true, true),
+        ],
+        &rows,
+    );
+    let body = with_modules(&bundles);
+    // A module bundle is a view of its install, not an addressable record: the schema forbids its
+    // `links`, so kn-jsonapi's own `links.self` rule (R6, stricter than JSON:API 1.1) is the one
+    // violation, and only at those resources.
+    let violations: Vec<_> = kn_jsonapi::check::document(&body)
+        .into_iter()
+        .filter(|v| {
+            let bundle =
+                v.at.strip_prefix("/included/")
+                    .and_then(|rest| rest.strip_suffix("/links"))
+                    .and_then(|i| body["included"][i.parse::<usize>().ok()?]["type"].as_str())
+                    == Some(UI_MODULE_BUNDLES);
+            !(v.rule == "R6" && bundle)
+        })
+        .collect();
+    assert_eq!(violations, Vec::new());
+    let ids: Vec<&str> = body["data"]["relationships"]["moduleBundles"]["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|identifier| {
+            assert_eq!(identifier["type"], UI_MODULE_BUNDLES);
+            identifier["id"].as_str().unwrap()
+        })
+        .collect();
+    assert_eq!(
+        ids,
+        [
+            "0193f5b0-1c2d-7e3f-8a4b-5c6d7e8f9a01",
+            "0193f5b0-1c2d-7e3f-8a4b-5c6d7e8f9a02"
+        ]
+    );
+    let first = body["included"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["type"] == UI_MODULE_BUNDLES)
+        .unwrap();
+    assert!(
+        first.get("links").is_none(),
+        "a view of the install, not an addressable record"
+    );
+    assert_eq!(
+        first["attributes"],
+        json!({
+            "moduleId": "acc-a",
+            "version": "1.1.0",
+            "manifest": format!("/ui/modules/acc-a/{UI_SHA}/ui-manifest.json"),
+            "integrity": "sha256-8OxP34yZP0AT8sEdSfWPtrVSeQb1rL1h3f3N0ZI4a5o=",
+            "exposes": {
+                "acc-a.plan-card": {"kind": "block", "contract": {
+                    "version": "1.0.0",
+                    "props": {"type": "object", "additionalProperties": false,
+                        "properties": {"plan": {"type": "string", "maxLength": 80}}},
+                    "slots": [], "events": []}},
+                "acc-a.resend": {"kind": "action", "contract": null},
+            },
+        })
+    );
+    // kn-protocol's `ui-manifest.v1` accepts each bundle (`#/$defs/moduleBundle`; the handler adds
+    // the document's other attributes).
+    let mut schema: Value =
+        serde_json::from_str(include_str!("../../../../schemas/ui/ui-manifest.v1.schema.json")).unwrap();
+    let defs = schema["$defs"].take();
+    let schema = json!({"$id": schema["$id"], "$defs": defs, "$ref": "#/$defs/moduleBundle"});
+    let validator = jsonschema::draft202012::options()
+        .with_retriever(UiSchemas)
+        .build(&schema)
+        .unwrap();
+    let included = body["included"].as_array().unwrap();
+    let bundles: Vec<&Value> = included.iter().filter(|r| r["type"] == UI_MODULE_BUNDLES).collect();
+    assert_eq!(bundles.len(), 2);
+    for bundle in bundles {
+        let errors: Vec<String> = validator.iter_errors(bundle).map(|e| e.to_string()).collect();
+        assert!(errors.is_empty(), "{errors:?}");
+    }
+}
+
+/// The vendored `schemas/ui/` files `ui-manifest.v1` refers to. kn-protocol's `generated/` row
+/// schemas are not vendored here, so they read as `{}`: this test is about the bundles.
+struct UiSchemas;
+
+impl jsonschema::Retrieve for UiSchemas {
+    fn retrieve(&self, uri: &jsonschema::Uri<String>) -> Result<Value, Box<dyn std::error::Error + Send + Sync>> {
+        let path = uri.path().as_str();
+        let text = if path.contains("/generated/") {
+            "{}"
+        } else if path.ends_with("/ui-menu-items.v1.schema.json") {
+            include_str!("../../../../schemas/ui/ui-menu-items.v1.schema.json")
+        } else if path.ends_with("/ui-slot-target.v1.schema.json") {
+            include_str!("../../../../schemas/ui/ui-slot-target.v1.schema.json")
+        } else if path.ends_with("/ui-theme-logo.v1.schema.json") {
+            include_str!("../../../../schemas/ui/ui-theme-logo.v1.schema.json")
+        } else if path.ends_with("/ui-theme-tokens.v1.schema.json") {
+            include_str!("../../../../schemas/ui/ui-theme-tokens.v1.schema.json")
+        } else {
+            return Err(format!("unknown schema {uri}").into());
+        };
+        Ok(serde_json::from_str(text)?)
+    }
+}
+
+/// C7: kn-protocol's `component-contract-vectors.json`, which kn-shell's `blockContracts` passes too.
+#[test]
+fn contracts_match_the_vectors() {
+    let vectors: Value =
+        serde_json::from_str(include_str!("../../../../schemas/ui/component-contract-vectors.json")).unwrap();
+    let vectors = vectors["vectors"].as_array().unwrap();
+    assert!(!vectors.is_empty());
+    for vector in vectors {
+        let descriptor = vector["descriptor"].as_object().unwrap();
+        assert_eq!(contract(descriptor), vector["contract"], "{}", vector["name"]);
+    }
+}
+
+/// C7: an action has `contract: null`, whatever its catalog row says.
+#[test]
+fn actions_have_no_contract() {
+    let mut bundle = installed(1, "acc-a", "active", true, true);
+    if let Some(ui) = bundle.ui.as_mut() {
+        ui.exposes = BTreeMap::from([("acc-a.resend".to_owned(), ExposeKind::Action)]);
+    }
+    let bundles = module_bundles(&[bundle], &[]);
+    assert_eq!(
+        bundles[0].attributes["exposes"]["acc-a.resend"],
+        json!({"kind": "action", "contract": null})
+    );
+}
+
+/// C7, spec p2/33 R25: the stamp covers the member, so an install change moves it.
+#[test]
+fn module_bundles_are_in_the_stamp() {
+    let rows = [component("acc-a.plan-card")];
+    let none = with_modules(&[]);
+    let one = with_modules(&module_bundles(&[installed(1, "acc-a", "active", true, true)], &rows));
+    let mut upgraded = installed(1, "acc-a", "active", true, true);
+    upgraded.version = "1.2.0".to_owned();
+    let two = with_modules(&module_bundles(&[upgraded], &rows));
+    let stamps = [&none, &one, &two].map(|body| body["data"]["attributes"]["version"].clone());
+    assert_ne!(stamps[0], stamps[1]);
+    assert_ne!(stamps[1], stamps[2]);
+    assert_eq!(one["data"]["attributes"]["version"], json!(stamp(&one)));
+    assert_eq!(none["data"]["relationships"]["moduleBundles"], json!({"data": []}));
 }

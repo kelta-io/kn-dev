@@ -219,6 +219,8 @@ struct Target {
     version: Version,
     manifest: Value,
     files: Vec<TreeFile>,
+    /// The stored UI manifest of a registered version with a `ui` (kn-dev spec p4/08 C15).
+    ui: Option<bytes::Bytes>,
 }
 
 /// The facts read before the session.
@@ -334,10 +336,24 @@ async fn read_before(state: &ModulesState, caller: &Caller, request: &PlanReques
 async fn target_of(state: &ModulesState, scope: &kn_db::TenantScope, version: Version) -> Result<Target, ApiError> {
     let manifest = version.manifest.clone().unwrap_or(Value::Null);
     let files = files_of(state, scope, &version).await?;
+    let ui = match version.files.iter().find(|f| f.kind == Kind::UiManifest) {
+        Some(entry) if version.partition == Partition::Platform => crate::store::file(
+            state.db(),
+            state.blobs.as_ref(),
+            scope,
+            version.id,
+            Kind::UiManifest,
+            &entry.path,
+        )
+        .await
+        .map_err(|e| versions::internal(&e))?,
+        _ => None,
+    };
     Ok(Target {
         version,
         manifest,
         files,
+        ui,
     })
 }
 
@@ -544,6 +560,9 @@ async fn assemble(
         .collect();
     for _ in 0..=removable.len() {
         let next = match &planned.plan {
+            // Kn-dev spec p4/08 C18: a host row is never left to the tenant. Its use is the
+            // blocker `MODULE_ROW_IN_USE` ([`plan::refusal`]), not a kept orphan.
+            Err(PlanError::InUse { node, .. }) if tree.host_types.contains(&node.kind) => Next::Done,
             Err(PlanError::InUse { node, .. }) => {
                 let graph = &planned.snapshot.graph;
                 removals.advance(Round::InUse(node), &removable, &|n| graph.cascade_set(n))
@@ -562,7 +581,7 @@ async fn assemble(
         planned = session.compute(&tree).await?;
     }
     if let Err(error) = &planned.plan {
-        blockers.extend(plan::refusal(error, &items));
+        blockers.extend(plan::refusal(error, &items, &tree.host_types));
     }
     if operation != Operation::Uninstall {
         blockers.extend(plan::conflicts(&items, &planned.snapshot, &key));
@@ -627,11 +646,23 @@ async fn assemble(
             // Kn-dev spec p4/04 C2, C15, C16: an action and its `flow-tools` row, a job and its
             // `job-types` row, the package's own schedules.
             let permissions: BTreeSet<String> = catalog.permissions.keys().cloned().collect();
+            // Kn-dev spec p4/08 C15: whether the UI bundle fits this platform's shell.
+            let ui_plan = contributors::ui::plan(&contributors::ui::Input {
+                module_id: &module_id,
+                manifest: &t.manifest,
+                registered: t.version.partition == Partition::Platform,
+                ui: t.ui.as_deref(),
+                files: &t.version.files,
+                items: &items,
+                budget: contributors::ui::Budget::read(&state.settings().platform()),
+                surface: contributors::ui::Surface::platform(),
+            });
             for planned in [
                 contributors::actions::plan(&module_id, &t.manifest, &items, &permissions),
                 contributors::jobs::plan(&module_id, &t.manifest, &items),
                 // Kn-dev spec p4/07 C29: a packaged template is in the module's namespace.
                 contributors::templates::plan(&module_id, &items),
+                ui_plan,
             ] {
                 contributed.blockers.extend(planned.blockers);
                 contributed.warnings.extend(planned.warnings);
@@ -677,6 +708,9 @@ async fn assemble(
             if let (Operation::Upgrade, Some(old)) = (operation, &before.installed) {
                 let old_manifest = old.manifest.clone().unwrap_or(Value::Null);
                 widened = plan::widened(&side(old, &old_manifest), &side(&t.version, &t.manifest));
+                // Kn-dev spec p4/08 C17: no breaking change under a kept component key.
+                let installed_items = plan::items(&before.installed_files, &module_id, session.types());
+                blockers.extend(plan::component_breaking(&installed_items, &items));
                 // Spec p4/06 C6. A file that does not check is the contributor's blocker.
                 widened.extend(plan::route_widening(
                     package::module_routes(&before.installed_files).ok().flatten().as_ref(),
@@ -698,7 +732,12 @@ async fn assemble(
                 "egress": plan::egress(&t.manifest, t.version.base_url.as_deref()),
                 "credentials": credentials,
                 "requires": requires,
-                "ui": plan::ui(&t.manifest, t.version.ui_sha256.as_deref(), t.version.partition == Partition::Platform),
+                "ui": plan::ui(
+                    &t.manifest,
+                    t.version.ui_sha256.as_deref(),
+                    t.version.partition == Partition::Platform,
+                    &items,
+                ),
                 "widened": widened,
             })
         }

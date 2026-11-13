@@ -99,6 +99,8 @@ struct Facts<'a> {
     /// Whether the package provenance of this tenant records the row's name: a re-created
     /// package row (spec p2/41 → Reset), not a tenant taking the package's namespace.
     recorded: bool,
+    /// The module whose package apply this write is (kn-dev spec p4/08 C13), if any.
+    module: Option<&'a str>,
 }
 
 /// R8, R9, R10: the path's reservation, and no enabled row matching the same URLs.
@@ -279,11 +281,12 @@ fn permission_errors(after: &Record, facts: &Facts<'_>) -> Vec<FieldError> {
     }
 }
 
-/// R18: a tenant takes names under `tenant.`, on a create and on a rename.
-fn name_errors(before: Option<&Record>, after: &Record, recorded: bool) -> Vec<FieldError> {
+/// R18: a tenant takes names under `tenant.`, on a create and on a rename. Kn-dev spec p4/08 C13:
+/// module `<id>`'s own package apply also takes names under `<id>.`; nothing else does.
+fn name_errors(before: Option<&Record>, after: &Record, recorded: bool, module: Option<&str>) -> Vec<FieldError> {
     let name = text(after, "name");
     let kept = before.is_some_and(|row| text(row, "name") == name);
-    if kept || recorded || name.starts_with(TENANT_PREFIX) {
+    if kept || recorded || name.starts_with(TENANT_PREFIX) || module_name(name, module) {
         return Vec::new();
     }
     vec![error(
@@ -291,6 +294,14 @@ fn name_errors(before: Option<&Record>, after: &Record, recorded: bool) -> Vec<F
         NAME_RESERVED,
         format!("A tenant's route name starts {TENANT_PREFIX}"),
     )]
+}
+
+/// Whether `name` is in the namespace of `module`, the module whose install the write applies.
+pub fn module_name(name: &str, module: Option<&str>) -> bool {
+    module.is_some_and(|id| {
+        name.strip_prefix(id)
+            .is_some_and(|rest| rest.starts_with('.') && rest.len() > 1)
+    })
 }
 
 /// R20, for a row of another area: the view's own area, and the setup bundle's keys.
@@ -362,7 +373,7 @@ fn disable_refusal(before: Option<&Record>, after: &Record, others: &[Record]) -
 
 fn row_errors(before: Option<&Record>, after: &Record, target: &Target, facts: &Facts<'_>) -> Vec<FieldError> {
     let changed = before.is_none_or(|row| row.get("target") != after.get("target"));
-    let mut errors = name_errors(before, after, facts.recorded);
+    let mut errors = name_errors(before, after, facts.recorded, facts.module);
     errors.extend(path_errors(after, facts));
     errors.extend(setup_code_errors(after, facts));
     if !errors.iter().any(|e| e.pointer() == "/data/attributes/target") {
@@ -449,6 +460,10 @@ impl ValidatorHook for RouteRules {
                 view: view.as_ref(),
                 setup_keys: &ui_manifest::setup_keys(&components),
                 permissions: &permissions.iter().map(|row| text(row, "name")).collect(),
+                module: context
+                    .pipeline
+                    .apply()
+                    .and_then(core_metadata::apply::ApplyContext::module),
             };
             Ok(row_errors(before, after, &target, &facts))
         }

@@ -3127,6 +3127,7 @@ pub(crate) mod module_installs;
 mod module_principals;
 mod module_signing;
 mod module_tokens;
+mod module_ui;
 mod modules;
 mod record_tools;
 mod recovery;

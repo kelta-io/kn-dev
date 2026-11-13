@@ -746,6 +746,23 @@ impl Views {
     }
 }
 
+/// The view ceilings of a package or config apply (spec p2/31; kn-dev spec p4/08 C13: a module's
+/// `ui-views` rows): the fixed observation [`Views::begin_write`] makes, on the apply's preparing
+/// transaction under its locks, so the view hook's limits are the same platform values.
+pub(crate) async fn apply_ceilings<'c, E>(conn: E) -> Result<ViewCeilings, ApiError>
+where
+    E: sqlx::Executor<'c, Database = sqlx::Postgres>,
+{
+    let row = sqlx::query(OBSERVE)
+        .bind(LIMIT_KEYS.to_vec())
+        .bind(Uuid::nil())
+        .bind(Uuid::nil())
+        .fetch_optional(conn)
+        .await
+        .map_err(|e| ApiError::busy(&e))?;
+    Ok(observation(row)?.ceilings)
+}
+
 /// A [`Views::begin_write`] session.
 pub(crate) struct WriteSession<'a> {
     /// The transaction, fenced and proven.

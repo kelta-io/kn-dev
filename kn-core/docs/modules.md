@@ -1,4 +1,4 @@
-# Modules: signed calls, principal tokens, service principals, installs and routes
+# Modules: signed calls, principal tokens, service principals, installs, routes and UI
 
 The module host's core is the crate `core-modules` (kn-dev specs p4/01, p4/02, p4/03; **security
 path**). This page covers what spec p4/02 builds: the signing rings, the module JWKS, the signed
@@ -596,6 +596,62 @@ a new UUIDv7 (also the `Nats-Msg-Id`), `userId` the principal, `correlationId` t
 root run id or the request's id, `timestamp` `occurredAt` or now. The answer is `201` with no
 `Location`. A repeat with the same id is the same message, which the stream's duplicate window
 drops.
+
+## Module UI (kn-dev spec p4/08)
+
+A registered (platform registry) version may ship a UI bundle: blocks and record actions the
+shell loads same-origin. A tenant version's `ui` is still the blocker
+`MODULE_CAPABILITY_UNSUPPORTED` at `/ui` (slice p4/14 runs it isolated).
+
+**Consent** (C1, C2). The plan's `consent.ui` is `{sha256, runs: "same-origin", components,
+disclosure}` for a registered version, `runs: "isolated"` for a tenant one, `null` without a `ui`.
+Registering a version with a `ui` answers `meta.disclosure` with the same text
+(`core_modules::plan::UI_DISCLOSURE`).
+
+**The plan checks** (`contributors::ui`, C14, C15, Annex D). Each install, upgrade and enable plan
+runs U1–U10 against the version's stored UI manifest, the package's `components` items and the
+module surface `schemas/ui/module-surface.json` (kn-protocol's `ui/module-surface.json`, byte for
+byte, through `scripts/vendor-protocol-schemas.sh`). A failure is `MODULE_UI_INVALID` at `/ui` with
+`meta.problem` (`EXPOSE_KIND`, `EXPOSE_KEY`, `SHARED_SPECIFIER`, `SHARED_NAME`, `SHARED_RANGE`,
+`DESCRIPTOR_MISSING`, `EXPOSE_MISSING`, `PLACEMENT`, `DESCRIPTOR_CODE`, `BUNDLE_BUDGET`). The
+contributor writes nothing at apply.
+
+**The package rows** (C13, C16). `components` is `moduleWrite: host` (written as
+`PlatformWriter::MODULE_HOST`); `ui-views`, `ui-routes`, `ui-slot-assignments` and `ui-messages`
+are `moduleWrite: user` (written as the consenting admin). Names start `<moduleId>.`, a message key
+`module.<moduleId>.`, a route path `/m/<moduleId>`; any other is `MODULE_NAME_NOT_ALLOWED`. The
+tenant-prefix checks of routes, slot assignments and messages admit a module's namespace only in
+the package apply of that module (`ApplyContext::module`, from the package key `module:<id>`). A
+module message key's placeholders come from its package. A disabled install keeps its rows.
+
+**Upgrades and uninstalls** (C17, C18). An upgrade that changes a kept component's contract
+without a higher `version`, or breaks it at any version, is `MODULE_COMPONENT_BREAKING` with
+`meta.key` and `meta.changes` (kn-protocol `component-compat-vectors.json`). A host row a surviving
+row places (a tenant view or slot assignment placing a module component) blocks an uninstall, or
+an upgrade that drops it, as `MODULE_ROW_IN_USE` with `meta.type`, `meta.key` and
+`meta.dependants`. A removed permission still takes its grant rows as a cascade.
+
+**The files** (`core_modules::ui_files`, C3–C6, C25, C26). `GET`/`HEAD
+/ui/modules/{moduleId}/{uiSha256}/{*file}` (edge route `core.ui.modules`: root, tenantless, public,
+response-header profile `cacheable`) serves `ui-manifest.json` and each `assets/<name>.js` the
+manifest pins, of registry versions only (withdrawn ones too, so their installs keep their
+screens). The answer comes from memory: the index of every registry version's UI manifest, loaded
+by the startup task `module ui index` in one platform read labelled `module-ui-read` (readiness
+waits for it) and read again only in its `ConfigChanged` handler for `module-versions` (rule 3). A
+hit is `200` with `Cache-Control: public, max-age=31536000, immutable`, a strong `ETag` (the
+digest), `304` on a match; an unknown pair or file is `404` and a store failure or an index not yet
+loaded `503`, both `no-store`. Bytes come from a cache keyed by digest, bounded by
+`modules.ui.cache-bytes` (`0` turns it off), with one store read per concurrent miss. Metrics:
+`kn.module.ui.files` (`outcome`), `kn.module.ui.cache_bytes`, `kn.module.ui.index_versions`; no
+tenant or module label.
+
+**The manifest** (C7, C8). `/{slug}/api/ui/manifest` has the relationship `moduleBundles`: one
+`ui-module-bundles` resource per install of a registered version with a `ui` whose status is
+`active` or `pending`, ordered by module id, with `moduleId`, `version`, `manifest` (the file
+route's URL), `integrity` (SRI of the stored digest) and `exposes` (each block's contract compiled
+from the tenant's `components` row; actions have none). It is built from the index and the install
+rows; no blob is read. The safe manifest has none. A `tenant-modules` change is a manifest input,
+so the socket sends `manifest.changed`.
 
 ## Distribution modules (kn-dev spec p4/01 C21–C23, p4/07 C27, C28, D7)
 

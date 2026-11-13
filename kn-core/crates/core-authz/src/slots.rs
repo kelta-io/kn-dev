@@ -81,12 +81,16 @@ fn error(field: &str, code: &str, message: &str) -> FieldError {
     FieldError::new(field, code, message.to_owned())
 }
 
-/// R15 and the shape of R16: what needs no read.
-fn scope_errors(row: &Record, actor: &Actor) -> Vec<FieldError> {
+/// R15 and the shape of R16: what needs no read. Kn-dev spec p4/08 C13: module `<id>`'s own
+/// package apply (`module`) also takes names under `<id>.`.
+fn scope_errors(row: &Record, actor: &Actor, module: Option<&str>) -> Vec<FieldError> {
     let mut errors = Vec::new();
     let slot = text(row, "slot").unwrap_or_default();
     let name = text(row, "name").unwrap_or_default();
-    if matches!(actor, Actor::User { .. } | Actor::PlatformAdmin { .. }) && !name.starts_with(TENANT_PREFIX) {
+    if matches!(actor, Actor::User { .. } | Actor::PlatformAdmin { .. })
+        && !name.starts_with(TENANT_PREFIX)
+        && !crate::routes::module_name(name, module)
+    {
         errors.push(error(
             "name",
             "VALIDATION_FAILED",
@@ -217,7 +221,11 @@ impl ValidatorHook for SlotAssignment {
         after: &'a Record,
     ) -> BoxFuture<'a, Result<Vec<FieldError>, WriteError>> {
         async move {
-            let mut errors = scope_errors(after, context.actor);
+            let module = context
+                .pipeline
+                .apply()
+                .and_then(core_metadata::apply::ApplyContext::module);
+            let mut errors = scope_errors(after, context.actor, module);
             if !errors.is_empty() {
                 return Ok(errors);
             }
@@ -376,29 +384,29 @@ mod tests {
     #[test]
     fn record_slots_need_a_collection_and_shell_slots_refuse_one() {
         let row = record(json!({"name": "tenant.a", "slot": "detail.tab", "title": "T", "target": view_target()}));
-        assert_eq!(codes(&scope_errors(&row, &user())), [SCOPE]);
+        assert_eq!(codes(&scope_errors(&row, &user(), None)), [SCOPE]);
         let row =
             record(json!({"name": "tenant.a", "slot": "shell.header", "collection": "c", "target": view_target()}));
-        assert_eq!(codes(&scope_errors(&row, &user())), [SCOPE]);
+        assert_eq!(codes(&scope_errors(&row, &user(), None)), [SCOPE]);
         let row = record(json!({"name": "tenant.a", "slot": "shell.overlay", "target": view_target()}));
-        assert!(scope_errors(&row, &user()).is_empty());
+        assert!(scope_errors(&row, &user(), None).is_empty());
     }
 
     #[test]
     fn a_tab_needs_a_title() {
         let row = record(json!({"name": "tenant.a", "slot": "detail.tab", "collection": "c", "target": view_target()}));
-        assert_eq!(scope_errors(&row, &user())[0].code(), SCOPE);
-        assert_eq!(scope_errors(&row, &user())[0].field.as_deref(), Some("title"));
+        assert_eq!(scope_errors(&row, &user(), None)[0].code(), SCOPE);
+        assert_eq!(scope_errors(&row, &user(), None)[0].field.as_deref(), Some("title"));
     }
 
     #[test]
     fn pages_take_views_and_actions_take_components() {
         let component = json!({"kind": "component", "ref": "kn.action-button"});
         let row = record(json!({"name": "tenant.a", "slot": "detail.page", "collection": "c", "target": component}));
-        assert_eq!(codes(&scope_errors(&row, &user())), [SCOPE]);
+        assert_eq!(codes(&scope_errors(&row, &user(), None)), [SCOPE]);
         for slot in ["detail.actions", "list.toolbar"] {
             let row = record(json!({"name": "tenant.a", "slot": slot, "collection": "c", "target": view_target()}));
-            assert_eq!(codes(&scope_errors(&row, &user())), [SCOPE]);
+            assert_eq!(codes(&scope_errors(&row, &user(), None)), [SCOPE]);
         }
     }
 
@@ -407,18 +415,37 @@ mod tests {
         let target = |params: Value| json!({"kind": "component", "ref": "kn.action-button", "params": params});
         let bound = target(json!({"params": {"id": {"$route": "id"}}}));
         let row = record(json!({"name": "tenant.a", "slot": "shell.header", "target": bound}));
-        assert!(scope_errors(&row, &user()).is_empty());
+        assert!(scope_errors(&row, &user(), None).is_empty());
         let row = record(
             json!({"name": "tenant.a", "slot": "shell.header", "target": target(json!({"label": {"$state": "x"}}))}),
         );
-        assert_eq!(codes(&scope_errors(&row, &user())), [SCOPE]);
+        assert_eq!(codes(&scope_errors(&row, &user(), None)), [SCOPE]);
     }
 
     #[test]
     fn a_tenant_row_starts_tenant_but_a_package_row_need_not() {
         let row = record(json!({"name": "core.a", "slot": "shell.overlay", "target": view_target()}));
-        assert_eq!(codes(&scope_errors(&row, &user())), ["VALIDATION_FAILED"]);
-        assert!(scope_errors(&row, &Actor::PACKAGE_INSTALL).is_empty());
+        assert_eq!(codes(&scope_errors(&row, &user(), None)), ["VALIDATION_FAILED"]);
+        assert!(scope_errors(&row, &Actor::PACKAGE_INSTALL, None).is_empty());
+    }
+
+    /// Kn-dev spec p4/08 C13: a name under `<id>.` only in module `<id>`'s own apply; another
+    /// module's apply and a tenant's own write keep the refusal.
+    #[test]
+    fn module_names_only_in_their_own_apply() {
+        let row = record(json!({"name": "acc-plans.tab", "slot": "shell.overlay", "target": view_target()}));
+        assert!(scope_errors(&row, &user(), Some("acc-plans")).is_empty());
+        assert_eq!(
+            codes(&scope_errors(&row, &user(), Some("acc-other"))),
+            ["VALIDATION_FAILED"]
+        );
+        assert_eq!(codes(&scope_errors(&row, &user(), Some("acc"))), ["VALIDATION_FAILED"]);
+        assert_eq!(codes(&scope_errors(&row, &user(), None)), ["VALIDATION_FAILED"]);
+        let bare = record(json!({"name": "acc-plans.", "slot": "shell.overlay", "target": view_target()}));
+        assert_eq!(
+            codes(&scope_errors(&bare, &user(), Some("acc-plans"))),
+            ["VALIDATION_FAILED"]
+        );
     }
 
     #[test]

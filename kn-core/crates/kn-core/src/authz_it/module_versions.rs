@@ -746,3 +746,61 @@ async fn delete_drops_unreferenced_blobs_only(pool: PgPoolOptions, connect: PgCo
     assert!(tenant_blobs(&h, &h.b).await.is_empty());
     assert_eq!(tenant_blobs(&h, &h.a).await.len(), 2, "another tenant's blobs stay");
 }
+
+/// Kn-dev spec p4/08 C2: registering a version with a `ui` answers `meta.disclosure`, the text an
+/// operator reads before a module's code runs same-origin; one without a `ui` has none.
+#[sqlx::test(migrations = false)]
+async fn registering_a_ui_version_answers_the_disclosure(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let host = Host::start().await;
+    let h = harness(pool, connect, &host, &[]).await;
+    let register = |url: String| {
+        let h = &h;
+        async move {
+            let (status, body) = h
+                .call(
+                    Method::POST,
+                    &registry_path(&h.a, ""),
+                    &h.a,
+                    Some(h.a.admin),
+                    Some(fetch_body(&url)),
+                )
+                .await;
+            assert_eq!(status, StatusCode::CREATED, "{body}");
+            body
+        }
+    };
+    let plain = register(host.serve("acme-a", "1.0.0", "Example")).await;
+    assert!(
+        plain.get("meta").is_none_or(|meta| meta.get("disclosure").is_none()),
+        "{plain}"
+    );
+
+    // The same module with a UI bundle of one block.
+    let asset = b"export function Card() { return null; }".to_vec();
+    let sri = format!(
+        "sha256-{}",
+        base64::Engine::encode(
+            &base64::engine::general_purpose::STANDARD,
+            <sha2::Sha256 as sha2::Digest>::digest(&asset)
+        )
+    );
+    let ui = serde_json::to_vec(&json!({
+        "name": "acme-a", "version": "1.1.0", "shared": {},
+        "exposes": {"acme-a.card": {"kind": "block", "file": "assets/card.js", "export": "Card", "imports": []}},
+        "files": {"assets/card.js": sri},
+    }))
+    .unwrap();
+    let package = package("acme-a");
+    let mut manifest: Value = serde_json::from_slice(&manifest("acme-a", "1.1.0", &package, "Example")).unwrap();
+    manifest["ui"] = json!({ "manifest": { "path": "ui/ui-manifest.json", "sha256": core_modules::sha256_hex(&ui) } });
+    let prefix = "/m/acme-a/1.1.0";
+    host.set(
+        &format!("{prefix}/kn-module.json"),
+        Served::json(serde_json::to_vec(&manifest).unwrap()),
+    );
+    host.set(&format!("{prefix}/kn-package.json"), Served::json(package));
+    host.set(&format!("{prefix}/ui/ui-manifest.json"), Served::json(ui));
+    host.set(&format!("{prefix}/ui/assets/card.js"), Served::json(asset));
+    let body = register(host.url("acme-a", "1.1.0")).await;
+    assert_eq!(body["meta"]["disclosure"], core_modules::plan::UI_DISCLOSURE, "{body}");
+}

@@ -18,13 +18,24 @@
 //!   caller, [`applicable`] and then [`resolve`] around core-authz's view filter. Rows of area
 //!   `setup` come only to a caller who gets a setup route, and another profile's row never comes.
 //!
+//! - `moduleBundles` (kn-dev spec p4/08 C7, Annex C; **security path**, C1 (b)): the tenant's
+//!   installs whose UI may run same-origin, as `ui-module-bundles` resources ([`module_bundles`]).
+//!   The list comes from the [`ModuleBundles`] port, which names only installs of a registered
+//!   version (the platform registry) whose status is `active` or `pending`; a tenant version's UI
+//!   never reaches it. Each block's contract is compiled here from the tenant's `components` row
+//!   ([`contract`]), never read from the bundle. Safe mode answers it empty.
+//!
 //! Each included resource carries the fields of its kn-protocol schema, without `id` and
-//! `enabled`, and `links.self` its record URL. A member never learns that a setup route exists.
+//! `enabled`, and `links.self` its record URL (a module bundle has no `links`). A member never learns that a setup route exists.
 //! `attributes.version` is the document's stamp ([`stamp`], spec p2/33 R25).
 //! This module builds the document; core-authz verifies the caller and reads the rows.
 
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
+
+use base64::Engine as _;
+use futures::future::BoxFuture;
+use kn_db::TenantTx;
 
 use core_metadata::menus::UI_MENUS;
 use core_metadata::schema::json::{Resources, validate};
@@ -36,6 +47,9 @@ use uuid::Uuid;
 
 /// The manifest's resource type.
 pub const UI_MANIFESTS: &str = "ui-manifests";
+
+/// The included type of `moduleBundles` (kn-dev spec p4/08 C7).
+pub const UI_MODULE_BUNDLES: &str = "ui-module-bundles";
 
 /// The manifest's path under `/{slug}/api`.
 pub const PATH: [&str; 2] = ["ui", "manifest"];
@@ -534,10 +548,224 @@ fn has_items(row: &Map<String, Value>) -> bool {
         .is_some_and(|items| !items.is_empty())
 }
 
+// ---------------------------------------------------------------------------------------------
+// Module bundles (kn-dev spec p4/08 C1 (b), C7, Annex C). Security path.
+
+/// The kind of a module expose the shell may load (spec p4/08 C14).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ExposeKind {
+    /// A React component a view, a slot or a record detail places.
+    Block,
+    /// A record action.
+    Action,
+}
+
+impl ExposeKind {
+    /// The wire form.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Block => "block",
+            Self::Action => "action",
+        }
+    }
+
+    /// The kind of a UI manifest expose; `None` for `page`, `chrome` and anything else.
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "block" => Some(Self::Block),
+            "action" => Some(Self::Action),
+            _ => None,
+        }
+    }
+}
+
+/// The UI of a registered version, as the process's UI file index holds it (spec p4/08 C6).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BundleUi {
+    /// The lowercase hex SHA-256 of the stored `ui-manifest.json`.
+    pub ui_sha256: String,
+    /// Each expose of the stored UI manifest of a kind the shell loads, by key.
+    pub exposes: BTreeMap<String, ExposeKind>,
+}
+
+/// One install of the tenant, with what decides whether its UI runs (spec p4/08 C1 (b), C7).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct InstalledBundle {
+    /// The install's id (`tenant-modules/{id}`).
+    pub install_id: Uuid,
+    /// The module.
+    pub module_id: String,
+    /// The installed version.
+    pub version: String,
+    /// The install's `status` (spec p4/03 C21).
+    pub status: String,
+    /// Whether the installed version is a row of the platform registry
+    /// (`tenant_module.module_version_id` is set).
+    pub registered: bool,
+    /// The version's UI from the index; `None` for a version without one, and always for a
+    /// tenant version (the index holds registry versions only).
+    pub ui: Option<BundleUi>,
+}
+
+impl InstalledBundle {
+    /// C1 (b), C7, R3: a registered version with a `ui`, `active` or `pending`.
+    pub fn runs_same_origin(&self) -> bool {
+        self.registered && self.ui.is_some() && matches!(self.status.as_str(), "active" | "pending")
+    }
+}
+
+/// The port the manifest reads its module bundles through (spec p4/08 C7): the tenant's installs
+/// read in the request's `TenantTx`, joined to the process's UI file index, so the manifest reads
+/// no blob. Core-modules implements it; only installs of a registered version reach the answer.
+pub trait ModuleBundles: Send + Sync + 'static {
+    /// The tenant's installs: [`module_bundles`] keeps those whose UI may run.
+    fn installed<'a>(&'a self, tx: &'a mut TenantTx<'_>) -> BoxFuture<'a, Result<Vec<InstalledBundle>, String>>;
+}
+
+/// Author-only JSON Schema keywords (kn-protocol `component-contract-vectors.json`): `title`,
+/// `description`, `examples` and every `x-kn-*` but `x-kn-bindable`, a validation keyword.
+fn author_only(name: &str) -> bool {
+    matches!(name, "title" | "description" | "examples") || (name.starts_with("x-kn-") && name != "x-kn-bindable")
+}
+
+/// `schema` without its author-only keywords, at every level; `properties` keeps its names, and
+/// `default`, `enum` and `const` keep their values as they are (kn-shell's `blockContracts` rule).
+pub fn compiled_schema(schema: &Value) -> Value {
+    match schema {
+        Value::Array(items) => Value::Array(items.iter().map(compiled_schema).collect()),
+        Value::Object(map) => Value::Object(
+            map.iter()
+                .filter(|(name, _)| !author_only(name))
+                .map(|(name, value)| {
+                    let value = match (name.as_str(), value) {
+                        ("properties", Value::Object(props)) => Value::Object(
+                            props
+                                .iter()
+                                .map(|(prop, inner)| (prop.clone(), compiled_schema(inner)))
+                                .collect(),
+                        ),
+                        ("default" | "enum" | "const", value) => value.clone(),
+                        (_, value) => compiled_schema(value),
+                    };
+                    (name.clone(), value)
+                })
+                .collect(),
+        ),
+        other => other.clone(),
+    }
+}
+
+/// The contract of a `components` row (spec p2/29 R5's `ViewComponentContract` without its key):
+/// `version`, `propsSchema` compiled as `props`, each slot's `name` and `multiple`, each event's
+/// `name`.
+pub fn contract(component: &Map<String, Value>) -> Value {
+    let list = |name: &str| {
+        component
+            .get(name)
+            .and_then(Value::as_array)
+            .map_or(&[][..], Vec::as_slice)
+    };
+    let slots: Vec<Value> = list("slots")
+        .iter()
+        .map(|slot| {
+            json!({
+                "name": slot.get("name").cloned().unwrap_or(Value::Null),
+                "multiple": slot.get("multiple").and_then(Value::as_bool).unwrap_or(false),
+            })
+        })
+        .collect();
+    let events: Vec<Value> = list("events")
+        .iter()
+        .filter_map(|event| event.get("name").cloned())
+        .collect();
+    json!({
+        "version": component.get("version").cloned().unwrap_or(Value::Null),
+        "props": compiled_schema(component.get("propsSchema").unwrap_or(&json!({}))),
+        "slots": slots,
+        "events": events,
+    })
+}
+
+/// The SRI form of a lowercase hex SHA-256; `None` for anything else.
+pub fn integrity(sha256_hex: &str) -> Option<String> {
+    if sha256_hex.len() != 64 || !sha256_hex.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
+        return None;
+    }
+    let bytes: Vec<u8> = (0..32)
+        .map(|i| u8::from_str_radix(&sha256_hex[i * 2..i * 2 + 2], 16))
+        .collect::<Result<_, _>>()
+        .ok()?;
+    Some(format!(
+        "sha256-{}",
+        base64::engine::general_purpose::STANDARD.encode(bytes)
+    ))
+}
+
+/// One `ui-module-bundles` resource, ready to include.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ModuleBundle {
+    /// The install's id.
+    pub id: Uuid,
+    /// Its attributes (Annex C).
+    pub attributes: Map<String, Value>,
+}
+
+/// The `moduleBundles` of a tenant (spec p4/08 C7): one per install whose UI may run
+/// ([`InstalledBundle::runs_same_origin`]), ordered by module id, each block's contract compiled from `components`, the tenant's `components` rows. A bundle
+/// whose block has no row (a catalog that changed under the install) is left out whole and logged,
+/// since the shell refuses a ref whose exposes differ from its manifest's (L5).
+pub fn module_bundles(installed: &[InstalledBundle], components: &[Map<String, Value>]) -> Vec<ModuleBundle> {
+    let rows: BTreeMap<&str, &Map<String, Value>> = components.iter().map(|row| (text(row, "key"), row)).collect();
+    let mut installed: Vec<&InstalledBundle> = installed.iter().filter(|b| b.runs_same_origin()).collect();
+    installed.sort_by(|a, b| a.module_id.cmp(&b.module_id).then(a.install_id.cmp(&b.install_id)));
+    installed
+        .into_iter()
+        .filter_map(|bundle| {
+            let ui = bundle.ui.as_ref()?;
+            let integrity = integrity(&ui.ui_sha256)?;
+            let mut exposes = Map::new();
+            for (key, kind) in &ui.exposes {
+                let contract = match kind {
+                    ExposeKind::Action => Value::Null,
+                    ExposeKind::Block => match rows.get(key.as_str()) {
+                        Some(row) => contract(row),
+                        None => {
+                            tracing::warn!(
+                                module = %bundle.module_id,
+                                key = %key,
+                                "a module block has no components row; the manifest leaves its bundle out"
+                            );
+                            return None;
+                        }
+                    },
+                };
+                exposes.insert(key.clone(), json!({ "kind": kind.as_str(), "contract": contract }));
+            }
+            let mut attributes = Map::new();
+            attributes.insert("moduleId".into(), json!(bundle.module_id));
+            attributes.insert("version".into(), json!(bundle.version));
+            attributes.insert(
+                "manifest".into(),
+                json!(format!(
+                    "/ui/modules/{}/{}/ui-manifest.json",
+                    bundle.module_id, ui.ui_sha256
+                )),
+            );
+            attributes.insert("integrity".into(), json!(integrity));
+            attributes.insert("exposes".into(), Value::Object(exposes));
+            Some(ModuleBundle {
+                id: bundle.install_id,
+                attributes,
+            })
+        })
+        .collect()
+}
+
 /// The manifest document for a caller (`user_id`, holding the system permissions `held` admits)
 /// of the tenant `slug`, from every `ui-routes` and `ui-setup-categories` row of the tenant, the
 /// caller's `menus`, the `slots` [`resolve`] kept and the `theme` row the caller's effective
-/// `ui.theme.active` names (spec p2/23), if any.
+/// `ui.theme.active` names (spec p2/23), if any, and the tenant's `modules` ([`module_bundles`],
+/// spec p4/08 C7; empty in safe mode).
 #[allow(clippy::too_many_arguments)]
 pub fn document(
     slug: &str,
@@ -547,6 +775,7 @@ pub fn document(
     menus: &MenuRows<'_>,
     slots: &[Map<String, Value>],
     theme: Option<&Map<String, Value>>,
+    modules: &[ModuleBundle],
     held: impl Fn(&str) -> bool,
 ) -> Result<Value, DocumentError> {
     let links = LinkBuilder::new(slug);
@@ -596,6 +825,10 @@ pub fn document(
         .map(|row| resource(UI_SLOT_ASSIGNMENTS, row, &SLOT_ATTRIBUTES, &links))
         .collect();
     let theme = theme.map(|row| resource(UI_THEMES, row, &THEME_ATTRIBUTES, &links));
+    let modules: Vec<Resource> = modules
+        .iter()
+        .map(|bundle| Resource::new(UI_MODULE_BUNDLES, bundle.id.to_string()).attributes(bundle.attributes.clone()))
+        .collect();
     let identifiers =
         |resources: &[Resource]| -> Vec<Identifier> { resources.iter().map(Resource::identifier).collect() };
     let manifest = Resource::new(UI_MANIFESTS, user_id.to_string())
@@ -608,6 +841,7 @@ pub fn document(
         )
         .relationship("slotAssignments", Relationship::to_many(identifiers(&slots)))
         .relationship("theme", Relationship::to_one(theme.as_ref().map(Resource::identifier)))
+        .relationship("moduleBundles", Relationship::to_many(identifiers(&modules)))
         .self_link(links.path(&PATH))
         .build()?;
     let included = routes
@@ -617,6 +851,7 @@ pub fn document(
         .chain(favorites)
         .chain(slots)
         .chain(theme)
+        .chain(modules)
         .map(Resource::build)
         .collect::<Result<Vec<_>, _>>()?;
     let mut body = Document::resource(manifest).include(included).to_value();

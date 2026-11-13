@@ -669,6 +669,7 @@ mod tests {
                 "core.module-credential-reads",
                 "core.module-events",
                 "core.modules.jwks",
+                "core.ui.modules",
                 "core.api.admin.module-signing-keys",
                 "core.api.admin.module-signing-key-rotations",
                 "core.modules.routes"
@@ -697,6 +698,21 @@ mod tests {
                 continue;
             }
             assert_eq!(route.target, Target::Service(Service::Core));
+            if route.id == "core.ui.modules" {
+                // Kn-dev spec p4/08 C5: a registered version's UI files, public and tenantless
+                // like the setup bundle; core answers each from its UI file index (C6).
+                assert!(!route.tenant);
+                assert_eq!(route.path, "/ui/modules/**");
+                assert_eq!(route.auth, Auth::Public);
+                assert_eq!(route.permission, None);
+                assert_eq!(
+                    route.methods,
+                    Some(vec![kn_routes::Method::Get, kn_routes::Method::Head])
+                );
+                assert_eq!(route.response_headers, "cacheable");
+                assert!(!route.forward_credentials);
+                continue;
+            }
             if route.id == "core.modules.jwks" {
                 // Spec p4/02 C5: one platform key set, public and tenantless, read only.
                 assert!(!route.tenant);

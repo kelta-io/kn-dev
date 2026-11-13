@@ -250,6 +250,8 @@
     {"key":"core.components.required","locale":"en","area":"setup","text":"Required"},
     {"key":"core.components.root","locale":"en","area":"setup","text":"The root element, when no testId is given"},
     {"key":"core.components.slots","locale":"en","area":"setup","text":"Slots"},
+    {"key":"core.components.source","locale":"en","area":"setup","text":"Provided by {module} {version}"},
+    {"key":"core.components.sourceCore","locale":"en","area":"setup","text":"Kelta"},
     {"key":"core.components.summary","locale":"en","area":"setup","text":"Summary"},
     {"key":"core.components.testId","locale":"en","area":"setup","text":"Test id"},
     {"key":"core.components.testIds","locale":"en","area":"setup","text":"Test ids"},

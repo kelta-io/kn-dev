@@ -367,6 +367,9 @@ fn raw_sql_reads_are_the_checked_list() {
             // Kn-dev spec p4/06 C7: an install's derived routes, never a field of a record.
             "core-modules/src/routes.rs",
             "core-modules/src/store.rs",
+            // Kn-dev spec p4/08 C6: the platform registry's UI manifests and file blobs, in one
+            // labelled platform read; never a tenant record.
+            "core-modules/src/ui_files.rs",
             // Kn-dev spec p4/03 C27: whether a delete step's collection holds records or history;
             // a yes or no, never a row.
             "core-modules/src/uninstall.rs",

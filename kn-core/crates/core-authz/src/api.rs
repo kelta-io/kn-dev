@@ -107,6 +107,8 @@ pub struct AuthzState {
     pub(crate) config_types: crate::config_api::TypesCell,
     pub(crate) views: Option<Arc<crate::views::Views>>,
     pub(crate) records: Option<core_api::RecordsState<crate::RecordGate>>,
+    /// Kn-dev spec p4/08 C7: the tenant's module bundles for the UI manifest; `None` lists none.
+    pub(crate) module_bundles: Option<Arc<dyn core_api::ui_manifest::ModuleBundles>>,
 }
 
 impl std::fmt::Debug for AuthzState {
@@ -184,6 +186,12 @@ impl AuthzState {
         self
     }
 
+    /// Kn-dev spec p4/08 C7: where `GET /api/ui/manifest` reads the tenant's module bundles.
+    pub fn with_module_bundles(mut self, bundles: Arc<dyn core_api::ui_manifest::ModuleBundles>) -> Self {
+        self.module_bundles = Some(bundles);
+        self
+    }
+
     /// Wires the complete production authorization bundle for reports and metadata writes.
     pub fn with_authorization(mut self, authorization: Arc<crate::runtime::TenantAuthorization>) -> Self {
         self.authorization = Some(authorization);
@@ -237,6 +245,7 @@ impl AuthzState {
             config_types: crate::config_api::TypesCell::default(),
             views: None,
             records: None,
+            module_bundles: None,
         }
     }
 
@@ -704,6 +713,15 @@ async fn manifest(
         let inputs = crate::access::load(&mut tx, registry, &caller.principal)
             .await
             .map_err(core_metadata::WriteError::Database)?;
+        // Kn-dev spec p4/08 C7: the install facts in this `TenantTx`, each version's UI from the
+        // process's index; no blob is read.
+        let installed = match &state.module_bundles {
+            Some(bundles) => bundles
+                .installed(&mut tx)
+                .await
+                .map_err(|e| core_metadata::WriteError::Database(sqlx::Error::Protocol(e)))?,
+            None => Vec::new(),
+        };
         Ok::<_, core_metadata::WriteError>((
             route_rows,
             category_rows,
@@ -716,6 +734,7 @@ async fn manifest(
             setup_views,
             messages,
             inputs,
+            installed,
         ))
     }
     .await;
@@ -731,6 +750,7 @@ async fn manifest(
         setup_views,
         messages,
         inputs,
+        installed,
     ) = match read {
         Ok(rows) => rows,
         Err(error) => {
@@ -784,6 +804,7 @@ async fn manifest(
         &menu_input,
         &slot_rows,
         theme_row.as_ref(),
+        &ui_manifest::module_bundles(&installed, &component_rows),
         held,
     )
     .map_err(|e| ApiError::internal(&e))?;

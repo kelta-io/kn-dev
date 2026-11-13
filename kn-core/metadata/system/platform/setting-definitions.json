@@ -5263,6 +5263,22 @@
       "exposure": "platform"
     },
     {
+      "key": "modules.ui.cache-bytes",
+      "label": "Module UI cache bytes",
+      "description": "P4/08 C6, C25: the bytes of module UI files each core process keeps in memory, by digest, least recently used out first; 0 turns the cache off.",
+      "category": "modules",
+      "schema": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 1073741824
+      },
+      "default": 67108864,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
       "key": "modules.wasm.max-component-bytes",
       "label": "Module wasm component max bytes",
       "description": "P4/01 C12, P4/11 install checks: the byte cap of one wasm component a module version pins; past it the fetch fails MODULE_FETCH_FAILED TOO_LARGE. Only the platform admin sets a tenant's value.",

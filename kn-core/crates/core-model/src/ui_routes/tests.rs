@@ -375,3 +375,15 @@ fn component_refs_are_known_keys() {
     let setup = core_routes().into_iter().find(|row| row.name == "core.setup").unwrap();
     assert_eq!(setup.target.reference, "core.setup");
 }
+
+/// Kn-dev spec p4/08 C13: `/m/<moduleId>` is the modules' path space, so no route the
+/// distribution seeds is there, and a module's route never collides with a core one.
+#[test]
+fn no_seeded_route_path_starts_m() {
+    let seeded: Vec<String> = core_routes()
+        .into_iter()
+        .map(|route| route.path)
+        .filter(|path| path == "/m" || path.starts_with("/m/"))
+        .collect();
+    assert!(seeded.is_empty(), "{seeded:?}");
+}

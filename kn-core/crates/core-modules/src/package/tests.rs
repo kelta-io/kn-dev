@@ -181,3 +181,118 @@ fn module_routes_are_checked_and_kept_aside() {
     let checked = check(&none, "acme-example", "1.0.0", Tier::Tenant, Source::Fetched, 10).unwrap();
     assert!(checked.routes.is_none());
 }
+
+fn core_types() -> core_metadata::config::ConfigTypes {
+    use core_model::package::{CORE_FILES, CORE_VERSION};
+    let files: Vec<(&str, &str)> = CORE_FILES
+        .iter()
+        .filter(|(path, _)| !path.starts_with("platform/"))
+        .copied()
+        .collect();
+    let package = core_model::Package::parse(&files, &core_model::kernel::collections(), CORE_VERSION).unwrap();
+    let registry = core_model::SystemCollectionRegistry::build(
+        package,
+        Vec::new(),
+        &[],
+        core_model::registry::DEFAULT_REGEX_BACKTRACK_LIMIT,
+    )
+    .unwrap();
+    core_metadata::config::ConfigTypes::new(std::sync::Arc::new(registry))
+}
+
+/// Kn-dev spec p4/08 C13: `components` is a host type (a read-only catalog); the four UI types
+/// are written as the consenting admin.
+#[test]
+fn ui_types_have_module_write() {
+    use core_model::ModuleWrite;
+    let types = core_types();
+    for (kind, write) in [
+        ("components", ModuleWrite::Host),
+        ("ui-views", ModuleWrite::User),
+        ("ui-routes", ModuleWrite::User),
+        ("ui-slot-assignments", ModuleWrite::User),
+        ("ui-messages", ModuleWrite::User),
+    ] {
+        assert_eq!(types.collection(kind).unwrap().spec.module_write, Some(write), "{kind}");
+    }
+    // Menus, themes and setup categories are the tenant's layout (spec p4/08 §4).
+    for kind in ["ui-menus", "ui-themes", "ui-setup-categories"] {
+        assert_eq!(types.collection(kind).unwrap().spec.module_write, None, "{kind}");
+    }
+}
+
+/// Kn-dev spec p4/08 C13: each UI row carries the module's prefix, or is `MODULE_NAME_NOT_ALLOWED`
+/// with `meta.type`, `meta.key` and `meta.file`.
+#[test]
+fn ui_names_carry_the_module_prefix() {
+    let types = core_types();
+    let file = |kind: &str, rows: Value| crate::package::TreeFile {
+        path: format!("records/{kind}.json"),
+        content: json!({"collection": kind, "records": rows}).to_string(),
+    };
+    let view = |name: &str| json!({"name": name, "area": "app", "displayName": "V", "kind": "page", "layout": {}});
+    let files = vec![
+        file(
+            "components",
+            json!([{"key": "acc-plans.card", "displayName": "Card"}, {"key": "kn.card", "displayName": "Card"}]),
+        ),
+        file("ui-views", json!([view("acc-plans.page"), view("tenant.page")])),
+        file(
+            "ui-routes",
+            json!([
+                {"name": "acc-plans.home", "path": "/m/acc-plans"},
+                {"name": "acc-plans.detail", "path": "/m/acc-plans/{id}"},
+                {"name": "acc-plans.away", "path": "/m/acc-plansx"},
+                {"name": "acc-plans.top", "path": "/plans"},
+            ]),
+        ),
+        file(
+            "ui-slot-assignments",
+            json!([{"name": "acc-plans.tab", "slot": "detail.tab"}, {"name": "acc-other.tab", "slot": "detail.tab"}]),
+        ),
+        file(
+            "ui-messages",
+            json!([
+                {"key": "module.acc-plans.title", "locale": "en", "text": "Plans"},
+                {"key": "acc-plans.title", "locale": "en", "text": "Plans"},
+                {"key": "core.title", "locale": "en", "text": "Plans"},
+            ]),
+        ),
+    ];
+    let items = crate::plan::items(&files, "acc-plans", &types);
+    let refused: Vec<(String, String, String)> = items
+        .blockers
+        .iter()
+        .map(|finding| {
+            let finding = serde_json::to_value(finding).unwrap();
+            assert_eq!(finding["code"], "MODULE_NAME_NOT_ALLOWED", "{finding}");
+            let meta = &finding["meta"];
+            assert_eq!(
+                meta["file"],
+                format!("records/{}.json", meta["type"].as_str().unwrap()),
+                "{finding}"
+            );
+            (
+                meta["type"].as_str().unwrap().to_owned(),
+                meta["key"].as_str().unwrap().to_owned(),
+                finding["detail"].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect();
+    let kinds: Vec<&str> = refused.iter().map(|(kind, _, _)| kind.as_str()).collect();
+    assert_eq!(
+        kinds,
+        [
+            "components",
+            "ui-views",
+            "ui-routes",
+            "ui-routes",
+            "ui-slot-assignments",
+            "ui-messages",
+            "ui-messages"
+        ],
+        "{refused:?}"
+    );
+    let admitted: Vec<String> = items.items.keys().map(|node| node.kind.clone()).collect();
+    assert_eq!(admitted.len(), 6, "{admitted:?}");
+}

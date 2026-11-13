@@ -28,3 +28,4 @@
 /crates/kn-core/src/edge/internal.rs  @cklinker
 /crates/kn-core/src/module_routes.rs  @cklinker
 /crates/kn-core/src/module_routes/    @cklinker
+/crates/core-api/src/ui_manifest.rs    @cklinker

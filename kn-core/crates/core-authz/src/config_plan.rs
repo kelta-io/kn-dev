@@ -1461,6 +1461,7 @@ async fn admit_once<'db>(
         .bind(tenant.as_uuid())
         .fetch_all(preparing.conn())
         .await?;
+    let view_ceilings = crate::views::apply_ceilings(preparing.conn()).await?;
     let frozen = Arc::new(frozen);
     let layers = core_settings::layers::read_platform(preparing.platform())
         .await
@@ -1489,7 +1490,7 @@ async fn admit_once<'db>(
     core_storage::engine::lock(&mut tx, lock)
         .await
         .map_err(|_| schema_busy())?;
-    let evidence = crate::records::apply_evidence(&principal, version, caller.amr, mixed);
+    let evidence = crate::records::apply_evidence(&principal, version, caller.amr, mixed, Some(view_ceilings));
     let collections: Vec<&core_model::Collection> = written.iter().filter_map(|name| types.collection(name)).collect();
     let Some(admissions) = authorization.admissions_of(&principal, version, &collections) else {
         return Err(Refusal::Behind(head_revision));

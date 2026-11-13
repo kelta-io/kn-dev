@@ -1201,6 +1201,7 @@
       "immutableFields": [
         "key"
       ],
+      "moduleWrite": "host",
       "name": "components",
       "naturalKey": [
         "key"
@@ -3211,6 +3212,10 @@
                 "id": "component-slots"
               },
               {
+                "description": "Where the component comes from: a module and its version, or Kelta.",
+                "id": "component-source"
+              },
+              {
                 "description": "The summary section.",
                 "id": "component-summary"
               },
@@ -3233,7 +3238,7 @@
             ],
             "root": null
           },
-          "version": "1.0.0"
+          "version": "1.1.0"
         },
         {
           "a11y": {
@@ -17696,6 +17701,7 @@
           "type": "INTEGER"
         }
       ],
+      "moduleWrite": "user",
       "name": "ui-routes",
       "readPermission": [
         "VIEW_SETUP"
@@ -19166,6 +19172,7 @@
       "immutableFields": [
         "name"
       ],
+      "moduleWrite": "user",
       "name": "ui-views",
       "naturalKey": [
         "name"
@@ -19659,6 +19666,7 @@
         "key",
         "locale"
       ],
+      "moduleWrite": "user",
       "name": "ui-messages",
       "naturalKey": [
         "key",
@@ -21172,6 +21180,18 @@
           "key": "core.components.slots",
           "locale": "en",
           "text": "Slots"
+        },
+        {
+          "area": "setup",
+          "key": "core.components.source",
+          "locale": "en",
+          "text": "Provided by {module} {version}"
+        },
+        {
+          "area": "setup",
+          "key": "core.components.sourceCore",
+          "locale": "en",
+          "text": "Kelta"
         },
         {
           "area": "setup",
@@ -26360,6 +26380,7 @@
       "immutableFields": [
         "name"
       ],
+      "moduleWrite": "user",
       "name": "ui-slot-assignments",
       "naturalKey": [
         "name"
@@ -39090,6 +39111,22 @@
           "schema": {
             "maximum": 2000,
             "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "modules",
+          "default": 67108864,
+          "description": "P4/08 C6, C25: the bytes of module UI files each core process keeps in memory, by digest, least recently used out first; 0 turns the cache off.",
+          "exposure": "platform",
+          "key": "modules.ui.cache-bytes",
+          "label": "Module UI cache bytes",
+          "schema": {
+            "maximum": 1073741824,
+            "minimum": 0,
             "type": "integer"
           }
         },

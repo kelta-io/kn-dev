@@ -28,7 +28,7 @@ const APPLIES: &str = "tenant-module-applies";
 const TOKEN_CANARY: &str = "p403-principal-token-canary";
 
 /// The module's tree file `records/<type>.json`.
-fn records(kind: &str, rows: Value) -> Value {
+pub(super) fn records(kind: &str, rows: Value) -> Value {
     json!({ "path": format!("records/{kind}.json"), "content": json!({ "collection": kind, "records": rows }).to_string() })
 }
 
@@ -36,7 +36,7 @@ fn collection_row(name: &str, display: &str) -> Value {
     json!({ "name": name, "displayName": display })
 }
 
-fn permission_row(name: &str) -> Value {
+pub(super) fn permission_row(name: &str) -> Value {
     json!({
         "name": name, "displayName": name, "description": "A permission a module defines",
         "category": "Modules", "sortOrder": 10, "setupGrade": false, "platformOnly": false, "dataActions": []
@@ -44,11 +44,11 @@ fn permission_row(name: &str) -> Value {
 }
 
 /// One served version: its tree files and the grants its manifest asks for.
-struct Version<'a> {
-    id: &'a str,
-    version: &'a str,
-    files: Vec<Value>,
-    permissions: Value,
+pub(super) struct Version<'a> {
+    pub(super) id: &'a str,
+    pub(super) version: &'a str,
+    pub(super) files: Vec<Value>,
+    pub(super) permissions: Value,
 }
 
 /// This machine's address on its default route: not loopback, so a module call's `NeverLocal`
@@ -72,25 +72,30 @@ impl Lookup for Resolves {
 }
 
 /// The host of the version files, the module at the base URL and the identity stand-in.
-struct Fixture {
-    h: Harness,
-    files_port: u16,
-    files: ServedRoutes,
-    module: StandIn,
+pub(super) struct Fixture {
+    pub(super) h: Harness,
+    pub(super) files_port: u16,
+    pub(super) files: ServedRoutes,
+    pub(super) module: StandIn,
     _identity: StandIn,
 }
 
 impl Fixture {
-    async fn new(pool: PgPoolOptions, connect: PgConnectOptions, settings: &[(&str, &str)]) -> Self {
+    pub(super) async fn new(pool: PgPoolOptions, connect: PgConnectOptions, settings: &[(&str, &str)]) -> Self {
         Self::build(pool, connect, settings, false).await
     }
 
     /// [`Self::new`] on a NATS server of its own, which a test may restart.
-    async fn private(pool: PgPoolOptions, connect: PgConnectOptions, settings: &[(&str, &str)]) -> Self {
+    pub(super) async fn private(pool: PgPoolOptions, connect: PgConnectOptions, settings: &[(&str, &str)]) -> Self {
         Self::build(pool, connect, settings, true).await
     }
 
-    async fn build(pool: PgPoolOptions, connect: PgConnectOptions, settings: &[(&str, &str)], private: bool) -> Self {
+    pub(super) async fn build(
+        pool: PgPoolOptions,
+        connect: PgConnectOptions,
+        settings: &[(&str, &str)],
+        private: bool,
+    ) -> Self {
         let files: ServedRoutes = Arc::new(Mutex::new(HashMap::new()));
         let (files_port, _) = https_routes(files.clone()).await;
         let ip = local_address();
@@ -116,18 +121,18 @@ impl Fixture {
         }
     }
 
-    fn base_url(&self) -> String {
+    pub(super) fn base_url(&self) -> String {
         format!("https://localhost:{}", self.module.port)
     }
 
     /// Serves `version`; its manifest's URL.
-    fn serve(&self, version: &Version<'_>) -> String {
+    pub(super) fn serve(&self, version: &Version<'_>) -> String {
         self.serve_with(version, &json!({}))
     }
 
     /// Serves `version` with the manifest members `extra` laid over it (kn-dev spec p4/04:
     /// `actions`, `jobs`, `credentials`, `egress`); its manifest's URL.
-    fn serve_with(&self, version: &Version<'_>, extra: &Value) -> String {
+    pub(super) fn serve_with(&self, version: &Version<'_>, extra: &Value) -> String {
         let mut files = vec![json!({
             "path": "package.json",
             "content": json!({ "formatVersion": 1, "id": version.id, "settingNamespaces": [] }).to_string()
@@ -156,12 +161,12 @@ impl Fixture {
     }
 
     /// Serves and fetches `version` into tenant `b`'s store; the stored version's id.
-    async fn stored(&self, version: &Version<'_>) -> String {
+    pub(super) async fn stored(&self, version: &Version<'_>) -> String {
         self.stored_with(version, &json!({})).await
     }
 
     /// [`Fixture::stored`] of a version whose manifest also has the members `extra`.
-    async fn stored_with(&self, version: &Version<'_>, extra: &Value) -> String {
+    pub(super) async fn stored_with(&self, version: &Version<'_>, extra: &Value) -> String {
         let url = self.serve_with(version, extra);
         let body = json!({ "data": { "type": VERSIONS, "attributes": { "url": url } } });
         let (status, body) = self
@@ -178,7 +183,7 @@ impl Fixture {
         resource_id(&body)
     }
 
-    async fn plan(&self, planned: &Value) -> (StatusCode, Value) {
+    pub(super) async fn plan(&self, planned: &Value) -> (StatusCode, Value) {
         let body = request_body(PLANS, planned, None, false);
         let path = api_path(&self.h.b, PLANS);
         self.h
@@ -187,14 +192,14 @@ impl Fixture {
     }
 
     /// The digest of a plan of `planned` with no blocker.
-    async fn digest(&self, planned: &Value) -> String {
+    pub(super) async fn digest(&self, planned: &Value) -> String {
         let (status, body) = self.plan(planned).await;
         assert_eq!(status, StatusCode::OK, "{body}");
         assert_eq!(body["data"]["attributes"]["blockers"], json!([]), "{body}");
         body["data"]["id"].as_str().unwrap().to_owned()
     }
 
-    async fn apply(&self, planned: &Value, digest: &str, destructive: bool) -> (StatusCode, Value) {
+    pub(super) async fn apply(&self, planned: &Value, digest: &str, destructive: bool) -> (StatusCode, Value) {
         let body = request_body(APPLIES, planned, Some(digest), destructive);
         let path = api_path(&self.h.b, APPLIES);
         self.h
@@ -203,7 +208,7 @@ impl Fixture {
     }
 
     /// Plans and applies `planned`; the committed apply's resource.
-    async fn applied(&self, planned: &Value, destructive: bool) -> Value {
+    pub(super) async fn applied(&self, planned: &Value, destructive: bool) -> Value {
         let digest = self.digest(planned).await;
         let (status, body) = self.apply(planned, &digest, destructive).await;
         assert_eq!(status, StatusCode::CREATED, "{body}");
@@ -211,7 +216,7 @@ impl Fixture {
     }
 
     /// Installs the stored version `version`; the install's id and the apply's id.
-    async fn install(&self, version: &str) -> (Uuid, Uuid) {
+    pub(super) async fn install(&self, version: &str) -> (Uuid, Uuid) {
         let applied = self.applied(&install_of(version), false).await;
         let install = applied["data"]["relationships"]["tenantModule"]["data"]["id"]
             .as_str()
@@ -221,7 +226,7 @@ impl Fixture {
         (install, resource_id(&applied).parse().unwrap())
     }
 
-    async fn patch_enabled(&self, install: Uuid, enabled: bool, amr_pat: bool) -> (StatusCode, Value) {
+    pub(super) async fn patch_enabled(&self, install: Uuid, enabled: bool, amr_pat: bool) -> (StatusCode, Value) {
         let path = format!("{}/{install}", api_path(&self.h.b, INSTALLS));
         let body = json!({ "data": { "type": INSTALLS, "id": install, "attributes": { "enabled": enabled } } });
         if amr_pat {
@@ -234,7 +239,7 @@ impl Fixture {
     }
 
     /// The install row once every notice settled (15 s at most).
-    async fn settled(&self, install: Uuid) -> Row {
+    pub(super) async fn settled(&self, install: Uuid) -> Row {
         let mut row = self.row(install).await.unwrap();
         for _ in 0..150 {
             if row.notice_sequence == row.delivered_sequence {
@@ -250,7 +255,7 @@ impl Fixture {
         row
     }
 
-    async fn row(&self, install: Uuid) -> Option<Row> {
+    pub(super) async fn row(&self, install: Uuid) -> Option<Row> {
         let mut admin = self.h.tdb.admin().await;
         sqlx::query_as::<_, (String, bool, Option<Value>, Option<String>, i32, i32, Uuid, Value)>(
             "SELECT status, enabled, last_error, acknowledged_version, notice_sequence, delivered_sequence, \
@@ -275,7 +280,7 @@ impl Fixture {
     }
 
     /// The `status` of user `id`.
-    async fn user_status(&self, id: Uuid) -> String {
+    pub(super) async fn user_status(&self, id: Uuid) -> String {
         let mut admin = self.h.tdb.admin().await;
         sqlx::query_scalar("SELECT status FROM platform_user WHERE id = $1")
             .bind(id)
@@ -299,7 +304,7 @@ impl Fixture {
     }
 
     /// `(tenant_module_notice rows, queued notice jobs)` of tenant `b`.
-    async fn queued(&self) -> (i64, i64) {
+    pub(super) async fn queued(&self) -> (i64, i64) {
         let rows = self
             .h
             .count(
@@ -319,9 +324,9 @@ impl Fixture {
 }
 
 #[derive(Debug)]
-struct Row {
-    status: String,
-    enabled: bool,
+pub(super) struct Row {
+    pub(super) status: String,
+    pub(super) enabled: bool,
     last_error: Option<Value>,
     acknowledged: Option<String>,
     notice_sequence: i32,
@@ -337,15 +342,15 @@ struct Notice {
     key: Option<String>,
 }
 
-fn install_of(version: &str) -> Value {
+pub(super) fn install_of(version: &str) -> Value {
     json!({ "operation": "install", "moduleVersion": version })
 }
 
-fn upgrade_of(install: Uuid, version: &str) -> Value {
+pub(super) fn upgrade_of(install: Uuid, version: &str) -> Value {
     json!({ "operation": "upgrade", "tenantModule": install, "moduleVersion": version })
 }
 
-fn uninstall_of(install: Uuid, remove_data: bool) -> Value {
+pub(super) fn uninstall_of(install: Uuid, remove_data: bool) -> Value {
     json!({ "operation": "uninstall", "tenantModule": install, "removeData": remove_data })
 }
 

@@ -66,9 +66,9 @@ fn annex_d_fixtures() {
     let invalid = expectations("invalid");
     assert_eq!(
         invalid.len(),
-        31,
+        32,
         "Annex D lists 16 fixtures; spec p4/02 C15a adds the three permissions ones, spec p4/11 `wasm-writes-on-star`, \
-         spec p4/07 the ten port ones and `job-http-timeout-too-long`"
+         spec p4/07 the ten port ones and `job-http-timeout-too-long`, spec p4/08 `catalog-owner-id`"
     );
     for (name, want) in &invalid {
         let raw = std::fs::read(examples("invalid").join(format!("{name}.json"))).unwrap();
@@ -162,6 +162,28 @@ fn kn_prefix_is_platform_only() {
     assert!(problems(&document, Source::Registered).is_empty());
     assert!(problems(&document, Source::Seed).is_empty());
     document["id"] = json!("knx-example");
+    assert!(problems(&document, Source::Fetched).is_empty());
+}
+
+/// Kn-dev spec p4/08 C24: the catalog's owner segments and the tenant prefixes are reserved for
+/// every source, the seed included.
+#[test]
+fn catalog_owner_ids_are_reserved_for_every_source() {
+    for id in ["kn", "core", "shell", "tenant", "label"] {
+        let mut document = base("tenant");
+        document["id"] = json!(id);
+        for source in [Source::Fetched, Source::Registered, Source::Seed] {
+            assert_eq!(
+                problems(&document, source),
+                vec![Problem::IdReserved],
+                "{id} {source:?}"
+            );
+        }
+    }
+    let mut document = base("tenant");
+    document["id"] = json!("kn-shell");
+    assert!(problems(&document, Source::Registered).is_empty());
+    document["id"] = json!("labels");
     assert!(problems(&document, Source::Fetched).is_empty());
 }
 

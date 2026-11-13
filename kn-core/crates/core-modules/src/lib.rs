@@ -48,6 +48,7 @@ pub mod store;
 pub mod tasks_api;
 pub mod token;
 pub mod ui;
+pub mod ui_files;
 pub mod uninstall;
 
 use sha2::{Digest as _, Sha256};

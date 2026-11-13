@@ -73,6 +73,11 @@ files=(
   ui/ui-bundle-manifest.v1.schema.json
   modules/module-plan-vectors.json
   modules/module-settings.v1.schema.json
+  modules/tenant-module-plan.v1.schema.json
+  ui/ui-manifest.v1.schema.json
+  ui/module-surface.v1.schema.json
+  ui/component-contract-vectors.json
+  ui/component-compat-vectors.json
 )
 
 if [[ "$ref" == origin/* ]]; then
@@ -96,4 +101,8 @@ for file in "${files[@]}"; do
   mkdir -p "schemas/$(dirname "$file")"
   git -C "$protocol" show "$ref:schemas/$file" > "schemas/$file"
 done
+# The module surface (kn-dev spec p4/08 C12) is kn-protocol's `ui/module-surface.json`, outside
+# `schemas/`; the `ui` contributor's plan checks read it, and kn-dev's distribution check compares
+# this copy with kn-shell's, byte for byte.
+git -C "$protocol" show "$ref:ui/module-surface.json" > schemas/ui/module-surface.json
 echo "copied ${#files[@]} files from kn-protocol $(git -C "$protocol" rev-parse --short "$ref")"

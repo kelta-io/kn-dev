@@ -386,7 +386,10 @@ impl<'db> ApplySession<'db> {
                 plan.cascades.clone(),
                 plan.public.clone(),
             )
-            .with_definitions(self.admission.definitions.clone()),
+            .with_definitions(self.admission.definitions.clone())
+            // Kn-dev spec p4/08 C13: the writes carry the package key, so a module's own apply
+            // may create names in its namespace.
+            .with_package(installed.key.clone()),
         );
         let actor = Actor::User {
             tenant_id: self.caller.tenant.id,

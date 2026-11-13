@@ -1509,7 +1509,26 @@ async fn register(
         .await?
         .ok_or_else(|| internal(&"a registered module version is missing"))?;
     commit_platform(&state, tx, vec![audited, event]).await?;
-    Ok(one(&stored, &links, true, StatusCode::CREATED))
+    Ok(registered(&stored, &links))
+}
+
+/// The registration's answer (C18): the version, and for a version with a `ui` the trust it
+/// grants in `meta.disclosure` (kn-dev spec p4/08 C2), the sentence the install plan's
+/// `consent.ui` carries.
+fn registered(version: &Version, links: &LinkBuilder) -> Response {
+    let mut body = json!({ "data": resource(version, links, true, &Fields::All { manifest: true }) });
+    if let Some(meta) = registered_meta(version) {
+        body["meta"] = meta;
+    }
+    created(body)
+}
+
+/// `meta` of a registration's answer: the disclosure, for a version with a `ui`.
+pub fn registered_meta(version: &Version) -> Option<Value> {
+    version
+        .ui_sha256
+        .as_ref()
+        .map(|_| json!({ "disclosure": crate::plan::UI_DISCLOSURE }))
 }
 
 /// `PATCH /{slug}/api/admin/module-versions/{id}`: `withdrawn` only.

@@ -594,6 +594,8 @@ mod tests {
         ("modules.ui.max-file-bytes", r#"5242880"#, "P", "platform", false),
         ("modules.ui.max-bytes", r#"20971520"#, "P", "platform", false),
         ("modules.ui.max-files", r#"500"#, "P", "platform", false),
+        // Kn-dev spec p4/08 C25.
+        ("modules.ui.cache-bytes", r#"67108864"#, "P", "platform", false),
         (
             "modules.wasm.max-component-bytes",
             r#"4194304"#,

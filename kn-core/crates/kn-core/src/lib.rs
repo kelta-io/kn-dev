@@ -334,6 +334,11 @@ pub(crate) fn service_observed(
     // by `ConfigChanged` on `module-signing-keys`.
     let module_rings = core_modules::signing::Rings::new(db.clone(), field_keys.clone());
     let dispatcher = module_rings.follow(dispatcher);
+    // Kn-dev spec p4/08 C6: the registry versions' UI files, loaded by the startup task `module ui
+    // index` and changed only by `ConfigChanged` on `module-versions`.
+    let module_ui =
+        core_modules::ui_files::UiFiles::of(db.clone(), Arc::new(core_modules::store::PgBlobs), settings.clone());
+    let dispatcher = module_ui.follow(dispatcher);
     // Kn-dev spec p4/06 C20: this replica's open module route streams, checked again after every
     // other handler applied a change (rule 3), with the realtime socket's revocation view.
     let module_streams = module_routes::streams::Streams::new(
@@ -467,7 +472,9 @@ pub(crate) fn service_observed(
     .with_authorization(authorization.clone())
     .with_security_preparation(preparation.clone())
     .with_export_snapshot(export.clone(), settings::request_deadline(&settings))
-    .with_records(records.clone());
+    .with_records(records.clone())
+    // Kn-dev spec p4/08 C7: the manifest's module bundles, each UI from the index.
+    .with_module_bundles(Arc::new(module_ui.clone()));
     // Spec p3/14: the webhook receiver, its verify-only capability and its run start.
     let webhook_state = webhooks::WebhookState::new(
         auth.clone(),
@@ -656,6 +663,7 @@ pub(crate) fn service_observed(
         modules_state,
         module_signing,
         module_route_proxy,
+        module_ui.clone(),
     );
     let package_hash = registry.package().hash.clone();
     let body_limit = settings::body_limit(&settings, &tenants);
@@ -712,6 +720,7 @@ pub(crate) fn service_observed(
         .startup_task(startup::audit_stream_check(nats.clone(), migrate_command))
         .startup_task(settings_load)
         .startup_task(module_signing::startup(module_rings))
+        .startup_task(module_ui.startup())
         .background_task(module_rotation)
         .background_task(BackgroundTask::critical(OUTBOX_RELAY, move |cancel| {
             let relay = relay.clone();

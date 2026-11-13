@@ -54,19 +54,115 @@ fn text_is_a_string_or_a_plural_map_with_other() {
 fn a_tenant_key_starts_tenant_or_label() {
     let packaged = package();
     for key in ["tenant.welcome", "label.ui-routes.core.setup.title"] {
-        assert!(rule_problems(&record(json!({"key": key, "text": "Hi"})), true, &packaged).is_empty());
+        assert!(rule_problems(&record(json!({"key": key, "text": "Hi"})), None, None, &packaged).is_empty());
     }
-    let refused = rule_problems(&record(json!({"key": "core.mine", "text": "Hi"})), true, &packaged);
+    let refused = rule_problems(
+        &record(json!({"key": "core.mine", "text": "Hi"})),
+        None,
+        None,
+        &packaged,
+    );
     assert_eq!(codes(&refused), [KEY_RESERVED]);
     assert_eq!(refused[0].pointer(), "/data/attributes/key");
     // A locale variant of a packaged key is not a tenant key.
-    assert!(rule_problems(&record(json!({"key": "core.title", "text": "Titel"})), true, &packaged).is_empty());
+    assert!(
+        rule_problems(
+            &record(json!({"key": "core.title", "text": "Titel"})),
+            None,
+            None,
+            &packaged
+        )
+        .is_empty()
+    );
+}
+
+/// Kn-dev spec p4/08 C13: a key under `module.<id>.` only in module `<id>`'s own apply; another
+/// module's apply and a tenant's own write keep `messageKeyReserved`.
+#[test]
+fn module_keys_only_in_their_own_apply() {
+    let packaged = package();
+    let row = record(json!({"key": "module.acc-plans.title", "text": "Plans"}));
+    assert!(rule_problems(&row, None, Some("acc-plans"), &packaged).is_empty());
+    for module in [Some("acc-other"), Some("acc"), None] {
+        assert_eq!(
+            codes(&rule_problems(&row, None, module, &packaged)),
+            [KEY_RESERVED],
+            "{module:?}"
+        );
+    }
+    assert_eq!(key_module("module.acc-plans.title"), Some("acc-plans"));
+    assert_eq!(key_module("module.acc-plans."), None);
+    assert_eq!(key_module("module.acc-plans"), None);
+    assert_eq!(key_module("modules.acc.title"), None);
+}
+
+/// Kn-dev spec p4/08 C13: a module key is a packaged key. Its placeholders are its package's: the
+/// module's apply sets them, and any other write keeps the stored row's.
+#[test]
+fn module_key_placeholders_come_from_the_module_package() {
+    let packaged = package();
+    let key = "module.acc-plans.renewals";
+    let shipped = record(json!({"key": key, "text": "{count} renewals"}));
+    // The module's apply writes its package text, placeholders included.
+    assert!(rule_problems(&shipped, None, Some("acc-plans"), &packaged).is_empty());
+    let edit = |text: Value, module: Option<&str>| {
+        rule_problems(
+            &record(json!({"key": key, "text": text})),
+            Some(&shipped),
+            module,
+            &packaged,
+        )
+    };
+    assert!(edit(json!("{count} Verlängerungen"), None).is_empty());
+    let dropped = edit(json!("Renewals"), None);
+    assert_eq!(codes(&dropped), [PLACEHOLDERS]);
+    assert_eq!(dropped[0].meta["placeholders"], json!(["count"]));
+    assert_eq!(codes(&edit(json!("{count} for {user}"), None)), [PLACEHOLDERS]);
+    assert_eq!(
+        codes(&edit(json!("{count} for {user}"), Some("acc-other"))),
+        [PLACEHOLDERS]
+    );
+    // An upgrade of the module's package may change them.
+    assert!(edit(json!("{total} renewals"), Some("acc-plans")).is_empty());
+}
+
+/// Kn-dev spec p4/08 C24: no key the distribution ships is in a module's namespace, so a module
+/// never takes a shipped key.
+#[test]
+fn no_shipped_key_is_in_a_module_namespace() {
+    let mut package = core_model::package::core().unwrap();
+    package.platform.clear();
+    let registry = core_model::SystemCollectionRegistry::build(
+        package,
+        Vec::new(),
+        &[],
+        core_model::registry::DEFAULT_REGEX_BACKTRACK_LIMIT,
+    )
+    .unwrap();
+    let shipped: Vec<String> = packaged(&registry)
+        .into_keys()
+        .filter(|key| key_module(key).is_some())
+        .collect();
+    assert_eq!(shipped, Vec::<String>::new());
+    let copy: BTreeMap<String, Value> =
+        serde_json::from_str(include_str!("../../../../metadata/ui-messages.en.json")).unwrap();
+    assert!(copy.keys().all(|key| key_module(key).is_none()));
+    // `module.actor` (spec p4/05's copy) is one segment below `module.`, not a namespace.
+    assert_eq!(key_module("module.actor"), None);
 }
 
 #[test]
 fn a_packaged_key_keeps_exactly_its_placeholders() {
     let packaged = package();
-    let ok = |text: Value| rule_problems(&record(json!({"key": "core.days", "text": text})), false, &packaged);
+    let stored = record(json!({"key": "core.days", "text": "{count} days"}));
+    let ok = |text: Value| {
+        rule_problems(
+            &record(json!({"key": "core.days", "text": text})),
+            Some(&stored),
+            None,
+            &packaged,
+        )
+    };
     assert!(ok(json!({"one": "one day", "other": "{count} days"})).is_empty());
     assert!(ok(json!("{count} Tage")).is_empty());
     let dropped = ok(json!("No placeholders"));
@@ -77,7 +173,8 @@ fn a_packaged_key_keeps_exactly_its_placeholders() {
     assert_eq!(
         codes(&rule_problems(
             &record(json!({"key": "core.title", "text": "{x}"})),
-            false,
+            Some(&stored),
+            None,
             &packaged
         )),
         [PLACEHOLDERS]

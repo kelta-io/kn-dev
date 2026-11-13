@@ -39,6 +39,7 @@ fn codes(after: &Record, others: &[Record]) -> Vec<String> {
     let permissions: BTreeSet<&str> = ["VIEW_SETUP", "API_ACCESS", "MANAGE_LISTVIEWS", "MANAGE_TENANTS"].into();
     let facts = Facts {
         recorded: false,
+        module: None,
         others,
         component: (after["target"]["ref"] == "kn.page").then_some(&component),
         view: (after["target"]["ref"] == "tenant.view").then_some(&view),
@@ -59,6 +60,26 @@ fn a_good_row_passes() {
 #[test]
 fn a_package_name_is_refused() {
     assert_eq!(codes(&view_route("core.mine", "/a"), &[]), [NAME_RESERVED]);
+}
+
+/// Kn-dev spec p4/08 C13: a name under `<id>.` only in module `<id>`'s own package apply; another
+/// module's apply and a tenant's own write keep `routeNameReserved`.
+#[test]
+fn module_names_only_in_their_own_apply() {
+    let row = view_route("acc-plans.renewals", "/m/acc-plans");
+    assert!(name_errors(None, &row, false, Some("acc-plans")).is_empty());
+    for module in [Some("acc-other"), Some("acc"), None] {
+        let errors = name_errors(None, &row, false, module);
+        let codes: Vec<&str> = errors.iter().map(|e| e.code()).collect();
+        assert_eq!(codes, [NAME_RESERVED], "{module:?}");
+    }
+    // A rename into another module's namespace is refused in this module's apply too.
+    let other = view_route("acc-other.renewals", "/m/acc-plans");
+    let errors = name_errors(Some(&row), &other, false, Some("acc-plans"));
+    let codes: Vec<&str> = errors.iter().map(|e| e.code()).collect();
+    assert_eq!(codes, [NAME_RESERVED]);
+    assert!(!module_name("acc-plans.", Some("acc-plans")));
+    assert!(!module_name("acc-plansx.a", Some("acc-plans")));
 }
 
 #[test]
@@ -244,6 +265,7 @@ fn a_new_path_keeps_its_redirects_filled() {
     let others = [redirect];
     let facts = Facts {
         recorded: false,
+        module: None,
         others: &others,
         component: None,
         view: None,
@@ -264,6 +286,7 @@ fn an_unchanged_target_does_not_check_stored_params() {
     );
     let facts = Facts {
         recorded: false,
+        module: None,
         others: &[],
         component: Some(&component),
         view: None,

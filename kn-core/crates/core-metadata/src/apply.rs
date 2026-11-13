@@ -69,6 +69,7 @@ pub struct ApplyContext {
     public: PublicDdl,
     queued: Mutex<Vec<DdlOp>>,
     definitions: Option<Arc<dyn FrozenDefinitions>>,
+    package: Option<String>,
 }
 
 impl ApplyContext {
@@ -92,7 +93,29 @@ impl ApplyContext {
             public,
             queued: Mutex::new(Vec::new()),
             definitions: None,
+            package: None,
         }
+    }
+
+    /// The same context for the package apply of `package_key` (`module:<id>` for a module's
+    /// install, kn-dev spec p4/03 C8). Set only by the package coordinator, never from a request.
+    #[must_use]
+    pub fn with_package(mut self, package_key: impl Into<String>) -> Self {
+        self.package = Some(package_key.into());
+        self
+    }
+
+    /// The package this apply writes, if it is a package apply.
+    pub fn package(&self) -> Option<&str> {
+        self.package.as_deref()
+    }
+
+    /// The module whose install this apply is (`module:<id>`'s `<id>`), if any: the one write that
+    /// may create a name in that module's namespace (kn-dev spec p4/08 C13).
+    pub fn module(&self) -> Option<&str> {
+        self.package()?
+            .strip_prefix(crate::flows::MODULE_OWNER_PREFIX)
+            .filter(|id| !id.is_empty())
     }
 
     /// The same context reading `definitions`, the apply's frozen map.

@@ -909,11 +909,12 @@ pub async fn testing_apply_evidence(
     touches_administrators: bool,
 ) -> Result<Arc<dyn core_metadata::UserAuthorization>, WriteError> {
     let plan = UserWritePlan::for_apply(preparing, principal.tenant_id, touched, touches_administrators).await?;
-    Ok(apply_evidence(principal, version, amr, plan))
+    Ok(apply_evidence(principal, version, amr, plan, None))
 }
 
 /// The evidence of an apply (spec p2/31 R30): the principal the coordinator read under its locks,
-/// the version it admitted at, and the mixed plan of [`UserWritePlan::for_apply`]. Only the
+/// the version it admitted at, the mixed plan of [`UserWritePlan::for_apply`] and the view
+/// ceilings observed under the same locks ([`crate::views::apply_ceilings`]). Only the
 /// coordinator calls this. Every hook of the apply decides on this principal, never on a read in
 /// the transaction, so a consented `selfLockout` does not refuse the steps after it (R37).
 pub(crate) fn apply_evidence(
@@ -921,6 +922,7 @@ pub(crate) fn apply_evidence(
     version: core_model::AuthorizationVersion,
     amr: Option<kn_service::assertion::Amr>,
     plan: UserWritePlan,
+    view_ceilings: Option<core_metadata::ViewCeilings>,
 ) -> Arc<dyn core_metadata::UserAuthorization> {
     Arc::new(VerifiedUser {
         tenant: principal.tenant_id,
@@ -930,7 +932,7 @@ pub(crate) fn apply_evidence(
         amr,
         pinned: Some(Pinned::of(principal)),
         prepared: Some(plan),
-        view_ceilings: None,
+        view_ceilings,
     })
 }
 
