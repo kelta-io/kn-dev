@@ -11261,7 +11261,6 @@
         {
           "description": "The kn-protocol schema file of the payload.",
           "name": "payloadSchema",
-          "required": true,
           "type": "STRING",
           "validation": {
             "maxLength": 200
@@ -11272,6 +11271,15 @@
           "name": "producers",
           "required": true,
           "type": "JSON"
+        },
+        {
+          "description": "The module that owns the entry (`module:<id>`, kn-dev spec p4/05 C20); absent on the distribution's entries.",
+          "name": "owner",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100,
+            "pattern": "^module:[a-z][a-z0-9-]{1,62}$"
+          }
         },
         {
           "default": false,
@@ -11334,6 +11342,7 @@
       "immutableFields": [
         "name"
       ],
+      "moduleWrite": "host",
       "name": "event-types",
       "naturalKey": [
         "name"
@@ -15751,6 +15760,116 @@
           "since": "p4/04",
           "stream": "KN_AUDIT",
           "subject": "kn.audit.<tenantId>.tenant-module.settings-changed"
+        },
+        {
+          "audit": true,
+          "category": "module",
+          "description": "An admin or an operator replayed a dead letter of an install's event deliveries to that install (kn-dev spec p4/05 C18). The target is the install.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "eventId": {
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "eventType": {
+                "maxLength": 100,
+                "type": "string"
+              },
+              "moduleId": {
+                "maxLength": 63,
+                "pattern": "^[a-z][a-z0-9-]{1,62}$",
+                "type": "string"
+              },
+              "subscription": {
+                "maxLength": 64,
+                "type": "string"
+              },
+              "version": {
+                "maxLength": 64,
+                "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.-]+)?$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "moduleId",
+              "version",
+              "subscription",
+              "eventType",
+              "eventId"
+            ],
+            "type": "object"
+          },
+          "displayName": "Module dead letter replayed",
+          "lane": "ordinary",
+          "name": "tenant-module.dead-letter-replayed",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p4/05",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.tenant-module.dead-letter-replayed"
+        },
+        {
+          "audit": true,
+          "category": "module",
+          "description": "An admin or an operator discarded a dead letter of an install's event deliveries: it is never delivered (kn-dev spec p4/05 C18). The target is the install.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "eventId": {
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "eventType": {
+                "maxLength": 100,
+                "type": "string"
+              },
+              "moduleId": {
+                "maxLength": 63,
+                "pattern": "^[a-z][a-z0-9-]{1,62}$",
+                "type": "string"
+              },
+              "subscription": {
+                "maxLength": 64,
+                "type": "string"
+              },
+              "version": {
+                "maxLength": 64,
+                "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.-]+)?$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "moduleId",
+              "version",
+              "subscription",
+              "eventType",
+              "eventId"
+            ],
+            "type": "object"
+          },
+          "displayName": "Module dead letter discarded",
+          "lane": "ordinary",
+          "name": "tenant-module.dead-letter-discarded",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p4/05",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.tenant-module.dead-letter-discarded"
         },
         {
           "audit": true,
@@ -33623,6 +33742,73 @@
       "table": "tenant_module"
     },
     {
+      "description": "A module delivery the module refused or never accepted (kn-dev spec p4/05 C16, C17): the install's rows of the platform's one dead-letter table, without the stored body or headers. Written by the delivery handler only; replayed through tenant-module-dead-letter-replays and discarded by DELETE.",
+      "displayName": "Module dead letters",
+      "fields": [
+        {
+          "description": "The manifest subscription's key.",
+          "name": "subscription",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 63
+          }
+        },
+        {
+          "column": "event_type",
+          "description": "The event's catalog name.",
+          "name": "eventType",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100
+          }
+        },
+        {
+          "column": "event_id",
+          "description": "The source event's id.",
+          "name": "eventId",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 36
+          }
+        },
+        {
+          "description": "The attempts made before the delivery was dead-lettered.",
+          "name": "deliveries",
+          "required": true,
+          "type": "INTEGER"
+        },
+        {
+          "column": "last_error",
+          "description": "Why the last attempt failed, as a code: MODULE_STATUS_<status>, MODULE_TIMEOUT, MODULE_UNREACHABLE, MODULE_DEGRADED, MODULE_TOKEN_UNAVAILABLE or DESTINATION_BLOCKED.",
+          "name": "lastError",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100
+          }
+        },
+        {
+          "column": "tenant_module_id",
+          "description": "The install.",
+          "name": "tenantModule",
+          "reference": {
+            "collection": "tenant-modules"
+          },
+          "required": true,
+          "type": "LOOKUP"
+        }
+      ],
+      "kind": "log",
+      "name": "tenant-module-dead-letters",
+      "readOnly": true,
+      "readPermission": [
+        "VIEW_SETUP"
+      ],
+      "table": "tenant_module_dead_letter"
+    },
+    {
       "apply": "seed",
       "records": [
         {
@@ -34800,6 +34986,85 @@
         },
         {
           "allowedScopes": [
+            "platform"
+          ],
+          "category": "modules",
+          "default": [
+            5,
+            30,
+            120,
+            600,
+            3600
+          ],
+          "description": "P4/05 C13: the delay before each retry of a module delivery, in seconds; a delivery is tried once more than the list is long, then dead-lettered.",
+          "exposure": "platform",
+          "guard": true,
+          "key": "modules.events.backoff-seconds",
+          "label": "Module event retry delays",
+          "schema": {
+            "items": {
+              "maximum": 86400,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "maxItems": 10,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "modules",
+          "default": 8,
+          "description": "P4/05 C10, C14: the deliveries of one install the broker hands out at once, across every replica; 1 delivers in order.",
+          "exposure": "platform",
+          "guard": true,
+          "key": "modules.events.max-in-flight",
+          "label": "Module deliveries in flight per install",
+          "schema": {
+            "maximum": 256,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "modules",
+          "default": 65536,
+          "description": "P4/05 C22: the largest serialized payload POST /api/module-events takes; a larger one is 400 maxBytes. A set events.max-payload-bytes lowers it.",
+          "exposure": "platform",
+          "guard": true,
+          "key": "modules.events.max-payload-bytes",
+          "label": "Largest published module event",
+          "schema": {
+            "maximum": 1048576,
+            "minimum": 1024,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "modules",
+          "default": 600,
+          "description": "P4/05 C22: the events one install may publish in a minute; one more is 429.",
+          "exposure": "platform",
+          "guard": true,
+          "key": "modules.events.publish-max-per-minute",
+          "label": "Module event publishes per install per minute",
+          "schema": {
+            "maximum": 60000,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
             "platform",
             "tier"
           ],
@@ -35445,6 +35710,43 @@
           "exposure": "platform",
           "key": "events.stream.kelta-events.duplicate-window-ms",
           "label": "Stream kelta-events: duplicate window",
+          "schema": {
+            "maximum": 31536000000,
+            "minimum": 1000,
+            "type": "integer",
+            "x-kn-check": {
+              "atLeast": 120000,
+              "name": "window-of",
+              "sibling": "max-age-ms"
+            }
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "events",
+          "default": 604800000,
+          "description": "How long the kn-module-deliveries stream keeps a delivery no consumer took (P4/05 C9); applied by migrate and streams sync.",
+          "exposure": "platform",
+          "key": "events.stream.kn-module-deliveries.max-age-ms",
+          "label": "Stream kn-module-deliveries: max age",
+          "schema": {
+            "maximum": 31536000000,
+            "minimum": 60000,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "events",
+          "default": 120000,
+          "description": "The kn-module-deliveries stream's duplicate window: at least 2 minutes, or the max age when that is shorter.",
+          "exposure": "platform",
+          "key": "events.stream.kn-module-deliveries.duplicate-window-ms",
+          "label": "Stream kn-module-deliveries: duplicate window",
           "schema": {
             "maximum": 31536000000,
             "minimum": 1000,
@@ -36367,6 +36669,44 @@
             "maximum": 3600000,
             "minimum": 1000,
             "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "events",
+          "default": 45000,
+          "description": "P4/05 C10: the ack wait of each install's delivery consumer; above the handler timeout.",
+          "exposure": "platform",
+          "guard": true,
+          "key": "events.consumer.kn-module-deliveries.ack-wait-ms",
+          "label": "Module delivery ack wait",
+          "schema": {
+            "maximum": 3600000,
+            "minimum": 31000,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "events",
+          "default": 40000,
+          "description": "P4/05 C10: how long one delivery may run; above the largest subscription timeoutMs and at most the ack wait.",
+          "exposure": "platform",
+          "guard": true,
+          "key": "events.consumer.kn-module-deliveries.handler-timeout-ms",
+          "label": "Module delivery handler timeout",
+          "schema": {
+            "maximum": 3600000,
+            "minimum": 30001,
+            "type": "integer",
+            "x-kn-check": {
+              "name": "window-of",
+              "sibling": "ack-wait-ms"
+            }
           }
         },
         {
