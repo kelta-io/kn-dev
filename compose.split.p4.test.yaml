@@ -3,7 +3,7 @@
 #   eval "$(python3 scripts/distribution.py env)"
 #   docker compose -f compose.split.yaml -f compose.split.test.yaml -f compose.p2.yaml \
 #     -f compose.split.p2.yaml -f compose.split.p3.yaml -f compose.split.p3.test.yaml \
-#     -f compose.split.p4.test.yaml up --wait
+#     -f compose.split.p4.yaml -f compose.split.p4.test.yaml up --wait
 #
 # The split counterpart of compose.p4.test.yaml, on both kn-core replicas: only kn-core fetches
 # module versions. Its outbound TLS trusts the bundle of the two test-only CAs

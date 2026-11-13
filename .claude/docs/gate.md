@@ -11,7 +11,9 @@ Every host/container verdict command receives the selected list and fixtures rec
 phase. Later phases use separate compose project/output defaults; Phase 1 keeps its paths.
 Phase 2's cumulative list is `acceptance/gate/p2.yaml` (acceptance/gate README → Source-candidate
 workflow selection); Phase 3's is `acceptance/gate/p3.yaml` (every `p2.yaml` entry at `KN_PHASE=3`,
-then `kn-automation`; spec p3/16). No runner code names a phase: scripts test `KN_PHASE >= n`.
+then `kn-automation`; spec p3/16); Phase 4's is `acceptance/gate/p4.yaml` (every `p3.yaml` entry at
+`KN_PHASE=4`, then `kn-modules`; from phase 4 the runner container is `module-fixture` on the stack's
+network and receives `KN_GATE_TEST_CA_BUNDLE`; spec p4/15). No runner code names a phase: scripts test `KN_PHASE >= n`.
 `gate.yml`'s `plan` job takes the manual `phase` (any phase whose list is committed) or, on a push
 that changes `distribution.yaml`, the phase `distribution.py get phase` reports, with a tracked
 `distribution.yaml` or `candidates/*.yaml`; it outputs the run budget (the list's `timeouts.run`,

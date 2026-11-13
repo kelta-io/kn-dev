@@ -409,6 +409,14 @@ EOF
     export KN_GATE_GITHUB_STAND_IN_CA
     content_env+=(-e KN_GATE_GITHUB_STAND_IN_CA)
   fi
+  # Phase 4 (spec p4/15 C3): the CA bundle core trusts (the stand-in's CA, then the module
+  # fixture's), by content for compose.p4.gate.yaml and compose.split.p4.gate.yaml.
+  if ((PHASE >= 4)); then
+    KN_GATE_TEST_CA_BUNDLE="$(cat "$ROOT/compose/test-ca-bundle.test-only.pem")" \
+      || die "cannot read the test CA bundle" 2
+    export KN_GATE_TEST_CA_BUNDLE
+    content_env+=(-e KN_GATE_TEST_CA_BUNDLE)
+  fi
 
   PROJECT="$PREFIX-$topology"
   RUNNER="$PROJECT-runner"
@@ -473,9 +481,16 @@ EOF
   # The GitHub stand-in's admin API on the stack's network (compose/github-stand-in.yaml, spec
   # p3/15 C18): env.sh's kn-automation keeps it over its local default.
   if ((PHASE >= 3)); then phase_env+=(-e GITHUB_STAND_IN_URL=http://github-stand-in:8080); fi
+  # Phase 4 (spec p4/15 C3): core fetches and calls the module fixture, which the modules suite's
+  # worker runs in this container, as `module-fixture` on the stack's network; a probe's curl
+  # reaches the isolated module UI origin (spec p4/14 C21) through loopback.mjs, as Chromium does.
+  local runner_net=()
+  if ((PHASE >= 4)); then
+    runner_net+=(--network-alias module-fixture --add-host module-ui.localhost:127.0.0.1)
+  fi
   network="$(jq -r '.networks.default.name' "$stage/config.json")"
   edge="$(edge_service "$topology")"
-  timeout -k 30 "$(limit up)" docker run -d --name "$RUNNER" --network "$network" \
+  timeout -k 30 "$(limit up)" docker run -d --name "$RUNNER" --network "$network" "${runner_net[@]}" \
     --add-host app.localhost:127.0.0.1 --add-host auth.app.localhost:127.0.0.1 \
     --tmpfs /run/kn-gate:mode=0700 -v "$SOCKET:/var/run/docker.sock" \
     "${IMAGE_ENV[@]}" "${phase_env[@]}" "${content_env[@]}" \

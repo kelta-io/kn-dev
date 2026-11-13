@@ -11,3 +11,8 @@
 # The GitHub stand-in's test-only certificates (spec p3/15 C17, C18): the Phase 3 test stacks'
 # kn-core trusts this CA, so a replaced CA or leaf decides what those stacks' outbound TLS accepts.
 /github-stand-in/certs/ @cklinker
+#
+# The Phase 4 test stacks' trust (spec p4/15): core's CA bundle and the module fixture's
+# certificates decide what those stacks' outbound TLS accepts.
+/compose/test-ca-bundle.test-only.pem @cklinker
+/acceptance/modules/support/certs/ @cklinker
