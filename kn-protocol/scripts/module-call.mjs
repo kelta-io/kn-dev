@@ -354,6 +354,11 @@ export function buildVectors() {
     expect: { ok: true },
     description: 'A route call with `route.ui` (kn-dev spec p4/12 C33): the tenant\'s shell base, which a module joins its return paths to. A verifier accepts the claim with and without it.',
   })
+  add('route-with-resolved-settings', { method: 'POST', url: `${BASE}/routes/portal-sessions`, headers: { 'content-type': 'application/vnd.api+json', 'idempotency-key': '019a7a10-0000-7000-8000-0000000012a2', 'kn-access-token': TOKEN }, body: Buffer.from('{"data":{"type":"portal-sessions"}}').toString('base64') }, {
+    claims: { jti: `${m14}09`, route: { key: 'portal-sessions', url: 'https://platform.example.com/acme/modules/example/portal-sessions', ui: 'https://app.example.com/acme', settings: { portalReturnPath: '/m/example/account', webhookToleranceSeconds: 300 } }, caller: user },
+    expect: { ok: true },
+    description: 'A route call with `route.settings` (kn-dev spec p4/12 C8, C14): the install\'s resolved settings, signed, so the caller cannot choose them. A verifier accepts the claim with and without it.',
+  })
   add('route-path-without-route-claim', requiredRoute, {
     claims: { jti: `${m14}05`, caller: user },
     expect: { ok: false, check: 'M14' },

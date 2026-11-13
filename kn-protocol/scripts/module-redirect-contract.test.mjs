@@ -43,6 +43,8 @@ test('the route claim takes ui, and only a URL without query or fragment', () =>
   assert.equal(route({ ...base, ui: 'https://app.example.com/acme' }), true)
   assert.equal(route({ ...base, ui: 'https://app.example.com/acme?next=x' }), false)
   assert.equal(route({ ...base, ui: 'javascript:alert(1)' }), false)
+  assert.equal(route({ ...base, settings: { portalReturnPath: '/m/example/account' } }), true)
+  assert.equal(route({ ...base, settings: 'x' }), false)
 })
 
 test('stripe-v1 signs timestamp.body only', () => {

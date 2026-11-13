@@ -151,7 +151,10 @@ info:
     `{key, url}` (the matched entry's key and the public URL the caller used) and, on a `public`
     route, `client` (the caller's address), and `ui` (kn-dev spec p4/12 C33): the tenant's shell
     base, `platform.ui-base-url` (else `platform.public-base-url`) joined with `/{slug}`, which a
-    module joins its own return paths to, so a caller never chooses a return URL. A module MUST check M14, and treats a route call's
+    module joins its own return paths to, so a caller never chooses a return URL. When the
+    installed version declares settings (`module-settings.json`), `route.settings` is the
+    install's resolved settings, the object an action's envelope carries; it is signed, so a
+    route reads its settings there and never from the request. A module MUST check M14, and treats a route call's
     body, query and headers as its caller's input: on a `public` route, as anyone's.
 
     | | `required` route | `public` route |
@@ -169,6 +172,11 @@ info:
     sandboxing header profile (`Content-Security-Policy: sandbox; default-src 'none';
     frame-ancestors 'none'`, `nosniff`, `no-store`):
 
+    - Error copy: a module answers a `4xx` as a JSON:API error document with its own `code`. A
+      block that shows it looks up the message key `module.<moduleId>.error.<CODE>`, where
+      `<CODE>` is the code with each `_` replaced by `-` (`BILLING_NO_CUSTOMER` is
+      `module.kn-billing.error.BILLING-NO-CUSTOMER`): a `ui-messages` key holds no underscore. The
+      module's package ships those rows; without one the block shows the error's `detail`.
     - A redirect answer (kn-dev spec p4/12 C19): a `required` route whose methods are exactly
       `POST` may declare `answer: {kind: "redirect", hosts}`. The module then answers `2xx` with a
       JSON:API document of at most 16 KiB whose `data.attributes.url` is an absolute `https` URL
