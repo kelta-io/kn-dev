@@ -15,6 +15,9 @@
 /** The sources a version comes from: the distribution's seed, the operator, a tenant admin. */
 export const SOURCES = ['seed', 'registered', 'fetched']
 
+/** Module ids no source may use (kn-dev spec p4/08 C24). */
+export const RESERVED_IDS = ['core', 'kn', 'label', 'shell', 'tenant']
+
 const escape = (segment) => String(segment).replace(/~/g, '~0').replace(/\//g, '~1')
 
 /** The constraint code of an ajv error's keyword (errors.yaml `constraints`). */
@@ -119,6 +122,9 @@ export function crossReferenceProblems(manifest) {
 /** The source rules (C7). `registryIds` is the ids the platform registry holds (a tenant fetch only). */
 export function sourceProblems(manifest, source, registryIds = new Set()) {
   if (!SOURCES.includes(source)) throw new Error(`unknown source ${source}`)
+  // kn-dev spec p4/08 C24: the catalog's first-party owner segments and the tenant prefixes, for
+  // every source, since a module's component keys and row names start with its id.
+  if (RESERVED_IDS.includes(manifest.id)) return [{ code: 'MODULE_ID_RESERVED', pointer: '/id' }]
   if (source === 'seed') return []
   const out = []
   const tier = manifest.tier ?? 'tenant'

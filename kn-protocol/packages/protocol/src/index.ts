@@ -407,7 +407,7 @@ export type UiManifest = {
     [key: string]: unknown;
   };
   data: UiManifestManifest;
-  included: ((UiManifestRoute | UiManifestSetupCategory | UiManifestMenu | UiManifestSlotAssignment | UiManifestTheme))[];
+  included: ((UiManifestRoute | UiManifestSetupCategory | UiManifestMenu | UiManifestSlotAssignment | UiManifestTheme | UiManifestModuleBundle))[];
   links?: UiManifestLinks;
   meta?: Record<string, unknown>;
 };
@@ -502,12 +502,12 @@ export type ViewDiagnostic = {
 /**
  * UI bundle manifest v1
  *
- * A UI bundle's `ui-manifest.json` (spec p2/09a → `@kn/mfe-vite` and the bundle manifest), written next to its `assets/` by `@kn/mfe-vite`. The shell's loader fetches it against the hash it pins, checks every `shared` entry against its own shared list, preloads an expose's `file` and `imports` with the SRI hashes of `files`, then imports `export`. First-party bundles (the `setup` bundle, Phase 2) and module bundles (Phase 4) share it. Paths are relative to the manifest. A range is `^x.y`, `^x.y.z` or an exact `x.y.z`, with semver caret rules (`^0.1` is `>=0.1.0 <0.2.0`).
+ * A UI bundle's `ui-manifest.json` (spec p2/09a → `@kn/mfe-vite` and the bundle manifest), written next to its `assets/` by `@kn/mfe-vite`. The shell's loader fetches it against the hash it pins, checks every `shared` entry against its own shared list, preloads an expose's `file` and `imports` with the SRI hashes of `files`, then imports `export`. First-party bundles (the `setup` bundle, Phase 2) and module bundles (Phase 4) share it. A module bundle (kn-dev spec p4/08 C3, C9) exposes only `block` and `action`, each key under its module id (`<moduleId>.<name>`), and its `shared` ranges are `^<major>.<minor>` of `ui/module-surface.json`'s contract versions, never package versions. Paths are relative to the manifest. A range is `^x.y`, `^x.y.z` or an exact `x.y.z`, with semver caret rules (`^0.1` is `>=0.1.0 <0.2.0`).
  *
  * Source: `schemas/ui/ui-bundle-manifest.v1.schema.json`.
  */
 export type UiBundleManifest = {
-  /** The bundle's name; its files are served under `/ui/<name>/`. */
+  /** The bundle's name. A first-party bundle's files are served under `/ui/<name>/`; a module bundle's `name` is its module id, and its files are served by kn-core under `/ui/modules/{moduleId}/{uiSha256}/` (kn-dev spec p4/08 C3). */
   name: string;
   /** The bundle's version (a first-party bundle: kn-shell's). */
   version: string;
@@ -531,7 +531,7 @@ export type UiBundleManifest = {
 /**
  * Module manifest v2 (2.0.0-draft)
  *
- * A module version's manifest, `kn-module.json` (kn-dev spec p4/01 C1–C7, Annex A). Draft `2.0.0-draft` until the Phase 4 gate: a later Phase 4 slice may amend it, with its reason in its spec. The manifest holds only what the host must know before it calls the module: who it is (`id`, `version`, `tier`), the files it pins by `sha256` (`package`, `ui`, `wasmComponents`), its capabilities (`actions`, `jobs`, `subscriptions`, `hooks`, `validators`), its ports (`provides`, `requires`), the credentials it reads, its egress hosts and the grants its service principal asks for (`permissions`, spec p4/02 C15a). Everything a tenant can see or edit is in the package document (`package-document.v1`), never here (C2). The manifest is fetched unauthenticated: it holds no secret. Closed objects throughout. Rules JSON Schema does not state are kn-core's code checks, each with its own constraint code (`errors.yaml`): keys are unique within each list (`unique`, at the repeated key), a capability's `wasm.component` names a declared `wasmComponents[].key` (`wasmComponentUnknown`), an `http` capability needs `baseUrl` (`baseUrlRequired`, at its `runtime`), and `permissions` has one `objects` entry per collection and one `fields` entry per field (`unique`) and never lists `API_ACCESS` (`apiAccessImplied`). The source rules (C7): a tenant admin's fetch accepts `tier: tenant` only (`TIER_NOT_ALLOWED`), no `native` runtime (`RUNTIME_NOT_ALLOWED`) and no `kn-` id or id the platform registry holds (`MODULE_ID_RESERVED`); the platform operator may register `platform` and `tenant`; `system` and `native` come only from the distribution's seed. A `protocolVersion` other than 2 is `UNSUPPORTED_PROTOCOL_VERSION`, checked before this schema. Every pinned path is relative to the manifest's URL, stays below its directory and is fetched once.
+ * A module version's manifest, `kn-module.json` (kn-dev spec p4/01 C1–C7, Annex A). Draft `2.0.0-draft` until the Phase 4 gate: a later Phase 4 slice may amend it, with its reason in its spec. The manifest holds only what the host must know before it calls the module: who it is (`id`, `version`, `tier`), the files it pins by `sha256` (`package`, `ui`, `wasmComponents`), its capabilities (`actions`, `jobs`, `subscriptions`, `hooks`, `validators`), its ports (`provides`, `requires`), the credentials it reads, its egress hosts and the grants its service principal asks for (`permissions`, spec p4/02 C15a). Everything a tenant can see or edit is in the package document (`package-document.v1`), never here (C2). The manifest is fetched unauthenticated: it holds no secret. Closed objects throughout. Rules JSON Schema does not state are kn-core's code checks, each with its own constraint code (`errors.yaml`): keys are unique within each list (`unique`, at the repeated key), a capability's `wasm.component` names a declared `wasmComponents[].key` (`wasmComponentUnknown`), an `http` capability needs `baseUrl` (`baseUrlRequired`, at its `runtime`), and `permissions` has one `objects` entry per collection and one `fields` entry per field (`unique`) and never lists `API_ACCESS` (`apiAccessImplied`). The source rules (C7): a tenant admin's fetch accepts `tier: tenant` only (`TIER_NOT_ALLOWED`), no `native` runtime (`RUNTIME_NOT_ALLOWED`) and no `kn-` id or id the platform registry holds (`MODULE_ID_RESERVED`), and no source may use the ids `kn`, `core`, `shell`, `tenant` or `label` (`MODULE_ID_RESERVED`, kn-dev spec p4/08 C24); the platform operator may register `platform` and `tenant`; `system` and `native` come only from the distribution's seed. A `protocolVersion` other than 2 is `UNSUPPORTED_PROTOCOL_VERSION`, checked before this schema. Every pinned path is relative to the manifest's URL, stays below its directory and is fetched once.
  *
  * Source: `schemas/module/manifest.v2.schema.json`.
  */
@@ -2103,7 +2103,7 @@ export type UiManifestLinks = {
 
 /** Source: `schemas/ui/ui-manifest.v1.schema.json#/$defs/identifier`. */
 export type UiManifestIdentifier = {
-  type: "ui-routes" | "ui-setup-categories" | "ui-menus" | "ui-slot-assignments" | "ui-themes";
+  type: "ui-routes" | "ui-setup-categories" | "ui-menus" | "ui-slot-assignments" | "ui-themes" | "ui-module-bundles";
   id: string;
 };
 
@@ -2159,6 +2159,14 @@ export type UiManifestManifest = {
       });
       [key: string]: unknown;
     };
+    /** (kn-dev spec p4/08 C7) The tenant's installs whose UI may run same-origin: a registered version (the platform registry) with a `ui`, status `active` or `pending`, ordered by `moduleId`, each included. The same list for every caller with `API_ACCESS`, covered by `version`. `GET /api/ui/safe/manifest` answers it empty: safe mode runs no module code. */
+    moduleBundles: {
+      data: (UiManifestIdentifier & {
+        type?: "ui-module-bundles";
+        [key: string]: unknown;
+      })[];
+      [key: string]: unknown;
+    };
     /** The ui-themes row the caller's effective `ui.theme.active` names (kn-dev spec p2/23 → Manifest), always included, or null: the built-in theme. */
     theme: {
       data: (null | UiManifestIdentifier & {
@@ -2170,6 +2178,52 @@ export type UiManifestManifest = {
     [key: string]: unknown;
   };
   links: UiManifestLinks;
+};
+
+/**
+ * (kn-dev spec p4/08 C7, Annex C) Where an install's module bundle is and its pin; kn-shell's loader takes it only after its checks L1–L6. A view of the install `tenant-modules/{id}`, not an addressable record: no `links`.
+ *
+ * Source: `schemas/ui/ui-manifest.v1.schema.json#/$defs/moduleBundle`.
+ */
+export type UiManifestModuleBundle = {
+  type: "ui-module-bundles";
+  /** The install's id. */
+  id: string;
+  attributes: {
+    moduleId: string;
+    /** The installed module version. */
+    version: string;
+    /** `/ui/modules/{moduleId}/{uiSha256}/ui-manifest.json`: the file route (C3). */
+    manifest: string;
+    /** The SRI form of `uiSha256`. */
+    integrity: string;
+    /** Each key of the stored UI manifest's `exposes` (`<moduleId>.<name>`) with its kind and, for a block, the contract compiled from the tenant's `components` row of that key. No contract is read from the bundle. */
+    exposes: { [key: string]: UiManifestModuleExpose };
+  };
+};
+
+/** Source: `schemas/ui/ui-manifest.v1.schema.json#/$defs/moduleExpose`. */
+export type UiManifestModuleExpose = ({
+  kind: "block";
+  contract: UiManifestComponentContract;
+} | {
+  kind: "action";
+  contract: null;
+});
+
+/**
+ * What the view runtime checks a node against (`ViewComponentContract`, kn-dev spec p2/29 R5), compiled from a `components` row: its `version`; its `propsSchema` without the author-only keywords (`title`, `description`, `examples`, and `x-kn-*` except `x-kn-bindable`) as `props`; its slots' `name` and `multiple`; its events' names. `schemas/ui/component-contract-vectors.json` fixes the compilation for kn-core and kn-shell.
+ *
+ * Source: `schemas/ui/ui-manifest.v1.schema.json#/$defs/componentContract`.
+ */
+export type UiManifestComponentContract = {
+  version: string;
+  props: Record<string, unknown>;
+  slots: {
+    name: string;
+    multiple: boolean;
+  }[];
+  events: string[];
 };
 
 /** Source: `schemas/ui/ui-manifest.v1.schema.json#/$defs/route`. */
@@ -3306,10 +3360,21 @@ export type TenantModulePlanRequirement = {
 
 /** Source: `schemas/modules/tenant-module-plan.v1.schema.json#/$defs/ui`. */
 export type TenantModulePlanUi = ({
+  /** The UI manifest's digest (`uiSha256`). */
+  sha256: TenantModulePlanSha256;
+  runs: "same-origin";
+  /** Each `components` item of the package, in key order. */
+  components: ({
+    key: string;
+    displayName: string;
+    placements: ("view" | "slot" | "record-action")[];
+  })[];
+  /** What same-origin code can reach, in words (kn-dev spec p4/08 C2, D10). The registration's `meta.disclosure` holds the same sentence. */
+  disclosure: "This module's screens run inside Kelta with the full access of whoever opens them, in every workspace that person is signed in to, platform administration included.";
+} | {
   /** The UI manifest's digest. */
   sha256: TenantModulePlanSha256;
-  /** `same-origin` for a `platform`-source version, `isolated` for a `tenant`-source one (slices p4/08, p4/14). */
-  runs: "same-origin" | "isolated";
+  runs: "isolated";
 } | null);
 
 /**

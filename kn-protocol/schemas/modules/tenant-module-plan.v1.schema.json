@@ -268,11 +268,40 @@
       "oneOf": [
         {
           "type": "object",
+          "required": ["sha256", "runs", "components", "disclosure"],
+          "additionalProperties": false,
+          "description": "(kn-dev spec p4/08 C2) A registered version's UI: it runs on the app origin as whoever opens it. Registration is the platform-wide trust decision; this consent is a choice among versions the operator trusts.",
+          "properties": {
+            "sha256": { "$ref": "#/$defs/sha256", "description": "The UI manifest's digest (`uiSha256`)." },
+            "runs": { "const": "same-origin" },
+            "components": {
+              "type": "array",
+              "description": "Each `components` item of the package, in key order.",
+              "items": {
+                "type": "object",
+                "required": ["key", "displayName", "placements"],
+                "additionalProperties": false,
+                "properties": {
+                  "key": { "type": "string", "maxLength": 200 },
+                  "displayName": { "type": "string", "maxLength": 200 },
+                  "placements": { "type": "array", "items": { "enum": ["view", "slot", "record-action"] } }
+                }
+              }
+            },
+            "disclosure": {
+              "const": "This module's screens run inside Kelta with the full access of whoever opens them, in every workspace that person is signed in to, platform administration included.",
+              "description": "What same-origin code can reach, in words (kn-dev spec p4/08 C2, D10). The registration's `meta.disclosure` holds the same sentence."
+            }
+          }
+        },
+        {
+          "type": "object",
           "required": ["sha256", "runs"],
           "additionalProperties": false,
+          "description": "A tenant version's UI: isolated in a sandboxed frame (slice p4/14). Until then its `ui` is the blocker `MODULE_CAPABILITY_UNSUPPORTED` at `/ui`.",
           "properties": {
             "sha256": { "$ref": "#/$defs/sha256", "description": "The UI manifest's digest." },
-            "runs": { "enum": ["same-origin", "isolated"], "description": "`same-origin` for a `platform`-source version, `isolated` for a `tenant`-source one (slices p4/08, p4/14)." }
+            "runs": { "const": "isolated" }
           }
         },
         { "type": "null" }

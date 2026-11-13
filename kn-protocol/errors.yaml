@@ -1011,7 +1011,7 @@ codes:
     title: Unprocessable Content
     detail: "This module id is reserved"
     since: p4/01
-    description: "A tenant admin's fetch of a manifest whose `id` is the platform's: a `kn-` id, or an id the platform registry holds (kn-dev spec p4/01 C7). An id is the provenance key `module:<id>`, so a tenant cannot shadow a registered or distribution module. `meta.pointer` is `/id`."
+    description: "A tenant admin's fetch of a manifest whose `id` is the platform's: a `kn-` id, or an id the platform registry holds (kn-dev spec p4/01 C7). An id is the provenance key `module:<id>`, so a tenant cannot shadow a registered or distribution module. (kn-dev spec p4/08 C24) For every source, the ids `kn`, `core` and `shell` (the component catalog's first-party owner segments) and `tenant` and `label` (the tenant prefixes of `ui-routes`, `ui-slot-assignments` and `ui-messages`). `meta.pointer` is `/id`."
   - code: INVALID_PACKAGE
     status: 422
     title: Unprocessable Content
@@ -1453,7 +1453,7 @@ meta:
     description: "A JSON pointer into a fetched module manifest (`INVALID_MANIFEST`, `UNSUPPORTED_PROTOCOL_VERSION`, `TIER_NOT_ALLOWED`, `RUNTIME_NOT_ALLOWED`, `MODULE_ID_RESERVED`; kn-dev spec p4/01), or into the package's `module-routes.json` (`INVALID_PACKAGE` `ROUTES`, with `meta.entry`; kn-dev spec p4/06 C2): the fetched document is not the request, so it is not `source.pointer`, and `meta.path` stays the request path. Also a position in a config tree (spec p2/31 R4)."
   - key: problem
     since: p4/01
-    description: "What is wrong with a module version's package document or UI bundle (`INVALID_PACKAGE`, `INVALID_UI_BUNDLE`; kn-dev spec p4/01). (kn-dev spec p4/11) The check code of `INVALID_WASM_COMPONENT`: `WASM_COMPONENT_INVALID`, `WASM_WORLD_UNSUPPORTED`, `WASM_WORLD_MISMATCH` or `WASM_IMPORT_NOT_ALLOWED`."
+    description: "What is wrong with a module version's package document or UI bundle (`INVALID_PACKAGE`, `INVALID_UI_BUNDLE`; kn-dev spec p4/01), or why its UI does not fit the platform (`MODULE_UI_INVALID`; kn-dev spec p4/08 Annex D). (kn-dev spec p4/11) The check code of `INVALID_WASM_COMPONENT`: `WASM_COMPONENT_INVALID`, `WASM_WORLD_UNSUPPORTED`, `WASM_WORLD_MISMATCH` or `WASM_IMPORT_NOT_ALLOWED`."
   - key: entry
     since: p4/01
     description: "The package document's tree file a `STRUCTURE`, `ROUTES` (`module-routes.json`) or `PLATFORM_CONTENT_NOT_ALLOWED` (`routes.json`, `route-policies.cedar`) problem is about (`INVALID_PACKAGE`; kn-dev spec p4/06 C2)."
@@ -1529,7 +1529,27 @@ findings:
     kinds: [blocker]
     detail: "This platform does not run the module's '<list>' yet"
     since: p4/03
-    description: "A manifest list whose contributor is not built yet, at the list's `pointer` (`/subscriptions`, `/provides`, `/ui`; `/actions` and `/jobs` until kn-dev spec p4/04), or the package's `module-routes.json` (`meta.file`) (kn-dev spec p4/03 C10, amended by kn-dev spec p4/06 C5: the file was `routes.json`, which no fetched version may hold). Each later slice lifts its list's blocker; slice p4/06's routes contributor lifts the routes file's."
+    description: "A manifest list whose contributor is not built yet, at the list's `pointer` (`/subscriptions`, `/provides`, `/ui`; `/actions` and `/jobs` until kn-dev spec p4/04), or the package's `module-routes.json` (`meta.file`) (kn-dev spec p4/03 C10, amended by kn-dev spec p4/06 C5: the file was `routes.json`, which no fetched version may hold). Each later slice lifts its list's blocker; slice p4/06's routes contributor lifts the routes file's. (kn-dev spec p4/08 C1, C15) The `ui` contributor lifts `/ui` for a registered version only: a tenant version's `ui` keeps this blocker until slice p4/14."
+  - code: MODULE_UI_INVALID
+    kinds: [blocker]
+    detail: "The module's UI does not fit this platform"
+    since: p4/08
+    description: "A registered version's UI that would not load in this platform's shell (kn-dev spec p4/08 C14, C15, Annex D), checked at each install, upgrade and enable plan against the running platform's module surface. `pointer` is `/ui`; `meta.problem` is `EXPOSE_KIND` (`meta.key`: an expose of kind `page` or `chrome`), `EXPOSE_KEY` (`meta.key` outside `<moduleId>.` or off the component key grammar), `SHARED_SPECIFIER` (`meta.specifier` not on the surface), `SHARED_NAME` (`meta.specifier`, `meta.names` the surface does not list), `SHARED_RANGE` (`meta.specifier`, `meta.range`, `meta.surfaceVersion`: a range the surface version does not satisfy), `DESCRIPTOR_MISSING` (`meta.key`: an expose with no `components` item), `EXPOSE_MISSING` (`meta.key`, `meta.file`: a `components` item with no expose, or a package with `components` and no `ui`), `PLACEMENT` (`meta.key`: placements empty, holding `route`, mixing `record-action` with another, or not matching the expose's kind), `DESCRIPTOR_CODE` (`meta.key`: `codeExport` or `bundle` not null) or `BUNDLE_BUDGET` (`meta.limit`: past a `modules.ui.*` limit at its current value)."
+  - code: MODULE_NAME_NOT_ALLOWED
+    kinds: [blocker]
+    detail: "'<type>' '<key>' is outside the module's namespace"
+    since: p4/08
+    description: "A package row of a module's UI types outside its namespace (kn-dev spec p4/08 C13): a `components` key, or a `ui-views`, `ui-routes` or `ui-slot-assignments` name, that does not start with `<moduleId>.`; a `ui-messages` key that does not start with `module.<moduleId>.`; a `ui-routes` path that is neither `/m/<moduleId>` nor under `/m/<moduleId>/`. `meta.type`, `meta.key` and `meta.file`."
+  - code: MODULE_COMPONENT_BREAKING
+    kinds: [blocker]
+    detail: "Component '<key>' changes its contract without a new version"
+    since: p4/08
+    description: "An upgrade whose package changes a component the installed version also holds (kn-dev spec p4/08 C17), by spec p2/09 K8's rules (`schemas/ui/component-compat-vectors.json`): a contract change (`propsSchema`, `events`, `slots`, `placements`, `testIds`) without a higher `version`, or a breaking change (a removed prop, event, slot, placement or test-id part, a changed root test id, a newly required prop, a narrowed type or enum) at any version. A breaking change ships a new key. `meta.key` and `meta.changes` (the changed members, or each breaking change as a sentence)."
+  - code: MODULE_ROW_IN_USE
+    kinds: [blocker]
+    detail: "'<type>' '<key>' is still used by the tenant's configuration"
+    since: p4/08
+    description: "An uninstall, or an upgrade that drops it, of a `moduleWrite: host` row that a surviving row references with a restricting edge (kn-dev spec p4/08 C18): a component a view or a slot assignment the tenant kept still places. `meta.type`, `meta.key` and `meta.dependants` (each `{type, key}`). The admin removes the placement, then plans again. A removed permission still takes its grants with it."
   - code: WASM_COMPONENT_INVALID
     kinds: [blocker]
     detail: "The module's wasm code is not valid"

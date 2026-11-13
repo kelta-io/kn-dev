@@ -2,12 +2,12 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/ui/ui-bundle-manifest.v1.schema.json",
   "title": "UI bundle manifest v1",
-  "description": "A UI bundle's `ui-manifest.json` (spec p2/09a → `@kn/mfe-vite` and the bundle manifest), written next to its `assets/` by `@kn/mfe-vite`. The shell's loader fetches it against the hash it pins, checks every `shared` entry against its own shared list, preloads an expose's `file` and `imports` with the SRI hashes of `files`, then imports `export`. First-party bundles (the `setup` bundle, Phase 2) and module bundles (Phase 4) share it. Paths are relative to the manifest. A range is `^x.y`, `^x.y.z` or an exact `x.y.z`, with semver caret rules (`^0.1` is `>=0.1.0 <0.2.0`).",
+  "description": "A UI bundle's `ui-manifest.json` (spec p2/09a → `@kn/mfe-vite` and the bundle manifest), written next to its `assets/` by `@kn/mfe-vite`. The shell's loader fetches it against the hash it pins, checks every `shared` entry against its own shared list, preloads an expose's `file` and `imports` with the SRI hashes of `files`, then imports `export`. First-party bundles (the `setup` bundle, Phase 2) and module bundles (Phase 4) share it. A module bundle (kn-dev spec p4/08 C3, C9) exposes only `block` and `action`, each key under its module id (`<moduleId>.<name>`), and its `shared` ranges are `^<major>.<minor>` of `ui/module-surface.json`'s contract versions, never package versions. Paths are relative to the manifest. A range is `^x.y`, `^x.y.z` or an exact `x.y.z`, with semver caret rules (`^0.1` is `>=0.1.0 <0.2.0`).",
   "type": "object",
   "required": ["name", "version", "shared", "exposes", "files"],
   "additionalProperties": false,
   "properties": {
-    "name": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,62}$", "description": "The bundle's name; its files are served under `/ui/<name>/`." },
+    "name": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,62}$", "description": "The bundle's name. A first-party bundle's files are served under `/ui/<name>/`; a module bundle's `name` is its module id, and its files are served by kn-core under `/ui/modules/{moduleId}/{uiSha256}/` (kn-dev spec p4/08 C3)." },
     "version": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.-]+)?$", "description": "The bundle's version (a first-party bundle: kn-shell's)." },
     "shared": {
       "type": "object",

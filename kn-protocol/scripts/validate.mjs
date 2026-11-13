@@ -41,9 +41,15 @@
 //      scripts/module-routes.mjs, and compiles to the derived routes its expectations.json
 //      names, each a valid edge route; every invalid/* fails with exactly the constraint and
 //      pointer named there; no distribution module's package holds a module-routes.json.
+//  13. the module surface (kn-dev spec p4/08 C12): ui/module-surface.json validates against
+//      module-surface.v1, its keys and names are sorted, and against origin/main's copy an
+//      added name has a higher minor and a removed one a higher major (scripts/module-surface.mjs);
+//  14. schemas/ui/component-{contract,compat}-vectors.json: every descriptor is a component.v1 and
+//      every compiled contract the UI manifest's componentContract (kn-dev spec p4/08 C7, C17).
 
 import { catalogProblems } from './component-catalog.mjs'
 import { manifestProblems } from './module-manifest.mjs'
+import { FILE as MODULE_SURFACE_FILE, surfaceProblems } from './module-surface.mjs'
 import { FILE as MODULE_ROUTES_FILE, compile as compileModuleRoutes, moduleRoutesProblems } from './module-routes.mjs'
 import { DOCUMENT, MANIFEST, MODULES, expected as expectedModules, moduleIds, sha256 as sha256Hex } from './module-packages.mjs'
 import { execFileSync } from 'node:child_process'
@@ -707,6 +713,42 @@ counts.moduleRoutes = 0
   // C2: a distribution module's routes are the edge's `routes.json`; it holds no module routes file.
   for (const id of moduleIds()) {
     if (existsSync(join(packageOf(id), MODULE_ROUTES_FILE))) fail(`modules/${id}/package/${MODULE_ROUTES_FILE}`, 'a distribution module holds no module-routes.json: its routes are routes.json')
+  }
+}
+
+// 13. The module surface (kn-dev spec p4/08 C12, Annex A).
+{
+  const file = join(root, MODULE_SURFACE_FILE)
+  const validateSurface = ajv.getSchema('https://schemas.kelta.io/kn-protocol/schemas/ui/module-surface.v1.schema.json')
+  const doc = readData(file)
+  if (!validateSurface(doc)) fail(MODULE_SURFACE_FILE, formatErrors(validateSurface.errors))
+  else {
+    let base = null
+    try {
+      base = JSON.parse(execFileSync('git', ['show', `origin/main:${MODULE_SURFACE_FILE}`], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }))
+    } catch {
+      base = null // not on main yet, or no origin/main in this checkout
+    }
+    for (const problem of surfaceProblems(doc, base)) fail(MODULE_SURFACE_FILE, problem)
+    if (readFileSync(file, 'utf8') !== `${JSON.stringify(doc, null, 2)}\n`) fail(MODULE_SURFACE_FILE, 'not in two-space pretty form')
+  }
+}
+
+// 14. The component vectors (kn-dev spec p4/08 C7, C17): every descriptor is a `component.v1`,
+// every compiled contract is the UI manifest's `componentContract`.
+{
+  const validateDescriptor = ajv.getSchema('https://schemas.kelta.io/kn-protocol/schemas/ui/component.v1.schema.json')
+  const validateContract = ajv.compile({ $ref: 'https://schemas.kelta.io/kn-protocol/schemas/ui/ui-manifest.v1.schema.json#/$defs/componentContract' })
+  const contracts = readData(join(root, 'schemas/ui/component-contract-vectors.json'))
+  for (const vector of contracts.vectors) {
+    if (!validateDescriptor(vector.descriptor)) fail(`component-contract-vectors.json ${vector.name}`, formatErrors(validateDescriptor.errors))
+    if (!validateContract(vector.contract)) fail(`component-contract-vectors.json ${vector.name}`, formatErrors(validateContract.errors))
+  }
+  const compat = readData(join(root, 'schemas/ui/component-compat-vectors.json'))
+  for (const vector of compat.vectors) {
+    for (const side of ['before', 'after']) {
+      if (!validateDescriptor(vector[side])) fail(`component-compat-vectors.json ${vector.name} ${side}`, formatErrors(validateDescriptor.errors))
+    }
   }
 }
 

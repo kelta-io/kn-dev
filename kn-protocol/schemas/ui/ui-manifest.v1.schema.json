@@ -21,7 +21,8 @@
           { "$ref": "#/$defs/setupCategory" },
           { "$ref": "#/$defs/menu" },
           { "$ref": "#/$defs/slotAssignment" },
-          { "$ref": "#/$defs/theme" }
+          { "$ref": "#/$defs/theme" },
+          { "$ref": "#/$defs/moduleBundle" }
         ]
       }
     },
@@ -39,7 +40,7 @@
       "required": ["type", "id"],
       "additionalProperties": false,
       "properties": {
-        "type": { "type": "string", "enum": ["ui-routes", "ui-setup-categories", "ui-menus", "ui-slot-assignments", "ui-themes"] },
+        "type": { "type": "string", "enum": ["ui-routes", "ui-setup-categories", "ui-menus", "ui-slot-assignments", "ui-themes", "ui-module-bundles"] },
         "id": { "type": "string", "format": "uuid" }
       }
     },
@@ -76,7 +77,7 @@
         },
         "relationships": {
           "type": "object",
-          "required": ["routes", "setupCategories", "menus", "favorites", "slotAssignments", "theme"],
+          "required": ["routes", "setupCategories", "menus", "favorites", "slotAssignments", "theme", "moduleBundles"],
           "properties": {
             "routes": {
               "type": "object",
@@ -155,6 +156,22 @@
                 }
               }
             },
+            "moduleBundles": {
+              "type": "object",
+              "required": ["data"],
+              "description": "(kn-dev spec p4/08 C7) The tenant's installs whose UI may run same-origin: a registered version (the platform registry) with a `ui`, status `active` or `pending`, ordered by `moduleId`, each included. The same list for every caller with `API_ACCESS`, covered by `version`. `GET /api/ui/safe/manifest` answers it empty: safe mode runs no module code.",
+              "properties": {
+                "data": {
+                  "type": "array",
+                  "items": {
+                    "allOf": [
+                      { "$ref": "#/$defs/identifier" },
+                      { "properties": { "type": { "const": "ui-module-bundles" } } }
+                    ]
+                  }
+                }
+              }
+            },
             "theme": {
               "type": "object",
               "required": ["data"],
@@ -176,6 +193,68 @@
           }
         },
         "links": { "$ref": "#/$defs/links" }
+      }
+    },
+    "moduleBundle": {
+      "type": "object",
+      "required": ["type", "id", "attributes"],
+      "additionalProperties": false,
+      "description": "(kn-dev spec p4/08 C7, Annex C) Where an install's module bundle is and its pin; kn-shell's loader takes it only after its checks L1–L6. A view of the install `tenant-modules/{id}`, not an addressable record: no `links`.",
+      "properties": {
+        "type": { "const": "ui-module-bundles" },
+        "id": { "type": "string", "format": "uuid", "description": "The install's id." },
+        "attributes": {
+          "type": "object",
+          "required": ["moduleId", "version", "manifest", "integrity", "exposes"],
+          "additionalProperties": false,
+          "properties": {
+            "moduleId": { "type": "string", "pattern": "^[a-z][a-z0-9-]{1,62}$" },
+            "version": { "type": "string", "minLength": 1, "maxLength": 64, "description": "The installed module version." },
+            "manifest": { "type": "string", "pattern": "^/ui/modules/[a-z][a-z0-9-]{1,62}/[0-9a-f]{64}/ui-manifest\\.json$", "description": "`/ui/modules/{moduleId}/{uiSha256}/ui-manifest.json`: the file route (C3)." },
+            "integrity": { "type": "string", "pattern": "^sha256-[A-Za-z0-9+/]{43}=$", "description": "The SRI form of `uiSha256`." },
+            "exposes": {
+              "type": "object",
+              "description": "Each key of the stored UI manifest's `exposes` (`<moduleId>.<name>`) with its kind and, for a block, the contract compiled from the tenant's `components` row of that key. No contract is read from the bundle.",
+              "additionalProperties": { "$ref": "#/$defs/moduleExpose" }
+            }
+          }
+        }
+      }
+    },
+    "moduleExpose": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["kind", "contract"],
+          "additionalProperties": false,
+          "properties": { "kind": { "const": "block" }, "contract": { "$ref": "#/$defs/componentContract" } }
+        },
+        {
+          "type": "object",
+          "required": ["kind", "contract"],
+          "additionalProperties": false,
+          "properties": { "kind": { "const": "action" }, "contract": { "type": "null" } }
+        }
+      ]
+    },
+    "componentContract": {
+      "type": "object",
+      "required": ["version", "props", "slots", "events"],
+      "additionalProperties": false,
+      "description": "What the view runtime checks a node against (`ViewComponentContract`, kn-dev spec p2/29 R5), compiled from a `components` row: its `version`; its `propsSchema` without the author-only keywords (`title`, `description`, `examples`, and `x-kn-*` except `x-kn-bindable`) as `props`; its slots' `name` and `multiple`; its events' names. `schemas/ui/component-contract-vectors.json` fixes the compilation for kn-core and kn-shell.",
+      "properties": {
+        "version": { "type": "string", "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$" },
+        "props": { "type": "object" },
+        "slots": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name", "multiple"],
+            "additionalProperties": false,
+            "properties": { "name": { "type": "string" }, "multiple": { "type": "boolean" } }
+          }
+        },
+        "events": { "type": "array", "items": { "type": "string" } }
       }
     },
     "route": {
@@ -301,6 +380,9 @@
           },
           "slotAssignments": { "data": [] },
           "theme": { "data": null },
+          "moduleBundles": {
+            "data": [{ "type": "ui-module-bundles", "id": "0193f5b0-1c2d-7e3f-8a4b-5c6d7e8f9a0b" }]
+          },
           "menus": {
             "data": [{ "type": "ui-menus", "id": "019a3d6e-1111-7c3a-9b1e-4d2f8a6c0301" }]
           },
@@ -311,6 +393,28 @@
         "links": { "self": "/acme/api/ui/manifest" }
       },
       "included": [
+        {
+          "type": "ui-module-bundles",
+          "id": "0193f5b0-1c2d-7e3f-8a4b-5c6d7e8f9a0b",
+          "attributes": {
+            "moduleId": "acc-example",
+            "version": "1.1.0",
+            "manifest": "/ui/modules/acc-example/f0ec4fdf8c993f4013f2c11d49f58fb6b5527906f5acbd61ddfdcdd192386b9a/ui-manifest.json",
+            "integrity": "sha256-8OxP34yZP0AT8sEdSfWPtrVSeQb1rL1h3f3N0ZI4a5o=",
+            "exposes": {
+              "acc-example.plan-card": {
+                "kind": "block",
+                "contract": {
+                  "version": "1.0.0",
+                  "props": { "type": "object", "additionalProperties": false, "properties": { "plan": { "type": "string", "maxLength": 80 } } },
+                  "slots": [],
+                  "events": []
+                }
+              },
+              "acc-example.resend": { "kind": "action", "contract": null }
+            }
+          }
+        },
         {
           "type": "ui-routes",
           "id": "019a3d6e-1111-7c3a-9b1e-4d2f8a6c0101",
@@ -420,6 +524,7 @@
           "setupCategories": { "data": [] },
           "slotAssignments": { "data": [] },
           "theme": { "data": null },
+          "moduleBundles": { "data": [] },
           "menus": { "data": [] },
           "favorites": { "data": null }
         },

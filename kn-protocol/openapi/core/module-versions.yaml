@@ -198,7 +198,8 @@ paths:
       description: 'Same request, fetch and errors as the tenant''s `POST /api/module-versions`, except: the manifest may be
         `tier: platform` or `tenant` and may use a `kn-` id (no `system` tier, no `native` capability); `409
         QUOTA_EXCEEDED` is past `modules.registry.max-versions`; there is no per-tenant rate or storage cap. Writes
-        `platform-module-version.registered`.'
+        `platform-module-version.registered`. (kn-dev spec p4/08 C2) A version with a `ui` answers `meta.disclosure`: its UI
+        runs on the app origin as whoever opens it, for every tenant that installs it.'
       requestBody:
         required: true
         content:
@@ -217,6 +218,13 @@ paths:
                 - type: object
                   properties:
                     data: { $ref: ../../schemas/module/module-version.v1.schema.json }
+                    meta:
+                      type: object
+                      description: (kn-dev spec p4/08 C2) Present only for a version with a `ui`.
+                      properties:
+                        disclosure:
+                          const: This module's screens run inside Kelta with the full access of whoever opens them, in every workspace that person is signed in to, platform administration included.
+                          description: What the version's same-origin UI can reach. Registration is the platform-wide trust decision for its UI; the install plan's `consent.ui.disclosure` holds the same sentence.
         '201':
           description: The registered version.
           headers:
@@ -230,6 +238,13 @@ paths:
                 - type: object
                   properties:
                     data: { $ref: ../../schemas/module/module-version.v1.schema.json }
+                    meta:
+                      type: object
+                      description: (kn-dev spec p4/08 C2) Present only for a version with a `ui`.
+                      properties:
+                        disclosure:
+                          const: This module's screens run inside Kelta with the full access of whoever opens them, in every workspace that person is signed in to, platform administration included.
+                          description: What the version's same-origin UI can reach. Registration is the platform-wide trust decision for its UI; the install plan's `consent.ui.disclosure` holds the same sentence.
         '400': { $ref: ../common/jsonapi.yaml#/components/responses/Error }
         '401': { $ref: ../common/jsonapi.yaml#/components/responses/Error }
         '403': { $ref: ../common/jsonapi.yaml#/components/responses/Error }

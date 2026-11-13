@@ -86,6 +86,11 @@
     "code": "RUNTIME_NOT_ALLOWED",
     "pointer": "/actions/0/runtime"
   },
+  "catalog-owner-id": {
+    "source": "seed",
+    "code": "MODULE_ID_RESERVED",
+    "pointer": "/id"
+  },
   "kn-prefix": {
     "source": "fetched",
     "code": "MODULE_ID_RESERVED",
