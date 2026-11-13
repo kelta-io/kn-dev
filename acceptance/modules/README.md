@@ -26,7 +26,8 @@ cases). Slice p4/04's 29 ([`specs/p4/04-invocation.md`](../../specs/p4/04-invoca
 reads and health), below. Slice p4/05's 23 ([`specs/p4/05-module-events.md`](../../specs/p4/05-module-events.md), §6):
 `tests/module-events.spec.ts` (subscriptions, deliveries, dead letters and published events), below. Slice p4/07's 25 ([`specs/p4/07-ports-notify.md`](../../specs/p4/07-ports-notify.md), §6):
 `tests/ports.spec.ts` (ports in the manifest and the plan, the broker, kn-notify on module v2), below. Slice p4/09's 26 ([`specs/p4/09-modules-pages.md`](../../specs/p4/09-modules-pages.md), §6):
-`tests/modules-pages.spec.ts` (the seeded modules pages and the registry pages, and 18 browser cases), below. The other slice
+`tests/modules-pages.spec.ts` (the seeded modules pages and the registry pages, and 18 browser cases), below. Slice p4/10's 15 ([`specs/p4/10-module-sdk.md`](../../specs/p4/10-module-sdk.md), §6):
+`tests/module-sdk.spec.ts` (the conformance stub on `kn-module`, installed by URL), below. The other slice
 extractors add theirs to `tests/`. The suite is in no gate list:
 earlier phases' gates leave later-phase cases out by rule, and slice p4/15 adds it to
 `acceptance/gate/p4.yaml` (with the gate runner image's `npm ci` of this suite and `env.sh`'s
@@ -262,3 +263,15 @@ reads this table as `kn-dev:acceptance/modules/<test>`.
 | `tests/module-events.spec.ts` | `core.modules.event-delivery` |
 | `tests/ports.spec.ts` | `notify.internal-email`, `notify.email-alert-action` |
 | `tests/modules-pages.spec.ts` | `core.modules.registry` |
+
+## The module SDK (slice p4/10)
+
+`tests/module-sdk.spec.ts` installs kn-sdk-rust's conformance stub (`kn-module-stub`, a module on
+`kn-module`) by URL and drives every capability it declares through the platform. The stub runs as
+its own process; the stack reaches it through the module fixture's `proxy('/conformance-stub',
+upstream)` (spec p4/10 C35), so core trusts no new name or CA. Start the stub with
+`KN_MODULE_BASE_URL={MODULE_FIXTURE_ORIGIN}/conformance-stub`, its issuer, JWKS and API base pointed at
+the stack, and set `CONFORMANCE_STUB_URL` to its own plain-HTTP address. Without that variable, or
+before the fixture has its proxy, every case skips. What the stub was called with is read back from
+its `conformance_stub_calls` records ([`support/stub.ts`](support/stub.ts)). The port case also needs
+slice p4/07. They typecheck and list; none has run, since slice p4/10 is not built.
