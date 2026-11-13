@@ -16,78 +16,94 @@ use std::time::Duration;
 use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
 use tokio::net::TcpListener;
 
+/// Serves `listener` with `serve` on a thread and runtime of its own: a test blocks its runtime
+/// while it waits for `kn serve` to stop, and kn-notify may be mid-delivery to this server then (an
+/// identity notice, spec p4/07 C25), so a server on the test's runtime would stall that shutdown.
+fn on_own_thread<F, Fut>(listener: std::net::TcpListener, serve: F) -> std::thread::JoinHandle<()>
+where
+    F: FnOnce(TcpListener) -> Fut + Send + 'static,
+    Fut: std::future::Future<Output = ()>,
+{
+    listener.set_nonblocking(true).unwrap();
+    std::thread::spawn(move || {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        runtime.block_on(async move { serve(TcpListener::from_std(listener).unwrap()).await });
+    })
+}
+
+/// An SMTP sink: each connection on its own task, each accepted message kept. kn-identity's own
+/// notices reach it too (spec p4/07 C25), so a case reads the message that carries its subject.
 struct SmtpSink {
     port: u16,
     messages: Arc<AtomicUsize>,
     connections: Arc<AtomicUsize>,
     progress: Arc<AtomicUsize>,
-    body: tokio::sync::oneshot::Receiver<String>,
-    task: tokio::task::JoinHandle<()>,
-}
-impl Drop for SmtpSink {
-    fn drop(&mut self) {
-        self.task.abort();
-    }
+    bodies: Arc<std::sync::Mutex<Vec<String>>>,
+    task: std::thread::JoinHandle<()>,
 }
 impl SmtpSink {
     async fn start() -> Self {
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         let messages = Arc::new(AtomicUsize::new(0));
-        let counted = messages.clone();
         let connections = Arc::new(AtomicUsize::new(0));
-        let connected = connections.clone();
         let progress = Arc::new(AtomicUsize::new(0));
-        let progressed = progress.clone();
-        let (sender, body) = tokio::sync::oneshot::channel();
-        let task = tokio::spawn(async move {
-            let mut sender = Some(sender);
+        let bodies = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let (counted, connected, progressed, kept) =
+            (messages.clone(), connections.clone(), progress.clone(), bodies.clone());
+        let task = on_own_thread(listener, move |listener| async move {
+            let mut sessions = tokio::task::JoinSet::new();
             loop {
                 let (socket, _) = listener.accept().await.unwrap();
                 connected.fetch_add(1, Ordering::SeqCst);
-                let (read, mut write) = socket.into_split();
-                let mut read = BufReader::new(read);
-                write.write_all(b"220 localhost integration SMTP\r\n").await.unwrap();
-                let mut data = false;
-                let mut body = String::new();
-                loop {
-                    let mut line = String::new();
-                    if read.read_line(&mut line).await.unwrap() == 0 {
-                        break;
-                    }
-                    if data {
-                        if line == ".\r\n" {
-                            counted.fetch_add(1, Ordering::SeqCst);
-                            write.write_all(b"250 Accepted\r\n").await.unwrap();
-                            if let Some(sender) = sender.take() {
-                                let _ = sender.send(body.clone());
-                            }
-                            data = false;
-                            body.clear();
-                        } else {
-                            body.push_str(&line);
+                let (counted, progressed, kept) = (counted.clone(), progressed.clone(), kept.clone());
+                sessions.spawn(async move {
+                    let (read, mut write) = socket.into_split();
+                    let mut read = BufReader::new(read);
+                    write.write_all(b"220 localhost integration SMTP\r\n").await.unwrap();
+                    let mut data = false;
+                    let mut body = String::new();
+                    loop {
+                        let mut line = String::new();
+                        if read.read_line(&mut line).await.unwrap() == 0 {
+                            break;
                         }
-                        continue;
+                        if data {
+                            if line == ".\r\n" {
+                                counted.fetch_add(1, Ordering::SeqCst);
+                                kept.lock().unwrap().push(std::mem::take(&mut body));
+                                write.write_all(b"250 Accepted\r\n").await.unwrap();
+                                data = false;
+                            } else {
+                                body.push_str(&line);
+                            }
+                            continue;
+                        }
+                        let upper = line.to_ascii_uppercase();
+                        let reply: &[u8] = if upper.starts_with("EHLO ") {
+                            progressed.fetch_or(1, Ordering::SeqCst);
+                            b"250-localhost\r\n250 8BITMIME\r\n"
+                        } else if upper.starts_with("MAIL FROM:") || upper.starts_with("RCPT TO:") {
+                            progressed.fetch_or(2, Ordering::SeqCst);
+                            b"250 OK\r\n"
+                        } else if upper == "DATA\r\n" {
+                            progressed.fetch_or(4, Ordering::SeqCst);
+                            data = true;
+                            b"354 End with dot\r\n"
+                        } else if upper == "RSET\r\n" || upper == "NOOP\r\n" {
+                            b"250 OK\r\n"
+                        } else if upper == "QUIT\r\n" {
+                            write.write_all(b"221 Bye\r\n").await.unwrap();
+                            break;
+                        } else {
+                            panic!("unexpected SMTP command");
+                        };
+                        write.write_all(reply).await.unwrap();
                     }
-                    let upper = line.to_ascii_uppercase();
-                    let reply: &[u8] = if upper.starts_with("EHLO ") {
-                        progressed.fetch_or(1, Ordering::SeqCst);
-                        b"250-localhost\r\n250 8BITMIME\r\n"
-                    } else if upper.starts_with("MAIL FROM:") || upper.starts_with("RCPT TO:") {
-                        progressed.fetch_or(2, Ordering::SeqCst);
-                        b"250 OK\r\n"
-                    } else if upper == "DATA\r\n" {
-                        progressed.fetch_or(4, Ordering::SeqCst);
-                        data = true;
-                        b"354 End with dot\r\n"
-                    } else if upper == "QUIT\r\n" {
-                        write.write_all(b"221 Bye\r\n").await.unwrap();
-                        break;
-                    } else {
-                        panic!("unexpected SMTP command");
-                    };
-                    write.write_all(reply).await.unwrap();
-                }
+                });
             }
         });
         Self {
@@ -95,8 +111,28 @@ impl SmtpSink {
             messages,
             connections,
             progress,
-            body,
+            bodies,
             task,
+        }
+    }
+
+    /// The accepted messages that contain `part`.
+    fn messages_with(&self, part: &str) -> Vec<String> {
+        let bodies = self.bodies.lock().unwrap();
+        bodies.iter().filter(|body| body.contains(part)).cloned().collect()
+    }
+
+    /// The first accepted message that contains `part`, within `timeout`.
+    async fn body_with(&self, part: &str, timeout: Duration) -> Option<String> {
+        let deadline = tokio::time::Instant::now() + timeout;
+        loop {
+            if let Some(body) = self.messages_with(part).into_iter().next() {
+                return Some(body);
+            }
+            if tokio::time::Instant::now() >= deadline {
+                return None;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
         }
     }
 }
@@ -142,15 +178,79 @@ async fn create_metadata(http: &reqwest::Client, base: &str, access: &str, path:
     serde_json::from_str(&body).unwrap()
 }
 
+/// The body of one `kn-notify.send` port call through core's broker (spec p4/07 C9, Annex C).
+fn send_call(template: &str, key: &str) -> String {
+    json!({"port":"kn-notify.send","op":"send","idempotencyKey":key,"timeoutMs":5000,
+        "input":{"to":"recipient@example.com","templateKey":template,"variables":{}}})
+    .to_string()
+}
+
+/// A `Kn-System-Call` from kn-identity for `tenant` over `body`, signed with the stack's identity
+/// key (`JWK_SET`), as kn-identity's delivery client signs one (spec p4/07 C9).
+fn system_call(port: u16, tenant: &str, body: &str) -> String {
+    let keys = kn_identity::keys::SigningKeys::from_jwk_set(&kn_identity::keys::testing::jwk_set()).unwrap();
+    let key = kn_jose::system_call::SystemCallKey::from_pkcs1_der(keys.private_der(), keys.kid()).unwrap();
+    let now = i64::try_from(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs(),
+    )
+    .unwrap();
+    kn_jose::system_call::sign(
+        &key,
+        &common::issuer_base(port),
+        "kn-identity",
+        tenant,
+        body.as_bytes(),
+        now,
+    )
+    .unwrap()
+}
+
+/// Core's `POST /internal/port-calls` on the loopback listener, with the internal token and
+/// `assertion` as the `Kn-System-Call`.
+async fn port_call(http: &reqwest::Client, loopback: &str, assertion: Option<&str>, body: &str) -> (u16, String) {
+    let mut request = http
+        .post(format!("http://{loopback}/internal/port-calls"))
+        .bearer_auth(common::INTERNAL_TOKEN)
+        .header("content-type", "application/json");
+    if let Some(assertion) = assertion {
+        request = request.header(kn_jose::system_call::HEADER, assertion);
+    }
+    let response = request.body(body.to_owned()).send().await.unwrap();
+    let status = response.status().as_u16();
+    (status, response.text().await.unwrap())
+}
+
+/// The loopback listener's address from `kn serve`'s log line.
+fn loopback_address(lines: &[String]) -> Option<String> {
+    lines.iter().find_map(|line| {
+        let value: Value = serde_json::from_str(line).ok()?;
+        value
+            .get("fields")
+            .unwrap_or(&value)
+            .get("loopback_address")?
+            .as_str()
+            .map(str::to_owned)
+    })
+}
+
+/// Spec p4/07 C9, C24, C25: kn-identity's mail goes through core's port broker to kn-notify's
+/// native port `kn-notify.send`, all on the loopback listener. The claim's password-changed
+/// notice is kn-identity's own send; a system call signed with identity's key, as kn-identity's
+/// delivery client signs one, reaches the SMTP sink once, and a repeated idempotency key answers
+/// the first message. The route needs the internal token and a fresh signed call; the edge never
+/// forwards it.
 #[sqlx::test(migrations = false)]
-async fn notify_send_reaches_smtp_sink_through_the_loopback_listener(pool: PgPoolOptions, connect: PgConnectOptions) {
+async fn identity_mail_goes_through_core_to_notify(pool: PgPoolOptions, connect: PgConnectOptions) {
     let tdb = TestDatabase::provision(pool, connect).await;
     let url = database_url(&tdb);
     let nats = NatsServer::start();
     assert!(migrate(&url, &nats).status.success());
     let port = free_port();
     let token = common::bootstrap_with_claim_link(&url, port);
-    let mut sink = SmtpSink::start().await;
+    let sink = SmtpSink::start().await;
     let mut serve = Serve::ready(&url, &nats, port);
     let client = Client::new(port);
     client.claim(&token).await;
@@ -178,6 +278,8 @@ async fn notify_send_reaches_smtp_sink_through_the_loopback_listener(pool: PgPoo
         ("notify.smtp.port", json!(sink.port)),
         ("notify.smtp.tls", json!("none")),
         ("notify.from.address", json!("sender@example.com")),
+        // The module issuer (spec p4/02 C8): blank, core signs no native call (spec p4/07 C15).
+        ("platform.public-base-url", json!(common::origin(port))),
     ] {
         create_metadata(
             &http,
@@ -198,25 +300,39 @@ async fn notify_send_reaches_smtp_sink_through_the_loopback_listener(pool: PgPoo
     wait_for("Notify startup", Duration::from_secs(90), || {
         status(port, "/actuator/health/readiness") == Some(200)
     });
-    let address = |lines: &[String]| {
-        lines.iter().find_map(|line| {
-            let value: Value = serde_json::from_str(line).ok()?;
-            value
-                .get("fields")
-                .unwrap_or(&value)
-                .get("loopback_address")?
-                .as_str()
-                .map(str::to_owned)
-        })
-    };
     serve.wait_for_log("bound loopback address", Duration::from_secs(10), |lines| {
-        address(lines).is_some()
+        loopback_address(lines).is_some()
     });
-    let loopback = address(&serve.seen).unwrap();
+    let loopback = loopback_address(&serve.seen).unwrap();
     assert!(loopback.starts_with("127.0.0.1:"), "internal listener is loopback only");
-    let endpoint = format!("http://{loopback}/internal/notify/send");
+
+    // kn-identity's own mail: the claim's password-changed notice, sent through the broker.
+    let tenant_id = uuid::Uuid::parse_str(tenant).unwrap();
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
+    loop {
+        let (count,): (i64,) = sqlx::query_as(
+            "SELECT count(*) FROM notify.email_message WHERE tenant_id=$1 AND source='kn-identity' \
+             AND template_key='user.password_changed'",
+        )
+        .bind(tenant_id)
+        .fetch_one(&mut tdb.admin().await)
+        .await
+        .unwrap();
+        if count == 1 {
+            break;
+        }
+        assert_eq!(count, 0, "one notice per password change");
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "kn-identity's password-changed notice never reached kn-notify"
+        );
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    }
+
+    // The route: the token opens it, a signed system call names the caller; nothing else does.
+    let body = send_call("integration.loopback", "integration-loopback-once");
     let wrong = http
-        .post(&endpoint)
+        .post(format!("http://{loopback}/internal/port-calls"))
         .bearer_auth("wrong")
         .body("not-json")
         .send()
@@ -224,30 +340,52 @@ async fn notify_send_reaches_smtp_sink_through_the_loopback_listener(pool: PgPoo
         .unwrap();
     assert_eq!(wrong.status(), 401);
     assert!(wrong.text().await.unwrap().is_empty(), "token check precedes parsing");
+    let (unsigned, answer) = port_call(&http, &loopback, None, &body).await;
+    assert_eq!(unsigned, 401, "the token alone names no caller");
+    assert!(answer.is_empty(), "{answer}");
+    let other = system_call(port, tenant, &send_call("integration.loopback", "another-key"));
+    let (digest, _) = port_call(&http, &loopback, Some(&other), &body).await;
+    assert_eq!(digest, 401, "the call is bound to its body");
     assert_eq!(
-        http.post(format!("{}/internal/notify/send", common::origin(port)))
-            .body("not-json")
+        http.post(format!("{}/internal/port-calls", common::origin(port)))
+            .bearer_auth(common::INTERNAL_TOKEN)
+            .body(body.clone())
             .send()
             .await
             .unwrap()
             .status(),
-        404
+        404,
+        "the edge never forwards /internal/**"
     );
-    let payload = json!({"tenantId":tenant,"source":"kn-identity","idempotencyKey":"integration-loopback-once",
-        "to":"recipient@example.com","templateKey":"integration.loopback","variables":{}});
-    let accepted = http
-        .post(&endpoint)
-        .bearer_auth(common::INTERNAL_TOKEN)
-        .body(payload.to_string())
+    assert_eq!(
+        http.post(format!(
+            "{}/modules/kn-notify/ports/kn-notify.send/send",
+            common::origin(port)
+        ))
+        .body("{}")
         .send()
         .await
-        .unwrap();
-    assert_eq!(accepted.status(), 201);
-    let accepted: Value = serde_json::from_str(&accepted.text().await.unwrap()).unwrap();
-    assert_eq!(accepted["replayed"], false);
-    let id = accepted["id"].as_str().unwrap();
-    let delivered = tokio::time::timeout(Duration::from_secs(30), &mut sink.body).await;
-    if !matches!(delivered, Ok(Ok(_))) {
+        .unwrap()
+        .status(),
+        404,
+        "kn-notify's module routes are core's native address, never the edge's"
+    );
+    let assertion = system_call(port, tenant, &body);
+    let (status_code, answer) = port_call(&http, &loopback, Some(&assertion), &body).await;
+    assert_eq!(status_code, 200, "{answer}");
+    let accepted: Value = serde_json::from_str(&answer).unwrap();
+    assert_eq!(accepted["port"], "kn-notify.send", "{accepted}");
+    assert_eq!(accepted["op"], "send", "{accepted}");
+    assert_eq!(accepted["provider"], "kn-notify", "{accepted}");
+    assert_eq!(accepted["outcome"], "output", "{accepted}");
+    assert_eq!(accepted["output"]["replayed"], false, "{accepted}");
+    let (replayed_jti, _) = port_call(&http, &loopback, Some(&assertion), &body).await;
+    assert_eq!(replayed_jti, 401, "a system call is single use");
+    let id = accepted["output"]["id"].as_str().unwrap();
+    let delivered = sink
+        .body_with("Loopback SMTP integration", Duration::from_secs(30))
+        .await;
+    if delivered.is_none() {
         // Read-only bounded diagnostics: never print addresses, content, headers, IDs,
         // relay replies or a database error. Preserve the original delivery deadline.
         let state: Option<(String, i32, String, bool, bool, i64, i64)> = tokio::time::timeout(Duration::from_secs(3), async {
@@ -304,14 +442,14 @@ async fn notify_send_reaches_smtp_sink_through_the_loopback_listener(pool: PgPoo
             sink.task.is_finished()
         );
     }
-    let body = delivered.unwrap().unwrap();
+    let mail = delivered.unwrap();
     for part in [
         "Loopback SMTP integration",
         "Loopback body",
         "Loopback text",
         "recipient@example.com",
     ] {
-        assert!(body.contains(part), "missing rendered MIME part {part}");
+        assert!(mail.contains(part), "missing rendered MIME part {part}");
     }
     let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
     loop {
@@ -330,19 +468,13 @@ async fn notify_send_reaches_smtp_sink_through_the_loopback_listener(pool: PgPoo
         );
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
-    let replay = http
-        .post(&endpoint)
-        .bearer_auth(common::INTERNAL_TOKEN)
-        .body(payload.to_string())
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(replay.status(), 200);
-    let replay: Value = serde_json::from_str(&replay.text().await.unwrap()).unwrap();
-    assert_eq!(replay["id"], accepted["id"]);
-    assert_eq!(replay["replayed"], true);
-    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM notify.email_message WHERE tenant_id=$1::uuid AND source='kn-identity' AND idempotency_key='integration-loopback-once'")
-        .bind(uuid::Uuid::parse_str(tenant).unwrap()).fetch_one(&mut tdb.admin().await).await.unwrap();
+    let (replay, answer) = port_call(&http, &loopback, Some(&system_call(port, tenant, &body)), &body).await;
+    assert_eq!(replay, 200, "{answer}");
+    let replay: Value = serde_json::from_str(&answer).unwrap();
+    assert_eq!(replay["output"]["id"], accepted["output"]["id"], "{replay}");
+    assert_eq!(replay["output"]["replayed"], true, "{replay}");
+    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM notify.email_message WHERE tenant_id=$1::uuid AND source='kn-identity' AND template_key='integration.loopback'")
+        .bind(tenant_id).fetch_one(&mut tdb.admin().await).await.unwrap();
     assert_eq!(count, 1, "replay keeps one production acceptance row");
     let (attempts, cleared): (i32, bool) = sqlx::query_as("SELECT attempts, status='SENT' AND body_html IS NULL AND body_text IS NULL FROM notify.email_message WHERE id=$1")
         .bind(uuid::Uuid::parse_str(id).unwrap()).fetch_one(&mut tdb.admin().await).await.unwrap();
@@ -352,7 +484,7 @@ async fn notify_send_reaches_smtp_sink_through_the_loopback_listener(pool: PgPoo
     );
     assert!(cleared, "successful terminal delivery clears the stored MIME parts");
     assert_eq!(
-        sink.messages.load(Ordering::SeqCst),
+        sink.messages_with("Loopback SMTP integration").len(),
         1,
         "the successful delivery fixture reached the actual SMTP sink once"
     );
@@ -375,12 +507,7 @@ struct RelaySession {
 struct TlsRelay {
     port: u16,
     sessions: Arc<std::sync::Mutex<Vec<RelaySession>>>,
-    task: tokio::task::JoinHandle<()>,
-}
-impl Drop for TlsRelay {
-    fn drop(&mut self) {
-        self.task.abort();
-    }
+    _serving: std::thread::JoinHandle<()>,
 }
 impl TlsRelay {
     async fn start(password: &'static str) -> Self {
@@ -398,11 +525,11 @@ impl TlsRelay {
         .with_single_cert(certs, key)
         .unwrap();
         let acceptor = tokio_rustls::TlsAcceptor::from(Arc::new(config));
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         let sessions = Arc::new(std::sync::Mutex::new(Vec::new()));
         let recorded = sessions.clone();
-        let task = tokio::spawn(async move {
+        let task = on_own_thread(listener, move |listener| async move {
             loop {
                 let Ok((socket, _)) = listener.accept().await else {
                     return;
@@ -421,7 +548,11 @@ impl TlsRelay {
                 });
             }
         });
-        Self { port, sessions, task }
+        Self {
+            port,
+            sessions,
+            _serving: task,
+        }
     }
 
     fn sessions(&self) -> Vec<RelaySession> {
@@ -599,6 +730,8 @@ async fn notify_reads_its_smtp_credential_through_the_loopback_listener(
         ("notify.smtp.tls", json!("starttls")),
         ("notify.smtp.credential", json!("relay")),
         ("notify.from.address", json!("sender@example.com")),
+        // The module issuer (spec p4/02 C8): blank, core signs no native call (spec p4/07 C15).
+        ("platform.public-base-url", json!(common::origin(port))),
     ] {
         create_metadata(
             &http,
@@ -627,21 +760,9 @@ async fn notify_reads_its_smtp_credential_through_the_loopback_listener(
         status(port, "/actuator/health/readiness") == Some(200)
     });
     serve.wait_for_log("bound loopback address", Duration::from_secs(10), |lines| {
-        lines.iter().any(|line| line.contains("loopback_address"))
+        loopback_address(lines).is_some()
     });
-    let loopback = serve
-        .seen
-        .iter()
-        .find_map(|line| {
-            let value: Value = serde_json::from_str(line).ok()?;
-            value
-                .get("fields")
-                .unwrap_or(&value)
-                .get("loopback_address")?
-                .as_str()
-                .map(str::to_owned)
-        })
-        .unwrap();
+    let loopback = loopback_address(&serve.seen).unwrap();
     assert!(loopback.starts_with("127.0.0.1:"), "internal listener is loopback only");
 
     // Core's capability route: on the loopback listener behind the internal token, never on the edge.
@@ -674,7 +795,8 @@ async fn notify_reads_its_smtp_credential_through_the_loopback_listener(
     assert_eq!(answer["properties"]["host"], "localhost");
     assert_eq!(answer["secret"]["password"], PASSWORD);
 
-    // Core's smtp-login test runs in kn-notify, reached on the loopback listener (C17).
+    // Core's smtp-login test runs in kn-notify, a signed native call to its address on the
+    // loopback listener (spec p3/05 C17, p4/07 C23).
     let tested = create_metadata(
         &http,
         &base,
@@ -694,18 +816,12 @@ async fn notify_reads_its_smtp_credential_through_the_loopback_listener(
         .as_str()
         .unwrap()
         .to_owned();
-    let payload = json!({"tenantId":tenant,"source":"kn-identity","idempotencyKey":"integration-vault-once",
-        "to":"recipient@example.com","templateKey":"integration.vault","variables":{}});
-    let accepted = http
-        .post(format!("http://{loopback}/internal/notify/send"))
-        .bearer_auth(common::INTERNAL_TOKEN)
-        .body(payload.to_string())
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(accepted.status(), 201);
-    let accepted: Value = serde_json::from_str(&accepted.text().await.unwrap()).unwrap();
-    let message = accepted["id"].as_str().unwrap().to_owned();
+    let body = send_call("integration.vault", "integration-vault-once");
+    let (accepted, answer) = port_call(&http, &loopback, Some(&system_call(port, &tenant, &body)), &body).await;
+    assert_eq!(accepted, 200, "{answer}");
+    let accepted: Value = serde_json::from_str(&answer).unwrap();
+    assert_eq!(accepted["outcome"], "output", "{accepted}");
+    let message = accepted["output"]["id"].as_str().unwrap().to_owned();
     let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
     loop {
         let response = client
@@ -728,14 +844,18 @@ async fn notify_reads_its_smtp_credential_through_the_loopback_listener(
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
     let sessions = relay.sessions();
+    // The test's message, and kn-identity's password-changed notice once its retry lands (spec
+    // p4/07 C25): each delivery authenticates with the vault credential after STARTTLS.
     let delivered: Vec<&RelaySession> = sessions.iter().filter(|s| s.delivered).collect();
-    assert_eq!(delivered.len(), 1, "one delivery session");
-    assert!(delivered[0].encrypted_at_auth, "AUTH only after STARTTLS");
-    assert_eq!(
-        delivered[0].login,
-        Some(("kelta".to_owned(), PASSWORD.to_owned())),
-        "the vault credential authenticated the delivery"
-    );
+    assert!(!delivered.is_empty(), "a delivery session");
+    for session in &delivered {
+        assert!(session.encrypted_at_auth, "AUTH only after STARTTLS");
+        assert_eq!(
+            session.login,
+            Some(("kelta".to_owned(), PASSWORD.to_owned())),
+            "the vault credential authenticated the delivery"
+        );
+    }
     assert!(
         sessions.iter().all(|s| s.login.is_none() || s.encrypted_at_auth),
         "no session authenticated over plaintext"
@@ -761,8 +881,9 @@ async fn notify_reads_its_smtp_credential_through_the_loopback_listener(
     serve.stop();
 }
 
-/// Spec p3/04 C15: core runs kn-notify's `notify.email-log.retention` through the module job port
-/// on the loopback listener, with nothing to configure in `kn serve`. Run now on the seeded row
+/// Spec p3/04 C15, p4/07 C21: core runs kn-notify's `kn-notify.email-log.retention` as a signed
+/// native call to kn-notify's address on the loopback listener (`KN_NATIVE_MODULE_URLS`, which
+/// `kn serve` sets), with nothing to configure. Run now on the seeded row
 /// ends `SUCCEEDED` with the sweep's output: dry-run (the default) matches the ended message older
 /// than the window and deletes nothing.
 #[sqlx::test(migrations = false)]
@@ -823,7 +944,17 @@ async fn core_runs_notify_jobs_through_the_loopback_listener(pool: PgPoolOptions
     assert_eq!(jobs.status, 200, "{}", jobs.body);
     let jobs: Value = serde_json::from_str(&jobs.body).unwrap();
     let job = &jobs["data"][0];
-    assert_eq!(job["attributes"]["jobType"], "notify.email-log.retention", "{jobs}");
+    assert_eq!(job["attributes"]["jobType"], "kn-notify.email-log.retention", "{jobs}");
+    // The module issuer (spec p4/02 C8): blank, core signs no native job call (spec p4/07 C15).
+    create_metadata(
+        &http,
+        &base,
+        &access,
+        "/api/admin/setting-values",
+        json!({"data":{"type":"setting-values","attributes":{
+            "scope":"platform","key":"platform.public-base-url","value":common::origin(port)}}}),
+    )
+    .await;
     let queued = create_metadata(
         &http,
         &base,
@@ -870,8 +1001,9 @@ async fn core_runs_notify_jobs_through_the_loopback_listener(pool: PgPoolOptions
     serve.stop();
 }
 
-/// Spec p3/10 C2, C12: a flow's `notify.email` step runs through kn-notify's flow tool port on
-/// the loopback listener; the mail reaches the SMTP sink and the log names the run.
+/// Spec p3/10 C12, p4/07 C20: a flow's `kn-notify.email` step is a signed native call of
+/// kn-notify's action `email` on the loopback listener; the mail reaches the SMTP sink and the
+/// log names the run.
 #[sqlx::test(migrations = false)]
 async fn a_flow_email_step_reaches_the_smtp_sink_through_the_loopback_listener(
     pool: PgPoolOptions,
@@ -883,7 +1015,7 @@ async fn a_flow_email_step_reaches_the_smtp_sink_through_the_loopback_listener(
     assert!(migrate(&url, &nats).status.success());
     let port = free_port();
     let token = common::bootstrap_with_claim_link(&url, port);
-    let mut sink = SmtpSink::start().await;
+    let sink = SmtpSink::start().await;
     let serve = Serve::ready(&url, &nats, port);
     let client = Client::new(port);
     client.claim(&token).await;
@@ -898,6 +1030,8 @@ async fn a_flow_email_step_reaches_the_smtp_sink_through_the_loopback_listener(
         ("notify.smtp.port", json!(sink.port)),
         ("notify.smtp.tls", json!("none")),
         ("notify.from.address", json!("sender@example.com")),
+        // The module issuer (spec p4/02 C8): blank, core signs no native call (spec p4/07 C15).
+        ("platform.public-base-url", json!(common::origin(port))),
     ] {
         create_metadata(
             &http,
@@ -932,7 +1066,7 @@ async fn a_flow_email_step_reaches_the_smtp_sink_through_the_loopback_listener(
         json!({"data":{"type":"flows","attributes":{
             "name":"integration-mail","displayName":"Integration mail","active":true,
             "trigger":{"type":"manual","config":{}},
-            "definition":{"startAt":"Mail","states":{"Mail":{"type":"task","tool":"notify.email","end":true,
+            "definition":{"startAt":"Mail","states":{"Mail":{"type":"task","tool":"kn-notify.email","end":true,
                 "parameters":{"to":"recipient@example.com","templateKey":"integration.flow_step",
                     "variables":{"name.$":"$.input.name"}}}}}
         }}}),
@@ -968,10 +1102,10 @@ async fn a_flow_email_step_reaches_the_smtp_sink_through_the_loopback_listener(
     };
     assert_eq!(attributes["status"], "SUCCEEDED", "{attributes}");
     let message = attributes["output"]["id"].as_str().unwrap().to_owned();
-    let body = tokio::time::timeout(Duration::from_secs(30), &mut sink.body)
+    let body = sink
+        .body_with("Flow step for Ada", Duration::from_secs(30))
         .await
-        .expect("the mail reaches the sink")
-        .unwrap();
+        .expect("the mail reaches the sink");
     for part in ["Flow step for Ada", "Hello Ada", "recipient@example.com"] {
         assert!(body.contains(part), "missing rendered MIME part {part}");
     }

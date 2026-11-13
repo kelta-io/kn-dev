@@ -16,6 +16,7 @@ import { randomUUID } from 'node:crypto';
 import { expect, type APIRequestContext } from '@playwright/test';
 
 import { call, create, isRecord, resourceOf, show, type Client, type Resource } from './api';
+import { sliceBuilt } from './slices';
 
 function optional(name: string): string | null {
   const value = process.env[name];
@@ -24,6 +25,12 @@ function optional(name: string): string | null {
 
 const MAILPIT_URL = optional('MAILPIT_URL')?.replace(/\/+$/, '') ?? null;
 export const MAIL_TIMEOUT_MS = Number(optional('MAIL_TIMEOUT_MS') ?? '30000');
+
+/**
+ * The email step's tool key: `kn-notify.email` once the stack has built slice p4/07 (kn-notify on
+ * module v2, spec p4/07 C20), spec p3/10's `notify.email` before.
+ */
+export const EMAIL_TOOL = sliceBuilt('p4/07') ? 'kn-notify.email' : 'notify.email';
 
 export const TEMPLATES = '/api/message-templates';
 export const MESSAGES = '/api/notify/email-messages';
@@ -178,10 +185,10 @@ export async function expectNoMail(request: APIRequestContext, to: string, ms = 
 // Flows
 // ---------------------------------------------------------------------------------------------
 
-/** A definition whose one task `Mail` runs `notify.email` with `parameters` into `$.mail`. */
+/** A definition whose one task `Mail` runs the email tool ([`EMAIL_TOOL`]) with `parameters` into `$.mail`. */
 export function mailFlow(parameters: Record<string, unknown>, extra: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     startAt: 'Mail',
-    states: { Mail: { type: 'task', tool: 'notify.email', parameters, resultPath: '$.mail', end: true, ...extra } },
+    states: { Mail: { type: 'task', tool: EMAIL_TOOL, parameters, resultPath: '$.mail', end: true, ...extra } },
   };
 }

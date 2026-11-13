@@ -30,12 +30,30 @@ spec p1/10) runs the edge in front of core and identity:
 - The edge (`kn_edge::service`) holds the public listener on `SERVER_PORT`, and the health-only
   listener on `KN_EDGE_HEALTH_PORT` when set (an intake serving kn-service's health router alone:
   every axum listener of a process serves every service's routes).
-- Core and identity serve one loopback listener on an ephemeral port (`kn::serve::LOOPBACK`),
-  which only the edge calls. `main()` hands its bound address to the edge as the `kn-core` and
-  `kn-identity` upstreams (routes, `/internal/**`, `GET /internal/jwks`) and to identity as core's
-  address (unless `KN_CORE_URL` is set). `KN_IDENTITY_URL` and `KN_IDENTITY_INTERNAL_URL` are
-  refused (`78`): they would be ignored. Identity runs in `Topology::AllInOne`, so its
-  `GET /internal/jwks` joins core's `/internal/**` there.
+- Core, identity and notify serve one loopback listener on an ephemeral port
+  (`kn::serve::LOOPBACK`), which only the edge calls. `main()` hands its bound address to the edge
+  as the `kn-core`, `kn-identity` and `kn-notify` upstreams (routes, `/internal/**`,
+  `GET /internal/jwks`) and to identity and notify as core's address (unless `KN_CORE_URL` is
+  set). `KN_IDENTITY_URL`, `KN_IDENTITY_INTERNAL_URL` and `KN_NOTIFY_URL` are refused (`78`): they
+  would be ignored. Identity runs in `Topology::AllInOne`, so its `GET /internal/jwks` joins core's
+  `/internal/**` there.
+- Native modules (spec p4/07 C15, C16): `Outbound.native_modules` is kn-notify's native address on
+  the loopback listener, `kn-notify=http://127.0.0.1:<port>/modules/kn-notify`, where kn-notify's
+  module routes (`GET /health`, `POST /actions/email`, `POST /jobs/email-log.retention`,
+  `POST /ports/kn-notify.send/send`, `POST /credential-tests/smtp-login`) join the listener. Core
+  calls each as a signed native call (`aud` `kn-native://kn-notify`, no `Kn-Access-Token`), and
+  kn-notify verifies it with core's module-call ring from `GET /internal/modules/module-call-jwks`;
+  kn-notify serves no `/internal/**` route and accepts `KN_INTERNAL_TOKEN` on none (C24). An
+  explicit `KN_NATIVE_MODULE_URLS` is refused (`78`), and `KN_NOTIFY_INTERNAL_URL` is declared by no
+  service any more, so it is refused as an unknown `KN_*` name
+  (`kn::serve::tests::native_module_urls_are_the_loopback_and_explicit_is_refused`). kn-identity
+  sends its mail through core's port broker, `POST /internal/port-calls` with a `Kn-System-Call`
+  it signs with its own key (C9, C25), at core's address on the same listener
+  (`kn/tests/notify.rs › identity_mail_goes_through_core_to_notify`). Every native call's issuer
+  is `{platform.public-base-url}/api/modules`: while that platform setting is blank, native calls
+  fail with `MODULE_SIGNING_UNAVAILABLE` (identity's mail retries), so each `notify.rs` case sets it.
+  A serve started before `kn migrate` needs a restart after it (D7:
+  `kn/tests/process.rs › serve_names_kn_migrate_until_migrated`).
 - The realtime socket (spec p2/02): the edge upgrades `/{slug}/ws/realtime` (route
   `realtime.socket`, kind `ws`) after the bearer check and tunnels it to core on the loopback
   listener, which selects `kn.realtime.v1`. Core's `realtime revocation view` reads
@@ -52,13 +70,11 @@ spec p1/10) runs the edge in front of core and identity:
   kn-identity's `IdentityConfig` (`KELTA_AUTH_ISSUER_URI`, `JWK_SET`, `KN_IDENTITY_HASH_KEY`,
   …); any problem exits `78`. `KN_EDGE_THREADS` sets the process's worker threads.
 - The credentials vault (spec p3/05): `kn_core::service` takes `kn_core::config::Outbound
-  { egress_roots, notify_internal_url }`. `egress_roots` is read once in `config_from` from
+  { egress_roots, native_modules, principal_tokens }`. `egress_roots` is read once in `config_from` from
   `KN_TLS_EXTRA_CA_FILE` (optional PEM of CA certificates trusted besides the webpki roots, test
   stacks only; kn-egress's `EXTRA_CA_VAR`, which kn-notify's relay TLS reads too; a bad file
-  exits `78`, reported once). `notify_internal_url` is the loopback listener, so core's
-  `smtp-login` credential test reaches kn-notify's `POST /internal/notify/credential-tests` there;
-  an explicit `KN_NOTIFY_INTERNAL_URL` (kn-core and kn-identity both declare it, for split) is
-  refused (`78`). Core's capability route `POST /internal/vault/capabilities/notify.smtp/reads`
+  exits `78`, reported once). Core's `smtp-login` credential test is a native call of kn-notify's
+  `POST /modules/kn-notify/credential-tests/smtp-login` there (spec p4/07 C23). Core's capability route `POST /internal/vault/capabilities/notify.smtp/reads`
   (C14), which kn-notify calls per delivery attempt, is on the same loopback listener behind
   `KN_INTERNAL_TOKEN`; the edge never forwards `/internal/**`
   (`kn/tests/notify.rs › notify_reads_its_smtp_credential_through_the_loopback_listener`: a
@@ -84,7 +100,12 @@ spec p1/10) runs the edge in front of core and identity:
   NATS subscriptions, tenants, route table, JWKS, revocation view, route policies, PROXY
   settings). Core's include `module registry seed` (spec p4/01 C23): not done until every version
   of the distribution's module seed is in the platform registry with equal digests, and it names
-  `kn migrate` until then (`kn/tests/process.rs › serve_waits_for_the_module_seed`). `kn::serve`'s tests check the edge's internal calls are served on the loopback
+  `kn migrate` until then (`kn/tests/process.rs › serve_waits_for_the_module_seed`). kn-notify's
+  startup task of the same name (kn-core's `module_seed::version_check`, spec p4/07 C27) waits the
+  same way for kn-notify's own version, which `seed-notify-module` registers. Every process that
+  builds the registry reads the registry's distribution versions once at startup
+  (`kn_core::module_seed::load_distribution`, spec p4/07 C28, D7): a kn-notify package change
+  needs a restart. `kn::serve`'s tests check the edge's internal calls are served on the loopback
   listener and its tasks are registered; `kn/tests/listeners.rs` checks all three listeners
   report the process's readiness and that the health listener serves nothing else.
 
@@ -97,9 +118,13 @@ packages' platform content; it replaced `load-system-module-packages`), `edge-ro
 `edge-route-policies`, `reconcile-collection-tables`,
 `warn-tenants-on-edge-segments`, `warn-ui-routes-on-reserved-segments` (spec p4/06 C9: a
 `ui-routes` row under a reserved first segment) and `warn-response-headers-without-module-profile`
-(C11: a stored `edge.response-headers` without the `module` profile), which only warn, and
-`enqueue-search-reindex`, then identity's
-`provision-identity-buckets`), reading only the
+(C11: a stored `edge.response-headers` without the `module` profile),
+`warn-response-headers-without-isolated-ui-profile` and `warn-shell-profile-without-frame-src`
+(spec p4/14 C6, C8), which only warn, and `enqueue-search-reindex`, then identity's
+`provision-identity-buckets`, then kn-notify's `provision-notify-stream` and `seed-notify-module`
+(spec p4/07 C27: kn-notify registers its own module version, `origin: distribution`, with its
+platform content and its tenant content, through kn-core's `module_seed::register`; kn-core no
+longer carries kn-notify's package; `kn::tests::steps_end_with_notify_registering_its_own_version`)), reading only the
 `DATABASE_*` and `NATS_*` values through `kn_core::migrate::run`. A service with a schema joins
 both lists, and its `service()` gets `kn::MIGRATE_COMMAND`, so a schema that is behind logs "run
 `kn migrate`". `provision-streams` also creates the revocation bucket `KN_REVOCATIONS` (spec p1/10,

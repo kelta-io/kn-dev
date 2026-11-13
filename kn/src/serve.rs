@@ -5,11 +5,13 @@
 //!   `KN_EDGE_HEALTH_PORT` when set).
 //! - Core, Identity and Notify serve one loopback listener on an ephemeral port ([`LOOPBACK`]), which
 //!   only the edge calls. `main()` hands its bound address to the edge as the `kn-core` and
-//!   `kn-identity` and `kn-notify` upstreams (routes and internal API), to Identity/Notify as Core's address unless
-//!   `KN_CORE_URL` is set, and to Core and Identity as Notify's internal address (core's
-//!   `smtp-login` credential test, spec p3/05 C17). Core's vault capability route
-//!   (`/internal/vault/**`, C14) and Notify's credential-test route are internal routes of that
-//!   listener; the edge never forwards `/internal/**`.
+//!   `kn-identity` and `kn-notify` upstreams (routes and internal API), to Identity/Notify as Core's
+//!   address unless `KN_CORE_URL` is set (identity's mail goes through core's
+//!   `POST /internal/port-calls` there, spec p4/07 C9, C25), and to Core as kn-notify's native
+//!   address `http://127.0.0.1:<port>/modules/kn-notify` (`KN_NATIVE_MODULE_URLS`, spec p4/07 C16:
+//!   its action, job, port and `smtp-login` credential test are signed native calls, C15). Core's
+//!   vault capability route (`/internal/vault/**`, spec p3/05 C14) is an internal route of that
+//!   listener; the edge never forwards `/internal/**` or `/modules/**`.
 //! - Core's outbound TLS roots (`KN_TLS_EXTRA_CA_FILE`, spec p3/05 C18) are read once here.
 //! - The edge's signing key is the key the in-process `Kn-Assertion` verifiers trust: its public
 //!   half goes into the bootstrap's `assertion_public_keys`, so `KN_ASSERTION_PUBLIC_KEYS` may be
@@ -86,24 +88,27 @@ impl ServeConfig {
         if !self.core_url_set {
             identity.core_url = loopback.url().clone();
         }
-        // Identity reaches Notify on the same loopback listener; `KN_NOTIFY_INTERNAL_URL` is refused.
-        identity.notify_internal_url = loopback.url().clone();
         identity
     }
 
-    /// Core's outbound values: its TLS roots, Notify's internal routes on the loopback listener
-    /// (spec p3/05 C17), and identity's `POST /internal/oauth2/token` there too, for the
-    /// principal tokens of module calls, with the issuer base their grants' `aud` names (spec
-    /// p4/02 C22). `KN_IDENTITY_INTERNAL_URL` is refused.
-    fn outbound_on(&self, loopback: &UpstreamUrl) -> kn_core::config::Outbound {
-        kn_core::config::Outbound {
+    /// Core's outbound values: its TLS roots, kn-notify's native address on the loopback listener
+    /// (spec p4/07 C16: `{loopback}/modules/kn-notify`, where kn-notify's module routes join the
+    /// listener), and identity's `POST /internal/oauth2/token` there too, for the principal tokens
+    /// of module calls, with the issuer base their grants' `aud` names (spec p4/02 C22). An
+    /// explicit `KN_NATIVE_MODULE_URLS` or `KN_IDENTITY_INTERNAL_URL` is refused.
+    fn outbound_on(&self, loopback: &UpstreamUrl) -> Result<kn_core::config::Outbound, BoxError> {
+        let notify = loopback.url().join(kn_notify::module_calls::BASE_PATH)?;
+        Ok(kn_core::config::Outbound {
             egress_roots: Arc::clone(&self.egress_roots),
-            notify_internal_url: Some(loopback.url().clone()),
+            native_modules: kn_core::config::native_modules_from(Some(&format!(
+                "{}={notify}",
+                kn_notify::package::MODULE_ID
+            )))?,
             principal_tokens: Some(kn_core::config::PrincipalTokens {
                 identity_internal_url: loopback.url().clone(),
                 issuer_base: self.identity.issuer.as_str().to_owned(),
             }),
-        }
+        })
     }
 
     /// What [`services`] hands `kn_core::service` as its outbound values when the loopback
@@ -114,7 +119,7 @@ impl ServeConfig {
     ///
     /// `loopback` does not make an upstream URL.
     pub fn core_outbound(&self, loopback: SocketAddr) -> Result<kn_core::config::Outbound, BoxError> {
-        Ok(self.outbound_on(&UpstreamUrl::parse(&format!("http://{loopback}"))?))
+        self.outbound_on(&UpstreamUrl::parse(&format!("http://{loopback}"))?)
     }
 
     /// Notify's Core address uses the same explicit override or shared loopback as Identity.
@@ -171,13 +176,14 @@ where
     let core_url_set = raw(&all, kn_identity::config::CORE_URL).is_some();
 
     let mut edge = EdgeConfig::from_vars(&all, EdgeTopology::AllInOne);
-    // The edge reaches identity in process, and so does core's principal-token client (spec p4/02
-    // C22): an address for it would be silently ignored.
+    // The edge reaches identity and notify in process, core's principal-token client reaches
+    // identity there (spec p4/02 C22) and core's native calls reach kn-notify there (spec p4/07
+    // C16): an address for any of them would be silently ignored.
     let ignored: Vec<ConfigError> = [
         kn_edge_core::bootstrap::IDENTITY_URL,
         kn_edge_core::bootstrap::IDENTITY_INTERNAL_URL,
         kn_edge_core::bootstrap::NOTIFY_URL,
-        kn_core::config::NOTIFY_INTERNAL_URL,
+        kn_core::config::NATIVE_MODULE_URLS,
     ]
     .into_iter()
     .filter(|name| raw(&all, name).is_some())
@@ -229,13 +235,8 @@ where
     // A placeholder that only satisfies the reader: `services` sets core's real address, the
     // loopback listener, unless KN_CORE_URL is set.
     let placeholder = Url::parse(&format!("http://{}", LOOPBACK.ip())).ok();
-    let identity = IdentityConfig::from_vars(&all, Topology::AllInOne, port, placeholder.clone(), placeholder.clone());
+    let identity = IdentityConfig::from_vars(&all, Topology::AllInOne, port, placeholder.clone());
     let notify = kn_notify::config::Config::from_vars(&all, kn_notify::config::Topology::AllInOne, port, placeholder);
-    // `KN_NOTIFY_INTERNAL_URL` is refused above (the edge's list); Identity does not repeat it.
-    let identity = identity.map_err(|mut errors| {
-        errors.0.retain(|e| e.variable != kn_core::config::NOTIFY_INTERNAL_URL);
-        errors
-    });
     // Core and Notify both read `KN_TLS_EXTRA_CA_FILE` (kn-egress's declaration); Core reports it.
     let notify = notify.map_err(|mut errors| {
         errors.0.retain(|e| e.variable != kn_core::config::EXTRA_CA_FILE);
@@ -331,7 +332,7 @@ pub fn services(config: &ServeConfig, listeners: Listeners) -> Result<Vec<Servic
     let loopback = UpstreamUrl::parse(&format!("http://{}", listeners.loopback))?;
     let identity = config.identity_on(&loopback);
     let notify = config.notify_on(&loopback);
-    let outbound = config.outbound_on(&loopback);
+    let outbound = config.outbound_on(&loopback)?;
     let edge_config = config.edge_on(&loopback);
     let edge = Edge::from_config(&edge_config)?;
     // The in-process verifiers trust the key this edge signs with (config_from put it there).
@@ -550,14 +551,16 @@ pub(crate) mod tests {
         }
     }
 
-    /// Spec p1/10 → Bootstrap config: `kn serve` reads no upstream address of kn-identity; one
-    /// that is set would be ignored, so it is refused.
+    /// Spec p1/10 → Bootstrap config: `kn serve` reads no upstream address of kn-identity or
+    /// kn-notify; one that is set would be ignored, so it is refused. `KN_NOTIFY_INTERNAL_URL` is
+    /// declared by no service any more (spec p4/07 C16, C25): an unknown `KN_*` name.
     #[test]
     fn identity_addresses_are_refused() {
         for name in [
             kn_edge_core::bootstrap::IDENTITY_URL,
             kn_edge_core::bootstrap::IDENTITY_INTERNAL_URL,
             kn_edge_core::bootstrap::NOTIFY_URL,
+            kn_core::config::NATIVE_MODULE_URLS,
             "KN_NOTIFY_INTERNAL_URL",
         ] {
             let mut vars = serve_vars();
@@ -601,6 +604,36 @@ pub(crate) mod tests {
         );
     }
 
+    /// Spec p4/07 C16: core reaches kn-notify, the one native module `kn` composes, at its module
+    /// routes on the loopback listener; an explicit `KN_NATIVE_MODULE_URLS` would be ignored, so it
+    /// is refused (exit `78`), naming the variable and never its value.
+    #[test]
+    fn native_module_urls_are_the_loopback_and_explicit_is_refused() {
+        let config = config_from(serve_vars()).unwrap();
+        let outbound = config.outbound_on(&loopback()).unwrap();
+        assert_eq!(outbound.native_modules.ids().collect::<Vec<_>>(), ["kn-notify"]);
+        assert_eq!(
+            outbound.native_modules.get("kn-notify"),
+            Some("http://127.0.0.1:41000/modules/kn-notify")
+        );
+        assert_eq!(
+            config
+                .core_outbound("127.0.0.1:41000".parse().unwrap())
+                .unwrap()
+                .native_modules,
+            outbound.native_modules
+        );
+
+        let mut vars = serve_vars();
+        vars.push((
+            kn_core::config::NATIVE_MODULE_URLS,
+            "kn-notify=http://sekrit.example.test:8081/modules/kn-notify".to_owned(),
+        ));
+        let problems = config_from(vars).unwrap_err();
+        assert_eq!(variables(&problems), [kn_core::config::NATIVE_MODULE_URLS]);
+        assert!(!format!("{problems:?}").contains("sekrit"), "a value was printed");
+    }
+
     #[test]
     fn the_loopback_listener_is_loopback_only() {
         assert!(LOOPBACK.ip().is_loopback());
@@ -609,7 +642,9 @@ pub(crate) mod tests {
 
     /// Rule 7: the public listener has no axum route of its own (the edge's routes are registry
     /// data), and the loopback listener serves every internal call the edge makes (spec p1/10 →
-    /// Internal calls) next to core's and identity's routes.
+    /// Internal calls) next to core's and identity's routes: core's port broker for identity's
+    /// mail and the module-call JWKS kn-notify verifies with (spec p4/07 C9, C18), and kn-notify's
+    /// module routes, core's native address (C24). kn-notify serves no `/internal/**` route.
     #[tokio::test]
     async fn the_loopback_listener_serves_the_edges_internal_calls() {
         let services = wired_services();
@@ -629,9 +664,23 @@ pub(crate) mod tests {
             "GET /internal/edge-route-policies",
             "GET /internal/principals/{tenantId}/{userId}",
             "GET /internal/jwks",
-            "POST /internal/notify/send",
+            "POST /internal/port-calls",
+            "GET /internal/modules/module-call-jwks",
+            "GET /modules/kn-notify/health",
+            "POST /modules/kn-notify/actions/email",
+            "POST /modules/kn-notify/jobs/email-log.retention",
+            "POST /modules/kn-notify/ports/kn-notify.send/send",
+            "POST /modules/kn-notify/credential-tests/smtp-login",
         ] {
             assert!(table.iter().any(|r| r == call), "{call} is not served: {table:?}");
+        }
+        for gone in [
+            "POST /internal/notify/send",
+            "POST /internal/flow-tools/calls",
+            "POST /internal/jobs/runs",
+            "POST /internal/notify/credential-tests",
+        ] {
+            assert!(!table.iter().any(|r| r == gone), "{gone} is still served");
         }
     }
 

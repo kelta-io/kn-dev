@@ -211,7 +211,15 @@ impl Serve {
             .unwrap()
             .success();
         assert!(ok, "kill -TERM failed");
-        assert_eq!(child.wait().unwrap().code(), Some(0));
+        let code = child.wait().unwrap().code();
+        if code != Some(0) {
+            self.seen.extend(self.logged.try_iter());
+            let tail = self.seen.len().saturating_sub(40);
+            panic!(
+                "serve exited {code:?} on SIGTERM; its last lines:\n{}",
+                self.seen[tail..].join("\n")
+            );
+        }
     }
 }
 

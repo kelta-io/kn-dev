@@ -36,7 +36,12 @@ export const RETENTION: readonly RetentionType[] = (
     { type: 'core.audit.retention', row: 'audit-retention', dryRun: 'audit.retention.dry-run' },
     { type: 'core.pats.retention', row: 'pats-retention', dryRun: 'pat.retention.dry-run' },
     { type: 'core.quota-usage.retention', row: 'quota-usage-retention', dryRun: 'quota.retention.dry-run' },
-    { type: 'notify.email-log.retention', row: 'email-log-retention', dryRun: 'notify.log-retention.dry-run' },
+    {
+      // Spec p4/07 C21: the job type is in kn-notify's namespace once the stack has built p4/07.
+      type: sliceBuilt('p4/07') ? 'kn-notify.email-log.retention' : 'notify.email-log.retention',
+      row: 'email-log-retention',
+      dryRun: 'notify.log-retention.dry-run',
+    },
   ] satisfies RetentionType[]
 ).filter((entry: RetentionType) => entry.needs === undefined || sliceBuilt(entry.needs));
 

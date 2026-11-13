@@ -40,7 +40,9 @@ tenant (`email_template` rows with a `template_key`, 6 tenants, 29 rows). Every 
 - **The public API** `POST /api/notify/email-messages` (send) and `GET /api/notify/email-messages`
   (the log), JSON:API through `kn-jsonapi`.
 - **The `notify.send` port**: `POST /internal/notify/send`, the one way a service sends mail
-  (slice 17's invites and resets first, Phase 3's flows next).
+  (slice 17's invites and resets first, Phase 3's flows next). Replaced by spec
+  [p4/07](../p4/07-ports-notify.md) C22, C24, C25: the port is `kn-notify.send`, called through
+  core's broker as a signed native call, and the internal route goes.
 - **Mailpit** in every stack (`compose/infra.yaml`) and on staging; the gate reads it.
 
 It moves no gate suite of its own: its cases join `acceptance/platform/` (`tests/email.spec.ts`,

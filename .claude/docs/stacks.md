@@ -112,8 +112,8 @@ p1/10; the test edge of spec p1/09a §6 is retired).
 - **The shell's origin** (spec p1/11 X4): after first access, `ADMIN_PASSWORD=<the admin's new
   password> scripts/stack-origin.sh` (with the stack's `KN_DEV_HTTP_PORT`) adds the stack origin
   to the SPA client and `identity.cors.allowed-origins`, as on the dev stack (above).
-- Only this override and the split one (`compose.split.test.yaml`) set
-  `KN_IDENTITY_DIRECT_LOGIN_ALLOWED`; `compose.yaml` and `compose.split.yaml`, which installs
+- Only this override and the split ones (`compose.split.test.yaml`, and again
+  `compose.split.p4.test.yaml`, below) set `KN_IDENTITY_DIRECT_LOGIN_ALLOWED`; `compose.yaml` and `compose.split.yaml`, which installs
   copy, never do (spec p1/09a Q8). `kn/tests/compose.rs` checks it, that the edge signs with the
   dev key file and neither file sets `KN_ASSERTION_PUBLIC_KEYS` or another key, that the issuer
   base is under `/auth` on the one published port, that `kn-shell` is in the default stack behind
@@ -134,8 +134,18 @@ Phase 3 adds `compose.split.p3.yaml` (`x-kn-phase: 3`) after the Phase 2 overlay
 C17). It is not in `compose.split.p2.yaml`, since a released Phase 2 kn-core refuses the name.
 Phase 4 adds `compose.split.p4.yaml` (`x-kn-phase: 4`) after it: `kn-core`'s
 `KN_IDENTITY_INTERNAL_URL=http://kn-identity:8081`, the edge's JWKS address, for principal-token
-grants (spec p4/02 C22). A Phase 4 split `kn-core serve` exits `78` without it, and a released
-Phase 3 kn-core refuses it.
+grants (spec p4/02 C22), and `KN_NATIVE_MODULE_URLS=kn-notify=http://kn-notify:8081/modules/kn-notify`,
+kn-notify's module routes on its internal listener, for core's signed native calls (spec p4/07
+C16). A Phase 4 split `kn-core serve` exits `78` without `KN_IDENTITY_INTERNAL_URL`, and a released
+Phase 3 kn-core refuses both. Phase 4's kn-core and kn-identity refuse `KN_NOTIFY_INTERNAL_URL`,
+which `compose.split.p2.yaml` (kn-identity) and `compose.split.p3.yaml` (kn-core) set, and compose
+cannot drop one key an earlier file set: so `compose.split.p4.yaml` restates both services'
+`environment` with `!override` (compose.split.yaml's values, then Phase 4's), and
+`compose.split.p4.test.yaml` sets kn-identity's `KN_IDENTITY_DIRECT_LOGIN_ALLOWED` again. It also
+makes `kn-core` depend on `kn-notify-migrate` (spec p4/07 D7: core reads the registry's
+distribution versions at startup only, so it starts once kn-notify registered its version).
+`kn/tests/compose.rs › phase_four_split_stack_reaches_notify_natively_and_sets_no_notify_internal_url`
+checks the restated values against compose.split.yaml's.
 
 One service per binary, the shape a split install runs (spec p1/12 → The split topology). The
 homelab staging app (homelab-argo `kelta-next-staging/`, spec `specs/ops/homelab-staging.md`) runs

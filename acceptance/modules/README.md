@@ -262,8 +262,9 @@ with `support/module-call.ts`. The requirer calls `POST /api/port-calls` as its 
 token of its `installed` notice (`principalFor`, `callPort`). The slow-provider case relies on the
 operation's own `timeoutMs` (3000). The kn-notify cases make their own templates (`createTemplate`),
 read kn-notify's email log (`messages`, `message`), and the cap case writes and removes the tenant
-value of `notify.modules.max-sends-per-hour`. They typecheck and list; none has run, since slice
-p4/07 is not built. Besides p4/07 they need slices p4/01–p4/04; the isolation case needs
+value of `notify.modules.max-sends-per-hour`. Slice p4/07 is built (kn-core v0.55.0, kn-notify
+v2.0.0, kn-identity v0.8.0), and all 25 passed on a local all-in-one Phase 4 test stack
+(`KN_PHASE=4 KN_SLICES=p4/01,p4/02,p4/03,p4/04,p4/07`, 2026-11-13). Besides p4/07 they need slices p4/01–p4/04; the isolation case needs
 `TENANT_B_*`.
 
 ## Modules pages (slice p4/09)

@@ -756,7 +756,7 @@ fn phase_three_split_core_reaches_notify_internal_listener() {
 fn phase_four_split_core_reaches_identity_internal_listener() {
     let four = load("compose.split.p4.yaml");
     assert_eq!(four["x-kn-phase"], serde_json::json!(4));
-    assert_eq!(services(&four), ["kn-core"]);
+    assert_eq!(services(&four), ["kn-core", "kn-identity"]);
     assert_eq!(
         four["services"]["kn-core"]["environment"]["KN_IDENTITY_INTERNAL_URL"],
         load("compose.split.yaml")["services"]["kn-edge"]["environment"]["KN_IDENTITY_INTERNAL_URL"],
@@ -769,6 +769,85 @@ fn phase_four_split_core_reaches_identity_internal_listener() {
                 .is_none(),
             "{name}: released Phase 1 to 3 kn-core images refuse KN_IDENTITY_INTERNAL_URL"
         );
+    }
+}
+
+/// Spec p4/07 C16, C25, D7: Phase 4's split kn-core and kn-identity refuse `KN_NOTIFY_INTERNAL_URL`,
+/// which the Phase 2 and 3 overlays set. `compose.split.p4.yaml` restates both services'
+/// `environment` with `!override` (compose cannot drop one key): every value is
+/// `compose.split.yaml`'s, kn-core adds only `KN_IDENTITY_INTERNAL_URL` and kn-notify's native
+/// address on kn-notify's internal listener, and no service of the Phase 4 split stack sets
+/// `KN_NOTIFY_INTERNAL_URL`. The values the override drops from the test overlays before it come
+/// back in `compose.split.p4.test.yaml`. Core starts once kn-notify's migrate registered its
+/// version, since core reads the registry's distribution versions at startup only.
+#[test]
+fn phase_four_split_stack_reaches_notify_natively_and_sets_no_notify_internal_url() {
+    const NOTIFY_INTERNAL_URL: &str = "KN_NOTIFY_INTERNAL_URL";
+    const NATIVE_MODULE_URLS: &str = "KN_NATIVE_MODULE_URLS";
+    let released = load("compose.split.yaml");
+    let two = load("compose.split.p2.yaml");
+    let four = load("compose.split.p4.yaml");
+    let text = std::fs::read_to_string(root().join("compose.split.p4.yaml")).unwrap();
+    for (service, added) in [
+        ("kn-core", vec!["KN_IDENTITY_INTERNAL_URL", NATIVE_MODULE_URLS]),
+        ("kn-identity", Vec::new()),
+    ] {
+        let base = released["services"][service]["environment"].as_object().unwrap();
+        let mut restated = four["services"][service]["environment"].as_object().unwrap().clone();
+        for name in &added {
+            assert!(restated.remove(*name).is_some(), "{service}: {name} is Phase 4's");
+        }
+        assert_eq!(
+            &restated, base,
+            "{service}: compose.split.p4.yaml restates compose.split.yaml's environment, no more"
+        );
+    }
+    assert_eq!(
+        text.matches("    environment: !override\n").count(),
+        2,
+        "kn-core's and kn-identity's environment are each an !override"
+    );
+    assert_eq!(
+        four["services"]["kn-core"]["environment"][NATIVE_MODULE_URLS],
+        format!(
+            "kn-notify=http://kn-notify:{}/modules/kn-notify",
+            two["services"]["kn-notify"]["environment"]["KN_NOTIFY_INTERNAL_PORT"]
+                .as_str()
+                .unwrap()
+        ),
+        "core calls kn-notify's module routes on its internal listener"
+    );
+    assert_eq!(
+        four["services"]["kn-core"]["depends_on"]["kn-notify-migrate"]["condition"], "service_completed_successfully",
+        "D7: core starts after kn-notify registered its version"
+    );
+    // The test overlay restores what the override drops from compose.split.test.yaml.
+    let test = load("compose.split.test.yaml");
+    let four_test = load("compose.split.p4.test.yaml");
+    assert_eq!(
+        four_test["services"]["kn-identity"]["environment"], test["services"]["kn-identity"]["environment"],
+        "compose.split.p4.test.yaml sets kn-identity's test values again, no more"
+    );
+    // No Phase 4 file layered after compose.split.p4.yaml sets the name again, and only the
+    // Phase 2 and 3 overlays before it set it.
+    for name in compose_files() {
+        let set = settings_of(&load(&name), NOTIFY_INTERNAL_URL);
+        let expected: &[&str] = match name.as_str() {
+            "compose.split.p2.yaml" => &["services.kn-identity.environment.KN_NOTIFY_INTERNAL_URL"],
+            "compose.split.p3.yaml" => &["services.kn-core.environment.KN_NOTIFY_INTERNAL_URL"],
+            _ => &[],
+        };
+        assert_eq!(
+            set.iter().map(|(path, _)| path.as_str()).collect::<Vec<_>>(),
+            expected,
+            "{name} sets {NOTIFY_INTERNAL_URL}"
+        );
+        if name != "compose.split.p4.yaml" {
+            assert!(
+                settings_of(&load(&name), NATIVE_MODULE_URLS).is_empty(),
+                "{name}: only compose.split.p4.yaml sets {NATIVE_MODULE_URLS}; kn serve refuses it"
+            );
+        }
     }
 }
 
@@ -1162,7 +1241,14 @@ fn phase_four_test_overlays_trust_the_bundle_and_resolve_the_fixture() {
             [BILLING_FILE],
             "{overlay} includes kn-billing's overlay alone"
         );
-        assert_eq!(services(&file), [core], "{overlay} changes only {core}");
+        // compose.split.p4.yaml's `!override` of kn-identity's environment drops the split test
+        // overlay's direct login, which compose.split.p4.test.yaml sets again (spec p4/07 C16).
+        let expected: &[&str] = if core == "kn" {
+            &["kn"]
+        } else {
+            &["kn-core", "kn-identity"]
+        };
+        assert_eq!(services(&file), expected, "{overlay} changes only {expected:?}");
         let target = env(&file, core, EXTRA_CA_FILE);
         let source = stand_in_ca_config(overlay, &file, core);
         assert_eq!(

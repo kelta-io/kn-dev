@@ -1,6 +1,13 @@
 # P4.07 — Ports between modules, and kn-notify on module v2
 
-> **Status:** 🟡 Spec reviewed (Craig, 2026-11-11: "Auto-approve everything"; drafted 2026-11-12).
+> **Status:** ✅ Built 2026-11-13: kelta-io/kn-protocol#202, #214 and #217 (the contracts, the port
+> settings, `package.v1`); kelta-io/kn-sdk-rust#81 (v0.32.0: `kn-jose`'s native base, the
+> platform-scope credential test and system calls); kelta-io/kn-core#240, #241, #246, #249 and #250,
+> released in kn-core v0.55.0; kn-notify v2.0.0, kn-identity v0.8.0 and kn-edge v0.9.2; `kn` on them
+> in kn-dev (kelta-io/kn-dev#561). Not yet pinned in `distribution.yaml`. The black-box cases
+> passed on a local all-in-one Phase 4 test stack built from that PR (2026-11-13): `ports.spec.ts`'
+> 25, and `acceptance/automation`'s email-step (12) and retention (10) cases. §9 → As built.
+> Spec reviewed (Craig, 2026-11-11: "Auto-approve everything"; drafted 2026-11-12).
 > Not a security slice in the README's list, but its code PRs touch security paths: kn-core
 > `crates/core-modules/` (the port broker `ports`, the native transport `native` and its signing, the
 > `provides` contributor), `crates/kn-core/src/edge/internal.rs` (C9's handler, which decides who is
@@ -15,7 +22,8 @@
 > the dispositions are in §9.
 > **Repos:** kn-protocol, kn-core, kn-notify, kn-identity, kn-sdk-rust (`kn-jose` native base
 > URLs), kn-dev (`kn/`, the compose files, `acceptance/modules/`) · **Extractor session:** the
-> p4/07 extractor session, 2026-11-12 · **Implementer session:** —
+> p4/07 extractor session, 2026-11-12 · **Implementer session:** the p4/07 implementer session,
+> 2026-11-12 to 2026-11-13
 > **Reference:** `kelta-io/kelta` at `a80f13e`. Trust the code at that SHA over any doc. It shows
 > the jobs, not the shapes: Java compatibility is dropped (Craig, 2026-11-02).
 
@@ -360,6 +368,90 @@ Every finding is accepted and fixed in this PR:
 | 13 | minor: the UUIDv5 namespace is not a UUID | C11 gives `5fe5ef97-380a-4c88-8200-b3f11752057a`, in kn-protocol with vectors |
 | 14 | minor: the upgrade case checks only the code | It asserts `meta.dependants` and covers the lowered version |
 | 15 | minor: trust decisions outside rule 10's paths | The status line and §8 name C9's handler, `kn-jose`'s `system_call` and kn-notify's `ports.rs` |
+
+### As built (2026-11-13)
+
+What the build changed or left, each with its reason. Where a rule above and a note here differ,
+the note is the build.
+
+- **The system call's audience is fixed** (C9): `aud` is `kn-internal://kn-core/internal/port-calls`
+  (kn-jose `system_call::AUDIENCE`), not core's internal base URL, so kn-identity signs the same call
+  whatever address it reaches core at (the loopback listener in `kn serve`, `KN_CORE_URL` in split).
+  The header is `Kn-System-Call`, an RS256 JWT (`typ` `kn-system-call+jwt`) of identity's ring.
+- **The C9 route lives in `kn_core::internal`** (`crates/kn-core/src/internal.rs`), not in
+  `crates/kn-core/src/edge/internal.rs`; CLAUDE.md rule 10 and kn-core's CODEOWNERS name it.
+- **The replay guard is per process** (C9): a `jti` is held in a TTL map of the replica that
+  verified it. A replay to another replica within the call's lifetime (at most 60 s) is not
+  refused by the guard; the body digest, the short lifetime and kn-notify's dedupe on the call's
+  idempotency key bound it.
+- **Identity's keys are read on demand** (C9): core reads kn-identity's JWKS at the first system
+  call, then again on an unknown `kid`, at most once per 10 s, one fetch at a time.
+- **D7 is the choice** (C28): distribution content is read at startup only. Every process that
+  builds the system collection registry calls `kn_core::module_seed::load_distribution` first:
+  serve, `migrate`, `protection`, `config`, `ui`, kn-identity's bootstrap, and kn-notify's migrate
+  and serve. `load_distribution` runs its connect, read and close under one 20 s deadline (the pool's
+  acquire timeout, kelta-io/kn-core#250); a database that does not answer leaves core's compiled
+  index, and serve's `module registry seed` then waits for a restart if the registry holds modules
+  outside it. A kn-notify package change needs core's replicas restarted. The split stack orders
+  `kn-core` after `kn-notify-migrate` (`compose.split.p4.yaml`). So a `kn serve` started on an
+  empty schema needs a restart after `kn migrate`: `kn/tests/process.rs ›
+  serve_names_kn_migrate_until_migrated` restarts it (spec p1/02 R13, C16 still hold: 503 and
+  "run `kn migrate`" before, 200 after). Its `module registry seed` names the restart ("restart it
+  once `kn migrate` has run") only when it rechecks after migrate registered kn-notify: core's
+  check can pass between migrate's `seed-module-registry` and `seed-notify-module` (seen in CI),
+  and then that process turns ready without kn-notify's content. A kn-core follow-up: the check
+  should also wait for the modules that the distribution's own seeders register.
+- **Native calls need the module issuer** (C15, spec p4/02 C8): core signs a native call with
+  `iss` = `{platform.public-base-url}/api/modules`, so while that setting is blank every native
+  call fails with `MODULE_SIGNING_UNAVAILABLE`: kn-identity's mail (retried until the setting is
+  set), the `kn-notify.email` action, kn-notify's jobs and the `smtp-login` credential test (503).
+  The stacks set it in `scripts/stack-origin.sh`, and each `kn/tests/notify.rs` case sets it.
+- **`register` lives in `kn_core::module_seed`**, not in `core_modules::seed` (C27), because it
+  writes through core's loader, outbox and edge steps. It is not one `PlatformTx`: the checks read
+  the registry in their own read, and the content, the edge files and last the `module_version` row
+  are written in turn, each with its config event. The row is written last, so a stored row means
+  its content is there, and a rerun writes nothing.
+- **Outside seeders install tenant content** (C27): a seeder outside core's index (kn-notify's
+  `seed-notify-module`) installs the distribution set into every tenant after its row is stored, as
+  core's `load-core-metadata-package` does, since that step ran before it.
+- **Native async actions are refused** (C14): a `runtime: native` action answers synchronously; a
+  native module has no principal to complete a task with.
+- **C23 is checked at call time**: a credential type owned by `module:<id>` is tested by a native
+  call of its owner, admitted when a non-withdrawn distribution version of the owner declares a
+  native capability and the owner has an address in this process; otherwise the test answers `503`
+  and records nothing (kn-core `crates/kn-core/src/vault/native.rs`). Storing a `testable` type is
+  not where the owner is checked.
+- **The C16 warning repeats at each startup**: the startup task `module registry seed` warns about
+  each `KN_NATIVE_MODULE_URLS` id that no non-withdrawn distribution version declares a native
+  capability for, once per process.
+- **Leftovers still name kn-notify**: the vault capability `notify.smtp`, kn-notify's settings
+  (`notify.*`) and its credential type `smtp-login` keep their names; they are data owned by
+  `module:kn-notify`, and C30 lists what goes.
+- **kn-notify's package is also a test fixture in kn-core** (`tests/fixtures/modules/kn-notify/`), so
+  core's tests of a seeder outside its index, the native transport and the credential test run
+  without kn-notify. No kn-core source names kn-notify (C27).
+- **kn-identity's test of a pending version-1 intent** is
+  `kn_identity::delivery::crypto::tests::a_pending_v1_intent_is_sent_as_v2`, beside the envelope it
+  opens, not in `delivery::notify::tests`.
+- **The Phase 4 split stack drops `KN_NOTIFY_INTERNAL_URL` with `!override`** (C16): a `!reset` of
+  the one key does not hold across compose's chain of override files (checked on Compose 2.29), so
+  `compose.split.p4.yaml` restates kn-core's and kn-identity's whole `environment`, and
+  `compose.split.p4.test.yaml` sets kn-identity's `KN_IDENTITY_DIRECT_LOGIN_ALLOWED` again, since
+  the override drops `compose.split.test.yaml`'s value. `kn/tests/compose.rs ›
+  phase_four_split_stack_reaches_notify_natively_and_sets_no_notify_internal_url` checks every
+  restated value against `compose.split.yaml`'s.
+- **`kn/tests/notify.rs › identity_mail_goes_through_core_to_notify`** checks two sends: the
+  password-changed notice kn-identity itself sends when the admin redeems the claim link, and a
+  system call the test signs with the stack's identity key (`JWK_SET`) as kn-identity's delivery
+  client does, which reaches the SMTP sink once, answers the first message on a repeated
+  idempotency key, and is refused without the call, with another body's call and on a replayed
+  `jti`. Since kn-identity's own notices now reach each case's SMTP server, the `notify.rs` sinks
+  run on a thread of their own (a sink on the test's runtime stalled `kn serve`'s shutdown while
+  kn-notify was mid-delivery) and each case reads the message with its own subject.
+- **A case fixed on its first run** (2026-11-13, local all-in-one Phase 4 test stack):
+  `acceptance/modules/tests/ports.spec.ts › a module sends mail through kn-notify.send, logged as
+  its own` sent the recipient's address as part of its `idempotencyKey`, and C8's pattern has no
+  `@` (core answered `400 pattern`, as it should). The case now uses the address's local part.
 
 ## Annex A — kn-notify's manifest (`2.0.0`)
 
