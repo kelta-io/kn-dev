@@ -16,16 +16,35 @@ const STUB: &[u8] = include_bytes!("../../../../core-wasm/wit/vectors/kn-extensi
 const PROBE: &[u8] = include_bytes!("../../../../core-wasm/tests/probe.wasm");
 const WORLD: &str = "kn:extension/write@1.0.0";
 
+/// `call` until it is not `503`: a client retries a busy answer, which is what a request right
+/// after a change of the authorization bundle (an install, a new collection) may get.
+async fn unbusy<F, Fut>(mut call: F) -> (StatusCode, Value)
+where
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = (StatusCode, Value)>,
+{
+    let mut answer = (StatusCode::SERVICE_UNAVAILABLE, Value::Null);
+    for _ in 0..50 {
+        answer = call().await;
+        if answer.0 != StatusCode::SERVICE_UNAVAILABLE {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    answer
+}
+
 /// A user collection of tenant `b` with STRING fields `name`, `note` and `code`, and history.
 async fn scratch(h: &Harness, name: &str) -> String {
-    let (status, body) = h
-        .post(
+    let (status, body) = unbusy(|| {
+        h.post(
             &h.b,
             h.b.admin,
             "collections",
             json!({"name": name, "displayName": name, "trackHistory": true}),
         )
-        .await;
+    })
+    .await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
     let collection = body["data"]["id"].as_str().unwrap().to_owned();
     for field in ["name", "note", "code"] {
@@ -37,15 +56,8 @@ async fn scratch(h: &Harness, name: &str) -> String {
 async fn add_field(h: &Harness, collection: &str, attributes: Value) -> String {
     let field = json!({"data": {"type": "fields", "attributes": attributes,
         "relationships": {"collectionId": {"data": {"type": "collections", "id": collection}}}}});
-    let (status, body) = h
-        .call(
-            Method::POST,
-            &api_path(&h.b, "fields"),
-            &h.b,
-            Some(h.b.admin),
-            Some(field),
-        )
-        .await;
+    let path = api_path(&h.b, "fields");
+    let (status, body) = unbusy(|| h.call(Method::POST, &path, &h.b, Some(h.b.admin), Some(field.clone()))).await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
     body["data"]["id"].as_str().unwrap().to_owned()
 }

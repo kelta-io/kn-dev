@@ -696,11 +696,17 @@ impl Gate for RecordGate {
         })
     }
 
-    fn definition_refused(&self, caller: &RecordCaller, change: &core_api::field_gate::DefinitionChange<'_>) -> bool {
+    fn definition_refused(
+        &self,
+        caller: &RecordCaller,
+        change: &core_api::field_gate::DefinitionChange<'_>,
+    ) -> Result<bool, ApiError> {
         let (Some(authorization), RecordCaller::User(principal)) = (&self.authorization, caller) else {
-            return false;
+            return Ok(false);
         };
-        authorization.definition_refused(principal, change.collection, change.id, change.sent)
+        authorization
+            .definition_refused(principal, change.collection, change.id, change.sent)
+            .ok_or_else(|| ApiError::busy("authorization snapshot unavailable"))
     }
 
     fn holds(&self, caller: &RecordCaller, permission: &str) -> bool {

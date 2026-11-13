@@ -733,16 +733,27 @@ impl<'a> Stage<'a> {
         if fields.is_empty() {
             return Ok(Ok(fields));
         }
-        let writable = match self.scoped(tx).await {
-            Some(scoped) => {
-                record_tools::principal_writes(self.records, self.tenant, binding.principal, tx, &scoped, create)
-                    .await
-                    .ok()
-                    .flatten()
-                    .unwrap_or_default()
-            }
-            None => Default::default(),
+        // What the principal may write is read from the bundle. A bundle that is being rebuilt, or
+        // a collection that does not resolve now, is no "may not": the write is unavailable
+        // (`503`), not `invalid-change` (`422`, the same way on every retry).
+        let unavailable = || module_ref(binding).unavailable(reason::UNAVAILABLE);
+        let Some(scoped) = self.scoped(tx).await else {
+            return Err(unavailable().into());
         };
+        let writable =
+            match record_tools::principal_writes(self.records, self.tenant, binding.principal, tx, &scoped, create)
+                .await
+            {
+                Ok(found) => found.unwrap_or_default(),
+                Err(error) => {
+                    tracing::warn!(
+                        status = error.status().as_u16(),
+                        code = error.code(),
+                        "a module principal's write grants could not be read"
+                    );
+                    return Err(unavailable().into());
+                }
+            };
         let mut coerced = Map::new();
         for (name, value) in fields {
             let allowed = binding.spec.writes.contains(&name)

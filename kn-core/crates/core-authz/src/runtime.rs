@@ -1101,55 +1101,56 @@ impl TenantAuthorization {
     }
 
     /// Whether a definition write would touch what the bundle removed from this caller's view
-    /// (spec p2/24 §6). The governance tier is never refused. Fails closed while no bundle is
-    /// usable, though the request's access stage has just used one.
+    /// (spec p2/24 §6). The governance tier is never refused. `None` while no bundle is usable:
+    /// the request's access stage used one a moment ago, and the revision has moved since, so the
+    /// answer is not a refusal but a request to try again (`503`), never `403`: a caller who is
+    /// allowed must not be told otherwise by a bundle that is only being rebuilt (found by kn-dev
+    /// spec p4/11's tests: a module install advances the revision, and the next write raced it).
     pub fn definition_refused(
         &self,
         principal: &Principal,
         collection: &str,
         id: Option<&str>,
         sent: Option<&core_metadata::store::Record>,
-    ) -> bool {
-        self.snapshots
-            .with_usable(principal.tenant_id, |bundle, _| {
-                let Some(fields) = principal.profile_id.and_then(|id| bundle.fields.profile(id)) else {
-                    return true;
-                };
-                if fields.governance() {
-                    return false;
+    ) -> Option<bool> {
+        self.snapshots.with_usable(principal.tenant_id, |bundle, _| {
+            let Some(fields) = principal.profile_id.and_then(|id| bundle.fields.profile(id)) else {
+                return true;
+            };
+            if fields.governance() {
+                return false;
+            }
+            let served = |id: Uuid| bundle.served.values().find(|(row, _)| *row == id).map(|(_, c)| c);
+            let row = id.and_then(|id| Uuid::try_parse(id).ok());
+            match collection {
+                core_model::kernel::FIELDS => {
+                    let owner = row
+                        .and_then(|row| bundle.input.field_rows.iter().find(|field| field.id == row))
+                        .map(|field| field.collection)
+                        .or_else(|| {
+                            sent.and_then(|sent| sent.get("collectionId"))
+                                .and_then(serde_json::Value::as_str)
+                                .and_then(|id| Uuid::try_parse(id).ok())
+                        })
+                        .and_then(served);
+                    owner.is_some_and(|owner| field_access::dependency_refused(fields, owner, sent))
                 }
-                let served = |id: Uuid| bundle.served.values().find(|(row, _)| *row == id).map(|(_, c)| c);
-                let row = id.and_then(|id| Uuid::try_parse(id).ok());
-                match collection {
-                    core_model::kernel::FIELDS => {
-                        let owner = row
-                            .and_then(|row| bundle.input.field_rows.iter().find(|field| field.id == row))
-                            .map(|field| field.collection)
-                            .or_else(|| {
-                                sent.and_then(|sent| sent.get("collectionId"))
-                                    .and_then(serde_json::Value::as_str)
-                                    .and_then(|id| Uuid::try_parse(id).ok())
-                            })
-                            .and_then(served);
-                        owner.is_some_and(|owner| field_access::dependency_refused(fields, owner, sent))
-                    }
-                    core_model::kernel::COLLECTIONS => row
-                        .and_then(served)
-                        .is_some_and(|target| field_access::keys_refused(fields, target, sent)),
-                    "global-picklists" => {
-                        sent.is_none_or(|sent| sent.contains_key("values"))
-                            && fields.removed_rows().iter().any(|row| {
-                                bundle
-                                    .input
-                                    .fields
-                                    .get(row)
-                                    .is_some_and(|field| field.pointer("/picklist/global").is_some())
-                            })
-                    }
-                    _ => false,
+                core_model::kernel::COLLECTIONS => row
+                    .and_then(served)
+                    .is_some_and(|target| field_access::keys_refused(fields, target, sent)),
+                "global-picklists" => {
+                    sent.is_none_or(|sent| sent.contains_key("values"))
+                        && fields.removed_rows().iter().any(|row| {
+                            bundle
+                                .input
+                                .fields
+                                .get(row)
+                                .is_some_and(|field| field.pointer("/picklist/global").is_some())
+                        })
                 }
-            })
-            .unwrap_or(true)
+                _ => false,
+            }
+        })
     }
 
     /// Current system/object maps and the field map are decisions from this same usable compiled

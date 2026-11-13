@@ -99,3 +99,49 @@ async fn two_core_replicas_close_on_observed_loss_and_recover_to_committed_revok
     }
     assert_eq!(second.stop().await, kn_service::Exit::Clean);
 }
+
+/// Kn-dev spec p4/11 (found by its tests): a definition write's field check, made after the
+/// access stage, found no usable bundle when a revision had just advanced (a module install does
+/// that) and answered it as a refusal: an allowed admin got `403 FORBIDDEN` for a moment. A
+/// bundle that is not usable is no refusal: the answer is `None`, which the record entry serves
+/// as `503 DATABASE_BUSY` and retries within its wait.
+#[sqlx::test(migrations = false)]
+async fn a_bundle_being_rebuilt_is_no_refusal_of_a_definition_write(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let nats = Nats::connect(&h._server.config(), "definition-refused", NatsOptions::default()).unwrap();
+    nats.wait_connected(Duration::from_secs(10)).await.unwrap();
+    let authorization = Arc::new(core_authz::runtime::TenantAuthorization::new(
+        h.db.clone(),
+        (*h.registry).clone(),
+        nats,
+    ));
+    let admin = core_identity_data::me::Principal {
+        tenant_id: h.b.id,
+        user_id: h.b.admin,
+        email: None,
+        user_type: "INTERNAL".into(),
+        status: "ACTIVE".into(),
+        status_changed_at: jiff::Timestamp::UNIX_EPOCH,
+        retired_at: None,
+        profile_id: Some(h.profile(&h.b, "System Administrator").await),
+        profile_name: None,
+        display_name: "Admin".into(),
+        system_permissions: Default::default(),
+        platform_admin: false,
+    };
+    // Never loaded: no usable bundle.
+    assert_eq!(authorization.definition_refused(&admin, "things", None, None), None);
+    authorization.load_all().await.unwrap();
+    assert_eq!(
+        authorization.definition_refused(&admin, "things", None, None),
+        Some(false),
+        "a usable bundle answers: the administrator's profile is the governance tier"
+    );
+    // The revision advances, as a module install's does: the bundle is no longer usable until it
+    // is rebuilt, and nothing may be refused meanwhile.
+    authorization.invalidate(
+        h.b.id,
+        core_authz::snapshot::Generation::new(core_authz::snapshot::MAX_GENERATION as i64).unwrap(),
+    );
+    assert_eq!(authorization.definition_refused(&admin, "things", None, None), None);
+}

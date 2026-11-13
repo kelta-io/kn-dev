@@ -282,9 +282,17 @@ pub trait Gate: Send + Sync + 'static {
     }
 
     /// Whether the caller is outside the governance tier and `change` writes a definition the
-    /// bundle removed from its view (spec p2/24 §6). Framework gates have no field table.
-    fn definition_refused(&self, _caller: &Self::Caller, _change: &crate::field_gate::DefinitionChange<'_>) -> bool {
-        false
+    /// bundle removed from its view (spec p2/24 §6). Framework gates have no field table. `503`
+    /// while the bundle is not usable: a rebuild is no refusal.
+    ///
+    /// # Errors
+    /// `503 DATABASE_BUSY` while no authorization bundle is usable.
+    fn definition_refused(
+        &self,
+        _caller: &Self::Caller,
+        _change: &crate::field_gate::DefinitionChange<'_>,
+    ) -> Result<bool, ApiError> {
+        Ok(false)
     }
 
     /// Whether the caller holds the system permission `permission` (the realtime socket's
@@ -1690,7 +1698,7 @@ async fn perform<G: Gate>(
                     id,
                     sent,
                 },
-            );
+            )?;
         if refused {
             Err(ApiError::forbidden(op.operation().action(), collection.name()))
         } else {
