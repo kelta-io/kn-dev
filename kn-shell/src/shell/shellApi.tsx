@@ -1,7 +1,7 @@
 // The shell's side of `@kn/shell-api` (spec p2/09a): the value a bundle reaches the shell
 // through, built from the `ShellValue` and the router's hooks. No token, refresh or session object
 // is in it; only the explicit setup issuer commands are exposed.
-import { type ShellApi, ShellApiProvider } from '@kn/shell-api';
+import { type ShellApi, ShellApiProvider } from '@kn/shell-api/setup';
 import { lazy, type ReactNode, Suspense, useMemo } from 'react';
 import { lazyWithReload } from '../boot/chunk.ts';
 import { MenuItems, useRegionItems } from '../chrome/MenuItems.tsx';

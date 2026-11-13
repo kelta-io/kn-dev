@@ -142,6 +142,7 @@
                       "!@kn/sdk",
                       "!@kn/sdk/react",
                       "!@kn/shell-api",
+                      "!@kn/shell-api/setup",
                       "!@xyflow/react",
                       "!@dagrejs/dagre"
                     ],

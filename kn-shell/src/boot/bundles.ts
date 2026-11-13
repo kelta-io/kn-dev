@@ -11,6 +11,11 @@
 // the setup bundle fails, and a shared key let each failure reload again, without end (p2/41). A
 // failed load is forgotten, so Retry loads again (manifest included).
 //
+// Module bundles (kn-dev spec p4/08 C9, Annex D) take the same path with a second source: refs
+// from the tenant's UI manifest (`moduleBundles`), replaced at each re-read. A ref is accepted only
+// if it passes L1–L6; a refused ref is dropped before any request and logged once, with no value
+// from its body. A module's failure has no reload guard: it stays the node's (C10).
+//
 // No new Trusted Types policy: `link.href`, `link.integrity` and `import()` are not sinks, and
 // `script-src 'self'` allows the same-origin preloads and imports.
 import type { ChunkDeps } from './chunk.ts';
@@ -328,6 +333,334 @@ export function createBundleLoader(
         loads.set(key, pending);
       }
       return pending;
+    },
+  };
+}
+
+/** A view node's contract, as the manifest gives a module block's (`ViewComponentContract` without its key). */
+export interface ModuleContract {
+  readonly version: string;
+  readonly props: Readonly<Record<string, unknown>>;
+  readonly slots: readonly { readonly name: string; readonly multiple: boolean }[];
+  readonly events: readonly string[];
+}
+
+export type ModuleExpose =
+  | { readonly kind: 'block'; readonly contract: ModuleContract }
+  | { readonly kind: 'action'; readonly contract: null };
+
+/** One accepted entry of the manifest's `moduleBundles` (kn-protocol `ui-manifest.v1`, Annex C). */
+export interface ModuleRef {
+  /** The install's id. */
+  readonly id: string;
+  readonly moduleId: string;
+  readonly version: string;
+  /** `/ui/modules/{moduleId}/{uiSha256}/ui-manifest.json`. */
+  readonly manifest: string;
+  readonly integrity: string;
+  readonly exposes: Readonly<Record<string, ModuleExpose>>;
+}
+
+/** The module surface (kn-protocol `ui/module-surface.json`, vendored as `catalog/module-surface.json`). */
+export interface ModuleSurface {
+  readonly formatVersion: 1;
+  readonly specifiers: Readonly<Record<string, { readonly version: string; readonly exports: readonly string[] }>>;
+}
+
+/** Module ids no source may take (spec p4/08 C24): the first-party owners and the tenant prefixes. */
+export const RESERVED_MODULE_IDS: ReadonlySet<string> = new Set(['kn', 'core', 'shell', 'tenant', 'label']);
+/** The first segments of first-party keys (C10, C24). */
+export const FIRST_PARTY_OWNERS: ReadonlySet<string> = new Set(['kn', 'shell', 'core']);
+
+const MODULE_ID = /^[a-z][a-z0-9-]{1,62}$/;
+const COMPONENT_KEY = /^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$/;
+const SEMVER = /^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/;
+const HEX = /^[0-9a-f]{64}$/;
+
+/** The lowercase hex of an SRI `sha256-…`, or null. */
+export function sriHex(integrity: string): string | null {
+  if (!SRI.test(integrity)) {
+    return null;
+  }
+  const binary = atob(integrity.slice('sha256-'.length));
+  return [...binary].map((char) => char.charCodeAt(0).toString(16).padStart(2, '0')).join('');
+}
+
+function contractOf(value: unknown): ModuleContract | null {
+  if (!isObject(value) || typeof value.version !== 'string' || !SEMVER.test(value.version) || !isObject(value.props)) {
+    return null;
+  }
+  const slots = value.slots;
+  const events = value.events;
+  if (
+    !Array.isArray(slots) ||
+    !slots.every((slot) => isObject(slot) && typeof slot.name === 'string' && typeof slot.multiple === 'boolean') ||
+    !Array.isArray(events) ||
+    !events.every((event) => typeof event === 'string')
+  ) {
+    return null;
+  }
+  return {
+    version: value.version,
+    props: value.props,
+    slots: slots.map((slot: { name: string; multiple: boolean }) => ({ name: slot.name, multiple: slot.multiple })),
+    events: [...events] as string[],
+  };
+}
+
+/**
+ * Checks a `ui-module-bundles` resource before any request (Annex D, L1–L4, and the ref's half of
+ * L5: a block has a contract, an action none). `firstParty` holds every key of the shell's registry,
+ * compiled table and first-party bundle map. Returns the ref, or the check it fails.
+ */
+export function readModuleRef(
+  resource: unknown,
+  firstParty: ReadonlySet<string>,
+): { readonly ref: ModuleRef } | { readonly refused: string } {
+  const item = isObject(resource) ? resource : {};
+  const attributes = isObject(item.attributes) ? item.attributes : {};
+  const { moduleId, version, manifest, integrity, exposes } = attributes;
+  if (typeof moduleId !== 'string' || !MODULE_ID.test(moduleId) || RESERVED_MODULE_IDS.has(moduleId)) {
+    return { refused: 'L1' };
+  }
+  const hex = typeof integrity === 'string' ? sriHex(integrity) : null;
+  if (
+    hex === null ||
+    typeof integrity !== 'string' ||
+    manifest !== `/ui/modules/${moduleId}/${hex}/ui-manifest.json` ||
+    !HEX.test(hex)
+  ) {
+    return { refused: 'L2' };
+  }
+  if (!isObject(exposes)) {
+    return { refused: 'L3' };
+  }
+  const accepted: Record<string, ModuleExpose> = {};
+  for (const [key, expose] of Object.entries(exposes)) {
+    if (!key.startsWith(`${moduleId}.`) || !COMPONENT_KEY.test(key) || key.length > 100 || !isObject(expose)) {
+      return { refused: 'L3' };
+    }
+    if (firstParty.has(key)) {
+      return { refused: 'L4' };
+    }
+    if (expose.kind === 'block') {
+      const contract = contractOf(expose.contract);
+      if (contract === null) {
+        return { refused: 'L5' };
+      }
+      accepted[key] = { kind: 'block', contract };
+    } else if (expose.kind === 'action') {
+      if (expose.contract !== null) {
+        return { refused: 'L5' };
+      }
+      accepted[key] = { kind: 'action', contract: null };
+    } else {
+      return { refused: 'L3' };
+    }
+  }
+  if (typeof version !== 'string' || version === '' || version.length > 64 || typeof item.id !== 'string') {
+    return { refused: 'L5' };
+  }
+  return { ref: { id: item.id, moduleId, version, manifest, integrity, exposes: accepted } };
+}
+
+/** The value `registerComponent(key, value)` returned (kn-dev spec p4/08 C21, Annex E). */
+export interface ModuleComponent {
+  readonly key: string;
+  readonly kind: 'block' | 'action';
+  readonly value: unknown;
+}
+
+/** Whether `value` is the frozen `ModuleComponent` of `key` and `kind` (C9's last step). */
+export function isModuleComponent(value: unknown, key: string, kind: 'block' | 'action'): value is ModuleComponent {
+  if (!isObject(value) || !Object.isFrozen(value)) {
+    return false;
+  }
+  const names = Object.keys(value).sort();
+  if (names.join(',') !== 'key,kind,value' || value.key !== key || value.kind !== kind) {
+    return false;
+  }
+  const inner = value.value;
+  return kind === 'block'
+    ? typeof inner === 'function' || (isObject(inner) && typeof inner.$$typeof === 'symbol')
+    : isObject(inner) && inner.key === key && typeof inner.labelKey === 'string' && inner.Dialog !== undefined;
+}
+
+/** A module's code could not be loaded or is not what its ref names (C10: the node's alone). */
+export class ModuleUnavailableError extends Error {
+  override readonly name = 'ModuleUnavailableError';
+}
+
+export interface ModuleLoader {
+  /** Replaces the refs with a manifest's `moduleBundles` (each re-read); refused refs are dropped. */
+  setRefs(resources: readonly unknown[]): void;
+  /** The accepted refs, in the manifest's order. */
+  refs(): readonly ModuleRef[];
+  /** The ref whose `moduleId` is `key`'s first segment and that exposes `key`, if any. */
+  refFor(key: string): ModuleRef | undefined;
+  /** The exposed `ModuleComponent`'s value (a component or a record action), loaded once per ref. */
+  loadModule(key: string): Promise<unknown>;
+  /** Called after each `setRefs` that changed the refs. */
+  subscribe(listener: () => void): () => void;
+}
+
+/** The surface as shared modules: a module's ranges hold against the surface version, not a package's. */
+export function surfaceModules(surface: ModuleSurface): Readonly<Record<string, SharedModule>> {
+  return Object.fromEntries(
+    Object.entries(surface.specifiers).map(([spec, entry]) => [
+      spec,
+      { version: entry.version, exports: entry.exports },
+    ]),
+  );
+}
+
+/** A ref's whole value: a change of any of it is a new ref, loaded again. */
+const refIdentity = (ref: ModuleRef): string => JSON.stringify(ref);
+
+export function createModuleLoader(
+  surface: ModuleSurface,
+  firstParty: ReadonlySet<string>,
+  deps: Omit<BundleLoaderDeps, 'sessionStorage' | 'reload'>,
+  log: (message: string) => void = (message) => console.warn(message),
+): ModuleLoader {
+  const shared = surfaceModules(surface);
+  let current: readonly ModuleRef[] = [];
+  let byKey = new Map<string, ModuleRef>();
+  const manifests = new Map<string, Promise<BundleManifest>>();
+  const loads = new Map<string, Promise<unknown>>();
+  const logged = new Set<string>();
+  const listeners = new Set<() => void>();
+
+  const fetchManifest = async (ref: ModuleRef): Promise<BundleManifest> => {
+    const response = await deps.fetch(new URL(ref.manifest, deps.origin).href, {
+      integrity: ref.integrity,
+      credentials: 'omit',
+      signal: AbortSignal.timeout(deps.timeoutMs()),
+    });
+    if (!response.ok) {
+      throw new ModuleUnavailableError(`a module manifest answered ${response.status}`);
+    }
+    const bytes = await response.arrayBuffer();
+    if (`sha256-${base64(await deps.digest(bytes))}` !== ref.integrity) {
+      throw new ModuleUnavailableError('a module manifest does not match its pin');
+    }
+    const value: unknown = JSON.parse(new TextDecoder().decode(bytes));
+    const problem = manifestProblem(value);
+    if (problem !== null) {
+      throw new ModuleUnavailableError(`a module manifest breaks the schema: ${problem}`);
+    }
+    const manifest = value as BundleManifest;
+    // L5: the manifest is the ref's.
+    const kinds = Object.entries(manifest.exposes)
+      .map(([key, expose]) => `${key}=${expose.kind}`)
+      .sort();
+    const pinned = Object.entries(ref.exposes)
+      .map(([key, expose]) => `${key}=${expose.kind}`)
+      .sort();
+    if (manifest.name !== ref.moduleId || manifest.version !== ref.version || kinds.join() !== pinned.join()) {
+      throw new ModuleUnavailableError('a module manifest is not the one its ref names (L5)');
+    }
+    // L6: every file is under the ref's own assets.
+    const assets = new URL(`/ui/modules/${ref.moduleId}/${sriHex(ref.integrity) ?? ''}/assets/`, deps.origin).href;
+    const base = new URL(ref.manifest, deps.origin);
+    for (const file of Object.keys(manifest.files)) {
+      if (!new URL(file, base).href.startsWith(assets)) {
+        throw new ModuleUnavailableError('a module file is outside its bundle (L6)');
+      }
+    }
+    const skew = sharedProblem(manifest, shared);
+    if (skew !== null) {
+      throw new ModuleUnavailableError(`a module's shared imports are off the module surface: ${skew}`);
+    }
+    return manifest;
+  };
+
+  const load = async (key: string, ref: ModuleRef): Promise<unknown> => {
+    const identity = refIdentity(ref);
+    let manifest = manifests.get(identity);
+    if (manifest === undefined) {
+      manifest = fetchManifest(ref);
+      manifests.set(identity, manifest);
+    }
+    const resolved = await manifest;
+    const expose = Object.hasOwn(resolved.exposes, key) ? resolved.exposes[key] : undefined;
+    const kind = ref.exposes[key]?.kind;
+    if (expose === undefined || kind === undefined || expose.kind !== kind) {
+      throw new ModuleUnavailableError(`${key} is not exposed as its ref says`);
+    }
+    const base = new URL(ref.manifest, deps.origin);
+    const files = [expose.file, ...expose.imports].map((file) => {
+      const integrity = Object.hasOwn(resolved.files, file) ? resolved.files[file] : undefined;
+      if (integrity === undefined) {
+        throw new ModuleUnavailableError(`${file} has no hash`);
+      }
+      return { href: new URL(file, base).href, integrity };
+    });
+    await Promise.all(files.map((file) => preload(deps.document, file.href, file.integrity)));
+    const module = await deps.importModule(files[0]?.href ?? '');
+    const value = Object.hasOwn(module, expose.export) ? module[expose.export] : undefined;
+    if (!isModuleComponent(value, key, kind)) {
+      throw new ModuleUnavailableError(`${expose.file}'s ${expose.export} is not the registered ${kind} ${key}`);
+    }
+    return value.value;
+  };
+
+  return {
+    setRefs(resources) {
+      const next: ModuleRef[] = [];
+      const seen = new Set<string>();
+      for (const resource of resources) {
+        const read = readModuleRef(resource, firstParty);
+        if ('refused' in read) {
+          // Logged once per check, with no value from the ref's body.
+          if (!logged.has(read.refused)) {
+            logged.add(read.refused);
+            log(`kn-shell: a module bundle ref was refused (${read.refused})`);
+          }
+        } else if (!seen.has(read.ref.moduleId)) {
+          seen.add(read.ref.moduleId);
+          next.push(read.ref);
+        }
+      }
+      // A ref is changed when any of it is: its code (moduleId, integrity) or its version and
+      // contracts, which an upgrade may move without new code.
+      if (JSON.stringify(next) === JSON.stringify(current)) {
+        return;
+      }
+      current = next;
+      byKey = new Map(next.flatMap((ref) => Object.keys(ref.exposes).map((key) => [key, ref] as const)));
+      for (const listener of [...listeners]) {
+        listener();
+      }
+    },
+    refs: () => current,
+    refFor: (key) => {
+      const ref = byKey.get(key);
+      return ref !== undefined && key.startsWith(`${ref.moduleId}.`) ? ref : undefined;
+    },
+    loadModule(key) {
+      const ref = byKey.get(key);
+      if (ref === undefined) {
+        return Promise.reject(new ModuleUnavailableError(`no module ref exposes ${key}`));
+      }
+      const id = `${refIdentity(ref)}\n${key}`;
+      let pending = loads.get(id);
+      if (pending === undefined) {
+        pending = load(key, ref).catch((error: unknown) => {
+          // Forgotten, so a later ref (or a reloaded page) loads again; the browser keeps a failed
+          // module fetch for the document's life, so the same ref is not tried again here.
+          manifests.delete(refIdentity(ref));
+          throw error instanceof ModuleUnavailableError
+            ? error
+            : new ModuleUnavailableError(`${key} could not be loaded`, { cause: error });
+        });
+        loads.set(id, pending);
+      }
+      return pending;
+    },
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
     },
   };
 }

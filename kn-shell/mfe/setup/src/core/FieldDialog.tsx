@@ -5,7 +5,8 @@
 // owns what Submit does; its errors (server or its own checks) show at their fields.
 import { FormulaEditor } from '@kn/blocks';
 import type { JsonValue } from '@kn/sdk';
-import { useCollections, useMessages } from '@kn/shell-api';
+import { useCollections } from '@kn/shell-api';
+import { useMessages } from '@kn/shell-api/setup';
 import { Button, Checkbox, Dialog, ErrorMessage, Field, Input, Label, NativeSelect, useT } from '@kn/ui';
 import { type FormEvent, type ReactNode, useCallback, useMemo, useState } from 'react';
 import { SETUP_MESSAGES } from '../i18n.ts';

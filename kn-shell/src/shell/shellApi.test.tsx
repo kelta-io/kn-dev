@@ -1,4 +1,5 @@
-import { useIssuer, useWorkspace } from '@kn/shell-api';
+import { useWorkspace } from '@kn/shell-api';
+import { useIssuer } from '@kn/shell-api/setup';
 import { screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { renderWithShell } from '../testing/shell.tsx';

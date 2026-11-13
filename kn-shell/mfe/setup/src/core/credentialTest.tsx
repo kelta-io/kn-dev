@@ -5,7 +5,8 @@
 // never the destination's answer, a server detail or the secret.
 import { ApiError } from '@kn/sdk';
 import { recordKeys, useApi } from '@kn/sdk/react';
-import { type RecordActionProps, useMessages } from '@kn/shell-api';
+import type { RecordActionProps } from '@kn/shell-api';
+import { useMessages } from '@kn/shell-api/setup';
 import { Badge, Button, Dialog, ErrorMessage, useT } from '@kn/ui';
 import { useQueryClient } from '@tanstack/react-query';
 import { type ReactNode, useRef, useState } from 'react';

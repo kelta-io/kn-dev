@@ -2,7 +2,7 @@
 // bundle's tests may import) with the bundle's keys loaded from source, as the loader would load
 // them from the build. Never imported by bundle code.
 import type { ViewComponentProps } from '@kn/blocks/view-runtime';
-import { useMessages } from '@kn/shell-api';
+import { useMessages } from '@kn/shell-api/setup';
 import { configure } from '@testing-library/react';
 import type { ComponentType, ReactNode } from 'react';
 import { beforeAll } from 'vitest';

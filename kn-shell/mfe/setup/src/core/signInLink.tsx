@@ -4,7 +4,8 @@
 // mount, and the dialog shows it with its expiry and Copy. The link lives only in this dialog's
 // React state (R17): it is never stored, logged, bound or sent anywhere else, and closing the
 // dialog discards it.
-import { type IssuerAnswer, type RecordActionProps, useIssuer, useMessages } from '@kn/shell-api';
+import type { RecordActionProps } from '@kn/shell-api';
+import { type IssuerAnswer, useIssuer, useMessages } from '@kn/shell-api/setup';
 import { Button, Dialog, ErrorMessage, Icon, Skeleton, toast, useT } from '@kn/ui';
 import { type ReactNode, useRef, useState } from 'react';
 import { SETUP_MESSAGES } from '../i18n.ts';

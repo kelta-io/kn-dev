@@ -3,10 +3,13 @@
 // (the record `kn.record-detail` reads, from the same query cache): its summary and import line,
 // props (nested props as dotted paths), events, slots, test ids or accessibility. The block holds no
 // descriptor itself (C7): everything comes from the API. `kn.dependants-list` shows what uses it.
+// The summary's `component-source` (kn-dev spec p4/08 C16) says where the component comes from: the
+// row's config-items provenance (spec p2/08) `module:<id>` names a module, whose install gives the
+// version; any other provenance is Kelta's own.
 import { useBlocks } from '@kn/blocks';
 import type { ViewComponentProps } from '@kn/blocks/view-runtime';
 import { classifyError, isApiError } from '@kn/sdk';
-import { useRecord } from '@kn/sdk/react';
+import { useApi, useRecord } from '@kn/sdk/react';
 import {
   ErrorMessage,
   Section,
@@ -19,8 +22,9 @@ import {
   TableRow,
   useT,
 } from '@kn/ui';
+import { useQuery } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
-import { COMPONENTS } from '../../../api.ts';
+import { COMPONENTS, TENANT_MODULES } from '../../../api.ts';
 import { text } from '../props.ts';
 
 type Json = Readonly<Record<string, unknown>>;
@@ -90,6 +94,67 @@ function None(): ReactNode {
   return <p className="text-muted-fg text-sm">{t('core.components.none')}</p>;
 }
 
+/** Where a component comes from: a module and its installed version, or Kelta (`null` while unknown). */
+export type ComponentSource =
+  | { readonly kind: 'core' }
+  | { readonly kind: 'module'; readonly module: string; readonly version: string };
+
+/** The module a config item's provenance names (`module:<id>`), or null for any other provenance. */
+export function moduleOfProvenance(provenance: unknown): string | null {
+  return typeof provenance === 'string' && provenance.startsWith('module:') ? provenance.slice('module:'.length) : null;
+}
+
+function useComponentSource(key: string): ComponentSource | null {
+  const client = useApi();
+  const item = useQuery({
+    queryKey: ['kn', client.slug, 'config-items', COMPONENTS, key],
+    enabled: key !== '',
+    queryFn: async ({ signal }) => {
+      const response = await client.get<{ data: { attributes?: Json }[] }>(
+        `/api/admin/config/types/${COMPONENTS}/items`,
+        { query: [['filter[key]', key]], signal },
+      );
+      return response.data.data[0]?.attributes?.provenance ?? null;
+    },
+    retry: false,
+  });
+  const module = item.isSuccess ? moduleOfProvenance(item.data) : null;
+  const install = useQuery({
+    queryKey: ['kn', client.slug, TENANT_MODULES, 'by-module', module],
+    enabled: module !== null,
+    queryFn: async ({ signal }) => {
+      const response = await client.get<{ data: { attributes?: Json }[] }>(`/api/${TENANT_MODULES}`, {
+        query: [['filter[moduleId]', module ?? '']],
+        signal,
+      });
+      return str(response.data.data[0]?.attributes?.version);
+    },
+    retry: false,
+  });
+  if (!item.isSuccess) {
+    return null;
+  }
+  if (module === null) {
+    return { kind: 'core' };
+  }
+  return install.isPending ? null : { kind: 'module', module, version: install.data ?? '' };
+}
+
+function Source({ componentKey }: { readonly componentKey: string }): ReactNode {
+  const t = useT();
+  const source = useComponentSource(componentKey);
+  if (source === null) {
+    return null;
+  }
+  return (
+    <p data-testid="component-source" className="text-muted-fg text-sm">
+      {source.kind === 'core'
+        ? t('core.components.sourceCore')
+        : t('core.components.source', { module: source.module, version: source.version }).trim()}
+    </p>
+  );
+}
+
 function Summary({ attributes }: { readonly attributes: Json }): ReactNode {
   const t = useT();
   const placements = Array.isArray(attributes.placements) ? attributes.placements.map(String) : [];
@@ -119,6 +184,7 @@ function Summary({ attributes }: { readonly attributes: Json }): ReactNode {
   }
   return (
     <Section title={t('core.components.summary')} testId="component-summary">
+      <Source componentKey={str(attributes.key)} />
       <dl className="grid max-w-3xl grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-sm">
         {rows.map(([label, value]) => (
           <div key={label} className="contents">

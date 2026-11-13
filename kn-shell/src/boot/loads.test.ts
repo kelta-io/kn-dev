@@ -50,4 +50,24 @@ describe('boot/loads › the manifest theme (kn-dev spec p2/23)', () => {
     // A manifest from before the relationship existed.
     expect(readUiManifest({ data: { relationships: {} } }).theme).toBeNull();
   });
+
+  it("reads moduleBundles' included resources in its order, unread (kn-dev spec p4/08 C7)", () => {
+    const a = { type: 'ui-module-bundles', id: 'a', attributes: { moduleId: 'acc-a' } };
+    const b = { type: 'ui-module-bundles', id: 'b', attributes: { moduleId: 'acc-b' } };
+    const doc = {
+      data: {
+        relationships: {
+          moduleBundles: {
+            data: [
+              { type: 'ui-module-bundles', id: 'b' },
+              { type: 'ui-module-bundles', id: 'a' },
+            ],
+          },
+        },
+      },
+      included: [a, b],
+    };
+    expect(readUiManifest(doc).moduleBundles).toEqual([b, a]);
+    expect(readUiManifest({ data: { relationships: {} } }).moduleBundles).toEqual([]);
+  });
 });

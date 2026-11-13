@@ -5,6 +5,7 @@ import { knShellHost } from '@kn/mfe-vite';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { defineConfig, type Plugin } from 'vite';
+import { knModuleScope } from './scripts/module-scope.mjs';
 
 const root = dirname(fileURLToPath(import.meta.url));
 
@@ -105,6 +106,12 @@ export default defineConfig(({ command }) => ({
     knShellHost({
       bundles: BUNDLES,
       root,
+      hashesInclude: join(root, 'dist/nginx/kn-script-hashes.conf'),
+      buildInfo: join(root, '.kn-build/shell.json'),
+    }),
+    // After knShellHost: the import map's `/ui/modules/` scope and the module facades (kn-dev spec p4/08 C11).
+    knModuleScope({
+      surfaceFile: join(root, 'catalog/module-surface.json'),
       hashesInclude: join(root, 'dist/nginx/kn-script-hashes.conf'),
       buildInfo: join(root, '.kn-build/shell.json'),
     }),

@@ -12,20 +12,20 @@ importers:
         specifier: 3.1.3
         version: 3.1.3
       '@kn/blocks':
-        specifier: git+ssh://git@github.com/kelta-io/kn-sdk-web.git#1dccbcfaf3c33d108f628880ee97d52bfe9ff308&path:/packages/blocks
-        version: git+ssh://git@github.com/kelta-io/kn-sdk-web.git#1dccbcfaf3c33d108f628880ee97d52bfe9ff308&path:/packages/blocks(@kn/formula@git+ssh://git@github.com/kelta-io/kn-sdk-web.git#1dccbcfaf3c33d108f628880ee97d52bfe9ff308&path:/packages/formula)(@kn/sdk@git+ssh://git@github.com/kelta-io/kn-sdk-web.git#1dccbcfaf3c33d108f628880ee97d52bfe9ff308&path:/packages/sdk(@tanstack/react-query@5.104.5(@types/react@19.2.18)(react@19.2.9))(react@19.2.9))(@kn/ui@git+ssh://git@github.com/kelta-io/kn-sdk-web.git#1dccbcfaf3c33d108f628880ee97d52bfe9ff308&path:/packages/ui(@kn/sdk@git+ssh://git@github.com/kelta-io/kn-sdk-web.git#1dccbcfaf3c33d108f628880ee97d52bfe9ff308&path:/packages/sdk(@tanstack/react-query@5.104.5(@types/react@19.2.18)(react@19.2.9))(react@19.2.9))(@types/react-dom@19.2.7(@types/react@19.2.18))(@types/react@19.2.18)(react-dom@19.2.9(react@19.2.9))(react@19.2.9))(@tanstack/react-query@5.104.5(@types/react@19.2.18)(react@19.2.9))(@types/react@19.2.18)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)(typescript@5.9.3)
+        specifier: git+ssh://git@github.com/kelta-io/kn-sdk-web.git#a1b4dd9f7e7daa448b58bd8b1ad163fe62ed2efe&path:/packages/blocks
+        version: git+ssh://git@github.com/kelta-io/kn-sdk-web.git#a1b4dd9f7e7daa448b58bd8b1ad163fe62ed2efe&path:/packages/blocks(@kn/formula@git+ssh://git@github.com/kelta-io/kn-sdk-web.git#a1b4dd9f7e7daa448b58bd8b1ad163fe62ed2efe&path:/packages/formula)(@kn/sdk@git+ssh://git@github.com/kelta-io/kn-sdk-web.git#a1b4dd9f7e7daa448b58bd8b1ad163fe62ed2efe&path:/packages/sdk(@tanstack/react-query@5.104.5(@types/react@19.2.18)(react@19.2.9))(react@19.2.9))(@kn/ui@git+ssh://git@github.com/kelta-io/kn-sdk-web.git#a1b4dd9f7e7daa448b58bd8b1ad163fe62ed2efe&path:/packages/ui(@kn/sdk@git+ssh://git@github.com/kelta-io/kn-sdk-web.git#a1b4dd9f7e7daa448b58bd8b1ad163fe62ed2efe&path:/packages/sdk(@tanstack/react-query@5.104.5(@types/react@19.2.18)(react@19.2.9))(react@19.2.9))(@types/react-dom@19.2.7(@types/react@19.2.18))(@types/react@19.2.18)(react-dom@19.2.9(react@19.2.9))(react@19.2.9))(@tanstack/react-query@5.104.5(@types/react@19.2.18)(react@19.2.9))(@types/react@19.2.18)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)(typescript@5.9.3)
       '@kn/formula':
-        specifier: git+ssh://git@github.com/kelta-io/kn-sdk-web.git#1dccbcfaf3c33d108f628880ee97d52bfe9ff308&path:/packages/formula
-        version: git+ssh://git@github.com/kelta-io/kn-sdk-web.git#1dccbcfaf3c33d108f628880ee97d52bfe9ff308&path:/packages/formula
+        specifier: git+ssh://git@github.com/kelta-io/kn-sdk-web.git#a1b4dd9f7e7daa448b58bd8b1ad163fe62ed2efe&path:/packages/formula
+        version: git+ssh://git@github.com/kelta-io/kn-sdk-web.git#a1b4dd9f7e7daa448b58bd8b1ad163fe62ed2efe&path:/packages/formula
       '@kn/sdk':
-        specifier: git+ssh://git@github.com/kelta-io/kn-sdk-web.git#1dccbcfaf3c33d108f628880ee97d52bfe9ff308&path:/packages/sdk
-        version: git+ssh://git@github.com/kelta-io/kn-sdk-web.git#1dccbcfaf3c33d108f628880ee97d52bfe9ff308&path:/packages/sdk(@tanstack/react-query@5.104.5(@types/react@19.2.18)(react@19.2.9))(react@19.2.9)
+        specifier: git+ssh://git@github.com/kelta-io/kn-sdk-web.git#a1b4dd9f7e7daa448b58bd8b1ad163fe62ed2efe&path:/packages/sdk
+        version: git+ssh://git@github.com/kelta-io/kn-sdk-web.git#a1b4dd9f7e7daa448b58bd8b1ad163fe62ed2efe&path:/packages/sdk(@tanstack/react-query@5.104.5(@types/react@19.2.18)(react@19.2.9))(react@19.2.9)
       '@kn/shell-api':
-        specifier: workspace:*
-        version: link:packages/shell-api
+        specifier: git+ssh://git@github.com/kelta-io/kn-sdk-web.git#a1b4dd9f7e7daa448b58bd8b1ad163fe62ed2efe&path:/packages/shell-api
+        version: git+ssh://git@github.com/kelta-io/kn-sdk-web.git#a1b4dd9f7e7daa448b58bd8b1ad163fe62ed2efe&path:/packages/shell-api(be094735f53c9302d8b0c29bbc627cd6)
       '@kn/ui':
-        specifier: git+ssh://git@github.com/kelta-io/kn-sdk-web.git#1dccbcfaf3c33d108f628880ee97d52bfe9ff308&path:/packages/ui
-        version: git+ssh://git@github.com/kelta-io/kn-sdk-web.git#1dccbcfaf3c33d108f628880ee97d52bfe9ff308&path:/packages/ui(@kn/sdk@git+ssh://git@github.com/kelta-io/kn-sdk-web.git#1dccbcfaf3c33d108f628880ee97d52bfe9ff308&path:/packages/sdk(@tanstack/react-query@5.104.5(@types/react@19.2.18)(react@19.2.9))(react@19.2.9))(@types/react-dom@19.2.7(@types/react@19.2.18))(@types/react@19.2.18)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)
+        specifier: git+ssh://git@github.com/kelta-io/kn-sdk-web.git#a1b4dd9f7e7daa448b58bd8b1ad163fe62ed2efe&path:/packages/ui
+        version: git+ssh://git@github.com/kelta-io/kn-sdk-web.git#a1b4dd9f7e7daa448b58bd8b1ad163fe62ed2efe&path:/packages/ui(@kn/sdk@git+ssh://git@github.com/kelta-io/kn-sdk-web.git#a1b4dd9f7e7daa448b58bd8b1ad163fe62ed2efe&path:/packages/sdk(@tanstack/react-query@5.104.5(@types/react@19.2.18)(react@19.2.9))(react@19.2.9))(@types/react-dom@19.2.7(@types/react@19.2.18))(@types/react@19.2.18)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)
       '@tanstack/react-query':
         specifier: 5.104.5
         version: 5.104.5(@types/react@19.2.18)(react@19.2.9)
@@ -55,8 +55,8 @@ importers:
         specifier: 2.6.3
         version: 2.6.3
       '@kn/mfe-vite':
-        specifier: workspace:*
-        version: link:packages/mfe-vite
+        specifier: git+ssh://git@github.com/kelta-io/kn-sdk-web.git#a1b4dd9f7e7daa448b58bd8b1ad163fe62ed2efe&path:/packages/mfe-vite
+        version: git+ssh://git@github.com/kelta-io/kn-sdk-web.git#a1b4dd9f7e7daa448b58bd8b1ad163fe62ed2efe&path:/packages/mfe-vite(vite@8.3.5(@types/node@24.19.2)(jiti@2.7.0))
       '@tailwindcss/vite':
         specifier: 4.3.3
         version: 4.3.3(vite@8.3.5(@types/node@24.19.2)(jiti@2.7.0))
@@ -104,10 +104,6 @@ importers:
         version: 5.0.5(@types/node@24.19.2)(@vitest/coverage-v8@5.0.5)(jsdom@30.1.3)(vite@8.3.5(@types/node@24.19.2)(jiti@2.7.0))
 
   mfe/setup: {}
-
-  packages/mfe-vite: {}
-
-  packages/shell-api: {}
 
 packages:
 
@@ -306,8 +302,8 @@ packages:
   '@jridgewell/trace-mapping@0.3.31':
     resolution: {integrity: sha512-zzNR+SdQSDJzc8joaeP8QQoCQr8NuYx2dIIytl1QeBEZHJ9uW6hebsrYgbz8hJwUQao3TWCMtmfV8Nu1twOLAw==}
 
-  '@kn/blocks@git+ssh://git@github.com/kelta-io/kn-sdk-web.git#1dccbcfaf3c33d108f628880ee97d52bfe9ff308&path:/packages/blocks':
-    resolution: {commit: 1dccbcfaf3c33d108f628880ee97d52bfe9ff308, path: /packages/blocks, repo: git@github.com:kelta-io/kn-sdk-web.git, type: git}
+  '@kn/blocks@git+ssh://git@github.com/kelta-io/kn-sdk-web.git#a1b4dd9f7e7daa448b58bd8b1ad163fe62ed2efe&path:/packages/blocks':
+    resolution: {commit: a1b4dd9f7e7daa448b58bd8b1ad163fe62ed2efe, path: /packages/blocks, repo: git@github.com:kelta-io/kn-sdk-web.git, type: git}
     version: 0.5.0
     peerDependencies:
       '@kn/formula': ^0.5.0
@@ -317,13 +313,19 @@ packages:
       react: ^19.2.0
       react-dom: ^19.2.0
 
-  '@kn/formula@git+ssh://git@github.com/kelta-io/kn-sdk-web.git#1dccbcfaf3c33d108f628880ee97d52bfe9ff308&path:/packages/formula':
-    resolution: {commit: 1dccbcfaf3c33d108f628880ee97d52bfe9ff308, path: /packages/formula, repo: git@github.com:kelta-io/kn-sdk-web.git, type: git}
+  '@kn/formula@git+ssh://git@github.com/kelta-io/kn-sdk-web.git#a1b4dd9f7e7daa448b58bd8b1ad163fe62ed2efe&path:/packages/formula':
+    resolution: {commit: a1b4dd9f7e7daa448b58bd8b1ad163fe62ed2efe, path: /packages/formula, repo: git@github.com:kelta-io/kn-sdk-web.git, type: git}
     version: 0.5.0
     engines: {node: '>=24'}
 
-  '@kn/sdk@git+ssh://git@github.com/kelta-io/kn-sdk-web.git#1dccbcfaf3c33d108f628880ee97d52bfe9ff308&path:/packages/sdk':
-    resolution: {commit: 1dccbcfaf3c33d108f628880ee97d52bfe9ff308, path: /packages/sdk, repo: git@github.com:kelta-io/kn-sdk-web.git, type: git}
+  '@kn/mfe-vite@git+ssh://git@github.com/kelta-io/kn-sdk-web.git#a1b4dd9f7e7daa448b58bd8b1ad163fe62ed2efe&path:/packages/mfe-vite':
+    resolution: {commit: a1b4dd9f7e7daa448b58bd8b1ad163fe62ed2efe, path: /packages/mfe-vite, repo: git@github.com:kelta-io/kn-sdk-web.git, type: git}
+    version: 0.5.0
+    peerDependencies:
+      vite: ^8.3.0
+
+  '@kn/sdk@git+ssh://git@github.com/kelta-io/kn-sdk-web.git#a1b4dd9f7e7daa448b58bd8b1ad163fe62ed2efe&path:/packages/sdk':
+    resolution: {commit: a1b4dd9f7e7daa448b58bd8b1ad163fe62ed2efe, path: /packages/sdk, repo: git@github.com:kelta-io/kn-sdk-web.git, type: git}
     version: 0.5.0
     peerDependencies:
       '@tanstack/react-query': ^5.104.0
@@ -334,8 +336,18 @@ packages:
       react:
         optional: true
 
-  '@kn/ui@git+ssh://git@github.com/kelta-io/kn-sdk-web.git#1dccbcfaf3c33d108f628880ee97d52bfe9ff308&path:/packages/ui':
-    resolution: {commit: 1dccbcfaf3c33d108f628880ee97d52bfe9ff308, path: /packages/ui, repo: git@github.com:kelta-io/kn-sdk-web.git, type: git}
+  '@kn/shell-api@git+ssh://git@github.com/kelta-io/kn-sdk-web.git#a1b4dd9f7e7daa448b58bd8b1ad163fe62ed2efe&path:/packages/shell-api':
+    resolution: {commit: a1b4dd9f7e7daa448b58bd8b1ad163fe62ed2efe, path: /packages/shell-api, repo: git@github.com:kelta-io/kn-sdk-web.git, type: git}
+    version: 0.5.0
+    peerDependencies:
+      '@kn/blocks': ^0.5.0
+      '@kn/sdk': ^0.5.0
+      '@kn/ui': ^0.5.0
+      '@tanstack/react-query': ^5.104.0
+      react: ^19.2.0
+
+  '@kn/ui@git+ssh://git@github.com/kelta-io/kn-sdk-web.git#a1b4dd9f7e7daa448b58bd8b1ad163fe62ed2efe&path:/packages/ui':
+    resolution: {commit: a1b4dd9f7e7daa448b58bd8b1ad163fe62ed2efe, path: /packages/ui, repo: git@github.com:kelta-io/kn-sdk-web.git, type: git}
     version: 0.5.0
     peerDependencies:
       '@kn/sdk': ^0.5.0
@@ -2382,11 +2394,11 @@ snapshots:
       '@jridgewell/resolve-uri': 3.1.2
       '@jridgewell/sourcemap-codec': 1.6.0
 
-  ? '@kn/blocks@git+ssh://git@github.com/kelta-io/kn-sdk-web.git#1dccbcfaf3c33d108f628880ee97d52bfe9ff308&path:/packages/blocks(@kn/formula@git+ssh://git@github.com/kelta-io/kn-sdk-web.git#1dccbcfaf3c33d108f628880ee97d52bfe9ff308&path:/packages/formula)(@kn/sdk@git+ssh://git@github.com/kelta-io/kn-sdk-web.git#1dccbcfaf3c33d108f628880ee97d52bfe9ff308&path:/packages/sdk(@tanstack/react-query@5.104.5(@types/react@19.2.18)(react@19.2.9))(react@19.2.9))(@kn/ui@git+ssh://git@github.com/kelta-io/kn-sdk-web.git#1dccbcfaf3c33d108f628880ee97d52bfe9ff308&path:/packages/ui(@kn/sdk@git+ssh://git@github.com/kelta-io/kn-sdk-web.git#1dccbcfaf3c33d108f628880ee97d52bfe9ff308&path:/packages/sdk(@tanstack/react-query@5.104.5(@types/react@19.2.18)(react@19.2.9))(react@19.2.9))(@types/react-dom@19.2.7(@types/react@19.2.18))(@types/react@19.2.18)(react-dom@19.2.9(react@19.2.9))(react@19.2.9))(@tanstack/react-query@5.104.5(@types/react@19.2.18)(react@19.2.9))(@types/react@19.2.18)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)(typescript@5.9.3)'
+  ? '@kn/blocks@git+ssh://git@github.com/kelta-io/kn-sdk-web.git#a1b4dd9f7e7daa448b58bd8b1ad163fe62ed2efe&path:/packages/blocks(@kn/formula@git+ssh://git@github.com/kelta-io/kn-sdk-web.git#a1b4dd9f7e7daa448b58bd8b1ad163fe62ed2efe&path:/packages/formula)(@kn/sdk@git+ssh://git@github.com/kelta-io/kn-sdk-web.git#a1b4dd9f7e7daa448b58bd8b1ad163fe62ed2efe&path:/packages/sdk(@tanstack/react-query@5.104.5(@types/react@19.2.18)(react@19.2.9))(react@19.2.9))(@kn/ui@git+ssh://git@github.com/kelta-io/kn-sdk-web.git#a1b4dd9f7e7daa448b58bd8b1ad163fe62ed2efe&path:/packages/ui(@kn/sdk@git+ssh://git@github.com/kelta-io/kn-sdk-web.git#a1b4dd9f7e7daa448b58bd8b1ad163fe62ed2efe&path:/packages/sdk(@tanstack/react-query@5.104.5(@types/react@19.2.18)(react@19.2.9))(react@19.2.9))(@types/react-dom@19.2.7(@types/react@19.2.18))(@types/react@19.2.18)(react-dom@19.2.9(react@19.2.9))(react@19.2.9))(@tanstack/react-query@5.104.5(@types/react@19.2.18)(react@19.2.9))(@types/react@19.2.18)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)(typescript@5.9.3)'
   : dependencies:
-      '@kn/formula': git+ssh://git@github.com/kelta-io/kn-sdk-web.git#1dccbcfaf3c33d108f628880ee97d52bfe9ff308&path:/packages/formula
-      '@kn/sdk': git+ssh://git@github.com/kelta-io/kn-sdk-web.git#1dccbcfaf3c33d108f628880ee97d52bfe9ff308&path:/packages/sdk(@tanstack/react-query@5.104.5(@types/react@19.2.18)(react@19.2.9))(react@19.2.9)
-      '@kn/ui': git+ssh://git@github.com/kelta-io/kn-sdk-web.git#1dccbcfaf3c33d108f628880ee97d52bfe9ff308&path:/packages/ui(@kn/sdk@git+ssh://git@github.com/kelta-io/kn-sdk-web.git#1dccbcfaf3c33d108f628880ee97d52bfe9ff308&path:/packages/sdk(@tanstack/react-query@5.104.5(@types/react@19.2.18)(react@19.2.9))(react@19.2.9))(@types/react-dom@19.2.7(@types/react@19.2.18))(@types/react@19.2.18)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)
+      '@kn/formula': git+ssh://git@github.com/kelta-io/kn-sdk-web.git#a1b4dd9f7e7daa448b58bd8b1ad163fe62ed2efe&path:/packages/formula
+      '@kn/sdk': git+ssh://git@github.com/kelta-io/kn-sdk-web.git#a1b4dd9f7e7daa448b58bd8b1ad163fe62ed2efe&path:/packages/sdk(@tanstack/react-query@5.104.5(@types/react@19.2.18)(react@19.2.9))(react@19.2.9)
+      '@kn/ui': git+ssh://git@github.com/kelta-io/kn-sdk-web.git#a1b4dd9f7e7daa448b58bd8b1ad163fe62ed2efe&path:/packages/ui(@kn/sdk@git+ssh://git@github.com/kelta-io/kn-sdk-web.git#a1b4dd9f7e7daa448b58bd8b1ad163fe62ed2efe&path:/packages/sdk(@tanstack/react-query@5.104.5(@types/react@19.2.18)(react@19.2.9))(react@19.2.9))(@types/react-dom@19.2.7(@types/react@19.2.18))(@types/react@19.2.18)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)
       '@lexical/clipboard': 0.52.0(typescript@5.9.3)
       '@lexical/history': 0.52.0(typescript@5.9.3)
       '@lexical/html': 0.52.0(typescript@5.9.3)
@@ -2403,14 +2415,26 @@ snapshots:
       - '@types/react'
       - typescript
 
-  '@kn/formula@git+ssh://git@github.com/kelta-io/kn-sdk-web.git#1dccbcfaf3c33d108f628880ee97d52bfe9ff308&path:/packages/formula': {}
+  '@kn/formula@git+ssh://git@github.com/kelta-io/kn-sdk-web.git#a1b4dd9f7e7daa448b58bd8b1ad163fe62ed2efe&path:/packages/formula': {}
 
-  '@kn/sdk@git+ssh://git@github.com/kelta-io/kn-sdk-web.git#1dccbcfaf3c33d108f628880ee97d52bfe9ff308&path:/packages/sdk(@tanstack/react-query@5.104.5(@types/react@19.2.18)(react@19.2.9))(react@19.2.9)':
+  '@kn/mfe-vite@git+ssh://git@github.com/kelta-io/kn-sdk-web.git#a1b4dd9f7e7daa448b58bd8b1ad163fe62ed2efe&path:/packages/mfe-vite(vite@8.3.5(@types/node@24.19.2)(jiti@2.7.0))':
+    dependencies:
+      vite: 8.3.5(@types/node@24.19.2)(jiti@2.7.0)
+
+  '@kn/sdk@git+ssh://git@github.com/kelta-io/kn-sdk-web.git#a1b4dd9f7e7daa448b58bd8b1ad163fe62ed2efe&path:/packages/sdk(@tanstack/react-query@5.104.5(@types/react@19.2.18)(react@19.2.9))(react@19.2.9)':
     optionalDependencies:
       '@tanstack/react-query': 5.104.5(@types/react@19.2.18)(react@19.2.9)
       react: 19.2.9
 
-  '@kn/ui@git+ssh://git@github.com/kelta-io/kn-sdk-web.git#1dccbcfaf3c33d108f628880ee97d52bfe9ff308&path:/packages/ui(@kn/sdk@git+ssh://git@github.com/kelta-io/kn-sdk-web.git#1dccbcfaf3c33d108f628880ee97d52bfe9ff308&path:/packages/sdk(@tanstack/react-query@5.104.5(@types/react@19.2.18)(react@19.2.9))(react@19.2.9))(@types/react-dom@19.2.7(@types/react@19.2.18))(@types/react@19.2.18)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)':
+  '@kn/shell-api@git+ssh://git@github.com/kelta-io/kn-sdk-web.git#a1b4dd9f7e7daa448b58bd8b1ad163fe62ed2efe&path:/packages/shell-api(be094735f53c9302d8b0c29bbc627cd6)':
+    dependencies:
+      '@kn/blocks': git+ssh://git@github.com/kelta-io/kn-sdk-web.git#a1b4dd9f7e7daa448b58bd8b1ad163fe62ed2efe&path:/packages/blocks(@kn/formula@git+ssh://git@github.com/kelta-io/kn-sdk-web.git#a1b4dd9f7e7daa448b58bd8b1ad163fe62ed2efe&path:/packages/formula)(@kn/sdk@git+ssh://git@github.com/kelta-io/kn-sdk-web.git#a1b4dd9f7e7daa448b58bd8b1ad163fe62ed2efe&path:/packages/sdk(@tanstack/react-query@5.104.5(@types/react@19.2.18)(react@19.2.9))(react@19.2.9))(@kn/ui@git+ssh://git@github.com/kelta-io/kn-sdk-web.git#a1b4dd9f7e7daa448b58bd8b1ad163fe62ed2efe&path:/packages/ui(@kn/sdk@git+ssh://git@github.com/kelta-io/kn-sdk-web.git#a1b4dd9f7e7daa448b58bd8b1ad163fe62ed2efe&path:/packages/sdk(@tanstack/react-query@5.104.5(@types/react@19.2.18)(react@19.2.9))(react@19.2.9))(@types/react-dom@19.2.7(@types/react@19.2.18))(@types/react@19.2.18)(react-dom@19.2.9(react@19.2.9))(react@19.2.9))(@tanstack/react-query@5.104.5(@types/react@19.2.18)(react@19.2.9))(@types/react@19.2.18)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)(typescript@5.9.3)
+      '@kn/sdk': git+ssh://git@github.com/kelta-io/kn-sdk-web.git#a1b4dd9f7e7daa448b58bd8b1ad163fe62ed2efe&path:/packages/sdk(@tanstack/react-query@5.104.5(@types/react@19.2.18)(react@19.2.9))(react@19.2.9)
+      '@kn/ui': git+ssh://git@github.com/kelta-io/kn-sdk-web.git#a1b4dd9f7e7daa448b58bd8b1ad163fe62ed2efe&path:/packages/ui(@kn/sdk@git+ssh://git@github.com/kelta-io/kn-sdk-web.git#a1b4dd9f7e7daa448b58bd8b1ad163fe62ed2efe&path:/packages/sdk(@tanstack/react-query@5.104.5(@types/react@19.2.18)(react@19.2.9))(react@19.2.9))(@types/react-dom@19.2.7(@types/react@19.2.18))(@types/react@19.2.18)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)
+      '@tanstack/react-query': 5.104.5(@types/react@19.2.18)(react@19.2.9)
+      react: 19.2.9
+
+  '@kn/ui@git+ssh://git@github.com/kelta-io/kn-sdk-web.git#a1b4dd9f7e7daa448b58bd8b1ad163fe62ed2efe&path:/packages/ui(@kn/sdk@git+ssh://git@github.com/kelta-io/kn-sdk-web.git#a1b4dd9f7e7daa448b58bd8b1ad163fe62ed2efe&path:/packages/sdk(@tanstack/react-query@5.104.5(@types/react@19.2.18)(react@19.2.9))(react@19.2.9))(@types/react-dom@19.2.7(@types/react@19.2.18))(@types/react@19.2.18)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)':
     dependencies:
       class-variance-authority: 0.7.1
       clsx: 2.1.1
@@ -2421,7 +2445,7 @@ snapshots:
       sonner: 2.0.8(@types/react@19.2.18)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)
       tailwind-merge: 3.7.0
     optionalDependencies:
-      '@kn/sdk': git+ssh://git@github.com/kelta-io/kn-sdk-web.git#1dccbcfaf3c33d108f628880ee97d52bfe9ff308&path:/packages/sdk(@tanstack/react-query@5.104.5(@types/react@19.2.18)(react@19.2.9))(react@19.2.9)
+      '@kn/sdk': git+ssh://git@github.com/kelta-io/kn-sdk-web.git#a1b4dd9f7e7daa448b58bd8b1ad163fe62ed2efe&path:/packages/sdk(@tanstack/react-query@5.104.5(@types/react@19.2.18)(react@19.2.9))(react@19.2.9)
     transitivePeerDependencies:
       - '@types/react'
       - '@types/react-dom'

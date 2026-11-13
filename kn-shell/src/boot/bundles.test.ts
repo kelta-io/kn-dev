@@ -7,10 +7,16 @@ import {
   type BundleRef,
   BundleUnavailableError,
   createBundleLoader,
+  createModuleLoader,
+  isModuleComponent,
+  type ModuleSurface,
+  ModuleUnavailableError,
   manifestProblem,
+  readModuleRef,
   type SharedModule,
   satisfies,
   sharedProblem,
+  sriHex,
 } from './bundles.ts';
 import { CHUNK_RELOAD_KEY, lazyWithReload } from './chunk.ts';
 
@@ -262,5 +268,220 @@ describe('sharedProblem and manifestProblem', () => {
         exposes: { x: { kind: 'widget', file: 'assets/a.js', export: 'A', imports: [] } },
       }),
     ).toContain('exposes x');
+  });
+});
+
+// Module bundles (kn-dev spec p4/08 C9, Annex D).
+const MODULE_MANIFEST: BundleManifest = {
+  name: 'acc-example',
+  version: '1.1.0',
+  shared: {
+    react: { range: '^1.0', imports: ['useState'] },
+    '@kn/shell-api': { range: '^1.0', imports: ['registerComponent'] },
+  },
+  exposes: {
+    'acc-example.plan-card': { kind: 'block', file: 'assets/plan-1.js', export: 'planCard', imports: [] },
+    'acc-example.resend': { kind: 'action', file: 'assets/resend-2.js', export: 'resend', imports: [] },
+  },
+  files: { 'assets/plan-1.js': FILE_HASH, 'assets/resend-2.js': FILE_HASH },
+};
+
+const SURFACE: ModuleSurface = {
+  formatVersion: 1,
+  specifiers: {
+    react: { version: '1.0.0', exports: ['useState', 'useEffect'] },
+    '@kn/shell-api': { version: '1.0.0', exports: ['registerComponent'] },
+  },
+};
+
+const CONTRACT = { version: '1.0.0', props: { type: 'object', properties: {} }, slots: [], events: [] };
+const hexOf = (text: string) => createHash('sha256').update(text).digest('hex');
+
+function moduleResource(text: string, over: Record<string, unknown> = {}) {
+  return {
+    type: 'ui-module-bundles',
+    id: '0193f5b0-1c2d-7e3f-8a4b-5c6d7e8f9a0b',
+    attributes: {
+      moduleId: 'acc-example',
+      version: '1.1.0',
+      manifest: `/ui/modules/acc-example/${hexOf(text)}/ui-manifest.json`,
+      integrity: HASH(text),
+      exposes: {
+        'acc-example.plan-card': { kind: 'block', contract: CONTRACT },
+        'acc-example.resend': { kind: 'action', contract: null },
+      },
+      ...over,
+    },
+  };
+}
+
+function PlanCard(): null {
+  return null;
+}
+const RESEND = { key: 'acc-example.resend', labelKey: 'module.acc-example.resend', Dialog: PlanCard };
+
+function moduleHarness(options: { manifestText?: string; pinned?: string; failing?: Set<string> } = {}) {
+  const text = options.manifestText ?? JSON.stringify(MODULE_MANIFEST);
+  const fetchImpl = vi.fn(async () => new Response(text));
+  const importModule = vi.fn(async (url: string) =>
+    url.endsWith('plan-1.js')
+      ? { planCard: Object.freeze({ key: 'acc-example.plan-card', kind: 'block', value: PlanCard }) }
+      : { resend: Object.freeze({ key: 'acc-example.resend', kind: 'action', value: RESEND }) },
+  );
+  const log = vi.fn();
+  const loader = createModuleLoader(
+    SURFACE,
+    new Set(['kn.page', 'core.users.invite']),
+    {
+      fetch: fetchImpl as unknown as typeof fetch,
+      timeoutMs: () => 5_000,
+      document,
+      origin: ORIGIN,
+      importModule: importModule as never,
+      digest: async (bytes) => {
+        const digest = createHash('sha256').update(new Uint8Array(bytes)).digest();
+        return digest.buffer.slice(digest.byteOffset, digest.byteOffset + digest.byteLength);
+      },
+    },
+    log,
+  );
+  loader.setRefs([moduleResource(options.pinned ?? text)]);
+  return { loader, fetchImpl, importModule, log, text };
+}
+
+describe('boot/bundles: module refs', () => {
+  const text = JSON.stringify(MODULE_MANIFEST);
+  const firstParty = new Set(['kn.page', 'shell.view', 'core.users.invite']);
+
+  it.each([
+    ['L1', { moduleId: 'Bad' }],
+    ['L1', { moduleId: 'kn' }],
+    ['L1', { moduleId: 'tenant' }],
+    ['L2', { manifest: '/ui/setup/ui-manifest.json' }],
+    ['L2', { manifest: `/ui/modules/acc-example/${'0'.repeat(64)}/ui-manifest.json` }],
+    ['L2', { integrity: 'sha256-short' }],
+    ['L3', { exposes: { 'other.plan-card': { kind: 'block', contract: CONTRACT } } }],
+    ['L3', { exposes: { 'acc-example.Plan': { kind: 'block', contract: CONTRACT } } }],
+    ['L3', { exposes: { 'acc-example.page': { kind: 'page', contract: null } } }],
+    ['L5', { exposes: { 'acc-example.plan-card': { kind: 'block', contract: null } } }],
+    ['L5', { exposes: { 'acc-example.resend': { kind: 'action', contract: CONTRACT } } }],
+  ])('%s refuses a ref (%j) before any request', async (check, over) => {
+    expect(readModuleRef(moduleResource(text, over), firstParty)).toEqual({ refused: check });
+    const t = moduleHarness();
+    t.loader.setRefs([moduleResource(text, over)]);
+    expect(t.loader.refs()).toEqual([]);
+    expect(t.log).toHaveBeenCalledWith(`kn-shell: a module bundle ref was refused (${check})`);
+    // No value from the ref's body reaches the log.
+    expect(JSON.stringify(t.log.mock.calls)).not.toContain('acc-example');
+    await expect(t.loader.loadModule('acc-example.plan-card')).rejects.toBeInstanceOf(ModuleUnavailableError);
+    expect(t.fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it('L4 refuses a ref exposing a first-party key', () => {
+    const ref = moduleResource(text, { moduleId: 'acc-example' });
+    expect(readModuleRef(ref, new Set(['acc-example.plan-card']))).toEqual({ refused: 'L4' });
+  });
+
+  it('a refusal is logged once', () => {
+    const t = moduleHarness();
+    t.loader.setRefs([moduleResource(text, { moduleId: 'kn' })]);
+    t.loader.setRefs([moduleResource(text, { moduleId: 'core' })]);
+    expect(t.log).toHaveBeenCalledTimes(1);
+  });
+
+  it('loads a block and an action: the manifest by its pin, each file preloaded, the registered value', async () => {
+    observer = preloads();
+    const t = moduleHarness();
+    expect(t.loader.refFor('acc-example.plan-card')?.moduleId).toBe('acc-example');
+    await expect(t.loader.loadModule('acc-example.plan-card')).resolves.toBe(PlanCard);
+    await expect(t.loader.loadModule('acc-example.resend')).resolves.toBe(RESEND);
+    const base = `${ORIGIN}/ui/modules/acc-example/${hexOf(text)}`;
+    expect(t.fetchImpl).toHaveBeenCalledTimes(1);
+    expect(t.fetchImpl).toHaveBeenCalledWith(`${base}/ui-manifest.json`, {
+      integrity: HASH(text),
+      credentials: 'omit',
+      signal: expect.any(AbortSignal),
+    });
+    expect(links().map((link) => [link.href, link.integrity])).toEqual([
+      [`${base}/assets/plan-1.js`, FILE_HASH],
+      [`${base}/assets/resend-2.js`, FILE_HASH],
+    ]);
+  });
+
+  it('nothing is requested before a key is loaded', () => {
+    const t = moduleHarness();
+    expect(t.loader.refs()).toHaveLength(1);
+    expect(t.fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it('a manifest whose integrity does not match: no preload, no import', async () => {
+    observer = preloads();
+    const t = moduleHarness({ pinned: 'another manifest' });
+    await expect(t.loader.loadModule('acc-example.plan-card')).rejects.toBeInstanceOf(ModuleUnavailableError);
+    expect(links()).toEqual([]);
+    expect(t.importModule).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['name', { ...MODULE_MANIFEST, name: 'other' }],
+    ['version', { ...MODULE_MANIFEST, version: '1.2.0' }],
+    [
+      'exposes',
+      { ...MODULE_MANIFEST, exposes: { 'acc-example.plan-card': MODULE_MANIFEST.exposes['acc-example.plan-card'] } },
+    ],
+    ['shared off the surface', { ...MODULE_MANIFEST, shared: { 'react-dom': { range: '^1.0', imports: [] } } }],
+    ['shared name off the surface', { ...MODULE_MANIFEST, shared: { react: { range: '^1.0', imports: ['lazy'] } } }],
+    ['shared range', { ...MODULE_MANIFEST, shared: { react: { range: '^2.0', imports: ['useState'] } } }],
+  ])('a manifest with another %s is refused before any preload (L5, C12)', async (_what, manifest) => {
+    observer = preloads();
+    const t = moduleHarness({ manifestText: JSON.stringify(manifest) });
+    await expect(t.loader.loadModule('acc-example.plan-card')).rejects.toBeInstanceOf(ModuleUnavailableError);
+    expect(links()).toEqual([]);
+    expect(t.importModule).not.toHaveBeenCalled();
+  });
+
+  it('L6: a file path that would leave the bundle never passes the manifest schema', () => {
+    expect(manifestProblem({ ...MODULE_MANIFEST, files: { 'assets/../x.js': FILE_HASH } })).not.toBeNull();
+  });
+
+  it('a preload error fails the load without importing', async () => {
+    const text2 = JSON.stringify(MODULE_MANIFEST);
+    observer = preloads(new Set([`${ORIGIN}/ui/modules/acc-example/${hexOf(text2)}/assets/plan-1.js`]));
+    const t = moduleHarness();
+    await expect(t.loader.loadModule('acc-example.plan-card')).rejects.toBeInstanceOf(ModuleUnavailableError);
+    expect(t.importModule).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['a bare component', PlanCard],
+    ['an unfrozen ModuleComponent', { key: 'acc-example.plan-card', kind: 'block', value: PlanCard }],
+    ['another key', Object.freeze({ key: 'acc-example.other', kind: 'block', value: PlanCard })],
+    ['another kind', Object.freeze({ key: 'acc-example.plan-card', kind: 'action', value: RESEND })],
+    ['a value of the wrong kind', Object.freeze({ key: 'acc-example.plan-card', kind: 'block', value: 'text' })],
+  ])('an export that is %s is refused', async (_what, value) => {
+    observer = preloads();
+    const t = moduleHarness();
+    t.importModule.mockImplementation(async () => ({ planCard: value }) as never);
+    await expect(t.loader.loadModule('acc-example.plan-card')).rejects.toBeInstanceOf(ModuleUnavailableError);
+    expect(isModuleComponent(value, 'acc-example.plan-card', 'block')).toBe(false);
+  });
+
+  it('a manifest re-read replaces the refs, and tells subscribers only on a change', () => {
+    const t = moduleHarness();
+    const listener = vi.fn();
+    t.loader.subscribe(listener);
+    t.loader.setRefs([moduleResource(text)]);
+    expect(listener).not.toHaveBeenCalled();
+    t.loader.setRefs([]);
+    expect(listener).toHaveBeenCalledTimes(1);
+    expect(t.loader.refFor('acc-example.plan-card')).toBeUndefined();
+    t.loader.setRefs([moduleResource(text, { version: '1.2.0' })]);
+    expect(listener).toHaveBeenCalledTimes(2);
+    expect(t.loader.refFor('acc-example.plan-card')?.version).toBe('1.2.0');
+  });
+
+  it('sriHex is the hex of an SRI digest', () => {
+    expect(sriHex(HASH('x'))).toBe(hexOf('x'));
+    expect(sriHex('md5-x')).toBeNull();
   });
 });

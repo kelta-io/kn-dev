@@ -5,6 +5,7 @@ import type { Messages } from '@kn/ui';
 import { createContext, type ReactNode, useContext } from 'react';
 import type { IssuerClient } from '../auth/issuerClient.ts';
 import type { PageNavigation } from '../auth/navigation.ts';
+import type { ModuleLoader } from '../boot/bundles.ts';
 import type { ShellConfig } from '../boot/config.ts';
 import type { ManagedByGit, Principal, UiMenuRow, UiSetupCategoryRow, UiSlotRow } from '../boot/loads.ts';
 import type { Workspace } from '../boot/machine.ts';
@@ -55,6 +56,20 @@ export interface ShellValue {
   readonly exitSafeMode: () => void;
   readonly now: () => number;
   readonly signOut: () => void;
+  /**
+   * The module bundles of the tenant's manifest (kn-dev spec p4/08 C9, C10): the loader, a manifest
+   * re-read and a page reload for a node's Retry. Absent: no module code resolves (tests, safe mode).
+   */
+  readonly modules?: ModuleHost;
+}
+
+/** What a view needs to resolve a module key (kn-dev spec p4/08 C10). */
+export interface ModuleHost {
+  readonly loader: ModuleLoader;
+  /** Re-reads the manifest; settles once its refs are applied. */
+  readonly recheck: () => Promise<void>;
+  /** A full reload: only a person's Retry calls it, with the same ref. */
+  readonly reload: () => void;
 }
 
 const ShellContext = createContext<ShellValue | null>(null);

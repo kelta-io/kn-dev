@@ -3,7 +3,8 @@
 // arrange the header, sidebar and outlet, and falls back to a compiled frame. This expose keeps
 // what is the bundle's own: the hub's recent list (spec p2/09a R3) and its default messages, which
 // the data catalog overwrites.
-import { SetupHost, useLocalStorage, useMessages, useRouteTable } from '@kn/shell-api';
+import { useRouteTable } from '@kn/shell-api';
+import { SetupHost, useLocalStorage, useMessages } from '@kn/shell-api/setup';
 import { type ReactNode, useEffect } from 'react';
 import { SETUP_MESSAGES } from './i18n.ts';
 import { recordSetupVisit } from './shortcuts.ts';

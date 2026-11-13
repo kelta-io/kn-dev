@@ -6,6 +6,8 @@
 export const COLLECTIONS = 'collections';
 export const PROFILES = 'profiles';
 export const COMPONENTS = 'components';
+// A module's installs (kn-dev spec p4/03 C1): the catalog page names a module component's version.
+export const TENANT_MODULES = 'tenant-modules';
 export const THEMES = 'ui-themes';
 export const SLOT_ASSIGNMENTS = 'ui-slot-assignments';
 export const VIEWS = 'ui-views';

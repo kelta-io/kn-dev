@@ -2,8 +2,10 @@
 # spec p1/11 Q6): sign-in, tokens and boot; the realtime socket, which carries the access token
 # (spec p2/02; Craig, 2026-11-02); what the browser loads and where it sends credentials
 # (index.html, the config entrypoint, nginx); the dependency manifests and the lockfile (every
-# runtime dependency runs with the tokens in reach), each workspace package's included, and the
-# bundle build plugin, which decides what a bundle loads (spec p2/09a); CI.
+# runtime dependency runs with the tokens in reach), each workspace package's included; where a
+# view's key resolves to a module's code (kn-dev spec p4/08 §8: viewBlocks, recordActions,
+# moduleBlocks); CI. The bundle build plugin and the shell API moved to kn-sdk-web (spec p4/08 C19),
+# whose CODEOWNERS holds them.
 /src/auth/                @cklinker
 /src/boot/                @cklinker
 /src/realtime/            @cklinker
@@ -13,6 +15,7 @@
 /package.json             @cklinker
 /pnpm-lock.yaml           @cklinker
 /mfe/*/package.json       @cklinker
-/packages/*/package.json  @cklinker
-/packages/mfe-vite/       @cklinker
+/src/pages/viewBlocks.ts       @cklinker
+/src/router/recordActions.tsx  @cklinker
+/src/views/moduleBlocks.tsx    @cklinker
 /.github/                 @cklinker

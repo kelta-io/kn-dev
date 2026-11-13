@@ -1,5 +1,5 @@
 import type { FormulaEnvironmentFieldSchema, JsonValue } from '@kn/sdk';
-import { useMessages } from '@kn/shell-api';
+import { useMessages } from '@kn/shell-api/setup';
 import { Field, Textarea, useT } from '@kn/ui';
 import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from 'react';
 import { SETUP_MESSAGES } from '../i18n.ts';

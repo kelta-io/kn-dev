@@ -91,6 +91,11 @@ export interface SignedInLoads {
   readonly slotAssignments: readonly UiSlotRow[];
   /** The `ui-themes` row the caller's `ui.theme.active` names (kn-dev spec p2/23), or null. */
   readonly theme: UiTheme | null;
+  /**
+   * The manifest's `ui-module-bundles` resources, in its order (kn-dev spec p4/08 C7), unread: the
+   * module loader (`boot/bundles.ts`) accepts each only after L1–L6.
+   */
+  readonly moduleBundles: readonly unknown[];
   /** The hash of the caller's message catalog (kn-dev spec p2/41): it moves with any copy change. */
   readonly messagesVersion: string | null;
   /**
@@ -265,6 +270,7 @@ export function readUiManifest(document: unknown): {
   readonly favorites: UiMenuRow | null;
   readonly slotAssignments: UiSlotRow[];
   readonly theme: UiTheme | null;
+  readonly moduleBundles: readonly unknown[];
   readonly messagesVersion: string | null;
   readonly safeModeAvailable: boolean;
   readonly managedByGit: ManagedByGit;
@@ -303,6 +309,7 @@ export function readUiManifest(document: unknown): {
     slotAssignments: related('slotAssignments', 'ui-slot-assignments').map(toSlotRow).filter(notNull),
     // A malformed theme is the built-in one: the shell applies a theme whole or not at all.
     theme: theme === undefined ? null : toTheme(theme.attributes),
+    moduleBundles: related('moduleBundles', 'ui-module-bundles'),
     messagesVersion: str(attributes.messagesVersion),
     safeModeAvailable: attributes.safeModeAvailable === true,
     managedByGit: managedByGitOf(attributes.managedByGit),

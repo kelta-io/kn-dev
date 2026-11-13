@@ -89,6 +89,8 @@ export const shellMessages = {
   'shell.bundle.title': 'This part of Kelta could not be loaded.',
   'shell.bundle.retry': 'Retry',
   'shell.bundle.home': 'Go to the home page',
+  'shell.module.unavailable': 'This part of the page is not available right now.',
+  'shell.module.retry': 'Retry',
   'shell.notFound.home': 'Go to the home page',
   'shell.slot.unknown': "This item names the component '{key}', which this version does not have.",
   'shell.slot.failed': 'This item could not be shown.',

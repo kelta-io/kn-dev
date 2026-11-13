@@ -20,5 +20,5 @@
     "noEmit": true,
     "types": ["vite/client", "node", "@testing-library/jest-dom/vitest"]
   },
-  "include": ["src", "mfe/*/src", "mfe/*/*.ts", "packages/*/src", "*.ts"]
+  "include": ["src", "mfe/*/src", "mfe/*/*.ts", "*.ts"]
 }

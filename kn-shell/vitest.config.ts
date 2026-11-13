@@ -20,11 +20,11 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     setupFiles: ['./vitest.setup.ts'],
-    include: ['src/**/*.test.{ts,tsx}', 'mfe/*/src/**/*.test.{ts,tsx}', 'packages/*/src/**/*.test.{ts,tsx}'],
+    include: ['src/**/*.test.{ts,tsx}', 'mfe/*/src/**/*.test.{ts,tsx}'],
     restoreMocks: true,
     coverage: {
       provider: 'v8',
-      include: ['src/**/*.{ts,tsx}', 'mfe/*/src/**/*.{ts,tsx}', 'packages/*/src/**/*.{ts,tsx}'],
+      include: ['src/**/*.{ts,tsx}', 'mfe/*/src/**/*.{ts,tsx}'],
       exclude: ['**/*.test.{ts,tsx}', 'src/main.tsx', 'src/testing/**', 'mfe/*/src/testing.tsx'],
       reporter: ['text-summary', 'html'],
     },

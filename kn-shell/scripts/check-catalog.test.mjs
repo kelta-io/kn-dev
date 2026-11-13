@@ -1,8 +1,10 @@
 // `catalog.mjs`'s checks (kn-dev spec p2/09 S1, S2, S4): this checkout passes, and each change
 // below fails its check. `pnpm run test` runs it with `node --test`.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import {
+  blockContract,
   blockContracts,
   canonicalPretty,
   checkCatalog,
@@ -192,5 +194,19 @@ describe('catalog', () => {
         'S4: route c targets kn.unknown, which is no route component',
       ],
     );
+  });
+
+  it("block contracts match kn-protocol's contract vectors", () => {
+    const { vectors } = JSON.parse(
+      readFileSync(new URL('../test/fixtures/component-contract-vectors.json', import.meta.url), 'utf8'),
+    );
+    assert.ok(vectors.length > 0);
+    for (const vector of vectors) {
+      const { key, ...contract } = blockContracts(catalogOf({ ...vector.descriptor, bundle: 'setup' }))[0];
+      assert.equal(key, vector.descriptor.key, vector.name);
+      assert.deepEqual(contract, vector.contract, vector.name);
+      const { key: _key, ...direct } = blockContract(vector.descriptor);
+      assert.deepEqual(direct, vector.contract, vector.name);
+    }
   });
 });

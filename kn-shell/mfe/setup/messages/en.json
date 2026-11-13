@@ -219,6 +219,8 @@
   "core.components.required": "Required",
   "core.components.root": "The root element, when no testId is given",
   "core.components.slots": "Slots",
+  "core.components.source": "Provided by {module} {version}",
+  "core.components.sourceCore": "Kelta",
   "core.components.summary": "Summary",
   "core.components.testId": "Test id",
   "core.components.testIds": "Test ids",

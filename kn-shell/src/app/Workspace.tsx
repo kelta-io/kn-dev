@@ -15,9 +15,10 @@ import { peekSession, sessionEmail } from '../auth/storage.ts';
 import { createTokenChanges } from '../auth/tokenChanges.ts';
 import { type SignedInSessionDeps, useSignedInSession } from '../auth/useSignedInSession.ts';
 import { BUNDLE_MAP, SHARED_MODULES } from '../boot/bundleMap.ts';
-import { createBundleLoader } from '../boot/bundles.ts';
+import { createBundleLoader, createModuleLoader } from '../boot/bundles.ts';
 import { reloadManifest } from '../boot/loads.ts';
 import type { BootState } from '../boot/machine.ts';
+import { MODULE_SURFACE } from '../boot/moduleSurface.ts';
 import { forgetSafeMode, withSafeModeParam } from '../boot/safeMode.ts';
 import { AppChrome } from '../chrome/AppChrome.tsx';
 import { BareChrome } from '../chrome/parts.tsx';
@@ -30,6 +31,7 @@ import { ManifestContext, ManifestWatcher, recheckMs } from '../router/manifest.
 import { swapRoutes } from '../router/rebuild.ts';
 import { PAGE_REGISTRY } from '../router/registry.ts';
 import { RouteError, ShellRoot } from '../router/ShellRoot.tsx';
+import { SHELL_RECORD_ACTIONS } from '../router/shellActions.ts';
 import { createRouteTable } from '../router/table.ts';
 import { holds, ShellProvider, type ShellValue } from '../shell/context.tsx';
 import { toSdkPermissions } from '../shell/permissions.ts';
@@ -97,18 +99,36 @@ export function Workspace({
   );
   const queryClient = useMemo(() => createQueryClient(), []);
 
+  // The module loader (kn-dev spec p4/08 C9): one per workspace, its refs replaced at each re-read
+  // of the manifest, before the new loads render. L4's first-party keys: the shell's registry, its
+  // own record actions and the first-party bundles' exposes (the compiled view table is `kn.*`, which
+  // L1 and L3 already keep from any module).
+  const [modules] = useState(() => {
+    const firstParty = new Set([
+      ...Object.keys(PAGE_REGISTRY),
+      ...Object.keys(SHELL_RECORD_ACTIONS),
+      ...BUNDLE_MAP.flatMap((bundle) => Object.keys(bundle.exposes)),
+    ]);
+    const loader = createModuleLoader(MODULE_SURFACE, firstParty, deps.bundles);
+    loader.setRefs(state.loads.moduleBundles);
+    return loader;
+  });
+
   const watcher = useMemo(
     () =>
       new ManifestWatcher({
         version: state.loads.version,
         read: (known) => reloadManifest(client, known, state.loads.safeMode),
-        apply: (change) => setLoads((current) => ({ ...current, ...change })),
+        apply: (change) => {
+          modules.setRefs(change.moduleBundles);
+          setLoads((current) => ({ ...current, ...change }));
+        },
         recheckMs: () => recheckMs(state.loads.settings),
         setTimeout: (callback, ms) => globalThis.setTimeout(callback, ms),
         clearTimeout: (handle) => globalThis.clearTimeout(handle as ReturnType<typeof setTimeout>),
         random: Math.random,
       }),
-    [client, state.loads],
+    [client, state.loads, modules],
   );
   useEffect(() => {
     const visible = (): void => {
@@ -159,8 +179,9 @@ export function Workspace({
       },
       now: deps.now,
       signOut: () => void signOut(config, slug, deps),
+      modules: { loader: modules, recheck: watcher.recheck, reload: deps.bundles.reload },
     }),
-    [config, workspace, loads, slug, deps, session, catalog],
+    [config, workspace, loads, slug, deps, session, catalog, modules, watcher],
   );
 
   // One loader per workspace: its manifests and modules are kept for the page's life (spec p2/09a).

@@ -24,6 +24,7 @@ import type { ViewBlockLoader, ViewTargetProps } from '../router/targets.ts';
 import { useShell } from '../shell/context.tsx';
 import { ViewRouteSlots } from '../slots/slots.tsx';
 import { VIEW_ADAPTERS } from '../views/adapters.ts';
+import { ModuleViewBlocks } from '../views/moduleBlocks.tsx';
 import { BundleUnavailable } from './status.tsx';
 import { useViewBlocks } from './viewBlocks.ts';
 import { readUiView } from './viewReads.ts';
@@ -122,7 +123,7 @@ function ViewHost({
         </>
       );
     case 'open': {
-      const runtime = (registry?: ViewRegistry) => (
+      const runtime = (registry: ViewRegistry) => (
         <ViewRuntime
           view={state.view}
           routeParams={routeParams}
@@ -130,7 +131,7 @@ function ViewHost({
           setupRoute={setupRoute && state.view.area === 'setup'}
           message={messageText}
           adapters={VIEW_ADAPTERS}
-          {...(registry === undefined ? {} : { registry })}
+          registry={registry}
           {...(state.view.area === 'setup'
             ? {
                 drafts: {
@@ -141,13 +142,20 @@ function ViewHost({
             : {})}
         />
       );
+      // Every view resolves module keys (kn-dev spec p4/08 C10), after the compiled table and, on a
+      // setup row, the setup bundle's blocks.
+      const view = state.view;
       const page =
-        state.view.area === 'setup' && blocks !== undefined ? (
-          <SetupViewBlocks view={state.view} blocks={blocks}>
-            {runtime}
+        view.area === 'setup' && blocks !== undefined ? (
+          <SetupViewBlocks view={view} blocks={blocks}>
+            {(registry) => (
+              <ModuleViewBlocks view={view} base={registry}>
+                {runtime}
+              </ModuleViewBlocks>
+            )}
           </SetupViewBlocks>
         ) : (
-          runtime()
+          <ModuleViewBlocks view={view}>{runtime}</ModuleViewBlocks>
         );
       // A route that asks for slots gives them to the view's record block (spec p2/34 R19).
       return routeParams.slots === true ? (

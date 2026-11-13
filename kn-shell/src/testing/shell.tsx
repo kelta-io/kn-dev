@@ -39,7 +39,7 @@ import type { ViewWatchListener } from '../realtime/viewFrames.ts';
 import { PAGE_REGISTRY } from '../router/registry.ts';
 import { RouteError, ShellRoot } from '../router/ShellRoot.tsx';
 import { createRouteTable } from '../router/table.ts';
-import { ShellProvider, type ShellValue } from '../shell/context.tsx';
+import { type ModuleHost, ShellProvider, type ShellValue } from '../shell/context.tsx';
 import { ShellApiBridge } from '../shell/shellApi.tsx';
 import type { UiTheme } from '../theme/apply.ts';
 import { ThemeProvider } from '../theme/provider.tsx';
@@ -373,6 +373,8 @@ export interface ShellOptions {
   readonly messages?: Readonly<Record<string, string>>;
   /** The principal's user id; null as for a principal without a user row. */
   readonly userId?: string | null;
+  /** The module bundles (kn-dev spec p4/08): none by default. */
+  readonly modules?: ModuleHost;
 }
 
 /** A `MediaQueryList` that never changes. */
@@ -448,6 +450,7 @@ export function testShell(options: ShellOptions = {}) {
     exitSafeMode: vi.fn(),
     now: () => Date.now(),
     signOut,
+    ...(options.modules === undefined ? {} : { modules: options.modules }),
   };
   const queryClient = createQueryClient();
   return {

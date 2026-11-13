@@ -9,10 +9,10 @@ import {
   mayOpen,
   type RouteRow as UiRouteRow,
   type SetupCategory as UiSetupCategoryRow,
-  useLocalStorage,
   usePermissions,
   useRouteTable,
 } from '@kn/shell-api';
+import { useLocalStorage } from '@kn/shell-api/setup';
 import { Button, Card, Icon, Input, Section, Tabs, TabsPanel, useT } from '@kn/ui';
 import { type ReactNode, useMemo, useState } from 'react';
 import { readShortcuts, SETUP_PINNED_KEY, SETUP_RECENT_KEY, togglePinned } from '../../../shortcuts.ts';

@@ -23,6 +23,39 @@ same contract.
    after that `BundleUnavailableError` and the `bundle-unavailable` notice, whose Retry loads
    again. A success clears the guard.
 
+## Module bundles (kn-dev spec p4/08)
+
+A tenant's installed modules ship UI under `/ui/modules/<id>/<hex>/`, served by kn-core, not by
+this image. The chain:
+
+1. **Refs** (C9): the manifest's `moduleBundles` relationship (included `ui-module-bundles`) is
+   read by `readModuleRef` in `src/boot/bundles.ts`. L1 (module id grammar, not reserved: `kn`,
+   `core`, `shell`, `tenant`, `label`), L2 (the manifest path is
+   `/ui/modules/<id>/<hex>/ui-manifest.json`), L3 (each exposed key starts with `<id>.`, kind
+   `block` or `action`), L4 (no first-party key) and L5's ref half (a block has its contract, an
+   action none) refuse a ref before any request; a refusal is logged once per check, never with a
+   value. The refs are replaced at each manifest re-read.
+2. **Load** (C9): on the first node or record page that needs a key, `createModuleLoader` fetches
+   the module's manifest with the ref's `integrity` (`credentials: 'omit'`), re-checks its hash and
+   schema, L5 (name, version and exposes equal the ref's), L6 (every file under the ref's
+   `assets/`) and each shared range against `catalog/module-surface.json`, preloads the file and
+   its closure with SRI, `import()`s it and accepts only a frozen `ModuleComponent`
+   `{key, kind, value}` whose `key` and `kind` match. It never reloads by itself.
+3. **Resolution** (C10, `src/views/moduleBlocks.tsx`): the compiled table and registry, then
+   first-party bundles, then a ref whose `moduleId` is the key's first segment. A failure shows
+   that node's `view-node-<id>-module-unavailable` (`role="status"`) with Retry
+   (`-module-retry`): the manifest is re-read; a changed or departed ref remounts the node, the
+   same ref reloads the page once (a browser keeps a failed module fetch). A key whose owner is
+   not first-party and that no ref exposes shows the status without Retry. Module record actions
+   join the provider through `src/router/recordActions.tsx`; a failed one is left out.
+4. **Scope** (C11, `scripts/module-scope.mjs`): the one inline import map gains
+   `"scopes": {"/ui/modules/": …}`: each surface specifier to its module facade
+   `/ui/shell/assets/shared-module-<name>-<hash>.js` (exactly the surface's names, B15), every
+   other top-level specifier to `shared-module-refused-<hash>.js`, which throws when evaluated. A
+   module therefore cannot reach `@kn/shell-api/setup`, `@kn/blocks/view-runtime`, `react-dom` or
+   `react-router`. The `Kn-Script-Hashes` include holds the whole map's hash. B4 checks the scope,
+   B16 the module facades' bytes (outside B5's end-user graph).
+
 ## Who sees what
 
 `GET /api/ui/manifest` (kn-core) lists only the routes the caller may open, and only the setup
@@ -104,7 +137,8 @@ shell (`knShellHost` → `dist/ui/shell/`, the include, `.kn-build/shell.json`),
   `https` and ends in that row's own repository and number, kn-dev spec p3/15 C13). `scripts/check-bundles.mjs`'s `checkSetupSource` runs B10–B12 and R18 on
   the source in `pnpm run build`; `scripts/check-bundles.test.mjs` gives each a failing fixture.
 - A new shared import: if the specifier is on the shared list, the facade grows by itself. A new
-  specifier is a change to `packages/mfe-vite/src/shared.ts` (a security path).
+  specifier is a change to kn-sdk-web's `packages/mfe-vite/src/shared.ts` (a security path there),
+  then a pin bump here. A first-party member of the shell is imported from `@kn/shell-api/setup`.
 
 Picklist setup uses the catalog renderer keys to show a compact source/options editor in the
 field dialog and collection wizard. Local rows edit exact stored values, labels, optional colors

@@ -2,7 +2,7 @@
 // disclosure buttons, a link's count badge (kn-dev spec p3/12 C10). The chromes keep only their
 // layout. Test ids: `nav-item-<key>`, `nav-group-<key>`, `nav-count-<key>`.
 import type { UiMenuItems, UiMenuItemsItem } from '@kn/sdk';
-import type { MenuArea, MenuItemsProps, MenuRegion } from '@kn/shell-api';
+import type { MenuArea, MenuItemsProps, MenuRegion } from '@kn/shell-api/setup';
 import { cn, Icon } from '@kn/ui';
 import { type ReactNode, useRef, useState } from 'react';
 import { externalTarget, useCurrentPage, useShellNavigation } from '../router/navigation.ts';

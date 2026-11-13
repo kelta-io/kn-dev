@@ -3,6 +3,7 @@
 // renders one part the shell lends through `@kn/shell-api`, so the chrome looks like the app's and
 // holds no route, region or label of its own: those are the view's props.
 import type { ViewComponentProps } from '@kn/blocks/view-runtime';
+import { useNavigation, useRouteTable } from '@kn/shell-api';
 import {
   Brand,
   ChromeSlots,
@@ -12,10 +13,8 @@ import {
   SetupOutlet,
   SkipLinks,
   UserMenu,
-  useNavigation,
   useRegionItems,
-  useRouteTable,
-} from '@kn/shell-api';
+} from '@kn/shell-api/setup';
 import { Breadcrumb, type BreadcrumbItem, useT } from '@kn/ui';
 import type { ReactNode } from 'react';
 

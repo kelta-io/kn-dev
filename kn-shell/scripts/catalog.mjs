@@ -73,17 +73,27 @@ function compiledSchema(schema) {
   );
 }
 
+/**
+ * The contract of one descriptor (`ViewComponentContract`): its version, its props without the
+ * author-only keywords, its slots' name and multiple, its events' names. kn-core compiles a module
+ * block's contract for the UI manifest by the same rule (kn-dev spec p4/08 C7); kn-protocol's
+ * `component-contract-vectors.json` (vendored in `test/fixtures/`) keeps the two in step.
+ */
+export function blockContract(entry) {
+  return {
+    key: entry.key,
+    version: entry.version,
+    props: compiledSchema(entry.propsSchema),
+    slots: entry.slots.map(({ name, multiple }) => ({ name, multiple })),
+    events: entry.events.map(({ name }) => name),
+  };
+}
+
 /** The contract of every block of the setup bundle, by key: an entry a view can place. */
 export function blockContracts(catalog) {
   return catalog.records
     .filter((entry) => entry.bundle === 'setup' && entry.placements.includes('view'))
-    .map((entry) => ({
-      key: entry.key,
-      version: entry.version,
-      props: compiledSchema(entry.propsSchema),
-      slots: entry.slots.map(({ name, multiple }) => ({ name, multiple })),
-      events: entry.events.map(({ name }) => name),
-    }));
+    .map(blockContract);
 }
 
 /** Every value with object keys sorted by code point, at every level. */

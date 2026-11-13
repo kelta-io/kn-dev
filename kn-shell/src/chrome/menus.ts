@@ -1,7 +1,7 @@
 // The rules of a region's items (spec p2/22 → Regions): the area filter, what counts as usable,
 // and the last resort that keeps the chrome working when no row is.
 import type { UiMenuItems } from '@kn/sdk';
-import type { MenuArea, MenuRegion } from '@kn/shell-api';
+import type { MenuArea, MenuRegion } from '@kn/shell-api/setup';
 
 const SIGN_OUT = 'shell.sign-out';
 const LAST_RESORT: Readonly<Record<MenuRegion, UiMenuItems>> = {

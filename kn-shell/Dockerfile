@@ -15,9 +15,7 @@ FROM node:24.22.2-alpine@sha256:8a32c8cf649a49915a66e81e7a609223c708d0adabf288ee
 RUN apk add --no-cache git openssh-client
 WORKDIR /src
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
-# The workspace packages' manifests, so the install layer knows every package (spec p2/09a).
-COPY packages/mfe-vite/package.json packages/mfe-vite/
-COPY packages/shell-api/package.json packages/shell-api/
+# The workspace package's manifest, so the install layer knows every package (spec p2/09a).
 COPY mfe/setup/package.json mfe/setup/
 RUN npm install -g --silent "$(node -p 'require("./package.json").packageManager')"
 # GitHub's published ed25519 host key: the SSH path never trusts a key on first use.

@@ -12,7 +12,8 @@ import { useBlocks } from '@kn/blocks';
 import type { ViewComponentProps } from '@kn/blocks/view-runtime';
 import { type ApiPath, fieldErrors, isApiError, type JsonApiResource } from '@kn/sdk';
 import { useApi } from '@kn/sdk/react';
-import { type RecordActionProps, useMessages } from '@kn/shell-api';
+import type { RecordActionProps } from '@kn/shell-api';
+import { useMessages } from '@kn/shell-api/setup';
 import {
   Badge,
   Button,

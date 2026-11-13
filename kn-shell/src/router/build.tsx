@@ -134,6 +134,8 @@ function useLoad<T>(load: () => Promise<T>): Load<T> {
   return result.failed === true ? { state: 'failed', retry } : { state: 'ready', value: result.value as T };
 }
 
+const NO_ACTIONS: Readonly<Record<string, RecordAction>> = {};
+
 /** A chrome a bundle exposes: loads it, in the `none` chrome until it renders or fails. */
 function BundleChrome({ chrome, bundles }: { readonly chrome: string; readonly bundles: BundleKeys }): ReactNode {
   const load = useCallback(async () => (await bundles.load(chrome)) as ComponentType, [bundles, chrome]);
@@ -350,7 +352,16 @@ function rowRoute(row: UiRouteRow, registry: PageRegistry, bundles: BundleKeys):
     ...where,
     lazy: async () => {
       const Page = await load();
-      return { element: <RowPage row={row} params={target.params} Page={Page} componentKey={target.ref} /> };
+      // A record page's module actions (kn-dev spec p4/08 C10): any string of its params a module
+      // ref exposes as an action; the provider resolves and loads them.
+      const moduleKeys = [...new Set(strings(target.params))].sort();
+      return {
+        element: (
+          <WithRecordActions actions={NO_ACTIONS} moduleKeys={moduleKeys}>
+            <RowPage row={row} params={target.params} Page={Page} componentKey={target.ref} />
+          </WithRecordActions>
+        ),
+      };
     },
   };
 }
