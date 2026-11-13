@@ -76,8 +76,9 @@ scripts/gate.sh merge <gate.json> <verdict.json|gate.json>…
   the workflow run, earlier attempts included (D7: `download-artifact` with `run-id` and the job
   token, `actions: read`, lists every attempt's artifacts; without a token only the current
   attempt's), and uploads `p<n>-gate-<run id>-<attempt>` (90 days); it fails unless the gate passed.
-  Secrets: `KN_DEPLOY_KEYS` and `KN_GATE_DEPLOY_KEYS` (for `distribution.py check`); `report`
-  needs none.
+  Secrets: `KN_DEPLOY_KEYS` and `KN_GATE_DEPLOY_KEYS` (for `distribution.py check`), and the
+  optional `KN_NOTIFY_DEPLOY_KEY` and `KN_BILLING_DEPLOY_KEY`, each appended to the key pack only
+  when set (`.claude/docs/distribution.md`); `report` needs none.
 - `scripts/gate_test.sh` runs gate.sh against stubs of `docker`, `timeout` and `curl` (the
   `distribution` workflow runs it, also on a `gate.yml` change): `--retries=0`, `KN_SLICES`
   refused, every command timed, no `playwright install`, leftover removal and teardown, the digest
