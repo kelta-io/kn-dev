@@ -55,13 +55,13 @@ interface SeededRoute {
 const TENANT_PERMISSIONS = ['MANAGE_MODULES', 'VIEW_SETUP'];
 
 const ROUTES: readonly SeededRoute[] = [
-  { name: 'core.modules', path: '/modules', view: 'core.modules', permissions: TENANT_PERMISSIONS },
-  { name: 'core.modules.install', path: '/modules/install/:version', view: 'core.modules.plan', permissions: TENANT_PERMISSIONS, params: { operation: 'install' } },
-  { name: 'core.modules.upgrade', path: '/modules/:id/upgrade/:version', view: 'core.modules.plan', permissions: TENANT_PERMISSIONS, params: { operation: 'upgrade' } },
-  { name: 'core.modules.uninstall', path: '/modules/:id/uninstall', view: 'core.modules.plan', permissions: TENANT_PERMISSIONS, params: { operation: 'uninstall' } },
-  { name: 'core.modules.detail', path: '/modules/:id', view: 'core.modules.detail', permissions: TENANT_PERMISSIONS },
-  { name: 'core.modules.apply', path: '/modules/applies/:id', view: 'core.modules.apply', permissions: TENANT_PERMISSIONS },
-  { name: 'core.modules.dead-letter', path: '/modules/:id/dead-letters/:letter', view: 'core.modules.dead-letter', permissions: TENANT_PERMISSIONS },
+  { name: 'core.modules', path: '/setup/modules', view: 'core.modules', permissions: TENANT_PERMISSIONS },
+  { name: 'core.modules.install', path: '/setup/modules/install/:version', view: 'core.modules.plan', permissions: TENANT_PERMISSIONS, params: { operation: 'install' } },
+  { name: 'core.modules.upgrade', path: '/setup/modules/:id/upgrade/:version', view: 'core.modules.plan', permissions: TENANT_PERMISSIONS, params: { operation: 'upgrade' } },
+  { name: 'core.modules.uninstall', path: '/setup/modules/:id/uninstall', view: 'core.modules.plan', permissions: TENANT_PERMISSIONS, params: { operation: 'uninstall' } },
+  { name: 'core.modules.detail', path: '/setup/modules/:id', view: 'core.modules.detail', permissions: TENANT_PERMISSIONS },
+  { name: 'core.modules.apply', path: '/setup/modules/applies/:id', view: 'core.modules.apply', permissions: TENANT_PERMISSIONS },
+  { name: 'core.modules.dead-letter', path: '/setup/modules/:id/dead-letters/:letter', view: 'core.modules.dead-letter', permissions: TENANT_PERMISSIONS },
   { name: 'core.module-registry', path: '/module-registry', view: 'core.module-registry', permissions: ['MANAGE_TENANTS'] },
   { name: 'core.module-registry.version', path: '/module-registry/:id', view: 'core.module-registry.version', permissions: ['MANAGE_TENANTS'] },
 ];
@@ -328,11 +328,11 @@ test.describe('P4.09 modules pages: the shell', forSlice('p4/09'), () => {
     const install = await installFixtureModule(request, admin, moduleFixture, { space: moduleFixture.space('pages'), grants: [] });
     try {
       await signIn(page);
-      await page.goto(uiPath('/modules'));
+      await page.goto(uiPath('/setup/modules'));
       const row = page.getByTestId('record-list').getByRole('row').filter({ hasText: install.moduleId });
       await expect(row).toContainText('active');
       await row.getByRole('link').first().click();
-      await expect(page).toHaveURL(new RegExp(`/modules/${install.installId}$`));
+      await expect(page).toHaveURL(new RegExp(`/setup/modules/${install.installId}$`));
       await expect(page.getByTestId('module-header')).toContainText(install.moduleId);
       await expect(page.getByTestId('module-status')).toContainText('active');
     } finally {
@@ -347,14 +347,14 @@ test.describe('P4.09 modules pages: the shell', forSlice('p4/09'), () => {
     const published = publishServed(moduleFixture, moduleFixture.space('pages'), { id });
     try {
       await signIn(page);
-      await page.goto(uiPath('/modules'));
+      await page.goto(uiPath('/setup/modules'));
       await openTab(page, 'Available');
       await page.getByTestId('module-versions-url').fill(published.url);
       await page.getByTestId('module-versions-fetch').click();
       await expect(page).toHaveURL(/\/modules\/install\/[0-9a-f-]+$/, { timeout: 30_000 });
       const [stored] = await versionsOf(request, admin, id);
       expect(stored?.attributes.manifestSha256).toBe(published.manifestSha256);
-      expect(page.url()).toContain(`/modules/install/${stored?.id}`);
+      expect(page.url()).toContain(`/setup/modules/install/${stored?.id}`);
       await expect(page.getByTestId('module-plan-summary')).toContainText(id);
       expect(await installsOf(request, id), 'a fetch installs nothing').toHaveLength(0);
     } finally {
@@ -371,7 +371,7 @@ test.describe('P4.09 modules pages: the shell', forSlice('p4/09'), () => {
     const api = await fetchVersion(request, admin, url);
     expectError(api, 502, 'MODULE_FETCH_FAILED');
     await signIn(page);
-    await page.goto(uiPath('/modules'));
+    await page.goto(uiPath('/setup/modules'));
     await openTab(page, 'Available');
     await page.getByTestId('module-versions-url').fill(url);
     await page.getByTestId('module-versions-fetch').click();
@@ -397,7 +397,7 @@ test.describe('P4.09 modules pages: the shell', forSlice('p4/09'), () => {
       const planned = await planOf(request, admin, { operation: 'install', versionId });
       expect(planned.status, show(planned)).toBe(200);
       await signIn(page);
-      await page.goto(uiPath(`/modules/install/${versionId}`));
+      await page.goto(uiPath(`/setup/modules/install/${versionId}`));
       await expect(page.getByTestId('module-plan-summary')).toContainText(id);
       await expect(page.getByTestId('module-plan-grants')).toContainText(collection);
       await expect(page.getByTestId('module-plan-grants')).toContainText('API_ACCESS');
@@ -419,7 +419,7 @@ test.describe('P4.09 modules pages: the shell', forSlice('p4/09'), () => {
     const versionId = await storeVersion(request, admin, published);
     try {
       await signIn(page);
-      await page.goto(uiPath(`/modules/install/${versionId}`));
+      await page.goto(uiPath(`/setup/modules/install/${versionId}`));
       await expect(page.getByTestId('module-plan-blocker-PERMISSION_NOT_GRANTABLE')).toBeVisible();
       await expect(page.getByTestId('module-plan-review')).toBeDisabled();
     } finally {
@@ -435,7 +435,7 @@ test.describe('P4.09 modules pages: the shell', forSlice('p4/09'), () => {
     const versionId = await storeVersion(request, admin, published);
     try {
       await signIn(page);
-      await page.goto(uiPath(`/modules/install/${versionId}`));
+      await page.goto(uiPath(`/setup/modules/install/${versionId}`));
       await page.getByTestId('module-plan-review').click();
       const dialog = page.getByTestId('consent-dialog');
       await expect(dialog.getByTestId('consent-target')).toContainText(id);
@@ -461,7 +461,7 @@ test.describe('P4.09 modules pages: the shell', forSlice('p4/09'), () => {
     const versionId = await storeVersion(request, admin, published);
     try {
       await signIn(page);
-      await page.goto(uiPath(`/modules/install/${versionId}`));
+      await page.goto(uiPath(`/setup/modules/install/${versionId}`));
       await expect(page.getByTestId('module-plan-package')).toContainText(collection);
       // The tenant gains a collection of that name: the step becomes an adopt, and the digest moves.
       const made = await create(request, admin, '/api/collections', 'collections', { name: collection, displayName: `Acc ${collection}` });
@@ -488,7 +488,7 @@ test.describe('P4.09 modules pages: the shell', forSlice('p4/09'), () => {
     try {
       const digest = digestOf(await planOf(request, admin, { operation: 'install', versionId }));
       await signIn(page);
-      await page.goto(uiPath(`/modules/install/${versionId}`));
+      await page.goto(uiPath(`/setup/modules/install/${versionId}`));
       const applies: string[] = [];
       page.on('request', (sent) => {
         if (sent.method() === 'POST' && new URL(sent.url()).pathname.endsWith(APPLIES)) applies.push(sent.postData() ?? '');
@@ -497,7 +497,7 @@ test.describe('P4.09 modules pages: the shell', forSlice('p4/09'), () => {
       await expect(page).toHaveURL(/\/modules\/[0-9a-f-]{36}$/, { timeout: 30_000 });
       const [install] = await installsOf(request, id);
       expect(install, 'one install').toBeDefined();
-      expect(page.url()).toContain(`/modules/${install?.id}`);
+      expect(page.url()).toContain(`/setup/modules/${install?.id}`);
       expect(applies, 'one apply').toHaveLength(1);
       expect(applies[0]).toContain(digest);
       const applyId = install === undefined ? null : relatedId(install, 'lastApply');
@@ -514,7 +514,7 @@ test.describe('P4.09 modules pages: the shell', forSlice('p4/09'), () => {
     const install = await installFixtureModule(request, admin, moduleFixture, { space: moduleFixture.space('pages'), grants: [] });
     try {
       await signIn(page);
-      await page.goto(uiPath(`/modules/${install.installId}`));
+      await page.goto(uiPath(`/setup/modules/${install.installId}`));
       await page.getByTestId('module-disable').click();
       await expect(page.getByTestId('module-toggle-target')).toContainText(install.moduleId);
       await page.getByTestId('module-toggle-confirm').click();
@@ -537,7 +537,7 @@ test.describe('P4.09 modules pages: the shell', forSlice('p4/09'), () => {
     const install = await installFixtureModule(request, admin, moduleFixture, { space, grants: [] });
     try {
       await signIn(page);
-      await page.goto(uiPath(`/modules/${install.installId}`));
+      await page.goto(uiPath(`/setup/modules/${install.installId}`));
       await page.getByTestId('module-check-health').click();
       await expect(page.getByTestId('module-health-result')).toContainText('200');
     } finally {
@@ -554,10 +554,10 @@ test.describe('P4.09 modules pages: the shell', forSlice('p4/09'), () => {
     const nextId = await storeVersion(request, admin, next);
     try {
       await signIn(page);
-      await page.goto(uiPath(`/modules/${install.installId}`));
+      await page.goto(uiPath(`/setup/modules/${install.installId}`));
       await page.getByTestId('module-upgrade').click();
       await page.getByTestId(`module-upgrade-${nextId}`).click();
-      await expect(page).toHaveURL(new RegExp(`/modules/${install.installId}/upgrade/${nextId}$`));
+      await expect(page).toHaveURL(new RegExp(`/setup/modules/${install.installId}/upgrade/${nextId}$`));
       await expect(page.getByTestId('module-plan-summary')).toContainText('1.1.0');
       await expect(page.getByTestId('module-plan-widened')).toContainText('widened.example.com');
     } finally {
@@ -577,7 +577,7 @@ test.describe('P4.09 modules pages: the shell', forSlice('p4/09'), () => {
     });
     try {
       await signIn(page);
-      await page.goto(uiPath(`/modules/${install.installId}/uninstall`));
+      await page.goto(uiPath(`/setup/modules/${install.installId}/uninstall`));
       await expect(page.getByTestId('module-plan-package')).toContainText(collection);
       const replanned = page.waitForRequest(
         (sent) => sent.method() === 'POST' && sent.url().includes('/api/tenant-module-plans') && (sent.postData() ?? '').includes('"removeData":true'),
@@ -610,7 +610,7 @@ test.describe('P4.09 modules pages: the shell', forSlice('p4/09'), () => {
     try {
       // The manifest's actions come from the package's tool row and the manifest entry together.
       await signIn(page);
-      await page.goto(uiPath(`/modules/${install.installId}`));
+      await page.goto(uiPath(`/setup/modules/${install.installId}`));
       await expect(page.getByTestId('module-contents-routes-hook')).toBeVisible();
       await expect(page.getByTestId('module-route-url-hook')).toContainText(`/${slug()}/modules/${id}/hook`);
     } finally {
@@ -628,7 +628,7 @@ test.describe('P4.09 modules pages: the shell', forSlice('p4/09'), () => {
     });
     try {
       await signIn(page);
-      await page.goto(uiPath(`/modules/${install.installId}`));
+      await page.goto(uiPath(`/setup/modules/${install.installId}`));
       await openTab(page, 'Settings');
       const control = page.getByTestId('module-setting-greeting').locator('input');
       await control.fill('far too long');
@@ -659,7 +659,7 @@ test.describe('P4.09 modules pages: the shell', forSlice('p4/09'), () => {
         packageFiles: [collectionsFile([made, adopted])],
       });
       await signIn(page);
-      await page.goto(uiPath(`/modules/${install.installId}`));
+      await page.goto(uiPath(`/setup/modules/${install.installId}`));
       await openTab(page, 'Package');
       await expect(page.getByTestId(`module-resource-collections-${made}-ownership`)).toContainText('created');
       await expect(page.getByTestId(`module-resource-collections-${adopted}-ownership`)).toContainText('adopted');
@@ -689,14 +689,14 @@ test.describe('P4.09 modules pages: the shell', forSlice('p4/09'), () => {
       space.serve('events/changes', answer({}));
 
       await signIn(page);
-      await page.goto(uiPath(`/modules/${install.installId}`));
+      await page.goto(uiPath(`/setup/modules/${install.installId}`));
       await openTab(page, 'Activity');
       const row = page.getByTestId('record-list').getByRole('row').filter({ hasText: 'record.created' });
       await row.getByRole('link').first().click();
-      await expect(page).toHaveURL(new RegExp(`/modules/${install.installId}/dead-letters/${deadLetter?.id}$`));
+      await expect(page).toHaveURL(new RegExp(`/setup/modules/${install.installId}/dead-letters/${deadLetter?.id}$`));
       await page.getByTestId('dead-letter-replay').click();
       await page.getByTestId('dead-letter-replay-confirm').click();
-      await expect(page).toHaveURL(new RegExp(`/modules/${install.installId}$`), { timeout: 30_000 });
+      await expect(page).toHaveURL(new RegExp(`/setup/modules/${install.installId}$`), { timeout: 30_000 });
       await awaitDeadLetters(request, admin, install.installId, 0);
     } finally {
       await uninstallModule(request, admin, install);
@@ -739,11 +739,11 @@ test.describe('P4.09 modules pages: the shell', forSlice('p4/09'), () => {
       const read = resourceOf(await readInstall(request, admin, install.installId));
       const applyId = relatedId(read, 'lastApply');
       await signIn(page);
-      await page.goto(uiPath('/modules'));
+      await page.goto(uiPath('/setup/modules'));
       await openTab(page, 'History');
       const row = page.getByTestId('record-list').getByRole('row').filter({ hasText: install.moduleId });
       await row.getByRole('link').first().click();
-      await expect(page).toHaveURL(new RegExp(`/modules/applies/${applyId}$`));
+      await expect(page).toHaveURL(new RegExp(`/setup/modules/applies/${applyId}$`));
       await expect(page.locator('body')).toContainText(install.moduleId);
     } finally {
       await uninstallModule(request, admin, install);
