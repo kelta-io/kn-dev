@@ -1,6 +1,10 @@
 # P4.09 — Modules pages: the registry, installs, the plan and consent, a module's detail
 
-> **Status:** 🟡 Spec reviewed (Craig, 2026-11-11: "Auto-approve everything"; drafted 2026-11-13).
+> **Status:** ✅ Built (kn-protocol kelta-io/kn-protocol#207 and #210; kn-sdk-web
+> kelta-io/kn-sdk-web#80 and #82, in v0.10.0; kn-shell kelta-io/kn-shell#111, in v0.11.0; kn-core
+> kelta-io/kn-core#244, 2026-11-13; kn-core is not yet released or pinned, and its black-box cases
+> have not run: they need those pins and a stack). What the build changed or left is in §9. Spec
+> reviewed (Craig, 2026-11-11: "Auto-approve everything"; drafted 2026-11-13).
 > Not a security slice in the README's list. Its code PRs touch security paths: kn-core
 > `crates/core-modules/` (the `package` member of `module-versions`, C14) and `crates/core-authz/`
 > (`ownership` on `config-items`, C15). The pages themselves are setup-bundle blocks and seeded rows:
@@ -8,7 +12,8 @@
 > each PR body names the security paths it touches.
 > **Repos:** kn-shell (`mfe/setup`), kn-sdk-web (`@kn/blocks`), kn-core, kn-protocol, kn-dev
 > (`acceptance/modules/`) · **Extractor session:** the p4/09 extractor session, 2026-11-13 (started
-> by the Phase 4 orchestrator session) · **Implementer session:** —
+> by the Phase 4 orchestrator session) · **Implementer session:** the p4/09 implementer session,
+> 2026-11-13
 > **Reference:** `kelta-io/kelta` at `f0d4278`. Trust the code at that SHA over any doc. It shows
 > the jobs, not the shapes: Java compatibility is dropped (Craig, 2026-11-02), and today's modules
 > page is compiled React.
@@ -244,6 +249,57 @@ entries by route, `ui-setup-categories`, `ui-messages` vendored from kn-shell).
   when this slice is built (its last half).
 - [`README.md`](README.md): row 09's Spec link.
 - This status line.
+
+## 9. As built
+
+What the build changed or left, each with its reason (2026-11-13).
+
+Not verified:
+
+- **No black-box case has run**, and no page has rendered against a real kn-core: the blocks' tests
+  use fixtures, and kn-core's use its own rows. C14 and C15 have unit tests of the fieldset and the
+  resource shape; the blob read on both routes and tenant B's `404` are covered only by the cases.
+- The server shapes the blocks assume beyond the schemas: `MODULE_DIGEST_MISMATCH`'s `meta.expected`
+  and `meta.actual`, `MODULE_FETCH_FAILED`'s `meta.reason`, `status` and `file`, `PLAN_BLOCKED`'s
+  `meta.blockers`; in a package document, `records/<type>.json` as `{records: […]}`, a tool row's
+  key `<moduleId>.<action>`, a schedule's `jobType`, an event row's `eventType`.
+
+Changed from the text above:
+
+- **Paths** (C5–C7, C16, C17, Annex A): the tenant's pages are under `/setup/modules`, since
+  `modules` is a reserved first segment (spec p4/06 C9). The text above carries the new paths.
+- **`recordId` on `config-items`** (C12, C15): `core.config.record` is `/config/:collection/:id`
+  with the row's record id, which the resource did not carry. `config-items` gain `recordId` (a
+  UUID, `null` for a deleted package item; kn-protocol `config-graph.v1`), and
+  `kn.module-resources` links a row with `{collection, id}` and shows no link without one.
+- **The dead-letter row link** (C7, C16): the list seeds `rowParams: {id: tenantModule, letter:
+  id}`, and `kn.record-list`'s `rowParams` reads the field name `id` as the row's own id
+  (kn-sdk-web #82, `kn.record-list` 1.6.1).
+- **C13**: the view runtime already resolves `$route` wherever a prop schema is `x-kn-bindable`, so
+  the change is that mark on `fixedFilters[].value`; the list also resolves a raw binding itself.
+- **Catalog test ids** (Annex B): kn-protocol's `component.v1` allows one trailing placeholder in a
+  `testIds` id, so the catalog lists `module-version-{versionId}`, `module-contents-{section}` and
+  `module-resource-{row}` and names their suffixes in the description. The rendered test ids are
+  Annex B's.
+- **Record actions** (C16) are entries of `kn.record-detail`'s More actions menu; `dead-letter-replay`
+  and `dead-letter-discard` are their confirm dialogs' test ids. The cases open the menu.
+- **Copy keys** are `setup.modules.<block>.*`, with four view keys for the page headers
+  (`setup.modules.list.title`, `.plan.title`, `.registry.title`, `.registryVersion.title`). Tab
+  labels are literals in the view: `kn.setup-tabs`' `tabs[].label` is not bindable. A message key
+  has no underscore, so a server reason maps to a camelCase key and an unknown one shows the
+  server's detail.
+- **`kn.module-contents`** `ports`: the provider and the dependants are worked out in the browser
+  from the tenant's other installs' manifests (at most 50; the provider is the first install that
+  provides the port), since no API serves spec p4/07 C3's decision. `ui` says `same-origin` for a
+  `platform`-source version and `isolated` otherwise, from `source` alone.
+- **`kn.module-plan`**: the summary's name, source, base URL and author come from a second read (the
+  version or the install); the plan document has none of them.
+- **`kn.module-settings`**: Save sends the stored values with the edited keys over them, not every
+  default. **`kn.module-header`** accepts `routes.list` and does not use it.
+- **Tests' homes** (§6): `core_views::metadata::tests::modules_views_hold_only_catalog_blocks` and
+  `core_views::catalog::tests::setup_blocks_have_author_permissions`.
+- **The inventory row** keeps `status: partial`: that field is the reference's status
+  (`inventory/README.md`), so the row records this slice as `built:` in its notes instead.
 
 ## Annex A — Seeded rows
 
