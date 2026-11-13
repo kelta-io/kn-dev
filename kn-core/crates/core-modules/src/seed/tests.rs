@@ -54,7 +54,7 @@ fn digests_match() {
     let modules = modules().unwrap_or_else(|problems| panic!("{problems:#?}"));
     assert_eq!(modules.len(), files().len());
     for module in modules {
-        let dir = root().join(module.id);
+        let dir = root().join(&module.id);
         let manifest = std::fs::read(dir.join(MANIFEST_FILE)).unwrap();
         let package = std::fs::read(dir.join(PACKAGE_FILE)).unwrap();
         assert_eq!(module.files[0].bytes.as_ref(), manifest.as_slice(), "{}", module.id);
@@ -75,7 +75,7 @@ fn a_package_its_manifest_does_not_pin_is_refused() {
     let mut changed = package.to_vec();
     changed.push(b'\n');
     let changed: &'static [u8] = Box::leak(changed.into_boxed_slice());
-    let problems = check(id, manifest, changed).unwrap_err();
+    let problems = check(id, Bytes::from_static(manifest), Bytes::from_static(changed)).unwrap_err();
     assert!(
         problems
             .iter()
@@ -84,7 +84,7 @@ fn a_package_its_manifest_does_not_pin_is_refused() {
     );
     // The manifest of another module is refused too.
     if let Some((other, _, _)) = files().get(1) {
-        let problems = check(other, manifest, package).unwrap_err();
+        let problems = check(other, Bytes::from_static(manifest), Bytes::from_static(package)).unwrap_err();
         assert!(
             problems.iter().any(|p| p.contains("its manifest names the module")),
             "{problems:?}"

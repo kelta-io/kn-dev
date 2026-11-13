@@ -124,11 +124,12 @@ impl Report {
 /// prefix is its id and its id without `kn-` (`kn-notify.` and `notify.`), as its keys and routes
 /// spell it. Only a package install or a reset creates such a view; p2/31's plan turns a create
 /// of one into a reset step.
-pub fn is_reserved_view_name(name: &str, modules: &[&str]) -> bool {
+pub fn is_reserved_view_name(name: &str, modules: &[impl AsRef<str>]) -> bool {
     let under = |prefix: &str| name.strip_prefix(prefix).is_some_and(|rest| rest.starts_with('.'));
     under("core")
         || modules
             .iter()
+            .map(AsRef::as_ref)
             .any(|id| under(id) || id.strip_prefix("kn-").is_some_and(under))
 }
 

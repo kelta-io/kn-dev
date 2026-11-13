@@ -54,26 +54,47 @@ pub const CORE_ROUTES: &str = include_str!("../../../metadata/system/routes.json
 /// The owner of core's routes.
 pub const CORE_OWNER: &str = core_model::package::CORE;
 
-/// The seeded modules, or none when the seed does not check ([`routes_files`] reports why).
+/// The distribution set (`core_modules::seed::distribution`: the compiled index, plus the modules
+/// serve loaded from the registry, kn-dev spec p4/07 C28), or none when the seed does not check
+/// ([`routes_files`] reports why).
 fn seeded() -> &'static [core_modules::seed::SeedModule] {
-    core_modules::seed::modules().unwrap_or(&[])
+    core_modules::seed::distribution().unwrap_or(&[])
 }
 
-/// Every declared routes file: (its source, its text), core's first, then the seeded modules' in
-/// `metadata/modules/index.json` order.
+/// The source name of `module`'s routes file in a report line.
+fn module_routes_source(module: &core_modules::seed::SeedModule) -> String {
+    format!(
+        "metadata/modules/{}/{} › {}",
+        module.id,
+        core_modules::seed::PACKAGE_FILE,
+        core_modules::seed::ROUTES
+    )
+}
+
+/// `module`'s routes file, parsed, when its package has one: it must name the module as its owner
+/// (a seeder writes it, kn-dev spec p4/07 C27).
+pub fn module_routes_file(module: &core_modules::seed::SeedModule) -> Result<Option<RoutesFile>, Vec<String>> {
+    let Some(text) = module.routes() else {
+        return Ok(None);
+    };
+    let source = module_routes_source(module);
+    match RoutesFile::parse(text.as_bytes()) {
+        Ok(file) if file.owner != module.id => Err(vec![format!(
+            "{source}: owner {} is not its package {}",
+            file.owner, module.id
+        )]),
+        Ok(file) => Ok(Some(file)),
+        Err(e) => Err(vec![format!("{source}: {e}")]),
+    }
+}
+
+/// Every declared routes file: (its source, its text), core's first, then the distribution set's
+/// modules' in its order (`metadata/modules/index.json`'s, then the loaded ones by id).
 pub fn route_sources() -> Vec<(String, &'static str)> {
     let mut sources = vec![("metadata/system/routes.json".to_owned(), CORE_ROUTES)];
     for module in seeded() {
         if let Some(text) = module.routes() {
-            sources.push((
-                format!(
-                    "metadata/modules/{}/{} › {}",
-                    module.id,
-                    core_modules::seed::PACKAGE_FILE,
-                    core_modules::seed::ROUTES
-                ),
-                text,
-            ));
+            sources.push((module_routes_source(module), text));
         }
     }
     sources
@@ -83,14 +104,9 @@ pub fn route_sources() -> Vec<(String, &'static str)> {
 /// for core's, the module id for a module's), and no owner may have two files. Every problem is
 /// listed.
 pub fn routes_files() -> Result<Vec<RoutesFile>, Vec<String>> {
-    let mut problems = core_modules::seed::modules().err().unwrap_or_default();
+    let mut problems = core_modules::seed::distribution().err().unwrap_or_default();
     let mut owners = vec![CORE_OWNER.to_owned()];
-    owners.extend(
-        seeded()
-            .iter()
-            .filter(|m| m.routes().is_some())
-            .map(|m| m.id.to_owned()),
-    );
+    owners.extend(seeded().iter().filter(|m| m.routes().is_some()).map(|m| m.id.clone()));
     let mut files = Vec::new();
     let mut seen = BTreeSet::new();
     for ((source, text), expected) in route_sources().into_iter().zip(owners) {
@@ -151,7 +167,12 @@ fn api_prefixes(routes: &[Route]) -> BTreeSet<String> {
 /// The platform route policies: every seeded module's `route-policies.cedar`, in index order
 /// (kn-edge's alone).
 pub fn route_policies() -> String {
-    seeded()
+    route_policies_of(core_modules::seed::modules().unwrap_or(&[]))
+}
+
+/// The route policies of `modules`, in their order.
+pub fn route_policies_of(modules: &[core_modules::seed::SeedModule]) -> String {
+    modules
         .iter()
         .filter_map(core_modules::seed::SeedModule::route_policies)
         .collect::<Vec<_>>()

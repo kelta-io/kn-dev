@@ -57,36 +57,44 @@ use uuid::Uuid;
 
 pub use store::COMPUTED_ATTRIBUTES;
 
-/// The embedded credential types: core's package and kn-notify's (`smtp-login`), the types of
-/// platform credentials and of protection's binding check (C6, C11). A tenant's catalog holds
-/// the same rows; the embedded ones are what the platform has.
+/// The platform's credential types: core's package's and the distribution set's
+/// (`core_modules::seed::distribution`: kn-notify's `smtp-login`; kn-dev spec p4/07 C28, read from
+/// the registry at serve's startup), the types of platform credentials and of protection's binding
+/// check (C6, C11). A tenant's catalog holds the same rows; these are what the platform has.
 pub fn embedded_types() -> &'static CredentialTypes {
-    static TYPES: std::sync::LazyLock<CredentialTypes> = std::sync::LazyLock::new(|| {
-        let mut rows: Vec<Map<String, Value>> = Vec::new();
-        // Core's own types, then each seeded module's (kn-notify's `smtp-login`).
-        let seeded = core_modules::seed::modules()
-            .unwrap_or(&[])
-            .iter()
-            .flat_map(|module| module.package.files.iter())
-            .filter(|file| file.path == "records/credential-types.json")
-            .map(|file| file.content.as_str());
-        let core = include_str!("../../../metadata/system/records/credential-types.json");
-        for package in std::iter::once(core).chain(seeded) {
-            let document: Value = serde_json::from_str(package).unwrap_or(Value::Null);
-            let records = document
-                .get("records")
-                .and_then(Value::as_array)
-                .cloned()
-                .unwrap_or_default();
-            rows.extend(records.into_iter().filter_map(|row| match row {
-                Value::Object(map) => Some(map),
-                _ => None,
-            }));
-        }
-        CredentialTypes::from_records(rows.iter(), core_model::registry::DEFAULT_REGEX_BACKTRACK_LIMIT)
-            .unwrap_or_default()
-    });
-    &TYPES
+    static COMPILED: std::sync::OnceLock<CredentialTypes> = std::sync::OnceLock::new();
+    static LOADED: std::sync::OnceLock<CredentialTypes> = std::sync::OnceLock::new();
+    let slot = if core_modules::seed::loaded() {
+        &LOADED
+    } else {
+        &COMPILED
+    };
+    slot.get_or_init(|| types_of(core_modules::seed::distribution().unwrap_or(&[])).unwrap_or_default())
+}
+
+/// The credential types of core's package and of `modules`' packages, in that order; every
+/// problem of every record.
+pub fn types_of(modules: &[core_modules::seed::SeedModule]) -> Result<CredentialTypes, Vec<String>> {
+    let mut rows: Vec<Map<String, Value>> = Vec::new();
+    let seeded = modules
+        .iter()
+        .flat_map(|module| module.package.files.iter())
+        .filter(|file| file.path == "records/credential-types.json")
+        .map(|file| file.content.as_str());
+    let core = include_str!("../../../metadata/system/records/credential-types.json");
+    for package in std::iter::once(core).chain(seeded) {
+        let document: Value = serde_json::from_str(package).unwrap_or(Value::Null);
+        let records = document
+            .get("records")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        rows.extend(records.into_iter().filter_map(|row| match row {
+            Value::Object(map) => Some(map),
+            _ => None,
+        }));
+    }
+    CredentialTypes::from_records(rows.iter(), core_model::registry::DEFAULT_REGEX_BACKTRACK_LIMIT)
 }
 
 /// The state of the vault's routes (stage C): the record routes' state (the tenant test reads

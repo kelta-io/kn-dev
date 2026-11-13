@@ -53,7 +53,7 @@ and `docs/query.md`. Migration0017 adds the field source and shared tenant table
 | `crates/kn-core` | `tenancy` (`CoreSegments`, the reserved path segments from the route table, the edge route registry and the issuer base's path; the `warn-tenants-on-edge-segments` migrate step), `config` (the optional bootstrap value `KELTA_AUTH_ISSUER_URI`, `IssuerBase`) | p1/06, p1/10 |
 | `crates/kn-core` | `edge` (the route registry and route policies: the declared routes files, `top_level_segments`, `module_api_prefixes`, the `edge-routes` and `edge-route-policies` migrate steps), `edge::internal` (`GET /internal/edge-routes`, `GET /internal/edge-route-policies`) | p1/10 |
 | `crates/core-metadata` | `message_templates` (shared save/dispatch validator, immutable packaged secret roots across locales, bounded candidate reads with committed versions; public errors use the protocol constraint code, safe identifier-only detail, and syntax detail line plus `meta.line`) | p2/07 |
-| `crates/kn-core` | `module_seed` (the distribution's module seed `metadata/modules/<id>/`: the `seed-module-registry` migrate step, which registers each seeded version as `origin: distribution` and applies its package's platform content, and serve's startup task `module registry seed`; the Core/module tenant graph and provenance installs read the seed's packages) | p1/04 Q5, p1/10, p2/07, p4/01 |
+| `crates/kn-core` | `module_seed` (the distribution's module seed `metadata/modules/<id>/`: `register`, the one function a seeder calls per module (checks, platform content, edge routes and policies, then the `origin: distribution` row last), `seed` (register each, withdraw only the seeder's own ids' dropped versions) and `seeder_step` (another service's migrate step, kn-notify's `seed-notify-module`); core's `seed-module-registry` step over its index; serve's startup task `module registry seed` and `version_check` (another service's wait for its own versions); `load_distribution`, serve's one `distribution-modules-read` before the registry is built: the Core/module tenant graph, provenance installs, credential types, edge routes and reserved view prefixes read the distribution set `core_modules::seed::distribution()`, startup only, kn-dev spec p4/07 D7) | p1/04 Q5, p1/10, p2/07, p4/01, p4/07 |
 | `crates/core-storage` | user-collection storage (spec p1/07): `naming` (field name → column), `definition` (definition rows as storage reads them, the definition version), `plan` (definition → `kn_db::DdlOp`s), `engine` (applies a plan in the write's `TenantTx`; errors → `StorageError`), `registry` (`UserCollections`, changed only by `collections`/`fields` deliveries), `reconcile` (the `reconcile-collection-tables` step's diff, apply and report) | p1/07 |
 | `crates/core-metadata` | `definitions` (binds the user-definition hooks: `collections` and `fields` rules, effects, delete guards and effects; the error codes), `collections`, `fields`, `define` (`POST /api/collection-definitions`), `collection_schema` (the `collection-definitions` attributes; spec p2/10: `schema`, the generator's JSON Schema of any collection, user collections included, and `schemaHash`; `all`, every active collection's definition in three reads), `resource` (a record as a JSON:API resource, spec p1/08 R7) | p1/07 |
 | `crates/kn-core` | `collections` (`Scopes`, the registry's tenants; the `reconcile-collection-tables` migrate step) | p1/07 |
@@ -304,12 +304,14 @@ the one writer of their package data.
   `scripts/vendor-modules.sh [<kn-protocol checkout>] [<ref>]` and commit the diff.
   `crates/core-modules/build.rs` embeds every listed directory, and `core_modules::seed`'s tests
   check the index is the directory and each manifest pins its package document's bytes.
-- **Migrate steps** (after `load-core-metadata-package`): `seed-module-registry` checks every
-  seeded module, registers each version in the platform registry (`origin: distribution`, one
-  `PlatformTx` per module, `kn.config.module-versions.changed`; the same id and version with other
-  digests fails: bump the version; a version the seed dropped is withdrawn, never deleted), then
-  applies each package's platform content (owner `module:<id>`: the `edge`, `identity` and
-  `notify` setting definitions),
+- **Migrate steps** (after `load-core-metadata-package`): `seed-module-registry` calls
+  `module_seed::register` for each module of core's index: its checks, its package's platform
+  content (owner `module:<id>`: the `edge`, `identity` and `notify` setting definitions), its
+  routes and route policies, then its version in the platform registry (`origin: distribution`,
+  `kn.config.module-versions.changed`; the same id and version with other digests fails before
+  anything is written: bump the version). A version of the index's ids the seed dropped is
+  withdrawn, never deleted; another seeder's module ids are never touched (kn-dev spec p4/07 C27).
+  Then
   `edge-routes` replaces each owner's routes in `edge_route` and validates the whole table with
   `kn_routes::validate` in one `PlatformTx` (a refused table commits nothing), and
   `edge-route-policies` compiles the Cedar set strictly and stores it. Each bumps its version and

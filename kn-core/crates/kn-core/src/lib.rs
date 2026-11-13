@@ -130,6 +130,8 @@ pub fn service(
         Some(segment) => tracing::info!(%segment, "the issuer base's first path segment is reserved as a tenant slug"),
         None => tracing::info!("no issuer base path (KELTA_AUTH_ISSUER_URI): no issuer segment is reserved"),
     }
+    // Kn-dev spec p4/07 C28, D7: the distribution set, read once before the registry is built.
+    module_seed::load_distribution(&bootstrap.database)?;
     let (db, settings, tenants, preparation) = settings::connect_security(&bootstrap.database, DbOptions::default())?;
     let registry =
         wiring::registry_with(settings::regex_backtrack_limit(&settings)).map_err(|problems| problems.join("; "))?;

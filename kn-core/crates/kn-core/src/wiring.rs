@@ -66,23 +66,40 @@ pub fn reserved_segments() -> Vec<String> {
     .collect()
 }
 
-/// The registry of the kernel and the embedded core package, checked (package checks 1 to 7
+/// The registry of the kernel, the embedded core package and the distribution set's module
+/// packages (`core_modules::seed::distribution`: the compiled index, plus what serve loaded from
+/// the platform registry at startup, kn-dev spec p4/07 C28, D7), checked (package checks 1 to 7
 /// and 9, and spec p2/08's P10 to P15). Every problem is listed. Patterns check under the build-time backtrack limit; `serve`
-/// uses [`registry_with`] and the live setting. Built once per process, then cloned: its input is
-/// embedded.
+/// uses [`registry_with`] and the live setting. Built once per process and distribution set, then
+/// cloned.
 pub fn registry() -> Result<SystemCollectionRegistry, Vec<String>> {
-    static REGISTRY: OnceLock<Result<SystemCollectionRegistry, Vec<String>>> = OnceLock::new();
-    REGISTRY
-        .get_or_init(|| registry_with(DEFAULT_REGEX_BACKTRACK_LIMIT))
+    static COMPILED: OnceLock<Result<SystemCollectionRegistry, Vec<String>>> = OnceLock::new();
+    static LOADED: OnceLock<Result<SystemCollectionRegistry, Vec<String>>> = OnceLock::new();
+    let slot = if core_modules::seed::loaded() {
+        &LOADED
+    } else {
+        &COMPILED
+    };
+    slot.get_or_init(|| registry_with(DEFAULT_REGEX_BACKTRACK_LIMIT))
         .clone()
 }
 
 /// [`registry`] with patterns checked under `backtrack_limit`, read at every check
-/// (`metadata.validation.regex-backtrack-limit`, spec p1/04). The embedded packages are parsed
-/// once per process, and the checks run once per limit they read: their answer depends on nothing
-/// else.
+/// (`metadata.validation.regex-backtrack-limit`, spec p1/04).
 pub fn registry_with(backtrack_limit: impl Into<Live<usize>>) -> Result<SystemCollectionRegistry, Vec<String>> {
-    let (package, modules) = packages()?;
+    registry_of(core_modules::seed::metadata_packages()?, backtrack_limit)
+}
+
+/// The registry of the kernel, the embedded core package and `modules` (the module packages, in
+/// apply order): what a seeder checks a module's platform content against (kn-dev spec p4/07
+/// C27). The embedded core package is parsed once per process, and the checks run once per limit
+/// and package graph they read: their answer depends on nothing else.
+pub fn registry_of(
+    modules: Vec<Package>,
+    backtrack_limit: impl Into<Live<usize>>,
+) -> Result<SystemCollectionRegistry, Vec<String>> {
+    static CORE: OnceLock<Result<Package, Vec<String>>> = OnceLock::new();
+    let package = CORE.get_or_init(core_model::package::core).clone()?;
     let backtrack_limit = backtrack_limit.into();
     let limit = backtrack_limit.get();
     let registry = SystemCollectionRegistry::build_with_modules(
@@ -92,30 +109,18 @@ pub fn registry_with(backtrack_limit: impl Into<Live<usize>>) -> Result<SystemCo
         &reserved_segments(),
         backtrack_limit,
     )?;
-    static CHECKED: Mutex<BTreeMap<usize, Vec<String>>> = Mutex::new(BTreeMap::new());
+    static CHECKED: Mutex<BTreeMap<(usize, String), Vec<String>>> = Mutex::new(BTreeMap::new());
     let mut checked = CHECKED.lock().unwrap_or_else(PoisonError::into_inner);
-    let problems = checked.entry(limit).or_insert_with(|| problems(&registry)).clone();
+    let problems = checked
+        .entry((limit, registry.package().hash.clone()))
+        .or_insert_with(|| problems(&registry))
+        .clone();
     drop(checked);
     if problems.is_empty() {
         Ok(registry)
     } else {
         Err(problems)
     }
-}
-
-/// The embedded core package and the seeded modules' packages (`core_modules::seed`).
-type Packages = (Package, Vec<Package>);
-
-/// [`Packages`], parsed once per process.
-fn packages() -> Result<Packages, Vec<String>> {
-    static PACKAGES: OnceLock<Result<Packages, Vec<String>>> = OnceLock::new();
-    PACKAGES
-        .get_or_init(|| {
-            let package = core_model::package::core()?;
-            let modules = core_modules::seed::metadata_packages()?;
-            Ok((package, modules))
-        })
-        .clone()
 }
 
 /// The checks of [`registry_with`] beyond the build's own.
@@ -194,7 +199,10 @@ fn bind_authorization(
     };
     let builder = references.bind_delete_guards(SystemDefinitionGuard::bind(builder), registry);
     let builder = core_settings::hooks::bind(builder, settings);
-    let modules: Vec<&'static str> = core_modules::seed::index();
+    // Kn-dev spec p4/07 C28: the distribution set's ids, the modules core serves content for.
+    let modules: Vec<String> = core_modules::seed::distribution()
+        .map(|set| set.iter().map(|m| m.id.clone()).collect())
+        .unwrap_or_default();
     // Kn-dev spec p3/12 C13: a flow.launch's author limit answers before the view's checks.
     let builder = core_authz::author::flow_launch_hooks(builder);
     let builder = core_authz::views::hooks(builder, &modules);
@@ -513,5 +521,82 @@ mod tests {
             .validator("test-tiers", "tiers", Arc::new(Nothing))
             .build(&|name| is_bindable(&registry, name))
             .unwrap();
+    }
+
+    /// Kn-dev spec p4/07 C28 (D7): distribution content comes from the registry. A module outside
+    /// core's index that another seeder registered is read back (`distribution-modules-read`) with
+    /// its two files and checked, joins the distribution set after the index, and every reader
+    /// built from the set has its content: the system collection registry's content packages (the
+    /// tenant graph), the credential types, and the edge routes; its
+    /// platform content (a setting definition, its route) is in the platform tables. A process
+    /// that loaded the index alone at start then waits for a restart (D7).
+    #[sqlx::test(migrations = false)]
+    async fn distribution_content_comes_from_the_registry(
+        pool: sqlx::postgres::PgPoolOptions,
+        connect: sqlx::postgres::PgConnectOptions,
+    ) {
+        let tdb = crate::testing::migrated(pool, connect).await;
+        let db = tdb.db();
+        let extra = crate::module_seed::tests::extra("1.0.0");
+        let mut items = Vec::new();
+        crate::module_seed::seed(&db, &["kn-extra"], std::slice::from_ref(&extra), &mut items)
+            .await
+            .unwrap();
+
+        let mut tx = db
+            .begin_platform_read(core_modules::seed::DISTRIBUTION_READ)
+            .await
+            .unwrap();
+        let read = core_modules::seed::read_distribution(&mut tx).await.unwrap();
+        let definition: Option<String> =
+            sqlx::query_scalar("SELECT key FROM setting_definition WHERE key = 'extra.greeting'")
+                .fetch_optional(tx.conn())
+                .await
+                .unwrap();
+        let route: Option<String> = sqlx::query_scalar("SELECT owner FROM edge_route WHERE route_id = 'extra.api'")
+            .fetch_optional(tx.conn())
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        assert_eq!(definition.as_deref(), Some("extra.greeting"));
+        assert_eq!(route.as_deref(), Some("kn-extra"));
+        let compiled = core_modules::seed::modules().unwrap();
+        let mut expected = core_modules::seed::keys(compiled);
+        expected.push("kn-extra@1.0.0".to_owned());
+        let mut keys = core_modules::seed::keys(&read);
+        keys.sort();
+        let mut sorted = expected.clone();
+        sorted.sort();
+        assert_eq!(keys, sorted);
+        let read_extra = read.iter().find(|m| m.id == "kn-extra").unwrap();
+        assert_eq!(read_extra.files, extra.files);
+
+        let set = core_modules::seed::distribution_of(compiled, &read);
+        assert_eq!(core_modules::seed::keys(&set), expected);
+        let registry = registry_of(
+            set.iter().map(|m| m.metadata().clone()).collect(),
+            DEFAULT_REGEX_BACKTRACK_LIMIT,
+        )
+        .unwrap();
+        assert!(registry.content_packages().iter().any(|p| p.key() == "kn-extra"));
+        assert!(
+            !super::registry()
+                .unwrap()
+                .content_packages()
+                .iter()
+                .any(|p| p.key() == "kn-extra")
+        );
+        let types = crate::vault::types_of(&set).unwrap();
+        assert!(types.get("extra-login").is_some());
+        assert!(crate::vault::embedded_types().get("extra-login").is_none());
+        assert!(types.get("smtp-login").is_some());
+        let file = crate::edge::module_routes_file(read_extra).unwrap().unwrap();
+        assert_eq!(file.owner, "kn-extra");
+
+        let error = crate::module_seed::check_seed(&db, "kn migrate")
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("kn-extra@1.0.0") && error.contains("restart"), "{error}");
     }
 }

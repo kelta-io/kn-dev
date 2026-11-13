@@ -130,3 +130,22 @@ events dead list|replay|discard` (runbook [`outbox.md`](outbox.md)).
 A module that stops answering opens its breaker: deliveries wait until `retryAt` without calling it
 and are not spent meanwhile. A durable that a removed install left behind is deleted at the next
 start (startup task `module delivery consumers`).
+
+## A distribution module changed
+
+Core reads distribution modules outside its own index (kn-notify's, registered by kn-notify's
+migrate) from the platform registry once, at startup (kn-dev spec p4/07 D7;
+[`../modules.md`](../modules.md) → Distribution modules). After a release of such a module:
+
+1. Run the module's migrate (`kn migrate` in the all-in-one image, `kn-notify migrate` in a split
+   install) before core's replicas start: the split stack orders it before `kn-core`, and a
+   Kubernetes install orders its Jobs the same way.
+2. Restart core's replicas (`kubectl rollout restart deployment/kn-core`). Running replicas keep
+   the content they started with until then.
+
+A replica that started while the database was down, or before that migrate ran, is not ready:
+its startup task `module registry seed` says "the registry's distribution modules are [...], this
+process loaded [...] at start: restart it once `<migrate command>` has run". Restart it.
+
+Another service's own `module registry seed` ("module registry behind: run `<its migrate>`") means
+its version is not in the registry yet: run its migrate.

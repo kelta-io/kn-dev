@@ -596,3 +596,71 @@ a new UUIDv7 (also the `Nats-Msg-Id`), `userId` the principal, `correlationId` t
 root run id or the request's id, `timestamp` `occurredAt` or now. The answer is `201` with no
 `Location`. A repeat with the same id is the same message, which the stream's duplicate window
 drops.
+
+## Distribution modules (kn-dev spec p4/01 C21–C23, p4/07 C27, C28, D7)
+
+A distribution module is a platform registry row `origin: distribution`, written by a **seeder**:
+core's `migrate` step `seed-module-registry` for the modules of its own index (`metadata/modules/`,
+the compiled seed `core_modules::seed::modules()`), and another service's own migrate step for its
+module (kn-notify's `seed-notify-module`, in kn-dev spec p4/07 part 3b).
+
+**Registering** (`kn_core::module_seed`, security path). A seeder builds each module from its two
+files with `core_modules::seed::check(id, manifest_bytes, package_bytes)` (C7's `seed` source, the
+package pin, the package document), then calls:
+
+- `register(db, &module, &mut items)`: spec p4/01 C22's checks against the registry of core and the
+  distribution set with this module (`platform_package_problems`, one owner per setting namespace),
+  then the package's platform content (setting definitions and platform records, through the
+  loader), its `routes.json` (`edge::apply_routes`, that owner's set only), its route policies, and
+  **last** the `module_version` row and its blobs. Each change enqueues its config event through
+  core's outbox. Because the row comes last, a stored row means its content is there, which is what
+  the serve checks read. The same id and version with other digests is refused before anything is
+  written ("bump its version"). A rerun writes nothing. A module outside core's index may not ship
+  `route-policies.cedar`: the route policies are one platform set, which core's migrate writes.
+  Core's own step leaves its index's edge files to the `edge-routes` and `edge-route-policies`
+  steps that follow it, so a fresh install still bumps each table's version once.
+  The writes are one `PlatformTx` per resource (the loader's and the route table's), not one for
+  the whole module; the row-last order is what makes a partial run safe to retry.
+- `seed(db, ids, &modules, &mut items)`: `register` for each, then withdraws the distribution
+  versions of `ids` (the seeder's own module ids) that `modules` no longer has. It never touches
+  another seeder's module, so core's step leaves kn-notify's version, and kn-notify's `2.0.0`
+  withdraws the `1.0.0` an earlier core seeded.
+- `seeder_step(name, source, out)`: the `kn_db::migrate::Step` of a seeder outside kn-core, which
+  reports the loader's JSON lines under `name`.
+- `version_check(db, modules, migrate_command)`: that service's startup task `module registry
+  seed`, not done until each of its versions is stored with equal digests (naming its migrate
+  command until then). Core's own `module registry seed` checks its index the same way.
+
+**Reading** (C28, D7). Distribution content is read from the **distribution set**,
+`core_modules::seed::distribution()`: the compiled index in index order, then every other
+non-withdrawn distribution version in the registry, by id (one per id: the highest). Serve builds
+it before the system collection registry, in `module_seed::load_distribution`: one platform read
+labelled `distribution-modules-read` (`core_modules::seed::read_distribution`, which reads each
+version's two blobs and re-checks them), on its own connection and current-thread runtime within
+the pool's acquire timeout, since `kn_core::service` is synchronous. The readers of the set:
+
+- the system collection registry (`wiring::registry`, `registry_with`): its module packages, so the
+  Core/module tenant graph, packaged records, provenance installs and the configuration plan;
+- the platform's credential types (`vault::embedded_types`, kn-notify's `smtp-login`);
+- the edge routes core reads (`edge::route_sources`, `declared_routes`, `top_level_segments`,
+  `module_api_prefixes`: reserved tenant slugs and collection names);
+- the reserved view prefixes (`core_authz::views::hooks`);
+- `core_modules::seed::packages` and `metadata_packages` (settings and schema counts in tests).
+
+Core's index modules always come from the compiled seed: the registry holds the same bytes
+(serve's check proves it), and a pod with an older seed serves its own during a rollout. Migrate,
+the operator commands and tests never load, so they read the compiled index. The setting
+definitions themselves are read from `setting_definition` by the settings service, as before.
+
+**D7: startup only.** The set is loaded once and never reloaded: the registry is a process-wide
+immutable value that the pipeline, the loader, the authorization runtime and the router hold, so a
+`ConfigChanged` reload of it would rebuild most of the service. A new distribution version of a
+module outside core's index (a kn-notify release) reaches core when core's replicas restart. Both
+topologies run every seeder's migrate before core serves. A database that is down or a schema that
+is behind at startup leaves the compiled index (C10: the process still starts); core's
+`module registry seed` then stays not ready, naming a restart, while the registry holds modules
+outside the index that the process did not load ([`runbooks/modules.md`](runbooks/modules.md) →
+A distribution module changed).
+
+`message-templates`' collection definition still comes from kn-notify's package here; it moves to
+core's package with kn-notify `2.0.0` (kn-dev spec p4/07 part 3b), when kn-notify's package drops it.

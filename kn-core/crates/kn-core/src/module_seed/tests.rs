@@ -13,22 +13,87 @@ use crate::testing::migrated;
 
 /// A seeded module of `id` at `version` whose package is one `package.json` (`package_json`),
 /// leaked so it is `'static` as the embedded seed is.
-fn module(id: &'static str, version: &str, package_json: &str) -> Result<SeedModule, Vec<String>> {
-    let leak = |text: String| -> &'static [u8] { Box::leak(text.into_bytes().into_boxed_slice()) };
-    let package =
-        leak(json!({ "formatVersion": 1, "files": [{ "path": "package.json", "content": package_json }] }).to_string());
-    let manifest = leak(
+fn module(id: &str, version: &str, package_json: &str) -> Result<SeedModule, Vec<String>> {
+    module_of(id, version, &[("package.json", package_json)])
+}
+
+/// A seeded module of `id` at `version` whose package is `files` (path, content).
+fn module_of(id: &str, version: &str, files: &[(&str, &str)]) -> Result<SeedModule, Vec<String>> {
+    let files: Vec<serde_json::Value> = files
+        .iter()
+        .map(|(path, content)| json!({ "path": path, "content": content }))
+        .collect();
+    let package = bytes::Bytes::from(json!({ "formatVersion": 1, "files": files }).to_string());
+    let manifest = bytes::Bytes::from(
         json!({
             "protocolVersion": 2,
             "id": id,
             "version": version,
             "name": "Test module",
             "tier": "system",
-            "package": { "path": seed::PACKAGE_FILE, "sha256": core_modules::sha256_hex(package) },
+            "package": { "path": seed::PACKAGE_FILE, "sha256": core_modules::sha256_hex(&package) },
         })
         .to_string(),
     );
     seed::check(id, manifest, package)
+}
+
+/// `kn-extra` at `version`: a distribution module outside core's index, as another service's
+/// seeder registers one (kn-dev spec p4/07 C27): a setting definition, a credential type and a
+/// route.
+pub(crate) fn extra(version: &str) -> SeedModule {
+    let definitions = json!({ "resource": "setting-definitions", "records": [{
+        "key": "extra.greeting",
+        "label": "Greeting",
+        "description": "A test module's setting.",
+        "category": "extra",
+        "schema": { "type": "string", "maxLength": 40 },
+        "default": "hello",
+        "allowedScopes": ["platform"],
+        "exposure": "platform",
+    }]})
+    .to_string();
+    let types = json!({ "collection": "credential-types", "records": [{
+        "key": "extra-login",
+        "displayName": "Extra login",
+        "description": "A test module's credential type.",
+        "owner": "module:kn-extra",
+        "scopes": ["platform"],
+        "propertiesSchema": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["username"],
+            "properties": { "username": { "type": "string", "title": "Username", "minLength": 1, "maxLength": 80 } },
+        },
+        "secretSchema": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["password"],
+            "properties": { "password": { "type": "string", "title": "Password", "writeOnly": true, "minLength": 1, "maxLength": 80 } },
+        },
+    }]})
+    .to_string();
+    let routes = json!({ "formatVersion": 1, "owner": "kn-extra", "routes": [{
+        "id": "extra.api",
+        "base": "root",
+        "tenant": true,
+        "path": "/api/notify/extra",
+        "methods": ["GET"],
+        "target": { "service": "kn-notify" },
+        "auth": "required",
+    }]})
+    .to_string();
+    module_of(
+        "kn-extra",
+        version,
+        &[
+            ("package.json", &package_json("kn-extra", &["extra"])),
+            ("platform/setting-definitions.json", &definitions),
+            ("records/credential-types.json", &types),
+            ("routes.json", &routes),
+        ],
+    )
+    .unwrap()
 }
 
 fn package_json(id: &str, namespaces: &[&str]) -> String {
@@ -139,10 +204,6 @@ fn module_defaults_pass_their_checks() {
     }
 }
 
-async fn emitter(db: &Db) -> Emitter {
-    Emitter::new(Outbox::connect(db).await.unwrap(), || None)
-}
-
 /// (module id, version, withdrawn, origin) of every registry row.
 async fn rows(db: &Db) -> BTreeSet<(String, String, bool, String)> {
     let mut tx = db.begin_platform_read("test: module rows").await.unwrap();
@@ -187,13 +248,16 @@ async fn seed_writes_rows_then_platform_content(pool: PgPoolOptions, connect: Pg
     assert_eq!(rows(&db).await, expected);
     let mut tx = db.begin_platform_read("test: module seed").await.unwrap();
     for module in modules {
-        let stored = platform::find(&mut tx, module.id, module.version(), true)
+        let stored = platform::find(&mut tx, &module.id, module.version(), true)
             .await
             .unwrap()
             .unwrap();
         assert!(stored.same_files(&module.files), "{}", module.id);
         assert_eq!(stored.url, None);
-        assert_eq!(stored.manifest.as_ref().and_then(|m| m["id"].as_str()), Some(module.id));
+        assert_eq!(
+            stored.manifest.as_ref().and_then(|m| m["id"].as_str()),
+            Some(module.id.as_str())
+        );
         for file in &module.files {
             let blob = platform::blob(&mut tx, &PgBlobs, &file.sha256).await.unwrap().unwrap();
             assert_eq!(blob, file.bytes, "{} {}", module.id, file.path);
@@ -216,7 +280,7 @@ async fn rerun_changes_nothing(pool: PgPoolOptions, connect: PgConnectOptions) {
     let before = rows(&db).await;
     let events = config_events(&db).await;
     let mut items = Vec::new();
-    seed_registry(&db, &emitter(&db).await, seed::modules().unwrap(), &mut items)
+    seed(&db, &seed::index(), seed::modules().unwrap(), &mut items)
         .await
         .unwrap();
     assert!(
@@ -236,9 +300,7 @@ async fn changed_bytes_without_a_version_bump_fail(pool: PgPoolOptions, connect:
     let shell = seed::modules().unwrap().iter().find(|m| m.id == "kn-shell").unwrap();
     let changed = module("kn-shell", shell.version(), &package_json("kn-shell", &[])).unwrap();
     let before = rows(&db).await;
-    let problems = seed_registry(&db, &emitter(&db).await, &[changed], &mut Vec::new())
-        .await
-        .unwrap_err();
+    let problems = seed(&db, &["kn-shell"], &[changed], &mut Vec::new()).await.unwrap_err();
     assert_eq!(
         problems,
         [format!(
@@ -258,9 +320,7 @@ async fn a_dropped_version_is_withdrawn(pool: PgPoolOptions, connect: PgConnectO
     let modules = seed::modules().unwrap();
     let kept: Vec<SeedModule> = modules.iter().filter(|m| m.id != "kn-shell").cloned().collect();
     let mut items = Vec::new();
-    seed_registry(&db, &emitter(&db).await, &kept, &mut items)
-        .await
-        .unwrap();
+    seed(&db, &seed::index(), &kept, &mut items).await.unwrap();
     let shell = modules.iter().find(|m| m.id == "kn-shell").unwrap();
     let key = format!("kn-shell@{}", shell.version());
     assert_eq!(items.len(), 1);
@@ -278,9 +338,7 @@ async fn a_dropped_version_is_withdrawn(pool: PgPoolOptions, connect: PgConnectO
     check_seed(&db, "kn migrate").await.unwrap();
 
     let mut items = Vec::new();
-    seed_registry(&db, &emitter(&db).await, modules, &mut items)
-        .await
-        .unwrap();
+    seed(&db, &seed::index(), modules, &mut items).await.unwrap();
     assert_eq!(items.len(), 1);
     assert_eq!(
         (items[0].natural_key.as_str(), items[0].action),
@@ -303,4 +361,100 @@ async fn serve_waits_for_every_seed_version(pool: PgPoolOptions, connect: PgConn
     let error = check_seed(&db, "kn migrate").await.unwrap_err().to_string();
     assert!(error.starts_with("module registry behind: run `kn migrate`"), "{error}");
     assert!(error.contains("kn-shell"), "{error}");
+}
+
+/// Kn-dev spec p4/07 C27: a seeder withdraws only distribution versions of its own module ids.
+/// Core's step leaves another seeder's module alone, and that seeder's next version withdraws its
+/// older one (kn-notify's `2.0.0` withdraws the `1.0.0` an earlier core seeded), leaving core's.
+/// [`check_versions`] (another service's `module registry seed`) waits for the seeder's version.
+#[sqlx::test(migrations = false)]
+async fn a_seeder_withdraws_only_its_own_ids(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let tdb = migrated(pool, connect).await;
+    let db = tdb.db();
+    let (one, two) = (extra("1.0.0"), extra("2.0.0"));
+    let waits = check_versions(&db, std::slice::from_ref(&one), "kn-extra migrate")
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(
+        waits.starts_with("module registry behind: run `kn-extra migrate`"),
+        "{waits}"
+    );
+    let mut items = Vec::new();
+    seed(&db, &["kn-extra"], std::slice::from_ref(&one), &mut items)
+        .await
+        .unwrap();
+    assert!(
+        items
+            .iter()
+            .any(|i| i.natural_key == "kn-extra@1.0.0" && i.action == Action::Create)
+    );
+    check_versions(&db, std::slice::from_ref(&one), "kn-extra migrate")
+        .await
+        .unwrap();
+    let row = |version: &str, withdrawn: bool| {
+        (
+            "kn-extra".to_owned(),
+            version.to_owned(),
+            withdrawn,
+            "distribution".to_owned(),
+        )
+    };
+
+    // Core's seeder: its index only.
+    let mut items = Vec::new();
+    seed(&db, &seed::index(), seed::modules().unwrap(), &mut items)
+        .await
+        .unwrap();
+    assert!(
+        items.iter().all(|i| !i.natural_key.starts_with("kn-extra")),
+        "{items:?}"
+    );
+    assert!(rows(&db).await.contains(&row("1.0.0", false)));
+
+    // The module's own seeder, at its next version.
+    let mut items = Vec::new();
+    seed(&db, &["kn-extra"], std::slice::from_ref(&two), &mut items)
+        .await
+        .unwrap();
+    let rows = rows(&db).await;
+    assert!(rows.contains(&row("1.0.0", true)), "{rows:?}");
+    assert!(rows.contains(&row("2.0.0", false)), "{rows:?}");
+    for module in seed::modules().unwrap() {
+        assert!(
+            rows.contains(&(
+                module.id.clone(),
+                module.version().to_owned(),
+                false,
+                "distribution".to_owned()
+            )),
+            "{}",
+            module.id
+        );
+    }
+    check_versions(&db, &[one, two], "kn-extra migrate").await.unwrap();
+}
+
+/// Kn-dev spec p4/07 C27: [`register`] refuses a module outside core's index that ships route
+/// policies (one platform set, which core's migrate writes), and writes nothing.
+#[sqlx::test(migrations = false)]
+async fn an_outside_module_ships_no_route_policies(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let tdb = migrated(pool, connect).await;
+    let db = tdb.db();
+    let module = module_of(
+        "kn-extra",
+        "1.0.0",
+        &[
+            ("package.json", &package_json("kn-extra", &[])),
+            ("route-policies.cedar", "// none\n"),
+        ],
+    )
+    .unwrap();
+    let before = rows(&db).await;
+    let problems = register(&db, &module, &mut Vec::new()).await.unwrap_err();
+    assert_eq!(
+        problems,
+        ["module kn-extra: a module outside core's index ships no route-policies.cedar"]
+    );
+    assert_eq!(rows(&db).await, before);
 }

@@ -1090,8 +1090,8 @@ impl ValidatorHook for ViewDefinition {
 /// row. An API caller's create of one is refused.
 #[derive(Debug, Default)]
 pub struct ViewName {
-    /// The ids of the modules this binary embeds.
-    modules: Vec<&'static str>,
+    /// The ids of the distribution's modules (kn-dev spec p4/07 C28: the distribution set).
+    modules: Vec<String>,
 }
 
 /// Whether `after` is the embedded package's view `name`: its definition, area and flags as packaged.
@@ -1188,9 +1188,9 @@ impl ValidatorHook for LimitRequest {
     }
 }
 
-/// This module's hooks. `modules`: the ids of the modules this binary embeds, whose prefixes
-/// are reserved view names (spec p2/41 R29).
-pub fn hooks(builder: HooksBuilder, modules: &[&'static str]) -> HooksBuilder {
+/// This module's hooks. `modules`: the ids of the distribution's modules, whose prefixes are
+/// reserved view names (spec p2/41 R29).
+pub fn hooks(builder: HooksBuilder, modules: &[String]) -> HooksBuilder {
     let names = ViewName {
         modules: modules.to_vec(),
     };
