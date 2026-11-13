@@ -86,8 +86,10 @@ pub struct New<'a> {
     pub version: i64,
     /// Rendered content under the shared byte ceiling.
     pub rendered: &'a Rendered,
-    /// `api` or authenticated producing service.
+    /// `api`, `flow`, `module` or the signed system module that sent it.
     pub source: &'a str,
+    /// The calling module of `source` `module` (kn-dev spec p4/07 C22), else `None`.
+    pub module: Option<&'a str>,
     /// Stable service producer intent identity, if provided.
     pub idempotency_key: Option<&'a str>,
     /// Optional opaque related collection and record identity.
@@ -106,6 +108,9 @@ pub enum Cap {
     Api,
     /// `notify.flows.max-sends-per-hour`: flow mail.
     Flow,
+    /// `notify.modules.max-sends-per-hour`: module mail through the port, every module that is
+    /// not a system module together (kn-dev spec p4/07 C22).
+    Module,
 }
 /// Serializes tenant enqueue/rate/idempotency decisions until transaction commit. Every caller
 /// takes this lock before checking replay/rate and retains it through its bounded fresh reads.
@@ -136,6 +141,22 @@ pub async fn replay(
     })
     .transpose()
 }
+/// The port's dedupe (kn-dev spec p4/07 C22): the message an earlier call with this
+/// `Idempotency-Key` queued in the tenant, whatever its source. Core scopes the key by caller.
+pub async fn replay_call(tx: &mut TenantTx<'_>, key: &str) -> Result<Option<Summary>, Error> {
+    let tenant = tx.tenant().as_uuid();
+    let row = sqlx::query("SELECT id,status,locale FROM notify.email_message WHERE tenant_id=$1 AND idempotency_key=$2 AND source NOT IN ('api','flow') ORDER BY created_at LIMIT 1")
+        .bind(tenant).bind(key).fetch_optional(tx.conn()).await?;
+    row.map(|row| {
+        Ok(Summary {
+            id: row.try_get("id")?,
+            status: row.try_get("status")?,
+            locale: row.try_get("locale")?,
+            replayed: true,
+        })
+    })
+    .transpose()
+}
 /// Returns a Retry-After duration when the rolling hour of `cap`'s mail is full: the seconds
 /// until the oldest counted send leaves the hour. Internal producer messages never consume a cap.
 /// `lock` must already be held by the transaction.
@@ -156,6 +177,9 @@ pub async fn rate_delay(
         Cap::Flow => {
             "SELECT count(*)::bigint AS count, COALESCE(ceil(extract(epoch FROM(min(created_at)+interval '1 hour'-clock_timestamp()))),0)::bigint AS wait FROM notify.email_message WHERE tenant_id=$1 AND source='flow' AND created_at > clock_timestamp()-interval '1 hour'"
         }
+        Cap::Module => {
+            "SELECT count(*)::bigint AS count, COALESCE(ceil(extract(epoch FROM(min(created_at)+interval '1 hour'-clock_timestamp()))),0)::bigint AS wait FROM notify.email_message WHERE tenant_id=$1 AND source='module' AND created_at > clock_timestamp()-interval '1 hour'"
+        }
     };
     let row = sqlx::query(sql).bind(tenant).fetch_one(tx.conn()).await?;
     let count: i64 = row.try_get("count")?;
@@ -172,10 +196,10 @@ pub async fn enqueue(
     context: &EventContext,
 ) -> Result<(Summary, PendingReceipt), Error> {
     let tenant = tx.tenant().as_uuid();
-    sqlx::query("INSERT INTO notify.email_message(id,tenant_id,recipient,template_key,locale,template_version,subject,body_html,body_text,source,idempotency_key,record_type,record_id,sent_by,flow_run_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)")
+    sqlx::query("INSERT INTO notify.email_message(id,tenant_id,recipient,template_key,locale,template_version,subject,body_html,body_text,source,idempotency_key,record_type,record_id,sent_by,flow_run_id,module) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)")
         .bind(input.id).bind(tenant).bind(input.recipient.expose()).bind(input.template_key).bind(input.locale).bind(input.version)
         .bind(input.rendered.subject.expose()).bind(input.rendered.html.expose().as_bytes()).bind(input.rendered.text.as_ref().map(|part|part.expose().as_bytes()))
-        .bind(input.source).bind(input.idempotency_key).bind(input.record.map(|record|record.0)).bind(input.record.map(|record|record.1)).bind(input.sent_by).bind(input.flow_run).execute(tx.conn()).await?;
+        .bind(input.source).bind(input.idempotency_key).bind(input.record.map(|record|record.0)).bind(input.record.map(|record|record.1)).bind(input.sent_by).bind(input.flow_run).bind(input.module).execute(tx.conn()).await?;
     let event = PlatformEvent::new(
         "kn.notify.email.queued",
         Some(tenant),

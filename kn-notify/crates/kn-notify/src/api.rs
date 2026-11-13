@@ -1,7 +1,10 @@
-//! Public JSON:API send/log and the constant-time-authenticated internal send and credential
-//! test port.
+//! Public JSON:API send/log, and the module protocol core calls with signed native calls (kn-dev
+//! spec p4/07 C24): the action `email`, the job `email-log.retention`, the port `kn-notify.send`,
+//! the `smtp-login` credential test and the health check, under [`module_calls::BASE_PATH`]. No
+//! route accepts `KN_INTERNAL_TOKEN`.
 use crate::{
-    admission, core_client, credential_test, email_log, locale, metrics, retention,
+    admission, core_client, credential_test, email_log, locale, metrics, module_calls, ports,
+    retention,
     settings::{NotifySettings, Values},
     store, template, tls, tools,
 };
@@ -12,7 +15,7 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use core_api::{ApiError, Context};
-use kn_config::{Live, Secret};
+use kn_config::Live;
 use kn_db::{Db, TenantId};
 use kn_jsonapi::{LinkBuilder, Policy, QueryParams, Source};
 use kn_nats::EventContext;
@@ -31,12 +34,12 @@ pub const GET: Policy = Policy::new().fields();
 pub const NONE: Policy = Policy::NONE;
 /// Shared handler dependencies, with no Debug/Serialize path for secrets.
 pub struct Api {
-    db: Db,
-    outbox: Outbox,
+    pub(crate) db: Db,
+    pub(crate) outbox: Outbox,
     core: core_client::Client,
-    settings: NotifySettings,
+    pub(crate) settings: NotifySettings,
     verifier: Verifier,
-    token: Secret<String>,
+    pub(crate) calls: Arc<module_calls::Calls>,
     admission: Live<bool>,
     roots: tls::Roots,
 }
@@ -48,7 +51,7 @@ impl Api {
         core: core_client::Client,
         settings: NotifySettings,
         verifier: Verifier,
-        token: Secret<String>,
+        calls: Arc<module_calls::Calls>,
         roots: tls::Roots,
     ) -> Arc<Self> {
         Self::new_gated(
@@ -57,7 +60,7 @@ impl Api {
             core,
             settings,
             verifier,
-            token,
+            calls,
             Live::from_fn(|| true),
             roots,
         )
@@ -70,7 +73,7 @@ impl Api {
         core: core_client::Client,
         settings: NotifySettings,
         verifier: Verifier,
-        token: Secret<String>,
+        calls: Arc<module_calls::Calls>,
         admission: Live<bool>,
         roots: tls::Roots,
     ) -> Arc<Self> {
@@ -80,7 +83,7 @@ impl Api {
             core,
             settings,
             verifier,
-            token,
+            calls,
             admission,
             roots,
         })
@@ -163,9 +166,10 @@ impl Api {
         })
     }
     /// Renders `send` with the variant its locale chooses. With `refuse_secrets` (a flow's send,
-    /// kn-dev spec p3/10 C7) a key whose variants have a secret variable is refused at
-    /// `templateKey` before anything renders: a run's state keeps every value it was given.
-    async fn render(
+    /// kn-dev spec p3/10 C7; a port caller that is not a system module, p4/07 C22) a key whose
+    /// variants have a secret variable is refused at `templateKey` before anything renders: a
+    /// run's state, or another module, keeps every value it was given.
+    pub(crate) async fn render(
         &self,
         send: &admission::Send,
         tenant: &core_client::Tenant,
@@ -193,7 +197,7 @@ impl Api {
                 core_metadata::FieldError::new(
                     "templateKey",
                     "secretVariable",
-                    "The template has a secret variable and cannot be sent by a flow",
+                    "The template has a secret variable and cannot be sent by this caller",
                 ),
             ])
             .into());
@@ -274,7 +278,7 @@ struct Caller {
     user: Uuid,
     values: Values,
 }
-fn unavailable() -> ApiError {
+pub(crate) fn unavailable() -> ApiError {
     ApiError::new(
         StatusCode::SERVICE_UNAVAILABLE,
         "SERVICE_UNAVAILABLE",
@@ -386,28 +390,35 @@ pub fn public(state: Arc<Api>) -> Routes {
         .method_not_allowed_fallback(method_not_allowed)
         .with_state(state)
 }
-/// The internal port never accepts a signed public assertion as internal authorization.
-pub fn internal(state: Arc<Api>) -> Routes {
+/// The module protocol (kn-dev spec p4/07 C24), under [`module_calls::BASE_PATH`]: what core's
+/// native calls reach. Each route verifies the call before anything else, and no route takes
+/// `KN_INTERNAL_TOKEN`. Split: on the internal listener; `kn serve`: the shared loopback.
+pub fn modules(state: Arc<Api>) -> Routes {
     Routes::new()
-        .post(INTERNAL_PATH, internal_send)
-        .post(CREDENTIAL_TESTS_PATH, credential_tests)
-        .post(JOB_RUNS_PATH, job_runs)
-        .post(tools::PATH, flow_tool_calls)
+        .get(HEALTH_PATH, module_health)
+        .post(tools::PATH, action_email)
+        .post(JOB_PATH, job_retention)
+        .post(ports::PATH, port_send)
+        .post(CREDENTIAL_TEST_PATH, credential_test)
         .with_state(state)
 }
-/// Constant route shared by the inventory and the split listener.
-pub const INTERNAL_PATH: &str = "/internal/notify/send";
-/// Core's `smtp-login` credential test (kn-dev spec p3/05 C17).
-pub const CREDENTIAL_TESTS_PATH: &str = "/internal/notify/credential-tests";
-/// The module job port (kn-dev spec p3/04 C15): core runs the module's job types here.
-pub const JOB_RUNS_PATH: &str = "/internal/jobs/runs";
-/// Internal-only router. The process supplies readiness, health and shutdown handling.
-pub fn internal_router(state: Arc<Api>) -> axum::Router {
+/// The health check (spec p4/04 C30's answer).
+pub const HEALTH_PATH: &str = "/modules/kn-notify/health";
+/// The native job `email-log.retention` (kn-dev spec p4/07 C21).
+pub const JOB_PATH: &str = "/modules/kn-notify/jobs/email-log.retention";
+/// The `smtp-login` credential test (kn-dev spec p4/07 C23), a platform-scope call.
+pub const CREDENTIAL_TEST_PATH: &str = "/modules/kn-notify/credential-tests/smtp-login";
+/// The job's key in the manifest.
+pub const JOB_KEY: &str = "email-log.retention";
+/// The internal listener's router: the module protocol. The process supplies readiness, health
+/// and shutdown handling.
+pub fn modules_router(state: Arc<Api>) -> axum::Router {
     axum::Router::new()
-        .route(INTERNAL_PATH, axum::routing::post(internal_send))
-        .route(CREDENTIAL_TESTS_PATH, axum::routing::post(credential_tests))
-        .route(JOB_RUNS_PATH, axum::routing::post(job_runs))
-        .route(tools::PATH, axum::routing::post(flow_tool_calls))
+        .route(HEALTH_PATH, axum::routing::get(module_health))
+        .route(tools::PATH, axum::routing::post(action_email))
+        .route(JOB_PATH, axum::routing::post(job_retention))
+        .route(ports::PATH, axum::routing::post(port_send))
+        .route(CREDENTIAL_TEST_PATH, axum::routing::post(credential_test))
         .with_state(state)
 }
 async fn list(
@@ -531,6 +542,7 @@ async fn send(State(api): State<Arc<Api>>, Path(slug): Path<String>, request: Re
                 version,
                 rendered: &rendered,
                 source: "api",
+                module: None,
                 idempotency_key: None,
                 record: input
                     .record
@@ -616,84 +628,68 @@ fn internal_error(context: &Context, failure: ApiError) -> Response {
     }
     response
 }
-async fn internal_send(State(api): State<Arc<Api>>, request: Request) -> Response {
-    let (parts, body) = request.into_parts();
-    if !kn_service::is_internal_caller(&parts.headers, &api.token) {
-        return StatusCode::UNAUTHORIZED.into_response();
+impl Api {
+    /// Admits one module call (kn-dev spec p4/07 C18): M1–M3 from the headers, so a refused call
+    /// reads no body; then the body, at most the request-body cap; then M1–M14 and the rest of
+    /// M13; then the startup gate. A refusal is the answer.
+    async fn module_call(
+        &self,
+        request: Request,
+    ) -> Result<(Parts, Bytes, module_calls::Call), Box<Response>> {
+        let (parts, body) = request.into_parts();
+        self.calls
+            .admit(&parts.headers)
+            .await
+            .map_err(|refused| Box::new(refused.into_response()))?;
+        let bytes = bytes(body, self.settings.platform().body_bytes())
+            .await
+            .map_err(|failure| Box::new(internal_error(&context(&parts, ""), failure)))?;
+        let call = self
+            .calls
+            .verify(&parts, &bytes)
+            .await
+            .map_err(|refused| Box::new(refused.into_response()))?;
+        if !self.admission.get() {
+            return Err(Box::new(internal_error(
+                &context(&parts, ""),
+                unavailable(),
+            )));
+        }
+        Ok((parts, bytes, call))
     }
+}
+/// A tenant call's tenant. kn-jose refuses `scope` off a credential test, so a tenant route never
+/// sees a platform-scope call; one is refused here too.
+fn tenant_of(call: module_calls::Call) -> Option<(core_client::Tenant, Option<Uuid>)> {
+    let user = call.caller_user();
+    call.tenant.map(|tenant| (tenant, user))
+}
+/// `GET /modules/kn-notify/health`: `200 {"status":"ok"}` once admitted.
+async fn module_health(State(api): State<Arc<Api>>, request: Request) -> Response {
+    match api.module_call(request).await {
+        Ok(_) => (StatusCode::OK, axum::Json(json!({"status": "ok"}))).into_response(),
+        Err(response) => *response,
+    }
+}
+/// The action `email` (kn-dev spec p4/07 C20): one task visit of `kn-notify.email`. `503` past
+/// the call's deadline or while a dependency fails; `400` for a body that is not an
+/// `action-call.v1` request of the action; else `200` with `output` or a named `error`.
+async fn action_email(State(api): State<Arc<Api>>, request: Request) -> Response {
+    let (parts, bytes, call) = match api.module_call(request).await {
+        Ok(admitted) => admitted,
+        Err(response) => return *response,
+    };
     let context = context(&parts, "");
+    let Some((tenant, actor)) = tenant_of(call) else {
+        return module_calls::Refused::Unauthorized.into_response();
+    };
     let result = async {
-        if !api.admission.get() {
-            return Err(unavailable());
-        }
-        let input = admission::internal(
-            &bytes(body, api.settings.platform().body_bytes()).await?,
-            api.settings.platform().variable_bytes(),
-        )?;
-        let tenant = api
-            .core
-            .tenant(input.tenant, api.settings.platform().core_timeout())
+        let call = tools::Call::parse(&bytes)?;
+        drop(bytes);
+        let answer = tokio::time::timeout(call.deadline, api.email(&tenant, &call, actor))
             .await
-            .map_err(|_| unavailable())?
-            .ok_or_else(tenant_missing)?;
-        if tenant.status != "ACTIVE" {
-            return Err(tenant_missing());
-        }
-        let typed = TenantId::from_uuid(tenant.id).map_err(|_| tenant_missing())?;
-        let values = api
-            .settings
-            .tenant(typed)
-            .await
-            .map_err(|_| unavailable())?;
-        let scope = store::scope(typed);
-        let mut tx = api
-            .db
-            .begin_tenant(&scope)
-            .await
-            .map_err(|_| unavailable())?;
-        store::lock(&mut tx).await.map_err(|_| unavailable())?;
-        if let Some(key) = &input.idempotency
-            && let Some(summary) = store::replay(&mut tx, &input.source, key.expose())
-                .await
-                .map_err(|_| unavailable())?
-        {
-            tx.commit().await.map_err(|_| unavailable())?;
-            return Ok((StatusCode::OK, axum::Json(summary)).into_response());
-        }
-        let (locale, version, rendered) = api.render(&input.send, &tenant, &values, false).await?;
-        let (summary, pending) = store::enqueue(
-            &mut tx,
-            &api.outbox,
-            store::New {
-                id: Uuid::now_v7(),
-                recipient: &input.send.recipient,
-                template_key: &input.send.key,
-                locale: &locale,
-                version,
-                rendered: &rendered,
-                source: &input.source,
-                idempotency_key: input.idempotency.as_ref().map(|key| key.expose().as_str()),
-                record: input
-                    .send
-                    .record
-                    .as_ref()
-                    .map(|record| (record.kind.as_str(), record.id)),
-                sent_by: None,
-                flow_run: None,
-            },
-            &EventContext {
-                correlation_id: Some(context.request_id.as_str().to_owned()),
-                user_id: None,
-            },
-        )
-        .await
-        .map_err(|_| unavailable())?;
-        api.outbox
-            .commit(tx, vec![pending])
-            .await
-            .map_err(|_| unavailable())?;
-        metrics::transition(&input.source, "QUEUED");
-        Ok::<_, ApiError>((StatusCode::CREATED, axum::Json(summary)).into_response())
+            .map_err(|_| unavailable())??;
+        Ok::<_, ApiError>((StatusCode::OK, axum::Json(answer)).into_response())
     }
     .await;
     match result {
@@ -701,91 +697,48 @@ async fn internal_send(State(api): State<Arc<Api>>, request: Request) -> Respons
         Err(failure) => internal_error(&context, failure),
     }
 }
-/// Tests an opened `smtp-login` credential against the relay (spec p3/05 C17). Token first; the
-/// body and the relay's replies are never logged; the answer is `no-store`.
-async fn credential_tests(State(api): State<Arc<Api>>, request: Request) -> Response {
-    let (parts, body) = request.into_parts();
-    if !kn_service::is_internal_caller(&parts.headers, &api.token) {
-        return StatusCode::UNAUTHORIZED.into_response();
-    }
-    let context = context(&parts, "");
-    let result = async {
-        if !api.admission.get() {
-            return Err(unavailable());
-        }
-        let values = api.settings.platform();
-        let bytes = bytes(body, values.body_bytes()).await?;
-        let request = credential_test::parse(&bytes)
-            .map_err(|detail| ApiError::new(StatusCode::BAD_REQUEST, "INVALID_PAYLOAD", detail))?;
-        drop(bytes);
-        let relay = values.relay();
-        let settings = relay.settings();
-        let (code, duration) =
-            credential_test::run(&request, settings.port, settings.tls, &api.roots).await;
-        let mut response = (
-            StatusCode::OK,
-            axum::Json(credential_test::answer(code, duration)),
-        )
-            .into_response();
-        response
-            .headers_mut()
-            .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
-        Ok::<_, ApiError>(response)
-    }
-    .await;
-    match result {
-        Ok(response) => response,
-        Err(failure) => {
-            let mut response = internal_error(&context, failure);
-            response
-                .headers_mut()
-                .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
-            response
-        }
-    }
-}
-/// A run core's scheduler queued (kn-protocol `job-run.v1`).
+/// A job call core's engine sent (kn-protocol `job-call.v1`). Members the module does not read
+/// are ignored.
 #[derive(serde::Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct JobRun {
-    #[allow(dead_code)]
+#[serde(rename_all = "camelCase")]
+struct JobCall {
     run_id: Uuid,
-    tenant_id: Uuid,
-    job_type: String,
-    due_at: jiff::Timestamp,
+    job: String,
     parameters: Value,
+    timeout_ms: u64,
 }
-/// Runs one of the module's job types for core (kn-dev spec p3/04 C15). Token first; `503` until
-/// admitted; `400` for a malformed run, an unknown type or parameters its schema refuses; `404`
-/// for an unknown or inactive tenant; else `200 {output}`. The run id is the idempotency key: a
-/// retention run repeated deletes nothing twice.
-async fn job_runs(State(api): State<Arc<Api>>, request: Request) -> Response {
-    let (parts, body) = request.into_parts();
-    if !kn_service::is_internal_caller(&parts.headers, &api.token) {
-        return StatusCode::UNAUTHORIZED.into_response();
-    }
+/// The job `email-log.retention` (kn-dev spec p4/07 C21, spec p3/04 C14): `503` until admitted,
+/// past the call's deadline or while a dependency is down (core retries); `400`
+/// `INVALID_PAYLOAD` or `PARAMETERS_INVALID` (the job takes `{}`); else `200 {output}`, the
+/// shared retention output. The run id is the `Idempotency-Key`: a repeated run deletes nothing
+/// twice.
+async fn job_retention(State(api): State<Arc<Api>>, request: Request) -> Response {
+    let (parts, bytes, call) = match api.module_call(request).await {
+        Ok(admitted) => admitted,
+        Err(response) => return *response,
+    };
     let context = context(&parts, "");
+    let idempotency_key = call.idempotency_key.clone();
+    let Some((tenant, _)) = tenant_of(call) else {
+        return module_calls::Refused::Unauthorized.into_response();
+    };
     let result = async {
-        if !api.admission.get() {
-            return Err(unavailable());
-        }
-        let platform = api.settings.platform();
-        let bytes = bytes(body, platform.body_bytes()).await?;
-        let run: JobRun = serde_json::from_slice(&bytes).map_err(|_| {
+        let run: JobCall = serde_json::from_slice(&bytes).map_err(|_| {
             ApiError::new(
                 StatusCode::BAD_REQUEST,
                 "INVALID_PAYLOAD",
-                "The body is not a job-run.v1 request",
+                "The body is not a job-call.v1 request of the retention job",
             )
         })?;
-        let _ = run.due_at;
-        if run.job_type != retention::JOB_TYPE {
+        if run.job != JOB_KEY
+            || run.timeout_ms == 0
+            || idempotency_key.as_deref() != Some(run.run_id.to_string().as_str())
+        {
             return Err(ApiError::new(
                 StatusCode::BAD_REQUEST,
-                "UNKNOWN_JOB_TYPE",
-                "The module has no such job type",
-            )
-            .with_source(Source::Pointer("/jobType".to_owned())));
+                "INVALID_PAYLOAD",
+                "The body is not a job-call.v1 request of the retention job",
+            ));
         }
         if run
             .parameters
@@ -795,29 +748,25 @@ async fn job_runs(State(api): State<Arc<Api>>, request: Request) -> Response {
             return Err(ApiError::new(
                 StatusCode::BAD_REQUEST,
                 "PARAMETERS_INVALID",
-                "The job type takes no parameters",
+                "The job takes no parameters",
             )
             .with_source(Source::Pointer("/parameters".to_owned())));
         }
-        let tenant = api
-            .core
-            .tenant(run.tenant_id, platform.core_timeout())
-            .await
-            .map_err(|_| unavailable())?
-            .ok_or_else(tenant_missing)?;
-        if tenant.status != "ACTIVE" {
-            return Err(tenant_missing());
-        }
-        let typed = TenantId::from_uuid(tenant.id).map_err(|_| tenant_missing())?;
+        let platform = api.settings.platform();
+        let typed = TenantId::from_uuid(tenant.id).map_err(|_| unavailable())?;
         let values = api
             .settings
             .tenant(typed)
             .await
             .map_err(|_| unavailable())?;
         let bounds = retention::Bounds::of(&values, &platform);
-        let summary = retention::sweep(&api.db, &store::scope(typed), bounds)
-            .await
-            .map_err(|_| unavailable())?;
+        let summary = tokio::time::timeout(
+            std::time::Duration::from_millis(run.timeout_ms),
+            retention::sweep(&api.db, &store::scope(typed), bounds),
+        )
+        .await
+        .map_err(|_| unavailable())?
+        .map_err(|_| unavailable())?;
         Ok::<_, ApiError>(
             (
                 StatusCode::OK,
@@ -832,34 +781,26 @@ async fn job_runs(State(api): State<Arc<Api>>, request: Request) -> Response {
         Err(failure) => internal_error(&context, failure),
     }
 }
-/// Runs one of the module's flow tools for core's engine (kn-dev spec p3/10 C2): the module tool
-/// port. Token first; `503` until admitted, past the call's deadline or while a dependency fails;
-/// `400` for a body that is not a `flow-tool-call.v1` request or an unknown tool; `404` for an
-/// unknown or inactive tenant; else `200` with the tool's `output` or its named `error`.
-async fn flow_tool_calls(State(api): State<Arc<Api>>, request: Request) -> Response {
-    let (parts, body) = request.into_parts();
-    if !kn_service::is_internal_caller(&parts.headers, &api.token) {
-        return StatusCode::UNAUTHORIZED.into_response();
-    }
+/// The port `kn-notify.send`'s `send` ([`ports`]): `400` for a body that is not a `port-call.v1`
+/// request of it; `503` past the call's deadline or while a dependency fails; else `200` with
+/// `output` or a named `error`.
+async fn port_send(State(api): State<Arc<Api>>, request: Request) -> Response {
+    let (parts, bytes, call) = match api.module_call(request).await {
+        Ok(admitted) => admitted,
+        Err(response) => return *response,
+    };
     let context = context(&parts, "");
+    let parsed = ports::Call::parse(&bytes, &call);
+    drop(bytes);
+    let Some((tenant, sent_by)) = tenant_of(call) else {
+        return module_calls::Refused::Unauthorized.into_response();
+    };
     let result = async {
-        if !api.admission.get() {
-            return Err(unavailable());
-        }
-        let bytes = bytes(body, api.settings.platform().body_bytes()).await?;
-        let call = tools::Call::parse(&bytes)?;
-        drop(bytes);
-        if !tools::known(&call.tool) || call.tool != tools::EMAIL {
-            return Err(ApiError::new(
-                StatusCode::BAD_REQUEST,
-                "UNKNOWN_TOOL",
-                "The module has no such flow tool",
-            )
-            .with_source(Source::Pointer("/tool".to_owned())));
-        }
-        let answer = tokio::time::timeout(call.deadline, api.email(&call))
-            .await
-            .map_err(|_| unavailable())??;
+        let call = parsed?;
+        let answer =
+            tokio::time::timeout(call.deadline, ports::send(&api, &tenant, &call, sent_by))
+                .await
+                .map_err(|_| unavailable())??;
         Ok::<_, ApiError>((StatusCode::OK, axum::Json(answer)).into_response())
     }
     .await;
@@ -868,27 +809,62 @@ async fn flow_tool_calls(State(api): State<Arc<Api>>, request: Request) -> Respo
         Err(failure) => internal_error(&context, failure),
     }
 }
+/// Tests an opened `smtp-login` credential against the relay (kn-dev spec p3/05 C17, p4/07 C23):
+/// only as the platform-scope call (a tenant call is `401`). The body and the relay's replies are
+/// never logged; the answer is `no-store`.
+async fn credential_test(State(api): State<Arc<Api>>, request: Request) -> Response {
+    let (parts, bytes, call) = match api.module_call(request).await {
+        Ok(admitted) => admitted,
+        Err(response) => return *response,
+    };
+    if call.tenant.is_some() {
+        return module_calls::Refused::Unauthorized.into_response();
+    }
+    let context = context(&parts, "");
+    let result = async {
+        let values = api.settings.platform();
+        let request = credential_test::parse(&bytes)
+            .map_err(|detail| ApiError::new(StatusCode::BAD_REQUEST, "INVALID_PAYLOAD", detail))?;
+        drop(bytes);
+        let relay = values.relay();
+        let settings = relay.settings();
+        let (code, duration) =
+            credential_test::run(&request, settings.port, settings.tls, &api.roots).await;
+        Ok::<_, ApiError>(
+            (
+                StatusCode::OK,
+                axum::Json(credential_test::answer(code, duration)),
+            )
+                .into_response(),
+        )
+    }
+    .await;
+    let mut response = match result {
+        Ok(response) => response,
+        Err(failure) => internal_error(&context, failure),
+    };
+    response
+        .headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    response
+}
 impl Api {
-    /// `notify.email` (kn-dev spec p3/10 C4–C14): one mail of a stored template, queued through
-    /// the send of `notify.send` with `source` `flow`. The idempotency key `flow:<callId>` makes a
+    /// `kn-notify.email` (kn-dev spec p3/10 C4–C14, p4/07 C20): one mail of a stored template,
+    /// queued through the send with `source` `flow`. The idempotency key `flow:<visitId>` makes a
     /// retried visit answer its first message, uncounted; the flow cap counts flow mail only. No
     /// `SEND_EMAIL` is read: the flow's author chose the template and the recipients.
-    async fn email(&self, call: &tools::Call) -> Result<Value, ApiError> {
+    async fn email(
+        &self,
+        tenant: &core_client::Tenant,
+        call: &tools::Call,
+        actor: Option<Uuid>,
+    ) -> Result<Value, ApiError> {
         let platform = self.settings.platform();
         let input = match admission::tool(&call.parameters, platform.variable_bytes()) {
             Ok(input) => input,
             Err(refused) => return tools::refusal(refused).map(|error| error.answer()),
         };
-        let tenant = self
-            .core
-            .tenant(call.tenant, platform.core_timeout())
-            .await
-            .map_err(|_| unavailable())?
-            .ok_or_else(tenant_missing)?;
-        if tenant.status != "ACTIVE" {
-            return Err(tenant_missing());
-        }
-        let typed = TenantId::from_uuid(tenant.id).map_err(|_| tenant_missing())?;
+        let typed = TenantId::from_uuid(tenant.id).map_err(|_| unavailable())?;
         let values = self
             .settings
             .tenant(typed)
@@ -918,7 +894,7 @@ impl Api {
             return Ok(tools::ToolError::LimitExceeded(delay.as_secs().max(1)).answer());
         }
         let (locale, version, rendered) =
-            match self.render(&input.send, &tenant, &values, true).await {
+            match self.render(&input.send, tenant, &values, true).await {
                 Ok(rendered) => rendered,
                 Err(refused) => {
                     tx.rollback().await.map_err(|_| unavailable())?;
@@ -941,14 +917,15 @@ impl Api {
                 version,
                 rendered: &rendered,
                 source: tools::SOURCE,
+                module: None,
                 idempotency_key: Some(&key),
                 record: record.map(|record| (record.kind.as_str(), record.id)),
-                sent_by: call.actor,
+                sent_by: actor,
                 flow_run: Some(call.run_id),
             },
             &EventContext {
                 correlation_id: Some(call.run_id.to_string()),
-                user_id: call.actor,
+                user_id: actor,
             },
         )
         .await
@@ -1017,24 +994,17 @@ async fn method_not_allowed(State(api): State<Arc<Api>>, request: Request) -> Re
 #[cfg(test)]
 pub(crate) mod tests;
 
-/// Split internal HTTP intake participates in the shared listener lifecycle and deadline.
+/// The split internal listener: the module protocol only ([`modules_router`]), in the shared
+/// listener lifecycle and deadline. Each route verifies core's signed call first, then the
+/// startup gate; health routes are merged outside and keep the process's probe semantics.
 pub fn internal_listener(api: Arc<Api>, port: u16) -> kn_service::Intake {
     kn_service::Intake::new("notify internal listener", move |ctx| async move {
         let readiness = ctx.readiness.clone();
-        let guard = api.clone();
-        let router = internal_router(api)
+        let router = modules_router(api)
             .layer(axum::middleware::from_fn(
                 move |request: Request, next: axum::middleware::Next| {
-                    let (readiness, guard) = (readiness.clone(), guard.clone());
+                    let readiness = readiness.clone();
                     async move {
-                        // Token validation still precedes readiness and body parsing. Health routes are
-                        // merged outside this layer and retain the process's normal probe semantics.
-                        if !readiness.is_ready()
-                            && kn_service::is_internal_caller(request.headers(), &guard.token)
-                        {
-                            let (parts, _) = request.into_parts();
-                            return internal_error(&context(&parts, ""), unavailable());
-                        }
                         let mut response = next.run(request).await;
                         if readiness.is_draining() {
                             response

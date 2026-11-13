@@ -337,6 +337,29 @@ impl Client {
         .await
         .map_err(|_| VaultError::Unavailable)?
     }
+    /// Core's `module-call` ring (`GET /internal/modules/module-call-jwks`, kn-dev spec p4/07
+    /// C18): the raw JWK set, within `timeout` and [`kn_jose::jwk::MAX_JWKS_BYTES`], no redirect.
+    pub async fn module_call_jwks(&self, timeout: Duration) -> Result<Vec<u8>, Error> {
+        if timeout.is_zero() {
+            return Err(Error::Arguments);
+        }
+        let url = self.url(&["internal", "modules", "module-call-jwks"])?;
+        tokio::time::timeout(timeout, async {
+            let response = self
+                .http
+                .get(url)
+                .bearer_auth(self.token.expose())
+                .send()
+                .await
+                .map_err(|_| Error::Transport)?;
+            if response.status() != reqwest::StatusCode::OK {
+                return Err(Error::Status);
+            }
+            Self::body(response, kn_jose::jwk::MAX_JWKS_BYTES).await
+        })
+        .await
+        .map_err(|_| Error::Timeout)?
+    }
     /// Reads current routability and display context.
     pub async fn tenant(&self, tenant: Uuid, timeout: Duration) -> Result<Option<Tenant>, Error> {
         let value: Option<Tenant> = self

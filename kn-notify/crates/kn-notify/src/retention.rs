@@ -11,7 +11,7 @@ use kn_db::{Db, TenantScope};
 use serde_json::{Value, json};
 use uuid::Uuid;
 /// The module's one job type.
-pub const JOB_TYPE: &str = "notify.email-log.retention";
+pub const JOB_TYPE: &str = "kn-notify.email-log.retention";
 /// The cutoff: the database's now less the window, in microseconds.
 const CUTOFF: &str =
     "SELECT (extract(epoch FROM now() - make_interval(days => $1)) * 1000000)::bigint";

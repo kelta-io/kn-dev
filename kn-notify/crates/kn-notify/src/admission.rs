@@ -1,4 +1,4 @@
-//! Public/internal enqueue admission. Caller variables/addresses have no serializable or Debug path.
+//! Enqueue admission: the public send, the port and the flow action. Caller variables/addresses have no serializable or Debug path.
 use core_api::{
     ApiError,
     body::{self, Target},
@@ -26,17 +26,6 @@ pub struct Send {
     pub variables: Secret<Value>,
     /// Optional opaque linkage.
     pub record: Option<Record>,
-}
-/// Authenticated service enqueue input. The shared-token caller is required separately.
-pub struct Internal {
-    /// Current tenant identity.
-    pub tenant: Uuid,
-    /// Validated service name, never `api`.
-    pub source: String,
-    /// Retry identity, never exposed in logs/resources.
-    pub idempotency: Option<Secret<String>>,
-    /// The send context.
-    pub send: Send,
 }
 struct Bytes {
     size: usize,
@@ -282,82 +271,20 @@ pub fn public(bytes: &[u8], max: usize) -> Result<Send, ApiError> {
     }
     attributes(attrs, related, max)
 }
-/// Internal POST keeps plain JSON and its own closed member set; the internal token is checked
-/// before calling this function. `source` cannot masquerade as a public API send.
-pub fn internal(bytes: &[u8], max: usize) -> Result<Internal, ApiError> {
-    let value: Value = serde_json::from_slice(bytes).map_err(|_| {
-        ApiError::worded(
-            axum::http::StatusCode::BAD_REQUEST,
-            "INVALID_PAYLOAD.not_json",
-            &[],
-        )
-    })?;
-    let Value::Object(mut object) = value else {
-        return Err(field("_record", "type", "Internal send must be an object"));
+/// The `send` input of the port `kn-notify.send` v1 (kn-protocol
+/// `schemas/ports/kn-notify.send.v1.schema.json`, kn-dev spec p4/07 C22): closed, spec p2/07's
+/// checks for each member. Each refusal is a field error at its member (`/to`, `/record/id`).
+pub fn port(input: &Value, max: usize) -> Result<Send, ApiError> {
+    let Some(object) = input.as_object() else {
+        return Err(field("_record", "type", "The input must be an object"));
     };
-    if let Some(name) = object.keys().find(|name| {
-        !matches!(
-            name.as_str(),
-            "tenantId"
-                | "to"
-                | "templateKey"
-                | "locale"
-                | "variables"
-                | "source"
-                | "idempotencyKey"
-                | "record"
-        )
-    }) {
-        return Err(field(name, "unknown", "Unsupported internal send member"));
-    }
-    let tenant = object
-        .remove("tenantId")
-        .and_then(|value| value.as_str().and_then(|value| Uuid::parse_str(value).ok()))
-        .filter(|id| !id.is_nil())
-        .ok_or_else(|| field("tenantId", "format", "Tenant id must be a UUID"))?;
-    let source = object
-        .remove("source")
-        .and_then(|value| value.as_str().map(str::to_owned))
-        .filter(|value| {
-            let mut bytes = value.bytes();
-            value != "api"
-                && value.len() <= 64
-                && bytes.next().is_some_and(|byte| byte.is_ascii_lowercase())
-                && bytes
-                    .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
-        })
-        .ok_or_else(|| {
-            field(
-                "source",
-                "pattern",
-                "Source must be a service identifier other than api",
-            )
-        })?;
-    let idempotency = match object.remove("idempotencyKey") {
-        None => None,
-        Some(Value::String(key)) if !key.is_empty() && key.chars().count() <= 200 => {
-            Some(Secret::new(key))
-        }
-        Some(_) => {
-            return Err(field(
-                "idempotencyKey",
-                "maxLength",
-                "Idempotency key must be a nonempty string of at most 200 characters",
-            ));
-        }
-    };
+    let mut object = object.clone();
     let record = object
         .remove("record")
         .map(|value| record(value, "/record"))
         .transpose()?
         .flatten();
-    let send = attributes(object, record, max)?;
-    Ok(Internal {
-        tenant,
-        source,
-        idempotency,
-        send,
-    })
+    attributes(object, record, max)
 }
 /// What a flow's email step links its mail to (kn-dev spec p3/10 C9).
 pub enum Link {
@@ -475,17 +402,17 @@ mod tests {
         assert!(text.contains("variables/secret"));
     }
     #[test]
-    fn internal_source_is_distinct_and_record_linkage_is_opaque() {
-        let tenant = Uuid::now_v7();
+    fn the_port_input_is_closed_and_record_linkage_is_opaque() {
         let id = Uuid::now_v7();
-        let mut request = json!({"tenantId":tenant,"source":"kn-identity","to":"ada@example.com","templateKey":"user.invite","idempotencyKey":"intent-1","record":{"type":"users","id":id}});
-        let parsed = internal(&serde_json::to_vec(&request).unwrap(), 65536).unwrap();
-        assert_eq!(parsed.send.record.unwrap().id, id);
-        assert_eq!(parsed.source, "kn-identity");
-        request["source"] = "api".into();
-        assert!(internal(&serde_json::to_vec(&request).unwrap(), 65536).is_err());
-        request["source"] = "kn-identity".into();
-        request["unexpected"] = true.into();
-        assert!(internal(&serde_json::to_vec(&request).unwrap(), 65536).is_err());
+        let mut input = json!({"to":"ada@example.com","templateKey":"user.invite","locale":"en_US","record":{"type":"users","id":id}});
+        let parsed = port(&input, 65536).unwrap();
+        assert_eq!(parsed.record.unwrap().id, id);
+        assert_eq!(parsed.locale.as_deref(), Some("en-us"));
+        for member in ["tenantId", "source", "idempotencyKey", "unexpected"] {
+            input[member] = "kn-identity".into();
+            assert!(port(&input, 65536).is_err(), "{member}");
+            input.as_object_mut().unwrap().remove(member);
+        }
+        assert!(port(&json!([]), 65536).is_err());
     }
 }

@@ -41,6 +41,10 @@ axum.workspace = true
 jiff.workspace = true
 kn-routes.workspace = true
 sqlx.workspace = true
+kn-core.workspace = true
+core-modules.workspace = true
+kn-jose.workspace = true
+bytes.workspace = true
 
 kn-telemetry.workspace = true
 
@@ -49,7 +53,6 @@ rustls.workspace = true
 rustls-pki-types.workspace = true
 
 [dev-dependencies]
-kn-core.workspace = true
 kn-db = { workspace = true, features = ["testing"] }
 kn-outbox = { workspace = true, features = ["testing"] }
 kn-nats = { workspace = true, features = ["testing"] }
@@ -58,3 +61,6 @@ kn-service = { workspace = true, features = ["testing"] }
 insta.workspace = true
 tokio-rustls.workspace = true
 base64.workspace = true
+sha2 = "0.10"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "std"] }

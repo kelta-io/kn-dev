@@ -55,8 +55,23 @@ pub fn config_task(
     nats: Nats,
     settings: NotifySettings,
     loaded: Arc<AtomicBool>,
+    calls: Arc<crate::module_calls::Calls>,
 ) -> BackgroundTask {
-    let mut dispatcher = ConfigDispatcher::new();
+    // A rotation of core's signing rings refetches the module-call keys (kn-dev spec p4/07 C18,
+    // rule 3): the new set replaces the old, so a `kid` no longer listed is dropped. A failed
+    // refetch of a change retries the delivery. A reload (the initial one, the backstop) refetches
+    // too, but its failure fails nothing: the settings must not wait on core's keys, and the key
+    // cache fetches on the first call and on an unknown `kid`.
+    let mut dispatcher =
+        ConfigDispatcher::new().on(crate::module_calls::KEYS_CONFIG, move |delivery| {
+            let calls = calls.clone();
+            async move {
+                match calls.refresh().await {
+                    Err(_) if delivery.is_reloaded() => Ok(()),
+                    result => result,
+                }
+            }
+        });
     for name in kn_settings::CONFIG_NAMES {
         let settings = settings.clone();
         dispatcher = dispatcher.on(name, move |delivery| {

@@ -6,16 +6,14 @@ use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::Value;
 use std::{sync::Arc, time::Duration};
 
-/// Reviewed protocol source 7713783f414ed4c502c0d0df67e1c8acb99ca04b (kn-protocol, spec p3/05:
-/// guard settings and the `notify.smtp.credential` reference; spec p3/04: the email log's
-/// retention settings).
-pub const DEFINITIONS_JSON: &str = include_str!("../package/platform/setting-definitions.json");
-/// The module's owned metadata manifest.
-pub const PACKAGE_JSON: &str = include_str!("../package/package.json");
+/// The package's setting definitions (kn-protocol `modules/kn-notify/`, [`crate::package`]).
+pub fn definitions_json() -> &'static str {
+    crate::package::file("platform/setting-definitions.json")
+}
 /// Definition provenance installed by Core.
 pub const OWNER: &str = "module:kn-notify";
 /// The layers actually read by the service, HTTP query renderer, relay and config subscription.
-pub const PREFIXES: [&str; 12] = [
+pub const PREFIXES: [&str; 13] = [
     "notify.",
     "retention.",
     "service.",
@@ -28,14 +26,18 @@ pub const PREFIXES: [&str; 12] = [
     "query.",
     "users.locale.",
     "metadata.validation.",
+    // The module-call issuer is `{platform.public-base-url}/api/modules` (kn-dev spec p4/07 C18).
+    PUBLIC_BASE_URL,
 ];
+/// Core's public base URL, the root of the module-call issuer.
+pub const PUBLIC_BASE_URL: &str = "platform.public-base-url";
 #[derive(Deserialize)]
 struct DefinitionFile {
     records: Vec<serde_json::Map<String, Value>>,
 }
 /// The module's compiled definitions; malformed packaged defaults fail the consistency test.
 pub fn definitions() -> Vec<Definition> {
-    let Ok(file) = serde_json::from_str::<DefinitionFile>(DEFINITIONS_JSON) else {
+    let Ok(file) = serde_json::from_str::<DefinitionFile>(definitions_json()) else {
         return Vec::new();
     };
     file.records
@@ -188,6 +190,18 @@ impl Values {
     pub fn flow_hourly_limit(&self) -> u64 {
         self.capped("notify.flows.max-sends-per-hour")
     }
+    /// Hourly cap on module mail through the port `kn-notify.send` (kn-dev spec p4/07 C22), every
+    /// caller that is not a system module together; zero turns module mail off.
+    pub fn module_hourly_limit(&self) -> u64 {
+        self.capped("notify.modules.max-sends-per-hour")
+    }
+    /// The issuer of core's module calls, `{platform.public-base-url}/api/modules` (kn-dev spec
+    /// p4/07 C18), or `None` while the base URL is unset.
+    pub fn module_call_issuer(&self) -> Option<String> {
+        let base: String = self.view.get(PUBLIC_BASE_URL).ok()?;
+        let base = base.trim().trim_end_matches('/');
+        (!base.is_empty()).then(|| format!("{base}/api/modules"))
+    }
     /// An `at-most-inherited` cap: the tenant's value, never above the inherited one.
     fn capped(&self, key: &str) -> u64 {
         let effective = self.number(key);
@@ -324,7 +338,7 @@ mod tests {
     #[test]
     fn compiled_package_has_all_twenty_one_reviewed_defaults() {
         let definitions = definitions();
-        assert_eq!(definitions.len(), 21);
+        assert_eq!(definitions.len(), 22);
         assert!(
             definitions.iter().all(
                 |definition| definition.owner == OWNER && definition.key.starts_with("notify.")

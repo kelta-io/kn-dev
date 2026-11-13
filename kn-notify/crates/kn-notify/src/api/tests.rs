@@ -26,6 +26,23 @@ pub(crate) struct Core {
     pub(crate) principal_reads: AtomicUsize,
     /// How long a template read waits before it answers.
     pub(crate) template_delay_ms: AtomicU64,
+    /// The `module-call` ring core publishes on `GET /internal/modules/module-call-jwks`.
+    pub(crate) module_keys: Mutex<Vec<kn_jose::PublicKey>>,
+    /// How many times that set was read.
+    pub(crate) jwks_reads: AtomicUsize,
+    /// While set, the set answers 503.
+    pub(crate) jwks_down: AtomicBool,
+}
+async fn module_call_jwks(State(core): State<Arc<Core>>, headers: HeaderMap) -> Response {
+    if !authorized(&headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    core.jwks_reads.fetch_add(1, Ordering::SeqCst);
+    if core.jwks_down.load(Ordering::SeqCst) {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    }
+    let set = kn_jose::KeySet::new(core.module_keys.lock().unwrap().clone());
+    ([(header::CACHE_CONTROL, "no-store")], Json(set.document())).into_response()
 }
 fn authorized(headers: &HeaderMap) -> bool {
     headers
@@ -122,7 +139,7 @@ impl Served {
                 .into_response()
             });
         let routes = public(api.clone())
-            .merge(internal(api.clone()))
+            .merge(modules(api.clone()))
             .unwrap()
             .merge(unrelated)
             .unwrap();
@@ -164,13 +181,98 @@ impl Served {
 }
 pub(crate) struct Stack {
     pub(crate) store: store::tests::Stack,
-    api: Arc<Api>,
+    pub(crate) api: Arc<Api>,
     pub(crate) core: Arc<Core>,
     core_task: tokio::task::JoinHandle<()>,
     pub(crate) served: Served,
     pub(crate) http: reqwest::Client,
     signer: TestSigner,
-    admission: Arc<AtomicBool>,
+    pub(crate) admission: Arc<AtomicBool>,
+    /// The `module-call` key core signs native calls with.
+    pub(crate) module_key: kn_jose::SigningKey,
+}
+/// The issuer of the stand-in core's module calls (`platform.public-base-url` + `/api/modules`).
+pub(crate) const ISSUER: &str = "https://kn.test/api/modules";
+/// A system caller's `caller` claim on a port call.
+pub(crate) fn system_caller(module: &str) -> kn_jose::call::Caller {
+    kn_jose::call::Caller {
+        sub: module.to_owned(),
+        user_type: kn_jose::call::USER_TYPE_SYSTEM.to_owned(),
+        source: Some(kn_jose::call::SOURCE_PORT.to_owned()),
+    }
+}
+/// An install principal's `caller` claim on a port call.
+pub(crate) fn service_caller(principal: Uuid) -> kn_jose::call::Caller {
+    kn_jose::call::Caller {
+        sub: principal.to_string(),
+        user_type: "SERVICE".to_owned(),
+        source: Some(kn_jose::call::SOURCE_PORT.to_owned()),
+    }
+}
+/// One native call core would send: the path (under the native address), the scope, the body,
+/// the key and the caller.
+#[derive(Clone)]
+pub(crate) struct Native<'a> {
+    pub(crate) method: Method,
+    pub(crate) path: &'a str,
+    /// `None`: the platform-scope credential test.
+    pub(crate) tenant: Option<Uuid>,
+    pub(crate) body: Option<&'a Value>,
+    pub(crate) idempotency_key: Option<&'a str>,
+    pub(crate) caller: Option<kn_jose::call::Caller>,
+}
+impl Native<'_> {
+    pub(crate) fn post<'a>(path: &'a str, tenant: Uuid, body: &'a Value) -> Native<'a> {
+        Native {
+            method: Method::POST,
+            path,
+            tenant: Some(tenant),
+            body: Some(body),
+            idempotency_key: None,
+            caller: None,
+        }
+    }
+}
+/// The claims of `call` for `slug`, issued now: what core's `core_modules::native::bind` signs.
+pub(crate) fn native_claims(call: &Native<'_>, slug: &str) -> kn_jose::call::CallClaims {
+    let below = call
+        .path
+        .strip_prefix(crate::module_calls::BASE_PATH)
+        .unwrap();
+    let (path, query) = match below.split_once('?') {
+        Some((path, query)) => (path, Some(query)),
+        None => (below, None),
+    };
+    let body = call.body.map(|body| body.to_string()).unwrap_or_default();
+    let outgoing = kn_jose::call::OutgoingCall {
+        method: call.method.as_str(),
+        base_url: crate::module_calls::NATIVE_BASE,
+        path,
+        query,
+        body: body.as_bytes(),
+        content_type: call.body.map(|_| "application/json"),
+        idempotency_key: call.idempotency_key,
+        access_token: None,
+    };
+    let now = jiff::Timestamp::now().as_second();
+    let jti = Uuid::new_v4().to_string();
+    match call.tenant {
+        Some(tenant) => kn_jose::call::CallClaims::bind(
+            kn_jose::call::CallSubject {
+                issuer: ISSUER,
+                install_id: crate::package::MODULE_ID,
+                tenant_id: &tenant.to_string(),
+                tenant_slug: slug,
+                caller: call.caller.clone(),
+                route: None,
+            },
+            &outgoing,
+            now,
+            30,
+            jti,
+        ),
+        None => kn_jose::call::CallClaims::bind_platform(ISSUER, &outgoing, now, 30, jti).unwrap(),
+    }
 }
 impl Stack {
     pub(crate) async fn new(pool: PgPoolOptions, connect: PgConnectOptions) -> Self {
@@ -195,18 +297,41 @@ impl Stack {
             template_reads: AtomicUsize::new(0),
             principal_reads: AtomicUsize::new(0),
             template_delay_ms: AtomicU64::new(0),
+            module_keys: Mutex::new(Vec::new()),
+            jwks_reads: AtomicUsize::new(0),
+            jwks_down: AtomicBool::new(false),
         });
+        let (module_key, _) = kn_jose::SigningKey::generate().unwrap();
+        core.module_keys
+            .lock()
+            .unwrap()
+            .push(module_key.public_key().clone());
         let router = Router::new()
             .route("/internal/tenants/{id}", get(tenant))
             .route("/internal/principals/{tenant}/{user}", get(principal))
             .route("/internal/message-templates/{tenant}/{key}", get(templates))
+            .route("/internal/modules/module-call-jwks", get(module_call_jwks))
             .with_state(core.clone());
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let base = url::Url::parse(&format!("http://{}/", listener.local_addr().unwrap())).unwrap();
         let core_task = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+        let mut definitions = crate::settings::definitions();
+        definitions.push(public_base_url_definition());
         let layers = Layers {
-            definitions: crate::settings::definitions(),
+            definitions,
             values: vec![
+                PlatformValue {
+                    scope: Scope::Platform,
+                    tier_id: None,
+                    key: crate::settings::PUBLIC_BASE_URL.to_owned(),
+                    value: "https://kn.test/".into(),
+                },
+                PlatformValue {
+                    scope: Scope::Platform,
+                    tier_id: None,
+                    key: "notify.modules.max-sends-per-hour".to_owned(),
+                    value: 2.into(),
+                },
                 PlatformValue {
                     scope: Scope::Platform,
                     tier_id: None,
@@ -242,13 +367,19 @@ impl Stack {
         let signer = TestSigner::new();
         let admission = Arc::new(AtomicBool::new(true));
         let flag = admission.clone();
+        let client = core_client::Client::new(
+            base,
+            kn_config::Secret::new("internal-test-token".to_owned()),
+        )
+        .unwrap();
+        let calls = crate::module_calls::Calls::new(client.clone(), settings.clone());
         let api = Api::new_gated(
             store.db.clone(),
             store.outbox.clone(),
-            core_client::Client::new(base, Secret::new("internal-test-token".to_owned())).unwrap(),
+            client,
             settings,
             Verifier::new(signer.keys(), AUDIENCE),
-            Secret::new("internal-test-token".to_owned()),
+            calls,
             Live::from_fn(move || flag.load(Ordering::Acquire)),
             crate::tls::Roots::webpki(),
         );
@@ -262,7 +393,36 @@ impl Stack {
             http: reqwest::Client::new(),
             signer,
             admission,
+            module_key,
         }
+    }
+    /// `call` as core sends it: signed with the `module-call` key for kn-notify's native base.
+    pub(crate) fn native(&self, call: &Native<'_>) -> reqwest::RequestBuilder {
+        let slug = match call.tenant {
+            Some(tenant) if tenant == self.core.b => "beta",
+            _ => "alpha",
+        };
+        let token = native_claims(call, slug).sign(&self.module_key).unwrap();
+        self.native_with(call, &token)
+    }
+    /// `call` with the assertion `token`.
+    pub(crate) fn native_with(&self, call: &Native<'_>, token: &str) -> reqwest::RequestBuilder {
+        let mut request = self
+            .http
+            .request(
+                call.method.clone(),
+                format!("{}{}", self.served.url, call.path),
+            )
+            .header("authorization", format!("Bearer {token}"));
+        if let Some(body) = call.body {
+            request = request
+                .header("content-type", "application/json")
+                .body(body.to_string());
+        }
+        if let Some(key) = call.idempotency_key {
+            request = request.header("idempotency-key", key);
+        }
+        request
     }
     pub(crate) fn request(
         &self,
@@ -287,6 +447,16 @@ impl Stack {
         self.core_task.abort();
         self.store.db.close().await;
     }
+}
+/// Core's `platform.public-base-url` definition, which the stand-in layers serve.
+pub(crate) fn public_base_url_definition() -> kn_settings::Definition {
+    serde_json::from_value(json!({
+        "key": crate::settings::PUBLIC_BASE_URL, "label": "Platform public base URL",
+        "description": "The module issuer's base.", "category": "platform", "owner": "core",
+        "schema": {"type": "string", "maxLength": 2048}, "default": "",
+        "allowedScopes": ["platform"], "exposure": "platform"
+    }))
+    .unwrap()
 }
 pub(crate) fn public_body() -> Value {
     json!({"data":{"type":"email-messages","attributes":{"to":"ada@example.com","templateKey":"user.invite","variables":{"firstName":"Ada","actionUrl":"https://example.com/#SECRET-LINK"}}}})
@@ -426,39 +596,43 @@ async fn public_send_log_fresh_permissions_and_rate_limit(
     assert!(stack.core.principal_reads.load(Ordering::SeqCst) >= 4);
     stack.stop().await;
 }
+fn smtp_test(password: &str) -> Value {
+    json!({
+        "credentialType": "smtp-login",
+        "properties": {"host": "localhost", "username": "kelta"},
+        "secret": {"password": password},
+        "timeoutMs": 1000
+    })
+}
+/// kn-dev spec p4/07 C23: the credential test is a platform-scope native call (a tenant call, a
+/// bearer internal token and no assertion are `401` with no body), `no-store`, and never
+/// connects over plaintext.
 #[sqlx::test(migrations = false)]
-async fn credential_test_route_is_token_first_no_store_and_never_connects_over_plaintext(
+async fn credential_test_route_is_a_platform_call_no_store_and_never_connects_over_plaintext(
     pool: PgPoolOptions,
     connect: PgConnectOptions,
 ) {
     let stack = Stack::new(pool, connect).await;
-    let url = format!("{}{CREDENTIAL_TESTS_PATH}", stack.served.url);
     // A relay that records any connection: with `notify.smtp.tls` `none` nothing may reach it.
     let relay = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let body = json!({
-        "credentialType": "smtp-login",
-        "properties": {"host": "localhost", "username": "kelta"},
-        "secret": {"password": "SECRET-PASSWORD"},
-        "timeoutMs": 1000
-    });
-    let response = stack
-        .http
-        .post(&url)
-        .header("authorization", "Bearer wrong")
-        .body(body.to_string())
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
-    assert!(response.text().await.unwrap().is_empty());
-    let response = stack
-        .http
-        .post(&url)
-        .header("authorization", "Bearer internal-test-token")
-        .body(body.to_string())
-        .send()
-        .await
-        .unwrap();
+    let body = smtp_test("SECRET-PASSWORD");
+    let platform = Native {
+        tenant: None,
+        ..Native::post(CREDENTIAL_TEST_PATH, stack.core.a, &body)
+    };
+    for refused in [
+        stack
+            .http
+            .post(format!("{}{CREDENTIAL_TEST_PATH}", stack.served.url))
+            .bearer_auth("internal-test-token")
+            .body(body.to_string()),
+        stack.native(&Native::post(CREDENTIAL_TEST_PATH, stack.core.a, &body)),
+    ] {
+        let response = refused.send().await.unwrap();
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+        assert!(response.text().await.unwrap().is_empty());
+    }
+    let response = stack.native(&platform).send().await.unwrap();
     assert_eq!(response.status(), StatusCode::OK);
     assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
     let answer = json_response(response).await;
@@ -478,124 +652,84 @@ async fn credential_test_route_is_token_first_no_store_and_never_connects_over_p
         json!({"credentialType": "smtp-login", "properties": {"host": "local host", "username": "kelta"}, "secret": {"password": "SECRET-PASSWORD"}, "timeoutMs": 1000}),
         json!({"credentialType": "smtp-login", "properties": {"host": "localhost", "username": "kelta"}, "secret": {"password": "SECRET-PASSWORD", "extra": 1}, "timeoutMs": 1000}),
     ] {
-        let response = stack
-            .http
-            .post(&url)
-            .header("authorization", "Bearer internal-test-token")
-            .body(bad.to_string())
-            .send()
-            .await
-            .unwrap();
+        let call = Native {
+            body: Some(&bad),
+            ..platform.clone()
+        };
+        let response = stack.native(&call).send().await.unwrap();
         assert_eq!(response.status(), StatusCode::BAD_REQUEST);
         assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
         let text = response.text().await.unwrap();
         assert!(!text.contains("SECRET-PASSWORD") && !text.contains("kelta"));
     }
     stack.admission.store(false, Ordering::Release);
-    let response = stack
-        .http
-        .post(&url)
-        .header("authorization", "Bearer internal-test-token")
-        .body(body.to_string())
-        .send()
-        .await
-        .unwrap();
+    let response = stack.native(&platform).send().await.unwrap();
     assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
     stack.stop().await;
 }
-
+/// kn-dev spec p4/07 C24: no route takes `KN_INTERNAL_TOKEN`. The removed internal routes are
+/// gone, and the token opens no module-protocol route; nothing is read or written.
 #[sqlx::test(migrations = false)]
-async fn internal_send_is_token_first_idempotent_and_bypasses_public_cap(
-    pool: PgPoolOptions,
-    connect: PgConnectOptions,
-) {
+async fn the_internal_token_opens_nothing(pool: PgPoolOptions, connect: PgConnectOptions) {
     let stack = Stack::new(pool, connect).await;
-    let path = "/internal/notify/send";
-    let url = format!("{}{path}", stack.served.url);
-    let response = stack
-        .http
-        .post(&url)
-        .header("authorization", "Bearer wrong")
-        .body("not-json")
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
-    assert!(response.text().await.unwrap().is_empty());
-    let response = stack
-        .request(
-            Method::POST,
-            "/alpha/api/notify/email-messages",
-            stack.core.a,
-            stack.core.user_a,
-            AUDIENCE,
-        )
-        .body(public_body().to_string())
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(response.status(), StatusCode::CREATED);
-    stack.core.permissions.lock().unwrap().clear();
-    let payload = json!({"tenantId":stack.core.a,"source":"kn-identity","idempotencyKey":"intent-SECRET","to":"ada@example.com","templateKey":"user.invite","variables":{"actionUrl":"https://example.com/#SECRET-LINK"}});
-    let response = stack
-        .http
-        .post(&url)
-        .header("authorization", "Bearer internal-test-token")
-        .body(payload.to_string())
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(response.status(), StatusCode::CREATED);
-    assert_eq!(response.headers()[header::CONTENT_TYPE], "application/json");
-    let first = json_response(response).await;
-    assert_eq!(first["replayed"], false);
-    stack.core.templates.store(false, Ordering::SeqCst);
-    let reads = stack.core.template_reads.load(Ordering::SeqCst);
-    let response = stack
-        .http
-        .post(&url)
-        .header("authorization", "Bearer internal-test-token")
-        .body(payload.to_string())
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(response.status(), StatusCode::OK);
-    let replay = json_response(response).await;
-    assert_eq!(replay["id"], first["id"]);
-    assert_eq!(replay["replayed"], true);
-    assert_eq!(
-        stack.core.template_reads.load(Ordering::SeqCst),
-        reads,
-        "replay must not render or queue again"
-    );
-    assert!(!replay.to_string().contains("SECRET"));
-    stack.core.templates.store(true, Ordering::SeqCst);
-    let invalid = json!({"tenantId":stack.core.a,"source":"kn-identity","to":"ada@example.com","templateKey":"user.invite","variables":{}});
-    let response = stack
-        .http
-        .post(&url)
-        .header("authorization", "Bearer internal-test-token")
-        .body(invalid.to_string())
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
-    let doc = json_response(response).await;
-    assert_eq!(
-        doc["errors"][0]["source"]["pointer"],
-        "/variables/actionUrl"
-    );
+    let body = json!({"tenantId": stack.core.a, "source": "kn-identity", "to": "ada@example.com", "templateKey": "user.invite"});
+    for path in [
+        "/internal/notify/send",
+        "/internal/notify/credential-tests",
+        "/internal/jobs/runs",
+        "/internal/flow-tools/calls",
+    ] {
+        let response = stack
+            .http
+            .post(format!("{}{path}", stack.served.url))
+            .bearer_auth("internal-test-token")
+            .header("content-type", "application/json")
+            .body(body.to_string())
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::NOT_FOUND, "{path}");
+    }
+    for path in [
+        tools::PATH,
+        JOB_PATH,
+        ports::PATH,
+        CREDENTIAL_TEST_PATH,
+        HEALTH_PATH,
+    ] {
+        let request = if path == HEALTH_PATH {
+            stack.http.get(format!("{}{path}", stack.served.url))
+        } else {
+            stack
+                .http
+                .post(format!("{}{path}", stack.served.url))
+                .body(body.to_string())
+        };
+        let response = request
+            .bearer_auth("internal-test-token")
+            .header("content-type", "application/json")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED, "{path}");
+        assert!(response.text().await.unwrap().is_empty());
+    }
+    assert_eq!(stack.core.template_reads.load(Ordering::SeqCst), 0);
     let mut admin = stack.store.tdb.admin().await;
-    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM notify.email_message")
+    let rows: i64 = sqlx::query_scalar("SELECT count(*) FROM notify.email_message")
         .fetch_one(&mut admin)
         .await
         .unwrap();
-    assert_eq!(count, 2);
-    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM notify.outbox")
-        .fetch_one(&mut admin)
-        .await
-        .unwrap();
-    assert_eq!(count, 2);
+    assert_eq!(rows, 0);
+    // The health check answers a verified call.
+    let health = Native {
+        method: Method::GET,
+        body: None,
+        ..Native::post(HEALTH_PATH, stack.core.a, &body)
+    };
+    let response = stack.native(&health).send().await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(json_response(response).await, json!({"status": "ok"}));
     stack.stop().await;
 }
 #[sqlx::test(migrations = false)]
@@ -611,7 +745,7 @@ async fn owned_prefix_fallback_is_audited_and_does_not_shadow_core(
     })
     .route_table();
     listener_table.extend(routes.table().iter().copied());
-    listener_table.extend(internal(stack.api.clone()).table().iter().copied());
+    listener_table.extend(modules(stack.api.clone()).table().iter().copied());
     let table = listener_table
         .iter()
         .map(ToString::to_string)
@@ -619,7 +753,7 @@ async fn owned_prefix_fallback_is_audited_and_does_not_shadow_core(
         .join("\n");
     insta::assert_snapshot!("route_table", table);
     let declared =
-        kn_routes::RoutesFile::parse(include_bytes!("../../package/routes.json")).unwrap();
+        kn_routes::RoutesFile::parse(crate::package::file("routes.json").as_bytes()).unwrap();
     assert_eq!(declared.owner, AUDIENCE);
     let declared = declared.into_routes();
     assert!(
@@ -745,7 +879,7 @@ async fn owned_prefix_fallback_is_audited_and_does_not_shadow_core(
 }
 
 #[sqlx::test(migrations = false)]
-async fn startup_gate_refuses_writes_and_internal_token_still_precedes_parsing(
+async fn startup_gate_refuses_writes_and_verification_still_precedes_it(
     pool: PgPoolOptions,
     connect: PgConnectOptions,
 ) {
@@ -765,14 +899,12 @@ async fn startup_gate_refuses_writes_and_internal_token_still_precedes_parsing(
         .unwrap();
     assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
     assert_eq!(response.headers()[header::RETRY_AFTER], "1");
-    let url = format!("{}{INTERNAL_PATH}", stack.served.url);
+    let url = format!("{}{}", stack.served.url, ports::PATH);
     let response = stack.http.post(&url).body("not-json").send().await.unwrap();
     assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    let not_json = json!("not-json");
     let response = stack
-        .http
-        .post(&url)
-        .bearer_auth("internal-test-token")
-        .body("not-json")
+        .native(&Native::post(ports::PATH, stack.core.a, &not_json))
         .send()
         .await
         .unwrap();
@@ -842,101 +974,79 @@ async fn oversized_public_request_keeps_the_normal_jsonapi_resource_path(
     assert_eq!(stack.core.template_reads.load(Ordering::Acquire), 0);
     stack.stop().await;
 }
-fn job_run(run: Uuid, tenant: Uuid, job_type: &str, parameters: Value) -> Value {
-    json!({"runId": run, "tenantId": tenant, "jobType": job_type, "dueAt": "2026-11-08T03:07:00Z", "parameters": parameters})
+fn job_call(run: Uuid, job: &str, parameters: Value) -> Value {
+    json!({"runId": run, "job": job, "dueAt": "2026-11-08T03:07:00Z", "attempt": 1, "parameters": parameters, "settings": {}, "timeoutMs": 600000})
 }
 impl Stack {
-    async fn job(&self, body: &Value, token: Option<&str>) -> reqwest::Response {
-        let request = self
-            .http
-            .post(format!("{}{JOB_RUNS_PATH}", self.served.url))
-            .header("content-type", "application/json")
-            .body(body.to_string());
-        match token {
-            Some(token) => request.header("authorization", format!("Bearer {token}")),
-            None => request,
-        }
+    /// A job call of `body` in `tenant`, its run id the `Idempotency-Key`.
+    async fn job(&self, tenant: Uuid, body: &Value) -> reqwest::Response {
+        let key = body["runId"].as_str().unwrap_or_default().to_owned();
+        self.native(&Native {
+            idempotency_key: Some(&key),
+            ..Native::post(JOB_PATH, tenant, body)
+        })
         .send()
         .await
         .unwrap()
     }
 }
-/// kn-dev spec p3/04 C15: the job port is token first, refuses an unknown type, parameters and an
-/// unknown or inactive tenant, waits for admission, and runs the email log's retention for the
-/// tenant, answering the shared output.
+/// kn-dev spec p4/07 C21 (spec p3/04 C14): the native job route verifies the call first, refuses
+/// parameters and another job, waits for admission, and runs the email log's retention for the
+/// call's tenant, answering the shared output. An inactive tenant's call is refused (C18's M13).
 #[sqlx::test(migrations = false)]
-async fn the_port_runs_a_tenant_job_and_answers_its_output(
-    pool: PgPoolOptions,
-    connect: PgConnectOptions,
-) {
+async fn the_job_route_runs_retention(pool: PgPoolOptions, connect: PgConnectOptions) {
     let stack = Stack::new(pool, connect).await;
     let (a, b) = (stack.store.a.clone(), stack.store.b.clone());
     crate::retention::it::row(&stack.store, &a, "SENT", 400).await;
     crate::retention::it::row(&stack.store, &a, "QUEUED", 400).await;
     crate::retention::it::row(&stack.store, &b, "SENT", 400).await;
-    let body = job_run(
-        Uuid::now_v7(),
-        a.id().as_uuid(),
-        crate::retention::JOB_TYPE,
-        json!({}),
-    );
-    for token in [None, Some("wrong-token")] {
-        let response = stack.job(&body, token).await;
+    let tenant = a.id().as_uuid();
+    let body = job_call(Uuid::now_v7(), JOB_KEY, json!({}));
+    for request in [
+        stack
+            .http
+            .post(format!("{}{JOB_PATH}", stack.served.url))
+            .body(body.to_string()),
+        stack
+            .http
+            .post(format!("{}{JOB_PATH}", stack.served.url))
+            .bearer_auth("internal-test-token")
+            .body(body.to_string()),
+    ] {
+        let response = request.send().await.unwrap();
         assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
         assert!(response.text().await.unwrap().is_empty());
     }
-    let token = Some("internal-test-token");
     let refusals = [
         (
-            job_run(Uuid::now_v7(), a.id().as_uuid(), "notify.other", json!({})),
-            400,
-            "UNKNOWN_JOB_TYPE",
-        ),
-        (
-            job_run(
-                Uuid::now_v7(),
-                a.id().as_uuid(),
-                crate::retention::JOB_TYPE,
-                json!({"dryRun": false}),
-            ),
-            400,
-            "PARAMETERS_INVALID",
-        ),
-        (
-            json!({"runId": Uuid::now_v7(), "tenantId": a.id().as_uuid()}),
-            400,
+            job_call(Uuid::now_v7(), "other", json!({})),
             "INVALID_PAYLOAD",
         ),
         (
-            job_run(
-                Uuid::now_v7(),
-                Uuid::now_v7(),
-                crate::retention::JOB_TYPE,
-                json!({}),
-            ),
-            404,
-            "TENANT_NOT_FOUND",
+            job_call(Uuid::now_v7(), JOB_KEY, json!({"dryRun": false})),
+            "PARAMETERS_INVALID",
         ),
+        (json!({"runId": Uuid::now_v7()}), "INVALID_PAYLOAD"),
     ];
-    for (refused, status, code) in refusals {
-        let response = stack.job(&refused, token).await;
-        assert_eq!(response.status().as_u16(), status, "{refused}");
+    for (refused, code) in refusals {
+        let response = stack.job(tenant, &refused).await;
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST, "{refused}");
         let error = json_response(response).await;
         assert_eq!(error["errors"][0]["code"], code, "{error}");
     }
     stack.core.active.store(false, Ordering::SeqCst);
     assert_eq!(
-        stack.job(&body, token).await.status(),
-        StatusCode::NOT_FOUND
+        stack.job(tenant, &body).await.status(),
+        StatusCode::UNAUTHORIZED
     );
     stack.core.active.store(true, Ordering::SeqCst);
     stack.admission.store(false, Ordering::Release);
     assert_eq!(
-        stack.job(&body, token).await.status(),
+        stack.job(tenant, &body).await.status(),
         StatusCode::SERVICE_UNAVAILABLE
     );
     stack.admission.store(true, Ordering::Release);
-    let response = stack.job(&body, token).await;
+    let response = stack.job(tenant, &body).await;
     assert_eq!(response.status(), StatusCode::OK);
     let answer = json_response(response).await;
     let output = &answer["output"];
@@ -972,15 +1082,10 @@ async fn a_repeated_run_id_is_safe(pool: PgPoolOptions, connect: PgConnectOption
     let a = stack.store.a.clone();
     crate::retention::it::row(&stack.store, &a, "FAILED", 400).await;
     crate::retention::it::row(&stack.store, &a, "SENT", 1).await;
-    let body = job_run(
-        Uuid::now_v7(),
-        a.id().as_uuid(),
-        crate::retention::JOB_TYPE,
-        json!({}),
-    );
+    let body = job_call(Uuid::now_v7(), JOB_KEY, json!({}));
     let mut deleted = Vec::new();
     for _ in 0..2 {
-        let response = stack.job(&body, Some("internal-test-token")).await;
+        let response = stack.job(a.id().as_uuid(), &body).await;
         assert_eq!(response.status(), StatusCode::OK);
         deleted.push(
             json_response(response).await["output"]["deleted"]

@@ -62,6 +62,15 @@ fn migrate() -> ExitCode {
             return ExitCode::from(EXIT_CONFIG);
         }
     };
+    // Kn-dev spec p4/07 C28: `seed-notify-module` builds core's registry, so the distribution set
+    // is read first, as core's serve and migrate do; a database without the schema yet leaves
+    // core's index. A missing database value is reported by the runner below.
+    if let Ok(database) = DatabaseBootstrap::from_env_with(&[VARS])
+        && let Err(error) = kn_core::module_seed::load_distribution(&database.database)
+    {
+        eprintln!("error: the distribution modules: {error}");
+        return ExitCode::FAILURE;
+    }
     kn_db::migrate::main_with_declared(
         crate::BUILD.name,
         crate::BUILD.version,
@@ -131,9 +140,13 @@ mod wiring_tests {
     async fn split_and_all_in_one_share_module_without_serve_provisioning() {
         let signer = kn_service::assertion::testing::TestSigner::new();
         let vars = std::collections::BTreeMap::from([
+            // `service` reads the distribution set first (kn-dev spec p4/07 C28): a reachable
+            // database without core's schema answers at once, and the compiled index is kept.
+            // An unreachable one waits for the pool's acquire timeout.
             (
                 "DATABASE_URL".to_owned(),
-                "postgres://kelta@127.0.0.1:1/kelta".to_owned(),
+                std::env::var("DATABASE_URL")
+                    .unwrap_or_else(|_| "postgres://kelta@127.0.0.1:1/kelta".to_owned()),
             ),
             ("NATS_URL".to_owned(), "nats://127.0.0.1:1".to_owned()),
             (
@@ -177,13 +190,16 @@ mod wiring_tests {
             );
             assert_eq!(
                 service.startup_task_names(),
-                ["notify schema, settings, outbox and stream checks"]
+                [
+                    "notify schema, settings, outbox and stream checks",
+                    kn_core::module_seed::SEED_TASK
+                ]
             );
             let has_internal = service
                 .routes()
                 .table()
                 .iter()
-                .any(|route| route.path == crate::api::INTERNAL_PATH);
+                .any(|route| route.path == crate::ports::PATH);
             assert_eq!(has_internal, topology == Topology::AllInOne);
             for name in service
                 .startup_task_names()

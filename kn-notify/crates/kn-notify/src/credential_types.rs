@@ -3,8 +3,10 @@
 //! same bounds before using them.
 use crate::smtp::Login;
 
-/// The vendored catalog records (kn-protocol `packages/system-modules/kn-notify`).
-pub const CREDENTIAL_TYPES_JSON: &str = include_str!("../package/records/credential-types.json");
+/// The package's catalog records (kn-protocol `modules/kn-notify/`, [`crate::package`]).
+pub fn credential_types_json() -> &'static str {
+    crate::package::file("records/credential-types.json")
+}
 /// The relay login's type key.
 pub const SMTP_LOGIN: &str = "smtp-login";
 /// `propertiesSchema.host.maxLength`.
@@ -49,7 +51,7 @@ mod tests {
     use serde_json::Value;
 
     fn entry() -> Value {
-        let file: Value = serde_json::from_str(CREDENTIAL_TYPES_JSON).unwrap();
+        let file: Value = serde_json::from_str(credential_types_json()).unwrap();
         assert_eq!(file["collection"], "credential-types");
         let records = file["records"].as_array().unwrap();
         assert_eq!(records.len(), 1);

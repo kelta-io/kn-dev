@@ -1,12 +1,14 @@
-//! The module tool port (kn-dev spec p3/10 C2, C3) and kn-notify's one tool, `notify.email`.
+//! kn-notify's flow action `email`, the flow tool `kn-notify.email` (kn-dev spec p3/10, p4/07 C20).
 //!
-//! Core's engine runs every `flow-tools` entry of `kind: port` by posting the task visit to the
-//! owning module's `POST /internal/flow-tools/calls` (kn-protocol `flow-tool-call.v1`) with the
-//! internal token and a deadline of the task's remaining timeout. The answer is `200` with
-//! `{output}`, or `200` with `{error: {name, cause}}`, a name the entry lists; a transport failure
-//! is a status (`503` until admitted or while a dependency fails), which the engine maps itself.
-//! `notify.email` queues one mail through the send of `notify.send` with `source` `flow` and the
-//! idempotency key `flow:<callId>`, so a retried step answers the first message and mails nothing.
+//! Core's engine runs the package's `flow-tools` row `kn-notify.email` (`kind: module`) as the
+//! manifest's native action `email`: a signed native call `POST /modules/kn-notify/actions/email`
+//! (kn-protocol `action-call.v1`), verified by [`crate::module_calls`]. The answer is `200` with
+//! `{output}`, or `200` with `{error: {name, cause}}`, a name the row lists; a dependency failure
+//! is `503`, which the engine maps to `Module.Unavailable`. The send queues one mail through the
+//! port's render and enqueue with `source` `flow` and the idempotency key `flow:<visitId>`: the
+//! visit is the same for every attempt of one visit of the state, so a retry after a lost answer
+//! answers the first message and mails nothing. `sentBy` is the assertion's `caller.sub` (the
+//! run's identity); the tenant is the assertion's.
 use crate::{admission, store};
 use core_api::ApiError;
 use serde::Deserialize;
@@ -14,14 +16,18 @@ use serde_json::{Value, json};
 use std::time::Duration;
 use uuid::Uuid;
 
-/// The port's route on the module's internal listener.
-pub const PATH: &str = "/internal/flow-tools/calls";
-/// The email step's tool key.
-pub const EMAIL: &str = "notify.email";
+/// The action's key in the manifest.
+pub const ACTION: &str = "email";
+/// The action's route below the native address.
+pub const PATH: &str = "/modules/kn-notify/actions/email";
+/// The email step's tool key: `<moduleId>.<action>` (spec p4/04 C1).
+pub const EMAIL: &str = "kn-notify.email";
 /// The `source` of flow mail on the log.
 pub const SOURCE: &str = "flow";
-/// The vendored `flow-tools` entries of the package (kn-protocol owns them).
-pub const FLOW_TOOLS_JSON: &str = include_str!("../package/records/flow-tools.json");
+/// The package's `flow-tools` entries (kn-protocol owns them).
+pub fn flow_tools_json() -> &'static str {
+    crate::package::file("records/flow-tools.json")
+}
 
 /// The run's `$.record` as core sends it.
 #[derive(Deserialize)]
@@ -29,87 +35,85 @@ pub const FLOW_TOOLS_JSON: &str = include_str!("../package/records/flow-tools.js
 struct RecordRef {
     #[serde(rename = "type")]
     kind: String,
-    id: Uuid,
+    id: String,
 }
 
-/// One task visit core's engine posted (kn-protocol `flow-tool-call.v1` request).
+/// One action call core's engine posted (kn-protocol `action-call.v1`). Members the module does
+/// not read are ignored.
 #[derive(Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[serde(rename_all = "camelCase")]
 struct Request {
-    call_id: Uuid,
-    tenant_id: Uuid,
-    tool: String,
-    run_id: Uuid,
     #[allow(dead_code)]
-    flow_id: Uuid,
-    actor: Option<Uuid>,
+    call_id: Uuid,
+    visit_id: Uuid,
+    action: String,
+    run_id: Uuid,
     record: Option<RecordRef>,
     parameters: Value,
     timeout_ms: u64,
+    task: Option<Value>,
 }
 
-/// A parsed call. The parameters are read by the tool, never logged.
+/// A parsed call. The parameters are read by the action, never logged.
 pub struct Call {
-    /// The task visit: the idempotency key's identity.
-    pub call_id: Uuid,
-    /// The run's tenant.
-    pub tenant: Uuid,
-    /// The `flow-tools` key.
-    pub tool: String,
+    /// The task state's visit: the idempotency key's identity, the same for every attempt.
+    pub visit_id: Uuid,
     /// The run whose step this is: the message's `flowRun`.
     pub run_id: Uuid,
-    /// The user the run acts as: the message's `sentBy`.
-    pub actor: Option<Uuid>,
     /// The run's record, the default linkage.
     pub record: Option<admission::Record>,
-    /// The resolved parameters, already checked by core against the entry's `inputSchema`.
+    /// The resolved parameters, already checked by core against the row's `inputSchema`.
     pub parameters: Value,
-    /// The task's remaining timeout; the module stops its work then.
+    /// The call's deadline; the module stops its work then.
     pub deadline: Duration,
 }
 
 impl Call {
-    /// Parses the request body; any other shape is `400 INVALID_PAYLOAD` without a value.
+    /// Parses the request body; any other shape is `400 INVALID_PAYLOAD` without a value. The
+    /// action is synchronous: a call with a `task` is refused.
     pub fn parse(bytes: &[u8]) -> Result<Self, ApiError> {
         let invalid = || {
             ApiError::new(
                 axum::http::StatusCode::BAD_REQUEST,
                 "INVALID_PAYLOAD",
-                "The body is not a flow-tool-call.v1 request",
+                "The body is not an action-call.v1 request of the email action",
             )
         };
         let request: Request = serde_json::from_slice(bytes).map_err(|_| invalid())?;
         let record = match request.record {
             None => None,
-            Some(RecordRef { kind, id }) if admission::collection(&kind) && !id.is_nil() => {
-                Some(admission::Record { kind, id })
-            }
-            Some(_) => return Err(invalid()),
+            Some(RecordRef { kind, id }) => match Uuid::parse_str(&id) {
+                Ok(id) if admission::collection(&kind) && !id.is_nil() => {
+                    Some(admission::Record { kind, id })
+                }
+                _ => return Err(invalid()),
+            },
         };
-        if request.timeout_ms == 0 || !request.parameters.is_object() {
+        if request.action != ACTION
+            || request.task.is_some()
+            || request.timeout_ms == 0
+            || !request.parameters.is_object()
+        {
             return Err(invalid());
         }
         Ok(Self {
-            call_id: request.call_id,
-            tenant: request.tenant_id,
-            tool: request.tool,
+            visit_id: request.visit_id,
             run_id: request.run_id,
-            actor: request.actor,
             record,
             parameters: request.parameters,
             deadline: Duration::from_millis(request.timeout_ms),
         })
     }
 
-    /// The send's idempotency key: one per task visit, kept across the state's retries.
+    /// The send's idempotency key: one per visit, kept across the state's retries (C20).
     pub fn idempotency_key(&self) -> String {
-        format!("flow:{}", self.call_id)
+        format!("flow:{}", self.visit_id)
     }
 }
 
 /// Whether `tool` is one of the package's `flow-tools` keys.
 pub fn known(tool: &str) -> bool {
-    serde_json::from_str::<Value>(FLOW_TOOLS_JSON)
+    serde_json::from_str::<Value>(flow_tools_json())
         .ok()
         .and_then(|file| file.get("records").and_then(Value::as_array).cloned())
         .is_some_and(|records| {
@@ -181,8 +185,9 @@ pub fn cause(error: &ApiError) -> String {
     cause
 }
 
-/// What a refusal of the send is to the tool: a named error, or a failure of a dependency that
-/// the port answers as a status (`503`, which the engine reads as `Port.Unavailable`).
+/// What a refusal of the send is to the action (and the port): a named error, or a failure of a
+/// dependency answered as a status (`503`, which core reads as `Module.Unavailable` or
+/// `PORT_PROVIDER_UNAVAILABLE`).
 pub fn refusal(error: ApiError) -> Result<ToolError, ApiError> {
     let first = error.errors().into_iter().next();
     let code = first
@@ -228,30 +233,37 @@ mod tests {
 
     fn request() -> Value {
         json!({
-            "callId": Uuid::now_v7(), "tenantId": Uuid::now_v7(), "tool": EMAIL,
-            "runId": Uuid::now_v7(), "flowId": Uuid::now_v7(), "actor": Uuid::now_v7(),
-            "record": {"type": "acc_cases", "id": Uuid::now_v7()},
+            "callId": Uuid::now_v7(), "visitId": Uuid::now_v7(), "action": ACTION,
+            "runId": Uuid::now_v7(), "flowId": Uuid::now_v7(), "step": "Mail", "attempt": 1,
+            "record": {"type": "acc_cases", "id": Uuid::now_v7().to_string()},
             "parameters": {"to": "ada@example.com", "templateKey": "case.opened"},
-            "timeoutMs": 10000
+            "settings": {}, "timeoutMs": 10000
         })
     }
 
     #[test]
-    fn the_request_is_flow_tool_call_v1() {
-        let parsed = call(request()).unwrap();
+    fn the_request_is_action_call_v1_and_the_key_is_the_visit() {
+        let body = request();
+        let parsed = call(body.clone()).unwrap();
         assert_eq!(parsed.deadline, Duration::from_secs(10));
         assert_eq!(parsed.record.as_ref().unwrap().kind, "acc_cases");
-        assert!(parsed.idempotency_key().starts_with("flow:"));
+        assert_eq!(
+            parsed.idempotency_key(),
+            format!("flow:{}", body["visitId"].as_str().unwrap())
+        );
         let mut nullable = request();
-        nullable["actor"] = Value::Null;
         nullable["record"] = Value::Null;
-        let parsed = call(nullable).unwrap();
-        assert!(parsed.actor.is_none() && parsed.record.is_none());
+        assert!(call(nullable).unwrap().record.is_none());
         for (member, value) in [
-            ("stepId", json!(Uuid::now_v7())),
+            ("action", json!("sms")),
+            ("visitId", json!("not-a-uuid")),
             ("timeoutMs", json!(0)),
             ("parameters", json!([])),
             ("record", json!({"type": "Cases", "id": Uuid::now_v7()})),
+            (
+                "task",
+                json!({"id": Uuid::now_v7(), "expiresAt": "2026-11-12T18:00:00Z"}),
+            ),
         ] {
             let mut body = request();
             body[member] = value;
@@ -260,9 +272,15 @@ mod tests {
     }
 
     #[test]
-    fn the_package_has_the_email_tool() {
+    fn the_package_has_the_email_tool_and_notify_email_is_gone() {
         assert!(known(EMAIL));
-        assert!(!known("notify.sms"));
+        assert!(!known("notify.email"));
+        assert!(!known("kn-notify.sms"));
+        let file: Value = serde_json::from_str(flow_tools_json()).unwrap();
+        let row = &file["records"][0];
+        assert_eq!(row["kind"], "module");
+        assert_eq!(row["owner"], "module:kn-notify");
+        assert!(!row.to_string().contains("Port.Unavailable"));
     }
 
     #[test]

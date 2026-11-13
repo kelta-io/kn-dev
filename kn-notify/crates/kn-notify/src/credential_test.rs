@@ -1,5 +1,5 @@
-//! The `smtp-login` credential test (kn-dev spec p3/05 C17), served on
-//! `POST /internal/notify/credential-tests` to core. Core sends an opened credential; this module
+//! The `smtp-login` credential test (kn-dev spec p3/05 C17, p4/07 C23), served on
+//! `POST /modules/kn-notify/credential-tests/smtp-login` as core's platform-scope native call. Core sends an opened credential; this module
 //! connects to its host with the relay's TLS rules, authenticates and quits, and answers a code.
 //! Neither the request nor the relay's reply text is logged, stored or answered.
 use crate::{
@@ -12,7 +12,7 @@ use kn_config::Secret;
 use serde::Deserialize;
 use std::time::{Duration, Instant};
 
-/// The request body's bounds (`schemas/internal/notify-credential-test.v1.schema.json`).
+/// The request body's bounds (kn-protocol `credential-test-call.v1`).
 pub const TIMEOUT_MS: std::ops::RangeInclusive<u64> = 1000..=30000;
 
 /// The test's outcome code, a member of `schemas/vault/credential-test.v1.schema.json#/$defs/code`.

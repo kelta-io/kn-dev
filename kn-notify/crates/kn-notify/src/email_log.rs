@@ -8,7 +8,7 @@ use serde_json::{Map, Value, json};
 use sqlx::{Postgres, QueryBuilder};
 use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
-const FIELDS: [&str; 13] = [
+const FIELDS: [&str; 14] = [
     "to",
     "templateKey",
     "locale",
@@ -17,13 +17,14 @@ const FIELDS: [&str; 13] = [
     "attempts",
     "lastError",
     "source",
+    "module",
     "createdAt",
     "sentAt",
     "record",
     "sentBy",
     "flowRun",
 ];
-const SELECT: &str = "id,recipient,template_key,locale,subject,status,attempts,last_error,source,record_type,record_id,sent_by,flow_run_id,(extract(epoch FROM created_at)*1000000)::bigint AS created_us,(extract(epoch FROM sent_at)*1000000)::bigint AS sent_us";
+const SELECT: &str = "id,recipient,template_key,locale,subject,status,attempts,last_error,source,module,record_type,record_id,sent_by,flow_run_id,(extract(epoch FROM created_at)*1000000)::bigint AS created_us,(extract(epoch FROM sent_at)*1000000)::bigint AS sent_us";
 fn invalid(name: &str, text: &str) -> ApiError {
     ApiError::new(StatusCode::BAD_REQUEST, "INVALID_QUERY", text)
         .with_source(Source::Parameter(name.to_owned()))
@@ -99,6 +100,7 @@ impl Query {
                         | "templateKey"
                         | "to"
                         | "source"
+                        | "module"
                         | "record"
                         | "recordType"
                         | "flowRun"
@@ -117,7 +119,7 @@ impl Query {
                     "status" => !matches!(value.as_str(), "QUEUED" | "SENDING" | "SENT" | "FAILED"),
                     "templateKey" => !crate::admission::key(value),
                     "to" => crate::smtp::address(value).is_none(),
-                    "source" => {
+                    "source" | "module" => {
                         value.len() > 64
                             || !value.bytes().enumerate().all(|(index, byte)| {
                                 byte.is_ascii_lowercase()
@@ -157,6 +159,7 @@ impl Query {
                 "templateKey" => "template_key",
                 "to" => "lower(recipient)",
                 "source" => "source",
+                "module" => "module",
                 "record" => "record_id::text",
                 "recordType" => "record_type",
                 "flowRun" => "flow_run_id::text",
@@ -195,6 +198,7 @@ struct Row {
     attempts: i32,
     last_error: Option<String>,
     source: String,
+    module: Option<String>,
     record_type: Option<String>,
     record_id: Option<Uuid>,
     sent_by: Option<Uuid>,
@@ -222,6 +226,7 @@ impl Row {
             ("attempts".to_owned(), json!(self.attempts)),
             ("lastError".to_owned(), json!(self.last_error)),
             ("source".to_owned(), json!(self.source)),
+            ("module".to_owned(), json!(self.module)),
             ("createdAt".to_owned(), json!(timestamp(self.created_us)?)),
             (
                 "sentAt".to_owned(),

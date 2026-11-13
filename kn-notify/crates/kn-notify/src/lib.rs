@@ -1,4 +1,6 @@
-//! Tenant email delivery (approved kn-dev spec p2/07).
+//! Tenant email delivery (approved kn-dev spec p2/07), a native module of the distribution
+//! (kn-dev spec p4/07): its action `email`, its job `email-log.retention` and its port
+//! `kn-notify.send` are served to core's signed native calls ([`module_calls`]).
 //!
 //! Templates are read fresh from Core; queued mail content remains in tenant-scoped storage.
 pub mod cli;
@@ -7,6 +9,9 @@ pub mod credential_test;
 pub mod credential_types;
 pub mod delivery;
 pub mod locale;
+pub mod module_calls;
+pub mod package;
+pub mod ports;
 pub mod settings;
 pub mod smtp;
 pub mod store;
@@ -57,6 +62,10 @@ pub fn service(
     binary: &'static str,
     migrate_command: &'static str,
 ) -> Result<Service, BoxError> {
+    // Kn-dev spec p4/07 C28, D7: the distribution set, read once before core's registry is built
+    // (the seed check below compares against it). In `kn serve` core read it already; the same
+    // set loads again without change.
+    kn_core::module_seed::load_distribution(&bootstrap.database)?;
     let db = Db::connect(&bootstrap.database, DbOptions::default())?;
     let nats = Nats::connect(&bootstrap.nats, binary, NatsOptions::default())?;
     let layers = Arc::new(HttpLayers::new(
@@ -69,6 +78,7 @@ pub fn service(
         settings::NotifySettings::new(Settings::new(layers.clone(), settings::fallback_registry()));
     layers.set_timeout(settings.live_platform().map(|v| v.core_timeout()));
     let core = core_client::Client::new(config.core_url.clone(), bootstrap.internal_token.clone())?;
+    let calls = module_calls::Calls::new(core.clone(), settings.clone());
     let outbox = store::outbox();
     let admission = wiring::Admission::default();
     let loaded = Arc::new(AtomicBool::new(false));
@@ -81,13 +91,13 @@ pub fn service(
             AssertionKeys::from_pems(&bootstrap.assertion_public_keys)?,
             AUDIENCE,
         ),
-        bootstrap.internal_token.clone(),
+        calls.clone(),
         admission.live(),
         config.tls_roots.clone(),
     );
     let mut routes = api::public(api.clone());
     if topology == config::Topology::AllInOne {
-        routes = routes.merge(api::internal(api.clone()))?;
+        routes = routes.merge(api::modules(api.clone()))?;
     }
     let mut service = Service::new(SERVICE_NAME, routes)
         .body_limit(api.body_limit())
@@ -97,6 +107,7 @@ pub fn service(
             nats.clone(),
             settings.clone(),
             loaded.clone(),
+            calls,
         ))
         .startup_task(wiring::checks(
             db.clone(),
@@ -105,6 +116,11 @@ pub fn service(
             settings.clone(),
             loaded.clone(),
             admission,
+            migrate_command,
+        ))
+        .startup_task(kn_core::module_seed::version_check(
+            db.clone(),
+            vec![package::seed_module().map_err(|problems| BoxError::from(problems.join("; ")))?],
             migrate_command,
         ))
         .background_task(wiring::relay(&db, outbox, nats.clone(), &settings))

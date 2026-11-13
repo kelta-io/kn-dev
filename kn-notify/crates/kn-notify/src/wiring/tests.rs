@@ -113,6 +113,14 @@ async fn real_config_task_loads_before_ready_recovers_failure_and_applies_next_c
             nats.clone(),
             settings.clone(),
             synchronized.clone(),
+            crate::module_calls::Calls::new(
+                crate::core_client::Client::new(
+                    url.clone(),
+                    Secret::new("config-test-token".into()),
+                )
+                .unwrap(),
+                settings.clone(),
+            ),
         ))
         .startup_task(StartupTask::new(
             "actual initial settings admission",
