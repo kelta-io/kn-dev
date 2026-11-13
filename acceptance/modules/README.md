@@ -21,7 +21,7 @@ four files). Slice p4/06's 24 ([`specs/p4/06-module-routes.md`](../../specs/p4/0
 §6): `tests/module-routes.spec.ts` (module routes through the edge), below. Slice p4/11's 19, below. Slice p4/08's 20 ([`specs/p4/08-module-ui.md`](../../specs/p4/08-module-ui.md),
 §6): `tests/module-ui.spec.ts` (module UI files served from the app origin, the plan's UI checks,
 the module namespace, module components in the catalog and the UI manifest, and five browser
-cases). Slice p4/04's 29 ([`specs/p4/04-invocation.md`](../../specs/p4/04-invocation.md), §6):
+cases); p4/08 is built, and they typecheck and list but have not run, since no released kn-core pins it. Slice p4/04's 29 ([`specs/p4/04-invocation.md`](../../specs/p4/04-invocation.md), §6):
 `tests/invocation.spec.ts` (module actions in flows, async tasks, module jobs, settings, credential
 reads and health), below. Slice p4/05's 23 ([`specs/p4/05-module-events.md`](../../specs/p4/05-module-events.md), §6):
 `tests/module-events.spec.ts` (subscriptions, deliveries, dead letters and published events), below. Slice p4/07's 25 ([`specs/p4/07-ports-notify.md`](../../specs/p4/07-ports-notify.md), §6):

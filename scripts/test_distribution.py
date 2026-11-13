@@ -52,6 +52,7 @@ CATALOG = json.dumps(
 
 
 MESSAGES = json.dumps({"shell.setup.description": "Configure this workspace.", "shell.setup.title": "Setup"}, indent=2, sort_keys=True) + "\n"
+SURFACE = json.dumps({"formatVersion": 1, "specifiers": {"react": {"version": "1.0.0", "exports": ["useState"]}}}, indent=2) + "\n"
 
 
 class FakeSources:
@@ -393,6 +394,31 @@ class CheckTest(unittest.TestCase):
     def test_a_setup_copy_on_one_side_only_fails(self) -> None:
         self.messages(None, MESSAGES)
         self.assertProblem("kn-shell v4.0.0 mfe/setup/messages/en.json does not")
+
+    def surfaces(self, shell: str | None, core: str | None) -> None:
+        for (repo, commit), text in ((("kelta-io/kn-shell", C["d"]), shell), (("kelta-io/kn-core", C["a"]), core)):
+            tree = self.sources.trees[(repo, commit)]
+            path = "catalog/module-surface.json" if repo.endswith("kn-shell") else "schemas/ui/module-surface.json"
+            if text is None:
+                tree.pop(path, None)
+            else:
+                tree[path] = text
+
+    def test_one_module_surface_in_shell_and_core_passes(self) -> None:
+        self.surfaces(SURFACE, SURFACE)
+        self.assertEqual(self.problems(), [])
+
+    def test_module_surface_skew_fails_check(self) -> None:
+        self.surfaces(SURFACE, SURFACE.replace('"1.0.0"', '"1.1.0"', 1))
+        self.assertProblem("kn-shell v4.0.0 catalog/module-surface.json differs from kn-core v1.0.0 schemas/ui/module-surface.json: react;")
+
+    def test_module_surface_byte_skew_fails(self) -> None:
+        self.surfaces(SURFACE, SURFACE.rstrip("\n"))
+        self.assertProblem("no specifier (the bytes differ)")
+
+    def test_a_module_surface_on_one_side_only_fails(self) -> None:
+        self.surfaces(None, SURFACE)
+        self.assertProblem("kn-shell v4.0.0 catalog/module-surface.json does not")
 
     def test_infrastructure_drift_fails(self) -> None:
         self.data["infrastructure"]["postgres"] = "postgres:16@sha256:" + "3" * 64

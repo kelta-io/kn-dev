@@ -99,7 +99,10 @@ guide and the code disagree, trust the code and fix this guide in the same PR.
     `kn-files` presign; kn-shell `src/auth/**`, `src/boot/**`, `src/realtime/**`, `index.html`,
     `docker/entrypoint.sh`, `nginx.conf` and its runtime dependency manifests (`package.json`,
     `pnpm-lock.yaml`); kn-sdk-web `packages/sdk/src/http/**` and its dependency manifests, spec
-    p1/11; kn-dev `kn/src/identity_commands.rs`, spec p1/09a, and `kn/src/serve.rs`, the edge's
+    p1/11; module UI, spec p4/08: kn-core `crates/core-api/src/ui_manifest.rs` (the `moduleBundles`
+    builder), kn-shell `src/pages/viewBlocks.ts`, `src/router/recordActions.tsx` and
+    `src/views/moduleBlocks.tsx` (key-to-ref resolution), kn-sdk-web `packages/mfe-vite/**` and
+    `packages/shell-api/**`; kn-dev `kn/src/identity_commands.rs`, spec p1/09a, and `kn/src/serve.rs`, the edge's
     trust in `kn serve`, spec p1/10; the credentials vault, spec p3/05: kn-core's sealing, store
     and read capabilities (`crates/core-vault/`, `crates/core-protection/src/vault.rs`,
     `crates/kn-core/src/vault/`), kn-sdk-rust's outbound guard `crates/kn-egress`, and kn-notify's

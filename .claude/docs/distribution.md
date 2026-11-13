@@ -134,7 +134,9 @@ listed by hand), the stacks' third-party images, and the gate's Playwright image
   `catalog/components.json` must equal, byte for byte, the pinned kn-core's
   `metadata/system/records/components.json`; spec p2/09), a setup copy skew (the pinned kn-shell's
   `mfe/setup/messages/en.json` must equal, byte for byte, the pinned kn-core's
-  `metadata/ui-messages.en.json`, the seed of `ui-messages`; spec p2/41). The `distribution` workflow runs the tool's tests and `check` on
+  `metadata/ui-messages.en.json`, the seed of `ui-messages`; spec p2/41), a module surface skew
+  (the pinned kn-shell's `catalog/module-surface.json` must equal, byte for byte, the pinned kn-core's
+  `schemas/ui/module-surface.json`: kn-protocol's `ui/module-surface.json`; spec p4/08 C12). The `distribution` workflow runs the tool's tests and `check` on
   every PR that touches the file, `kn/Cargo.*`, a compose file, an `acceptance/*/` manifest or
   the tool.
 - `eval "$(python3 scripts/distribution.py env)"` exports `KN_IMAGE`, `KN_CORE_IMAGE`,
