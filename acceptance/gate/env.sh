@@ -68,7 +68,7 @@ fi
 
 # The suites and probe scripts this file maps; keep in step with p1.yaml (test/env.test.mjs).
 case "$suite" in
-  kn-api | kn-edge | kn-identity | kn-identity-direct-login-off | kn-platform | kn-ui | kn-authz | kn-authz-runtime | kn-metadata-contract | kn-config | kn-ui-runtime | kn-automation)
+  kn-api | kn-edge | kn-identity | kn-identity-direct-login-off | kn-platform | kn-ui | kn-authz | kn-authz-runtime | kn-metadata-contract | kn-config | kn-ui-runtime | kn-automation | kn-modules)
     [[ -z "$script" ]] || usage ;;
   kn-sdk-node) [[ "$script" == sdk-node.sh ]] || usage ;;
   kn-probes)
@@ -294,6 +294,22 @@ case "$suite" in
     pat GIT_TENANT_PAT "$GIT_TENANT_BASE_URL" kn-gate-git "" GIT_TENANT_TOKEN
     export GITHUB_STAND_IN_URL="${GITHUB_STAND_IN_URL:-http://localhost:${KN_DEV_GITHUB_PORT:-8027}}"
     export GITHUB_STAND_IN_API=https://github-stand-in ;;
+  kn-modules)
+    # acceptance/modules (Phase 4, spec p4/15 C2): tenant A's admin (no platform-admin grant), its
+    # member, tenant B and the platform admin; the browser sign-ins of slices p4/08, p4/09 and
+    # p4/14; the module fixture's origin, which the runner container serves on the stack's
+    # network as `module-fixture` (gate.sh), and the conformance stub's own address (spec p4/10
+    # C35). MODULE_ISSUER keeps its default, API_BASE_URL's origin plus /api/modules.
+    export API_BASE_URL="$A_BASE" OIDC_ISSUER="$GATE_A_ISSUER" CORS_ORIGIN="$GATE_CORS_ORIGIN"
+    probe_common
+    admin_a; member; tenant_b; platform
+    export UI_BASE_URL="$ORIGIN" UI_TENANT_SLUG="$GATE_TENANT_A" UI_SECURE_ORIGINS=1
+    export UI_USERNAME="$GATE_A_USERNAME" UI_PASSWORD="$GATE_A_PASSWORD"
+    export UI_MEMBER_USERNAME="$GATE_MEMBER_USERNAME" UI_MEMBER_PASSWORD="$GATE_MEMBER_PASSWORD"
+    export UI_PLATFORM_TENANT_SLUG="$GATE_PLATFORM_SLUG"
+    export UI_PLATFORM_USERNAME="$GATE_PLATFORM_USERNAME" UI_PLATFORM_PASSWORD="$GATE_PLATFORM_PASSWORD"
+    export MODULE_FIXTURE_ORIGIN=https://module-fixture:8443
+    export CONFORMANCE_STUB_URL=http://kn-module-stub:8080 ;;
   kn-authz | kn-authz-runtime)
     export API_BASE_URL="$A_BASE" OIDC_ISSUER_BASE="$GATE_ISSUER_BASE" ALLOW_MUTATION=1
     admin_a; platform; tenant_b

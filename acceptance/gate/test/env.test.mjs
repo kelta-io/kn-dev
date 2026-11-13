@@ -372,6 +372,37 @@ describe("env.sh", () => {
     assert.match(stderr, /^env: kn-automation needs the git tenant \(fixtures\.sh with KN_PHASE=3\)$/m);
   });
 
+  test("kn-modules receives its variables and no other suite's (spec p4/15 C2)", async () => {
+    const { code, vars, stderr } = await envOf(split, ["kn-modules"], { KN_SLICES: "p4/01" });
+    assert.equal(code, 0, stderr);
+    assert.equal(vars.API_BASE_URL, `${ORIGIN}/gate-a`);
+    assert.equal(claims(vars.API_TOKEN).sub, "gate-a@example.test", "tenant A's admin, not the platform admin");
+    assert.equal(claims(vars.MEMBER_TOKEN).sub, "gate-member@example.test");
+    assert.equal(vars.TENANT_B_BASE_URL, `${ORIGIN}/gate-b`);
+    assert.equal(claims(vars.TENANT_B_TOKEN).sub, "gate-b@example.test");
+    assert.equal(vars.PLATFORM_BASE_URL, `${ORIGIN}/dev`);
+    assert.equal(claims(vars.PLATFORM_TOKEN).sub, "admin@example.test");
+    assert.equal(vars.OIDC_ISSUER, "http://auth.app.localhost:8080/gate-a");
+    assert.equal(vars.CORS_ORIGIN, "https://cors.example.test");
+    assert.equal(vars.UI_BASE_URL, ORIGIN);
+    assert.equal(vars.UI_TENANT_SLUG, "gate-a");
+    assert.equal(vars.UI_USERNAME, "gate-a@example.test");
+    assert.equal(vars.UI_PASSWORD, "Gate-a-password-00000000000000000");
+    assert.equal(vars.UI_MEMBER_USERNAME, "gate-member@example.test");
+    assert.equal(vars.UI_MEMBER_PASSWORD, "Gate-member-password-000000000000");
+    assert.equal(vars.UI_PLATFORM_TENANT_SLUG, "dev");
+    assert.equal(vars.UI_PLATFORM_USERNAME, "admin@example.test");
+    assert.equal(vars.UI_SECURE_ORIGINS, "1");
+    assert.equal(vars.MODULE_FIXTURE_ORIGIN, "https://module-fixture:8443");
+    assert.equal(vars.CONFORMANCE_STUB_URL, "http://kn-module-stub:8080");
+    assert.equal(vars.COMPOSE, values.COMPOSE);
+    assert.equal("KN_SLICES" in vars, false);
+    assert.equal("MODULE_ISSUER" in vars, false, "its default is the gate's");
+    for (const name of ["NATS_URL", "OIDC_CLIENT_ID", "TENANT_C_BASE_URL", "LIMITED_AUTHOR_TOKEN", "GIT_TENANT_TOKEN", "EDGE_URL", "GATE_A_PASSWORD"]) {
+      assert.equal(name in vars, false, name);
+    }
+  });
+
   test("kn-ui: tenant A's admin, member and user without API_ACCESS, no token", async () => {
     const { code, vars, stderr } = await envOf(split, ["kn-ui"]);
     assert.equal(code, 0, stderr);

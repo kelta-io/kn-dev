@@ -35,7 +35,8 @@ STUB_UNDER_TIMEOUT=1 exec "${args[@]:$i}"
 EOF
 # docker: records each call ("docker[timeout]" or "docker[bare]") and plays a stack of one
 # kn-core container whose image is KN_CORE_IMAGE's (STUB_BAD_DIGEST: another digest). `compose up`
-# and `run` also record the KN_GATE_GITHUB_STAND_IN_CA they receive (<unset> when none).
+# and `run` also record the KN_GATE_GITHUB_STAND_IN_CA and KN_GATE_TEST_CA_BUNDLE they receive
+# (<unset> when none).
 cat >"$T/bin/docker" <<'EOF'
 #!/usr/bin/env bash
 printf 'docker[%s] %s\n' "$([[ -n "${STUB_UNDER_TIMEOUT:-}" ]] && echo timeout || echo bare)" "$*" >>"$STUB_LOG"
@@ -49,6 +50,7 @@ case "$1" in
       *" ps "*) echo c1 ;;
       *" up "*)
         printf '%s' "${KN_GATE_GITHUB_STAND_IN_CA-<unset>}" >"$STUB_LOG.ca-up"
+        printf '%s' "${KN_GATE_TEST_CA_BUNDLE-<unset>}" >"$STUB_LOG.bundle-up"
         exit "${STUB_UP:-0}" ;;
       *" down "*)
         if [[ -n "${STUB_CLEANUP_FAIL:-}" ]]; then
@@ -66,6 +68,7 @@ case "$1" in
   logs) echo "loopback: listening on 127.0.0.1:8080, forwarding to kn-edge:8080" ;;
   run)
     printf '%s' "${KN_GATE_GITHUB_STAND_IN_CA-<unset>}" >"$STUB_LOG.ca-run"
+    printf '%s' "${KN_GATE_TEST_CA_BUNDLE-<unset>}" >"$STUB_LOG.bundle-run"
     echo runner-id ;;
   exec)
     case "$all" in
@@ -401,6 +404,50 @@ EXTRA='KN_GATE_PHASE=3' gate run all-in-one 1
 check "phase three all-in-one: the test overlay comes before the gate overlay" \
   has "-f $phase_root/compose.p2.gate.yaml -f $phase_root/compose.p3.test.yaml -f $phase_root/compose.p3.gate.yaml up"
 check "  the runner receives the CA by content" same_ca run
+check "  phase three sends no test CA bundle" lacks "KN_GATE_TEST_CA_BUNDLE"
+check "  and the runner receives none" bash -c '[[ $(cat "$1") == "<unset>" ]]' _ "$T/log.bundle-run"
+check "  and gives the runner no module-fixture alias" lacks "network-alias module-fixture"
+check "  and no isolated origin host" lacks "module-ui.localhost"
+
+# Phase 4 (spec p4/15 C3): the runner is `module-fixture` on the stack's network and reaches the
+# isolated UI origin through loopback; the test CA bundle reaches compose and the runner by content.
+for file in compose.p4.test.yaml compose.p4.gate.yaml compose.split.p4.yaml compose.split.p4.test.yaml compose.split.p4.gate.yaml; do
+  printf 'x-kn-phase: 4\nservices: {}\n' > "$phase_root/$file"
+done
+CA_BUNDLE="compose/test-ca-bundle.test-only.pem"
+mkdir -p "$phase_root/${CA_BUNDLE%/*}"
+cp "$ROOT/$CA_BUNDLE" "$phase_root/$CA_BUNDLE"
+"$REAL_PY" - "$ROOT/acceptance/gate/p1.yaml" "$phase_root/acceptance/gate/p4.yaml" <<'PY'
+import sys, yaml
+doc = yaml.safe_load(open(sys.argv[1]))
+doc["phase"] = 4
+doc["env"]["KN_PHASE"] = "4"
+with open(sys.argv[2], "w") as f:
+    yaml.safe_dump(doc, f)
+PY
+"$REAL_PY" - "$T/distribution.yaml" <<'PYTHON'
+import sys, yaml
+from pathlib import Path
+data = yaml.safe_load(Path(sys.argv[1]).read_text())
+data['phase'] = 4
+Path(sys.argv[1]).write_text(yaml.safe_dump(data))
+PYTHON
+same_bundle() { [[ "$(cat "$ROOT/$CA_BUNDLE")" == "$(cat "$T/log.bundle-$1")" ]]; }
+EXTRA='KN_GATE_PHASE=4' gate run split 1
+check "phase four split run passes" code_is 0
+check "  the split gate overlay of phase four comes last" \
+  has "-f $phase_root/compose.split.p4.test.yaml -f $phase_root/compose.split.p4.gate.yaml up"
+check "  the runner is module-fixture on the stack's network" has "--network stub_default --network-alias module-fixture --add-host module-ui.localhost:127.0.0.1"
+check "  the test CA bundle reaches the runner by content" has "-e KN_GATE_TEST_CA_BUNDLE"
+check "  the runner receives the bundle file's content" same_bundle run
+check "  and so does the host's compose" same_bundle up
+check "  the stand-in CA still reaches it" same_ca run
+check "  the plan uses phase four" has "verdict.mjs plan --list acceptance/gate/p4.yaml"
+check "  compose projects are isolated by phase" has "kn-gate-p4-split"
+EXTRA='KN_GATE_PHASE=4' gate run all-in-one 1
+check "phase four all-in-one: its test overlay comes before its gate overlay" \
+  has "-f $phase_root/compose.p3.gate.yaml -f $phase_root/compose.p4.test.yaml -f $phase_root/compose.p4.gate.yaml up"
+check "  the runner receives the bundle by content" same_bundle run
 cp "$T/distribution.p1.yaml" "$T/distribution.yaml"
 GATE="$original_gate"
 

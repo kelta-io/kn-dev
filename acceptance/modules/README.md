@@ -29,10 +29,11 @@ reads and health), below. Slice p4/05's 23 ([`specs/p4/05-module-events.md`](../
 `tests/modules-pages.spec.ts` (the seeded modules pages and the registry pages, and 18 browser cases), below. Slice p4/10's 15 ([`specs/p4/10-module-sdk.md`](../../specs/p4/10-module-sdk.md), §6):
 `tests/module-sdk.spec.ts` (the conformance stub on `kn-module`, installed by URL), below. Slice p4/14's 18 ([`specs/p4/14-isolated-module-ui.md`](../../specs/p4/14-isolated-module-ui.md), §6):
 `tests/isolated-ui.spec.ts` (a tenant version's UI in a sandboxed frame on the isolated origin, the bridge), below; they typecheck and list, and none has run, since slice p4/14 is not built. The other slice
-extractors add theirs to `tests/`. The suite is in no gate list:
-earlier phases' gates leave later-phase cases out by rule, and slice p4/15 adds it to
-`acceptance/gate/p4.yaml` (with the gate runner image's `npm ci` of this suite and `env.sh`'s
-`kn-modules` variables).
+extractors add theirs to `tests/`. Earlier phases' gates leave these
+cases out by rule. The Phase 4 gate list `acceptance/gate/p4.yaml` runs the whole suite as
+`kn-modules` (spec [p4/15](../../specs/p4/15-gate.md) C1, C2): the runner image installs it, `env.sh`
+maps its variables, and the runner container is `module-fixture` on the stack's network. A slice
+that adds or removes a case moves that entry's `cases:` count in the same PR.
 
 p4/11's 19 cases (`tests/wasm-runtime.spec.ts`, spec [p4/11](../../specs/p4/11-wasm-runtime.md)) are
 written: a module's wasm hook and validator in a write, their limits, and the install refusals of
