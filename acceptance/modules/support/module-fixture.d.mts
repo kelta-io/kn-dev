@@ -92,6 +92,14 @@ export interface ModuleFixture {
   serve(urlPath: string, response: FixtureResponse | FixtureHandler): string;
   /** Takes WebSocket handshakes on `urlPath` (exact, without a query) and echoes every message. Returns its URL. */
   serveSocket(urlPath: string, answer?: FixtureSocket | FixtureSocketHandler): string;
+  /**
+   * Forwards every request whose raw path is `prefix` or below it (spec p4/10 C35) to `upstream`
+   * (`http://<host>:<port>`): the method, the raw path below the prefix and the raw query as
+   * received, the headers and body unchanged and streamed with no cap; the answer streams back
+   * unchanged, and WebSocket upgrades are tunnelled. Nothing it forwards is recorded. Replaces an
+   * earlier upstream of the prefix. Returns the prefix's URL (no trailing slash).
+   */
+  proxy(prefix: string, upstream: string): string;
   /** Stops serving every path that starts with `prefix`. */
   forget(prefix: string): void;
   /** Every request received whose path starts with `prefix` (default: all), oldest first. */

@@ -169,6 +169,12 @@ p4/03, p4/06 and p4/11 share it; no case reaches the internet.
   (with the subprotocol a case picks, or a refusal) and echoes each message, ping and close. Every
   other path answers `404`. Types:
   [`support/module-fixture.d.mts`](support/module-fixture.d.mts).
+- **The proxy** (spec p4/10 C35). `proxy(prefix, upstream)` forwards every request whose raw path is
+  the fixed `prefix` or below it to a plain-HTTP `upstream` (`http://<host>:<port>`) and returns the
+  prefix's URL. It sends the method, the raw path below the prefix and the raw query exactly as
+  received (never parsed, so a signed call's `htu` still matches), the headers and the body unchanged
+  and streamed with no size cap, streams the answer back unchanged, and tunnels WebSocket upgrades.
+  It records nothing: a proxied request never reaches `requests()`, so no token or assertion is kept.
 - **TLS.** The fixture serves the committed test-only leaf for the one host `module-fixture`
   (`support/certs/`). Its CA's name constraint permits only that name, and its private key was
   discarded when [`support/gen-certs.sh`](support/gen-certs.sh) made it, as for the GitHub stand-in.
@@ -326,7 +332,10 @@ reads this table as `kn-dev:acceptance/modules/<test>`.
 its own process; the stack reaches it through the module fixture's `proxy('/conformance-stub',
 upstream)` (spec p4/10 C35), so core trusts no new name or CA. Start the stub with
 `KN_MODULE_BASE_URL={MODULE_FIXTURE_ORIGIN}/conformance-stub`, its issuer, JWKS and API base pointed at
-the stack, and set `CONFORMANCE_STUB_URL` to its own plain-HTTP address. Without that variable, or
-before the fixture has its proxy, every case skips. What the stub was called with is read back from
+the stack, and set `CONFORMANCE_STUB_URL` to its own plain-HTTP address, the upstream the proxy
+forwards to. A case installs the stub by URL from
+`{MODULE_FIXTURE_ORIGIN}/conformance-stub/.well-known/kn-module.json`, so core reaches it through the
+fixture's TLS, CA and egress entry and trusts nothing new. Without `CONFORMANCE_STUB_URL` every case
+skips. What the stub was called with is read back from
 its `conformance_stub_calls` records ([`support/stub.ts`](support/stub.ts)). The port case also needs
 slice p4/07. They typecheck and list; none has run, since slice p4/10 is not built.

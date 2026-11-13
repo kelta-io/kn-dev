@@ -51,8 +51,8 @@ This slice builds the one sandbox in core (README design call 10) and its first 
 - **Two guest SDKs.** Rust: the `kn-extension` crate on `wit-bindgen`. JavaScript: `@kn/extension`,
   whose bundles run on kn's own engine component, built on javy's QuickJS.
 - **The wasm stub.** One stub component and one stub bundle exercise every verdict and host
-  function. The stub module (slice 10's `kn-conformance`) carries them, and the black-box cases
-  install it.
+  function. The stub module's wasm-only version `conformance-stub-wasm` (slice 10's
+  `kn-module-stub`, spec p4/10 C34) carries them, and the black-box cases install it.
 
 Dependencies. The runtime and its native tests need two things from slice 01 (spec p4/01, kn-dev
 PR #507): the manifest's capability shape (its C3, C6 and Annex A) and its version-file call for the
