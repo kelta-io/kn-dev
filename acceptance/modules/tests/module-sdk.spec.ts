@@ -20,7 +20,7 @@ import { createHmac } from 'node:crypto';
 import type { APIRequestContext } from '@playwright/test';
 
 import { admin, call, create, isRecord, resourceOf, show, uniqueName } from '../support/api';
-import { awaitRuns, createEventFlow, label } from '../support/events';
+import { awaitRuns, createEventFlow, label, triggerEventOf } from '../support/events';
 import { awaitInstall, noticesSettled, patchEnabled } from '../support/installs';
 import { checkHealth, createSchedule, deleteSchedule, errorNameOf, outputMember, patchSettings, ranNow, runTask } from '../support/invocation';
 import { createTemplate, deleteTemplate, freshKey, freshRecipient } from '../support/ports';
@@ -171,9 +171,17 @@ test.describe('P4.10 the module SDK through the platform', forSlice('p4/10'), ()
       const run = await runTask(request, admin, tool('publish'), { parameters: {} });
       expect(run.attributes.status, JSON.stringify(run.attributes)).toBe('SUCCEEDED');
       const started = await awaitRuns(request, admin, flow.id, 1);
-      expect(started[0].attributes.correlationId ?? started[0].attributes.rootRunId).toBeTruthy();
-      const published = await awaitStubCalls(request, admin, 'action', 'publish');
-      expect(published.at(-1)?.detail.runId).toBe(run.id);
+      const published = await awaitStubCalls(request, admin, 'action', 'publish', (calls) => calls.some((c) => c.detail.runId === run.id));
+      const mine = published.filter((c) => c.detail.runId === run.id);
+      expect(mine).toHaveLength(1);
+      // The flow started on the event the stub published, and the SDK sent the action's run as the
+      // publish's `run` relationship (spec C24, p4/05 C23): the event's correlation is the launched
+      // action run (depth 0), so the run it starts is one deeper (spec p3/09 C10). Without `run` the
+      // correlation is the request's id and the depth would be 0.
+      expect(started.map(triggerEventOf)).toContain(mine[0].detail.eventId);
+      expect(run.attributes.chainDepth).toBe(0);
+      const triggered = started.find((r) => triggerEventOf(r) === mine[0].detail.eventId);
+      expect(triggered?.attributes.chainDepth).toBe(1);
     } finally {
       await call(request, admin, 'DELETE', `/api/flows/${flow.id}`);
     }

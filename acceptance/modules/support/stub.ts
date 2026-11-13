@@ -25,7 +25,6 @@ export const CALLS = 'conformance_stub_calls';
 export const ITEMS = 'conformance_stub_items';
 export const HOOK_CREDENTIAL = 'hook-secret';
 export const HOOK_CREDENTIAL_TYPE = 'conformance-stub-hmac';
-export const ROUTE_PERMISSION = 'CONFORMANCE_STUB__CALL';
 export const PINGED = 'conformance-stub.pinged';
 export const SOCKET_PROTOCOL = 'conformance-stub.v1';
 
