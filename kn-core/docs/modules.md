@@ -951,7 +951,12 @@ non-withdrawn distribution version in the registry, by id (one per id: the highe
 it before the system collection registry, in `module_seed::load_distribution`: one platform read
 labelled `distribution-modules-read` (`core_modules::seed::read_distribution`, which reads each
 version's two blobs and re-checks them), on its own connection and current-thread runtime within
-the pool's acquire timeout, since `kn_core::service` is synchronous. The readers of the set:
+the pool's acquire timeout (20 s), since `kn_core::service` is synchronous. The deadline bounds the
+whole call: connect, read and close run under one timeout, the pool is closed only after a read that
+succeeded (a refused `BEGIN` leaves its connect pending until kn-db's `ACQUIRE_TIMEOUT_CAP`, 120 s,
+and `close` would wait for it), and the runtime shuts down without waiting for its tasks
+(`module_seed::tests::a_refused_database_read_returns_within_its_deadline`,
+`an_unroutable_database_read_returns_within_its_deadline`). The readers of the set:
 
 - the system collection registry (`wiring::registry`, `registry_with`): its module packages, so the
   Core/module tenant graph, packaged records, provenance installs and the configuration plan;

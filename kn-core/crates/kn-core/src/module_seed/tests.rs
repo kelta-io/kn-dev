@@ -487,3 +487,31 @@ fn an_address_without_a_native_capability_is_warned() {
     ];
     assert_eq!(undeclared(&read), ["acc-none", "kn-edge"]);
 }
+
+/// The distribution read against `url`, which never answers: it returns its refusal within the
+/// deadline (C28, D7: the fallback to core's index must not hold startup).
+fn read_gives_up_within_the_deadline(url: &str) {
+    let database = kn_config::DatabaseBootstrap::from_vars([("DATABASE_URL", url)])
+        .unwrap()
+        .database;
+    let options = kn_db::DbOptions {
+        acquire_timeout: std::time::Duration::from_millis(500),
+        ..kn_db::DbOptions::default()
+    };
+    let deadline = options.acquire_timeout;
+    let started = std::time::Instant::now();
+    let read = read_distribution_within(&database, options);
+    let took = started.elapsed();
+    assert!(read.is_err(), "an unreachable database gives no modules");
+    assert!(took < deadline * 4, "the read returned after {took:?}");
+}
+
+#[test]
+fn a_refused_database_read_returns_within_its_deadline() {
+    read_gives_up_within_the_deadline("postgres://kn@127.0.0.1:9/kn");
+}
+
+#[test]
+fn an_unroutable_database_read_returns_within_its_deadline() {
+    read_gives_up_within_the_deadline("postgres://kn@10.255.255.1:5432/kn");
+}

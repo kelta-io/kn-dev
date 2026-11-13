@@ -472,37 +472,49 @@ pub async fn check_versions(db: &Db, modules: &[SeedModule], migrate_command: &s
 /// behind leaves the compiled index, and [`SEED_TASK`] then waits for a restart if the registry
 /// holds modules outside it. Read at startup only: never reloaded.
 pub fn load_distribution(database: &kn_config::Database) -> Result<(), BoxError> {
-    let options = kn_db::DbOptions::default();
-    let deadline = options.acquire_timeout;
-    let read = std::thread::scope(|scope| {
-        scope
-            .spawn(|| -> Result<Vec<SeedModule>, BoxError> {
-                let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
-                runtime.block_on(async {
-                    let db = Db::connect(database, options)?;
-                    let read = async {
-                        let mut tx = db.begin_platform_read(seed::DISTRIBUTION_READ).await?;
-                        let read = seed::read_distribution(&mut tx).await?;
-                        tx.commit().await?;
-                        Ok::<_, BoxError>(read)
-                    };
-                    let read = tokio::time::timeout(deadline, read)
-                        .await
-                        .map_err(|_| format!("no answer within {deadline:?}"))?;
-                    db.close().await;
-                    read
-                })
-            })
-            .join()
-            .map_err(|_| BoxError::from("the distribution read panicked"))?
-    });
-    let read = read.unwrap_or_else(|e| {
+    let read = read_distribution_within(database, kn_db::DbOptions::default()).unwrap_or_else(|e| {
         tracing::warn!(error = %e, "distribution modules not read from the registry: using core's index");
         Vec::new()
     });
     let set = seed::load(&read).map_err(|problems| problems.join("; "))?;
     tracing::info!(modules = ?seed::keys(set), "distribution modules");
     Ok(())
+}
+
+/// [`load_distribution`]'s read, answered or refused within `options.acquire_timeout`: connect,
+/// read, close and the runtime's shutdown included. A `begin` that kn-db refuses past its acquire
+/// limit leaves its connect running on the pool until the pool's own limit
+/// ([`kn_db::ACQUIRE_TIMEOUT_CAP`]), and `close` waits for it: so the pool is closed only after a
+/// read that succeeded, the whole read runs under the deadline, and the runtime is shut down
+/// without waiting for its tasks (a DNS lookup in the blocking pool included).
+pub(crate) fn read_distribution_within(
+    database: &kn_config::Database,
+    options: kn_db::DbOptions,
+) -> Result<Vec<SeedModule>, BoxError> {
+    let deadline = options.acquire_timeout;
+    std::thread::scope(|scope| {
+        scope
+            .spawn(|| -> Result<Vec<SeedModule>, BoxError> {
+                let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
+                let read = runtime.block_on(async {
+                    let read = async {
+                        let db = Db::connect(database, options)?;
+                        let mut tx = db.begin_platform_read(seed::DISTRIBUTION_READ).await?;
+                        let read = seed::read_distribution(&mut tx).await?;
+                        tx.commit().await?;
+                        db.close().await;
+                        Ok::<_, BoxError>(read)
+                    };
+                    tokio::time::timeout(deadline, read)
+                        .await
+                        .map_err(|_| BoxError::from(format!("no answer within {deadline:?}")))?
+                });
+                runtime.shutdown_background();
+                read
+            })
+            .join()
+            .map_err(|_| BoxError::from("the distribution read panicked"))?
+    })
 }
 
 #[cfg(test)]

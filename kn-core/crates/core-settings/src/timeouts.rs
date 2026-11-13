@@ -80,7 +80,11 @@ impl TxTimeouts for SettingsTimeouts {
 /// The migrate job's options: `db.migrate.lock-timeout-ms` from the platform layer once the
 /// settings tables exist, else the default.
 pub async fn migrate_options(database: kn_config::Database) -> DbOptions {
-    let defaults = DbOptions::default();
+    migrate_options_with(database, DbOptions::default()).await
+}
+
+/// [`migrate_options`] from `defaults`.
+async fn migrate_options_with(database: kn_config::Database, defaults: DbOptions) -> DbOptions {
     let db = match kn_db::Db::connect(&database, defaults.clone()) {
         Ok(db) => db,
         Err(error) => {
@@ -89,10 +93,42 @@ pub async fn migrate_options(database: kn_config::Database) -> DbOptions {
         }
     };
     let registry = crate::layers::job_registry(&db).await;
-    db.close().await;
+    // A `BEGIN` refused past the acquire limit leaves its connect running on the pool until the
+    // pool's own limit (`kn_db::ACQUIRE_TIMEOUT_CAP`), and `close` waits for it: bound the wait.
+    if tokio::time::timeout(defaults.acquire_timeout, db.close())
+        .await
+        .is_err()
+    {
+        tracing::warn!("the migrate settings pool did not close within the acquire timeout");
+    }
     let view = View::new(Arc::new(registry), None);
     DbOptions {
         migrate_lock_timeout: view.millis_or(MIGRATE_LOCK_KEY, defaults.migrate_lock_timeout),
         ..defaults
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+
+    /// A database that refuses every connection: the defaults, within the acquire limit plus the
+    /// close (spec p1/04 Q14; rule 8), not kn-db's pool cap.
+    #[tokio::test]
+    async fn an_unreachable_database_gives_the_defaults_within_the_acquire_limit() {
+        let database = kn_config::DatabaseBootstrap::from_vars([("DATABASE_URL", "postgres://kn@127.0.0.1:9/kn")])
+            .unwrap()
+            .database;
+        let defaults = DbOptions {
+            acquire_timeout: Duration::from_millis(500),
+            ..DbOptions::default()
+        };
+        let started = std::time::Instant::now();
+        let options = migrate_options_with(database, defaults.clone()).await;
+        let took = started.elapsed();
+        assert_eq!(options, defaults);
+        assert!(took < defaults.acquire_timeout * 4, "migrate options took {took:?}");
     }
 }
