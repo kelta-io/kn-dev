@@ -952,7 +952,8 @@ its own.
   import is its only fault, so the check's refusal is `WASM_IMPORT_NOT_ALLOWED`. It exists to be
   refused.
 - **Where the stubs are used.**
-  - The stub module of slice 10's `kn-conformance` declares them. The p4/11 black-box cases serve
+  - The wasm-only version `conformance-stub-wasm` of slice 10's stub module declares them (spec
+    [p4/10](10-module-sdk.md) C34; amended 2026-11-13). The p4/11 black-box cases serve
     the vendored builds (kn-dev `acceptance/modules/fixtures/wasm/`, each with its `sha256`) through
     the suite's module fixture, fetch them by URL and install them (`acceptance/modules/support/wasm.ts`).
   - kn-core's native tests run the same builds, vendored with their digests.

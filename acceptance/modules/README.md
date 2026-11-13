@@ -25,7 +25,9 @@ cases). Slice p4/04's 29 ([`specs/p4/04-invocation.md`](../../specs/p4/04-invoca
 `tests/invocation.spec.ts` (module actions in flows, async tasks, module jobs, settings, credential
 reads and health), below. Slice p4/05's 23 ([`specs/p4/05-module-events.md`](../../specs/p4/05-module-events.md), §6):
 `tests/module-events.spec.ts` (subscriptions, deliveries, dead letters and published events), below. Slice p4/07's 25 ([`specs/p4/07-ports-notify.md`](../../specs/p4/07-ports-notify.md), §6):
-`tests/ports.spec.ts` (ports in the manifest and the plan, the broker, kn-notify on module v2), below. Slice p4/14's 18 ([`specs/p4/14-isolated-module-ui.md`](../../specs/p4/14-isolated-module-ui.md), §6):
+`tests/ports.spec.ts` (ports in the manifest and the plan, the broker, kn-notify on module v2), below. Slice p4/09's 26 ([`specs/p4/09-modules-pages.md`](../../specs/p4/09-modules-pages.md), §6):
+`tests/modules-pages.spec.ts` (the seeded modules pages and the registry pages, and 18 browser cases), below. Slice p4/10's 15 ([`specs/p4/10-module-sdk.md`](../../specs/p4/10-module-sdk.md), §6):
+`tests/module-sdk.spec.ts` (the conformance stub on `kn-module`, installed by URL), below. Slice p4/14's 18 ([`specs/p4/14-isolated-module-ui.md`](../../specs/p4/14-isolated-module-ui.md), §6):
 `tests/isolated-ui.spec.ts` (a tenant version's UI in a sandboxed frame on the isolated origin, the bridge), below; they typecheck and list, and none has run, since slice p4/14 is not built. The other slice
 extractors add theirs to `tests/`. The suite is in no gate list:
 earlier phases' gates leave later-phase cases out by rule, and slice p4/15 adds it to
@@ -59,7 +61,9 @@ prints it; the public token endpoint, discovery and userinfo checks skip without
 Slice p4/08's browser cases (`(browser)` in their titles) read `UI_BASE_URL`, `UI_TENANT_SLUG`,
 `UI_USERNAME` and `UI_PASSWORD` (tenant A's admin, the `API_TOKEN` user), and optionally
 `UI_MEMBER_USERNAME` with `UI_MEMBER_PASSWORD` (the `MEMBER_TOKEN` user) and `UI_SECURE_ORIGINS`, as
-[`support/browser.ts`](support/browser.ts) documents. They skip without the first four.
+[`support/browser.ts`](support/browser.ts) documents. They skip without the first four. Slice p4/09's
+registry case also reads `UI_PLATFORM_TENANT_SLUG`, `UI_PLATFORM_USERNAME` and `UI_PLATFORM_PASSWORD`
+(a platform admin, the `PLATFORM_TOKEN` user) and skips without them.
 
 ## Signed calls (slice p4/02)
 
@@ -251,6 +255,16 @@ value of `notify.modules.max-sends-per-hour`. They typecheck and list; none has 
 p4/07 is not built. Besides p4/07 they need slices p4/01–p4/04; the isolation case needs
 `TENANT_B_*`.
 
+## Modules pages (slice p4/09)
+
+`tests/modules-pages.spec.ts` checks the seeded rows of the modules pages (spec p4/09 Annex A: routes,
+views, the `extensions` category, the blocks and actions of Annex B) and the two server additions
+(a version's `package` member, C14; `ownership` on `config-items`, C15). Its browser cases sign in
+through the shell and drive the pages by Annex B's test ids, with modules from the fixture and spec
+p4/03's install helpers (`support/installs.ts`). The dead-letter case uses p4/05's helpers
+(`support/events.ts`). They typecheck and list; none has run, since slice p4/09 is not built. Besides
+p4/09 they need slices p4/01–p4/05.
+
 ## Inventory rows
 
 Row ids from [`kn-dev/inventory/features.yaml`](https://github.com/kelta-io/kn-dev/blob/main/inventory/features.yaml)
@@ -270,3 +284,16 @@ reads this table as `kn-dev:acceptance/modules/<test>`.
 | `tests/invocation.spec.ts` | `core.modules.invocation` |
 | `tests/module-events.spec.ts` | `core.modules.event-delivery` |
 | `tests/ports.spec.ts` | `notify.internal-email`, `notify.email-alert-action` |
+| `tests/modules-pages.spec.ts` | `core.modules.registry` |
+
+## The module SDK (slice p4/10)
+
+`tests/module-sdk.spec.ts` installs kn-sdk-rust's conformance stub (`kn-module-stub`, a module on
+`kn-module`) by URL and drives every capability it declares through the platform. The stub runs as
+its own process; the stack reaches it through the module fixture's `proxy('/conformance-stub',
+upstream)` (spec p4/10 C35), so core trusts no new name or CA. Start the stub with
+`KN_MODULE_BASE_URL={MODULE_FIXTURE_ORIGIN}/conformance-stub`, its issuer, JWKS and API base pointed at
+the stack, and set `CONFORMANCE_STUB_URL` to its own plain-HTTP address. Without that variable, or
+before the fixture has its proxy, every case skips. What the stub was called with is read back from
+its `conformance_stub_calls` records ([`support/stub.ts`](support/stub.ts)). The port case also needs
+slice p4/07. They typecheck and list; none has run, since slice p4/10 is not built.

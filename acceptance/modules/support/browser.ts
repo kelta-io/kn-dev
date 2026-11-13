@@ -9,6 +9,9 @@
  *   UI_MEMBER_USERNAME   optional: tenant A's member (the MEMBER_TOKEN user); the member case
  *   UI_MEMBER_PASSWORD   skips without both.
  *   UI_SECURE_ORIGINS    as in acceptance/ui-runtime (playwright.config.ts).
+ *   UI_PLATFORM_TENANT_SLUG  optional (spec p4/09): the platform admin's tenant (the PLATFORM_TOKEN
+ *   UI_PLATFORM_USERNAME     user's) and its sign-in; the registry pages' cases skip without all
+ *   UI_PLATFORM_PASSWORD     three.
  *
  * The browser cases take `test` from here: the suite's `test` (support/test.ts, with the module
  * fixture), whose `context` also registers every authentication secret the browser sends or
@@ -54,9 +57,21 @@ export function memberConfigured(): boolean {
   return optional('UI_MEMBER_USERNAME') !== null && optional('UI_MEMBER_PASSWORD') !== null;
 }
 
+/** True when the platform admin's sign-in is set (spec p4/09's registry pages). */
+export function platformBrowserConfigured(): boolean {
+  return (
+    optional('UI_PLATFORM_TENANT_SLUG') !== null && optional('UI_PLATFORM_USERNAME') !== null && optional('UI_PLATFORM_PASSWORD') !== null
+  );
+}
+
 /** An absolute URL of a page of tenant A: `uiPath('/app/views/x')`. */
 export function uiPath(route: string): string {
   return `${required('UI_BASE_URL').replace(/\/+$/, '')}/${required('UI_TENANT_SLUG')}${route}`;
+}
+
+/** An absolute URL of a page of the platform admin's tenant (spec p4/09). */
+export function platformUiPath(route: string): string {
+  return `${required('UI_BASE_URL').replace(/\/+$/, '')}/${required('UI_PLATFORM_TENANT_SLUG')}${route}`;
 }
 
 /** A view's page (spec p2/29: `/app/views/:view`). */
@@ -66,7 +81,15 @@ export function viewPath(view: string): string {
 
 /** Signs tenant A's admin (or, with `member`, its member) in through the shell, as acceptance/ui-runtime's signIn does. */
 export async function signIn(page: Page, member = false): Promise<void> {
-  const prefix = member ? 'UI_MEMBER_' : 'UI_';
+  await signInAs(page, member ? 'UI_MEMBER_' : 'UI_', uiPath('/login'));
+}
+
+/** Signs the platform admin in to their own tenant's shell (spec p4/09; `UI_PLATFORM_*`). */
+export async function signInPlatform(page: Page): Promise<void> {
+  await signInAs(page, 'UI_PLATFORM_', platformUiPath('/login'));
+}
+
+async function signInAs(page: Page, prefix: string, loginUrl: string): Promise<void> {
   const username = required(`${prefix}USERNAME`);
   const password = registerSecret(required(`${prefix}PASSWORD`));
   // kn-identity answers the form 503 while it is busy; the refused attempt changed nothing, so
@@ -85,7 +108,7 @@ export async function signIn(page: Page, member = false): Promise<void> {
         () => 'busy' as const,
         () => new Promise<never>(() => undefined),
       );
-    await page.goto(uiPath('/login'));
+    await page.goto(loginUrl);
     const input = page.locator('#username');
     const start = page.getByTestId('login-page').locator('button[type="button"]').first();
     const shown = input
