@@ -1108,7 +1108,7 @@
   {
     "id": "kn-dev:acceptance/modules/tests/install-consent.spec.ts",
     "file": "acceptance/modules/README.md",
-    "line": 228,
+    "line": 244,
     "suite": "acceptance/modules",
     "rows": [
       "core.modules.install-plan",
@@ -1119,7 +1119,7 @@
   {
     "id": "kn-dev:acceptance/modules/tests/invocation.spec.ts",
     "file": "acceptance/modules/README.md",
-    "line": 232,
+    "line": 248,
     "suite": "acceptance/modules",
     "rows": [
       "core.modules.invocation"
@@ -1129,7 +1129,7 @@
   {
     "id": "kn-dev:acceptance/modules/tests/module-events.spec.ts",
     "file": "acceptance/modules/README.md",
-    "line": 233,
+    "line": 249,
     "suite": "acceptance/modules",
     "rows": [
       "core.modules.event-delivery"
@@ -1139,7 +1139,7 @@
   {
     "id": "kn-dev:acceptance/modules/tests/module-routes.spec.ts",
     "file": "acceptance/modules/README.md",
-    "line": 231,
+    "line": 247,
     "suite": "acceptance/modules",
     "rows": [
       "core.modules.invocation"
@@ -1149,7 +1149,7 @@
   {
     "id": "kn-dev:acceptance/modules/tests/module-ui.spec.ts",
     "file": "acceptance/modules/README.md",
-    "line": 230,
+    "line": 246,
     "suite": "acceptance/modules",
     "rows": [
       "core.modules.ui-bundles",
@@ -1160,7 +1160,7 @@
   {
     "id": "kn-dev:acceptance/modules/tests/module-versions.spec.ts",
     "file": "acceptance/modules/README.md",
-    "line": 225,
+    "line": 241,
     "suite": "acceptance/modules",
     "rows": [
       "core.modules.registry"
@@ -1170,7 +1170,7 @@
   {
     "id": "kn-dev:acceptance/modules/tests/platform-registry.spec.ts",
     "file": "acceptance/modules/README.md",
-    "line": 226,
+    "line": 242,
     "suite": "acceptance/modules",
     "rows": [
       "core.modules.registry"
@@ -1178,9 +1178,20 @@
     "tags": []
   },
   {
+    "id": "kn-dev:acceptance/modules/tests/ports.spec.ts",
+    "file": "acceptance/modules/README.md",
+    "line": 250,
+    "suite": "acceptance/modules",
+    "rows": [
+      "notify.email-alert-action",
+      "notify.internal-email"
+    ],
+    "tags": []
+  },
+  {
     "id": "kn-dev:acceptance/modules/tests/service-principals.spec.ts",
     "file": "acceptance/modules/README.md",
-    "line": 227,
+    "line": 243,
     "suite": "acceptance/modules",
     "rows": [
       "core.modules.service-principals",
@@ -1191,7 +1202,7 @@
   {
     "id": "kn-dev:acceptance/modules/tests/wasm-runtime.spec.ts",
     "file": "acceptance/modules/README.md",
-    "line": 229,
+    "line": 245,
     "suite": "acceptance/modules",
     "rows": [
       "core.modules.invocation"
