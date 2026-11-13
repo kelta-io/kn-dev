@@ -4,7 +4,8 @@
 // kn-sdk-rust's tests run the same vectors.
 //
 // Order: the schema, each violation its own problem (`permission` on a public route is
-// `notAllowed`); then, on a file the schema accepts, a `key`
+// `notAllowed`, and so is an `answer` on a route that is public, not `http`, or whose methods
+// are not exactly `POST`, kn-dev spec p4/12 C19); then, on a file the schema accepts, a `key`
 // used twice (`unique`, at the second entry's `key`), a path with a dot segment (`path`, at the
 // entry's `path`; the schema's pattern catches every other malformed path), and two routes a
 // request could match with equal specificity (`ambiguous`, at the later entry). Every problem is
@@ -80,7 +81,11 @@ export function moduleRoutesProblems(file, validate) {
   return out
 }
 
-/** C3: the derived edge routes (`edge-route.v1` `$defs/route`) of a checked file, sorted by id. */
+/**
+ * C3: the derived edge routes (`edge-route.v1` `$defs/route`) of a checked file, sorted by id.
+ * A route's `answer` (kn-dev spec p4/12 C19) is not derived: the edge has no use for it, and core
+ * reads it from the installed version's file.
+ */
 export function compile(moduleId, file) {
   return file.routes
     .map((route) => {

@@ -349,6 +349,11 @@ export function buildVectors() {
     expect: { ok: true },
     description: 'A `ws` route\'s handshake (C19): a `GET` with the empty body\'s hash and no `Kn-Access-Token`, so no `ath`.',
   })
+  add('route-required-with-ui-base', { method: 'POST', url: `${BASE}/routes/checkout-sessions`, headers: { 'content-type': 'application/vnd.api+json', 'idempotency-key': '019a7a10-0000-7000-8000-0000000012a1', 'kn-access-token': TOKEN }, body: Buffer.from('{"data":{"type":"checkout-sessions","attributes":{"plan":"019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0c01"}}}').toString('base64') }, {
+    claims: { jti: `${m14}08`, route: { key: 'checkout-sessions', url: 'https://platform.example.com/acme/modules/example/checkout-sessions', ui: 'https://app.example.com/acme' }, caller: user },
+    expect: { ok: true },
+    description: 'A route call with `route.ui` (kn-dev spec p4/12 C33): the tenant\'s shell base, which a module joins its return paths to. A verifier accepts the claim with and without it.',
+  })
   add('route-path-without-route-claim', requiredRoute, {
     claims: { jti: `${m14}05`, caller: user },
     expect: { ok: false, check: 'M14' },

@@ -31,6 +31,74 @@
     "meta": { "type": "object" }
   },
   "$defs": {
+    "moduleRouteEntry": {
+      "type": "object",
+      "required": [
+        "module",
+        "key",
+        "path",
+        "methods"
+      ],
+      "additionalProperties": false,
+      "description": "One module route of the manifest's `moduleRoutes` (kn-dev spec p4/12 C34).",
+      "properties": {
+        "module": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{1,62}$",
+          "description": "The module id."
+        },
+        "key": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,55}$",
+          "description": "The route's `key` in the installed version's `module-routes.json`."
+        },
+        "path": {
+          "type": "string",
+          "maxLength": 256,
+          "description": "The route's path below `/{slug}/modules/{module}`, as the file declares it (`/` for the prefix itself). A caller posts to `/{slug}/modules/{module}` followed by it (nothing for `/`)."
+        },
+        "methods": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "GET",
+              "HEAD",
+              "POST",
+              "PUT",
+              "PATCH",
+              "DELETE"
+            ]
+          }
+        },
+        "answer": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "hosts"
+          ],
+          "properties": {
+            "kind": {
+              "const": "redirect"
+            },
+            "hosts": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 8,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "maxLength": 253,
+                "pattern": "^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])?$"
+              }
+            }
+          },
+          "description": "The route's `answer` as `module-routes.v1` declares it. Present when the route declares a redirect answer: the browser navigates to the answered URL only when it is `https` and its host is in `hosts`."
+        }
+      }
+    },
     "links": {
       "type": "object",
       "required": ["self"],
@@ -69,6 +137,14 @@
             "managedByGit": {
               "enum": ["off", "warn", "block"],
               "description": "The tenant's `config.managed-by-git` (kn-dev spec p2/37 R18). Setup pages show `block` as read-only with a banner naming the repository's job and `warn` as a banner. Presentation only: the write hook is the control. Absent means `off`."
+            },
+            "moduleRoutes": {
+              "type": "array",
+              "maxItems": 512,
+              "description": "(kn-dev spec p4/12 C34) The module routes this caller may call: each `required` route of the tenant's `active` installs whose `permission` the caller holds, ordered by `module`, then `key`. No `public` route and no route of a disabled, pending or failed install. Computed from the routes core serves (kn-dev spec p4/06 C8) and the caller's permissions, cached with the manifest. `kn.module-route-button` finds its route here and hides itself when it is absent. Core always sends the member; a reader takes a document without it as `[]`.",
+              "items": {
+                "$ref": "#/$defs/moduleRouteEntry"
+              }
             },
             "safeModeAvailable": {
               "type": "boolean",
@@ -429,6 +505,30 @@
         "attributes": {
           "version": "0000000000000000000000000000000000000000000000000000000000000001",
           "messagesVersion": "0000000000000000000000000000000000000000000000000000000000000002",
+          "moduleRoutes": [
+            {
+              "module": "acc-billing",
+              "key": "checkout-sessions",
+              "path": "/checkout-sessions",
+              "methods": [
+                "POST"
+              ],
+              "answer": {
+                "kind": "redirect",
+                "hosts": [
+                  "checkout.example.com"
+                ]
+              }
+            },
+            {
+              "module": "acc-billing",
+              "key": "plans",
+              "path": "/plans",
+              "methods": [
+                "GET"
+              ]
+            }
+          ],
           "safeModeAvailable": true
         },
         "relationships": {

@@ -32,6 +32,13 @@ codes:
     source: pointer
     since: p2/25
     description: "A scoped caller's create supplies a `LOOKUP` owner other than itself. Pointer is the owner field; nothing is written."
+  - code: WRITABLE_BY_IMMUTABLE
+    status: 400
+    title: Bad Request
+    detail: "Only a module's package sets who may write this collection"
+    source: pointer
+    since: p4/12
+    description: "A collection write that sets, changes or clears `writableBy` by anyone but the owning module's package apply (kn-dev spec p4/12 C32). `writableBy: module` lets only the owning module's install principals create, edit or delete the collection's records; every other caller's grant is clamped to `read` (a write is `403 FORBIDDEN`). Pointer is `/data/attributes/writableBy`."
   - code: OWNER_IMMUTABLE
     status: 400
     title: Bad Request
@@ -932,6 +939,12 @@ codes:
     detail: "The module's answer cannot be passed on"
     since: p4/06
     description: "A route call's answer that breaks the answer rules (kn-dev spec p4/06 C16, C19). `meta.reason`: `STATUS` (a `1xx` other than a socket's `101`, or a `3xx`: no redirect is followed or passed on), `CONTENT_TYPE` (a non-empty body whose `Content-Type` essence is missing or not in `modules.routes.response-media-types`; an `sse` route's `2xx` that is not `text/event-stream`, or `text/event-stream` on any other answer), `CONTENT_ENCODING` (any `Content-Encoding` but `identity`), `TOO_LARGE` (a `Content-Length` past `modules.routes.max-response-bytes`, before anything is sent), `HANDSHAKE` (a `ws` route's `101` with a wrong `Sec-WebSocket-Accept`, a subprotocol the caller did not offer, or an extension). Nothing of the module's answer reaches the caller."
+  - code: MODULE_ANSWER_REFUSED
+    status: 502
+    title: Bad Gateway
+    detail: "The module's answer was refused"
+    since: p4/12
+    description: "A `2xx` answer of a module route that declares a redirect `answer` (kn-dev spec p4/12 C19) which is not a JSON:API document of at most 16 KiB whose `data.attributes.url` is an absolute `https` URL with no userinfo, the default port and a host in the route's `hosts`. `meta.route` is the route's key. The URL the module answered is never echoed, and nothing of its answer reaches the caller."
   - code: MODULE_CALL_REFUSED
     status: 502
     title: Bad Gateway
@@ -1479,6 +1492,9 @@ meta:
   - key: file
     since: p4/01
     description: "The module version's file an error is about, relative to the manifest's directory (`MODULE_FETCH_FAILED`, `MODULE_DIGEST_MISMATCH`, `INVALID_PACKAGE`, `INVALID_UI_BUNDLE`; kn-dev spec p4/01; `INVALID_WASM_COMPONENT`, kn-dev spec p4/11: the component's path)."
+  - key: route
+    since: p4/12
+    description: "The key of the module route whose answer was refused (`MODULE_ANSWER_REFUSED`, kn-dev spec p4/12 C19)."
   - key: reason
     since: p4/01
     description: "Why a module fetch failed (`MODULE_FETCH_FAILED`): `CONNECT`, `TLS`, `TIMEOUT`, `STATUS`, `REDIRECT`, `CONTENT_TYPE`, `CONTENT_ENCODING`, `TOO_LARGE` or `DEADLINE`. Why a route call could not be made (`MODULE_UNREACHABLE`: `CONNECT`, `TLS`, `BLOCKED`, `RESET`) or its answer not passed on (`MODULE_RESPONSE_INVALID`: `STATUS`, `CONTENT_TYPE`, `CONTENT_ENCODING`, `TOO_LARGE`, `HANDSHAKE`; kn-dev spec p4/06 C16, C17). (kn-dev spec p4/11) Why a module's hook or validator could not answer: `MODULE_FAILED`'s `fuel`, `memory`, `stack`, `trap`, `invalid-verdict`, `invalid-change`, `input-too-large`, `output-too-large`, `call-limit`, `forbidden`; `MODULE_UNAVAILABLE`'s `deadline`, `busy`, `compiling`, `unavailable`. (kn-dev spec p4/14 C2) The rule a settings value breaks (`SETTING_INVALID`): `ISOLATED_ORIGIN_SHARED`. (kn-dev spec p4/07 C10, C12) Why a port call's provider could not serve it (`PORT_PROVIDER_UNAVAILABLE`): `no-provider`, `not-active`, `degraded`, `not-deployed`, `unreachable`; or why its answer was refused (`PORT_ANSWER_INVALID`): `shape`, `too-large`."
