@@ -152,9 +152,9 @@ const VENDORED = [
     name: 'stub-bundle',
     file: 'stub.js',
     about: 'The conformance stub as a JavaScript bundle, plus `net`, which calls `fetch`. A bundle\'s check outside a sandbox is its text only: UTF-8 and no `import` declaration.',
-    from: 'kelta-io/kn-sdk-rust v0.34.0, crates/kn-js-engine/host/tests/fixtures/stub.js',
+    from: 'kelta-io/kn-sdk-web 7b72fbf, packages/extension/stub/stub.js (built by `kn-extension bundle`)',
     declared: { type: 'javascript' },
-    sha256: 'fac6518389c5ad51e46ede67595ea2a038717db6ba86cf152d491dc73120606b',
+    sha256: '98ff4256d079d6c78b066bc64d4d743d75ab2e0117b50dd8582242717218d92f',
     expect: 'ok',
   },
 ]
