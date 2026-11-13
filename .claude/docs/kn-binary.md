@@ -116,7 +116,7 @@ task `search database settings` warns, without gating readiness, when PostgreSQL
 24 h) and the flow events consumer's durable `kn-core-flow-events` at "new" (spec p3/09 C4;
 `KELTA_TRIGGERS` is never provisioned): the audit writer copies each stored event of a
 triggerable `event-types` entry there through core's outbox, and `serve` runs the consumer as the
-critical task `flow event triggers`, which starts the tenant's active event flows. Identity's step creates its four buckets `KN_IDENTITY_PENDING`, `KN_IDENTITY_CODES`,
+critical task `flow event triggers`, which starts the tenant's active event flows. From the kn-core release with spec p4/05, `provision-streams` also creates `KN_MODULE_DELIVERIES` (a work-queue stream on `kn.module.delivery.<tenantId>.<installId>.<key>`) and the module fan-out's durables `kn-core-module-records` on `KELTA_RECORDS` and `kn-core-module-events` on `KELTA_EVENTS`; `serve` runs them as the critical tasks `module record events` and `module catalog events`, and the per-install delivery consumers `kn-module-<installId>` as `module deliveries` (startup tasks `module delivery stream check` and `module delivery consumers`); `kn events dead` lists, replays and discards module deliveries' dead letters too. Identity's step creates its four buckets `KN_IDENTITY_PENDING`, `KN_IDENTITY_CODES`,
 `KN_IDENTITY_SESSIONS` and `KN_IDENTITY_TICKETS` and, idempotently, `KN_REVOCATIONS` too.
 
 kn-identity has its own transactional outbox in schema `identity` (its migration

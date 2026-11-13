@@ -1,6 +1,11 @@
 # P4.05 — Events to and from modules: subscriptions, deliveries, dead letters, published events
 
-> **Status:** 🟡 Spec reviewed (Craig, 2026-11-11: "Auto-approve everything"; drafted 2026-11-12).
+> **Status:** ✅ Built (2026-11-13). PRs: kn-protocol [#199](https://github.com/kelta-io/kn-protocol/pull/199) and [#200](https://github.com/kelta-io/kn-protocol/pull/200),
+> kn-sdk-rust [#80](https://github.com/kelta-io/kn-sdk-rust/pull/80) (v0.31.0), kn-core
+> [#236](https://github.com/kelta-io/kn-core/pull/236) and [#239](https://github.com/kelta-io/kn-core/pull/239).
+> Not yet in a kn-core release or pinned in `kn`; its black-box cases have not run (they need the
+> gate stack). What is not built or verified: §9.
+> Spec reviewed (Craig, 2026-11-11: "Auto-approve everything"; drafted 2026-11-12).
 > Not a security slice in the README's list, but its code PRs touch security paths: kn-core
 > `crates/core-modules/` (the `subscriptions` contributor, the fan-out, the delivery handler, the
 > publish route) and the record projection it calls for the principal (kn-core authz paths). They
@@ -322,6 +327,76 @@ durable delete; a subject purge on `kn_nats::streams`); the `StreamDecl` of `KN_
   line (C25), in this slice's kn-dev PR.
 - `inventory/features.yaml`: `core.modules.event-delivery` gets `built: slice p4/05`.
   `specs/p4/README.md`'s slice table and this status line.
+
+## 9. As built
+
+What the build changed or left, each with its reason (2026-11-12).
+
+Not built or not verified:
+
+- **The black-box cases have not run.** `module-events.spec.ts` was written with this spec, before
+  any code; it typechecks and lists. It needs kn-core released with this slice and pinned in `kn`
+  and `distribution.yaml`, then a Phase 4 stack; until then its codes, `meta` keys and timings are
+  unproven.
+- **Integration tests not written**, with what covers the rule today:
+  C12's four projection cases (a hidden field, an unreadable record, a slim event, a replay under
+  today's grants): the projection is `record_tools::principal_projection`, spec p3/06's
+  `reader_projection` without the flow check, and `ToolProjection::admits` drops a record the
+  principal's row scope excludes; only the plain read is tested end to end
+  (`a_record_change_is_delivered_once_with_its_idempotency_key`).
+  C10's `the_supervisor_changes_only_on_config_changed`, `two_replicas_share_one_durable`,
+  `startup_deletes_orphan_durables` and `a_settings_change_updates_durables_in_place`: the
+  supervisor changes durables only in its `ConfigChanged` handler and at startup (by
+  construction), and install and uninstall are tested (`a_record_change_…`,
+  `uninstall_deletes_the_durable_and_purges`).
+  C16's `a_redelivered_last_attempt_writes_one_row` and `a_failed_dead_letter_write_naks`: the
+  insert is `ON CONFLICT (tenant_id, consumer, stream, stream_seq) DO NOTHING`, so a redelivered
+  last attempt writes one row, and a failed insert is a transient failure that naks; neither has
+  its own test. C6's `a_failed_publish_is_never_acked` and `an_event_no_row_names_is_acked_and_counted`: a
+  failed publish is a transient failure, so the event is not acked, and an event no row names
+  ends `Outcome::NoSubscription` (acked and counted); neither has its own test. `records_it::flow_events::a_module_event_past_the_chain_depth_fails_the_run`:
+  the published `correlationId` is the root run's id (`a_named_run_sets_the_correlation_id`, both
+  levels); the depth rule is spec p3/09's, unchanged.
+- **Test names and places.** The integration cases are in kn-core
+  `authz_it::module_installs::{subscriptions, deliveries, publish}` (the harness that installs a
+  module): `a_record_change_is_delivered_once_with_its_idempotency_key`,
+  `a_503_is_retried_with_the_same_idempotency_key`,
+  `a_refused_delivery_is_dead_lettered_at_once_with_a_code` (also `last_error_is_a_code`),
+  `a_disabled_install_gets_nothing_and_an_enable_drops_older_events`,
+  `uninstall_deletes_the_durable_and_purges`,
+  `a_dead_letter_is_replayed_with_its_delivery_id_or_discarded` (C17, C18: the principal refused,
+  `404`, the replay at attempt 1 with the same key, `409` on a failed install, the discard),
+  `events_dead_covers_module_deliveries` (the CLI's list and replay through the same function),
+  `a_publish_is_checked_in_order_and_reaches_the_stream`, `a_named_run_sets_the_correlation_id`
+  and `one_modules_event_is_delivered_to_another_and_not_back` (C2, C7, C21). The unit tests keep
+  the map's names in `core_modules::{deliveries, dead, publish}` and `kn_core::module_fanout`.
+
+Changed from the text above:
+
+- **C13.** A breaker that refuses with `Degraded` naks until the later of the backoff step and the
+  breaker's `retryAt`, and never calls the module; the outcome labels of
+  `kn.module.deliveries{outcome}` are `delivered`, `retried`, `dead_lettered`, `not_active`,
+  `stale`, `not_readable`, `no_subscription`.
+- **C8, C19.** An event exactly at `deliveries_from` is delivered: only an older one is stale
+  (`at < deliveries_from`).
+- **C17.** `tenant-module-dead-letters` reads the `security_invoker` view
+  `tenant_module_dead_letter` over `event_dead_letter` (migration 0077), not a table of its own;
+  the view has no `INSERT`, `UPDATE` or `DELETE` grant, and the catalog check accepts a view only
+  for a read-only collection.
+- **C18.** A replay is an outbox row in the transaction that deletes the dead letter (rule 8), not
+  a direct publish: the stored body on the stored subject, `Kn-Delivery-Id` kept, `Kn-Replayed-At`
+  set and the outbox row's id as the new `Nats-Msg-Id`. `kn events dead replay` and the route call
+  `core_modules::dead::replay`; `discard` likewise.
+- **C20.** A module's entry must have `stream: KELTA_EVENTS` and `subject:
+  kelta.event.<tenantId>.<name>` (`MODULE_EVENT_TYPE_INVALID` at `stream` or `subject`), and the
+  `event-types` schema's `payloadSchema` is optional, since a module entry has none.
+- **C22.** A publish for an install that is not `active` is `409 MODULE_NOT_ACTIVE`, as
+  kn-protocol's contract says (this spec's text said `403`). A bad `occurredAt` is `400 format`, one
+  more than 5 minutes ahead `400 maxValue`. The publish rate is `tenant_module_budget`'s
+  `events_published` window (migration 0078), shared by replicas as slice 04's budgets.
+- **C25.** `modules.events.max-payload-bytes` is cross-checked at use: a publish's cap is the lower
+  of it and a set `events.max-payload-bytes` (`publish::payload_limit`). Spec p1/04's unit rule
+  accepts a list of integers for a key that ends in a unit (`backoff-seconds`).
 
 ## Annex A — The delivery call
 
