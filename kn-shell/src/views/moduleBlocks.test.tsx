@@ -3,11 +3,15 @@
 import { createHash } from 'node:crypto';
 import { useBlocks } from '@kn/blocks';
 import { type AdmittedView, createViewRegistry, ViewRuntime } from '@kn/blocks/view-runtime';
+import { ViewBlocks } from '@kn/shell-api/setup';
 import { act, screen, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type BundleManifest, createModuleLoader, type ModuleSurface } from '../boot/bundles.ts';
+import { RecordDetailPage } from '../pages/blocks.tsx';
+import { actionKeysIn, ModuleRecordActions } from '../router/recordActions.tsx';
 import type { ModuleHost } from '../shell/context.tsx';
+import { SlotItem } from '../slots/slots.tsx';
 import { renderWithShell } from '../testing/shell.tsx';
 import { type ModuleComponentProps, ModuleViewBlocks, withModuleBlocks } from './moduleBlocks.tsx';
 
@@ -304,5 +308,74 @@ describe('views/moduleBlocks', () => {
     expect(screen.queryByTestId('view-node-gone-module-retry')).not.toBeInTheDocument();
     expect(screen.getByText('Sample view')).toBeInTheDocument();
     expect(t.fetchImpl).not.toHaveBeenCalled();
+  });
+});
+
+describe('the module loader reaches every runtime and record page (kn-dev spec p4/08 C10)', () => {
+  it("a first-party bundle's view (the builder's preview) resolves module keys through @kn/shell-api/setup", async () => {
+    const t = moduleHost();
+    const admitted = view([HEADING, CARD], 'setup');
+    renderWithShell(
+      <ViewBlocks view={admitted}>
+        {(registry) => (
+          <ViewRuntime view={admitted} routeParams={{}} principalKey="preview:acme" setupRoute registry={registry} />
+        )}
+      </ViewBlocks>,
+      { modules: t.host },
+    );
+    expect(await screen.findByTestId('view-node-card-plan')).toHaveTextContent('Gold');
+  });
+
+  it("the preview's draft names a module action: it joins the provider there too", async () => {
+    const t = moduleHost();
+    const detail = node('detail', 'kn.record-detail', {
+      collection: 'accounts',
+      id: '1',
+      actions: ['acc-example.resend'],
+    });
+    renderWithShell(<ViewBlocks view={view([detail], 'setup')}>{() => <Probe />}</ViewBlocks>, { modules: t.host });
+    await waitFor(() => expect(screen.getByTestId('actions')).toHaveTextContent('acc-example.resend'));
+  });
+
+  it('a record detail route page loads the module actions its actions name', async () => {
+    const t = moduleHost();
+    renderWithShell(
+      <RecordDetailPage
+        collection="accounts"
+        id="1"
+        routes={{ list: 'core.app.records', detail: 'core.app.record' }}
+        actions={['acc-example.resend', 'core.users.invite']}
+      />,
+      { modules: t.host },
+    );
+    await waitFor(() => expect(t.importModule).toHaveBeenCalledTimes(1));
+    expect(t.importModule.mock.calls[0]?.[0]).toMatch(/resend-2\.js$/);
+  });
+
+  it("a slot component's params name module actions: they join the provider", async () => {
+    const t = moduleHost();
+    const row = {
+      name: 'tenant.slot.probe',
+      area: 'app',
+      target: { kind: 'component', ref: 'kn.probe', params: { action: 'acc-example.resend' } },
+    };
+    renderWithShell(<SlotItem row={row as never} components={{ 'kn.probe': Probe }} />, { modules: t.host });
+    await waitFor(() => expect(screen.getByTestId('actions')).toHaveTextContent('acc-example.resend'));
+  });
+
+  it('a bundled row or route names its module actions anywhere in its params', async () => {
+    expect(actionKeysIn({ actions: ['b.x', 'a.y'], nested: { more: ['b.x', { key: 'c.z' }] }, size: 3 })).toEqual([
+      'a.y',
+      'b.x',
+      'c.z',
+    ]);
+    const t = moduleHost();
+    renderWithShell(
+      <ModuleRecordActions source={{ actions: ['acc-example.resend'] }}>
+        <Probe />
+      </ModuleRecordActions>,
+      { modules: t.host },
+    );
+    await waitFor(() => expect(screen.getByTestId('actions')).toHaveTextContent('acc-example.resend'));
   });
 });

@@ -1,7 +1,7 @@
 // The shell's side of `@kn/shell-api` (spec p2/09a): the value a bundle reaches the shell
 // through, built from the `ShellValue` and the router's hooks. No token, refresh or session object
 // is in it; only the explicit setup issuer commands are exposed.
-import { type ShellApi, ShellApiProvider } from '@kn/shell-api/setup';
+import { type ShellApi, ShellApiProvider, type ViewBlocksProps } from '@kn/shell-api/setup';
 import { lazy, type ReactNode, Suspense, useMemo } from 'react';
 import { lazyWithReload } from '../boot/chunk.ts';
 import { MenuItems, useRegionItems } from '../chrome/MenuItems.tsx';
@@ -34,6 +34,20 @@ function SetupHost(): ReactNode {
   );
 }
 
+// A first-party bundle's view with its module keys resolved (kn-dev spec p4/08 C10: the view
+// builder's preview): a lazy chunk with the view runtime, as the host is.
+const LazyViewBlocks = lazy(
+  lazyWithReload(async () => ({ default: (await import('../views/moduleBlocks.tsx')).ModuleViewBlocks })),
+);
+
+function ViewBlocks(props: ViewBlocksProps): ReactNode {
+  return (
+    <Suspense fallback={<Loading />}>
+      <LazyViewBlocks {...props} />
+    </Suspense>
+  );
+}
+
 const PARTS: ShellApi['parts'] = {
   Brand,
   Main,
@@ -44,6 +58,7 @@ const PARTS: ShellApi['parts'] = {
   ChromeSlots,
   SetupHost,
   SetupOutlet: ChromeOutlet,
+  ViewBlocks,
 };
 
 export function createShellApi(shell: ShellValue): ShellApi {

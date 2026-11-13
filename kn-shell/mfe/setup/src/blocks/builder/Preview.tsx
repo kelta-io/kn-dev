@@ -7,6 +7,7 @@ import { type AdmittedView, readView, type ViewPreview, ViewRuntime } from '@kn/
 import { type ApiClient, type CollectionSchema, records } from '@kn/sdk';
 import { useApi } from '@kn/sdk/react';
 import { useRouteTable, useWorkspace } from '@kn/shell-api';
+import { ViewBlocks } from '@kn/shell-api/setup';
 import { cn, createTranslate, NativeSelect, Skeleton, toast, useT } from '@kn/ui';
 import { useQuery } from '@tanstack/react-query';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
@@ -154,14 +155,21 @@ export function Preview(): ReactNode {
       </NativeSelect>
       {collection === null ? null : <RecordChoice collection={collection} value={record} onChange={setRecord} />}
       <div className={cn('w-full rounded border border-border p-2', WIDTHS[width])}>
-        <ViewRuntime
-          view={view}
-          routeParams={collection === null || record === '' ? {} : { id: record }}
-          principalKey={`preview:${workspace.slug}`}
-          setupRoute={row.area === 'setup'}
-          preview={preview}
-          message={message}
-        />
+        {/* The shell resolves the draft's module keys and module record actions, as on the page
+            (kn-dev spec p4/08 C10). */}
+        <ViewBlocks view={view}>
+          {(registry) => (
+            <ViewRuntime
+              view={view}
+              routeParams={collection === null || record === '' ? {} : { id: record }}
+              principalKey={`preview:${workspace.slug}`}
+              setupRoute={row.area === 'setup'}
+              preview={preview}
+              message={message}
+              registry={registry}
+            />
+          )}
+        </ViewBlocks>
       </div>
     </section>
   );

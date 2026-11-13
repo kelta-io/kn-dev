@@ -3,6 +3,9 @@
 // among `moduleKeys` (kn-dev spec p4/08 C10; a security path: key-to-ref resolution), so
 // `kn.record-detail` finds each by its key in `useBlocks().recordActions`.
 //
+// Every place that renders a record detail or a bundled or slot component adds its own strings
+// through `ModuleRecordActions`: a route's or slot's params, a detail's `actions`, a view's props.
+//
 // A module action resolves only through a ref of the tenant's manifest whose `moduleId` is its
 // key's first segment and that exposes it as an `action`, never over a key the provider already
 // holds (a first-party action wins). Its code loads when the page that names it renders; an action
@@ -95,5 +98,45 @@ export function WithRecordActions({
     >
       {children}
     </BlocksProvider>
+  );
+}
+
+/** Every string at any depth of `value`, sorted and once each: the keys a page might name as actions. */
+export function actionKeysIn(value: unknown): readonly string[] {
+  const found = new Set<string>();
+  const walk = (item: unknown): void => {
+    if (typeof item === 'string') {
+      found.add(item);
+    } else if (Array.isArray(item)) {
+      item.forEach(walk);
+    } else if (typeof item === 'object' && item !== null) {
+      Object.values(item).forEach(walk);
+    }
+  };
+  walk(value);
+  return [...found].sort();
+}
+
+const NO_ACTIONS: Readonly<Record<string, RecordAction>> = {};
+
+/**
+ * `children` with the module record actions `source` names (a route's or slot's params, a record
+ * detail's `actions`) added to the provider (kn-dev spec p4/08 C10).
+ */
+export function ModuleRecordActions({
+  source,
+  children,
+}: {
+  readonly source: unknown;
+  readonly children: ReactNode;
+}): ReactNode {
+  const keys = actionKeysIn(source);
+  const joined = keys.join(' ');
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `joined` is the keys' identity.
+  const stable = useMemo(() => keys, [joined]);
+  return (
+    <WithRecordActions actions={NO_ACTIONS} moduleKeys={stable}>
+      {children}
+    </WithRecordActions>
   );
 }

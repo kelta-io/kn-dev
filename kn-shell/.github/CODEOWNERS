@@ -4,7 +4,7 @@
 # (index.html, the config entrypoint, nginx); the dependency manifests and the lockfile (every
 # runtime dependency runs with the tokens in reach), each workspace package's included; where a
 # view's key resolves to a module's code (kn-dev spec p4/08 §8: viewBlocks, recordActions,
-# moduleBlocks); CI. The bundle build plugin and the shell API moved to kn-sdk-web (spec p4/08 C19),
+# moduleBlocks) and what a module may import (module-scope.mjs: the import map's module scope); CI. The bundle build plugin and the shell API moved to kn-sdk-web (spec p4/08 C19),
 # whose CODEOWNERS holds them.
 /src/auth/                @cklinker
 /src/boot/                @cklinker
@@ -18,4 +18,5 @@
 /src/pages/viewBlocks.ts       @cklinker
 /src/router/recordActions.tsx  @cklinker
 /src/views/moduleBlocks.tsx    @cklinker
+/scripts/module-scope.mjs      @cklinker
 /.github/                 @cklinker

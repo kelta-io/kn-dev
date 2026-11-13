@@ -285,16 +285,23 @@ adapter). Spec `kn-dev/specs/p3/12-approvals-ui.md`.
 ## Module UI (Phase 4 slice 08)
 
 Spec `kn-dev/specs/p4/08-module-ui.md`. Every `@kn/*` package pins kn-sdk-web
-`a1b4dd9f7e7daa448b58bd8b1ad163fe62ed2efe` (PR #75 moved `@kn/shell-api` and `@kn/mfe-vite`
-there; #76 ships `@kn/mfe-vite`'s JavaScript for a git install).
+`3a7471cc121ce9985eb42c37ea823f58b366350e` (PR #75 moved `@kn/shell-api` and `@kn/mfe-vite`
+there; #76 ships `@kn/mfe-vite`'s JavaScript for a git install; #78 adds the `ViewBlocks` part).
 
 - **Refs** (C9): the manifest's `moduleBundles` (included `ui-module-bundles`) become the module
   loader's refs at boot and at each re-read (`Workspace`'s watcher `apply`); a changed or departed
   ref remounts its nodes, an unchanged one keeps them. Nothing of a module is fetched until a node
   or a record page needs one of its keys.
 - **Views** (C10): `src/views/moduleBlocks.tsx` (above); `ViewPage`, setup rows and the setup
-  host's chrome view all mount `ViewRuntime` through `ModuleViewBlocks`. The view builder's preview
-  (`mfe/setup`) does not: a module node shows there as the runtime's unsupported placeholder.
+  host's chrome view all mount `ViewRuntime` through `ModuleViewBlocks`. A first-party bundle's
+  view (the view builder's preview) does too, through `@kn/shell-api/setup`'s `ViewBlocks`, a
+  lazy chrome part the shell provides (`src/shell/shellApi.tsx`): the bundle never imports shell
+  code.
+- **Record actions** (C10): `ModuleRecordActions` (`src/router/recordActions.tsx`) adds the module
+  actions any string of its `source` names; every record detail route page (`pages/blocks.tsx`),
+  every view route's record block (`ViewRouteSlots`), every slot component and every bundled or
+  component row (`router/build.tsx`) wraps itself in it, and views get theirs through
+  `ModuleViewBlocks`.
 - **Scope** (C11): `scripts/module-scope.mjs` (above). The module facades re-export the same
   chunks as the first-party facades, so shell, bundles and modules run on one React.
 - **Budgets**: B5 (the end-user graph) is unchanged; B16, the module facades and the stub with

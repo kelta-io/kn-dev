@@ -9,7 +9,7 @@
 // `params` keys a bundle exposes loads those first. A failed load shows `bundle-unavailable` in
 // place; every other route is unaffected.
 import type { RecordAction } from '@kn/blocks';
-import { type ComponentType, createContext, type ReactNode, useCallback, useEffect, useState } from 'react';
+import { type ComponentType, createContext, type ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
 import { Navigate, type RouteObject, useLocation, useParams } from 'react-router';
 import type { ExposeKind } from '../boot/bundles.ts';
 import type { UiRouteRow } from '../boot/loads.ts';
@@ -20,7 +20,7 @@ import { useManifestRecheck } from './manifest.ts';
 import type { RouteHandle } from './navigation.ts';
 import type { PageProps } from './params.ts';
 import { isRebuilt } from './rebuild.ts';
-import { WithRecordActions } from './recordActions.tsx';
+import { actionKeysIn, ModuleRecordActions, WithRecordActions } from './recordActions.tsx';
 import { mayOpen, type RouteTable } from './table.ts';
 import { parseTarget, type RouteTarget, resolveBindings, VIEW_PAGE, type ViewTargetProps } from './targets.ts';
 
@@ -134,8 +134,6 @@ function useLoad<T>(load: () => Promise<T>): Load<T> {
   return result.failed === true ? { state: 'failed', retry } : { state: 'ready', value: result.value as T };
 }
 
-const NO_ACTIONS: Readonly<Record<string, RecordAction>> = {};
-
 /** A chrome a bundle exposes: loads it, in the `none` chrome until it renders or fails. */
 function BundleChrome({ chrome, bundles }: { readonly chrome: string; readonly bundles: BundleKeys }): ReactNode {
   const load = useCallback(async () => (await bundles.load(chrome)) as ComponentType, [bundles, chrome]);
@@ -197,6 +195,8 @@ function BundledRowLoad({
     return { Page, actions: Object.fromEntries(actions) };
   }, [loadPage, actionKeys, bundles, addMessages]);
   const loaded = useLoad(load);
+  // The module actions its params name (kn-dev spec p4/08 C10), beside the bundle's own.
+  const moduleKeys = useMemo(() => actionKeysIn(params), [params]);
   if (loaded.state === 'loading') {
     return <Loading />;
   }
@@ -204,7 +204,7 @@ function BundledRowLoad({
     return <BundleUnavailable onRetry={loaded.retry} />;
   }
   return (
-    <WithRecordActions actions={loaded.value.actions}>
+    <WithRecordActions actions={loaded.value.actions} moduleKeys={moduleKeys}>
       <RowPage row={row} params={params} Page={loaded.value.Page} componentKey={componentKey} />
     </WithRecordActions>
   );
@@ -354,12 +354,11 @@ function rowRoute(row: UiRouteRow, registry: PageRegistry, bundles: BundleKeys):
       const Page = await load();
       // A record page's module actions (kn-dev spec p4/08 C10): any string of its params a module
       // ref exposes as an action; the provider resolves and loads them.
-      const moduleKeys = [...new Set(strings(target.params))].sort();
       return {
         element: (
-          <WithRecordActions actions={NO_ACTIONS} moduleKeys={moduleKeys}>
+          <ModuleRecordActions source={target.params}>
             <RowPage row={row} params={target.params} Page={Page} componentKey={target.ref} />
-          </WithRecordActions>
+          </ModuleRecordActions>
         ),
       };
     },
