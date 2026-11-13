@@ -3501,6 +3501,7 @@
     built: slice p4/04, the calls half (kn-core `core-modules` actions, jobs, tasks, settings, admission, health; `core-flow-runs` module tasks; `vault::module_read`). Not yet in a kn-core release; its black-box cases run in the Phase 4 gate.
     planned: slice p4/06
     planned: slice p4/11
+    built: slice p4/11, the hooks half (kn-core `core-wasm`, `kn-core/src/extensions/`, the wasm contributor; kn-sdk-rust `kn-extension`, `kn-js-engine`; kn-sdk-web `@kn/extension`). kn-core#243 is not yet in a kn-core release; its black-box cases run in the Phase 4 gate.
     finding: module routes declare no permission; the circuit breaker is per pod.
 
 - id: core.modules.event-delivery

@@ -40,13 +40,13 @@ maps its variables, and the runner container is `module-fixture` on the stack's 
 that adds or removes a case moves that entry's `cases:` count in the same PR.
 
 p4/11's 19 cases (`tests/wasm-runtime.spec.ts`, spec [p4/11](../../specs/p4/11-wasm-runtime.md)) are
-written: a module's wasm hook and validator in a write, their limits, and the install refusals of
-code. They typecheck and list; none has run: the sandbox crate is built, the bindings that run a
-hook in a write are not (spec p4/11 §10). Besides p4/11 they need slices
+a module's wasm hook and validator in a write, their limits, and the install refusals of code.
+The slice is built (kn-core#243) and the stub builds are vendored in
+[`fixtures/wasm/`](fixtures/wasm/README.md). The cases have not run yet: they need a stack on a
+kn-core release that holds kn-core#243 (spec p4/11 §10 → Left). Besides p4/11 they need slices
 p4/01, p4/02 and p4/03, because each case fetches the stub module by URL and installs it
 ([`support/wasm.ts`](support/wasm.ts): the fetch is p4/01's route; its install helpers wrap spec
-p4/03's, in [`support/installs.ts`](support/installs.ts)), and the stub builds vendored in
-[`fixtures/wasm/`](fixtures/wasm/README.md).
+p4/03's, in [`support/installs.ts`](support/installs.ts)).
 
 ## Environment
 
