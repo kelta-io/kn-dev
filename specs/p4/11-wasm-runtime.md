@@ -1,11 +1,9 @@
 # P4.11 — The wasm runtime: `core-wasm`, the WIT world `kn:extension`, module write hooks and validators
 
-> **Status:** 🔵 Building (2026-11-12). Built: the contracts (kn-protocol#191: the WIT package, its
-> check vectors, the module write errors) and the sandbox crate (kn-core `core-wasm`: `check`, the
-> engine, the pool, the limits, the linker, one call, the compiled cache; the module fetch refuses
-> code with `INVALID_WASM_COMPONENT`). Not built: the bindings (`kn-core/src/extensions/`, the
-> pipeline stages, the `wasm.*` settings and `KN_WASM_*` variables), the JavaScript engine, the
-> guest SDKs and their stubs, the `kn` wiring; no black-box case runs yet (→ §10).
+> **Status:** ✅ Built (2026-11-13). The contracts (kn-protocol#191, #205, #206), the sandbox and
+> the bindings (kn-core#230, #243), the guest SDKs, the stubs and the JavaScript engine
+> (kn-sdk-rust#83, released v0.34.0, and #87; kn-sdk-web#79). What the build decided and what it left is in
+> §10. The black-box cases run once a kn-core release with #243 is pinned in `kn`.
 > 🟡 Spec reviewed (Craig, 2026-11-11: "Auto-approve everything"; drafted 2026-11-11).
 > Security slice. Reviewed by the reviewer bot on 2026-11-11 (kn-dev#508 comment 6807385650: 4
 > blockers, 15 major, 5 minor); every finding is accepted and answered in this revision (§9). The
@@ -17,7 +15,7 @@
 > guest crate `kn-extension`, the JavaScript engine component `kn-js-engine`, the wasm stub),
 > kn-sdk-web (`@kn/extension`, the JavaScript guest SDK), kn-dev (`kn` wiring, the wasm fixtures and
 > `acceptance/modules/tests/wasm-runtime.spec.ts`) · **Extractor session:** the p4/11 extractor
-> session, 2026-11-11 · **Implementer session:** the p4/11 implementer session, 2026-11-12 (first part)
+> session, 2026-11-11 · **Implementer session:** the p4/11 implementer session, 2026-11-12 and 2026-11-13
 > **Reference:** `kelta-io/kelta` at `f0d4278` — trust the code at that SHA over any doc. It shows
 > the jobs, not the shapes: Java compatibility is dropped (Craig, 2026-11-02).
 
@@ -1274,8 +1272,10 @@ blockers, 15 major, 5 minor). Every finding is accepted and answered in this rev
 
 ## 10. Build notes
 
-What the first build (2026-11-12: kn-protocol#191, kn-core `crates/core-wasm`) decided where this
-spec left room, and what is still to build. A later part fixes this section as it lands.
+What the build decided where this spec left room, and what it left. The first part (2026-11-12:
+kn-protocol#191, kn-core#230) built the contracts and the sandbox crate; the second (2026-11-13:
+kn-core#243, kn-sdk-rust#83, kn-sdk-web#79, kn-protocol#205 and #206) built the bindings, the
+settings, the wiring, the JavaScript engine and the guest SDKs.
 
 ### Decided in the build
 
@@ -1293,12 +1293,55 @@ spec left room, and what is still to build. A later part fixes this section as i
 | N10 | **kn-core's tests run a probe guest** (`crates/core-wasm/tests/guest`, vendored as `tests/probe.wasm`), not kn-sdk-rust's stub. | The guest SDK is not built. The stub replaces the probe when it is. |
 | N11 | **The working directory a Rust guest sees is `/`**, though the host gives none. | wasi-libc's own default. With no preopen it opens nothing. |
 
-### Still to build
+| N12 | **The DB tests of §6 are `kn_core::authz_it::module_installs::wasm::*`**, not `kn_core::extensions::it::*`, and the engine tests are `core_wasm::js::tests::*`, not `core_wasm::engine::tests::*`. Several §6 names are one test there (the table below). | The install harness (a real fetch, plan and apply against a local HTTPS host) is private to `authz_it::module_installs`. One test that installs once and checks several rules costs one database, not six. |
+| N13 | **A session per request, not a bulk route.** `WriteSession` (kn-core `core_metadata::extensions`) is one request's instant, budget and call count; every write of the request shares it, a cascade's children included. | kn-core has no bulk write route. When one lands it passes its session to each record's write and R13 and C18 hold as written. |
+| N14 | **`write.locale` is `en`.** | The record entry carries no caller locale yet. |
+| N15 | **The principal's projection keeps no computed field**, besides no protected one: `before` and `after` hold the stored, readable, non-computed fields. A principal that reads none of a collection (a `*` hook on a collection its grants do not name) is given the record's `id` and an empty `changed`. | The projection is spec p4/05's (`reader_projection`): what an event's delivery holds. A formula or rollup value is not in the write's `Record`. |
+| N16 | **A read is the record entry's list or get** as the principal (`core_api::records::tool_call` with `module_read`), each in a savepoint under `TenantTx::bound_statements` at the call's remaining deadline. After a failed read the write's transaction is probed; if it cannot run a statement the write fails `503 unavailable` whatever the policy. | One read path for the API, flows and modules. |
+| N17 | **The definition version is read twice**: by the record entry before any stage (a moved version restarts the attempt from the database, C12), and by the runtime once per collection and request, which covers a cascade's children (a moved version there answers `503 DATABASE_BUSY`, which the entry retries within its wait). | The entry resolves only the request's own collection. |
+| N18 | **A changed value that stage 7 refuses is `invalid-change` even under `failurePolicy: ignore`.** A `change` the hook may not make (outside `writes`, an excluded field, no grant) is dropped under `ignore`. | Stage 7 runs after every hook: dropping one hook's change there would need the stages run again. |
+| N19 | **The budget cross-check** refuses a write of any of the three settings with code `crossCheck` at `value` (`400`), and compares the written value with the two others as the write's view resolves them. | The check is `core_settings::hooks::budget_refusal`. |
+| N20 | **`service()` reads `KN_WASM_*` itself** (`config::wasm_bootstrap_from_env`); `kn-core serve` and `kn serve` take no new argument. | `kn` needs no code change for this slice: a pin bump is pin-only, and `kn::DECLARED_VARS` takes the names from `kn_core::config::VARS`. |
+| N21 | **The engine builds for `wasm32-wasip1`** with the preview1 reactor adapter (wasmtime 50.0.1's), on the crate `javy` 8.1.0 (the "9.x" line is javy's CLI), rquickjs 0.12.2 and quickjs-ng 0.15.1. wizer, the adapter and `wit-component` are library dependencies of the engine's build tool, pinned by its `Cargo.lock`. | → Guest SDKs allows the adapter. kn-sdk-rust `crates/kn-js-engine/BUILD.md`. |
+| N22 | **A JavaScript stack overflow is wasmtime's trap**, never `InternalError: stack overflow`: QuickJS compiles its own check out under WASI. Out of memory is `exception("InternalError: out of memory")`, which the host maps to `memory` by its text; a bundle that catches it answers its own verdict. | What the engine does. |
+| N23 | **A JavaScript bomb at the default limits ends on `fuel`**, not `memory`: QuickJS burns fuel faster than it fills 64 MiB. | Measured (`core_wasm::js::tests::engine_outcomes_map` lowers the cap to see `memory`). |
+| N24 | **A bundle's exported functions may be `async`**; a promise that never settles is `invalid-result`. `console.debug` exists. `kn.records.get` answers `undefined` for none. | Needed to observe `import()` rejecting; the rest is the engine's binding. |
+| N25 | **A bundle's check at fetch is its text only** (UTF-8, no `import` declaration, the world). The engine's `compile` runs at the plan (`contributors::wasm::BundleCheck`) and at every process's first use, not at fetch. | The fetch has no tenant share to charge a sandboxed call to; the plan has. Nothing is installed from a fetch alone. |
+| N26 | **`@kn/extension` transpiles the engine with `@bytecodealliance/jco-transpile` 0.21.0** and bundles with rolldown; `kn-extension bundle` also runs the engine's `compile` on its output. `defineExtension` always returns all three functions. | The umbrella `jco` package pulls a wasm toolchain onto the author's machine. |
+| N27 | **The stubs have one more behavior, `log`** (one line at each level, then allow), and the details §1 left open: `conflict` is code `STUB_CONFLICT`, `keep` refuses a delete with `STUB_KEPT`, the validator's code is `STUB_BAD_CODE`, `bad-verdict` names `no_such_field`, `read` is `find(code, "", 10)`. | kn-sdk-rust `crates/kn-extension/stub`. |
+| N28 | **Consent's `capabilities` entries** carry `kind`, `key`, `runtime`, `collections`, `events` or `operations`, `reads`, `writes`, `disclosesReads` and `guestWritable`. `guestWritable` is always empty. | The plan does not read which collections grant guests create or edit; see "Left". |
 
-| Part | Tests of §6 it carries |
+| N29 | **The principal's scope is judged on the definition the authorization bundle serves.** A cascade's child collection is read from the database with no authorization stamp; the runtime resolves the stamped one before it builds the input or checks a `change`. | Found by `a_cascade_runs_child_delete_hooks`: on an unstamped collection the principal read nothing, a hook keyed on a field was given the record's id only, and the cascade passed (C15). Fixed in kn-core#243 before it merged. |
+
+| N30 | **The stub module of slice 10 carries the stubs**: kn-sdk-rust `crates/kn-module-stub/version-wasm/wasm/` (`kn-extension-stub.wasm`, `stub.js`), declared as two hooks and a validator on `conformance_stub_wasm_items` (kelta-io/kn-sdk-rust#87). The black-box cases here serve the vendored builds through the suite's own fixture instead, each case with its own module id. | A case needs its own collection and limits; the stub module has one. |
+| N31 | **kn-core's cargo builds are capped at 8 jobs** (`.cargo/config.toml`). | The CI runner pod sees 48 cores with a 10 GiB limit; with wasmtime and cranelift in the graph a cold build's parallel jobs passed it and the runner was lost three times. |
+
+### How §6's rows are tested
+
+| §6 names | Test |
 |---|---|
-| kn-core `crates/kn-core/src/extensions/`: `module_wasm_binding`, the contributor for `hooks`, `validators` and `wasmComponents`, stages 6b and 8, before-delete hooks, record reads as the principal, the four `MODULE_*` answers, one instant per request, `moduleChanges`, telemetry | every `kn_core::extensions::*` row, `kn_core::tests::wasm_settings_definitions`, `write_budget_cross_check` |
-| The 28 `wasm.*` settings, the change to `modules.wasm.max-component-bytes`, the `KN_WASM_*` bootstrap variables, `main()` and `kn` wiring | as above |
-| kn-sdk-rust `kn-js-engine` and its vendoring in `crates/core-wasm/engine/` | every `core_wasm::engine::tests::*` row, kn-core CI `engine-provenance` |
-| kn-sdk-rust `kn-extension`, its stub and `stub-net`; kn-sdk-web `@kn/extension` and `stub.js` | the Guest SDK rows; the stubs join kn-protocol's `wit/vectors/` and `acceptance/modules/fixtures/wasm/` |
-| The black-box cases of `acceptance/modules/tests/wasm-runtime.spec.ts` | written; none runs until the parts above are built |
+| `hooks_run_in_order_and_chain`, `two_hooks_of_one_module_on_one_collection_both_run` | the same names in `module_installs::wasm` |
+| `a_rejection_rolls_back_and_emits_nothing`, `the_clock_is_the_stamp`, `history_records_the_hooks_fields_with_the_principal`, `past_max_calls_is_call_limit`, `a_stale_pod_never_runs_a_removed_binding`, `star_binds_every_user_collection_and_new_ones`, `platform_deletes_run_no_hook`, `the_input_is_what_the_principal_reads` | the same names |
+| `a_change_sets_only_declared_writes`, `a_change_to_an_excluded_field_is_invalid_change`, `a_changed_value_that_fails_validation_is_invalid_change` | `a_change_sets_only_what_the_hook_may` |
+| `ignore_lets_the_write_through_and_drops_the_change`, `rejections_are_never_ignored`, `validators_fail_closed` | `ignore_lets_a_failure_through_and_never_a_rejection` |
+| `failures_open_no_breaker`, `an_invalid_verdict_fails` | `failures_answer_a_static_422_and_open_no_breaker` |
+| `validators_run_after_core_validators_and_only_on_declared_fields` | `validators_run_only_on_declared_fields` |
+| `reads_see_the_write_transaction`, `an_undeclared_read_is_not_declared` | `reads_go_through_the_principal` |
+| `system_collections_never_bind`, `declarations_are_checked_against_the_principal`, `capability_limit_is_checked_at_plan_and_enable` | `star_binds_every_user_collection_and_new_ones`, `declarations_and_the_capability_limit_are_checked_at_the_plan`, `core_modules::contributors::wasm::tests::*` |
+| `uninstall_removes_bindings_first`, `a_stale_pod_retries_with_the_new_bindings` | `a_disabled_or_uninstalled_modules_hook_does_not_run` (each case writes right after its install, before the registry heard of it) |
+| `every_call_is_counted_by_outcome`, `a_stored_digest_mismatch_is_never_run`, `warm_up_compiles_only_enabled_bindings` (the compile half) | `kn_core::extensions::tests::code::*` |
+| `caller_errors_win_over_invalid_change`, `the_commit_check_splits_caller_and_principal_fields` (the caller's fields are admitted at stage 0, a hook's against its principal per call) | `core_metadata::extensions::tests::*`, `a_change_sets_only_what_the_hook_may` |
+| `core_wasm::engine::tests::*` | `core_wasm::js::tests::*`, same names |
+| `write_budget_cross_check` | `core_settings::hooks::budget_tests::write_budget_cross_check` |
+| `a_cascade_runs_child_delete_hooks`, `a_suspended_principal_reads_nothing`, `the_write_budget_spans_every_call`, `read_limits_are_enforced` | the same names |
+| `input_too_large_does_not_start`, `output_too_large_fails` | `input_and_output_past_their_caps_fail` |
+| JavaScript black-box and the bundle | `module_installs::wasm::a_javascript_bundle_runs_on_the_engine` |
+
+### Left
+
+| What | Why | Where it goes |
+|---|---|---|
+| No black-box case of `acceptance/modules/tests/wasm-runtime.spec.ts` has run | They need a kn-core release with kn-core#243 pinned in `kn` and the distribution | The gate slice (p4/15), or the first stack on that pin with `KN_SLICES` naming `p4/11` |
+| These §6 rows have no test of their own: `a_change_needs_the_principals_write_grant`, `a_hook_cannot_move_the_owner`, `protected_fields_never_reach_the_guest`, `a_validator_on_unreadable_fields_is_forbidden`, `a_narrowed_grant_is_forbidden`, `two_tenants_one_digest_read_only_their_own`, `a_failed_read_rolls_back_to_its_savepoint`, `a_read_is_bounded_by_the_remaining_deadline`, `a_lookup_clear_runs_no_hook`, `bindings_compile_before_the_transaction`, `tenant_concurrency_waits_then_busy`, `bulk_records_share_one_instant`, `every_record_of_a_bulk_write_runs_them`, `a_stamp_not_after_the_stored_one_moves_forward` (it is `pipeline::tests::updated_at_strictly_increases`) | The code is written for each; the sandbox halves (limits, reads' caps, two tenants on one digest) are `core_wasm` tests. The DB cases need a grant narrowed after consent, a protected or owner field, a master-detail pair or a one-connection pool in the install harness | A follow-up test PR in kn-core before the Phase 4 gate |
+| Consent does not ask explicitly about a guest-writable collection (N28) | The plan does not read guest grants | Slice 09's consent dialog, with the plan's `guestWritable` filled |
+| The nightly worst-case compile test has no CI caller | Not added | kn-core's nightly suite |
