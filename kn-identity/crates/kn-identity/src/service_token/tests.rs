@@ -527,6 +527,7 @@ async fn refuses_a_module_call_assertion() {
         tenant_id: &tenant,
         tenant_slug: "t1",
         caller: None,
+        route: None,
     };
     let call_claims = CallClaims::bind(subject(), &call, g.now(), 30, Uuid::new_v4().to_string());
     assert_refused(
