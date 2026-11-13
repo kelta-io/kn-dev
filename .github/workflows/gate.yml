@@ -21,7 +21,8 @@ name: gate
 # gate.sh runs every command it starts under `timeout -k 30` with the gate list's limits.
 #
 # Secrets: KN_DEPLOY_KEYS and KN_GATE_DEPLOY_KEYS (read-only deploy keys: the private repos that
-# `distribution.py check` reads). The suites and the runner image come from this checkout's
+# `distribution.py check` reads), and the optional KN_NOTIFY_DEPLOY_KEY and KN_BILLING_DEPLOY_KEY
+# (one repo's read-only key each, appended to the pack only when set). The suites and the runner image come from this checkout's
 # acceptance/ (spec ops/acceptance-in-kn-dev), so no other repository is checked out. The job's
 # token pulls the GHCR images (packages: read) and, in report, lists this
 # workflow run's artifacts (actions: read).
@@ -166,6 +167,8 @@ jobs:
             ${{ secrets.KN_DEPLOY_KEYS }}
             ${{ secrets.KN_NOTIFY_DEPLOY_KEY != '' && 'kn-notify' || '' }}
             ${{ secrets.KN_NOTIFY_DEPLOY_KEY }}
+            ${{ secrets.KN_BILLING_DEPLOY_KEY != '' && 'kn-billing' || '' }}
+            ${{ secrets.KN_BILLING_DEPLOY_KEY }}
           KN_GATE_DEPLOY_KEYS: ${{ secrets.KN_GATE_DEPLOY_KEYS }}
         run: |
           set -euo pipefail

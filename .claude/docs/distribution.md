@@ -150,5 +150,13 @@ listed by hand), the stacks' third-party images, and the gate's Playwright image
 - CI's git access: `KN_DEPLOY_KEYS` (kn-sdk-rust, kn-core, kn-identity, kn-edge) plus
   `KN_GATE_DEPLOY_KEYS` (kn-shell, kn-sdk-web), one read-only deploy key per repo.
   A new private repo in the platform needs its key in one of them.
+  Two additive, optional secrets hold one repo's read-only key each, so neither pack is read
+  or replaced to add a repo: `KN_NOTIFY_DEPLOY_KEY` (kn-notify) and `KN_BILLING_DEPLOY_KEY`
+  (kn-billing, spec p4/12 C29). The `Private repo access` step of `distribution.yml`
+  (`distribution`), `gate.yml` (`topology`) and `milestone.yml` (`topology`) appends the repo's
+  entry to the in-memory key pack only when its secret is set; an absent secret adds no empty
+  key entry (`scripts/gate_test.sh` checks the pattern). `KN_BILLING_DEPLOY_KEY` does not exist
+  yet: creating kn-billing's deploy key and the secret awaits Craig's approval, and until then
+  `distribution.py check` cannot read kn-billing, so `pin` cannot add it as a service.
 - After a release: bump `kn/Cargo.toml` (pin-only PR), let `kn.yml` publish `kn:<commit>` from
   `main`, then `pin` in a new PR.

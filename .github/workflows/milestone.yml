@@ -85,13 +85,16 @@ jobs:
           KN_DEPLOY_KEYS: ${{ secrets.KN_DEPLOY_KEYS }}
           KN_GATE_DEPLOY_KEYS: ${{ secrets.KN_GATE_DEPLOY_KEYS }}
           KN_NOTIFY_DEPLOY_KEY: ${{ secrets.KN_NOTIFY_DEPLOY_KEY }}
+          # Additive and optional (spec p4/12 C29): kn-billing's own read-only key, once it exists.
+          KN_BILLING_DEPLOY_KEY: ${{ secrets.KN_BILLING_DEPLOY_KEY }}
         run: |
           set -euo pipefail
           # One read-only key per repo; git reaches each repo through its own SSH host alias.
           mkdir -p ~/.ssh && chmod 700 ~/.ssh
           ssh-keyscan -T 10 github.com >> ~/.ssh/known_hosts 2>/dev/null
           { printf '%s\n%s\n' "${KN_DEPLOY_KEYS:-}" "${KN_GATE_DEPLOY_KEYS:-}";
-            if [[ -n "${KN_NOTIFY_DEPLOY_KEY:-}" ]]; then printf 'kn-notify\n%s\n' "$KN_NOTIFY_DEPLOY_KEY"; fi; } | awk -v dir="$HOME/.ssh" '
+            if [[ -n "${KN_NOTIFY_DEPLOY_KEY:-}" ]]; then printf 'kn-notify\n%s\n' "$KN_NOTIFY_DEPLOY_KEY"; fi;
+            if [[ -n "${KN_BILLING_DEPLOY_KEY:-}" ]]; then printf 'kn-billing\n%s\n' "$KN_BILLING_DEPLOY_KEY"; fi; } | awk -v dir="$HOME/.ssh" '
             /^-----BEGIN / { in_key = 1 }
             !in_key && NF  { repo = $1; file = dir "/deploy-" repo; printf "" > file; next }
             in_key         { print >> file }

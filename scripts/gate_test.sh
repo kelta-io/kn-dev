@@ -280,6 +280,40 @@ PY
 }
 check "gate.yml: report reads every attempt's runs (run-id, job token, actions: read; D7)" workflow_check
 
+# The optional per-repository deploy keys (KN_NOTIFY_DEPLOY_KEY, KN_BILLING_DEPLOY_KEY; spec
+# p4/12 C29): each workflow whose `Private repo access` step feeds `distribution.py check` appends
+# the repo's entry to the key pack only when its secret is set, so an absent secret adds no empty
+# key entry, and KN_DEPLOY_KEYS and KN_GATE_DEPLOY_KEYS are passed as they are.
+optional_keys_check() {
+  "$REAL_PY" - "$ROOT/.github/workflows" <<'PY'
+import sys, yaml
+root = sys.argv[1]
+optional = {"kn-notify": "KN_NOTIFY_DEPLOY_KEY", "kn-billing": "KN_BILLING_DEPLOY_KEY"}
+for name, job in (("gate.yml", "topology"), ("distribution.yml", "distribution"), ("milestone.yml", "topology")):
+    steps = yaml.safe_load(open(f"{root}/{name}"))["jobs"][job]["steps"]
+    step = [s for s in steps if s.get("name") == "Private repo access"]
+    assert len(step) == 1, (name, len(step))
+    env, run = step[0]["env"], step[0]["run"]
+    assert env["KN_GATE_DEPLOY_KEYS"] == "${{ secrets.KN_GATE_DEPLOY_KEYS }}", (name, env["KN_GATE_DEPLOY_KEYS"])
+    pack = env["KN_DEPLOY_KEYS"]
+    assert pack.splitlines()[0].strip() == "${{ secrets.KN_DEPLOY_KEYS }}", (name, pack)
+    for repo, secret in optional.items():
+        by_expression = (
+            "${{ secrets.%s != '' && '%s' || '' }}\n${{ secrets.%s }}" % (secret, repo, secret) in pack
+        )
+        by_shell = (
+            env.get(secret) == "${{ secrets.%s }}" % secret
+            and 'if [[ -n "${%s:-}" ]]; then printf \'%s\\n%%s\\n\' "$%s"; fi' % (secret, repo, secret) in run
+        )
+        assert by_expression or by_shell, f"{name}: {repo} is not appended only when {secret} is set"
+        # The repo's name never enters the pack unconditionally.
+        for line in pack.splitlines():
+            assert line.strip() != repo, f"{name}: an unconditional {repo} entry"
+        assert f"printf '{repo}\\n'" not in run, f"{name}: an unconditional {repo} entry"
+PY
+}
+check "the optional deploy keys (kn-notify, kn-billing) join the key pack only when set" optional_keys_check
+
 gate run hybrid 1
 check "an unknown topology is a usage error" code_is 2
 
