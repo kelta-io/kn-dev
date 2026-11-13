@@ -190,9 +190,16 @@ fn served_definitions() -> Vec<Definition> {
         "allowedScopes": ["platform"], "exposure": "platform", "owner": "core"
     }))
     .unwrap();
+    // kn-core's: the app's origin, which the isolated origin may never be (kn-dev spec p4/14 C2).
+    let public_base_url: Definition = serde_json::from_value(json!({
+        "key": "platform.public-base-url", "label": "base", "category": "platform",
+        "schema": {"type": "string"}, "default": "",
+        "allowedScopes": ["platform"], "exposure": "platform", "owner": "core"
+    }))
+    .unwrap();
     settings::definitions()
         .into_iter()
-        .chain([login, per_day, default_tier])
+        .chain([login, per_day, default_tier, public_base_url])
         .collect()
 }
 
@@ -342,6 +349,11 @@ pub fn route_feed(version: i64) -> Value {
         json!({"id": "shell.pages", "owner": "kn-shell", "base": "root", "tenant": true, "path": "/**",
             "methods": ["GET", "HEAD"], "target": {"service": "kn-shell"}, "auth": "public",
             "responseHeaders": "shell"}),
+        // kn-dev spec p4/14 C3: the one route of the isolated host.
+        json!({"id": "core.ui.isolated", "owner": "core", "base": "isolated-ui", "tenant": true,
+            "path": "/module-ui/**", "methods": ["GET", "HEAD"], "target": {"service": "kn-core"},
+            "auth": "public", "forwardCredentials": false, "cors": "upstream",
+            "responseHeaders": "isolated-ui"}),
     ]);
     json!({"version": version, "routes": routes})
 }

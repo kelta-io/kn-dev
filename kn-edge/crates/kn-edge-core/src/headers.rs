@@ -21,6 +21,11 @@
 //!   spaces. An absent or broken header fills it with nothing, and the space before it goes too
 //!   (`script-src 'self' {scriptHashes};` becomes `script-src 'self';`). The edge's own replies
 //!   always fill it with nothing.
+//! - `{isolatedUiOrigin}` (kn-dev spec p4/14 C8) is filled once per settings snapshot with the
+//!   origin of `edge.isolated-ui.origin`, or with `'none'` while isolated UI is off
+//!   ([`Fills::isolated_ui_origin`]). Unlike the others it never fills with nothing, so a
+//!   `frame-src {isolatedUiOrigin}` directive never falls open. The edge's own replies always
+//!   fill it with `'none'`: only an upstream's answer carries the origin.
 //!
 //! Every `Kn-*` header of an upstream response is removed on every route ([`strip_response`]):
 //! `Kn-` is the edge's namespace in both directions.
@@ -39,8 +44,15 @@ pub const ISSUER_ORIGIN: &str = "{issuerOrigin}";
 pub const SCRIPT_HASHES: &str = "{scriptHashes}";
 /// The placeholder filled with the setting `edge.image-origins` (spec p2/05 D11).
 pub const IMAGE_ORIGINS: &str = "{imageOrigins}";
+/// The placeholder filled with the isolated origin, or `'none'` (kn-dev spec p4/14 C8).
+pub const ISOLATED_UI_ORIGIN: &str = "{isolatedUiOrigin}";
+/// The fill of [`ISOLATED_UI_ORIGIN`] while isolated UI is off, and in the edge's own replies.
+pub const NONE_SOURCE: &str = "'none'";
 /// Every placeholder a value may hold; any other `{` or `}` is refused.
-pub const PLACEHOLDERS: [&str; 3] = [ISSUER_ORIGIN, SCRIPT_HASHES, IMAGE_ORIGINS];
+pub const PLACEHOLDERS: [&str; 4] = [ISSUER_ORIGIN, SCRIPT_HASHES, IMAGE_ORIGINS, ISOLATED_UI_ORIGIN];
+/// The profile of the isolated host's answers (kn-dev spec p4/14 C6): while the effective
+/// `edge.response-headers` has none, isolated UI is off (C2).
+pub const ISOLATED_UI_PROFILE: &str = "isolated-ui";
 /// The upstream response header that fills [`SCRIPT_HASHES`] (lowercase).
 pub const KN_SCRIPT_HASHES: &str = "kn-script-hashes";
 /// The most tokens [`KN_SCRIPT_HASHES`] may hold.
@@ -62,23 +74,40 @@ pub struct Fills {
     pub issuer_origin: String,
     /// `{imageOrigins}`: the origins of `edge.image-origins`, space-separated; empty for none.
     pub image_origins: String,
+    /// `{isolatedUiOrigin}`: the isolated origin, or `None` while isolated UI is off, which fills
+    /// [`NONE_SOURCE`].
+    pub isolated_ui_origin: Option<String>,
 }
 
 impl Fills {
-    /// `text` with `{issuerOrigin}` and `{imageOrigins}` filled; `{scriptHashes}` is kept.
-    fn fill(&self, text: &str) -> String {
+    /// `text` with `{issuerOrigin}` and `{imageOrigins}` filled, and `{isolatedUiOrigin}` filled
+    /// with `isolated` (never empty); `{scriptHashes}` is kept.
+    fn fill(&self, text: &str, isolated: &str) -> String {
         let text = fill(text, ISSUER_ORIGIN, &self.issuer_origin);
-        fill(&text, IMAGE_ORIGINS, &self.image_origins)
+        let text = fill(&text, IMAGE_ORIGINS, &self.image_origins);
+        fill(&text, ISOLATED_UI_ORIGIN, isolated)
+    }
+
+    /// The fill of `{isolatedUiOrigin}` in an upstream's answer.
+    fn isolated(&self) -> &str {
+        self.isolated_ui_origin
+            .as_deref()
+            .filter(|origin| !origin.is_empty())
+            .unwrap_or(NONE_SOURCE)
     }
 }
 
 /// The parsed profiles.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Profiles {
-    /// Each profile's headers, `{issuerOrigin}` filled and `{scriptHashes}` filled with nothing.
+    /// Each profile's headers for the edge's own replies: `{issuerOrigin}` and `{imageOrigins}`
+    /// filled, `{scriptHashes}` filled with nothing and `{isolatedUiOrigin}` with `'none'`.
     headers: BTreeMap<String, Vec<(HeaderName, HeaderValue)>>,
-    /// Each profile's headers whose value holds `{scriptHashes}`, `{issuerOrigin}` filled.
+    /// Each profile's headers whose value an upstream's answer fills differently (it holds
+    /// `{scriptHashes}` or `{isolatedUiOrigin}`), every placeholder but `{scriptHashes}` filled.
     templates: BTreeMap<String, Vec<(HeaderName, String)>>,
+    /// The profiles whose templates hold `{scriptHashes}`.
+    hashed: BTreeSet<String>,
 }
 
 /// Every problem of a stored `edge.response-headers` value; empty when it is valid.
@@ -119,8 +148,9 @@ pub fn check(value: &Value) -> Vec<String> {
 }
 
 impl Profiles {
-    /// Parses the setting, filling `{issuerOrigin}` and `{imageOrigins}` from `fills`. A value
-    /// holding `{scriptHashes}` is also kept as a template for [`Profiles::script_hash_templates`].
+    /// Parses the setting, filling `{issuerOrigin}`, `{imageOrigins}` and `{isolatedUiOrigin}`
+    /// from `fills`. A value holding `{scriptHashes}` or `{isolatedUiOrigin}` is also kept as a
+    /// template for [`Profiles::upstream_templates`].
     pub fn parse(value: &Value, fills: &Fills) -> Result<Self, Vec<String>> {
         let problems = check(value);
         if !problems.is_empty() {
@@ -131,12 +161,21 @@ impl Profiles {
             let mut list = Vec::new();
             let mut templates = Vec::new();
             for (name, value) in headers.as_object().into_iter().flatten() {
-                let text = fills.fill(value.as_str().unwrap_or_default());
+                let raw = value.as_str().unwrap_or_default();
+                let reply = fill_script_hashes(&fills.fill(raw, NONE_SOURCE), "");
+                let upstream = fills.fill(raw, fills.isolated());
                 let header_name = HeaderName::from_bytes(name.as_bytes());
-                match (&header_name, HeaderValue::from_str(&fill_script_hashes(&text, ""))) {
-                    (Ok(header_name), Ok(value)) => {
-                        if text.contains(SCRIPT_HASHES) {
-                            templates.push((header_name.clone(), text));
+                match (
+                    &header_name,
+                    HeaderValue::from_str(&reply),
+                    HeaderValue::from_str(&fill_script_hashes(&upstream, "")),
+                ) {
+                    (Ok(header_name), Ok(value), Ok(_)) => {
+                        if raw.contains(SCRIPT_HASHES) {
+                            profiles.hashed.insert(profile.clone());
+                        }
+                        if raw.contains(SCRIPT_HASHES) || raw.contains(ISOLATED_UI_ORIGIN) {
+                            templates.push((header_name.clone(), upstream));
                         }
                         list.push((header_name.clone(), value));
                     }
@@ -162,16 +201,30 @@ impl Profiles {
         self.headers.get(DEFAULT_PROFILE).map_or(&[], Vec::as_slice)
     }
 
-    /// The headers of `profile` whose value holds `{scriptHashes}`, as templates for
+    /// The headers of `profile` that an upstream's answer fills differently from the edge's own
+    /// replies (their value holds `{scriptHashes}` or `{isolatedUiOrigin}`), as templates for
     /// [`fill_script_hashes`]; empty when the profile has none. An unknown profile answers the
     /// [`DEFAULT_PROFILE`]'s, as [`Profiles::headers`] does.
-    pub fn script_hash_templates(&self, profile: &str) -> &[(HeaderName, String)] {
-        let profile = if self.headers.contains_key(profile) {
+    pub fn upstream_templates(&self, profile: &str) -> &[(HeaderName, String)] {
+        self.templates.get(self.known(profile)).map_or(&[], Vec::as_slice)
+    }
+
+    /// Whether `profile` (or the [`DEFAULT_PROFILE`] it falls back to) holds `{scriptHashes}`.
+    pub fn has_script_hashes(&self, profile: &str) -> bool {
+        self.hashed.contains(self.known(profile))
+    }
+
+    /// Whether the parsed value holds `profile` itself (no fallback).
+    pub fn contains(&self, profile: &str) -> bool {
+        self.headers.contains_key(profile)
+    }
+
+    fn known<'a>(&self, profile: &'a str) -> &'a str {
+        if self.headers.contains_key(profile) {
             profile
         } else {
             DEFAULT_PROFILE
-        };
-        self.templates.get(profile).map_or(&[], Vec::as_slice)
+        }
     }
 
     /// Sets the headers of `profile` on `headers`, replacing any value already there;
@@ -294,6 +347,7 @@ mod tests {
         Fills {
             issuer_origin: "https://auth.example.test".into(),
             image_origins: String::new(),
+            isolated_ui_origin: None,
         }
     }
 
@@ -525,6 +579,7 @@ mod tests {
         let fills = Fills {
             issuer_origin: "https://auth.example.test".into(),
             image_origins: "https://images.example.test https://tiles.example.test:8443".into(),
+            isolated_ui_origin: None,
         };
         let profiles = Profiles::parse(&value, &fills).unwrap();
         assert_eq!(
@@ -543,7 +598,7 @@ mod tests {
         );
         assert_eq!(header(&profiles, "x-end"), "img-src 'self'");
         // A filled value is not a template: {scriptHashes} templates are unaffected.
-        assert!(profiles.script_hash_templates("shell").is_empty());
+        assert!(profiles.upstream_templates("shell").is_empty());
     }
 
     fn hash(c: char) -> String {
@@ -567,7 +622,7 @@ mod tests {
     #[test]
     fn seeded_shell_csp_holds_script_hashes() {
         let profiles = Profiles::parse(&seeded(), &issuer_only()).unwrap();
-        let templates = profiles.script_hash_templates("shell");
+        let templates = profiles.upstream_templates("shell");
         assert_eq!(templates.len(), 1);
         assert_eq!(templates[0].0, "content-security-policy");
         assert!(
@@ -598,8 +653,8 @@ mod tests {
         assert!(!csp.contains("'unsafe-eval'"));
         assert!(csp.contains("require-trusted-types-for 'script'"));
         assert!(csp.contains("trusted-types default"));
-        assert!(profiles.script_hash_templates("api").is_empty());
-        assert!(profiles.script_hash_templates("unknown").is_empty());
+        assert!(profiles.upstream_templates("api").is_empty());
+        assert!(profiles.upstream_templates("unknown").is_empty());
     }
 
     #[test]
@@ -698,7 +753,8 @@ mod tests {
         for profile in ["shell", "api"] {
             let mut edits = crate::pipeline::ResponseEdits {
                 profile: profile.into(),
-                script_hash_templates: profiles.script_hash_templates(profile).to_vec(),
+                upstream_templates: profiles.upstream_templates(profile).to_vec(),
+                script_hashes: profiles.has_script_hashes(profile),
                 ..Default::default()
             };
             profiles.apply(profile, &mut edits.set);
@@ -728,5 +784,213 @@ mod tests {
     fn unknown_profile_falls_back_to_api() {
         let profiles = Profiles::parse(&seeded(), &issuer_only()).unwrap();
         assert_eq!(profiles.headers("unknown"), profiles.headers("api"));
+    }
+
+    // Isolated module UI (kn-dev spec p4/14 C6, C8).
+
+    fn with_isolated(origin: Option<&str>) -> Fills {
+        Fills {
+            isolated_ui_origin: origin.map(str::to_owned),
+            ..issuer_only()
+        }
+    }
+
+    fn header_of(list: &[(HeaderName, HeaderValue)], name: &str) -> String {
+        list.iter()
+            .find(|(n, _)| n == name)
+            .map(|(_, v)| v.to_str().unwrap().to_owned())
+            .unwrap()
+    }
+
+    /// The edits of an upstream answer on a route of `profile`.
+    fn upstream_edits(profiles: &Profiles, profile: &str, upstream: &HeaderMap) -> HeaderMap {
+        let mut edits = crate::pipeline::ResponseEdits {
+            profile: profile.into(),
+            upstream_templates: profiles.upstream_templates(profile).to_vec(),
+            script_hashes: profiles.has_script_hashes(profile),
+            ..Default::default()
+        };
+        profiles.apply(profile, &mut edits.set);
+        let mut response = upstream.clone();
+        edits.apply(&mut response);
+        response
+    }
+
+    fn directive<'a>(csp: &'a str, name: &str) -> Option<&'a str> {
+        csp.split(';')
+            .map(str::trim)
+            .find(|d| d.split_whitespace().next() == Some(name))
+    }
+
+    #[test]
+    fn isolated_ui_profile_is_seeded() {
+        let seeded = seeded();
+        let profile = seeded[ISOLATED_UI_PROFILE].as_object().unwrap();
+        assert_eq!(
+            profile["Content-Security-Policy"],
+            "sandbox allow-scripts; default-src 'none'; script-src 'self' {scriptHashes}; \
+             style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; \
+             connect-src 'none'; frame-src 'none'; worker-src 'none'; manifest-src 'none'; \
+             object-src 'none'; form-action 'none'; base-uri 'none'"
+        );
+        assert_eq!(profile["X-Content-Type-Options"], "nosniff");
+        assert_eq!(profile["Referrer-Policy"], "no-referrer");
+        assert_eq!(
+            profile["Permissions-Policy"],
+            "camera=(), microphone=(), geolocation=(), payment=(), usb=(), serial=(), hid=(), \
+             bluetooth=(), display-capture=(), clipboard-read=(), clipboard-write=()"
+        );
+        // Every feature the `api` profile denies is denied here too.
+        for feature in seeded["api"]["Permissions-Policy"].as_str().unwrap().split(", ") {
+            assert!(
+                profile["Permissions-Policy"].as_str().unwrap().contains(feature),
+                "{feature}"
+            );
+        }
+        assert_eq!(profile["Cross-Origin-Resource-Policy"], "cross-origin");
+        assert_eq!(
+            profile["Strict-Transport-Security"],
+            seeded["api"]["Strict-Transport-Security"]
+        );
+        assert_eq!(profile.len(), 6);
+        // No framing restriction (D9) and no CORS name: core sets `Access-Control-Allow-Origin`.
+        assert!(profile.keys().all(|name| {
+            let lower = name.to_ascii_lowercase();
+            lower != "x-frame-options" && !lower.starts_with("access-control-")
+        }));
+        assert!(check(&seeded).is_empty());
+        let profiles = Profiles::parse(&seeded, &with_isolated(Some("https://modules.example.test"))).unwrap();
+        assert!(profiles.contains(ISOLATED_UI_PROFILE));
+        // The edge's own replies there carry the profile without a hash.
+        let csp = header_of(profiles.headers(ISOLATED_UI_PROFILE), "content-security-policy");
+        assert_eq!(directive(&csp, "script-src"), Some("script-src 'self'"));
+        assert_eq!(directive(&csp, "connect-src"), Some("connect-src 'none'"));
+    }
+
+    #[test]
+    fn script_hashes_fill_isolated_ui() {
+        let profiles = Profiles::parse(&seeded(), &with_isolated(Some("https://modules.example.test"))).unwrap();
+        assert!(profiles.has_script_hashes(ISOLATED_UI_PROFILE));
+        let filled = upstream_edits(&profiles, ISOLATED_UI_PROFILE, &upstream(&hash('a')));
+        let csp = filled["content-security-policy"].to_str().unwrap();
+        assert_eq!(
+            directive(csp, "script-src").unwrap(),
+            format!("script-src 'self' {}", hash('a'))
+        );
+        assert!(csp.starts_with("sandbox allow-scripts; default-src 'none';"));
+        assert!(filled.keys().all(|n| !n.as_str().starts_with("kn-")));
+        // Without the header, or with a broken one, the frame runs no inline script.
+        for upstream_headers in [HeaderMap::new(), upstream("'unsafe-inline'")] {
+            let filled = upstream_edits(&profiles, ISOLATED_UI_PROFILE, &upstream_headers);
+            let csp = filled["content-security-policy"].to_str().unwrap();
+            assert_eq!(directive(csp, "script-src"), Some("script-src 'self'"));
+        }
+    }
+
+    #[test]
+    fn isolated_ui_origin_fills_frame_src() {
+        let seeded = seeded();
+        let shell = seeded["shell"]["Content-Security-Policy"].as_str().unwrap();
+        assert!(
+            shell.contains("connect-src 'self' {issuerOrigin}; frame-src {isolatedUiOrigin};"),
+            "{shell}"
+        );
+        for origin in ["https://modules.example.test", "http://module-ui.localhost:8080"] {
+            let profiles = Profiles::parse(&seeded, &with_isolated(Some(origin))).unwrap();
+            for upstream_headers in [HeaderMap::new(), upstream(&hash('b'))] {
+                let filled = upstream_edits(&profiles, "shell", &upstream_headers);
+                let csp = filled["content-security-policy"].to_str().unwrap();
+                assert_eq!(directive(csp, "frame-src").unwrap(), format!("frame-src {origin}"));
+                // The shell runs and fetches nothing from it.
+                assert!(!directive(csp, "script-src").unwrap().contains(origin));
+                assert!(!directive(csp, "connect-src").unwrap().contains(origin));
+            }
+        }
+        // A value without {scriptHashes} is a template too: the origin is the upstream's alone.
+        let value =
+            json!({ "shell": { "Content-Security-Policy": "default-src 'self'; frame-src {isolatedUiOrigin}" }});
+        let profiles = Profiles::parse(&value, &with_isolated(Some("https://modules.example.test"))).unwrap();
+        assert!(!profiles.has_script_hashes("shell"));
+        let filled = upstream_edits(&profiles, "shell", &HeaderMap::new());
+        assert_eq!(
+            filled["content-security-policy"],
+            "default-src 'self'; frame-src https://modules.example.test"
+        );
+    }
+
+    #[test]
+    fn frame_src_none_when_unset_or_refused() {
+        for fills in [with_isolated(None), with_isolated(Some(""))] {
+            let profiles = Profiles::parse(&seeded(), &fills).unwrap();
+            let filled = upstream_edits(&profiles, "shell", &upstream(&hash('a')));
+            let csp = filled["content-security-policy"].to_str().unwrap();
+            assert_eq!(directive(csp, "frame-src"), Some("frame-src 'none'"));
+            // Never empty: the directive does not fall back to `default-src`.
+            assert!(!csp.contains("frame-src;") && !csp.contains("frame-src ;"));
+        }
+    }
+
+    #[tokio::test]
+    async fn frame_src_none_when_refused_through_the_settings() {
+        // A value equal to the issuer's origin is refused, so the shell frames nothing.
+        let builder = testing::EdgeBuilder::new();
+        builder
+            .layers
+            .set_platform_value(settings::ISOLATED_UI_ORIGIN, json!("https://auth.example.test"));
+        let edge = builder.build_loaded().await;
+        let decision = edge
+            .decide(
+                &testing::head("GET", "/acme/dashboard", &[]),
+                crate::pipeline::Phase::Ready,
+            )
+            .await;
+        let crate::pipeline::Decision::Forward(plan) = decision else {
+            panic!("not forwarded");
+        };
+        let mut response = HeaderMap::new();
+        plan.response.apply(&mut response);
+        let csp = response["content-security-policy"].to_str().unwrap();
+        assert_eq!(directive(csp, "frame-src"), Some("frame-src 'none'"));
+    }
+
+    #[test]
+    fn edge_replies_frame_src_none() {
+        let profiles = Profiles::parse(&seeded(), &with_isolated(Some("https://modules.example.test"))).unwrap();
+        let csp = header_of(profiles.headers("shell"), "content-security-policy");
+        assert_eq!(directive(&csp, "frame-src"), Some("frame-src 'none'"));
+        assert!(!csp.contains("modules.example.test"));
+        let mut reply = HeaderMap::new();
+        profiles.apply("shell", &mut reply);
+        assert_eq!(
+            directive(reply["content-security-policy"].to_str().unwrap(), "frame-src"),
+            Some("frame-src 'none'")
+        );
+    }
+
+    #[test]
+    fn isolated_ui_origin_is_a_known_placeholder() {
+        assert!(PLACEHOLDERS.contains(&ISOLATED_UI_ORIGIN));
+        assert!(check(&json!({ "shell": { "Content-Security-Policy": "frame-src {isolatedUiOrigin}" }})).is_empty());
+        for text in [
+            "{isolateduiorigin}",
+            "{isolatedUiOrigin",
+            "{{isolatedUiOrigin}}",
+            "{isolatedUi{scriptHashes}Origin}",
+        ] {
+            let value = json!({ "shell": { "Content-Security-Policy": text } });
+            assert!(!check(&value).is_empty(), "{text}");
+        }
+        let schema = settings::definitions()
+            .into_iter()
+            .find(|d| d.key == settings::RESPONSE_HEADERS)
+            .unwrap()
+            .schema;
+        let pattern = schema
+            .pointer("/additionalProperties/additionalProperties/pattern")
+            .and_then(Value::as_str)
+            .unwrap();
+        let re = regex::Regex::new(pattern).unwrap();
+        assert!(re.is_match("frame-src {isolatedUiOrigin}; connect-src {issuerOrigin}"));
+        assert!(!re.is_match("frame-src {isolateduiorigin}"));
     }
 }

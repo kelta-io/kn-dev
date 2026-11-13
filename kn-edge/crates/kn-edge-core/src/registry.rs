@@ -695,6 +695,7 @@ mod tests {
             "core.api.tenants Root tenant=true /api/tenants GET,HEAD -> kn-core Optional api",
             "core.api.tenants.one Root tenant=true /api/tenants/* GET,HEAD -> kn-core Optional api",
             "core.modules.routes Root tenant=true /modules/** * -> ModuleRoutes Public api",
+            "core.ui.isolated IsolatedUi tenant=true /module-ui/** GET,HEAD -> kn-core Public isolated-ui",
             "edge.actuator Root tenant=false /actuator/** * -> NotFound Public api",
             "edge.api Root tenant=false /api/** * -> NotFound Public api",
             "edge.internal Root tenant=false /internal/** * -> NotFound Public api",

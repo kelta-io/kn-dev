@@ -4,9 +4,10 @@ Shared rules for every `kn-*` repo: [`kn-dev/CLAUDE.md`](https://github.com/kelt
 Read it first. This file adds what is specific to this repo. The slice spec is
 [`kn-dev/specs/p1/10-edge.md`](https://github.com/kelta-io/kn-dev/blob/main/specs/p1/10-edge.md).
 
-**Security repo** (shared rule 10). CODEOWNERS applies to every path. Craig's temporary Phase 2
-exception permits merging after every required check is green; the PR body identifies security
-paths. Restore the ordinary human-review/auto-merge restriction when the Phase 2 gate passes.
+**Security repo** (shared rule 10). CODEOWNERS applies to every path. Craig's Phase 4 exception
+(kn-dev `CLAUDE.md` rule 10) permits merging by squash auto-merge after every required check is
+green; the PR body identifies security paths. Restore the ordinary human-review/auto-merge
+restriction when the Phase 4 gate passes.
 
 ## Package map
 
@@ -27,7 +28,7 @@ paths. Restore the ordinary human-review/auto-merge restriction when the Phase 2
 | `admission` | rate admission (kn-dev spec p2/18): the context supervisor, sequences, the deny memo, the five-echo reply check and the rate headers; [`docs/operations.md`](docs/operations.md) → Rate admission | kn-dev p2/18 |
 | `guest` | guest admission's budgets (kn-dev spec p2/25): the strict `quota.guest-*` reads, the per-tenant in-flight slots, and `GuestLedger`, implemented by `admission::LedgerGuests`; [`docs/operations.md`](docs/operations.md) → Guest admission | kn-dev p2/25 → Budget |
 | `principal`, `authz` | steps 11–12: the principal cache and its invalidations; the Cedar route check (`kn_routes::policies`) in the context `{amr}` (`oidc`, `pat`, `service` for a module's service principal, or `none` for a guest; `Policies::check_as`); a route tagged `session-only` (kn-dev spec p3/05 C11: the platform credentials) answers only `oidc`, by the seeded policy `pat-no-session-only`, and a route tagged `credential-issuance` only `oidc` too, by `pat-no-credential-issuance` (`amr != "oidc"`, kn-dev spec p4/02 C18) | Principal; Route check |
-| `assertion`, `headers`, `errors` | step 13's `Kn-Assertion` (ES256, kid = RFC 7638 thumbprint; `amr` `oidc`, `pat` or `service`, from the credential; `cip` the resolved client address, canonical, on every assertion, kn-dev p2/11 C16; on a `ws` or `sse` route also `cexp`/`cjti`, the token's `exp`/`jti`, kn-dev p2/02 E10, p4/06 C10); step 14's response-header profiles, their placeholders `{issuerOrigin}` and `{scriptHashes}`, the response's `Kn-*` strip; the error document (kn-sdk-rust `kn-jsonapi`) and its media type | Forwarding; Responses; kn-dev p2/09a |
+| `assertion`, `headers`, `errors` | step 13's `Kn-Assertion` (ES256, kid = RFC 7638 thumbprint; `amr` `oidc`, `pat` or `service`, from the credential; `cip` the resolved client address, canonical, on every assertion, kn-dev p2/11 C16; on a `ws` or `sse` route also `cexp`/`cjti`, the token's `exp`/`jti`, kn-dev p2/02 E10, p4/06 C10); step 14's response-header profiles, their placeholders `{issuerOrigin}`, `{imageOrigins}`, `{scriptHashes}` and `{isolatedUiOrigin}` (kn-dev p4/14 C8: the isolated origin or `'none'`, never empty; the edge's own replies always `'none'`), the response's `Kn-*` strip and, off `cors: upstream` routes, the upstream's `Access-Control-Allow-Origin`; the error document (kn-sdk-rust `kn-jsonapi`) and its media type | Forwarding; Responses; kn-dev p2/09a |
 | `settings`, `clients`, `cache`, `audit`, `metrics` | the `edge.*` definitions and typed readers; core's and kn-identity's internal clients; the TTL cache; security events; meters | Settings; Internal calls; Observability |
 | `audit::coalesce`, `audit::reporter` | `access.denied` (kn-dev spec p2/11): the volatile windows (first and closed events, a window opens only with a buffer slot; `authMethod` `jwt`, `pat` or `service`); the buffer, the `audit reports` task and the shutdown flush to `POST /internal/audit-events` (retry once, drop new); [`docs/operations.md`](docs/operations.md) → Audit reports | kn-dev p2/11 → Edge reports, Coalescing |
 | `crates/kn-edge-core/package/` | the kn-edge system package: `routes.json`, `route-policies.cedar`, `platform/setting-definitions.json` (compiled in as the settings fallback). The protocol copy is kn-protocol `packages/system-modules/kn-edge/`; change both together | Route registry contract; Settings |
@@ -331,6 +332,31 @@ kn-dev spec p4/06 C8–C12; [`docs/routes.md`](docs/routes.md) → Module routes
 - Tests: `testing::module_routes()` and `FakeCore::set_module_routes`;
   `routing::tests` (the match), `pipeline::tests` (each step), `tenant_policies::tests` (the
   member), `proxy_it::module_sse_route_streams_under_the_module_profile`.
+
+## P4/14 the isolated host
+
+kn-dev spec p4/14 C2, C3, C6, C8; [`docs/operations.md`](docs/operations.md) → The isolated host.
+
+- `settings::isolated_host` parses `edge.isolated-ui.origin` (the issuer base's URL rule, no path)
+  and refuses one equal to the issuer's origin or host or to `platform.public-base-url`'s origin
+  (`PREFIXES` reads that one kn-core key). `Parsed.isolated` is `None` (isolated UI off) for an
+  empty or refused value, or when the effective `edge.response-headers` has no `isolated-ui`
+  profile; a refusal logs its reason, never the value, once per settings snapshot.
+- `Edge::decide`, right after step 4: a request whose normalized `Host` is the isolated host loses
+  `Authorization` and `Cookie`, answers in the `isolated-ui` profile, and any method but
+  `GET`/`HEAD` is `405`. `routing::locate(.., on_isolated_host, ..)` gives it only `/robots.txt`
+  (root, tenantless) or `Base::IsolatedUi` tenant routes; after the find, any other match is `404`.
+  On every other host `/{slug}/module-ui` and below is `Scope::NotFound` in `locate`.
+- `headers::Fills::isolated_ui_origin` fills `{isolatedUiOrigin}`; `Profiles::upstream_templates`
+  holds every value an upstream's answer fills differently from an edge reply (`{scriptHashes}` or
+  `{isolatedUiOrigin}`), and `has_script_hashes` drives the unused-hash warning.
+  `ResponseEdits.upstream_allow_origin` (`route.cors == Cors::Upstream`) keeps an upstream's
+  `Access-Control-Allow-Origin`; every other route removes it.
+- Tests: `settings::tests::isolated_*`, `routing::tests::isolated_*`, `::module_ui_paths_*`,
+  `::no_isolated_host_when_unset`, `::cookies_and_authorization_dropped_on_the_isolated_host`,
+  `::upstream_allow_origin_passes_only_on_isolated_ui_routes`, `headers::tests::isolated_*`,
+  `::script_hashes_fill_isolated_ui`, `::frame_src_none_*`, `::edge_replies_frame_src_none`;
+  `testing::route_feed` carries `core.ui.isolated`.
 
 ## P2/25 guest admission
 

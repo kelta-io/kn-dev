@@ -20,7 +20,8 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use http::header::{
-    AUTHORIZATION, CONNECTION, CONTENT_LENGTH, CONTENT_TYPE, COOKIE, HOST, HeaderName, ORIGIN, USER_AGENT,
+    ACCESS_CONTROL_ALLOW_ORIGIN, AUTHORIZATION, CONNECTION, CONTENT_LENGTH, CONTENT_TYPE, COOKIE, HOST, HeaderName,
+    ORIGIN, USER_AGENT,
 };
 use http::{HeaderMap, HeaderValue, StatusCode, Version};
 use jiff::Timestamp;
@@ -44,7 +45,7 @@ use crate::cors::{self, CorsOutcome};
 use crate::credential::Offered;
 use crate::errors::{EdgeError, answers_json_api, is_api_target, render};
 use crate::guest::{self, Budget, GuestDebit, GuestLedger, GuestSlot, GuestSlots, LedgerAnswer};
-use crate::headers::{self, DEFAULT_PROFILE};
+use crate::headers::{self, DEFAULT_PROFILE, ISOLATED_UI_PROFILE};
 use crate::jwks::Jwks;
 use crate::jwt::{self, AuthMethod, Expected, Refusal};
 pub use crate::limits::UpstreamTimeouts;
@@ -152,8 +153,15 @@ pub struct ResponseEdits {
     pub append: HeaderMap,
     /// The route's response-header profile.
     pub profile: String,
-    /// The profile's headers whose value holds `{scriptHashes}`, filled per response.
-    pub script_hash_templates: Vec<(HeaderName, String)>,
+    /// The profile's headers whose value holds `{scriptHashes}` or `{isolatedUiOrigin}`, filled
+    /// per response ([`crate::headers::Profiles::upstream_templates`]).
+    pub upstream_templates: Vec<(HeaderName, String)>,
+    /// Whether the profile holds `{scriptHashes}` (else an upstream `Kn-Script-Hashes` warns).
+    pub script_hashes: bool,
+    /// Keep the upstream's `Access-Control-Allow-Origin`: a `cors: upstream` route (kn-identity's,
+    /// and the isolated host's `core.ui.isolated`, kn-dev spec p4/14 C3, C6). On every other route
+    /// CORS is the edge's own, and an upstream's `Access-Control-Allow-Origin` is removed.
+    pub upstream_allow_origin: bool,
 }
 
 impl ResponseEdits {
@@ -166,14 +174,20 @@ impl ResponseEdits {
             set: self.set.clone(),
             append: self.append.clone(),
             profile: self.profile.clone(),
-            script_hash_templates: Vec::new(),
+            upstream_templates: Vec::new(),
+            script_hashes: self.script_hashes,
+            upstream_allow_origin: self.upstream_allow_origin,
         };
-        if self.script_hash_templates.is_empty() {
-            headers::warn_unused_script_hashes(&self.profile, upstream);
-            return edits;
+        if !self.upstream_allow_origin && upstream.contains_key(ACCESS_CONTROL_ALLOW_ORIGIN) {
+            edits.remove.push(ACCESS_CONTROL_ALLOW_ORIGIN);
         }
-        let hashes = headers::script_hashes(&self.profile, upstream);
-        for (name, template) in &self.script_hash_templates {
+        let hashes = if self.script_hashes {
+            headers::script_hashes(&self.profile, upstream)
+        } else {
+            headers::warn_unused_script_hashes(&self.profile, upstream);
+            String::new()
+        };
+        for (name, template) in &self.upstream_templates {
             if let Ok(value) = HeaderValue::from_str(&headers::fill_script_hashes(template, &hashes)) {
                 edits.set.insert(name.clone(), value);
             }
@@ -1015,9 +1029,34 @@ impl Edge {
             &head.headers,
             client_ip::is_trusted(&parsed.trusted_proxies, connection),
         );
+        // The isolated host (kn-dev spec p4/14 C3): no credential is ever read there, and every
+        // edge answer is in the `isolated-ui` profile.
+        let host = headers
+            .get(HOST)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| routing::normalize_host(v, scheme));
+        let on_isolated_host = parsed
+            .isolated
+            .as_ref()
+            .is_some_and(|isolated| host.as_deref() == Some(isolated.host.as_str()));
+        if on_isolated_host {
+            headers.remove(AUTHORIZATION);
+            headers.remove(COOKIE);
+            ISOLATED_UI_PROFILE.clone_into(&mut answer.profile);
+        }
 
         // 5. Method, path hygiene, header bytes.
-        let Some(method) = Method::parse(&head.method) else {
+        let parsed_method = Method::parse(&head.method);
+        if on_isolated_host && !matches!(parsed_method, Some(Method::Get | Method::Head)) {
+            return self.refuse(
+                &answer,
+                &EdgeError::MethodNotAllowed {
+                    method: head.method.clone(),
+                    allow: vec![Method::Get, Method::Head],
+                },
+            );
+        }
+        let Some(method) = parsed_method else {
             return self.refuse(
                 &answer,
                 &EdgeError::MethodNotAllowed {
@@ -1040,11 +1079,14 @@ impl Edge {
         }
 
         // 6. Base and tenant.
-        let host = headers
-            .get(HOST)
-            .and_then(|v| v.to_str().ok())
-            .and_then(|v| routing::normalize_host(v, scheme));
-        let location = routing::locate(&table, &self.inner.issuer, host.as_deref(), method, &path);
+        let location = routing::locate(
+            &table,
+            &self.inner.issuer,
+            host.as_deref(),
+            on_isolated_host,
+            method,
+            &path,
+        );
         answer.meta_path.clone_from(&location.meta_path);
         // The preauth bundle (spec p2/18, Admission item 1): after `locate` and an in-memory route
         // find, before `learn` and any tenant work. An unlimited policy makes no call.
@@ -1102,6 +1144,14 @@ impl Edge {
             }
             Found::NotFound => return self.refuse(&answer, &not_found),
         };
+        // On the isolated host only `isolated-ui` routes and `robots.txt` answer (kn-dev spec
+        // p4/14 C3); `locate` already allows nothing else, and this holds it whatever the table.
+        if on_isolated_host
+            && compiled.route.base != Base::IsolatedUi
+            && compiled.route.target != Target::Handler(Handler::Robots)
+        {
+            return self.refuse(&answer, &not_found);
+        }
         // 7 (module routes, kn-dev spec p4/06 C9): a request that matches the `module-routes`
         // handler is decided against the tenant document's `moduleRoutes`, and the matched derived
         // route is the route for every later step. A preflight keeps the platform route, whose
@@ -1304,7 +1354,7 @@ impl Edge {
         }
         let mut remove = stripped.removed;
         remove.extend([TRACEPARENT, TRACESTATE]);
-        if !route.forward_credentials {
+        if !route.forward_credentials || on_isolated_host {
             remove.extend([AUTHORIZATION, COOKIE]);
         }
         if route.kind == Kind::Ws {
@@ -1316,7 +1366,9 @@ impl Edge {
         remove.dedup();
         let mut response = ResponseEdits {
             profile: route.response_headers.clone(),
-            script_hash_templates: parsed.profiles.script_hash_templates(&route.response_headers).to_vec(),
+            upstream_templates: parsed.profiles.upstream_templates(&route.response_headers).to_vec(),
+            script_hashes: parsed.profiles.has_script_hashes(&route.response_headers),
+            upstream_allow_origin: route.cors == Cors::Upstream,
             ..ResponseEdits::default()
         };
         parsed.profiles.apply(&route.response_headers, &mut response.set);
