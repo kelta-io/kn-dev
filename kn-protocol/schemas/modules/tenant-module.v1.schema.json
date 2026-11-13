@@ -226,6 +226,7 @@
         "settings",
         "resolvedSettings",
         "health",
+        "deadLetters",
         "installedAt",
         "upgradedAt",
         "updatedAt"
@@ -253,6 +254,7 @@
         "settings": { "type": "object", "description": "The install's own setting values by key (kn-dev spec p4/04 C20; default `{}`), each valid against its definition in the version's `module-settings.json`. Writable (`PATCH`): a write replaces the whole object." },
         "resolvedSettings": { "type": "object", "description": "Each definition's default overlaid by the install's value: the `settings` object every action, job and wasm call carries (spec p4/04 C21). Read-only." },
         "health": { "$ref": "#/$defs/health" },
+        "deadLetters": { "type": "integer", "minimum": 0, "description": "How many of the install's event deliveries are dead letters (kn-dev spec p4/05 C17): `tenant-module-dead-letters` rows with `filter[tenantModule]` of this install. Read-only." },
         "installedAt": { "type": "string", "format": "date-time" },
         "upgradedAt": { "type": ["string", "null"], "format": "date-time", "description": "The newest upgrade's commit; null before one." },
         "updatedAt": { "type": "string", "format": "date-time" }
@@ -316,6 +318,7 @@
         "settings": { "region": "us" },
         "resolvedSettings": { "region": "us", "batch.size": 50 },
         "health": { "state": "ok", "consecutiveFailures": 0, "lastFailure": null, "since": null, "retryAt": null },
+        "deadLetters": 0,
         "installedAt": "2026-11-11T12:00:00Z",
         "upgradedAt": "2026-11-12T09:30:00Z",
         "updatedAt": "2026-11-12T09:30:02Z"
@@ -350,6 +353,7 @@
         "settings": {},
         "resolvedSettings": {},
         "health": { "state": "ok", "consecutiveFailures": 0, "lastFailure": null, "since": null, "retryAt": null },
+        "deadLetters": 0,
         "installedAt": "2026-11-11T12:00:00Z",
         "upgradedAt": null,
         "updatedAt": "2026-11-11T12:00:03Z"

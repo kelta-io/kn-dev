@@ -334,6 +334,59 @@ paths:
           description: Transient; the job type's retry decides. A timeout and a connection failure are retried the same way.
         default:
           description: '`202`, any other `2xx` and a malformed `200` fail the run `HANDLER_FAILED` (`MODULE_ANSWER_INVALID`).'
+  /events/{key}:
+    post:
+      operationId: deliverEvent
+      summary: One event, for one of the module's subscriptions.
+      description: |
+        Kn-dev spec p4/05 C11–C14, Annex A. Each event an `http` subscription takes is sent here
+        once per install, after the write or the publish committed, never inside it. The body is
+        `schemas/modules/event-delivery.v1.schema.json`: the record as the install's principal
+        reads it at the attempt for a record entry, the payload for any other. There is no
+        `caller`. `Idempotency-Key` is the delivery id, the same on every attempt and on a replay
+        of its dead letter: delivery is at least once, so the module dedupes on it. Order is not
+        promised; `event.occurredAt` lets a module drop a stale delivery. The deadline is the
+        subscription's `timeoutMs`. An event the install's own principal caused is never sent.
+      security:
+      - platformAssertion: []
+      parameters:
+      - name: key
+        in: path
+        required: true
+        schema:
+          $ref: ../schemas/module/manifest.v2.schema.json#/$defs/key
+      - name: Idempotency-Key
+        in: header
+        required: true
+        description: The body's `deliveryId`; the same on every attempt. Bound by the assertion's `idk` (M10).
+        schema:
+          type: string
+          format: uuid
+      - name: Kn-Access-Token
+        in: header
+        required: true
+        description: An access token of the install's service principal. Bound by the assertion's `ath` (M10).
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/modules/event-delivery.v1.schema.json
+      responses:
+        2XX:
+          description: The delivery is accepted. The body is not read.
+        '408':
+          description: Retried on the platform's backoff (`modules.events.backoff-seconds`).
+        '425':
+          description: Retried on the platform's backoff.
+        '429':
+          description: Retried on the platform's backoff.
+        5XX:
+          description: Retried on the platform's backoff, and counted against the install's breaker. A timeout and a connection failure are retried and counted the same way. After the last attempt the delivery is a dead letter.
+        default:
+          description: Any other status, a redirect included, refuses the delivery. It becomes a dead letter at once, which the tenant's admin can replay after a fix. Not counted against the breaker.
   /health:
     get:
       operationId: getHealth

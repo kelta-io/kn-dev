@@ -2078,6 +2078,20 @@
     {
       "server": "/{tenantSlug}",
       "method": "POST",
+      "path": "/api/module-events",
+      "operationId": "createModuleEvent",
+      "caller": "member",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 201,
+      "file": "openapi/core/module-events.yaml",
+      "noLocation": "Nonpersisted answer; the event goes to the stream through the outbox and has no GET, list or retained representation."
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
       "path": "/api/module-task-heartbeats",
       "operationId": "createModuleTaskHeartbeat",
       "caller": "member",
@@ -2302,6 +2316,75 @@
       "parameters": [],
       "success": 200,
       "file": "openapi/core/tenant-modules.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/tenant-module-dead-letter-replays",
+      "operationId": "createTenantModuleDeadLetterReplay",
+      "caller": "admin",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 201,
+      "file": "openapi/core/module-events.yaml",
+      "noLocation": "Nonpersisted replay; its fresh resource id has no GET, list or retained representation."
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/tenant-module-dead-letters",
+      "operationId": "listTenantModuleDeadLetters",
+      "caller": "admin",
+      "body": false,
+      "families": [
+        "fields",
+        "filter",
+        "page",
+        "sort"
+      ],
+      "familyParameters": [
+        "fields[{type}]",
+        "filter[subscription]",
+        "filter[tenantModule]",
+        "page[number]",
+        "page[size]",
+        "sort"
+      ],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/module-events.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/tenant-module-dead-letters/{id}",
+      "operationId": "getTenantModuleDeadLetter",
+      "caller": "admin",
+      "body": false,
+      "families": [
+        "fields"
+      ],
+      "familyParameters": [
+        "fields[{type}]"
+      ],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/module-events.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "DELETE",
+      "path": "/api/tenant-module-dead-letters/{id}",
+      "operationId": "deleteTenantModuleDeadLetter",
+      "caller": "admin",
+      "body": false,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 204,
+      "file": "openapi/core/module-events.yaml"
     },
     {
       "server": "/{tenantSlug}",

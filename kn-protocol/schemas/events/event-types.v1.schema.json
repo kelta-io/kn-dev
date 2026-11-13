@@ -46,6 +46,11 @@
             "type": "object",
             "description": "Audit entries only: the JSON Schema of the payload's `details` object. Every example's `details` validates against it, and each producer's details type is checked against it."
           },
+          "owner": {
+            "type": "string",
+            "pattern": "^module:[a-z][a-z0-9-]{1,62}$",
+            "description": "The module whose package added the row (kn-dev spec p4/05 C20): `module:<moduleId>`. Never set in this catalog, whose entries are the distribution's; a module's row is read-only to the tenant and only its install may publish it."
+          },
           "triggerable": {
             "type": "boolean",
             "default": false,

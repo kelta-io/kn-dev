@@ -559,6 +559,7 @@ export type ModuleManifest = {
   wasmComponents?: ModuleManifestWasmComponent[];
   actions?: ModuleManifestAction[];
   jobs?: ModuleManifestJob[];
+  /** The events the module is told about (kn-dev spec p4/05 C1). Keys are unique (`unique`). Each event an `http` subscription takes is one call `POST {baseUrl}/events/{key}` (`module/openapi.yaml`); a `native` one is stored, and its module consumes its streams itself (C5). */
   subscriptions?: ModuleManifestSubscription[];
   hooks?: ModuleManifestHook[];
   validators?: ModuleManifestValidator[];
@@ -2751,13 +2752,19 @@ export type ModuleManifestJob = {
   timeoutMs?: number;
 };
 
-/** Source: `schemas/module/manifest.v2.schema.json#/$defs/subscription`. */
+/**
+ * One subscription (kn-dev spec p4/05 C1–C3). `eventTypes` names entries of the tenant's `event-types` catalog or of the package: a record entry (`record.created`, `record.updated`, `record.deleted`), or a tenant-scope entry that reaches `KELTA_EVENTS` (a `triggerable` entry, or a module's own entry whether or not it is triggerable); any other name blocks the plan (`EVENT_TYPE_UNKNOWN`, `EVENT_TYPE_NOT_SUBSCRIBABLE`). `collections` is required when `eventTypes` holds a record entry and applies to the record entries only; without a record entry it must be absent (`MODULE_SUBSCRIPTION_INVALID`). The consent bounds it: the principal's object grants hold `read` on each collection (`SUBSCRIPTION_NOT_READABLE`), and its system grants hold an entry's `readPermission` (`SUBSCRIPTION_NOT_PERMITTED`).
+ *
+ * Source: `schemas/module/manifest.v2.schema.json#/$defs/subscription`.
+ */
 export type ModuleManifestSubscription = {
   key: ModuleManifestKey;
   runtime?: ModuleManifestRemoteRuntime;
+  /** One delivery attempt's deadline: sent as the body's `timeoutMs` and enforced by the platform. */
   timeoutMs?: number;
-  /** `event-types` names (slice p4/05). */
+  /** `event-types` names. */
   eventTypes: string[];
+  /** The collections whose record events the subscription takes. */
   collections?: ModuleManifestCollectionName[];
 };
 
@@ -3079,6 +3086,8 @@ export type TenantModuleAttributes = {
   /** Each definition's default overlaid by the install's value: the `settings` object every action, job and wasm call carries (spec p4/04 C21). Read-only. */
   resolvedSettings: Record<string, unknown>;
   health: TenantModuleHealth;
+  /** How many of the install's event deliveries are dead letters (kn-dev spec p4/05 C17): `tenant-module-dead-letters` rows with `filter[tenantModule]` of this install. Read-only. */
+  deadLetters: number;
   installedAt: string;
   /** The newest upgrade's commit; null before one. */
   upgradedAt: string | null;
@@ -3161,7 +3170,7 @@ export type TenantModulePlanRequest = {
 };
 
 /**
- * One blocker or warning (C5, Annex D); its code is in `errors.yaml` `findings`, or `codes` for `QUOTA_EXCEEDED` and `REFERENCE_UNRESOLVED`. A finding about the manifest has `pointer` into it (`/permissions/objects/0/collection`). A finding about a package row has `meta.type`, `meta.key` and `meta.file` (the package path, `records/fields.json`); a conflict adds `meta.owner` (`core`, `bundle:<name>`, `module:<id>`). Blocker codes: `CONSENT_EXCEEDS_CALLER` (`meta.grant`; caller-bound, C9: outside the digest), `PERMISSION_UNKNOWN`, `PERMISSION_NOT_GRANTABLE` (`meta.reason` `catalog` or `system-write`, with `meta.collections`), `SYSTEM_COLLECTION_WRITE`, `COLLECTION_UNKNOWN`, `FIELD_UNKNOWN`, `PACKAGE_TYPE_NOT_ALLOWED`, `MODULE_PACKAGE_CONFLICT`, `MODULE_PERMISSION_NOT_ALLOWED`, `MODULE_CAPABILITY_UNSUPPORTED`, `PORT_UNAVAILABLE`, `MODULE_DOWNGRADE_NOT_ALLOWED`, `MODULE_PORT_IN_USE` (`meta.dependants`), `QUOTA_EXCEEDED`, `REFERENCE_UNRESOLVED` and spec p4/11's `WASM_COMPONENT_INVALID`, `WASM_WORLD_UNSUPPORTED`, `WASM_WORLD_MISMATCH`, `WASM_IMPORT_NOT_ALLOWED`, `WASM_CAPABILITY_LIMIT`, `WASM_DECLARATION_INVALID`. Warning codes: `ADOPTED`, `KEPT_TENANT_EDIT` (`meta.pointers`, the item's pointers that differ), `KEPT_TENANT_DELETE`, `ORPHANED`, `CREDENTIAL_MISSING`, `PORT_UNAVAILABLE` (an optional port). Kn-dev spec p4/04 adds the blockers `MODULE_TOOL_MISSING`, `MODULE_TOOL_UNDECLARED`, `MODULE_TOOL_INVALID`, `MODULE_JOB_TYPE_MISSING`, `MODULE_JOB_TYPE_UNDECLARED`, `MODULE_JOB_TYPE_INVALID`, `MODULE_SCHEDULE_NOT_OWN`, `MODULE_SETTINGS_INVALID`, `MODULE_SETTING_VALUE_INVALID` (`meta.key`), `MODULE_CREDENTIAL_TYPE_INVALID` and `CREDENTIAL_TYPE_UNKNOWN`, and the warning `CREDENTIAL_UNBOUND`. Later slices add their codes.
+ * One blocker or warning (C5, Annex D); its code is in `errors.yaml` `findings`, or `codes` for `QUOTA_EXCEEDED` and `REFERENCE_UNRESOLVED`. A finding about the manifest has `pointer` into it (`/permissions/objects/0/collection`). A finding about a package row has `meta.type`, `meta.key` and `meta.file` (the package path, `records/fields.json`); a conflict adds `meta.owner` (`core`, `bundle:<name>`, `module:<id>`). Blocker codes: `CONSENT_EXCEEDS_CALLER` (`meta.grant`; caller-bound, C9: outside the digest), `PERMISSION_UNKNOWN`, `PERMISSION_NOT_GRANTABLE` (`meta.reason` `catalog` or `system-write`, with `meta.collections`), `SYSTEM_COLLECTION_WRITE`, `COLLECTION_UNKNOWN`, `FIELD_UNKNOWN`, `PACKAGE_TYPE_NOT_ALLOWED`, `MODULE_PACKAGE_CONFLICT`, `MODULE_PERMISSION_NOT_ALLOWED`, `MODULE_CAPABILITY_UNSUPPORTED`, `PORT_UNAVAILABLE`, `MODULE_DOWNGRADE_NOT_ALLOWED`, `MODULE_PORT_IN_USE` (`meta.dependants`), `QUOTA_EXCEEDED`, `REFERENCE_UNRESOLVED` and spec p4/11's `WASM_COMPONENT_INVALID`, `WASM_WORLD_UNSUPPORTED`, `WASM_WORLD_MISMATCH`, `WASM_IMPORT_NOT_ALLOWED`, `WASM_CAPABILITY_LIMIT`, `WASM_DECLARATION_INVALID`. Warning codes: `ADOPTED`, `KEPT_TENANT_EDIT` (`meta.pointers`, the item's pointers that differ), `KEPT_TENANT_DELETE`, `ORPHANED`, `CREDENTIAL_MISSING`, `PORT_UNAVAILABLE` (an optional port). Kn-dev spec p4/04 adds the blockers `MODULE_TOOL_MISSING`, `MODULE_TOOL_UNDECLARED`, `MODULE_TOOL_INVALID`, `MODULE_JOB_TYPE_MISSING`, `MODULE_JOB_TYPE_UNDECLARED`, `MODULE_JOB_TYPE_INVALID`, `MODULE_SCHEDULE_NOT_OWN`, `MODULE_SETTINGS_INVALID`, `MODULE_SETTING_VALUE_INVALID` (`meta.key`), `MODULE_CREDENTIAL_TYPE_INVALID` and `CREDENTIAL_TYPE_UNKNOWN`, and the warning `CREDENTIAL_UNBOUND`. Kn-dev spec p4/05 adds the blockers `EVENT_TYPE_UNKNOWN`, `EVENT_TYPE_NOT_SUBSCRIBABLE` (both at `/subscriptions/<n>/eventTypes/<m>`), `SUBSCRIPTION_NOT_READABLE` and `COLLECTION_UNKNOWN` at `/subscriptions/<n>/collections/<m>`, `SUBSCRIPTION_NOT_PERMITTED`, `MODULE_SUBSCRIPTION_INVALID` (`meta.member`), `MODULE_EVENT_TYPE_INVALID` (`meta.file`, `meta.key`, `meta.member`) and `EVENT_TYPE_IN_USE` (`meta.key`, `meta.flows`), and lifts `MODULE_CAPABILITY_UNSUPPORTED` for `subscriptions`. Later slices add their codes.
  *
  * Source: `schemas/modules/tenant-module-plan.v1.schema.json#/$defs/finding`.
  */
@@ -3200,21 +3209,23 @@ export type TenantModulePlanFieldGrant = {
 };
 
 /**
- * One capability the install registers through a contributor (C10, C11): spec p4/11's wasm `hooks` and `validators` (with `collections`, `reads`, `writes`, `guestWritable` and `disclosure`), and kn-dev spec p4/04's `action` (C2: with `async`, `permission` and `timeoutMs`) and `job` (C15: with `timeoutMs`). Later slices add their kinds.
+ * One capability the install registers through a contributor (C10, C11): spec p4/11's wasm `hooks` and `validators` (with `collections`, `reads`, `writes`, `guestWritable` and `disclosure`), and kn-dev spec p4/04's `action` (C2: with `async`, `permission` and `timeoutMs`) and `job` (C15: with `timeoutMs`), and kn-dev spec p4/05's `subscription` (C3: with `eventTypes`, `collections` and `timeoutMs`; an upgrade that adds an event type or a collection widens). Later slices add their kinds.
  *
  * Source: `schemas/modules/tenant-module-plan.v1.schema.json#/$defs/capability`.
  */
 export type TenantModulePlanCapability = {
-  kind: "hook" | "validator" | "action" | "job";
+  kind: "hook" | "validator" | "action" | "job" | "subscription";
   key: ModuleManifestKey;
   runtime: "wasm" | "http" | "native";
   /** An action that declares `async`: it may answer `202` and complete a module task later (spec p4/04 C10). */
   async?: boolean;
   /** The permission a run's identity needs to call the action (spec p4/04 C7); null when every run may. */
   permission?: string | null;
-  /** An action's or a job's declared deadline. */
+  /** An action's, a job's or a subscription's declared deadline. */
   timeoutMs?: number;
-  /** `["*"]` for a capability bound to every user collection, ones added later included (spec p4/11 C3). */
+  /** A subscription's `event-types` names, in the manifest's order. */
+  eventTypes?: string[];
+  /** `["*"]` for a capability bound to every user collection, ones added later included (spec p4/11 C3). A subscription's record collections, `[]` when it names no record entry (kn-dev spec p4/05 C1). */
   collections?: ModuleManifestHookCollection[];
   /** A hook's events. */
   events?: ("beforeCreate" | "beforeUpdate" | "beforeDelete")[];
@@ -3226,7 +3237,7 @@ export type TenantModulePlanCapability = {
   guestWritable?: boolean;
   /** Spec p4/11's disclosure for a capability with `reads` ("This module's messages may include what it reads from: …"), and for `*` that it covers every user collection, including ones added later; null otherwise. */
   disclosure?: string | null;
-} & unknown & unknown & unknown;
+} & unknown & unknown & unknown & unknown;
 
 /**
  * One module route the install serves (kn-dev spec p4/06 C5, Annex B): an entry of the version's `module-routes.json`, registered by the routes contributor. The admin consents to each: its callers make the module act with the principal's grants.
@@ -3253,7 +3264,7 @@ export type TenantModulePlanRouteCapability = {
  *
  * Source: `schemas/modules/tenant-module-plan.v1.schema.json#/$defs/capabilityKind`.
  */
-export type TenantModulePlanCapabilityKind = "hook" | "validator" | "action" | "job" | "route";
+export type TenantModulePlanCapabilityKind = "hook" | "validator" | "action" | "job" | "route" | "subscription";
 
 /**
  * One module setting in a plan (spec p4/04 C20).
@@ -3345,6 +3356,8 @@ export type TenantModulePlanConsent = {
 export type TenantModulePlanItemReference = {
   type: string;
   key: string;
+  /** Only on an uninstall's `destructive` entry `{type: "tenant-module-dead-letters", key: <install id>}` (kn-dev spec p4/05 C19): how many dead letters of the install the apply deletes. */
+  count?: number;
 };
 
 /**
@@ -3408,7 +3421,7 @@ export type TenantModulePlanAttributes = {
   package: TenantModulePlanPackage;
   /** Spec p2/31 R21's access section. A package writes no grant row (C7), so an install's and an upgrade's are empty; an uninstall's lists the tenant's grant rows of the module's permissions that the removal deletes (C27). */
   access: unknown[];
-  /** Every step that loses tenant state (spec p2/31 R18): an apply needs `allowDestructive` (`409 DESTRUCTIVE_NOT_ALLOWED` with `meta.steps`). */
+  /** Every step that loses tenant state (spec p2/31 R18): an apply needs `allowDestructive` (`409 DESTRUCTIVE_NOT_ALLOWED` with `meta.steps`). An uninstall of an install with dead letters lists them last as one entry with `count` (kn-dev spec p4/05 C19). */
   destructive: TenantModulePlanItemReference[];
   /** A plan with a blocker cannot be applied (`409 PLAN_BLOCKED` with `meta.blockers`). The caller-bound `CONSENT_EXCEEDS_CALLER` is reported for the planning caller and checked again at apply for the applying one (C9). */
   blockers: TenantModulePlanFinding[];

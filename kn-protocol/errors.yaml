@@ -1109,6 +1109,19 @@ codes:
     detail: "The module's consent does not list this credential"
     since: p4/04
     description: "A credential read (`POST /api/module-credential-reads`, kn-dev spec p4/04 C24) of a `key` that is not in the `credentials` of the install's last apply, the consent record. The manifest alone never decides. Nothing is opened."
+  - code: EVENT_TYPE_NOT_OWNED
+    status: 403
+    title: Forbidden
+    detail: "This module does not own the event type"
+    since: p4/05
+    description: "A `POST /api/module-events` whose `eventType` names no entry of the tenant's `event-types` catalog owned by the calling install's module (kn-dev spec p4/05 C22). An unknown name gets the same answer, so a module cannot probe another's catalog. Nothing is published."
+  - code: EVENT_PAYLOAD_INVALID
+    status: 422
+    title: Unprocessable Content
+    detail: "The event payload does not match the event type's input schema"
+    source: pointer
+    since: p4/05
+    description: "A `POST /api/module-events` whose `payload` is outside the entry's `inputSchema` (kn-dev spec p4/05 C22). `source.pointer` is `/data/attributes/payload` followed by the failing member's pointer, and `meta.constraint` the constraint's code. Nothing is published."
 constraints:
   - code: maxBytes
     since: p1/04
@@ -1647,6 +1660,41 @@ findings:
     detail: "Credential '<key>' is not bound to a destination"
     since: p4/04
     description: "A consented credential read whose type has no host-valued binding property (kn-dev spec p4/04 C25): the destination check cannot limit where the module uses the secret. At the `credentials` entry's `pointer`."
+  - code: EVENT_TYPE_UNKNOWN
+    kinds: [blocker]
+    detail: "Event type '<name>' does not exist"
+    since: p4/05
+    description: "A manifest `subscriptions[].eventTypes` name that is an entry of neither the tenant's `event-types` catalog nor the package (kn-dev spec p4/05 C2), at `/subscriptions/<n>/eventTypes/<m>`. Also an installed subscription whose event type an uninstalled module took with it, on that install's next plan (C24)."
+  - code: EVENT_TYPE_NOT_SUBSCRIBABLE
+    kinds: [blocker]
+    detail: "Event type '<name>' cannot be subscribed to"
+    since: p4/05
+    description: "A subscription's event type that is neither a record entry (`record.created`, `.updated`, `.deleted`) nor a tenant-scope entry that reaches `KELTA_EVENTS` (a `triggerable` entry or a module entry) (kn-dev spec p4/05 C2): a platform-scope entry, or one that never leaves the audit log. At `/subscriptions/<n>/eventTypes/<m>`."
+  - code: SUBSCRIPTION_NOT_READABLE
+    kinds: [blocker]
+    detail: "The module may not read collection '<collection>'"
+    since: p4/05
+    description: "A record subscription's collection on which the consent's object grants hold no `read` (kn-dev spec p4/05 C3), at `/subscriptions/<n>/collections/<m>`. A collection in neither the tenant's catalog nor the package is `COLLECTION_UNKNOWN` at the same pointer."
+  - code: SUBSCRIPTION_NOT_PERMITTED
+    kinds: [blocker]
+    detail: "The module may not read event type '<name>'"
+    since: p4/05
+    description: "A subscription's event type whose `readPermission` the consent's system grants do not hold (kn-dev spec p4/05 C3), at `/subscriptions/<n>/eventTypes/<m>`."
+  - code: MODULE_SUBSCRIPTION_INVALID
+    kinds: [blocker]
+    detail: "Subscription '<key>' is not valid"
+    since: p4/05
+    description: "A subscription with `collections` and no record entry in `eventTypes`, or a record entry and no `collections` (kn-dev spec p4/05 C1, C3). `pointer` is the subscription's, `meta.member` `collections`."
+  - code: MODULE_EVENT_TYPE_INVALID
+    kinds: [blocker]
+    detail: "Event type '<name>' breaks the rules for a module's event types"
+    since: p4/05
+    description: "A packaged `event-types` row (kn-dev spec p4/05 C20) whose name does not start `<moduleId>.`, whose `owner` is not `module:<moduleId>`, whose `producers` is not `[\"module:<moduleId>\"]`, whose `category` is not the module id, whose `scope` is not `tenant`, whose `stream` is not `KELTA_EVENTS`, that is `audit: true` or sets `severity`, `lane`, `detailsSchema` or `payloadSchema`, whose `inputSchema` is missing, not an object schema of the settings subset or over 16384 bytes; or a package with more than 50 rows. `meta.file`, `meta.key` and `meta.member`. A `readPermission` that resolves in neither the tenant's catalog nor the package is `PERMISSION_UNKNOWN` with the same `meta`."
+  - code: EVENT_TYPE_IN_USE
+    kinds: [blocker]
+    detail: "Event type '<name>' starts flows of this tenant"
+    since: p4/05
+    description: "An uninstall, or an upgrade whose package drops a module `event-types` entry, while a flow of the tenant names the entry in its trigger (kn-dev spec p4/05 C24). `meta.key` is the entry's name, `meta.flows` the number of flows. The admin changes or deletes those flows first. Another install's subscription to the entry does not block."
   - code: MODULE_NOTICE_REFUSED
     kinds: [notice]
     detail: "The module refused the '<event>' notice"

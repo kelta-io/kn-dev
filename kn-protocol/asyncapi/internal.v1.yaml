@@ -173,6 +173,31 @@ channels:
     messages:
       triggerEvent:
         $ref: '#/components/messages/triggerEvent'
+  moduleDelivery:
+    address: kn.module.delivery.{tenantId}.{installId}.{subscriptionKey}
+    description: |
+      One event for one subscription of one install (kn-dev spec p4/05 C6, C9, D1). Stream
+      `KN_MODULE_DELIVERIES` (subjects `kn.module.delivery.>`, work-queue retention: an
+      acknowledged delivery is removed; max age `events.stream.kn-module-deliveries.max-age-ms`
+      (7 days), duplicate window `events.stream.kn-module-deliveries.duplicate-window-ms`
+      (2 min)). Only kn-core publishes to it and consumes it: its fan-out consumers
+      `kn-core-module-records` (on `KELTA_RECORDS`) and `kn-core-module-events` (on
+      `KELTA_EVENTS`) publish one message per subscribed active install, and a replay of a dead
+      letter publishes one again. The body is the source message's body unchanged, with its
+      headers. Read by the per-install durable `kn-module-<installId>` (filter
+      `kn.module.delivery.<tenantId>.<installId>.>`, `max_ack_pending`
+      `modules.events.max-in-flight`), which sends each delivery to the module's
+      `POST {baseUrl}/events/{key}` (`module/openapi.yaml`).
+    parameters:
+      tenantId:
+        description: The event's tenant.
+      installId:
+        description: The `tenant-modules` id.
+      subscriptionKey:
+        description: The manifest's `subscriptions[].key`.
+    messages:
+      moduleDelivery:
+        $ref: '#/components/messages/moduleDelivery'
   notifyEmailQueued:
     address: kn.notify.email.queued.{tenantId}
     description: Private work queue KN_NOTIFY (file storage, work-queue retention). The delivery worker claims the DB row under a lease; active leases defer redelivery, terminal/missing rows may ACK. The stream is provisioned by kn-notify migrate, never serve. Its max bytes are notify.stream.max-bytes.
@@ -256,6 +281,11 @@ operations:
       revoke, or a users write that moves the owner out of `ACTIVE`, enqueues one row per revoked
       token in its `TenantTx`, with `Nats-TTL` from the token's `expiresAt` + 120 s (at least 1 s,
       at most the bucket's `max_age`). Core's NATS user may publish `$KV.KN_REVOCATIONS.pat.>`.
+  publishModuleDelivery:
+    action: send
+    channel:
+      $ref: '#/channels/moduleDelivery'
+    description: kn-core's module event fan-out (direct publish after its source event, acked only once every delivery is acknowledged; kn-dev spec p4/05 C6, D2) and a dead letter's replay (C18). Not an outbox relay.
   publishTriggerEvent:
     action: send
     channel:
@@ -332,6 +362,27 @@ components:
           - properties:
               payload:
                 $ref: '../schemas/events/notify-email-queued.v1.schema.json'
+    moduleDelivery:
+      name: moduleDelivery
+      title: a module event delivery
+      headers:
+        type: object
+        required: [Kn-Delivery-Id, Nats-Msg-Id]
+        properties:
+          Kn-Delivery-Id:
+            type: string
+            format: uuid
+            description: The delivery id, a UUIDv5 of the event id, the install id and the subscription key; the module's `Idempotency-Key`.
+          Nats-Msg-Id:
+            type: string
+            description: The delivery id on the fan-out's publish; a new value on a replay, so the duplicate window does not drop it.
+          Kn-Replayed-At:
+            type: string
+            format: date-time
+            description: Set by a replay of a dead letter.
+      payload:
+        $ref: '../schemas/events/platform-event.v1.schema.json'
+        description: The source event's envelope, unchanged (a record event or a catalog event); the module's view is built when the delivery is sent.
     triggerEvent:
       name: triggerEvent
       title: a triggerable event
