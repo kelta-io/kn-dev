@@ -28,7 +28,7 @@ reads and health), below. Slice p4/05's 23 ([`specs/p4/05-module-events.md`](../
 `tests/ports.spec.ts` (ports in the manifest and the plan, the broker, kn-notify on module v2), below. Slice p4/09's 26 ([`specs/p4/09-modules-pages.md`](../../specs/p4/09-modules-pages.md), §6):
 `tests/modules-pages.spec.ts` (the seeded modules pages and the registry pages, and 18 browser cases), below. Slice p4/10's 15 ([`specs/p4/10-module-sdk.md`](../../specs/p4/10-module-sdk.md), §6):
 `tests/module-sdk.spec.ts` (the conformance stub on `kn-module`, installed by URL), below. Slice p4/14's 18 ([`specs/p4/14-isolated-module-ui.md`](../../specs/p4/14-isolated-module-ui.md), §6):
-`tests/isolated-ui.spec.ts` (a tenant version's UI in a sandboxed frame on the isolated origin, the bridge), below; they typecheck and list, and none has run, since slice p4/14 is not built. Slice p4/12's 28 ([`specs/p4/12-billing.md`](../../specs/p4/12-billing.md), §6):
+`tests/isolated-ui.spec.ts` (a tenant version's UI in a sandboxed frame on the isolated origin, the bridge), below; they typecheck and list, and none has run: slice p4/14 is built, but its kn-core is not yet released or pinned (spec §10). Slice p4/12's 28 ([`specs/p4/12-billing.md`](../../specs/p4/12-billing.md), §6):
 `tests/billing.spec.ts` (kn-billing against `stripe-mock`: checkout, the portal, the Stripe webhook, its
 pages; and the module-route redirect answer), below. Slice p4/13's 26 ([`specs/p4/13-billing-entitlements.md`](../../specs/p4/13-billing-entitlements.md), §6):
 `tests/entitlements.spec.ts` (core's `user-entitlements` and member quotas with a fixture writer; kn-billing's
