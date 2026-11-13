@@ -100,7 +100,7 @@ Each is a `Live<T>` closure over `settings.platform()`, read at every use: `rela
 (`events.outbox.relay.*`, `events.outbox.stats-interval-ms`), `broadcast`, `timings`
 (`service.*`), `regex_backtrack_limit`, `max_payload`, `backstop`, `request_deadline`
 (`api.request-timeout-seconds`, the layers endpoint's bound); the pool's `TxTimeouts` is
-`SettingsTimeouts` (`db.*`). Values that cannot change while running stay bootstrap.
+`SettingsTimeouts` (`db.*`). The module deliveries read `modules.events.backoff-seconds` and `.max-in-flight` per delivery and update each install's durable in place on a settings change (`module_deliveries::work_settings`, spec p4/05 C10). Values that cannot change while running stay bootstrap.
 
 ## Quotas and tiers (spec p2/06)
 

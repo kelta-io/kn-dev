@@ -245,6 +245,10 @@ fn direct_store_reads_are_the_checked_list() {
             // condition over the whole stored record; a run's state holds only what its actor
             // reads (C6), projected by `core_api::records::tool_projection`.
             "kn-core/src/flow_records.rs",
+            // Kn-dev spec p4/05 C12: a record event's record, read again for a module delivery
+            // and projected as the install's principal reads it now
+            // (`record_tools::principal_projection`).
+            "kn-core/src/module_deliveries.rs",
         ])
     );
 }
@@ -348,6 +352,12 @@ fn raw_sql_reads_are_the_checked_list() {
             // `event-types` rows' owners and triggers; `/api` serves no field of a record here.
             "core-modules/src/contributors/event_types.rs",
             "core-modules/src/contributors/subscriptions.rs",
+            // Kn-dev spec p4/05 C16–C18, C22: a dead letter's install, key and stored message
+            // (`/api` serves the rows only through `tenant-module-dead-letters`), the deliveries'
+            // admission row, and a publish's catalog entry and named run.
+            "core-modules/src/dead.rs",
+            "core-modules/src/deliveries.rs",
+            "core-modules/src/publish.rs",
             "core-modules/src/health.rs",
             "core-modules/src/health_api.rs",
             "core-modules/src/installs/store.rs",
@@ -395,6 +405,11 @@ fn raw_sql_reads_are_the_checked_list() {
             "kn-core/src/config_git/store.rs",
             "kn-core/src/edge.rs",
             "kn-core/src/edge/internal.rs",
+            // Kn-dev spec p4/05 C6, C10, C16: the subscription rows the fan-out matches, the
+            // installs the supervisor keeps durables for and a delivery's dead-letter insert;
+            // none serves a record field.
+            "kn-core/src/module_deliveries.rs",
+            "kn-core/src/module_fanout.rs",
             // Spec p4/02 C3, C4: the key list and the rotation lock; neither serves a record field.
             "kn-core/src/module_signing.rs",
             "kn-core/src/protection.rs",

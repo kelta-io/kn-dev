@@ -105,6 +105,17 @@ a run already started for that event and flow is not started twice. Every event 
 `kn_flow_record_events_total{outcome}` (`no_flow`, `no_match`, `started`); `no_flow` includes
 malformed and unknown-tenant events, so a rise in it with record flows active is worth a look.
 
+### Module deliveries
+
+The module fan-out (`kn-core-module-records`, `kn-core-module-events`, kn-dev spec p4/05) copies
+subscribed events to `KN_MODULE_DELIVERIES`; each install's consumer `kn-module-<installId>` files
+a delivery it could not make in `event_dead_letter` with the install, subscription and event type.
+`kn-core events dead list` shows those rows with their consumer, and `replay` re-enqueues the
+stored delivery through core's outbox in the transaction that deletes the row (new
+`Nats-Msg-Id`, same `Kn-Delivery-Id`), so it reaches that install only. The admin API's replay
+(`tenant-module-dead-letter-replays`) is the same function; runbook [`modules.md`](modules.md) →
+Module event deliveries.
+
 ## Stuck partition
 
 Symptoms: `kn.outbox.oldest_age_seconds` grows, `kn.outbox.depth` grows for one partition,

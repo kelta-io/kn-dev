@@ -20,6 +20,8 @@ pub(crate) const AUDIT_OUTBOX_PARTITIONS: &str = "audit outbox partitions";
 
 /// Name of the `KN_AUDIT` check.
 pub(crate) const AUDIT_STREAM_CHECK: &str = "audit stream check";
+/// The startup task that checks `KN_MODULE_DELIVERIES` (kn-dev spec p4/05 C9).
+pub(crate) const DELIVERY_STREAM_CHECK: &str = "module delivery stream check";
 
 /// Name of the package check.
 pub(crate) const PACKAGE_CHECK: &str = "package check";
@@ -100,6 +102,18 @@ pub(crate) fn audit_stream_check(nats: Nats, migrate_command: &'static str) -> S
         let nats = nats.clone();
         async move {
             kn_nats::streams::audit::check(&nats, migrate_command).await?;
+            Ok(())
+        }
+    })
+}
+
+/// `serve` stays not ready until `KN_MODULE_DELIVERIES` exists as a work queue with its subjects
+/// (kn-dev spec p4/05 C9); it creates nothing.
+pub(crate) fn delivery_stream_check(nats: Nats, migrate_command: &'static str) -> StartupTask {
+    StartupTask::new(DELIVERY_STREAM_CHECK, move || {
+        let nats = nats.clone();
+        async move {
+            kn_nats::streams::deliveries::check(&nats, migrate_command).await?;
             Ok(())
         }
     })
@@ -297,6 +311,14 @@ mod tests {
             .await
             .unwrap();
         kn_nats::streams::audit::provision(&nats, 64 << 20, Duration::from_secs(120))
+            .await
+            .unwrap();
+        // Kn-dev spec p4/05 C9: serve never creates the module delivery stream; migrate does.
+        assert!(
+            nats.jetstream().get_stream("KN_MODULE_DELIVERIES").await.is_err(),
+            "serve created KN_MODULE_DELIVERIES"
+        );
+        kn_nats::streams::deliveries::provision(&nats, kn_nats::streams::KN_MODULE_DELIVERIES.defaults())
             .await
             .unwrap();
         running.wait_ready().await;

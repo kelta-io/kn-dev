@@ -129,15 +129,19 @@ pub async fn provision(
 ) -> Result<Vec<Provisioned>, NatsError> {
     let connection = Nats::connect(nats, binary, NatsOptions::default())?;
     connection.wait_connected(NATS_CONNECT_TIMEOUT).await?;
-    let streams = kn_nats::streams::provision(&connection, &STREAMS, values).await;
+    let streams = kn_nats::streams::provision(&connection, &STREAMS, &values).await;
     // Spec p2/11: `KN_AUDIT` is a no-expiry WorkQueue stream with its own declaration.
     let audited = kn_nats::streams::audit::provision(&connection, audit.max_bytes, audit.duplicate_window).await;
-    let streams = match (streams, audited) {
-        (Ok(mut done), Ok(outcome)) => {
-            done.push(outcome);
+    // Kn-dev spec p4/05 C9: `KN_MODULE_DELIVERIES` is a WorkQueue stream with its own declaration.
+    let delivering =
+        kn_nats::streams::deliveries::provision(&connection, values(&kn_nats::streams::KN_MODULE_DELIVERIES)).await;
+    let streams = match (streams, audited, delivering) {
+        (Ok(mut done), Ok(audit), Ok(deliveries)) => {
+            done.push(audit);
+            done.push(deliveries);
             Ok(done)
         }
-        (Err(e), _) | (_, Err(e)) => Err(e),
+        (Err(e), _, _) | (_, Err(e), _) | (_, _, Err(e)) => Err(e),
     };
     // Spec p2/32 §9.5: the search consumer's durable starts at "new", so it exists before
     // `enqueue-search-reindex` runs and no record write falls between them.
@@ -145,7 +149,11 @@ pub async fn provision(
         Ok(done) => match search_durable(&connection).await {
             // Spec p3/09 C4, p3/07 C3: the flow consumers' durables start at "new" too.
             Ok(()) => match flow_events_durable(&connection).await {
-                Ok(()) => flow_records_durable(&connection).await.map(|()| done),
+                Ok(()) => match flow_records_durable(&connection).await {
+                    // Kn-dev spec p4/05 C6: the module fan-out's durables start at "new" too.
+                    Ok(()) => fanout_durables(&connection).await.map(|()| done),
+                    Err(error) => Err(error),
+                },
                 Err(error) => Err(error),
             },
             Err(error) => Err(error),
@@ -204,6 +212,22 @@ async fn search_durable(connection: &Nats) -> Result<(), NatsError> {
         kn_nats::work::WorkSettings::default(),
     );
     work.durable().await.map(drop)
+}
+
+/// Creates the module fan-out's durables on `KELTA_RECORDS` and `KELTA_EVENTS`, or updates them in
+/// place (kn-dev spec p4/05 C6).
+async fn fanout_durables(connection: &Nats) -> Result<(), NatsError> {
+    for subscription in [crate::module_fanout::RECORDS, crate::module_fanout::EVENTS] {
+        kn_nats::work::Work::new(
+            connection,
+            subscription,
+            Arc::new(Unused),
+            kn_nats::work::WorkSettings::default(),
+        )
+        .durable()
+        .await?;
+    }
+    Ok(())
 }
 
 /// Creates the flow events consumer's durable on `KELTA_EVENTS`, or updates it in place.
@@ -719,6 +743,51 @@ mod tests {
         assert!(
             stream.consumer_info(core_search::consumer::CONSUMER).await.is_ok(),
             "beside the search indexer's"
+        );
+    }
+
+    /// Kn-dev spec p4/05 C6, C9: `provision-streams` creates `KN_MODULE_DELIVERIES` as a work
+    /// queue with its settings' max age and duplicate window, and the fan-out's durables at "new".
+    #[sqlx::test(migrations = false)]
+    async fn provision_streams_creates_the_delivery_stream_and_the_fanout_durables(
+        pool: PgPoolOptions,
+        connect: PgConnectOptions,
+    ) {
+        let tdb = TestDatabase::provision(pool, connect).await;
+        let (server, nats) = bare_nats().await;
+        migrate(
+            &tdb.database(),
+            &steps(server.config(), BUILD.name, CoreSegments::new(None)),
+        )
+        .await
+        .unwrap();
+        let mut stream = nats.jetstream().get_stream("KN_MODULE_DELIVERIES").await.unwrap();
+        let info = stream.info().await.unwrap().config.clone();
+        assert_eq!(
+            info.retention,
+            async_nats::jetstream::stream::RetentionPolicy::WorkQueue
+        );
+        assert_eq!(info.subjects, ["kn.module.delivery.>"]);
+        assert_eq!(info.max_age, std::time::Duration::from_millis(604_800_000));
+        assert_eq!(info.duplicate_window, std::time::Duration::from_secs(120));
+        let records = nats.jetstream().get_stream("KELTA_RECORDS").await.unwrap();
+        let fanout = records
+            .consumer_info(crate::module_fanout::RECORDS_CONSUMER)
+            .await
+            .unwrap();
+        assert_eq!(
+            fanout.config.deliver_policy,
+            async_nats::jetstream::consumer::DeliverPolicy::New
+        );
+        assert_eq!(fanout.config.filter_subjects, ["kelta.record.changed.>"]);
+        let events = nats.jetstream().get_stream("KELTA_EVENTS").await.unwrap();
+        let fanout = events
+            .consumer_info(crate::module_fanout::EVENTS_CONSUMER)
+            .await
+            .unwrap();
+        assert_eq!(
+            fanout.config.deliver_policy,
+            async_nats::jetstream::consumer::DeliverPolicy::New
         );
     }
 

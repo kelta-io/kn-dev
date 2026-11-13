@@ -355,6 +355,42 @@
       "maxBodyBytes": 4096
     },
     {
+      "id": "core.tenant-module-dead-letter-replays",
+      "base": "root",
+      "tenant": true,
+      "path": "/api/tenant-module-dead-letter-replays",
+      "methods": [
+        "POST"
+      ],
+      "target": {
+        "service": "kn-core"
+      },
+      "auth": "required",
+      "permission": "API_ACCESS",
+      "tags": [
+        "admin"
+      ],
+      "maxBodyBytes": 4096
+    },
+    {
+      "id": "core.tenant-module-dead-letters",
+      "base": "root",
+      "tenant": true,
+      "path": "/api/tenant-module-dead-letters/*",
+      "methods": [
+        "DELETE"
+      ],
+      "target": {
+        "service": "kn-core"
+      },
+      "auth": "required",
+      "permission": "API_ACCESS",
+      "tags": [
+        "admin"
+      ],
+      "maxBodyBytes": 4096
+    },
+    {
       "id": "core.module-tasks",
       "base": "root",
       "tenant": true,
@@ -399,6 +435,21 @@
       "auth": "required",
       "permission": "API_ACCESS",
       "maxBodyBytes": 4096
+    },
+    {
+      "id": "core.module-events",
+      "base": "root",
+      "tenant": true,
+      "path": "/api/module-events",
+      "methods": [
+        "POST"
+      ],
+      "target": {
+        "service": "kn-core"
+      },
+      "auth": "required",
+      "permission": "API_ACCESS",
+      "maxBodyBytes": 262144
     },
     {
       "id": "core.modules.jwks",

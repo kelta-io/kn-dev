@@ -1236,7 +1236,9 @@ async fn a_held_tenant_guard_bounds_the_apply_and_the_toggle(pool: PgPoolOptions
 /// action calls and module tasks; the job calls; the credential reads.
 mod action_calls;
 mod credential_reads;
+/// Kn-dev spec p4/05: the install's subscriptions, its event types and its dead letters.
+mod deliveries;
 mod invocation;
 mod job_calls;
-/// Kn-dev spec p4/05: the install's subscriptions, its event types and its dead letters.
+mod publish;
 mod subscriptions;

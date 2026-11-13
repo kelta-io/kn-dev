@@ -2748,9 +2748,17 @@ pub struct ToolProjection {
     collection: Collection,
     /// The fields the user reads.
     readable: std::collections::BTreeSet<String>,
+    /// The read scope's row conditions (spec p2/25's owner scope among them); empty for every row.
+    rows: Vec<core_query::Condition>,
 }
 
 impl ToolProjection {
+    /// Whether the user's read scope admits the stored record `values` (kn-dev spec p4/05 C12):
+    /// the check a read through the API makes. Undecidable is outside.
+    pub fn admits(&self, values: &core_metadata::store::Record) -> bool {
+        self.rows.is_empty() || core_query::scope::in_scope(values, &self.rows)
+    }
+
     /// Whether the user reads `field`: `changedFields` lists only these.
     pub fn reads(&self, field: &str) -> bool {
         self.readable.contains(field)
@@ -2810,6 +2818,22 @@ pub async fn tool_projection<G: Gate>(
     if !collection.spec.flow_access.reads() {
         return Ok(None);
     }
+    reader_projection(state, identity, tx, collection).await
+}
+
+/// How `identity`, a module install's principal, reads records of `collection` (kn-dev spec p4/05
+/// C12): [`tool_projection`]'s fields and the read scope's rows, whatever the collection's flow
+/// access, since a module reads records through the API as its principal. `None` when it cannot
+/// read the collection.
+///
+/// # Errors
+/// The gate's answer: authorization not converged (`503`), or a database error.
+pub async fn reader_projection<G: Gate>(
+    state: &RecordsState<G>,
+    identity: &G::Identity,
+    tx: &mut TenantTx<'_>,
+    collection: &Collection,
+) -> Result<Option<ToolProjection>, ApiError> {
     state.gate.ready(identity).await?;
     let caller = state.gate.caller(identity, tx).await?;
     let scope = match state.gate.access(&caller, tx, collection, Operation::Read).await {
@@ -2826,6 +2850,7 @@ pub async fn tool_projection<G: Gate>(
     Ok(Some(ToolProjection {
         collection: collection.clone(),
         readable,
+        rows: scope.conditions().to_vec(),
     }))
 }
 

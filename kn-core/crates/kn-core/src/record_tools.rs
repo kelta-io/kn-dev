@@ -9,7 +9,8 @@
 //! nothing. A refusal is the flow error its record answer names (C6), with `details` and a cause
 //! of codes and pointers, never a value. This module is the only caller of `run_identity`
 //! (`core_authz::run_identity::only_the_record_tools_build_it`), which [`projection`] also uses
-//! for a record run's state (kn-dev spec p3/07 C6): the values its actor reads.
+//! for a record run's state (kn-dev spec p3/07 C6): the values its actor reads, and
+//! [`principal_projection`] for a module delivery's record (kn-dev spec p4/05 C12).
 //!
 //! `approval.submit` (kn-dev spec p3/11 C15) is a record tool too: a `POST /api/approval-requests`
 //! naming the record, as the run's actor, after the record's collection's flow access (`write`)
@@ -112,6 +113,25 @@ pub(crate) async fn projection(
         return Ok(None);
     };
     entry::tool_projection(records, &identity, tx, collection).await
+}
+
+/// How module install principal `principal` of `tenant` reads `collection`, in `tx` (kn-dev spec
+/// p4/05 C12): the fields and rows of a record event's delivery. `None`: the tenant answers no
+/// requests, or the principal reads none of the collection.
+///
+/// # Errors
+/// The gate's answer (authorization not converged, a database error).
+pub(crate) async fn principal_projection(
+    records: &RecordsState<RecordGate>,
+    tenant: kn_db::TenantId,
+    principal: Uuid,
+    tx: &mut TenantTx<'_>,
+    collection: &core_model::Collection,
+) -> Result<Option<entry::ToolProjection>, ApiError> {
+    let Some(identity) = records.gate().run_identity(tenant, principal) else {
+        return Ok(None);
+    };
+    entry::reader_projection(records, &identity, tx, collection).await
 }
 
 /// The record tools over `records`, keyed for the engine's tool table.

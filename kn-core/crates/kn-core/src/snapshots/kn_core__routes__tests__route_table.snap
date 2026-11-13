@@ -162,6 +162,10 @@ PATCH /{slug}/api/tenant-modules/{id}
 GET /{slug}/api/tenant-modules/{id}
 DELETE /{slug}/api/tenant-modules/{id}
 POST /{slug}/api/tenant-module-health-checks
+POST /{slug}/api/tenant-module-dead-letter-replays
+GET /{slug}/api/tenant-module-dead-letters/{id}
+DELETE /{slug}/api/tenant-module-dead-letters/{id}
+POST /{slug}/api/module-events
 GET /{slug}/api/module-tasks/{id}
 PATCH /{slug}/api/module-tasks/{id}
 POST /{slug}/api/module-task-heartbeats

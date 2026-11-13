@@ -98,6 +98,12 @@ async fn provision_core(nats: &Nats) {
     if let Err(e) = kn_nats::streams::audit::provision(nats, 64 << 20, Duration::from_secs(120)).await {
         panic!("provision KN_AUDIT: {e}");
     }
+    // Kn-dev spec p4/05 C9: the module delivery stream.
+    if let Err(e) =
+        kn_nats::streams::deliveries::provision(nats, kn_nats::streams::KN_MODULE_DELIVERIES.defaults()).await
+    {
+        panic!("provision KN_MODULE_DELIVERIES: {e}");
+    }
 }
 
 /// An emitter on `db` whose audit queue's partitions are loaded, as `service()` builds one.

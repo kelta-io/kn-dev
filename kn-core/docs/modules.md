@@ -483,3 +483,79 @@ check; `1001` when the install or route check fails, at the idle or life limit; 
 Metrics: `kn_module_route_calls_total{outcome,kind,auth}`,
 `kn_module_route_call_duration_seconds{kind}`, `kn_module_route_streams_open{kind}`; no tenant,
 module or route label. The span `module route call` records `kind`, `auth` and `status` only.
+
+## Module events (kn-dev spec p4/05)
+
+A module subscribes to events in its manifest's `subscriptions` (`key`, `eventTypes`, optional
+`collections`, `timeoutMs`) and publishes its own `event-types` entries. Neither reaches NATS:
+core delivers, and core publishes.
+
+**Subscriptions** (`core_modules::contributors::subscriptions`, C3–C5). An apply writes the
+install's `tenant_module_subscription` rows (one per key, event type and collection) and the
+consent lists them. A record subscription names collections the install's grants read. The
+install's `deliveries_from` is set on install and on every enable: an older event is never sent
+(C8). A package's own `records/event-types.json` rows carry `owner: module:<id>`
+(`contributors::event_types`, C20); an entry a flow's trigger names blocks its removal
+(`EVENT_TYPE_IN_USE`, C24).
+
+**The fan-out** (`kn_core::module_fanout`, C6, C7). Two durables, `kn-core-module-records` on
+`KELTA_RECORDS` and `kn-core-module-events` on `KELTA_EVENTS` (critical tasks `module record events`
+and `module catalog events`), read each event once per process group. For every active
+install with a matching row, except the install whose principal made the event, they publish one
+message to `KN_MODULE_DELIVERIES` (a work-queue stream) on
+`kn.module.delivery.<tenantId>.<installId>.<key>`, with `Kn-Delivery-Id` and `Nats-Msg-Id` the
+delivery id: a v5 UUID of the event id, the install and the key, so a redelivered event is the
+same delivery. The event is acked only once every copy is published.
+
+**The install's consumer** (`kn_core::module_deliveries`, C10, C11). The supervisor (critical task
+`module deliveries`) keeps one durable `kn-module-<installId>` per install with subscriptions,
+filtered to its subject. It changes them only in a `ConfigChanged` handler on `tenant-modules`
+(rule 3): an install creates it, an uninstall deletes it and purges the subject, and a settings
+change (`modules.events.max-in-flight`, `modules.events.backoff-seconds`) updates every durable in
+place. Startup (`module delivery consumers`) removes the durables of installs that no longer
+exist. Each replica runs every durable, so two replicas share one queue per install.
+
+The handler (`DeliveryHandler`, then `core_modules::deliveries::Deliveries`) admits the delivery
+(the install is active, the breaker allows it, the event is not older than `deliveries_from`; a
+replay compares `Kn-Replayed-At` instead), reads a record event's record as the install's principal
+reads it now (`record_tools::principal_projection`: hidden fields left out, an unreadable record
+dropped as `not_readable`), and sends `POST {baseUrl}/events/{key}` (kn-protocol
+`event-delivery.v1`) with `Idempotency-Key` the delivery id, `attempt`, and the subscription's
+deadline. No caller claim is sent.
+
+**What an answer means** (`deliveries::verdict`, C13). A `2xx` acks. `408`, `425`, `429`, a `5xx`,
+the deadline, a transport or TLS failure, no principal token and a degraded breaker are retried
+after the delay for the attempt's number from `modules.events.backoff-seconds` (a degraded install
+waits until the breaker's `retryAt`, and is not called meanwhile). Any other status and a blocked
+destination dead-letter at once. After the last attempt (the list's length plus one) the delivery
+is dead-lettered. Only the deadline, a transport failure and a `5xx` count against the breaker.
+Each delivery is counted in `kn.module.deliveries{outcome}` and timed in
+`kn.module.delivery.duration`.
+
+**Dead letters** (`core_modules::dead`, C16–C19). A dead-lettered delivery is an
+`event_dead_letter` row with `tenant_module_id`, `subscription`, `event_type` and `last_error` a
+code (`MODULE_STATUS_400`, `TIMEOUT`, …), never the module's text. Admins read them through the
+read-only collection `tenant-module-dead-letters` (`VIEW_SETUP`, `filter[tenantModule]`), and the
+install's `deadLetters` counts them. `POST /api/tenant-module-dead-letter-replays` and `DELETE
+/api/tenant-module-dead-letters/{id}` (`MANAGE_MODULES`; `core_modules::dead_api`) and `kn events
+dead replay|discard` share `dead::replay` and `dead::discard`. A replay is an outbox row in the
+transaction that deletes the row: the stored body on the stored subject, `Kn-Delivery-Id` kept,
+`Kn-Replayed-At` set and a new `Nats-Msg-Id`, so it reaches that install alone at attempt 1 with the
+same `Idempotency-Key`. A replay for an install that is not `active` is `409 MODULE_NOT_ACTIVE` and
+keeps the row. Each is audited (`tenant-module.dead-letter-replayed`, `-discarded`).
+
+**Publishing** (`core_modules::publish`, C22, C23). `POST /api/module-events` as the install's
+principal. The checks run in order: a `SERVICE` principal of an install (`403 FORBIDDEN`); the
+install `active` (`409 MODULE_NOT_ACTIVE`); `eventType` an entry the module owns (`403
+EVENT_TYPE_NOT_OWNED`, also for an unknown name); the body: `data.id` a UUID (`400 format`),
+`occurredAt` at most 5 minutes ahead (`400 maxValue`), the `run` relationship's id a UUID (`400
+reference`), the payload at most `modules.events.max-payload-bytes`, and at most a set
+`events.max-payload-bytes` (`400 maxBytes`), and inside
+the entry's `inputSchema` (`422 EVENT_PAYLOAD_INVALID`, `meta.constraint`); the named run one of
+the tenant's (`400 reference`); the install's rate, `modules.events.publish-max-per-minute`
+(`tenant_module_budget.events_published`, `429` with `Retry-After`). Then one `TenantTx` enqueues
+the envelope on core's outbox for `kelta.event.<tenantId>.<eventType>`: `eventId` the given id or
+a new UUIDv7 (also the `Nats-Msg-Id`), `userId` the principal, `correlationId` the named run's
+root run id or the request's id, `timestamp` `occurredAt` or now. The answer is `201` with no
+`Location`. A repeat with the same id is the same message, which the stream's duplicate window
+drops.

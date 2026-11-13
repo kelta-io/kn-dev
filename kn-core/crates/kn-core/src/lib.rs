@@ -23,6 +23,8 @@ pub mod flow_records;
 pub mod flow_runs;
 mod lifecycle;
 pub mod migrate;
+pub mod module_deliveries;
+pub mod module_fanout;
 pub mod module_routes;
 pub mod module_seed;
 pub mod module_signing;
@@ -341,6 +343,10 @@ pub(crate) fn service_observed(
         realtime.revocations().clone(),
     );
     let dispatcher = module_routes::streams::follow(dispatcher, &registry, &module_streams);
+    // Kn-dev spec p4/05 C10: the per-install delivery consumers, changed only by `ConfigChanged`
+    // on `tenant-modules` (and updated in place on a settings change).
+    let module_deliveries = module_deliveries::Supervisor::new(db.clone(), tenants.clone(), nats.clone(), &settings);
+    let dispatcher = module_deliveries.follow(dispatcher);
     // Kn-dev spec p4/02 C11, C22: the module call client and its principal-token cache.
     let (module_calls, module_token_invalidations) = match module_signing::calls::client(
         &module_rings,
@@ -427,6 +433,23 @@ pub(crate) fn service_observed(
         )),
         settings::work(&settings),
     ));
+    // Kn-dev spec p4/05 C6: the module fan-out copies subscribed events to `KN_MODULE_DELIVERIES`.
+    let fanout = |source| {
+        Arc::new(kn_nats::work::Work::new(
+            &nats,
+            module_fanout::Source::subscription(source),
+            module_fanout::handler(module_fanout::ModuleFanout::new(
+                db.clone(),
+                tenants.clone(),
+                settings.clone(),
+                nats.clone(),
+                source,
+            )),
+            settings::work(&settings),
+        ))
+    };
+    let fanout_records = fanout(module_fanout::Source::Records);
+    let fanout_events = fanout(module_fanout::Source::Events);
     let flow_run_job = core_flow_runs::FlowRunJob::new(db.clone(), settings.clone(), job_queue.clone());
     let vault_closer = (db.clone(), vault_emitter.clone(), settings.clone());
     let authz_state = AuthzState::new(AuthzParts {
@@ -499,6 +522,14 @@ pub(crate) fn service_observed(
         calls: module_calls.clone(),
         tenants: tenants.clone(),
     });
+    // Kn-dev spec p4/05 C11: the delivery handler of every install's consumer.
+    module_deliveries.set_handler(module_deliveries::DeliveryHandler::new(
+        db.clone(),
+        tenants.clone(),
+        settings.clone(),
+        records.clone(),
+        core_modules::deliveries::Deliveries::new(modules_state.clone()),
+    ));
     // Kn-dev spec p4/04 C30: the probe of an open breaker, one queue job per open breaker.
     let module_probes = core_modules::health::ProbeHandler(core_modules::health::Monitor::new(modules_state.clone()));
     // Kn-dev spec p4/04 C3: the flow engine's `module` tools run through the module host.
@@ -674,6 +705,8 @@ pub(crate) fn service_observed(
         .startup_task(startup::outbox_partitions(db.clone(), outbox))
         .startup_task(startup::audit_outbox_partitions(db.clone(), audit_outbox))
         .startup_task(startup::stream_check(nats.clone(), migrate_command))
+        .startup_task(startup::delivery_stream_check(nats.clone(), migrate_command))
+        .startup_task(module_deliveries.startup())
         .startup_task(startup::audit_stream_check(nats.clone(), migrate_command))
         .startup_task(settings_load)
         .startup_task(module_signing::startup(module_rings))
@@ -710,6 +743,18 @@ pub(crate) fn service_observed(
         .background_task(BackgroundTask::critical(flow_records::LABEL, move |cancel| {
             let consumer = flow_records.clone();
             async move { consumer.run(cancel).await.map_err(BoxError::from) }
+        }))
+        .background_task(BackgroundTask::critical(module_fanout::RECORDS_LABEL, move |cancel| {
+            let consumer = fanout_records.clone();
+            async move { consumer.run(cancel).await.map_err(BoxError::from) }
+        }))
+        .background_task(BackgroundTask::critical(module_fanout::EVENTS_LABEL, move |cancel| {
+            let consumer = fanout_events.clone();
+            async move { consumer.run(cancel).await.map_err(BoxError::from) }
+        }))
+        .background_task(BackgroundTask::critical(module_deliveries::LABEL, move |cancel| {
+            let supervisor = module_deliveries.clone();
+            async move { supervisor.run(cancel).await }
         }))
         .background_task(BackgroundTask::critical(core_search::consumer::LABEL, move |cancel| {
             let consumer = search_consumer.clone();

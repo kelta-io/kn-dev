@@ -328,10 +328,21 @@ the blobs no other version of its store references.
 |---|---|
 | `tenant_module.settings`, `.setting_defaults` | an install's own setting values by key, and each definition's default of the installed version; a call's resolved settings are `setting_defaults || settings` |
 | `tenant_module_health` | the breaker: one row per install with failures or an open breaker (`state`, `consecutive_failures`, `opened_at`, `retry_at`, `open_seconds`, `probe_id`, `last_failure`); no row means closed; deleted with its install |
-| `tenant_module_budget` | an install's one-minute request windows, one row per install: health checks on demand and credential reads |
+| `tenant_module_budget` | an install's one-minute request windows, one row per install: health checks on demand, credential reads and (migration 0078, spec p4/05 C22) published events |
 | `module_task` | one async action call waiting for its outcome (`status`, `output`, `error`, `expires_at`, `last_heartbeat_at`), unique by `call_id`; no foreign key to the install, so it outlives an uninstall as a log row |
 
 All three tables have the forced `tenant_isolation` policy.
+
+### Module events (migrations 0077, 0078, kn-dev spec p4/05)
+
+| Table | Holds |
+|---|---|
+| `tenant_module_subscription` | one row per install, subscription key, event type and collection (`''` for a catalog event): what the fan-out matches; written only by the subscriptions contributor in the apply's `TenantTx` |
+| `tenant_module.deliveries_from` | set on install and every enable: an older event is never delivered |
+| `event_type.owner` | `module:<id>` on a module package's own entries, NULL on the distribution's |
+| `event_dead_letter.tenant_module_id`, `.subscription`, `.event_type` | a module delivery's dead letter; the system collection `tenant-module-dead-letters` reads them through the `security_invoker` view `tenant_module_dead_letter`, which has no `INSERT`, `UPDATE` or `DELETE` grant |
+
+`tenant_module_subscription` has the forced `tenant_isolation` policy.
 
 ### Service principals (migration 0069, kn-dev spec p4/02)
 

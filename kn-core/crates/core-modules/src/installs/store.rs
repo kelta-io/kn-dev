@@ -133,6 +133,7 @@ macro_rules! take_budget {
 
 const TAKE_HEALTH_CHECK: &str = take_budget!("health_checks", "health_checks_started_at");
 const TAKE_CREDENTIAL_READ: &str = take_budget!("credential_reads", "credential_reads_started_at");
+const TAKE_EVENT_PUBLISH: &str = take_budget!("events_published", "events_published_started_at");
 const SET_SETTINGS: &str = "UPDATE tenant_module SET settings = $3, updated_at = now(), updated_by = $4 \
      WHERE tenant_id = $1 AND id = $2";
 const SET_DEFINITIONS: &str = "UPDATE tenant_module SET setting_defaults = $3, settings = $4, updated_at = now() \
@@ -159,6 +160,8 @@ pub enum Budget {
     HealthCheck,
     /// Credential reads (`modules.credential-reads.max-per-minute`).
     CredentialRead,
+    /// Published events (`modules.events.publish-max-per-minute`, kn-dev spec p4/05 C22).
+    EventPublish,
 }
 
 /// Takes one request of the install's `kind` budget, `max` per minute (kn-dev spec p4/04 C24, C32);
@@ -177,6 +180,7 @@ pub async fn take_budget(
     let sql = match kind {
         Budget::HealthCheck => TAKE_HEALTH_CHECK,
         Budget::CredentialRead => TAKE_CREDENTIAL_READ,
+        Budget::EventPublish => TAKE_EVENT_PUBLISH,
     };
     let (count, elapsed): (i32, f64) = sqlx::query_as(sql)
         .bind(tenant)

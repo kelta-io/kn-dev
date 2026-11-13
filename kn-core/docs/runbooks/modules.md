@@ -90,3 +90,43 @@ row, and an enable starts closed. The wait between probes doubles from
 `modules.breaker.open-seconds` to `modules.breaker.max-open-seconds`. A breaker that opens on a
 healthy module means the threshold (`modules.breaker.failure-threshold`) or the deadline is too
 low for it. A module's `4xx` never counts.
+
+## Module event deliveries
+
+Each install with subscriptions has its own durable `kn-module-<installId>` on
+`KN_MODULE_DELIVERIES` (kn-dev spec p4/05; [`../modules.md`](../modules.md) → Module events). Look
+at one install's queue:
+
+```bash
+nats consumer info KN_MODULE_DELIVERIES kn-module-<installId>
+```
+
+`Num Pending` is what waits; `Ack Pending` is in flight, at most `modules.events.max-in-flight`.
+`kn.module.deliveries{outcome}` counts every attempt's outcome (`delivered`, `retried`, `dead_lettered`,
+`not_active`, `stale`, `not_readable`, `no_subscription`).
+
+A delivery the module refused (`4xx` other than `408`, `425`, `429`) or that ran out of attempts is
+a dead letter. List an install's:
+
+```bash
+curl -s -H "Authorization: Bearer $TOKEN" \
+  "$BASE/<slug>/api/tenant-module-dead-letters?filter[tenantModule]=<id>" | jq '.data[].attributes'
+```
+
+`lastError` is a code (`MODULE_STATUS_400`, `TIMEOUT`, `UNREACHABLE`, …), never the module's body.
+Fix the module, then replay (a personal access token with `MANAGE_MODULES` may):
+
+```bash
+curl -s -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/vnd.api+json' \
+  "$BASE/<slug>/api/tenant-module-dead-letter-replays" \
+  -d '{"data":{"type":"tenant-module-dead-letter-replays","relationships":{"deadLetter":{"data":{"type":"tenant-module-dead-letters","id":"<letter>"}}}}}'
+```
+
+The replay reaches that install alone, at attempt 1, with the same `Idempotency-Key`, so a module
+that already handled it ignores it. `DELETE /api/tenant-module-dead-letters/<letter>` discards one.
+A disabled install refuses a replay (`409`); enable it first. Operators can do the same with `kn
+events dead list|replay|discard` (runbook [`outbox.md`](outbox.md)).
+
+A module that stops answering opens its breaker: deliveries wait until `retryAt` without calling it
+and are not spent meanwhile. A durable that a removed install left behind is deleted at the next
+start (startup task `module delivery consumers`).

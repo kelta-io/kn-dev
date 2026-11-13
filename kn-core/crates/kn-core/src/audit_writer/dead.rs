@@ -2,6 +2,11 @@
 //! publishes the message unchanged, with its id and digest, so the writer treats it as the original
 //! event; each replay and discard writes a `security` line. Rows are read one tenant at a time
 //! (rule 4), the platform's in one labelled transaction.
+//!
+//! A module delivery's row (kn-dev spec p4/05 C18) is replayed and discarded by the functions the
+//! API routes use, `core_modules::dead`: the replay is an outbox row committed with the delete, so
+//! the running core's relay publishes it to the install's subject with `Kn-Delivery-Id` kept, a new
+//! `Nats-Msg-Id` and `Kn-Replayed-At`.
 
 use std::io::Write;
 use std::time::Duration;
@@ -26,6 +31,7 @@ const LIST: &str = "SELECT id, subject, event_id, deliveries, last_error, create
 const LIST_PLATFORM: &str = "SELECT id, subject, event_id, deliveries, last_error, created_at::text \
      FROM platform_event_dead_letter ORDER BY created_at, id LIMIT $1";
 const FIND: &str = "SELECT subject, headers, payload FROM event_dead_letter WHERE id = $1";
+const IS_MODULE: &str = "SELECT tenant_module_id IS NOT NULL FROM event_dead_letter WHERE id = $1";
 const FIND_PLATFORM: &str = "SELECT subject, headers, payload FROM platform_event_dead_letter WHERE id = $1";
 const DELETE: &str = "DELETE FROM event_dead_letter WHERE id = $1";
 const DELETE_PLATFORM: &str = "DELETE FROM platform_event_dead_letter WHERE id = $1";
@@ -133,6 +139,25 @@ async fn publish(nats: &kn_config::Nats, binary: &'static str, found: Found) -> 
     acked
 }
 
+/// Whether row `id` of `scope` is a module delivery's (kn-dev spec p4/05 C16).
+async fn is_module(db: &Db, scope: &TenantScope, id: Uuid) -> Result<bool, BoxError> {
+    let mut tx = db.begin_tenant(scope).await?;
+    let found: Option<bool> = sqlx::query_scalar(IS_MODULE).bind(id).fetch_optional(tx.conn()).await?;
+    tx.commit().await?;
+    Ok(found.unwrap_or(false))
+}
+
+/// C18: the module delivery enqueued on core's outbox with the row's delete, in one transaction.
+async fn replay_module(db: &Db, scope: &TenantScope, id: Uuid) -> Result<(), BoxError> {
+    let outbox = kn_outbox::Outbox::new();
+    outbox.load(db).await?;
+    let mut tx = db.begin_tenant(scope).await?;
+    let pending = core_modules::dead::replay(&mut tx, &outbox, id).await?;
+    let receipt = pending.receipt;
+    outbox.commit(tx, vec![receipt]).await?;
+    Ok(())
+}
+
 /// `events dead …`: `true` when it did what it asked.
 pub async fn run(
     db: &Db,
@@ -148,8 +173,14 @@ pub async fn run(
                 writeln!(out, "no dead letter {id}")?;
                 return Ok(false);
             };
-            publish(nats, binary, found).await?;
-            delete(db, &home, id).await?;
+            if let Home::Tenant(scope) = &home
+                && is_module(db, scope, id).await?
+            {
+                replay_module(db, scope, id).await?;
+            } else {
+                publish(nats, binary, found).await?;
+                delete(db, &home, id).await?;
+            }
             tracing::info!(target: "security", action = "event.dead-letter.replay", %id, "dead letter replayed");
             writeln!(out, "replayed {id}")?;
             Ok(true)
@@ -159,7 +190,14 @@ pub async fn run(
                 writeln!(out, "no dead letter {id}")?;
                 return Ok(false);
             };
-            delete(db, &home, id).await?;
+            match &home {
+                Home::Tenant(scope) if is_module(db, scope, id).await? => {
+                    let mut tx = db.begin_tenant(scope).await?;
+                    core_modules::dead::discard(&mut tx, id).await?;
+                    tx.commit().await?;
+                }
+                _ => delete(db, &home, id).await?,
+            }
             tracing::info!(target: "security", action = "event.dead-letter.discard", %id, "dead letter discarded");
             writeln!(out, "discarded {id}")?;
             Ok(true)
