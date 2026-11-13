@@ -1,6 +1,12 @@
 # P4.14 — Isolated module UI: a tenant version's UI in a sandboxed frame behind a message bridge
 
-> **Status:** 🟡 Spec reviewed (Craig, 2026-11-11: "Auto-approve everything"; drafted 2026-11-13).
+> **Status:** ✅ Built (kn-protocol kelta-io/kn-protocol#208; kn-sdk-rust kelta-io/kn-sdk-rust#85,
+> in v0.36.0; kn-sdk-web kelta-io/kn-sdk-web#83, in v0.10.0; kn-edge kelta-io/kn-edge#66, in v0.9.0;
+> kn-shell kelta-io/kn-shell#112, in v0.11.0; kn-core kelta-io/kn-core#245 (46fd270); kn-dev kelta-io/kn-dev#550,
+> 2026-11-13). kn-core is not yet released, `kn` does not yet pin kn-edge v0.9.0, kn-sdk-rust
+> v0.36.0 or the kn-core release, and the black-box cases have not run: they need those pins and a
+> stack. What the build changed or left is in §10. Spec reviewed (Craig, 2026-11-11:
+> "Auto-approve everything"; drafted 2026-11-13).
 > Security slice: the spec gets the reviewer bot, and its answers are in §9. Code PRs touch
 > security paths: kn-shell `src/boot/**` (the isolated refs, the frame element and the bridge host
 > live under `src/boot/isolated/`), `src/views/moduleBlocks.tsx` (key resolution, spec p4/08 §8),
@@ -14,7 +20,7 @@
 > security paths it touches.
 > **Repos:** kn-shell, kn-sdk-web, kn-core, kn-edge, kn-sdk-rust, kn-protocol, kn-dev
 > (`acceptance/modules/`, the stack scripts) · **Extractor session:** the p4/14 extractor session,
-> 2026-11-13 (started by the Phase 4 orchestrator session) · **Implementer session:** —
+> 2026-11-13 (started by the Phase 4 orchestrator session) · **Implementer session:** the p4/14 implementer session, 2026-11-13 (started by the Phase 4 orchestrator session)
 > **Reference:** `kelta-io/kelta` at `f0d4278`. Trust the code at that SHA over any doc. Today's Kelta
 > has no isolated module UI: every module bundle runs same-origin with the admin's session, and the
 > pinned hash is the whole trust model (`MC:479-484`, `UB:16-22`). So this slice keeps the jobs of
@@ -194,7 +200,7 @@ code same-origin, which is the reference finding this slice fixes (spec p4/08 §
 |---|---|---|---|
 | C1 | **A tenant version's UI runs isolated; a registered version's runs same-origin; never both.** The one fact is spec p4/08 C1's: whether `tenant_module.module_version_id` (a registry row) or a tenant version is installed. A registered version's UI is in `moduleBundles` only, loaded by spec p4/08's loader. An isolated version's UI is in `isolatedModules` only (C9), served only on the isolated host (C4), and rendered only in a frame (C12). A module id has at most one install in a tenant (spec p4/03), so a key resolves to at most one of the two (IL6). | yes | README Decisions Q1 and design call 8: only code the operator vouches for may act as the person. Everything else gets a boundary that holds whatever the code does. |
 | C2 | **The isolated origin is a platform setting**, `edge.isolated-ui.origin` (kn-edge's package; `allowedScopes: [platform]`, `exposure: platform`, `protected: true`), default `""`. A value is an origin with no path: `https://host[:port]`, or `http://` on a loopback host only (`localhost`, `*.localhost`, `127.0.0.0/8`, `[::1]`), the edge's bootstrap URL rule. Core's settings write refuses, `422 SETTING_INVALID` with `meta.reason` `ISOLATED_ORIGIN_SHARED`, a value whose origin equals `platform.public-base-url`'s or the issuer base's, and a value whose host is the issuer host (spec kn-edge → The issuer host). The same write refuses a `platform.public-base-url` value whose origin equals the stored isolated origin, with the same reason, so the check holds whichever of the two is written last. The edge reads the value with its settings (`edge.` prefix) and treats one equal to its issuer origin or to `platform.public-base-url`'s origin as `""`, logging once, so a value that slipped past core never makes the app host the isolated host. **Isolated UI is off** while the value is empty or refused, and also while the stored `edge.response-headers` has no `isolated-ui` profile (C6): the edge has no isolated host and fills `{isolatedUiOrigin}` with `'none'`, the manifest member is empty (C9), and the `ui` contributor blocks an isolated version (C17, `MODULE_UI_ISOLATION_UNAVAILABLE`). Core and the edge decide "off" from the same two stored values, so they agree. The operator guide recommends a host under a registrable domain of its own (`kelta-modules.example`, not `modules.app.example`), so a frame is another site: its own renderer process under site isolation, and no cookie of the app's domain reaches it. | yes | Rule 1: a host is deployment data an operator changes without a deploy. A separate origin keeps a tenant version's bytes off the app origin (spec p4/08 X1) and gives the sandbox a second wall. A setting both the edge and core read keeps one value for the host match, the shell's CSP and the frame URLs. |
-| C3 | **The isolated host at the edge.** kn-routes' `Base` gains `isolated-ui`. A route of that base matches only when the request's normalized `Host` is the isolated host; a route of any other base never matches there. On the isolated host only `isolated-ui` routes and the tenantless `root` health and `robots.txt` routes answer; every other request is `404 NOT_FOUND` in the `isolated-ui` profile. On every other host an `isolated-ui` route never matches, and **every request whose path is `/{slug}/module-ui` or starts with `/{slug}/module-ui/` is the edge's `404 NOT_FOUND`**, decided before the route table, so the `shell.pages` catch-all (`tenant: true`, `/**`, which would answer the shell's `index.html`) never sees it. The one `isolated-ui` route is core's `core.ui.isolated`: `tenant: true`, path `/module-ui/**`, `GET` and `HEAD`, target `kn-core`, auth `public`, cors `none`, profile `isolated-ui`, `forwardCredentials: false`. It is a row of core's package (`routes.json`). `module-ui` joins `core_model::ui_routes::RESERVED_FIRST_SEGMENTS`. A method other than `GET` and `HEAD` is the edge's `405`. The edge drops `Cookie` and `Authorization` on the isolated host before any step, so no credential is ever read there. Responses of `isolated-ui` routes are the one place the edge passes an upstream `Access-Control-Allow-Origin` through (C6); every other route keeps the edge's own CORS. | yes | Spec kn-edge's issuer host is the model: a host owned by one purpose. Rule 7: the route comes from the registry. The tenant slug in the path lets the edge resolve the tenant as for any tenant route. |
+| C3 | **The isolated host at the edge.** kn-routes' `Base` gains `isolated-ui`. A route of that base matches only when the request's normalized `Host` is the isolated host; a route of any other base never matches there. On the isolated host only `isolated-ui` routes and the tenantless `root` health and `robots.txt` routes answer; every other request is `404 NOT_FOUND` in the `isolated-ui` profile. On every other host an `isolated-ui` route never matches, and **every request whose path is `/{slug}/module-ui` or starts with `/{slug}/module-ui/` is the edge's `404 NOT_FOUND`**, decided before the route table, so the `shell.pages` catch-all (`tenant: true`, `/**`, which would answer the shell's `index.html`) never sees it. The one `isolated-ui` route is core's `core.ui.isolated`: `tenant: true`, path `/module-ui/**`, `GET` and `HEAD`, target `kn-core`, auth `public`, cors `upstream`, profile `isolated-ui`, `forwardCredentials: false`. It is a row of core's package (`routes.json`). `module-ui` joins `core_model::ui_routes::RESERVED_FIRST_SEGMENTS`. A method other than `GET` and `HEAD` is the edge's `405`. The edge drops `Cookie` and `Authorization` on the isolated host before any step, so no credential is ever read there. The edge passes an upstream `Access-Control-Allow-Origin` through on `cors: upstream` routes only, which `core.ui.isolated` is (C6); a `cors: edge` route's upstream one is dropped. | yes | Spec kn-edge's issuer host is the model: a host owned by one purpose. Rule 7: the route comes from the registry. The tenant slug in the path lets the edge resolve the tenant as for any tenant route. |
 
 ### Serving
 
@@ -678,3 +684,56 @@ major, 15 minor. Each is fixed in this PR.
 | 24 (minor, unverified) The escape check relies on a parent violation event | Accepted. The case now asserts the frame turns `module-unavailable` (the refused navigation is a later `load`, C12) and that no frame reached the target; the parent's violation event is no longer required. |
 | 25 (minor) A tenant's module code becomes public | Accepted. T11 and C4 say so; the disclosure ends "Their code is public: anyone with its address can download it."; kn-edge's operator guide says so (§8). |
 | 26 (minor) The `manifest.changed` emitter for an origin change is unnamed | Accepted. C9: core's `ConfigChanged` handler for `kn.config.setting-platform-values.changed` re-decides "off" and, when it or the origin changed, loops the tenants and sends each one's `manifest.changed` through the outbox. |
+
+## 10. As built
+
+What the build changed or left, each with its reason (2026-11-13).
+
+Not verified:
+
+- **No black-box case has run**, and no isolated frame has rendered in a browser against a real
+  stack: kn-shell's bridge host and `IsolatedBlock` are tested in jsdom (`src/boot/isolated/`), and
+  kn-core's route, index and manifest member by its own database tests. The cases need a kn-core
+  release, `kn` pinned to it with kn-edge v0.9.0 and kn-sdk-rust v0.36.0, and a stack.
+- Phase 4 stacks get the isolated origin from `scripts/stack-origin.sh` (C21, kn-dev #550), tested
+  against a fake settings API only (`scripts/test_stack_origin.py`).
+
+Changed from the text above:
+
+- **CORS** (C3, C6): `core.ui.isolated` is cors `upstream`, not `none`. The edge passes an upstream
+  `Access-Control-Allow-Origin` through on every `cors: upstream` route (identity's routes and this
+  one), and drops it on `cors: edge` routes. C3 above carries the change.
+- **`SETTING_INVALID`** (C2) is a new kn-protocol error code: `422`, pointer
+  `/data/attributes/value`, with `meta.setting` and `meta.reason`.
+- **The isolated host** (C3, Annex A): every method other than `GET` and `HEAD` is `405` with
+  `Allow: GET, HEAD`, on every path of the host. A bare `/{slug}/module-ui` there reaches core and is
+  core's `404`. The edge also reads `platform.public-base-url` for the shared-origin rule.
+- **Bridge** (Annex B): the bridge error codes are in kn-protocol's `protocolCodes`. `cancel` gets no
+  `reply`, and neither does the call it cancels. An oversize request is `BRIDGE_INVALID`;
+  `BRIDGE_TOO_LARGE` is only for an answer body over the limit. An `emit` of an event the block does
+  not declare is dropped and logged.
+- **Manifest** (Annex C): kn-protocol's schema names the member's item `$defs/isolatedModule`. The
+  isolated bundle's manifest allows single-segment asset paths only (`assets/<name>.js`).
+- **`moduleRoute`** (C15) never retries, reads included.
+- **Build checks** (Annex D, `knModule({isolated: true})`): I1 fails when a block's only placement is
+  `record-action`, and I2 when `record-action` is listed beside others. I5 reads the `*.json` records
+  beside `componentsOut`.
+- **Shell** (C12, C18): the frame's `title` is the block's key. The attribution copy
+  `shell.module.isolatedSource` is also in kn-shell's `src/i18n/messages.ts`. Isolated keys are left
+  out of record actions. The C8 test is `src/boot/isolated/security.test.ts`, and the view builder's
+  notice (C17) is in `mfe/setup/src/blocks/builder/`.
+- **kn-core** (kn-core #245): planning an install reads a tenant version's UI manifest too, which
+  only a platform version's was before. The index's metrics are `kn.module.isolated_ui.files` and
+  `kn.module.isolated_ui.index_entries`, with no tenant or module label.
+  An origin change's reload also closes the tenant's open view watches through the realtime hub, and
+  each core replica may send it, so a shell can get `manifest.changed` more than once. Two `kn
+  migrate` warning steps are new: `warn-response-headers-without-isolated-ui-profile` and
+  `warn-shell-profile-without-frame-src`. The origin check is a new file,
+  `crates/core-settings/src/validators.rs`, which kn-core's CODEOWNERS lists; rule 10's list in
+  kn-dev's `CLAUDE.md` does not name it yet.
+
+Left for later:
+
+- **The `emit` payload**: the frame's `emit` reaches the view runtime, but today's event handlers
+  take no argument, so the payload is ignored. A view-runtime slice passes it on.
+
