@@ -186,6 +186,7 @@ mod tests {
             "tenant_module_health",
             "tenant_module_notice",
             "tenant_module_route",
+            "tenant_module_subscription",
             "tenant_module_version",
             "tenant_module_version_file",
             "trigger_type",
@@ -371,6 +372,7 @@ mod tests {
             "tenant_module_health",
             "tenant_module_notice",
             "tenant_module_route",
+            "tenant_module_subscription",
             "tenant_module_version",
             "tenant_module_version_file",
             "tier",
@@ -386,10 +388,13 @@ mod tests {
             "ui_view",
             "validation_rule",
         ];
-        let expected: Vec<(String, String)> = tables
+        let mut expected: Vec<(String, String)> = tables
             .iter()
             .flat_map(|t| dml.iter().map(|p| ((*t).to_owned(), (*p).to_owned())))
+            // Kn-dev spec p4/05 C17: the module dead-letter view is read-only.
+            .chain([("tenant_module_dead_letter".to_owned(), "SELECT".to_owned())])
             .collect();
+        expected.sort();
         assert_eq!(grants, expected, "DML only, and none on tenant_db_role (kn_platform's)");
     }
 

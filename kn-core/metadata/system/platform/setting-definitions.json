@@ -1154,6 +1154,85 @@
       "guard": true
     },
     {
+      "key": "modules.events.backoff-seconds",
+      "label": "Module event retry delays",
+      "description": "P4/05 C13: the delay before each retry of a module delivery, in seconds; a delivery is tried once more than the list is long, then dead-lettered.",
+      "category": "modules",
+      "schema": {
+        "type": "array",
+        "minItems": 1,
+        "maxItems": 10,
+        "items": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 86400
+        }
+      },
+      "default": [
+        5,
+        30,
+        120,
+        600,
+        3600
+      ],
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "modules.events.max-in-flight",
+      "label": "Module deliveries in flight per install",
+      "description": "P4/05 C10, C14: the deliveries of one install the broker hands out at once, across every replica; 1 delivers in order.",
+      "category": "modules",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 256
+      },
+      "default": 8,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "modules.events.max-payload-bytes",
+      "label": "Largest published module event",
+      "description": "P4/05 C22: the largest serialized payload POST /api/module-events takes; a larger one is 400 maxBytes. A set events.max-payload-bytes lowers it.",
+      "category": "modules",
+      "schema": {
+        "type": "integer",
+        "minimum": 1024,
+        "maximum": 1048576
+      },
+      "default": 65536,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "modules.events.publish-max-per-minute",
+      "label": "Module event publishes per install per minute",
+      "description": "P4/05 C22: the events one install may publish in a minute; one more is 429.",
+      "category": "modules",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 60000
+      },
+      "default": 600,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
       "key": "ui.http.timeout-ms",
       "label": "Shell request timeout",
       "description": "How long the shell waits for an API or issuer answer before it shows a retry (spec p1/11). Until the shell has read the settings it uses the default.",
@@ -1794,6 +1873,43 @@
       "key": "events.stream.kelta-events.duplicate-window-ms",
       "label": "Stream kelta-events: duplicate window",
       "description": "The kelta-events stream's duplicate window: at least 2 minutes, or the max age when that is shorter.",
+      "category": "events",
+      "schema": {
+        "type": "integer",
+        "minimum": 1000,
+        "maximum": 31536000000,
+        "x-kn-check": {
+          "name": "window-of",
+          "sibling": "max-age-ms",
+          "atLeast": 120000
+        }
+      },
+      "default": 120000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "events.stream.kn-module-deliveries.max-age-ms",
+      "label": "Stream kn-module-deliveries: max age",
+      "description": "How long the kn-module-deliveries stream keeps a delivery no consumer took (P4/05 C9); applied by migrate and streams sync.",
+      "category": "events",
+      "schema": {
+        "type": "integer",
+        "minimum": 60000,
+        "maximum": 31536000000
+      },
+      "default": 604800000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "events.stream.kn-module-deliveries.duplicate-window-ms",
+      "label": "Stream kn-module-deliveries: duplicate window",
+      "description": "The kn-module-deliveries stream's duplicate window: at least 2 minutes, or the max age when that is shorter.",
       "category": "events",
       "schema": {
         "type": "integer",
@@ -2723,6 +2839,44 @@
         "platform"
       ],
       "exposure": "platform"
+    },
+    {
+      "key": "events.consumer.kn-module-deliveries.ack-wait-ms",
+      "label": "Module delivery ack wait",
+      "description": "P4/05 C10: the ack wait of each install's delivery consumer; above the handler timeout.",
+      "category": "events",
+      "schema": {
+        "type": "integer",
+        "minimum": 31000,
+        "maximum": 3600000
+      },
+      "default": 45000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "events.consumer.kn-module-deliveries.handler-timeout-ms",
+      "label": "Module delivery handler timeout",
+      "description": "P4/05 C10: how long one delivery may run; above the largest subscription timeoutMs and at most the ack wait.",
+      "category": "events",
+      "schema": {
+        "type": "integer",
+        "minimum": 30001,
+        "maximum": 3600000,
+        "x-kn-check": {
+          "name": "window-of",
+          "sibling": "ack-wait-ms"
+        }
+      },
+      "default": 40000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
     },
     {
       "key": "events.consumer.max-deliver",

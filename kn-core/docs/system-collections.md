@@ -54,6 +54,7 @@ audit fields first, R2). How they are defined, checked and installed:
 | [`module-tasks`](#module-tasks) | `module_task` | core package | `log` |
 | [`tenant-module-applies`](#tenant-module-applies) | `tenant_module_apply` | core package | `log` |
 | [`tenant-modules`](#tenant-modules) | `tenant_module` | core package | `log` |
+| [`tenant-module-dead-letters`](#tenant-module-dead-letters) | `tenant_module_dead_letter` | core package | `log` |
 | [`message-templates`](#message-templates) | `message_template` | kn-notify package | `config` |
 
 ## `tenants`
@@ -327,8 +328,9 @@ Immutable: `name`.
 | `scope` | `STRING` | `scope` | required, ≤ 20 chars, pattern `^(tenant\|platform\|tenant-or-platform)$` | tenant, platform or tenant-or-platform. |
 | `stream` | `STRING` | `stream` | required, ≤ 100 chars | The stream it is published on. |
 | `subject` | `STRING` | `subject` | required, ≤ 1000 chars | The subject pattern, as documentation. |
-| `payloadSchema` | `STRING` | `payload_schema` | required, ≤ 200 chars | The kn-protocol schema file of the payload. |
+| `payloadSchema` | `STRING` | `payload_schema` | ≤ 200 chars | The kn-protocol schema file of the payload. |
 | `producers` | `JSON` | `producers` | required | The services that emit it. |
+| `owner` | `STRING` | `owner` | ≤ 100 chars, pattern `^module:[a-z][a-z0-9-]{1,62}$` | The module that owns the entry (`module:<id>`, kn-dev spec p4/05 C20); absent on the distribution's entries. |
 | `audit` | `BOOLEAN` | `audit` | default `false` | Stored in the audit log. |
 | `severity` | `STRING` | `severity` | ≤ 10 chars, pattern `^(info\|warning)$` | On an audit entry: info or warning. |
 | `lane` | `STRING` | `lane` | ≤ 20 chars, pattern `^(ordinary\|containment\|intake)$` | On a tenant audit entry: the capacity lane. |
@@ -1225,6 +1227,25 @@ Modules · table `tenant_module` · core package · kind `log` · tenancy `tenan
 | `principal` | `LOOKUP` → `users` | `principal_id` |  | The install's service principal (spec p4/02 C16). |
 | `installedBy` | `LOOKUP` → `users` | `installed_by` |  | The user who applied the install. |
 | `lastApply` | `LOOKUP` → `tenant-module-applies` | `last_apply_id` |  | The install's last apply. |
+
+## `tenant-module-dead-letters`
+
+A module delivery the module refused or never accepted (kn-dev spec p4/05 C16, C17): the install's rows of the platform's one dead-letter table, without the stored body or headers. Written by the delivery handler only; replayed through tenant-module-dead-letter-replays and discarded by DELETE.
+
+Module dead letters · table `tenant_module_dead_letter` · core package · kind `log` · tenancy `tenant` · read-only
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `subscription` | `STRING` | `subscription` | required, ≤ 63 chars | The manifest subscription's key. |
+| `eventType` | `STRING` | `event_type` | required, ≤ 100 chars | The event's catalog name. |
+| `eventId` | `STRING` | `event_id` | ≤ 36 chars | The source event's id. |
+| `deliveries` | `INTEGER` | `deliveries` | required | The attempts made before the delivery was dead-lettered. |
+| `lastError` | `STRING` | `last_error` | required, ≤ 100 chars | Why the last attempt failed, as a code: MODULE_STATUS_<status>, MODULE_TIMEOUT, MODULE_UNREACHABLE, MODULE_DEGRADED, MODULE_TOKEN_UNAVAILABLE or DESTINATION_BLOCKED. |
+| `tenantModule` | `LOOKUP` → `tenant-modules` | `tenant_module_id` | required | The install. |
 
 ## `message-templates`
 

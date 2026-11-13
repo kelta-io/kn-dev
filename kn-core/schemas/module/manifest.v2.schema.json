@@ -40,7 +40,7 @@
     },
     "actions": { "type": "array", "items": { "$ref": "#/$defs/action" } },
     "jobs": { "type": "array", "items": { "$ref": "#/$defs/job" } },
-    "subscriptions": { "type": "array", "items": { "$ref": "#/$defs/subscription" } },
+    "subscriptions": { "type": "array", "maxItems": 50, "items": { "$ref": "#/$defs/subscription" }, "description": "The events the module is told about (kn-dev spec p4/05 C1). Keys are unique (`unique`). Each event an `http` subscription takes is one call `POST {baseUrl}/events/{key}` (`module/openapi.yaml`); a `native` one is stored, and its module consumes its streams itself (C5)." },
     "hooks": { "type": "array", "items": { "$ref": "#/$defs/hook" } },
     "validators": { "type": "array", "items": { "$ref": "#/$defs/validator" } },
     "provides": { "type": "array", "items": { "$ref": "#/$defs/provided" } },
@@ -171,21 +171,22 @@
     },
     "subscription": {
       "type": "object",
+      "description": "One subscription (kn-dev spec p4/05 C1–C3). `eventTypes` names entries of the tenant's `event-types` catalog or of the package: a record entry (`record.created`, `record.updated`, `record.deleted`), or a tenant-scope entry that reaches `KELTA_EVENTS` (a `triggerable` entry, or a module's own entry whether or not it is triggerable); any other name blocks the plan (`EVENT_TYPE_UNKNOWN`, `EVENT_TYPE_NOT_SUBSCRIBABLE`). `collections` is required when `eventTypes` holds a record entry and applies to the record entries only; without a record entry it must be absent (`MODULE_SUBSCRIPTION_INVALID`). The consent bounds it: the principal's object grants hold `read` on each collection (`SUBSCRIPTION_NOT_READABLE`), and its system grants hold an entry's `readPermission` (`SUBSCRIPTION_NOT_PERMITTED`).",
       "required": ["key", "eventTypes"],
       "additionalProperties": false,
       "properties": {
         "key": { "$ref": "#/$defs/key" },
         "runtime": { "$ref": "#/$defs/remoteRuntime" },
-        "timeoutMs": { "type": "integer", "minimum": 1, "maximum": 30000, "default": 10000 },
+        "timeoutMs": { "type": "integer", "minimum": 1, "maximum": 30000, "default": 10000, "description": "One delivery attempt's deadline: sent as the body's `timeoutMs` and enforced by the platform." },
         "eventTypes": {
           "type": "array",
           "minItems": 1,
           "maxItems": 50,
           "uniqueItems": true,
           "items": { "type": "string", "maxLength": 100, "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$" },
-          "description": "`event-types` names (slice p4/05)."
+          "description": "`event-types` names."
         },
-        "collections": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/collectionName" } }
+        "collections": { "type": "array", "maxItems": 50, "uniqueItems": true, "items": { "$ref": "#/$defs/collectionName" }, "description": "The collections whose record events the subscription takes." }
       }
     },
     "hook": {

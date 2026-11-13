@@ -19,7 +19,7 @@ async fn settle(f: &Fixture, message: &WorkMessage) -> Result<(), String> {
         Ok(()) => Ok(()),
         Err(WorkFailure::Permanent(error)) => {
             let letter = DeadLetter {
-                consumer: CONSUMER,
+                consumer: CONSUMER.to_owned(),
                 stream: "KN_AUDIT",
                 message: message.clone(),
                 last_error: error.clone(),
@@ -27,7 +27,7 @@ async fn settle(f: &Fixture, message: &WorkMessage) -> Result<(), String> {
             f.writer.dead_letter(&letter).await.unwrap();
             Err(error)
         }
-        Err(WorkFailure::Transient(error)) => panic!("transient: {error}"),
+        Err(WorkFailure::Transient(error) | WorkFailure::Retry { error, .. }) => panic!("transient: {error}"),
     }
 }
 

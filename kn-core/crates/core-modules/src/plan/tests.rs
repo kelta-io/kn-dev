@@ -147,6 +147,7 @@ fn assembly_of(input: &Value) -> Assembly<'static> {
         warnings: Vec::new(),
         empty: false,
         settings: Vec::new(),
+        dead_letters: 0,
     }
 }
 
@@ -157,6 +158,33 @@ fn the_assembly_builds_each_vectors_input() {
         assert_eq!(assembly.digest_input(), plan["input"], "{}", plan["name"]);
         assert_eq!(assembly.finish().digest, plan["digest"], "{}", plan["name"]);
     }
+}
+
+/// Kn-dev spec p4/05 C19: an uninstall lists the install's dead letters as destructive, with their
+/// count; the digest holds the entry, not the count, which moves while the plan waits.
+#[test]
+fn an_uninstall_lists_the_dead_letters_it_deletes() {
+    let file = vectors();
+    let Some(plan) = file["plans"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["input"]["operation"] == "uninstall")
+    else {
+        panic!("a vector uninstalls");
+    };
+    let mut assembly = assembly_of(&plan["input"]);
+    assert!(!assembly.destructive().iter().any(|d| d["type"] == DEAD_LETTERS));
+    assembly.dead_letters = 3;
+    let install = assembly.install.as_ref().unwrap().id;
+    let listed = assembly.destructive();
+    assert!(
+        listed.contains(&json!({"type": DEAD_LETTERS, "key": install, "count": 3})),
+        "{listed:?}"
+    );
+    let digest = assembly.finish().digest;
+    assembly.dead_letters = 7;
+    assert_eq!(assembly.finish().digest, digest);
 }
 
 #[test]

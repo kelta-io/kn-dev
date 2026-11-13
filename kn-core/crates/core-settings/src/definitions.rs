@@ -194,13 +194,20 @@ pub fn local_problem(definition: &Definition) -> Option<String> {
         .then(|| "a local definition allows the scope tenant alone (spec p3/15 C2)".to_owned())
 }
 
-/// C15: a key ending in a unit holds an integer; a duration key ends in a unit.
+/// C15: a key ending in a unit holds an integer, or a list of integers each in that unit (kn-dev
+/// spec p4/05 C25's `modules.events.backoff-seconds`); a duration key ends in a unit.
 pub fn unit_problem(definition: &Definition) -> Option<String> {
     let last = definition.key.rsplit('.').next().unwrap_or_default();
     let has_unit = UNIT_SUFFIXES.iter().any(|u| last.ends_with(u));
-    let integer = definition.schema.get("type").and_then(Value::as_str) == Some("integer");
+    let kind = |schema: &Value| schema.get("type").and_then(Value::as_str).map(str::to_owned);
+    let schema = &definition.schema;
+    let integer = kind(schema).as_deref() == Some("integer")
+        || (kind(schema).as_deref() == Some("array")
+            && schema.get("items").and_then(kind).as_deref() == Some("integer"));
     if has_unit && !integer {
-        return Some(format!("{last} names a unit, so its schema type must be integer (C15)"));
+        return Some(format!(
+            "{last} names a unit, so its schema type must be integer or a list of integers (C15)"
+        ));
     }
     let words: Vec<&str> = last.split('-').collect();
     if !has_unit && DURATION_WORDS.iter().any(|w| words.contains(w)) {

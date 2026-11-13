@@ -1238,3 +1238,5 @@ mod action_calls;
 mod credential_reads;
 mod invocation;
 mod job_calls;
+/// Kn-dev spec p4/05: the install's subscriptions, its event types and its dead letters.
+mod subscriptions;

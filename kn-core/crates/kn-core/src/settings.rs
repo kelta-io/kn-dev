@@ -298,6 +298,7 @@ pub fn work(settings: &Settings) -> Live<kn_nats::work::WorkSettings> {
                 .unwrap_or(d.max_deliver),
             nak_delay: millis(&view, "events.consumer.nak-delay-ms", d.nak_delay),
             concurrency: d.concurrency,
+            max_ack_pending: d.max_ack_pending,
         }
     })
 }

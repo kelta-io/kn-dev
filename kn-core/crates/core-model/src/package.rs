@@ -469,6 +469,10 @@ pub const CORE_FILES: &[(&str, &str)] = &[
         include_str!("../../../metadata/system/collections/tenant-modules.json"),
     ),
     (
+        "collections/tenant-module-dead-letters.json",
+        include_str!("../../../metadata/system/collections/tenant-module-dead-letters.json"),
+    ),
+    (
         "platform/tiers.json",
         include_str!("../../../metadata/system/platform/tiers.json"),
     ),

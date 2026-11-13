@@ -1,0 +1,67 @@
+{
+  "name": "tenant-module-dead-letters",
+  "displayName": "Module dead letters",
+  "description": "A module delivery the module refused or never accepted (kn-dev spec p4/05 C16, C17): the install's rows of the platform's one dead-letter table, without the stored body or headers. Written by the delivery handler only; replayed through tenant-module-dead-letter-replays and discarded by DELETE.",
+  "table": "tenant_module_dead_letter",
+  "readOnly": true,
+  "kind": "log",
+  "readPermission": [
+    "VIEW_SETUP"
+  ],
+  "fields": [
+    {
+      "name": "subscription",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "maxLength": 63
+      },
+      "description": "The manifest subscription's key."
+    },
+    {
+      "name": "eventType",
+      "type": "STRING",
+      "column": "event_type",
+      "required": true,
+      "validation": {
+        "maxLength": 100
+      },
+      "description": "The event's catalog name."
+    },
+    {
+      "name": "eventId",
+      "type": "STRING",
+      "column": "event_id",
+      "validation": {
+        "maxLength": 36
+      },
+      "description": "The source event's id."
+    },
+    {
+      "name": "deliveries",
+      "type": "INTEGER",
+      "required": true,
+      "description": "The attempts made before the delivery was dead-lettered."
+    },
+    {
+      "name": "lastError",
+      "type": "STRING",
+      "column": "last_error",
+      "required": true,
+      "validation": {
+        "maxLength": 100
+      },
+      "description": "Why the last attempt failed, as a code: MODULE_STATUS_<status>, MODULE_TIMEOUT, MODULE_UNREACHABLE, MODULE_DEGRADED, MODULE_TOKEN_UNAVAILABLE or DESTINATION_BLOCKED."
+    },
+    {
+      "name": "tenantModule",
+      "type": "LOOKUP",
+      "column": "tenant_module_id",
+      "required": true,
+      "reference": {
+        "collection": "tenant-modules"
+      },
+      "description": "The install."
+    }
+  ]
+}

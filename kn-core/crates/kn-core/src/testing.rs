@@ -325,6 +325,12 @@ pub(crate) fn module_store_exceptions() -> Vec<kn_db::testing::Exception> {
         Convention::Ids,
         "keyed by (tenant_module_id, route_key): the key a module's routes file declares",
     )])
+    // Kn-dev spec p4/05 C4: a subscription row is keyed by what the fan-out matches on.
+    .chain([Exception::new(
+        "tenant_module_subscription",
+        Convention::Ids,
+        "keyed by (install, subscription key, event type, collection): the manifest's own keys",
+    )])
     .collect()
 }
 

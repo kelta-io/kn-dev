@@ -3,7 +3,7 @@
 //!
 //! `POST /{slug}/api/tenant-module-health-checks` sends one probe now, whatever the breaker's
 //! state. It is a created check, not a `GET` with a side effect (rule 2), and it is not stored.
-//! [`InstallAttributes`] adds `health` and `resolvedSettings` to every `tenant-modules` answer of
+//! [`InstallAttributes`] adds `health`, `resolvedSettings` and `deadLetters` (kn-dev spec p4/05 C17) to every `tenant-modules` answer of
 //! the generic record routes: neither is a column of the install.
 
 use axum::body::Bytes;
@@ -183,13 +183,14 @@ async fn check_route(
     ))
 }
 
-/// The record extension of `tenant-modules`: `health` (C31) and `resolvedSettings` (C20), read in
-/// the request's transaction.
+/// The record extension of `tenant-modules`: `health` (C31), `resolvedSettings` (C20) and
+/// `deadLetters` (kn-dev spec p4/05 C17, the install's count), read in the request's transaction.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct InstallAttributes;
 
-const SETTINGS_OF: &str =
-    "SELECT id, settings, setting_defaults FROM tenant_module WHERE tenant_id = $1 AND id = ANY($2)";
+const SETTINGS_OF: &str = "SELECT m.id, m.settings, m.setting_defaults, \
+     (SELECT count(*) FROM event_dead_letter d WHERE d.tenant_id = m.tenant_id AND d.tenant_module_id = m.id) \
+     FROM tenant_module m WHERE m.tenant_id = $1 AND m.id = ANY($2)";
 
 impl RecordExtension for InstallAttributes {
     fn input_only(&self) -> &'static [&'static str] {
@@ -204,7 +205,7 @@ impl RecordExtension for InstallAttributes {
         Box::pin(async move {
             let internal = |e: sqlx::Error| core_api::error::ApiError::internal(&e);
             let tenant = tx.tenant().as_uuid();
-            let rows: Vec<(Uuid, Value, Value)> = sqlx::query_as(SETTINGS_OF)
+            let rows: Vec<(Uuid, Value, Value, i64)> = sqlx::query_as(SETTINGS_OF)
                 .bind(tenant)
                 .bind(ids)
                 .fetch_all(tx.conn())
@@ -212,13 +213,14 @@ impl RecordExtension for InstallAttributes {
                 .map_err(internal)?;
             let health = health::read_many(tx, ids).await.map_err(internal)?;
             let mut computed = Computed::new();
-            for (id, settings, defaults) in rows {
+            for (id, settings, defaults, dead_letters) in rows {
                 let mut attributes = Map::new();
                 attributes.insert(
                     "resolvedSettings".to_owned(),
                     module_settings::resolve(&defaults, &settings),
                 );
                 attributes.insert("health".to_owned(), health::attribute(health.get(&id)));
+                attributes.insert("deadLetters".to_owned(), Value::from(dead_letters));
                 computed.insert(id, attributes);
             }
             Ok(computed)

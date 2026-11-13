@@ -393,7 +393,7 @@ pub(crate) async fn file_dead_letter(db: &Db, scope: Option<TenantScope>, letter
             sqlx::query(DEAD_TENANT)
                 .bind(id)
                 .bind(scope.id().as_uuid())
-                .bind(letter.consumer)
+                .bind(&letter.consumer)
                 .bind(letter.stream)
                 .bind(seq)
                 .bind(&message.subject)
@@ -411,7 +411,7 @@ pub(crate) async fn file_dead_letter(db: &Db, scope: Option<TenantScope>, letter
             let mut tx = db.begin_platform(PLATFORM_TX).await.map_err(|e| e.to_string())?;
             sqlx::query(DEAD_PLATFORM)
                 .bind(id)
-                .bind(letter.consumer)
+                .bind(&letter.consumer)
                 .bind(letter.stream)
                 .bind(seq)
                 .bind(&message.subject)

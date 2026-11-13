@@ -4,6 +4,7 @@
   "description": "Every event the platform publishes, with its stream, producers and, for audit entries, severity, lane and details schema (spec p2/11). Only packages write it.",
   "table": "event_type",
   "readOnly": true,
+  "moduleWrite": "host",
   "naturalKey": [
     "name"
   ],
@@ -82,7 +83,6 @@
     {
       "name": "payloadSchema",
       "type": "STRING",
-      "required": true,
       "validation": {
         "maxLength": 200
       },
@@ -93,6 +93,15 @@
       "type": "JSON",
       "required": true,
       "description": "The services that emit it."
+    },
+    {
+      "name": "owner",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 100,
+        "pattern": "^module:[a-z][a-z0-9-]{1,62}$"
+      },
+      "description": "The module that owns the entry (`module:<id>`, kn-dev spec p4/05 C20); absent on the distribution's entries."
     },
     {
       "name": "audit",

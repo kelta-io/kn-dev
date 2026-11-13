@@ -579,7 +579,7 @@ async fn a_failure_retries_then_records_the_id_without_values(pool: PgPoolOption
     let record = ticket(&h, json!({"subject": "secretword"})).await;
     let handler = consumer(&h).await;
     let letter = DeadLetter {
-        consumer: CONSUMER,
+        consumer: CONSUMER.to_owned(),
         stream: "KELTA_RECORDS",
         message: message(&h, record, "CREATED", false),
         last_error: "database: connection refused secretword".to_owned(),
@@ -647,7 +647,7 @@ async fn an_unparsable_message_stores_nothing(pool: PgPoolOptions, connect: PgCo
     garbage.payload = b"{not json".to_vec().into();
     assert!(matches!(handler.handle(&garbage).await, Err(WorkFailure::Permanent(_))));
     let letter = DeadLetter {
-        consumer: CONSUMER,
+        consumer: CONSUMER.to_owned(),
         stream: "KELTA_RECORDS",
         message: garbage,
         last_error: "no usable tenant".to_owned(),
@@ -671,7 +671,7 @@ async fn an_unknown_tenant_on_the_last_delivery_acks(pool: PgPoolOptions, connec
     unknown.payload = serde_json::to_vec(&body).unwrap().into();
     assert!(matches!(handler.handle(&unknown).await, Err(WorkFailure::Transient(_))));
     let letter = DeadLetter {
-        consumer: CONSUMER,
+        consumer: CONSUMER.to_owned(),
         stream: "KELTA_RECORDS",
         message: unknown,
         last_error: "unknown tenant".to_owned(),

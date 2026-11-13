@@ -565,6 +565,33 @@ async fn assemble(
         blockers.extend(plan::conflicts(&items, &planned.snapshot, &key));
     }
 
+    // Kn-dev spec p4/05 C24: the module's event types this plan removes, while a flow starts on
+    // one. C19: the dead letters an uninstall deletes.
+    let tenant_event_types: std::collections::BTreeMap<String, serde_json::Map<String, Value>> = planned
+        .snapshot
+        .of_type(contributors::subscriptions::EVENT_TYPES)
+        .map(|item| (item.node.key.clone(), item.content.clone()))
+        .collect();
+    let dead_letters = match (operation, install) {
+        (Operation::Uninstall | Operation::Upgrade, _) => {
+            let dropped = contributors::event_types::removed(&module_id, &tenant_event_types, target.map(|_| &items));
+            blockers.extend(
+                contributors::event_types::in_use(session.tx(), &dropped)
+                    .await
+                    .map_err(|e| versions::internal(&e))?,
+            );
+            match (operation, install) {
+                (Operation::Uninstall, Some(install)) => {
+                    contributors::subscriptions::dead_letters(session.tx(), install.id)
+                        .await
+                        .map_err(|e| versions::internal(&e))?
+                }
+                _ => 0,
+            }
+        }
+        _ => 0,
+    };
+
     // C5, C9–C12, C25: grants, capabilities, egress, credentials, ports, the UI, widening.
     let declared = target.map(|t| grants::declared(&t.manifest)).unwrap_or_default();
     let mut widened = Vec::new();
@@ -603,6 +630,15 @@ async fn assemble(
             let credential_plan = contributors::credentials::plan(&module_id, &t.manifest, &items, &tenant_types);
             contributed.blockers.extend(credential_plan.blockers);
             contributed.warnings.extend(credential_plan.warnings);
+            // Kn-dev spec p4/05 C1–C3, C20: the subscriptions, bounded by the consent, and the
+            // package's own event types.
+            let subscription_plan =
+                contributors::subscriptions::plan(&t.manifest, &items, &tenant_event_types, &catalog, &declared);
+            contributed.blockers.extend(subscription_plan.blockers);
+            contributed.capabilities.extend(subscription_plan.capabilities);
+            contributed
+                .blockers
+                .extend(contributors::event_types::plan(&module_id, &items, &permissions).blockers);
             // Spec p4/06 C5: what the package declares (its `module-routes.json`).
             let packaged = contributors::plan_package(
                 &built,
@@ -794,6 +830,7 @@ async fn assemble(
         warnings,
         empty,
         settings: settings_section,
+        dead_letters,
     };
     let document = assembly.finish();
     let destructive = assembly.destructive();

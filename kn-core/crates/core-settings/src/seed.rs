@@ -275,6 +275,51 @@ mod tests {
             false,
         ),
         ("modules.routes.max-in-flight", r#"512"#, "P", "platform", false),
+        // Kn-dev spec p4/05 C25.
+        (
+            "modules.events.backoff-seconds",
+            r#"[5,30,120,600,3600]"#,
+            "P",
+            "platform",
+            false,
+        ),
+        ("modules.events.max-in-flight", r#"8"#, "P", "platform", false),
+        ("modules.events.max-payload-bytes", r#"65536"#, "P", "platform", false),
+        (
+            "modules.events.publish-max-per-minute",
+            r#"600"#,
+            "P",
+            "platform",
+            false,
+        ),
+        (
+            "events.stream.kn-module-deliveries.max-age-ms",
+            r#"604800000"#,
+            "P",
+            "platform",
+            false,
+        ),
+        (
+            "events.stream.kn-module-deliveries.duplicate-window-ms",
+            r#"120000"#,
+            "P",
+            "platform",
+            false,
+        ),
+        (
+            "events.consumer.kn-module-deliveries.ack-wait-ms",
+            r#"45000"#,
+            "P",
+            "platform",
+            false,
+        ),
+        (
+            "events.consumer.kn-module-deliveries.handler-timeout-ms",
+            r#"40000"#,
+            "P",
+            "platform",
+            false,
+        ),
         (
             "modules.routes.max-in-flight-per-tenant",
             r#"64"#,
@@ -960,6 +1005,67 @@ mod tests {
         let quota = find(&defs, "quota.module-installs").unwrap();
         assert_eq!(quota.default, Value::from(25));
         assert_eq!(quota.schema["maximum"], Value::from(1000));
+    }
+
+    /// Kn-dev spec p4/05 C25: the module event settings, their ranges, defaults and guards, and the
+    /// delivery consumer's handler timeout at most its ack wait.
+    #[test]
+    fn module_event_settings_definitions() {
+        let defs = embedded();
+        for (key, min, max, default, guard) in [
+            ("modules.events.max-in-flight", 1_u64, 256_u64, 8_u64, true),
+            ("modules.events.max-payload-bytes", 1024, 1_048_576, 65_536, true),
+            ("modules.events.publish-max-per-minute", 1, 60_000, 600, true),
+            (
+                "events.stream.kn-module-deliveries.max-age-ms",
+                60_000,
+                31_536_000_000,
+                604_800_000,
+                false,
+            ),
+            (
+                "events.stream.kn-module-deliveries.duplicate-window-ms",
+                1000,
+                31_536_000_000,
+                120_000,
+                false,
+            ),
+            (
+                "events.consumer.kn-module-deliveries.ack-wait-ms",
+                31_000,
+                3_600_000,
+                45_000,
+                true,
+            ),
+            (
+                "events.consumer.kn-module-deliveries.handler-timeout-ms",
+                30_001,
+                3_600_000,
+                40_000,
+                true,
+            ),
+        ] {
+            let d = find(&defs, key).unwrap_or_else(|| panic!("{key} is not defined"));
+            assert_eq!(d.guard, guard, "{key} guard");
+            assert_eq!(sorted(d), [Scope::Platform], "{key} scopes");
+            assert_eq!(d.default, Value::from(default), "{key} default");
+            assert_eq!(d.schema["minimum"], Value::from(min), "{key} minimum");
+            assert_eq!(d.schema["maximum"], Value::from(max), "{key} maximum");
+            assert!(violations(d, Value::from(min - 1)).contains(&"minValue"), "{key}");
+            assert!(violations(d, Value::from(max + 1)).contains(&"maxValue"), "{key}");
+        }
+        let backoff = find(&defs, "modules.events.backoff-seconds").unwrap();
+        assert!(backoff.guard);
+        assert_eq!(backoff.default, serde_json::json!([5, 30, 120, 600, 3600]));
+        assert!(violations(backoff, serde_json::json!([])).contains(&"minItems"));
+        assert!(violations(backoff, serde_json::json!([0])).contains(&"minValue"));
+        assert!(violations(backoff, serde_json::json!([86_401])).contains(&"maxValue"));
+        assert!(violations(backoff, Value::from(vec![1_u64; 11])).contains(&"maxItems"));
+        let handler = find(&defs, "events.consumer.kn-module-deliveries.handler-timeout-ms").unwrap();
+        assert_eq!(
+            handler.schema["x-kn-check"],
+            serde_json::json!({"name": "window-of", "sibling": "ack-wait-ms"})
+        );
     }
 
     /// Kn-dev spec p4/06 C22: the module route settings are platform-only guard settings with

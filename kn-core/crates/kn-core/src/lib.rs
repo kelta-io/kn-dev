@@ -372,7 +372,8 @@ pub(crate) fn service_observed(
         webhooks::FLOWS,
         Arc::new(webhooks::UrlExtension::new(settings.clone(), tenants.clone())),
     )
-    // Kn-dev spec p4/04 C20, C31: an install's computed `resolvedSettings` and `health`.
+    // Kn-dev spec p4/04 C20, C31: an install's computed `resolvedSettings` and `health`; p4/05 C17:
+    // its `deadLetters`.
     .with_extension(
         core_modules::health_api::EXTENDED,
         Arc::new(core_modules::health_api::InstallAttributes),

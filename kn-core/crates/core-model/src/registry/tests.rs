@@ -65,6 +65,7 @@ fn built_from_embedded_package_without_db() {
             "module-tasks",
             "tenant-module-applies",
             "tenant-modules",
+            "tenant-module-dead-letters",
         ]
     );
     assert_eq!(registry.package().key(), "core");

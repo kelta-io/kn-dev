@@ -13,7 +13,7 @@
 //! All report every problem, one line each. [`platform_package_problems`] runs checks 9 and 7 on a
 //! system module's platform files; compiled module tenant content is validated by the registry.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use core_model::{Collection, Package, SystemCollectionRegistry};
 use kn_db::PlatformTx;
@@ -389,22 +389,28 @@ pub fn platform_package_problems(registry: &SystemCollectionRegistry, package: &
 }
 
 /// Check 8: the tables and columns of every collection and platform resource, as the database
-/// has them. A missing table is one line; a missing or mistyped column is one line each.
+/// has them. A missing table is one line; a missing or mistyped column is one line each. A
+/// read-only collection may read a view (kn-dev spec p4/05 C17: `tenant-module-dead-letters` over
+/// `event_dead_letter`); any other collection's relation is a table.
 pub async fn schema_problems(
     tx: &mut PlatformTx<'_>,
     registry: &SystemCollectionRegistry,
 ) -> Result<Vec<String>, sqlx::Error> {
-    let rows: Vec<(String, String, String)> = sqlx::query_as(
-        "SELECT c.relname::text, a.attname::text, format_type(a.atttypid, a.atttypmod) \
+    let rows: Vec<(String, String, String, bool)> = sqlx::query_as(
+        "SELECT c.relname::text, a.attname::text, format_type(a.atttypid, a.atttypmod), c.relkind = 'v' \
          FROM pg_attribute a \
          JOIN pg_class c ON c.oid = a.attrelid \
          JOIN pg_namespace n ON n.oid = c.relnamespace \
-         WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p') AND a.attnum > 0 AND NOT a.attisdropped",
+         WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p', 'v') AND a.attnum > 0 AND NOT a.attisdropped",
     )
     .fetch_all(tx.conn())
     .await?;
     let mut tables: BTreeMap<String, BTreeMap<String, String>> = BTreeMap::new();
-    for (table, column, column_type) in rows {
+    let mut views: BTreeSet<String> = BTreeSet::new();
+    for (table, column, column_type, view) in rows {
+        if view {
+            views.insert(table.clone());
+        }
         tables.entry(table).or_default().insert(column, column_type);
     }
     let mut problems = Vec::new();
@@ -418,6 +424,13 @@ pub async fn schema_problems(
             ));
             continue;
         };
+        if views.contains(collection.table()) && !collection.spec.read_only {
+            problems.push(format!(
+                "collection {}: {} is a view, and only a read-only collection reads one",
+                collection.name(),
+                collection.table()
+            ));
+        }
         for field in &collection.fields {
             let Some(expected) = field.column_type() else {
                 continue;

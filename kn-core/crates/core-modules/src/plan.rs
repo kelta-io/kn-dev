@@ -1151,7 +1151,12 @@ pub struct Assembly<'a> {
     /// The `settings` section (kn-dev spec p4/04 C20). It is outside the digest: an apply
     /// recomputes it, and a value the target refuses is a blocker there too.
     pub settings: Vec<Value>,
+    /// The install's dead letters an uninstall deletes (kn-dev spec p4/05 C19); `0` otherwise.
+    pub dead_letters: i64,
 }
+
+/// The collection of an install's dead letters (kn-dev spec p4/05 C17).
+pub const DEAD_LETTERS: &str = "tenant-module-dead-letters";
 
 /// A finished plan.
 #[derive(Clone, Debug)]
@@ -1165,7 +1170,17 @@ pub struct Document {
 impl Assembly<'_> {
     /// The digest's input (kn-protocol `tenant-module-plan.v1` `digestInput`).
     pub fn digest_input(&self) -> Value {
-        let destructive = self.destructive();
+        // The dead letters' count moves while a plan waits; their presence is what is consented to.
+        let destructive: Vec<Value> = self
+            .destructive()
+            .into_iter()
+            .map(|mut entry| {
+                if let Some(entry) = entry.as_object_mut() {
+                    entry.remove("count");
+                }
+                entry
+            })
+            .collect();
         json!({
             "tenantId": self.tenant_id,
             "operation": self.operation.as_str(),
@@ -1219,6 +1234,12 @@ impl Assembly<'_> {
                     out.push(json!({"type": node.kind, "key": node.key}));
                 }
             }
+        }
+        // Kn-dev spec p4/05 C19: an uninstall deletes the install's dead letters.
+        if let (Operation::Uninstall, Some(install)) = (self.operation, &self.install)
+            && self.dead_letters > 0
+        {
+            out.push(json!({"type": DEAD_LETTERS, "key": install.id, "count": self.dead_letters}));
         }
         out
     }

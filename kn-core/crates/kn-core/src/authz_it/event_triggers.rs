@@ -241,7 +241,7 @@ async fn a_failed_start_is_retried_then_dead_lettered(pool: PgPoolOptions, conne
         .await;
     assert!(matches!(events.handle(&message).await, Err(WorkFailure::Transient(_))));
     let letter = DeadLetter {
-        consumer: CONSUMER,
+        consumer: CONSUMER.to_owned(),
         stream: "KELTA_EVENTS",
         message: message.clone(),
         last_error: "failed".to_owned(),

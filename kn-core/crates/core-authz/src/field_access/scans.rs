@@ -344,6 +344,10 @@ fn raw_sql_reads_are_the_checked_list() {
             // `resolvedSettings` of `tenant-modules`: the install's own state, no record field.
             // Kn-dev spec p4/04 C3, C7: the run's actor type, profile and source for an action call.
             "core-modules/src/actions.rs",
+            // Kn-dev spec p4/05 C3, C20: an install's subscription rows and a package's own
+            // `event-types` rows' owners and triggers; `/api` serves no field of a record here.
+            "core-modules/src/contributors/event_types.rs",
+            "core-modules/src/contributors/subscriptions.rs",
             "core-modules/src/health.rs",
             "core-modules/src/health_api.rs",
             "core-modules/src/installs/store.rs",
