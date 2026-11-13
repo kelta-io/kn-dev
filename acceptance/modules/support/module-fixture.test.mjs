@@ -2,7 +2,8 @@
 // acceptance workflow runs. No stack: the fixture listens on loopback on a free port, and each
 // check connects with the test-only CA and the server name `module-fixture`.
 import assert from 'node:assert/strict';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
+import { createServer } from 'node:http';
 import { request } from 'node:https';
 import { after, before, describe, test } from 'node:test';
 
@@ -222,5 +223,190 @@ describe('the fixture', () => {
     space.serveSocket('routes/closed', { status: 403 });
     assert.equal((await openSocket(`${space.prefix}routes/missing`, ['echo.v1'])).status, 404);
     assert.equal((await openSocket(`${space.prefix}routes/closed`, ['echo.v1'])).status, 403);
+  });
+});
+
+/** A plain-HTTP upstream on loopback; `onRequest` and `onUpgrade` are its handlers. */
+async function startUpstream({ onRequest, onUpgrade } = {}) {
+  const server = createServer(onRequest);
+  if (onUpgrade !== undefined) server.on('upgrade', onUpgrade);
+  const sockets = new Set();
+  server.on('connection', (socket) => {
+    sockets.add(socket);
+    socket.on('close', () => sockets.delete(socket));
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  return {
+    url: `http://127.0.0.1:${server.address().port}`,
+    close: () => {
+      const closing = new Promise((resolve) => server.close(() => resolve()));
+      for (const socket of sockets) socket.destroy();
+      return closing;
+    },
+  };
+}
+
+/** Every byte value 0–255, `times` times over. */
+function everyByte(times = 1) {
+  const bytes = Buffer.alloc(256 * times);
+  for (let i = 0; i < bytes.length; i += 1) bytes[i] = i % 256;
+  return bytes;
+}
+
+describe('the proxy (spec p4/10 C35)', () => {
+  test('proxy forwards raw path, query, headers and body and streams the answer', async () => {
+    let seen;
+    let release;
+    const released = new Promise((resolve) => {
+      release = resolve;
+    });
+    const upstream = await startUpstream({
+      onRequest: (req, res) => {
+        const chunks = [];
+        req.on('data', (chunk) => chunks.push(chunk));
+        req.on('end', async () => {
+          seen = { method: req.method, url: req.url, rawHeaders: req.rawHeaders, body: Buffer.concat(chunks) };
+          res.writeHead(207, { 'X-Upstream': 'Kept As-Is', 'Content-Type': 'application/octet-stream' });
+          res.write('first');
+          await released;
+          res.end('-last');
+        });
+      },
+    });
+    try {
+      const base = fixture.proxy('/proxy-raw/', upstream.url);
+      assert.equal(base, `${fixture.origin}/proxy-raw`);
+      const rawTarget = '/a%2Fb/../c/./d%2e%2E//e?x=1&x=2&a%5Bb%5D=%20+y&x=3&=&k&%3D=%26';
+      const body = everyByte(4);
+      const answer = await new Promise((resolve, reject) => {
+        const req = request(
+          {
+            host: '127.0.0.1',
+            port: fixture.port,
+            path: `/proxy-raw${rawTarget}`,
+            method: 'PATCH',
+            servername: 'module-fixture',
+            ca: fixture.caPem,
+            headers: { 'X-Case-Header': 'MiXeD value', Authorization: 'DPoP not-a-token', 'Content-Length': String(body.length) },
+          },
+          (res) => {
+            const chunks = [];
+            res.once('data', (chunk) => {
+              chunks.push(chunk);
+              // The first chunk arrived while the upstream still holds the rest: the answer streams.
+              assert.equal(Buffer.concat(chunks).toString('utf8'), 'first');
+              res.on('data', (more) => chunks.push(more));
+              release();
+            });
+            res.on('end', () => resolve({ status: res.statusCode, rawHeaders: res.rawHeaders, body: Buffer.concat(chunks) }));
+            res.on('error', reject);
+          },
+        );
+        req.on('error', reject);
+        req.end(body);
+      });
+      assert.equal(seen.method, 'PATCH');
+      assert.equal(seen.url, rawTarget);
+      const sent = [];
+      for (let i = 0; i < seen.rawHeaders.length; i += 2) sent.push(`${seen.rawHeaders[i]}: ${seen.rawHeaders[i + 1]}`);
+      assert.ok(sent.includes('X-Case-Header: MiXeD value'), sent.join('\n'));
+      assert.ok(sent.includes('Authorization: DPoP not-a-token'), sent.join('\n'));
+      assert.ok(sent.includes(`Host: 127.0.0.1:${fixture.port}`), sent.join('\n'));
+      assert.deepEqual(seen.body, body);
+      assert.equal(answer.status, 207);
+      assert.equal(answer.body.toString('utf8'), 'first-last');
+      const back = [];
+      for (let i = 0; i < answer.rawHeaders.length; i += 2) back.push(`${answer.rawHeaders[i]}: ${answer.rawHeaders[i + 1]}`);
+      assert.ok(back.includes('X-Upstream: Kept As-Is'), back.join('\n'));
+      // The prefix alone, and a query right after it, reach the upstream's root.
+      await get('/proxy-raw');
+      assert.equal(seen.url, '/');
+      await get('/proxy-raw?q=%2F');
+      assert.equal(seen.url, '/?q=%2F');
+      // A path that only starts with the prefix's text is not proxied.
+      assert.equal((await get('/proxy-rawer')).status, 404);
+    } finally {
+      release();
+      await upstream.close();
+    }
+  });
+
+  test('proxy does not record or cap the body', async () => {
+    const upstream = await startUpstream({
+      onRequest: (req, res) => {
+        const hash = createHash('sha256');
+        let size = 0;
+        req.on('data', (chunk) => {
+          size += chunk.length;
+          hash.update(chunk);
+        });
+        req.on('end', () => {
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ size, sha256: hash.digest('hex') }));
+        });
+      },
+    });
+    try {
+      fixture.proxy('/proxy-big', upstream.url);
+      fixture.clearRequests();
+      const body = everyByte(5 * 4096);
+      assert.equal(body.length, 5 * 1024 * 1024);
+      const answer = await get('/proxy-big/hook?sig=1', { method: 'POST', headers: { 'Stub-Signature': 'sha256=00' }, body });
+      assert.equal(answer.status, 200);
+      assert.deepEqual(JSON.parse(answer.body.toString('utf8')), { size: body.length, sha256: sha256Hex(body) });
+      assert.deepEqual(fixture.requests(), []);
+      // A request the fixture itself answers is still recorded.
+      await get('/not-proxied');
+      assert.deepEqual(
+        fixture.requests().map((r) => r.path),
+        ['/not-proxied'],
+      );
+    } finally {
+      await upstream.close();
+    }
+  });
+
+  test('proxy tunnels a websocket', async () => {
+    let seenUrl;
+    const upstream = await startUpstream({
+      onRequest: (_req, res) => res.writeHead(426).end(),
+      onUpgrade: (req, socket) => {
+        seenUrl = req.url;
+        const accept = createHash('sha1').update(`${req.headers['sec-websocket-key']}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`).digest('base64');
+        socket.write(
+          `HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\nSec-WebSocket-Protocol: stub.v1\r\n\r\n`,
+        );
+        // Echo one small masked client frame back unmasked.
+        let buffered = Buffer.alloc(0);
+        socket.on('data', (chunk) => {
+          buffered = Buffer.concat([buffered, chunk]);
+          if (buffered.length < 6) return;
+          const length = buffered[1] & 0x7f;
+          if (buffered.length < 6 + length) return;
+          const mask = buffered.subarray(2, 6);
+          const payload = Buffer.from(buffered.subarray(6, 6 + length));
+          for (let i = 0; i < payload.length; i += 1) payload[i] ^= mask[i % 4];
+          buffered = buffered.subarray(6 + length);
+          socket.write(Buffer.concat([Buffer.from([0x81, payload.length]), payload]));
+        });
+        socket.on('error', () => socket.destroy());
+      },
+    });
+    try {
+      fixture.proxy('/proxy-ws', upstream.url);
+      fixture.clearRequests();
+      const opened = await openSocket('/proxy-ws/socket?t=%2F&t=2', ['stub.v1']);
+      assert.equal(opened.status, 101);
+      assert.equal(opened.headers['sec-websocket-protocol'], 'stub.v1');
+      assert.equal(seenUrl, '/socket?t=%2F&t=2');
+      opened.socket.write(clientFrame(0x1, Buffer.from('ping through', 'utf8')));
+      const echoed = await nextFrame(opened.socket);
+      assert.equal(echoed.opcode, 0x1);
+      assert.equal(echoed.payload.toString('utf8'), 'ping through');
+      opened.socket.destroy();
+      assert.deepEqual(fixture.requests(), []);
+    } finally {
+      await upstream.close();
+    }
   });
 });

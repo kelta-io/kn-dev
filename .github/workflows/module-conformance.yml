@@ -1,0 +1,217 @@
+# The module conformance check (kn-dev spec p4/10 C32). A module repository calls it from its CI:
+#
+#   jobs:
+#     conformance:
+#       uses: kelta-io/kn-dev/.github/workflows/module-conformance.yml@main
+#       with:
+#         image: ghcr.io/kelta-io/kn-billing@sha256:…   # or an image a previous step loaded
+#         fixtures: kn-conformance.json
+#         kit-version: 0.33.0
+#
+# It starts the module and the kit (`kn-conformance`, kn-sdk-rust) on one Docker network on the
+# node, as rust-ci.yml's `postgres: true` does, runs `kn-conformance run`, uploads the report and
+# fails on exit 1 or 2. The kit plays the platform: it serves the issuer's JWKS and a recording
+# platform API at http://kit:9000 and signs every call with its own ephemeral key. The module is
+# told that issuer and the base URL https://module.conformance.test, which the kit's calls name,
+# while they reach the module at http://module:<module-port>.
+name: module-conformance
+
+on:
+  workflow_call:
+    inputs:
+      image:
+        description: >-
+          The module image: a registry reference (a digest is best) the node's Docker can pull, or
+          a tag an earlier step of the caller's job loaded. The node's Docker pulls it.
+        type: string
+        required: true
+      module-env:
+        description: >-
+          Extra KEY=VALUE lines for the module container, one per line. The workflow replaces the
+          plain placeholders {issuer} and {base-url} (not GitHub expressions, which Actions would
+          evaluate in the caller). A kn-module module needs none: KN_MODULE_ISSUER,
+          KN_MODULE_BASE_URL (or KN_MODULE_NATIVE_ID), KN_MODULE_LISTEN and KN_MODULE_PROBE_LISTEN
+          are always set.
+        type: string
+        default: ""
+      module-port:
+        description: The port the module listens on in its container.
+        type: number
+        default: 8080
+      fixtures:
+        description: Path, in the caller's checkout, of the module's kn-conformance.json (C29). Empty for none.
+        type: string
+        default: ""
+      native:
+        description: >-
+          A native module's id: the kit signs for kn-native://<id> and sends no token (spec p4/07
+          C15). Empty for an http module.
+        type: string
+        default: ""
+      manifest:
+        description: >-
+          The URL of the version under test, as the kit reaches it. Empty: the module's own
+          http://module:<module-port>/.well-known/kn-module.json.
+        type: string
+        default: ""
+      kit-version:
+        description: The ghcr.io/kelta-io/kn-conformance tag (kn-sdk-rust's version).
+        type: string
+        required: true
+      args:
+        description: Extra kn-conformance arguments, e.g. `--skip version.ui`.
+        type: string
+        default: ""
+
+jobs:
+  conformance:
+    runs-on: kn-runner
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - name: Check out the module
+        timeout-minutes: 5
+        uses: actions/checkout@v7
+
+      - name: Log in to GHCR
+        timeout-minutes: 2
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ACTOR: ${{ github.actor }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin > /dev/null
+
+      - name: Start the module and the kit
+        id: stack
+        timeout-minutes: 10
+        env:
+          IMAGE: ${{ inputs.image }}
+          MODULE_ENV: ${{ inputs.module-env }}
+          MODULE_PORT: ${{ inputs.module-port }}
+          NATIVE: ${{ inputs.native }}
+          KIT_VERSION: ${{ inputs.kit-version }}
+        run: |
+          set -euo pipefail
+          id="kn-conf-$(od -An -N6 -tx1 /dev/urandom | tr -d ' \n')"
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+          issuer="http://kit:9000/api/modules"
+          base="https://module.conformance.test"
+          kit="ghcr.io/kelta-io/kn-conformance:$KIT_VERSION"
+          docker pull -q "$kit" > /dev/null
+          docker pull -q "$IMAGE" > /dev/null || docker image inspect "$IMAGE" > /dev/null
+          docker network create "$id" > /dev/null
+          env_file="$RUNNER_TEMP/$id.env"
+          {
+            echo "KN_MODULE_ISSUER=$issuer"
+            if [ -n "$NATIVE" ]; then
+              echo "KN_MODULE_NATIVE_ID=$NATIVE"
+              echo "KN_MODULE_JWKS_URL=http://kit:9000/internal/modules/module-call-jwks"
+              echo "KN_MODULE_JWKS_TOKEN_FILE=/run/kn-conformance/internal-token"
+            else
+              echo "KN_MODULE_BASE_URL=$base"
+            fi
+            echo "KN_MODULE_LISTEN=0.0.0.0:$MODULE_PORT"
+            echo "KN_MODULE_PROBE_LISTEN=0.0.0.0:$((MODULE_PORT + 1))"
+            # The caller's own lines, with the plain placeholders replaced.
+            printf '%s\n' "$MODULE_ENV" | sed -e "s#{issuer}#$issuer#g" -e "s#{base-url}#$base#g" | grep -v '^[[:space:]]*$' || true
+          } > "$env_file"
+          token_args=()
+          if [ -n "$NATIVE" ]; then
+            # The kit serves the native JWKS behind an internal token both containers read.
+            token_dir="$RUNNER_TEMP/$id-token"
+            mkdir -p "$token_dir"
+            od -An -N16 -tx1 /dev/urandom | tr -d ' \n' > "$token_dir/internal-token"
+            docker volume create "$id-token" > /dev/null
+            docker run --rm -i -v "$id-token:/t" --entrypoint sh "$kit" -c 'cat > /t/internal-token' < "$token_dir/internal-token"
+            token_args=(-v "$id-token:/run/kn-conformance:ro")
+          fi
+          # Leak guard: both containers end after 1 h even if this job dies without its cleanup.
+          docker run -d --rm --name "$id-module" --network "$id" --network-alias module \
+            --env-file "$env_file" "${token_args[@]}" --stop-timeout 5 "$IMAGE" > /dev/null
+          ( sleep 3600; docker rm -f "$id-module" "$id-kit" > /dev/null 2>&1 ) > /dev/null 2>&1 &
+          echo "issuer=$issuer" >> "$GITHUB_OUTPUT"
+          echo "kit=$kit" >> "$GITHUB_OUTPUT"
+
+      - name: Run kn-conformance
+        id: run
+        timeout-minutes: 15
+        env:
+          ID: ${{ steps.stack.outputs.id }}
+          KIT: ${{ steps.stack.outputs.kit }}
+          ISSUER: ${{ steps.stack.outputs.issuer }}
+          MODULE_PORT: ${{ inputs.module-port }}
+          FIXTURES: ${{ inputs.fixtures }}
+          NATIVE: ${{ inputs.native }}
+          MANIFEST: ${{ inputs.manifest }}
+          ARGS: ${{ inputs.args }}
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/$ID-out"
+          mkdir -p "$out"
+          docker volume create "$ID-out" > /dev/null
+          args=(run --listen 0.0.0.0:9000 --issuer "$ISSUER" --target "http://module:$MODULE_PORT"
+                --wait-seconds 120 --report /out/report.json)
+          mounts=(-v "$ID-out:/out")
+          args+=(--manifest "${MANIFEST:-http://module:$MODULE_PORT/.well-known/kn-module.json}")
+          if [ -n "$NATIVE" ]; then
+            args+=(--native "$NATIVE" --internal-token-file /run/kn-conformance/internal-token)
+            mounts+=(-v "$ID-token:/run/kn-conformance:ro")
+          fi
+          if [ -n "$FIXTURES" ]; then
+            # The node's Docker cannot see this checkout: the file goes in by stdin.
+            docker volume create "$ID-fixtures" > /dev/null
+            docker run --rm -i -v "$ID-fixtures:/f" --entrypoint sh "$KIT" -c 'cat > /f/kn-conformance.json' < "$FIXTURES"
+            mounts+=(-v "$ID-fixtures:/fixtures:ro")
+            args+=(--fixtures /fixtures/kn-conformance.json)
+          fi
+          read -r -a extra <<< "$ARGS"
+          set +e
+          timeout -k 30 840 docker run --name "$ID-kit" --network "$ID" --network-alias kit \
+            "${mounts[@]}" "$KIT" "${args[@]}" "${extra[@]}"
+          code=$?
+          set -e
+          docker run --rm -v "$ID-out:/out" --entrypoint cat "$KIT" /out/report.json > "$out/report.json" 2>/dev/null || true
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          echo "out=$out" >> "$GITHUB_OUTPUT"
+
+      - name: Upload the report
+        if: always() && steps.run.outputs.out != ''
+        timeout-minutes: 5
+        uses: actions/upload-artifact@v6
+        with:
+          name: kn-conformance-report-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ steps.run.outputs.out }}/report.json
+          if-no-files-found: warn
+
+      - name: Module logs
+        if: always() && steps.stack.outputs.id != ''
+        timeout-minutes: 2
+        env:
+          ID: ${{ steps.stack.outputs.id }}
+        run: docker logs --tail 200 "$ID-module" 2>&1 || true
+
+      - name: Verdict
+        if: always()
+        timeout-minutes: 1
+        env:
+          CODE: ${{ steps.run.outputs.code }}
+        run: |
+          case "$CODE" in
+            0) echo "every selected check passed" ;;
+            1) echo "::error::a conformance check failed or erred (see the report)"; exit 1 ;;
+            2) echo "::error::kn-conformance usage error"; exit 1 ;;
+            *) echo "::error::kn-conformance did not finish (exit ${CODE:-none})"; exit 1 ;;
+          esac
+
+      - name: Clean up
+        if: always() && steps.stack.outputs.id != ''
+        timeout-minutes: 2
+        env:
+          ID: ${{ steps.stack.outputs.id }}
+        run: |
+          docker rm -f "$ID-kit" "$ID-module" > /dev/null 2>&1 || true
+          docker volume rm "$ID-out" "$ID-fixtures" "$ID-token" > /dev/null 2>&1 || true
+          docker network rm "$ID" > /dev/null 2>&1 || true

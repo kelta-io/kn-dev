@@ -3,7 +3,8 @@
 # them against fixtures:
 #   - "plan": the image name and the tags each event pushes (image-name, image-push);
 #   - "build": the deploy keys reach the Dockerfile, each under its repo's name and all of them as
-#     the default agent; an id nobody forwarded is no mount, and a build without keys still runs.
+#     the default agent; an id nobody forwarded is no mount, and a build without keys still runs;
+#     image-context names the build context while the Dockerfile stays working-directory's.
 # Usage: selftest-image.sh <yq command...>   (e.g. "docker run -i --rm mikefarah/yq:4.54.1")
 # The build cases need Docker with BuildKit, ssh-agent and ssh-keygen.
 set -euo pipefail
@@ -132,5 +133,32 @@ build_case "without keys nothing is mounted, and the build goes on" pass no \
   'test ! -e /run/kn-ssh/kn-a; test ! -e /run/kn-ssh/kn-b'
 build_case "a failing Dockerfile fails the step" fail no \
   'false'
+
+# image-context (spec p4/10 C2): the Dockerfile is working-directory's, the context the one named.
+context_case() {
+  local name=$1 expected=$2 context=$3 root out actual image
+  root=$(mktemp -d "$work/ws.XXXXXX")
+  out=$(mktemp "$work/out.XXXXXX")
+  mkdir -p "$root/crates/one"
+  echo workspace > "$root/Cargo.toml"
+  cat > "$root/crates/one/Dockerfile" <<DOCKERFILE
+# syntax=docker/dockerfile:1
+FROM $BUSYBOX
+COPY Cargo.toml /ws/Cargo.toml
+RUN grep -q workspace /ws/Cargo.toml
+DOCKERFILE
+  if (cd "$root/crates/one" && env GITHUB_OUTPUT="$out" KN_DEPLOY_KEYS="" SOURCE=selftest SHA=0123abc \
+        CONTEXT="$context" bash -c "$build") > "$root.log" 2>&1; then
+    actual=pass
+  else
+    actual=fail
+  fi
+  image=$(sed -n 's/^tag=//p' "$out")
+  [ -z "$image" ] || images+=("$image")
+  [ "$actual" = "$expected" ] || sed 's/^/    /' "$root.log"
+  report "build: $name" "$expected" "$actual"
+}
+context_case "image-context ../.. builds a crate's Dockerfile with the workspace as context" pass ../..
+context_case "the default context is working-directory" fail ""
 
 exit $((failures > 0))

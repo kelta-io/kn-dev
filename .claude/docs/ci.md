@@ -25,7 +25,7 @@ jobs:
   `only` for a nightly caller, below), `fast-profile` (the fast pass, below), `postgres` (database tests, below), `nats` (tests that
   need NATS with JetStream, below), `sql-guard-allow` (the one crate directory that may hold raw
   SQL and the tenant binding: `crates/kn-db` in kn-sdk-rust, empty everywhere else), `image`,
-  `image-name` and `image-push` (the service image, below), `tag-tests` (tag runs, below).
+  `image-name`, `image-push` and `image-context` (the service image, below), `tag-tests` (tag runs, below).
 - **Jobs:** `Changes`; `Rust` (fmt, clippy `-D warnings`, nextest, doc tests, `cargo deny check`,
   semver, and first the wiring checks: no `#[ctor]`, `linkme`, `inventory::submit!`,
   `distributed_slice`; no `AssertSqlSafe`, `set_config`, `app.current_tenant_id` or `SET ROLE` in
@@ -52,7 +52,8 @@ jobs:
   cache). This prevents cross-branch timestamps or concurrent cache writes from selecting a
   stale local binary. Candidate source labels rely on this build integrity (p2/39).
 - **`image: true`** (spec p1/12, D4): the `Image` job builds the `Dockerfile` in
-  `working-directory` on every run that changes the Rust paths, and pushes it to
+  `working-directory` (build context `image-context`, default `.`; a workspace crate whose image
+  needs the workspace passes `../..`, spec p4/10 C2) on every run that changes the Rust paths, and pushes it to
   `ghcr.io/kelta-io/<image-name>` (default: the repo's name) per `image-push`: `tags` (default,
   as ts-ci) pushes `:<version>` and `:<commit sha>` on a `v*` tag; `main` pushes `:<commit sha>` on
   a push to `main` (kn-dev's `kn`). The caller adds `tags: ["v*"]` to its `push` trigger and
@@ -117,3 +118,28 @@ Every TypeScript repo (kn-sdk-web, kn-shell) calls [`.github/workflows/ts-ci.yml
   `git@github.com:` forms of its repo. `Image` loads the keys into an ssh-agent and builds with
   `--ssh default` and `--ssh <repo>=<key>`, so the `Dockerfile` fetches with
   `RUN --mount=type=ssh`.
+
+## Module conformance (`module-conformance.yml`)
+
+Every module repository's CI calls [`.github/workflows/module-conformance.yml`](../../.github/workflows/module-conformance.yml)
+(spec p4/10 C32) with its module image, `fixtures` (its `kn-conformance.json`, C29) and
+`kit-version` (a `ghcr.io/kelta-io/kn-conformance` tag, kn-sdk-rust's version):
+
+- **The run:** the module and the kit (`kn-conformance run`, kn-sdk-rust) on one Docker network on
+  the node, as `postgres: true` does. The kit plays the platform: it serves the issuer's JWKS and a
+  recording API at `http://kit:9000` and signs each call with its own ephemeral key. The module
+  is told the issuer `http://kit:9000/api/modules` and the base URL
+  `https://module.conformance.test`, which the kit's calls name; the calls reach it at
+  `http://module:<module-port>`.
+- **Inputs:** `image` (a pullable reference or a tag an earlier step loaded), `module-env` (extra
+  `KEY=VALUE` lines with the plain placeholders `{issuer}` and `{base-url}`, never `${{ }}`;
+  a kn-module module needs none: `KN_MODULE_ISSUER`, `KN_MODULE_BASE_URL` or
+  `KN_MODULE_NATIVE_ID`, `KN_MODULE_LISTEN` and `KN_MODULE_PROBE_LISTEN` are always set),
+  `module-port` (8080), `fixtures`, `native` (a native module's id: no token, the kit's internal
+  JWKS behind a generated internal token), `manifest` (default the module's own well-known URL),
+  `kit-version`, `args` (extra kit arguments, e.g. `--skip version.ui`).
+- **Verdict:** the report (`conformance-report.v1`) is uploaded as
+  `kn-conformance-report-<run id>-<attempt>`; exit `1` (a check failed or erred) or `2` (usage)
+  fails the job. Every step has a timeout; the containers end after 1 h even if the job dies.
+- kn-sdk-rust runs the kit against its stub module in-process in its own tests, not through this
+  workflow. `ci-template-selftest.yml` lints it and runs it against the stub image.

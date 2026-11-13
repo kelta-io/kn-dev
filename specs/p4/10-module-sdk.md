@@ -1,6 +1,6 @@
 # P4.10 — The module SDK and conformance kit
 
-> **Status:** 🟡 Spec reviewed (Craig, 2026-11-11: "Auto-approve everything"; drafted 2026-11-13).
+> **Status:** ✅ Built (kelta-io/kn-sdk-rust#82, #84, v0.35.0; kelta-io/kn-protocol#203; kelta-io/kn-dev#547). What the build changed or left is in §10 As built. Spec reviewed (Craig, 2026-11-11: "Auto-approve everything"; drafted 2026-11-13).
 > Not in the README's list of security slices, but its code is on security paths: kn-sdk-rust
 > `crates/kn-module/` (CLAUDE.md rule 10, spec p4/10: a module's verification of every platform
 > call, M1–M14) and `crates/kn-jose/` (the async, bounded replay guard, C10 and §7). The spec gets the
@@ -9,7 +9,7 @@
 > **Repos:** kn-sdk-rust (`kn-module`, `kn-conformance`, `kn-module-stub`), kn-protocol (the
 > vendored contracts, the conformance report and fixtures schemas), kn-dev (`acceptance/modules/`,
 > the module fixture's proxy, the reusable workflow `module-conformance.yml`) · **Extractor
-> session:** the p4/10 extractor session, 2026-11-13 · **Implementer session:** —
+> session:** the p4/10 extractor session, 2026-11-13 · **Implementer session:** the p4/10 implementer session, 2026-11-13
 > **Reference:** `kelta-io/kelta` at `4d681b2a7`. Trust the code at that SHA over any doc. It shows
 > the jobs, not the shapes: Java compatibility is dropped (Craig, 2026-11-02).
 
@@ -88,7 +88,7 @@ The jobs today's SDK does for a module author, and the reference module that use
 | # | Change | Visible to a client? | Why |
 |---|---|---|---|
 | C1 | **Three crates in kn-sdk-rust**, each at the workspace version: `kn-module` (library), `kn-conformance` (library plus the binary `kn-conformance`) and `kn-module-stub` (binary, `publish = false`, its `Dockerfile` beside it). `kn-module` builds on `kn-jose` (verification, the JWKS cache, signing for `testing`), `kn-routes` (`module::check` of `module-routes.json`), `kn-config` (`Secret<T>`) and axum, reqwest and tokio from the workspace. `kn-conformance` builds on `kn-module`'s types and `kn-jose`'s signer. No crate links a database, NATS or `kn-service`: a module reaches the platform only through the protocol (README → Definition of done). | yes (module authors) | One repo already holds `kn-jose` and `kn-routes`, which the verifier and the route check must equal byte for byte (spec p4/02 X7, spec p4/06 C1). A separate SDK repo would vendor them |
-| C2 | **Distribution.** Authors depend on `kn-module` by git tag (`kelta-io/kn-sdk-rust`, tag `vX.Y.Z`), as every `kn-*` repo does, and on the image `ghcr.io/kelta-io/kn-conformance:<version>` (the CLI) for CI. kn-sdk-rust's CI gains two `rust-ci.yml` caller jobs with `image: true`, one per image (`working-directory` `crates/kn-conformance` and `crates/kn-module-stub`, each with its own `Dockerfile` and `image-name`), pushed on a `v*` tag; the template is unchanged. Publication to crates.io waits for the repos to go public (§5 Q1). | yes | The SDK's first outside user (README Q3) is the tenant-built module, whose owner gets read access as any `kn-*` consumer does |
+| C2 | **Distribution.** Authors depend on `kn-module` by git tag (`kelta-io/kn-sdk-rust`, tag `vX.Y.Z`), as every `kn-*` repo does, and on the image `ghcr.io/kelta-io/kn-conformance:<version>` (the CLI) for CI. kn-sdk-rust's CI gains two `rust-ci.yml` caller jobs with `image: true`, one per image (`working-directory` `crates/kn-conformance` and `crates/kn-module-stub`, each with its own `Dockerfile` and `image-name`), pushed on a `v*` tag; the template gains one input, `image-context` (the build context relative to `working-directory`; the callers pass `../..`, since each crate's image builds the workspace; §10). Publication to crates.io waits for the repos to go public (§5 Q1). | yes | The SDK's first outside user (README Q3) is the tenant-built module, whose owner gets read access as any `kn-*` consumer does |
 | C3 | **Generated types.** `scripts/vendor-module-protocol.sh <kn-protocol checkout> <ref>` copies, byte for byte, `module/openapi.yaml`, `schemas/module/*.schema.json`, `schemas/module/examples/**`, `schemas/modules/*.json` and `schemas/ports/*.json` into `crates/kn-module/protocol/` with the ref in `protocol/SOURCE`, then regenerates `crates/kn-module/src/protocol/generated.rs` from those schemas with `typify` (a pinned version, run by the script, never by `build.rs`). The generated file is checked in. A test (`protocol::tests::generated_is_fresh`) regenerates it in memory from the vendored schemas and fails on any difference. Inbound call bodies (lifecycle notice, action, job, delivery, port call) are deserialized leniently: an unknown member is ignored. kn-protocol's schemas say `additionalProperties: false` (they bind the platform's output), so the script runs typify with an override that drops `deny_unknown_fields` on those five types, and `module/openapi.yaml` gains the sentence that a module ignores members it does not know (§7), so a platform release that adds a member never breaks a deployed module. Outbound answers and the manifest are strict (`deny_unknown_fields`). Hand-written code adds only the ergonomic layer (handler traits, newtypes for keys and ids); it never re-declares a wire member. | yes (module authors) | Rule 9: Rust types come from kn-protocol. Checked-in output keeps builds free of a code generator and reviewable; the freshness test keeps it honest. The reference typed everything by hand and drifted from its own openapi (`SDK/src/protocol.rs`) |
 
 ### Configuration and serving
@@ -364,3 +364,64 @@ minor findings. Every one is taken.
 | 18 minor | `token.only-to-the-api` overclaimed; the 30 s and 60 s deadlines conflicted; C34 missed a skip | Taken. The check states what the kit observes (distinct tokens per call, API paths only, none after the answer or outcome); `sse` calls get a 65 s deadline; the main version skips `version.ui` and `version.wasm-components`, and a second run checks the wasm-only version |
 | 19 minor | The test map had gaps | Taken. Added `kn_module::jwks::tests::no_redirect_cap_and_deadline`, `kn_conformance::cli::tests::exit_codes`, `::version_runs_without_a_module`, `kn_module::pack::tests::startup_pack_sets_the_base_url`, `kn_module::task::tests::dropped_handle_warns`, `kn_module::routes::tests::ws_calls_have_no_platform_client` |
 | 20 minor | X2's `KN_NOTIFY_MODULE_CALL_JWKS_URL` redirects trust in a production binary | Taken. X2 hands slice 15 the `KN_TLS_EXTRA_CA_FILE` pattern: a `kn/tests/compose.rs` assertion that only the gate overlay sets it, and a startup `warn` in kn-notify |
+
+## 10. As built
+
+Built in kelta-io/kn-sdk-rust#82 (kn-jose's async, bounded replay guard, C10), #84 (`kn-module`,
+`kn-conformance`, `kn-module-stub`, released as v0.35.0: p4/11's 0.34.0 landed first),
+kelta-io/kn-protocol#203 (the conformance report and fixtures schemas, the `module/openapi.yaml`
+text of §7) and kelta-io/kn-dev#547 (`module-conformance.yml`, the fixture's proxy, `rust-ci.yml`'s
+`image-context`, this status). Every test of §6 exists under its name.
+
+**Departures from the text above**
+
+- C5: `build()` returns a `Module` (`router()`, `probe_router()`, `serve(shutdown)`,
+  `refresh_keys()`), not a bare `Router`: the probe listener and the native key refresh need the
+  module itself. The pipeline's verify tests sit in `router::tests`, the builder's in
+  `module::tests`.
+- C2: `rust-ci.yml` gains `image-context` (default `.`): a workspace crate's `Dockerfile` cannot
+  build with its own directory as the context. kn-sdk-rust's `images.yml` holds the two caller
+  jobs (on a `v*` tag), not its `ci.yml`. The selftest builds a crate's Dockerfile with `../..`.
+- C6: the packer also takes `wasm/**` (`.wasm` and `.js`), fills each `wasmComponents[].sha256`,
+  and refuses a pinned path with no source and a source nothing pins; `Packed::serve` serves the
+  pinned files also below `/.well-known/`, since core resolves them relative to the manifest URL.
+  This is the seam p4/11's stub component uses (C34).
+- C18: an `sse` handler's early answer is `Err(Box<RouteAnswer>)`, so authors meet no
+  `result_large_err` lint.
+- C20: a route call's cap before verification is the largest `maxBodyBytes` of the version's
+  routes; the matched route's own cap is checked once the `route` claim names it.
+- C24: the published event's id is UUIDv5 of `"{Idempotency-Key}\n{type}\n"` under the namespace
+  `d7ba17b9-e0b9-56ef-97cd-45d2f31b724b`. A task's client has no default `Idempotency-Key`. A
+  connection failure counts as transient.
+- C3: platform answers a module reads are lenient like inbound bodies; typify follows neither
+  cross-file `$ref`s nor `if`/`then`, so those members are `serde_json::Value`.
+- C28: `run` takes `--wait-seconds <n>`: the reusable workflow starts the module and the kit
+  together, and the kit retries the manifest that long.
+- C26: `TestPlatform` sends a principal token on every route call, public routes included (spec
+  p4/06 C14); `start_on(listener, issuer, …)` lets the kit bind `--listen` for an issuer whose host
+  differs (`http://kit:9000/api/modules`); the API base is the issuer without `/api/modules`.
+- C30: a version with no `baseUrl` and no `--native` skips every call check. The lifecycle checks,
+  `auth.unknown-install` and `token.only-to-the-api` are skipped in native mode.
+  `route.raw-body` sends every byte value 0–255 when the fixtures give no body. The `idempotent`
+  and `repeat` checks count only writes made with the repeated call's own token.
+- C33: `credential-type-schema.v1` needs at least one property, so `conformance-stub-hmac`'s
+  schema has one optional, unused `note`; the credential the cases create stays `properties: {}`.
+  The `conformance-stub.pinged` event type has a `subject`, which `event-types` requires (spec
+  p4/05 C20's member list leaves it out).
+- C34: the main version is a fixed `1.0.0`. The wasm-only version is served under `/wasm/` and
+  has no wasm capability until p4/11 adds its component under `version-wasm/wasm/`.
+
+**Not verified here**
+
+- `version.ui` and `version.wasm-components` have no broken-version case: the stub ships no UI
+  bundle and no component. Their rules are tested on their own (`ui::tests::u1_to_u10`,
+  `wasm::tests::vectors`, kn-protocol's `wit/vectors/`).
+- `action.async-completes` fails against a module that refuses every call, not yet against one that
+  accepts a task and never reports an outcome.
+- The stub's `ws` echo is not covered in process (`TestPlatform` over a `Router` has no upgrade);
+  `route.ws-handshake` covers the handshake over TCP.
+- `ci-template-selftest.yml` runs actionlint and the timeout rule on `module-conformance.yml`; a run
+  of the workflow against the published stub image, and one that must fail, are left to the gate
+  (spec p4/15), which runs the stub; a job calling a reusable workflow cannot expect failure.
+- No gate run (spec p4/15) is implied.
+

@@ -96,6 +96,14 @@ on:
           grants packages: write).
         type: boolean
         default: false
+      image-context:
+        description: >-
+          The Image job's build context, relative to working-directory (default: working-directory
+          itself). A crate of a workspace whose Dockerfile needs the whole workspace passes the
+          workspace root, e.g. ../.. (kn-sdk-rust's kn-conformance, spec p4/10 C2); the Dockerfile
+          stays working-directory's.
+        type: string
+        default: "."
       image-name:
         description: >-
           The image's package name under ghcr.io/<owner>/. Empty: the repository's name.
@@ -549,6 +557,7 @@ jobs:
           KN_DEPLOY_KEYS: ${{ secrets.KN_DEPLOY_KEYS }}
           SOURCE: ${{ github.server_url }}/${{ github.repository }}
           SHA: ${{ github.sha }}
+          CONTEXT: ${{ inputs.image-context }}
         run: |
           set -euo pipefail
           local_tag="kn-ci-image-$(od -An -N6 -tx1 /dev/urandom | tr -d ' \n')"
@@ -577,7 +586,7 @@ jobs:
           DOCKER_BUILDKIT=1 docker build "${ssh_args[@]}" --pull \
             --label "org.opencontainers.image.source=$SOURCE" \
             --label "org.opencontainers.image.revision=$SHA" \
-            -t "$local_tag" .
+            -f Dockerfile -t "$local_tag" "${CONTEXT:-.}"
           [ -z "${keys:-}" ] || rm -rf "$keys"
       - name: Push
         if: steps.plan.outputs.tags != ''

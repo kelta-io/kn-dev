@@ -12,6 +12,13 @@
  * `Content-Length`. A path can also take WebSocket handshakes (`serveSocket`, spec p4/06): the
  * fixture answers `101` with the subprotocol it is told to pick and echoes every message back.
  *
+ * A fixed path prefix can instead be forwarded to a plain-HTTP upstream (`proxy`, spec p4/10 C35):
+ * the conformance stub sits behind the fixture's TLS, so a stack trusts no new name or CA. The
+ * proxy sends the method, the raw path below the prefix and the raw query exactly as received
+ * (never parsed, so a signed call's `htu` still matches), the headers and the body unchanged and
+ * streamed with no cap, streams the answer back unchanged, and tunnels WebSocket upgrades. It
+ * records nothing: no proxied request, header or body reaches the call log.
+ *
  * TLS: the committed test-only leaf for the host `module-fixture` (`certs/`, made by
  * `../support/gen-certs.sh`), under a CA whose name constraint permits that one name. A stack
  * trusts it only through its Phase 4 test overlay (`KN_TLS_EXTRA_CA_FILE`, spec p4/01) and
@@ -32,7 +39,9 @@
  */
 import { createHash, randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { request as httpRequest } from 'node:http';
 import { createServer } from 'node:https';
+import { connect } from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -245,6 +254,30 @@ function bodyLength(response) {
   return response.body === undefined ? 0 : Buffer.byteLength(typeof response.body === 'string' ? response.body : Buffer.from(response.body));
 }
 
+/** `upstream` as `{ host, port }`: a plain-HTTP origin with no path, query or credentials. */
+function proxyUpstream(upstream) {
+  const url = new URL(upstream);
+  if (url.protocol !== 'http:' || (url.pathname !== '/' && url.pathname !== '') || url.search !== '' || url.username !== '' || url.password !== '') {
+    throw new Error(`proxy upstream "${upstream}": use http://<host>:<port>`);
+  }
+  const host = url.hostname.startsWith('[') ? url.hostname.slice(1, -1) : url.hostname;
+  return { host, port: url.port === '' ? 80 : Number(url.port) };
+}
+
+/** `/<segment>…` with no trailing slash; throws on a prefix that is not a plain path. */
+function proxyPrefix(prefix) {
+  const key = normalizePath(prefix).replace(/\/+$/, '');
+  if (key === '' || /[?#]/.test(key)) throw new Error(`proxy prefix "${prefix}": use a path such as /conformance-stub`);
+  return key;
+}
+
+/** The raw header lines of `rawHeaders` (name and value as received). */
+function rawHeaderLines(rawHeaders) {
+  let lines = '';
+  for (let i = 0; i < rawHeaders.length; i += 2) lines += `${rawHeaders[i]}: ${rawHeaders[i + 1]}\r\n`;
+  return lines;
+}
+
 /** A path prefix of the fixture that one case owns. */
 class FixtureSpace {
   constructor(fixture, prefix) {
@@ -291,6 +324,8 @@ class ModuleFixture {
     this.caPem = fixtureCaPem();
     this.routes = new Map();
     this.upgrades = new Map();
+    /** Proxied prefixes (no trailing slash) to their upstream `{ host, port }`. */
+    this.proxies = new Map();
     this.log = [];
     this.sockets = new Set();
     server.on('connection', (socket) => {
@@ -298,12 +333,22 @@ class ModuleFixture {
       socket.on('close', () => this.sockets.delete(socket));
     });
     server.on('request', (req, res) => {
+      const proxied = this.proxied(req.url ?? '/');
+      if (proxied !== null) {
+        forward(req, res, proxied);
+        return;
+      }
       this.answer(req, res).catch(() => {
         if (!res.headersSent) res.writeHead(500);
         res.end();
       });
     });
     server.on('upgrade', (req, socket, head) => {
+      const proxied = this.proxied(req.url ?? '/');
+      if (proxied !== null) {
+        tunnel(req, socket, head, proxied);
+        return;
+      }
       this.upgrade(req, socket, head).catch(() => socket.destroy());
     });
   }
@@ -337,6 +382,29 @@ class ModuleFixture {
     const key = normalizePath(urlPath);
     this.upgrades.set(key, answer);
     return this.url(key);
+  }
+
+  /**
+   * Forwards every request whose raw path is `prefix` or below it to `upstream` (plain HTTP,
+   * `http://<host>:<port>`), as the module header says; replaces an earlier upstream of the
+   * prefix. Returns the prefix's URL (no trailing slash).
+   */
+  proxy(prefix, upstream) {
+    const key = proxyPrefix(prefix);
+    this.proxies.set(key, proxyUpstream(upstream));
+    return this.url(key);
+  }
+
+  /** The upstream and the raw target below its prefix for `rawUrl`, or `null` when none proxies it. */
+  proxied(rawUrl) {
+    const queryAt = rawUrl.indexOf('?');
+    const rawPath = queryAt === -1 ? rawUrl : rawUrl.slice(0, queryAt);
+    for (const [prefix, upstream] of this.proxies) {
+      if (rawPath !== prefix && !rawPath.startsWith(`${prefix}/`)) continue;
+      const rest = rawUrl.slice(prefix.length);
+      return { ...upstream, target: rest.startsWith('/') ? rest : `/${rest}` };
+    }
+    return null;
   }
 
   /** Stops serving every path that starts with `prefix`. */
@@ -445,6 +513,49 @@ class ModuleFixture {
     for (const socket of this.sockets) socket.destroy();
     await closing;
   }
+}
+
+/** Forwards one request to its upstream and streams the answer back, both unchanged. */
+function forward(req, res, { host, port, target }) {
+  const upstream = httpRequest({ host, port, method: req.method, path: target, headers: req.rawHeaders, setHost: false, agent: false });
+  upstream.on('response', (answer) => {
+    res.writeHead(answer.statusCode ?? 502, answer.statusMessage, answer.rawHeaders);
+    res.flushHeaders();
+    answer.pipe(res);
+    answer.on('error', () => res.destroy());
+  });
+  upstream.on('error', () => {
+    if (!res.headersSent) {
+      res.writeHead(502, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end('upstream unavailable');
+    } else {
+      res.destroy();
+    }
+  });
+  res.on('close', () => {
+    if (!res.writableFinished) upstream.destroy();
+  });
+  req.pipe(upstream);
+}
+
+/** Tunnels an upgrade request to its upstream: the request head as received, then bytes both ways. */
+function tunnel(req, socket, head, { host, port, target }) {
+  const upstream = connect({ host, port });
+  const drop = () => {
+    upstream.destroy();
+    socket.destroy();
+  };
+  upstream.on('error', () => {
+    if (socket.writable && upstream.bytesRead === 0) refuseUpgrade(socket, 502, 'upstream unavailable');
+    else socket.destroy();
+  });
+  socket.on('error', drop);
+  upstream.on('connect', () => {
+    upstream.write(`${req.method} ${target} HTTP/${req.httpVersion}\r\n${rawHeaderLines(req.rawHeaders)}\r\n`);
+    if (head.length > 0) upstream.write(head);
+    upstream.pipe(socket);
+    socket.pipe(upstream);
+  });
 }
 
 /**
