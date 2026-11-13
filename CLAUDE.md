@@ -19,7 +19,9 @@ guide and the code disagree, trust the code and fix this guide in the same PR.
    kn-dev `acceptance/`, internal rules as unit tests in the repo.
 5. **Update docs in the same PR**: the repo's `CLAUDE.md` / `.claude/docs/`, the spec's status
    line, the inventory rows the slice turns green.
-6. **Verify** with the repo's `/verify` until fully green.
+6. **Verify** with the repo's `/verify` until fully green. Before every push, run the repo's
+   `scripts/precheck.sh` where it has one (`.claude/docs/ci.md` → Before every push): CI reports
+   a stale generated file or allow-list only after a 30-minute run.
 7. **Commit + PR** (conventional commits). Security repos: never auto-merge, except during
    Phase 2 (rule 10).
 

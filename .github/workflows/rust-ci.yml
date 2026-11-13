@@ -59,6 +59,15 @@ on:
           (only the #[ignore]d ones, for a nightly caller) or all.
         type: string
         default: default
+      fast-profile:
+        description: >-
+          A nextest profile of the workspace's .config/nextest.toml (its default-filter and
+          fail-fast = true) run after Clippy, before the services start: the static checks of
+          generated files, snapshots and source scans, so a stale one fails in minutes, not after
+          the full suite. The Tests step runs them again. Empty: no fast pass. Skipped when
+          run-ignored is not default.
+        type: string
+        default: ""
       postgres:
         description: >-
           Start PostgreSQL 15 and PgBouncer (transaction mode) for the Tests step (spec p1/02).
@@ -285,6 +294,14 @@ jobs:
       - name: Clippy
         timeout-minutes: 20
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      # The caller's fast profile: it compiles the test binaries the Tests step then reuses.
+      - name: Fast tests
+        if: inputs.fast-profile != '' && inputs.run-ignored == 'default'
+        timeout-minutes: ${{ inputs.test-timeout-minutes }}
+        env:
+          CI: "true"
+          FAST_PROFILE: ${{ inputs.fast-profile }}
+        run: cargo nextest run --workspace --locked --no-tests=fail --profile "$FAST_PROFILE"
       - id: postgres
         name: Start PostgreSQL and PgBouncer
         if: inputs.postgres
