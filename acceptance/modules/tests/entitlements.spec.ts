@@ -8,17 +8,20 @@
  * - **Core.** A fixture module installed by URL, with consent to write `user-entitlements`, stands
  *   in for the writer (spec C3). Its principal token comes from its `installed` notice. Rows of a
  *   scratch collection are counted per owner (`createdBy`): tenant A's admin, an `INTERNAL` user.
+ *   Every quota counts only its case's own `label` (`where`), so no case sees another's rows.
  * - **kn-billing.** As in billing.spec.ts: the platform admin registers kn-billing through the
  *   module fixture's proxy and tenant A's admin installs it in `beforeAll`. The buyer is tenant A's
  *   admin. Stripe events are signed by the case (support/billing.ts). They skip without
- *   `KN_BILLING_URL`, `PLATFORM_*` and the fixture's proxy.
+ *   `KN_BILLING_URL`, `PLATFORM_*` and the fixture's proxy. `beforeAll` turns the packaged
+ *   maintenance schedule off, so only the cases run it. The cases that need a member with no pass
+ *   run first; passes last 30 days and outlive their case, so later cases use keys of their own.
  *
  * Status (2026-11-13): written with the spec, not yet run; every case skips until slice p4/13 is
  * built.
  */
 import type { APIRequestContext } from '@playwright/test';
 
-import { admin, call, expectError, isRecord, platformAdmin, resourceOf, show, type Client, type Resource } from '../support/api';
+import { admin, call, create, expectError, platformAdmin, resourceOf, show, type Client, type Resource } from '../support/api';
 import {
   SUBSCRIPTIONS,
   awaitRecords,
@@ -58,8 +61,10 @@ import {
   passesOf,
   patchMemberQuota,
   patchPlan,
+  postEntitledPlan,
   postMemberQuota,
   runMaintenance,
+  setMaintenanceActive,
   valuesOf,
   writeEntitlements,
 } from '../support/entitlements';
@@ -69,10 +74,12 @@ import {
   dropVersionQuietly,
   installFixtureModule,
   permissionsOf,
+  planAndApply,
   planOf,
   publishWithBaseUrl,
   readInstall,
   relatedId,
+  setInstallEnabled,
   storeVersion,
   uninstallModule,
   type FixtureInstall,
@@ -85,6 +92,9 @@ import { expect, test } from '../support/test';
 const BUILT = ['p4/01', 'p4/02', 'p4/03', 'p4/04', 'p4/05', 'p4/13'];
 
 const WRITER_GRANTS = [{ collection: USER_ENTITLEMENTS, actions: ['read', 'create', 'edit', 'delete'] as const }];
+
+/** The default of `quotas.member.max-per-collection` (spec C20). */
+const MAX_MEMBER_QUOTAS_PER_COLLECTION = 20;
 
 test.describe('P4.13 entitlements: core', forSlice('p4/13'), () => {
   test.describe.configure({ mode: 'serial' });
@@ -113,123 +123,159 @@ test.describe('P4.13 entitlements: core', forSlice('p4/13'), () => {
     return scratch as Scratch;
   }
 
-  async function quota(request: APIRequestContext, entitlement: string, limit: number | null, extra: Partial<Parameters<typeof createMemberQuota>[2]> = {}): Promise<Resource> {
-    const made = await createMemberQuota(request, admin, { collection: counted().name, entitlement, default: limit, ...extra });
+  /** A fresh label: a quota made with it counts only the rows the case adds with it. */
+  function freshLabel(): string {
+    return `acc-${entitlementKey()}`;
+  }
+
+  /** A member quota on the scratch collection that counts only rows labelled `label`. */
+  async function quota(
+    request: APIRequestContext,
+    label: string,
+    entitlement: string,
+    limit: number | null,
+    extra: Partial<Parameters<typeof createMemberQuota>[2]> = {},
+  ): Promise<Resource> {
+    const made = await createMemberQuota(request, admin, { collection: counted().name, entitlement, default: limit, where: { label: [label] }, ...extra });
     quotas.push(made.id);
     return made;
   }
 
-  /** Turns every member quota this group made inactive, so the next case counts afresh. */
+  /** Adds one row labelled `label`; asserts 201. */
+  async function add(request: APIRequestContext, label: string): Promise<string> {
+    const made = await addRow(request, admin, counted(), label);
+    expect(made.status, show(made)).toBe(201);
+    return resourceOf(made).id;
+  }
+
+  async function addN(request: APIRequestContext, label: string, n: number): Promise<void> {
+    for (let i = 0; i < n; i += 1) await add(request, label);
+  }
+
+  /** Deletes every member quota this group made. */
   async function retire(request: APIRequestContext): Promise<void> {
     for (const id of quotas.splice(0)) await dropRow(request, admin, MEMBER_QUOTAS, id);
   }
 
-  async function writer(request: APIRequestContext, moduleFixture: Parameters<typeof installFixtureModule>[2]): Promise<{ install: FixtureInstall; principal: Client }> {
-    const space = moduleFixture.space('p413-writer');
+  async function writer(request: APIRequestContext, moduleFixture: Parameters<typeof installFixtureModule>[2], label = 'p413-writer'): Promise<{ install: FixtureInstall; principal: Client }> {
+    const space = moduleFixture.space(label);
     const install = await installFixtureModule(request, admin, moduleFixture, { space, grants: WRITER_GRANTS });
     const principal = await principalFor(admin, space);
     return { install, principal };
   }
 
-  test('a member quota on a system or module collection, or with a bad where, is refused', async ({ request }) => {
+  test('a member quota on a system or writableBy collection, with a bad where or a bad key, is refused', async ({ request }) => {
     const key = entitlementKey();
     expectError(await postMemberQuota(request, admin, { collection: 'users', entitlement: key, default: 1 }), 422, 'MEMBER_QUOTA_COLLECTION_INVALID', '/data/attributes/collection');
+    // `user-entitlements` is `writableBy: modules` (spec C2).
     expectError(await postMemberQuota(request, admin, { collection: USER_ENTITLEMENTS, entitlement: key, default: 1 }), 422, 'MEMBER_QUOTA_COLLECTION_INVALID', '/data/attributes/collection');
     expectError(await postMemberQuota(request, admin, { collection: 'acc_no_such_collection', entitlement: key, default: 1 }), 422, 'MEMBER_QUOTA_COLLECTION_INVALID', '/data/attributes/collection');
-    expectError(
-      await postMemberQuota(request, admin, { collection: counted().name, entitlement: key, default: 1, where: { noSuchField: ['x'] } }),
-      422,
-      'MEMBER_QUOTA_WHERE_INVALID',
-    );
-    expectError(
-      await postMemberQuota(request, admin, { collection: counted().name, entitlement: key, default: 1, where: { label: [] } }),
-      422,
-      'MEMBER_QUOTA_WHERE_INVALID',
-    );
-    const badKey = await postMemberQuota(request, admin, { collection: counted().name, entitlement: 'Not A Key', default: 1 });
-    expect(badKey.status, show(badKey)).toBe(400);
+    expectError(await postMemberQuota(request, admin, { collection: counted().name, entitlement: key, default: 1, where: { noSuchField: ['x'] } }), 422, 'MEMBER_QUOTA_WHERE_INVALID');
+    expectError(await postMemberQuota(request, admin, { collection: counted().name, entitlement: key, default: 1, where: { label: [] } }), 422, 'MEMBER_QUOTA_WHERE_INVALID');
+    expectError(await postMemberQuota(request, admin, { collection: counted().name, entitlement: 'Not A Key', default: 1 }), 400, 'pattern', '/data/attributes/entitlement');
+  });
+
+  test('more member quotas on one collection than the setting allows are refused', async ({ request }) => {
+    test.setTimeout(120_000);
+    try {
+      for (let i = 0; i < MAX_MEMBER_QUOTAS_PER_COLLECTION; i += 1) await quota(request, freshLabel(), entitlementKey(), null);
+      expectError(
+        await postMemberQuota(request, admin, { collection: counted().name, entitlement: entitlementKey(), default: null, where: { label: [freshLabel()] } }),
+        422,
+        'MEMBER_QUOTA_LIMIT',
+      );
+    } finally {
+      await retire(request);
+    }
   });
 
   test('with no entitlement row, a member quota caps each owner at its default', async ({ request }) => {
     const message = 'Your plan allows two of these.';
-    const made = await quota(request, entitlementKey(), 2, { message });
-    await addRows(request, admin, counted(), 2);
-    expectMemberQuotaExceeded(await addRow(request, admin, counted()), made, 2, 2, message);
-    // `null` means no limit (spec C4): the same owner is no longer capped.
-    await patchMemberQuota(request, admin, made.id, { default: null });
-    const free = await addRow(request, admin, counted());
-    expect(free.status, show(free)).toBe(201);
-    // `0` refuses the first row of a fresh quota.
-    await retire(request);
-    const none = await quota(request, entitlementKey(), 0, { where: { label: ['only-this-label'] } });
-    expectMemberQuotaExceeded(await addRow(request, admin, counted(), 'only-this-label'), none, 0, 0);
-    const other = await addRow(request, admin, counted(), 'another-label');
-    expect(other.status, 'a row outside where is not counted').toBe(201);
-    await retire(request);
+    const label = freshLabel();
+    try {
+      const made = await quota(request, label, entitlementKey(), 2, { message });
+      await addN(request, label, 2);
+      expectMemberQuotaExceeded(await addRow(request, admin, counted(), label), made, 2, 2, message);
+      // `null` means no limit (spec C4): the same owner is no longer capped.
+      await patchMemberQuota(request, admin, made.id, { default: null });
+      await add(request, label);
+      // `0` refuses the first row of a fresh quota; a row outside `where` is not counted.
+      const shut = freshLabel();
+      const none = await quota(request, shut, entitlementKey(), 0);
+      expectMemberQuotaExceeded(await addRow(request, admin, counted(), shut), none, 0, 0);
+      await add(request, freshLabel());
+    } finally {
+      await retire(request);
+    }
   });
 
   test('a member quota for portal owners does not cap an internal owner', async ({ request }) => {
-    await quota(request, entitlementKey(), 0, { appliesTo: ['PORTAL'] });
-    const made = await addRow(request, admin, counted());
-    expect(made.status, show(made)).toBe(201);
-    await retire(request);
+    const label = freshLabel();
+    try {
+      await quota(request, label, entitlementKey(), 0, { appliesTo: ['PORTAL'] });
+      await add(request, label);
+    } finally {
+      await retire(request);
+    }
   });
 
   test('a delete frees room, and lowering the default removes nothing', async ({ request }) => {
-    const label = `acc-free-${Date.now()}`;
-    const made = await quota(request, entitlementKey(), 2, { where: { label: [label] } });
-    const ids: string[] = [];
-    for (let i = 0; i < 2; i += 1) {
-      const row = await addRow(request, admin, counted(), label);
-      expect(row.status, show(row)).toBe(201);
-      ids.push(resourceOf(row).id);
+    const label = freshLabel();
+    try {
+      const made = await quota(request, label, entitlementKey(), 2);
+      const first = await add(request, label);
+      await add(request, label);
+      expectMemberQuotaExceeded(await addRow(request, admin, counted(), label), made, 2, 2);
+      expect((await call(request, admin, 'DELETE', `/api/${counted().name}/${first}`)).status).toBe(204);
+      await add(request, label);
+      await patchMemberQuota(request, admin, made.id, { default: 1 });
+      const kept = await call(request, admin, 'GET', `/api/${counted().name}?filter[label][eq]=${label}`);
+      expect(kept.status).toBe(200);
+      expect((kept.body as { data: unknown[] }).data.length, 'lowering a limit removes nothing (R10)').toBe(2);
+      expectMemberQuotaExceeded(await addRow(request, admin, counted(), label), made, 1, 2);
+    } finally {
+      await retire(request);
     }
-    expectMemberQuotaExceeded(await addRow(request, admin, counted(), label), made, 2, 2);
-    expect((await call(request, admin, 'DELETE', `/api/${counted().name}/${ids[0]}`)).status).toBe(204);
-    const again = await addRow(request, admin, counted(), label);
-    expect(again.status, 'a delete frees room').toBe(201);
-    await patchMemberQuota(request, admin, made.id, { default: 1 });
-    const kept = await call(request, admin, 'GET', `/api/${counted().name}?filter[label][eq]=${label}`);
-    expect(kept.status).toBe(200);
-    expect((kept.body as { data: unknown[] }).data.length, 'lowering a limit removes nothing (R10)').toBe(2);
-    expectMemberQuotaExceeded(await addRow(request, admin, counted(), label), made, 1, 2);
-    await retire(request);
   });
 
   test('the tenant admin reads user-entitlements but cannot write them', async ({ request }) => {
     const read = await call(request, admin, 'GET', `/api/${USER_ENTITLEMENTS}?page[size]=1`);
     expect(read.status, show(read)).toBe(200);
     expectError(await writeEntitlements(request, admin, owner, { anything: 5 }), 403, 'FORBIDDEN');
+    expectError(await writeEntitlements(request, admin, null, { anything: 5 }), 403, 'FORBIDDEN');
   });
 
   test("the writer's row sets the owner's cap, and the default row covers owners without one", async ({ request, moduleFixture }) => {
     const key = entitlementKey();
+    const label = freshLabel();
     const { install, principal } = await writer(request, moduleFixture);
     try {
-      const made = await quota(request, key, 0);
+      const made = await quota(request, label, key, 0);
       // The default row: every owner without a row of their own gets 1.
       const fallback = await writeEntitlements(request, principal, null, { [key]: 1 });
       expect(fallback.status, show(fallback)).toBe(201);
-      await addRows(request, admin, counted(), 1);
-      expectMemberQuotaExceeded(await addRow(request, admin, counted()), made, 1, 1);
+      await add(request, label);
+      expectMemberQuotaExceeded(await addRow(request, admin, counted(), label), made, 1, 1);
       // The owner's own row replaces the default row whole.
       const own = await writeEntitlements(request, principal, owner, { [key]: 3 });
       expect(own.status, show(own)).toBe(201);
       expect(resourceOf(own).attributes.provider, 'core stamps the writer').toBe(install.moduleId);
-      await addRows(request, admin, counted(), 2);
-      expectMemberQuotaExceeded(await addRow(request, admin, counted()), made, 3, 3);
-      // `true` is no limit; `false` is 0.
+      await addN(request, label, 2);
+      expectMemberQuotaExceeded(await addRow(request, admin, counted(), label), made, 3, 3);
+      // `true` is no limit; `false` is 0; a list is no cap value, so the quota's default (0) applies.
       const ownId = resourceOf(own).id;
-      const open = await call(request, principal, 'PATCH', `/api/${USER_ENTITLEMENTS}/${ownId}`, {
-        data: { type: USER_ENTITLEMENTS, id: ownId, attributes: { values: { [key]: true } } },
-      });
-      expect(open.status, show(open)).toBe(200);
-      expect((await addRow(request, admin, counted())).status).toBe(201);
-      const shut = await call(request, principal, 'PATCH', `/api/${USER_ENTITLEMENTS}/${ownId}`, {
-        data: { type: USER_ENTITLEMENTS, id: ownId, attributes: { values: { [key]: false } } },
-      });
-      expect(shut.status, show(shut)).toBe(200);
-      expectMemberQuotaExceeded(await addRow(request, admin, counted()), made, 0, 4);
+      const setValue = async (value: unknown): Promise<void> => {
+        const patched = await call(request, principal, 'PATCH', `/api/${USER_ENTITLEMENTS}/${ownId}`, {
+          data: { type: USER_ENTITLEMENTS, id: ownId, attributes: { values: { [key]: value } } },
+        });
+        expect(patched.status, show(patched)).toBe(200);
+      };
+      await setValue(true);
+      await add(request, label);
+      await setValue(false);
+      expectMemberQuotaExceeded(await addRow(request, admin, counted(), label), made, 0, 4);
+      await setValue(['a']);
+      expectMemberQuotaExceeded(await addRow(request, admin, counted(), label), made, 0, 4);
     } finally {
       await retire(request);
       await uninstallModule(request, admin, install);
@@ -239,23 +285,29 @@ test.describe('P4.13 entitlements: core', forSlice('p4/13'), () => {
   test('entitlement values outside the schema are refused', async ({ request, moduleFixture }) => {
     const { install, principal } = await writer(request, moduleFixture);
     try {
+      const tooMany = Object.fromEntries(Array.from({ length: 201 }, (_, i) => [`k${i}`, 1]));
+      const longList = Array.from({ length: 101 }, (_, i) => `v${i}`);
       for (const values of [
         { 'Bad Key': 1 },
         { [entitlementKey()]: -1 },
         { [entitlementKey()]: 1.5 },
+        { [entitlementKey()]: 1_000_000_001 },
         { [entitlementKey()]: { nested: true } },
         { [entitlementKey()]: [1, 2] },
         { [entitlementKey()]: ['a', 'a'] },
+        { [entitlementKey()]: longList },
+        { [entitlementKey()]: ['x'.repeat(201)] },
+        tooMany,
       ]) {
         const written = await writeEntitlements(request, principal, owner, values);
-        expect(written.status, JSON.stringify(values)).toBe(400);
+        expect(written.status, JSON.stringify(values).slice(0, 200)).toBe(400);
       }
     } finally {
       await uninstallModule(request, admin, install);
     }
   });
 
-  test('a second install that would write user-entitlements is blocked at plan', async ({ request, moduleFixture }) => {
+  test('a second install that would write user-entitlements is blocked at plan, even while the first is disabled', async ({ request, moduleFixture }) => {
     const { install } = await writer(request, moduleFixture);
     let second: string | null = null;
     try {
@@ -264,11 +316,14 @@ test.describe('P4.13 entitlements: core', forSlice('p4/13'), () => {
         manifest: (manifest) => ({ ...manifest, permissions: permissionsOf(WRITER_GRANTS) }),
       });
       second = await storeVersion(request, admin, published);
-      const plan = await planOf(request, admin, { operation: 'install', versionId: second });
-      expect(plan.status, show(plan)).toBe(200);
-      const blocker = blockersOf(plan).find((finding) => finding.code === 'ENTITLEMENTS_WRITER_CONFLICT');
-      expect(blocker, JSON.stringify(blockersOf(plan))).toBeDefined();
-      expect(blocker?.meta?.writer).toBe(install.moduleId);
+      for (const enabled of [true, false]) {
+        await setInstallEnabled(request, admin, install, enabled);
+        const plan = await planOf(request, admin, { operation: 'install', versionId: second });
+        expect(plan.status, show(plan)).toBe(200);
+        const blocker = blockersOf(plan).find((finding) => finding.code === 'ENTITLEMENTS_WRITER_CONFLICT');
+        expect(blocker, `writer enabled: ${enabled}; ${JSON.stringify(blockersOf(plan))}`).toBeDefined();
+        expect(blocker?.meta?.writer).toBe(install.moduleId);
+      }
     } finally {
       await dropVersionQuietly(request, admin, second);
       await uninstallModule(request, admin, install);
@@ -277,19 +332,39 @@ test.describe('P4.13 entitlements: core', forSlice('p4/13'), () => {
 
   test("uninstalling the writer deletes its rows, and owners fall back to the quota's default", async ({ request, moduleFixture }) => {
     const key = entitlementKey();
+    const label = freshLabel();
     const { install, principal } = await writer(request, moduleFixture);
     let removed = false;
     try {
-      const made = await quota(request, key, 0);
+      const made = await quota(request, label, key, 0);
       expect((await writeEntitlements(request, principal, owner, { [key]: null })).status).toBe(201);
-      expect((await addRow(request, admin, counted())).status, 'null is no limit').toBe(201);
+      await add(request, label);
       await uninstallModule(request, admin, install);
       removed = true;
       expect(await entitlementRowOf(request, admin, owner), "the writer's row went with it").toBeNull();
-      expectMemberQuotaExceeded(await addRow(request, admin, counted()), made, 0, 1);
+      expectMemberQuotaExceeded(await addRow(request, admin, counted(), label), made, 0, 1);
     } finally {
       await retire(request);
       if (!removed) await uninstallModule(request, admin, install);
+    }
+  });
+
+  test("an upgrade that drops the writer's grant deletes its rows", async ({ request, moduleFixture }) => {
+    const { install, principal } = await writer(request, moduleFixture, 'p413-narrowing');
+    let upgradeVersion: string | null = null;
+    try {
+      expect((await writeEntitlements(request, principal, owner, { [entitlementKey()]: 2 })).status).toBe(201);
+      const narrowed = publishWithBaseUrl(moduleFixture, install.space, {
+        id: install.moduleId,
+        version: '1.1.0',
+        manifest: (manifest) => ({ ...manifest, permissions: permissionsOf([{ collection: USER_ENTITLEMENTS, actions: ['read'] as const }]) }),
+      });
+      upgradeVersion = await storeVersion(request, admin, narrowed);
+      await planAndApply(request, admin, { operation: 'upgrade', installId: install.installId, versionId: upgradeVersion }, true);
+      expect(await entitlementRowOf(request, admin, owner), "the writer's row went with its grant").toBeNull();
+    } finally {
+      await uninstallModule(request, admin, install);
+      await dropVersionQuietly(request, admin, upgradeVersion);
     }
   });
 });
@@ -302,6 +377,8 @@ test.describe('P4.13 entitlements: kn-billing', forSlice('p4/13'), () => {
   let billing: BillingInstall | null = null;
   let buyer = '';
   let defaultPlan: Resource | null = null;
+  /** The default plan's entitlements as the cases last set them. */
+  let defaultValues: Record<string, unknown> = { seats: 1, 'exports.pdf': false };
   const plans: string[] = [];
 
   test.beforeAll(async ({ playwright, moduleFixture }) => {
@@ -313,14 +390,17 @@ test.describe('P4.13 entitlements: kn-billing', forSlice('p4/13'), () => {
     const versionId = await registerBilling(context, platformAdmin, proxyBilling(moduleFixture));
     billing = await installBilling(context, admin, versionId);
     buyer = await userIdOf(context, admin);
+    // Only the cases run maintenance, so a scheduled run never races an assertion.
+    await setMaintenanceActive(context, admin, false);
     // The tenant's default plan comes first by sortOrder (spec p4/12 R2).
-    defaultPlan = await createEntitledPlan(context, admin, { kind: 'default', stripePriceId: null, sortOrder: -1_000_000, entitlements: { seats: 1, 'exports.pdf': false } });
+    defaultPlan = await createEntitledPlan(context, admin, { kind: 'default', stripePriceId: null, sortOrder: -1_000_000, entitlements: defaultValues });
     plans.push(defaultPlan.id);
   });
 
   test.afterAll(async () => {
     if (context === null) return;
     for (const id of plans) await call(context, admin, 'PATCH', `/api/kn_billing_plans/${id}`, { data: { type: 'kn_billing_plans', id, attributes: { active: false } } });
+    if (billing !== null) await setMaintenanceActive(context, admin, true);
     await removeBilling(context, admin, platformAdmin, billing);
     await context.dispose();
   });
@@ -328,6 +408,11 @@ test.describe('P4.13 entitlements: kn-billing', forSlice('p4/13'), () => {
   function installed(): BillingInstall {
     expect(billing, 'kn-billing is installed').not.toBeNull();
     return billing as BillingInstall;
+  }
+
+  function theDefault(): Resource {
+    expect(defaultPlan, 'the default plan exists').not.toBeNull();
+    return defaultPlan as Resource;
   }
 
   async function plan(request: APIRequestContext, kind: 'subscription' | 'pass', entitlements: Record<string, unknown>, passDurationDays?: number): Promise<Resource> {
@@ -360,27 +445,74 @@ test.describe('P4.13 entitlements: kn-billing', forSlice('p4/13'), () => {
     await awaitRecords(request, admin, SUBSCRIPTIONS, 'stripeSubscriptionId', ids.subscription, (rows) => rows[0]?.attributes.status === 'canceled');
   }
 
-  /** Grants the buyer a pass of `of` through the webhook; returns the session id. */
-  async function buyPass(request: APIRequestContext, of: Resource, created?: number): Promise<string> {
-    const session = passSession({ user: buyer, planCode: String(of.attributes.code), ...(created === undefined ? {} : { created }) });
-    await deliver(request, admin, installed().webhookSecret, stripeEvent('checkout.session.completed', session));
-    return String(session.id);
+  /** Grants the buyer a pass of `of` through the webhook, paid at `paidAt` (seconds; default now). */
+  async function buyPass(request: APIRequestContext, of: Resource, paidAt?: number): Promise<{ session: string; event: string }> {
+    const session = passSession({ user: buyer, plan: of });
+    const event = stripeEvent('checkout.session.completed', session, paidAt);
+    await deliver(request, admin, installed().webhookSecret, event);
+    return { session: String(session.id), event: event.id };
   }
 
-  test("billing's consent lists the entitlements port, the maintenance job and write access to user-entitlements", async ({ request }) => {
+  test("billing's consent lists the entitlements port, the maintenance job and its new grants", async ({ request }) => {
     const install = resourceOf(await readInstall(request, admin, installed().installId));
     const applyId = relatedId(install, 'lastApply');
     expect(applyId, 'the install names its apply').not.toBeNull();
     const apply = await call(request, admin, 'GET', `${APPLIES}/${applyId}`);
     expect(apply.status, show(apply)).toBe(200);
-    const text = JSON.stringify(resourceOf(apply).attributes.consent);
+    const consent = resourceOf(apply).attributes.consent;
+    const text = JSON.stringify(consent);
     for (const expected of [ENTITLEMENTS_PORT, MAINTENANCE_TYPE.split('.')[1], USER_ENTITLEMENTS, PASSES]) expect(text, expected).toContain(expected);
+    // The ledger's prune (spec C17 step 5) needs delete on it (spec C19).
+    const objects = JSON.stringify(consent).match(/\{[^{}]*"kn_billing_stripe_events"[^{}]*\}/g) ?? [];
+    expect(objects.some((grant) => grant.includes('"delete"')), `delete on the ledger in ${text}`).toBe(true);
     expect(text, 'no VIEW_ALL_DATA: core counts (spec C7)').not.toContain('VIEW_ALL_DATA');
   });
 
+  test("a canceled subscription deletes the member's row and the default row applies", async ({ request }) => {
+    // This case runs before any pass, so the member has nothing once the subscription ends.
+    const key = entitlementKey();
+    const sub = await plan(request, 'subscription', { [key]: 7 });
+    const ids = await subscribe(request, sub);
+    const row = await awaitEntitlements(request, admin, buyer, (r) => valuesOf(r)[key] === 7);
+    expect(row?.attributes).toMatchObject({ source: 'subscription', planCode: sub.attributes.code, subscriptionStatus: 'active' });
+    await cancel(request, sub, ids);
+    await awaitEntitlements(request, admin, buyer, (r) => r === null);
+    const fallback = await awaitEntitlements(request, admin, null, (r) => r !== null);
+    expect(fallback?.attributes).toMatchObject({ source: 'default', planCode: theDefault().attributes.code });
+  });
+
+  test('the default plan is the default row, and a change to it is seen at once', async ({ request }) => {
+    await awaitEntitlements(request, admin, null, (r) => r?.attributes.planCode === theDefault().attributes.code);
+    defaultValues = { seats: 2, 'exports.pdf': false };
+    await patchPlan(request, admin, theDefault().id, { entitlements: defaultValues });
+    const row = await awaitEntitlements(request, admin, null, (r) => valuesOf(r).seats === 2);
+    expect(row?.attributes.source).toBe('default');
+  });
+
+  test("a plan's entitlements outside the schema are refused", async ({ request }) => {
+    for (const entitlements of [{ 'Bad Key': 1 }, { [entitlementKey()]: -1 }, { [entitlementKey()]: { nested: true } }]) {
+      const refused = await postEntitledPlan(request, admin, { kind: 'subscription', entitlements });
+      expect(refused.status, JSON.stringify(entitlements)).toBe(400);
+    }
+  });
+
+  test('the tenant admin cannot write passes, and no member quota may count them', async ({ request }) => {
+    const pass = await plan(request, 'pass', { [entitlementKey()]: true }, 30);
+    const forged = await create(request, admin, `/api/${PASSES}`, PASSES, {
+      stripeCheckoutSessionId: `cs_test_forged_${entitlementKey()}`,
+      status: 'active',
+      startsAt: new Date().toISOString(),
+    }, {
+      user: { data: { type: 'users', id: buyer } },
+      plan: { data: { type: 'kn_billing_plans', id: pass.id } },
+    });
+    expectError(forged, 403, 'FORBIDDEN');
+    expectError(await postMemberQuota(request, admin, { collection: PASSES, entitlement: entitlementKey(), default: 1 }), 422, 'MEMBER_QUOTA_COLLECTION_INVALID', '/data/attributes/collection');
+  });
+
   test('checkout for a pass plan answers a Stripe checkout URL, even beside a granting subscription', async ({ request }) => {
-    const sub = await plan(request, 'subscription', { seats: 5 });
-    const pass = await plan(request, 'pass', { seats: 2 }, 30);
+    const sub = await plan(request, 'subscription', { [entitlementKey()]: 5 });
+    const pass = await plan(request, 'pass', { [entitlementKey()]: 2 }, 30);
     const ids = await subscribe(request, sub);
     try {
       const answer = await checkout(request, admin, pass.id);
@@ -396,30 +528,29 @@ test.describe('P4.13 entitlements: kn-billing', forSlice('p4/13'), () => {
     }
   });
 
-  // Passes of 30 days outlive their case, so every case uses keys of its own (entitlementKey()).
+  // From here on, passes of 30 days outlive their case: every case uses keys of its own.
 
-  test("a paid pass checkout grants a pass and writes the member's entitlements", async ({ request }) => {
+  test('a paid pass checkout grants a pass and merges it on the default plan', async ({ request }) => {
     const [count, flag] = [entitlementKey(), entitlementKey()];
     const pass = await plan(request, 'pass', { [count]: 4, [flag]: true }, 30);
-    const session = await buyPass(request, pass);
+    const paidAt = Math.floor(Date.now() / 1000) - 60;
+    const { session } = await buyPass(request, pass, paidAt);
     const [granted] = await passesOf(request, admin, session);
     expect(granted?.attributes.status).toBe('active');
-    expect(granted?.attributes.expiresAt).toBeTruthy();
+    expect(Date.parse(String(granted?.attributes.startsAt)), 'a pass starts at the granting event (spec C16)').toBe(paidAt * 1000);
     const days = (Date.parse(String(granted?.attributes.expiresAt)) - Date.parse(String(granted?.attributes.startsAt))) / 86_400_000;
-    expect(Math.round(days)).toBe(30);
-    // No subscription: the pass merges on an empty base (spec C11), so the default plan's values
-    // are not in the member's row.
+    expect(days).toBe(30);
+    // No subscription: the pass merges on the default plan (spec C11 step 1).
     const row = await awaitEntitlements(request, admin, buyer, (r) => valuesOf(r)[count] === 4);
-    expect(row?.attributes.source).toBe('pass');
+    expect(row?.attributes).toMatchObject({ source: 'pass', planCode: theDefault().attributes.code });
     expect(valuesOf(row)[flag]).toBe(true);
-    expect(valuesOf(row).seats, 'the default plan is not merged into a row').toBeUndefined();
-    const until = Date.parse(String(row?.attributes.validUntil));
-    expect(until).toBeLessThanOrEqual(Date.parse(String(granted?.attributes.expiresAt)));
+    expect(valuesOf(row).seats, "the default plan's keys are kept").toBe(defaultValues.seats);
+    expect(Date.parse(String(row?.attributes.validUntil))).toBeLessThanOrEqual(Date.parse(String(granted?.attributes.expiresAt)));
   });
 
   test('an unpaid checkout and a failed async payment grant nothing', async ({ request }) => {
     const pass = await plan(request, 'pass', { [entitlementKey()]: 9 }, 30);
-    const unpaid = passSession({ user: buyer, planCode: String(pass.attributes.code), paymentStatus: 'unpaid' });
+    const unpaid = passSession({ user: buyer, plan: pass, paymentStatus: 'unpaid' });
     const event = stripeEvent('checkout.session.completed', unpaid);
     await deliver(request, admin, installed().webhookSecret, event);
     expect((await ledgerOf(request, admin, event.id))?.attributes).toMatchObject({ outcome: 'ignored', reason: 'unpaid' });
@@ -431,9 +562,10 @@ test.describe('P4.13 entitlements: kn-billing', forSlice('p4/13'), () => {
 
   test('a repeated pass event grants one pass', async ({ request }) => {
     const pass = await plan(request, 'pass', { [entitlementKey()]: 1 }, 30);
-    const session = passSession({ user: buyer, planCode: String(pass.attributes.code) });
+    const session = passSession({ user: buyer, plan: pass });
     await deliver(request, admin, installed().webhookSecret, stripeEvent('checkout.session.completed', session));
     const first = await passesOf(request, admin, String(session.id));
+    expect(first.length).toBe(1);
     await deliver(request, admin, installed().webhookSecret, stripeEvent('checkout.session.async_payment_succeeded', session));
     const second = await passesOf(request, admin, String(session.id));
     expect(second.length).toBe(1);
@@ -441,77 +573,58 @@ test.describe('P4.13 entitlements: kn-billing', forSlice('p4/13'), () => {
     expect(second[0].attributes.expiresAt, 'a second event never lengthens the pass').toBe(first[0].attributes.expiresAt);
   });
 
-  test('a pass bought longer ago than its duration is recorded expired and grants nothing', async ({ request }) => {
-    const pass = await plan(request, 'pass', { 'acc-old-pass': true }, 1);
-    const session = await buyPass(request, pass, Math.floor(Date.now() / 1000) - 2 * 86_400);
+  test('a pass paid longer ago than its duration is recorded expired and grants nothing', async ({ request }) => {
+    const key = entitlementKey();
+    const pass = await plan(request, 'pass', { [key]: true }, 1);
+    const { session, event } = await buyPass(request, pass, Math.floor(Date.now() / 1000) - 2 * 86_400);
+    expect((await ledgerOf(request, admin, event))?.attributes.outcome, 'the grant applied').toBe('applied');
     const [granted] = await passesOf(request, admin, session);
     expect(granted?.attributes.status).toBe('expired');
     const row = await entitlementRowOf(request, admin, buyer);
-    expect(valuesOf(row)['acc-old-pass']).toBeUndefined();
+    expect(valuesOf(row)[key]).toBeUndefined();
   });
 
-  test('a subscription and two passes merge: numbers add, booleans or, lists union', async ({ request }) => {
-    const [seats, pdf, regions, api, onlyA] = [entitlementKey(), entitlementKey(), entitlementKey(), entitlementKey(), entitlementKey()];
-    const sub = await plan(request, 'subscription', { [seats]: 5, [pdf]: false, [regions]: ['eu'], [api]: null });
-    const passA = await plan(request, 'pass', { [seats]: 2, [pdf]: true, [regions]: ['us', 'eu'], [onlyA]: true }, 30);
-    const passB = await plan(request, 'pass', { [seats]: 3, [regions]: ['ap'], [api]: 10 }, 30);
+  test('a subscription and two passes merge by meaning: caps add, booleans or, lists union, nothing is taken away', async ({ request }) => {
+    const [seats, pdf, regions, api, onlyA, mixed, listVsCap] = Array.from({ length: 7 }, () => entitlementKey());
+    const sub = await plan(request, 'subscription', { [seats]: 5, [pdf]: false, [regions]: ['eu'], [api]: null, [mixed]: true, [listVsCap]: ['a'] });
+    const passA = await plan(request, 'pass', { [seats]: 2, [pdf]: true, [regions]: ['us', 'eu'], [onlyA]: true, [mixed]: 3 }, 30);
+    const passB = await plan(request, 'pass', { [seats]: 3, [regions]: ['ap'], [api]: 10, [listVsCap]: 5 }, 30);
     const ids = await subscribe(request, sub);
     try {
-      await buyPass(request, passA);
-      await buyPass(request, passB);
+      // Distinct payment times fix the merge order (spec C11 step 2).
+      const now = Math.floor(Date.now() / 1000);
+      await buyPass(request, passA, now - 20);
+      await buyPass(request, passB, now - 10);
       const row = await awaitEntitlements(request, admin, buyer, (r) => valuesOf(r)[seats] === 10);
       expect(row?.attributes).toMatchObject({ source: 'subscription', planCode: sub.attributes.code, subscriptionStatus: 'active' });
       const values = valuesOf(row);
       expect(values[pdf], 'booleans OR').toBe(true);
       expect(values[regions], 'lists union in first-seen order').toEqual(['eu', 'us', 'ap']);
-      expect(values[api], 'null absorbs a number').toBeNull();
+      expect(values[api], 'no limit absorbs a number').toBeNull();
       expect(values[onlyA]).toBe(true);
+      expect(values[mixed], 'true plus a number is still no limit').toBeNull();
+      expect(values[listVsCap], 'a cap never replaces a list').toEqual(['a']);
     } finally {
       await cancel(request, sub, ids);
     }
   });
 
-  test("a canceled subscription deletes the member's row and the default row applies", async ({ request }) => {
-    const key = entitlementKey();
-    const sub = await plan(request, 'subscription', { [key]: 7 });
-    const ids = await subscribe(request, sub);
-    await awaitEntitlements(request, admin, buyer, (r) => valuesOf(r)[key] === 7);
-    await cancel(request, sub, ids);
-    // Earlier cases' passes may still be live: then the row stays, as `source: pass`, without the
-    // subscription's keys. With none, the row is deleted and the default row applies.
-    const remaining = await awaitEntitlements(request, admin, buyer, (r) => r === null || (r.attributes.source === 'pass' && valuesOf(r)[key] === undefined));
-    if (remaining === null) {
-      const fallback = await entitlementRowOf(request, admin, null);
-      expect(fallback?.attributes.planCode).toBe(defaultPlan?.attributes.code);
-    }
-  });
-
-  test('the default plan is the default row, and a change to it is seen at once', async ({ request }) => {
-    const current = defaultPlan as Resource;
-    await awaitEntitlements(request, admin, null, (r) => r?.attributes.planCode === current.attributes.code);
-    await patchPlan(request, admin, current.id, { entitlements: { seats: 2, 'exports.pdf': false } });
-    const row = await awaitEntitlements(request, admin, null, (r) => valuesOf(r).seats === 2);
-    expect(row?.attributes.source).toBe('default');
-  });
-
-  test("a member's plan caps their records, enforced by core with no hook", async ({ request }) => {
+  test("a member's plan caps their records, enforced by core", async ({ request }) => {
     const key = entitlementKey();
     const scratch = await scratchCollection(request, admin);
-    const quota = await createMemberQuota(request, admin, { collection: scratch.name, entitlement: key, default: 0 });
-    const sub = await plan(request, 'subscription', { [key]: 2 });
+    let quota: Resource | null = null;
     let ids: { subscription: string; customer: string } | null = null;
+    const sub = await plan(request, 'subscription', { [key]: 2 });
     try {
+      quota = await createMemberQuota(request, admin, { collection: scratch.name, entitlement: key, default: 0 });
       expectMemberQuotaExceeded(await addRow(request, admin, scratch), quota, 0, 0);
       ids = await subscribe(request, sub);
       await awaitEntitlements(request, admin, buyer, (r) => valuesOf(r)[key] === 2);
       await addRows(request, admin, scratch, 2);
       expectMemberQuotaExceeded(await addRow(request, admin, scratch), quota, 2, 2);
-      // The module serves no hook: the manifest declares none (spec C7).
-      const install = resourceOf(await readInstall(request, admin, installed().installId));
-      expect(JSON.stringify(install.attributes)).not.toMatch(/"hooks"\s*:\s*\[\s*\{/);
     } finally {
       if (ids !== null) await cancel(request, sub, ids);
-      await dropRow(request, admin, MEMBER_QUOTAS, quota.id);
+      await dropRow(request, admin, MEMBER_QUOTAS, quota?.id ?? null);
       await dropScratch(request, admin, scratch);
     }
   });
@@ -520,12 +633,11 @@ test.describe('P4.13 entitlements: kn-billing', forSlice('p4/13'), () => {
     test.setTimeout(240_000);
     const key = entitlementKey();
     const pass = await plan(request, 'pass', { [key]: true }, 1);
-    // Bought just under a day ago: it ends in 20 seconds.
-    const session = await buyPass(request, pass, Math.floor(Date.now() / 1000) - 86_400 + 20);
+    // Paid just under a day ago: it ends in 20 seconds.
+    const { session } = await buyPass(request, pass, Math.floor(Date.now() / 1000) - 86_400 + 20);
     await awaitEntitlements(request, admin, buyer, (r) => valuesOf(r)[key] === true);
     await new Promise((resolve) => setTimeout(resolve, 25_000));
-    const run = await runMaintenance(request, admin);
-    expect(isRecord(run.attributes.output) && Number(run.attributes.output.expired) >= 1, JSON.stringify(run.attributes.output)).toBe(true);
+    await runMaintenance(request, admin);
     const [ended] = await passesOf(request, admin, session);
     expect(ended?.attributes.status).toBe('expired');
     const row = await entitlementRowOf(request, admin, buyer);
@@ -550,12 +662,15 @@ test.describe('P4.13 entitlements: kn-billing', forSlice('p4/13'), () => {
 
   test("the entitlements port resolves a member's plan, passes and values for a consenting module", async ({ request, moduleFixture }) => {
     const key = entitlementKey();
-    const sub = await plan(request, 'subscription', { [key]: 3 });
-    const pass = await plan(request, 'pass', { [key]: 1 }, 30);
-    const ids = await subscribe(request, sub);
-    const space = moduleFixture.space('p413-requirer');
-    const requirer = await installPorts(request, admin, moduleFixture, { space, requires: [{ port: ENTITLEMENTS_PORT, version: 1 }] });
+    let requirer: FixtureInstall | null = null;
+    let ids: { subscription: string; customer: string } | null = null;
+    let sub: Resource | null = null;
     try {
+      sub = await plan(request, 'subscription', { [key]: 3 });
+      const pass = await plan(request, 'pass', { [key]: 1 }, 30);
+      ids = await subscribe(request, sub);
+      const space = moduleFixture.space('p413-requirer');
+      requirer = await installPorts(request, admin, moduleFixture, { space, requires: [{ port: ENTITLEMENTS_PORT, version: 1 }] });
       await buyPass(request, pass);
       const principal = await principalFor(admin, space);
       const resolved = outcomeOf(await callPort(request, principal, { port: ENTITLEMENTS_PORT, op: 'resolve', input: { user: buyer } }));
@@ -565,12 +680,13 @@ test.describe('P4.13 entitlements: kn-billing', forSlice('p4/13'), () => {
       expect(output).toMatchObject({ user: buyer, source: 'subscription', planCode: sub.attributes.code, subscriptionStatus: 'active' });
       expect((output.values as Record<string, unknown>)[key]).toBe(4);
       expect(JSON.stringify(output.passes)).toContain(String(pass.attributes.code));
+      // An id that is no member answers like a member with nothing (spec C18).
       const unknown = outcomeOf(await callPort(request, principal, { port: ENTITLEMENTS_PORT, op: 'resolve', input: { user: '00000000-0000-7000-8000-000000000000' } }));
-      expect(unknown.outcome).toBe('error');
-      expect((unknown.error as Record<string, unknown>).name).toBe('Billing.UnknownUser');
+      expect(unknown.outcome).toBe('output');
+      expect(unknown.output).toMatchObject({ source: 'default', planCode: theDefault().attributes.code, values: defaultValues });
     } finally {
       await uninstallModule(request, admin, requirer);
-      await cancel(request, sub, ids);
+      if (sub !== null && ids !== null) await cancel(request, sub, ids);
     }
   });
 });

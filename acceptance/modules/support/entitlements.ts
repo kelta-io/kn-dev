@@ -4,7 +4,8 @@
  *
  * A member quota (spec C5) caps how many rows of one collection each owner may own, with the limit
  * read from the owner's `user-entitlements` row, else the default row, else the quota's `default`
- * (spec C6). The cases count rows of a scratch collection whose owner is `createdBy`.
+ * (spec C6). The cases count rows of a scratch collection whose owner is `createdBy`; each quota
+ * counts only its case's own `label` (`where`), so cases never share rows.
  */
 import { randomUUID } from 'node:crypto';
 
@@ -165,11 +166,11 @@ export interface EntitledPlan {
   readonly stripePriceId?: string | null;
 }
 
-/** Creates a plan with entitlements as `client`; asserts 201. */
-export async function createEntitledPlan(request: APIRequestContext, client: Client, plan: EntitledPlan): Promise<Resource> {
+/** `POST` a plan with entitlements as `client`; asserts nothing. */
+export function postEntitledPlan(request: APIRequestContext, client: Client, plan: EntitledPlan): Promise<ApiResult> {
   const code = uniqueName('acc-plan').replace(/_/g, '-').toLowerCase();
   const price = plan.stripePriceId === undefined ? `price_${randomUUID().replace(/-/g, '').slice(0, 24)}` : plan.stripePriceId;
-  const created = await create(request, client, `/api/${PLANS}`, PLANS, {
+  return create(request, client, `/api/${PLANS}`, PLANS, {
     code,
     name: `Plan ${code}`,
     kind: plan.kind,
@@ -179,6 +180,11 @@ export async function createEntitledPlan(request: APIRequestContext, client: Cli
     ...(plan.passDurationDays === undefined ? {} : { passDurationDays: plan.passDurationDays }),
     ...(price === null ? {} : { stripePriceId: price }),
   });
+}
+
+/** Creates a plan with entitlements as `client`; asserts 201. */
+export async function createEntitledPlan(request: APIRequestContext, client: Client, plan: EntitledPlan): Promise<Resource> {
+  const created = await postEntitledPlan(request, client, plan);
   expect(created.status, show(created)).toBe(201);
   return resourceOf(created);
 }
@@ -191,11 +197,10 @@ export async function patchPlan(request: APIRequestContext, client: Client, id: 
 
 export interface PassSession {
   readonly user: string;
-  readonly planCode: string;
+  /** The pass plan; the session names it by record id (`knPlanId`, spec C15, C16) and by code. */
+  readonly plan: Resource;
   readonly customer?: string;
   readonly paymentStatus?: 'paid' | 'unpaid' | 'no_payment_required';
-  /** The session's `created`, in seconds (default now). */
-  readonly created?: number;
   /** The session id (default: fresh). */
   readonly id?: string;
 }
@@ -208,11 +213,11 @@ export function passSession(session: PassSession): Record<string, unknown> {
     mode: 'payment',
     status: 'complete',
     payment_status: session.paymentStatus ?? 'paid',
-    created: session.created ?? Math.floor(Date.now() / 1000),
+    created: Math.floor(Date.now() / 1000),
     client_reference_id: session.user,
     customer: session.customer ?? `cus_${randomUUID().replace(/-/g, '').slice(0, 24)}`,
     payment_intent: `pi_${randomUUID().replace(/-/g, '').slice(0, 24)}`,
-    metadata: { knUserId: session.user, knPlanCode: session.planCode },
+    metadata: { knUserId: session.user, knPlanId: session.plan.id, knPlanCode: String(session.plan.attributes.code) },
   };
 }
 
@@ -227,12 +232,27 @@ export async function passesOf(request: APIRequestContext, client: Client, sessi
 // The maintenance job (spec C17)
 // ---------------------------------------------------------------------------------------------
 
-/** Runs kn-billing's maintenance schedule now and waits until the run is final; returns it. */
-export async function runMaintenance(request: APIRequestContext, client: Client): Promise<Resource> {
+/** The packaged maintenance schedule (spec C17); asserts it exists. */
+async function maintenanceSchedule(request: APIRequestContext, client: Client): Promise<Resource> {
   const schedules = await call(request, client, 'GET', `/api/scheduled-jobs?filter[name][eq]=${MAINTENANCE_JOB}`);
   expect(schedules.status, show(schedules)).toBe(200);
   const schedule = resourcesOf(schedules)[0];
   expect(schedule, 'the packaged maintenance schedule').toBeDefined();
+  return schedule;
+}
+
+/** Turns the packaged maintenance schedule on or off (the tenant may, spec p4/04 C16); asserts 200. */
+export async function setMaintenanceActive(request: APIRequestContext, client: Client, active: boolean): Promise<void> {
+  const schedule = await maintenanceSchedule(request, client);
+  const patched = await call(request, client, 'PATCH', `/api/scheduled-jobs/${schedule.id}`, {
+    data: { type: 'scheduled-jobs', id: schedule.id, attributes: { active } },
+  });
+  expect(patched.status, show(patched)).toBe(200);
+}
+
+/** Runs kn-billing's maintenance schedule now and waits until the run is final; returns it. */
+export async function runMaintenance(request: APIRequestContext, client: Client): Promise<Resource> {
+  const schedule = await maintenanceSchedule(request, client);
   const queued = await create(request, client, '/api/job-runs', 'job-runs', {}, {
     scheduledJob: { data: { type: 'scheduled-jobs', id: schedule.id } },
   });
