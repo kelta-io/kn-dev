@@ -123,7 +123,14 @@ guide and the code disagree, trust the code and fix this guide in the same PR.
     `crates/core-identity-data/src/signin.rs`, `users.rs` and `pats.rs` (`SERVICE` rows, the
     sign-in lookup, PAT issuance), and the wasm sandbox, spec p4/11: kn-core `crates/core-wasm/` and kn-protocol `wit/**`, module routes (spec p4/06:
     kn-core `crates/kn-core/src/module_routes.rs`, `module_routes/` and
-    `crates/kn-core/src/edge/internal.rs`, kn-sdk-rust `crates/kn-routes/`), kn-sdk-rust `crates/kn-jose/`, `crates/kn-service/src/assertion.rs` and `crates/kn-module/`
+    `crates/kn-core/src/edge/internal.rs`, kn-sdk-rust `crates/kn-routes/`), ports between modules
+    (spec p4/07: kn-core `crates/core-modules/src/ports.rs`, the port broker, and `native.rs`, the
+    native call and its signing; the internal port-call route, which decides who is a system caller,
+    `crates/kn-core/src/internal.rs` and `internal/`; kn-sdk-rust `crates/kn-jose/src/system_call.rs`;
+    kn-notify's module-call verification `crates/kn-notify/src/module_calls.rs` and its port
+    `crates/kn-notify/src/ports.rs` (the caller's tier, the secret-variable refusal); kn-identity's
+    delivery client `crates/kn-identity/src/delivery/notify.rs`; and the native address `kn serve`
+    hands core in `kn/src/serve.rs`), kn-sdk-rust `crates/kn-jose/`, `crates/kn-service/src/assertion.rs` and `crates/kn-module/`
     (spec p4/10), and billing, spec p4/12: kn-billing `crates/kn-billing/src/webhook/` and
     `crates/kn-billing/src/stripe/credential.rs` (the Stripe signature check and the secret's
     handling), `crates/kn-billing/src/routes/` (acting only for the caller, return URLs) and

@@ -34,10 +34,11 @@ pub const MIGRATE_COMMAND: &str = "kn migrate";
 pub const EDGE_SERVICE_NAMES: &[&str] = &[kn_edge::BUILD.name];
 
 /// The `KN_*` names `kn`'s commands accept besides kn-sdk-rust's own: kn-core's
-/// (`KN_TLS_EXTRA_CA_FILE`, `KN_NOTIFY_INTERNAL_URL`), kn-identity's, kn-notify's and kn-edge's,
-/// so `serve`, `migrate`, `outbox` and `streams` all run with the `kn` container's environment.
-/// A name two services declare is one name (kn-config). `kn serve` still refuses an explicit
-/// `KN_NOTIFY_INTERNAL_URL` (Notify is in process). Any other unknown `KN_*` name exits `78`.
+/// (`KN_TLS_EXTRA_CA_FILE`, `KN_NATIVE_MODULE_URLS`, `KN_IDENTITY_INTERNAL_URL`, `KN_WASM_*`),
+/// kn-identity's, kn-notify's and kn-edge's, so `serve`, `migrate`, `outbox` and `streams` all run
+/// with the `kn` container's environment. A name two services declare is one name (kn-config).
+/// `kn serve` still refuses an explicit `KN_NATIVE_MODULE_URLS` (kn-notify is in process, spec
+/// p4/07 C16). Any other unknown `KN_*` name exits `78`, `KN_NOTIFY_INTERNAL_URL` among them.
 pub const DECLARED_VARS: &[ServiceVars] = &[
     kn_core::config::VARS,
     kn_identity::config::VARS,
@@ -67,7 +68,9 @@ pub fn migrations() -> Vec<Migrations> {
 /// of `nats`, with the reserved slugs of `segments` (the issuer base's, spec p1/10 Q7): the core's
 /// `provision-streams` comes first (spec p1/05, C15; it also provisions
 /// `KN_REVOCATIONS`), then identity's `provision-identity-buckets` (spec p1/09a; from p1/09b it
-/// also provisions `KN_IDENTITY_TICKETS` and, idempotently, `KN_REVOCATIONS`). The edge has no
+/// also provisions `KN_IDENTITY_TICKETS` and, idempotently, `KN_REVOCATIONS`), then kn-notify's
+/// `provision-notify-stream` and `seed-notify-module` (spec p4/07 C27: kn-notify registers its own
+/// module version, `origin: distribution`, through kn-core's `module_seed`). The edge has no
 /// schema and no step of its own: core's steps write its routes, route policies and settings
 /// (kn-core vendors the kn-edge package) and provision `KN_REVOCATIONS` (spec p1/10).
 pub fn steps(nats: kn_config::Nats, segments: CoreSegments) -> Vec<Step> {
@@ -242,6 +245,33 @@ mod tests {
         assert!(
             parse(&["kn", "modules", "keys", "rotate", "--purpose", "other"]).is_err(),
             "the purpose is one of the two rings"
+        );
+    }
+
+    /// Spec p4/07 C27: core's steps come first, from `provision-streams`, and kn-notify's
+    /// `seed-notify-module` runs last, right after `provision-notify-stream`, so kn-notify's
+    /// version is registered once core's seed and identity's buckets exist.
+    #[test]
+    fn steps_end_with_notify_registering_its_own_version() {
+        let nats = kn_config::NatsBootstrap::from_vars([("NATS_URL", "nats://nats:4222")])
+            .unwrap()
+            .nats;
+        let names: Vec<&str> = steps(nats, CoreSegments::new(None)).iter().map(Step::name).collect();
+        assert_eq!(names.first(), Some(&kn_core::migrate::PROVISION_STREAMS), "{names:?}");
+        assert!(names.contains(&kn_core::module_seed::SEED_STEP), "{names:?}");
+        assert_eq!(
+            names[names.len() - 3..],
+            [
+                kn_identity::migrate::PROVISION_BUCKETS,
+                kn_notify::migrate::PROVISION_STREAM,
+                kn_notify::migrate::SEED_MODULE,
+            ],
+            "{names:?}"
+        );
+        assert_eq!(
+            names.iter().collect::<BTreeSet<_>>().len(),
+            names.len(),
+            "a step is listed twice: {names:?}"
         );
     }
 

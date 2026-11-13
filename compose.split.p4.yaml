@@ -1,12 +1,60 @@
 # Phase 4 split additions, layered after compose.split.p3.yaml. A released Phase 3 kn-core refuses
-# this variable (unknown KN_* name, exit 78), and a Phase 4 kn-core serve refuses to start without
-# it, so it lives in its own Phase 4 overlay: `docker compose -f compose.split.yaml
-# [-f compose.split.test.yaml] -f compose.p2.yaml -f compose.split.p2.yaml -f compose.split.p3.yaml
-# [-f compose.split.p3.test.yaml] -f compose.split.p4.yaml up --wait`.
+# these variables (unknown KN_* names, exit 78), and a Phase 4 kn-core serve refuses to start without
+# KN_IDENTITY_INTERNAL_URL, so they live in their own Phase 4 overlay: `docker compose -f
+# compose.split.yaml [-f compose.split.test.yaml] -f compose.p2.yaml -f compose.split.p2.yaml
+# -f compose.split.p3.yaml [-f compose.split.p3.test.yaml] -f compose.split.p4.yaml up --wait`.
+#
+# Phase 4's kn-core and kn-identity refuse KN_NOTIFY_INTERNAL_URL (spec p4/07 C16, C25), which
+# compose.split.p2.yaml (kn-identity) and compose.split.p3.yaml (kn-core) set for Phases 2 and 3.
+# Compose cannot drop one key an earlier override set, so both services restate their whole
+# `environment` here with `!override`: compose.split.yaml's values, then Phase 4's. That also
+# drops what the test overlays before this file added, so compose.split.p4.test.yaml sets those
+# again. kn/tests/compose.rs checks each value against compose.split.yaml's.
 x-kn-phase: 4
 services:
   kn-core:
-    environment:
+    environment: !override
+      DATABASE_URL: postgres://kn_app@postgres:5432/kelta_next
+      DATABASE_PASSWORD: kn-dev
+      NATS_URL: nats://nats:4222
+      KELTA_AUTH_ISSUER_URI: http://auth.app.localhost:${KN_DEV_HTTP_PORT:-8080}
+      KN_INTERNAL_TOKEN: dev-internal-token-0123456789abcdef
+      KN_ASSERTION_PUBLIC_KEYS: |
+        -----BEGIN PUBLIC KEY-----
+        MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE9YewDqnKjgjQWoWXIH5SRXQYU2xe
+        wHJDQIuFhvyulz+8UmI6RXsVTzVk8h7/hmZqGMd6D7qjf5vDnXQ3D/5+Tw==
+        -----END PUBLIC KEY-----
+      KELTA_ENCRYPTION_KEY: AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=
       # Core's principal-token client sends module principals' grants to kn-identity's internal
       # listener, `POST /internal/oauth2/token` beside the edge's JWKS (spec p4/02 C22).
       KN_IDENTITY_INTERNAL_URL: http://kn-identity:8081
+      # kn-notify is a native module (spec p4/07 C15, C16): core calls its action, job, port and
+      # smtp-login credential test as signed calls under /modules/kn-notify on its internal
+      # listener.
+      KN_NATIVE_MODULE_URLS: kn-notify=http://kn-notify:8081/modules/kn-notify
+    depends_on:
+      # Core reads the registry's distribution versions at startup only (spec p4/07 D7), so it
+      # starts once kn-notify's migrate registered kn-notify's version (`seed-notify-module`).
+      kn-notify-migrate:
+        condition: service_completed_successfully
+  kn-identity:
+    # kn-identity sends its mail through core's port broker, `POST /internal/port-calls` at
+    # KN_CORE_URL (spec p4/07 C9, C25), and no longer reads kn-notify's address.
+    environment: !override
+      DATABASE_URL: postgres://kn_app@postgres:5432/kelta_next
+      DATABASE_PASSWORD: kn-dev
+      NATS_URL: nats://nats:4222
+      KELTA_AUTH_ISSUER_URI: http://auth.app.localhost:${KN_DEV_HTTP_PORT:-8080}
+      KN_INTERNAL_TOKEN: dev-internal-token-0123456789abcdef
+      KN_ASSERTION_PUBLIC_KEYS: |
+        -----BEGIN PUBLIC KEY-----
+        MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE9YewDqnKjgjQWoWXIH5SRXQYU2xe
+        wHJDQIuFhvyulz+8UmI6RXsVTzVk8h7/hmZqGMd6D7qjf5vDnXQ3D/5+Tw==
+        -----END PUBLIC KEY-----
+      KELTA_ENCRYPTION_KEY: AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=
+      KN_IDENTITY_HASH_KEY: AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8
+      KN_CORE_URL: http://kn-core:8080
+      KN_IDENTITY_INTERNAL_PORT: "8081"
+      # compose.split.yaml's dev signing key (RS256, kid kn-dev): anyone can sign a token with it.
+      # Never use it outside this stack.
+      JWK_SET: '{"keys":[{"kty":"RSA","kid":"kn-dev","use":"sig","alg":"RS256","n":"yuOC_hQDDYf8IGs49uDwSb81ZEtC_KlewqB_yQ_1OTQhFOg1642cghHiiQLVYCgRmx_HCeOklXC_xpJVaP4tLi7AjrYD-_VR4MKgkBHxUqDUPg6Mj6r4OVi8gCsTjgat0qDfQyk1pJlw909ZxrqYeJPWMNQr55xCSpGG3yu0BnKz16SaX-zwu2fSlgnlNW6Flxl840qZUku34Iyq31Kohg_fxjCtll1jvfAmFTfmzRj4kmuoYEluXJv1gpLeCaUkioN6x95lszb7Wul1UOYeMLitdF3_SG-cEtXcynqL1SbMYHZSmSZce594MDbr0r-YVlVPPW_ETngD691CPfCViw","e":"AQAB","d":"ETIQL52dlp-AYHUF-nKdGvsAOPRiBI0MUX2N5woZtBP1e9Kkg0bYzXNbmlYppIEw4M9kLLPlBp9sOZW8dG4agTAINPA7TTcBDgYg2qUSqXilFG9iPWj1qdKaA1jjSuXJBLGKyqPq_nzcxLEugDffZVTOUgwhfntRaQWFg1Ouad9XKk_zBYPdAiLJGaf65I0QsRKjPIMXNV79vE8qLU7Gxv6mGulWi9AN4wQsW3bB4nS5vJENVGRLskQnL5AhYCESNw2ibwL9QR4B_AM2yL2G_uxQ0doKKSxBHYXZ_tpV499fSscKyi025ph41IJ70RWg_qEWCsQEWzgAZOkCC5gH_Q","p":"8R4vRb72sj0bYwG806a7BsYtp4qcSvfn5RNaFVMg7418SZhyxOJayZDuqSOKfNJQ1vcW01jUMPtqQZ35inOjVxjpRu0rDWNnIjLufy1mKUYwa5xI7IUJjN1j12IKk9PVd5I6RwF0m-bcg_-4wwWVEH5Y_6quD4tnCuOsgUa2yb8","q":"12lIGiTN2KMiC950Q8rw66X5cDiE1sz1Fx1CI8df1Ja13z_nRo5T9ncdH8TxZuHAIEG4thVHYJyWId-y7oBZCFzM2s3YaT6V7tzwTSIgOC9Z-Q_s4iE9QfCROOz_FhGHYsN6_9pWp36ZRR9Donj8zpP6WBtE0q-N5CKC-mkhbzU","dp":"ec_LCAxaq19Nt64IDFE-SUTTicHwBbvKbqNhLkbJ69vpv3CCAs9sGErdF5v5-edyqbc409sbkAdj_fRmPjj_ex_9sjRdPK1MTC246Y0xAIcSLTtOaBcp5P1v1D8Wouow_PBl-rtUgvKV0yXc3MG0NhnusnMy7m15yDmPS9xCuhc","dq":"FcWuY_YUWDEk3848Mh3w--Bqtc0AoDVXEF8EsFkWdoZFG6t51MfN9LtVVkCxpZRrttbttHmyHTG2evYBP9n5Jb87dWIY3YpV3S63mxQ37XXbwjC54KE7b87A3uAVaEWdSX44kGOhHozNMQ9X5rQT2U1boEwhSKo1zTkvw9-cYYE","qi":"erjeQia9CbuAk-4e-bPe7Pv2jh7TBA6027cYJqkQJknWtac9sBvJOoF2JEk00j_umrTxNyLfi4MFZTjTy9obd1imA6O_fVGyZe9s3L6R0furE2ea07yn8_VMc6EIXjW54VV5GYEDvgCVn4H2ib0bkeItNfyttbuj9Lnpd4xevAk"}]}'

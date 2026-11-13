@@ -1,7 +1,8 @@
-// P3.10 — The email step: kn-notify's `notify.email` tool (spec p3/10). Kelta Next only.
+// P3.10 — The email step: kn-notify's `notify.email` tool (spec p3/10), `kn-notify.email` once the
+// stack has built slice p4/07 (a module action of kn-notify, spec p4/07 C20). Kelta Next only.
 //
 // Each case makes its own template and a recipient no other case uses, launches a flow whose task
-// runs `notify.email`, and reads the run, kn-notify's log and the mail Mailpit received
+// runs the email tool (`EMAIL_TOOL`, support/mail.ts), and reads the run, kn-notify's log and the mail Mailpit received
 // (support/mail.ts; MAILPIT_URL is required, never skipped). A flow's final output is its state,
 // so the step's output is read at `$.mail`. Flows are deleted before their templates.
 import { expect, test, type APIRequestContext } from '@playwright/test';
@@ -30,6 +31,7 @@ import {
   expectNoMail,
   freshKey,
   freshRecipient,
+  EMAIL_TOOL,
   mailFlow,
   mailIdsTo,
   MESSAGES,
@@ -39,7 +41,7 @@ import {
   waitForMail,
 } from '../support/mail';
 import { removeTenantSetting, writeTenantSetting } from '../support/retention';
-import { forSlice } from '../support/slices';
+import { forSlice, sliceBuilt } from '../support/slices';
 import { stepOf } from '../support/waits';
 
 /** The pointer of a parameter of the task `Mail` in a flow save's body. */
@@ -119,19 +121,24 @@ test.describe('P3.10 email step', forSlice('p3/10'), () => {
 
   test('the email step is a port tool of kn-notify', async ({ request }) => {
     // C1, C2
-    const listed = await call(request, admin, 'GET', '/api/flow-tools?filter[key]=notify.email');
+    const listed = await call(request, admin, 'GET', `/api/flow-tools?filter[key]=${EMAIL_TOOL}`);
     expect(listed.status, show(listed)).toBe(200);
     const [tool] = resourcesOf(listed);
     expect(tool, show(listed)).toBeDefined();
-    expect(tool.attributes).toMatchObject({ kind: 'port', owner: 'module:kn-notify', idempotent: true });
+    // Spec p4/07 C20, C30: a module action of kn-notify; the `port` kind and `Port.Unavailable` go.
+    const p407 = sliceBuilt('p4/07');
+    expect(tool.attributes).toMatchObject({ kind: p407 ? 'module' : 'port', owner: 'module:kn-notify', idempotent: true });
     const input = tool.attributes.inputSchema as { required: string[]; properties: Record<string, unknown> };
     expect([...input.required].sort()).toEqual(['templateKey', 'to']);
     expect(Object.keys(input.properties).sort()).toEqual(['locale', 'record', 'templateKey', 'to', 'variables']);
     const output = tool.attributes.outputSchema as { properties: Record<string, unknown> };
     expect(Object.keys(output.properties).sort()).toEqual(['id', 'locale', 'status']);
     expect(tool.attributes.errors).toEqual(
-      expect.arrayContaining(['Notify.UnknownTemplate', 'Notify.Invalid', 'Notify.LimitExceeded', 'Port.Unavailable']),
+      expect.arrayContaining(['Notify.UnknownTemplate', 'Notify.Invalid', 'Notify.LimitExceeded', ...(p407 ? [] : ['Port.Unavailable'])]),
     );
+    if (p407) {
+      expect(tool.attributes.errors).not.toContain('Port.Unavailable');
+    }
   });
 
   test('an email step sends its template to the recipient from the run', async ({ request }) => {
@@ -189,14 +196,14 @@ test.describe('P3.10 email step', forSlice('p3/10'), () => {
         states: {
           Linked: {
             type: 'task',
-            tool: 'notify.email',
+            tool: EMAIL_TOOL,
             parameters: { 'to.$': '$.input.linked', templateKey: key, record: { type: target.name, 'id.$': '$.input.record' } },
             resultPath: '$.linked',
             next: 'Unlinked',
           },
           Unlinked: {
             type: 'task',
-            tool: 'notify.email',
+            tool: EMAIL_TOOL,
             parameters: { 'to.$': '$.input.unlinked', templateKey: key, record: null },
             resultPath: '$.unlinked',
             end: true,
@@ -299,7 +306,7 @@ test.describe('P3.10 email step', forSlice('p3/10'), () => {
         states: {
           Mail: {
             type: 'task',
-            tool: 'notify.email',
+            tool: EMAIL_TOOL,
             parameters: { 'to.$': '$.input.to', 'templateKey.$': '$.input.key' },
             resultPath: '$.mail',
             catch: [{ errorEquals: ['Notify.UnknownTemplate'], resultPath: '$.caught', next: 'Recovered' }],

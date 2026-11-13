@@ -19,6 +19,11 @@ x-kn-phase: 4
 include: [compose/kn-billing.yaml]
 
 services:
+  # compose.split.p4.yaml restates kn-identity's environment (`!override`), which drops
+  # compose.split.test.yaml's value: the test stack's direct login again.
+  kn-identity:
+    environment:
+      KN_IDENTITY_DIRECT_LOGIN_ALLOWED: "true"
   kn-core:
     environment:
       KN_TLS_EXTRA_CA_FILE: /etc/kn/test-ca-bundle.test-only.pem

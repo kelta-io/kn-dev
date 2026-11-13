@@ -7,8 +7,8 @@
  * what the provider received: each call signed (support/module-call.ts, M1–M12). The kn-notify
  * cases read kn-notify's email log and make their own templates.
  *
- * Status (2026-11-12): written with the spec, not yet run; every case skips until slice p4/07 is
- * built. The isolation case needs `TENANT_B_*`.
+ * Status (2026-11-13): slice p4/07 is built (kn-core v0.55.0, kn-notify v2.0.0, kn-identity v0.8.0);
+ * the cases list and typecheck, and none has run yet. The isolation case needs `TENANT_B_*`.
  *
  * Tokens are never printed: a principal token is used only as a client's bearer.
  */

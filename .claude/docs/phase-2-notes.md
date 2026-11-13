@@ -11,18 +11,22 @@ trust the code and fix this file in the same PR.
 Cargo graph must retain one exact source reference. Never publish a candidate from mixed SDK
 or Core sources.
 
-Notify's public and internal routes join the shared loopback listener in `kn`; the edge receives
-that loopback as `Upstreams.notify`. Explicit `KN_NOTIFY_URL`, `KN_NOTIFY_INTERNAL_URL` and
-`KN_NOTIFY_INTERNAL_PORT` are refused by the combined serve command. Core's module job port (spec
-p3/04 C15) calls Notify's `POST /internal/jobs/runs` on that same loopback, so
-`notify.email-log.retention` runs in `kn` with nothing to set
-(`kn/tests/notify.rs › core_runs_notify_jobs_through_the_loopback_listener`); a split kn-core
-reaches it at `KN_NOTIFY_INTERNAL_URL`. The flow engine's module tool port (spec p3/10 C2) calls
-Notify's `POST /internal/flow-tools/calls` at the same address, so a flow's `notify.email` step
-runs in `kn` with nothing to set
-(`kn/tests/notify.rs › a_flow_email_step_reaches_the_smtp_sink_through_the_loopback_listener`).
-Split Notify has a distinct
-internal listener on 8081 and trusts the edge's assertion key plus the shared internal token.
+Notify's public routes and its module routes join the shared loopback listener in `kn`; the edge
+receives that loopback as `Upstreams.notify`. Explicit `KN_NOTIFY_URL`, `KN_NATIVE_MODULE_URLS` and
+`KN_NOTIFY_INTERNAL_PORT` are refused by the combined serve command, and `KN_NOTIFY_INTERNAL_URL`
+is declared by no service from Phase 4. Since spec p4/07 kn-notify is a native module: core
+reaches it at `KN_NATIVE_MODULE_URLS` (`kn serve`: `http://127.0.0.1:<loopback>/modules/kn-notify`;
+split: `http://kn-notify:8081/modules/kn-notify`, on kn-notify's internal listener) with signed
+native calls. Core's job engine runs `kn-notify.email-log.retention` as `POST /jobs/email-log.retention`
+there (spec p4/07 C21), so it runs in `kn` with nothing to set
+(`kn/tests/notify.rs › core_runs_notify_jobs_through_the_loopback_listener`). A flow's
+`kn-notify.email` step is kn-notify's action `POST /actions/email` (C20)
+(`kn/tests/notify.rs › a_flow_email_step_reaches_the_smtp_sink_through_the_loopback_listener`), and
+kn-identity's mail goes through core's port broker to `POST /ports/kn-notify.send/send` (C9, C25;
+`› identity_mail_goes_through_core_to_notify`). Before Phase 4 the same jobs ran on kn-notify's
+`/internal/**` routes behind `KN_INTERNAL_TOKEN`, which kn-notify 2 no longer serves. Split Notify
+has a distinct internal listener on 8081 for its module routes, and trusts the edge's assertion
+key for its public routes; it presents the internal token only on its own reads from core (C26).
 
 Released Phase 1 compose files retain their original images and service set. Phase 2 adds
 `compose.p2.yaml` (Mailpit, both topologies), `compose.split.p2.yaml` (Notify and its migration,
