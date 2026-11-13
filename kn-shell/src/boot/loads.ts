@@ -3,6 +3,7 @@
 // `GET /api/me?include=permissions`; the caller's routes and setup categories from
 // `GET /api/ui/manifest`, which holds only the routes the caller may open; the settings list
 // follows `links.next` under the client's link rule.
+import type { ModuleRouteRef } from '@kn/blocks';
 import type { UiMenuItems } from '@kn/sdk';
 import type { Messages } from '@kn/ui';
 import { readMessageCatalog } from '../i18n/catalog.ts';
@@ -113,6 +114,11 @@ export interface SignedInLoads {
   readonly safeModeAvailable: boolean;
   /** The tenant's `config.managed-by-git` (kn-dev spec p2/37 R18). */
   readonly managedByGit: ManagedByGit;
+  /**
+   * The module routes the caller may call (the manifest's `moduleRoutes`, kn-dev spec p4/12 C34):
+   * `kn.module-route-button` shows only for a route listed here. A malformed entry is dropped.
+   */
+  readonly moduleRoutes: readonly ModuleRouteRef[];
   /** This tab is in safe mode: every re-read goes to the safe routes. */
   readonly safeMode: boolean;
 }
@@ -263,6 +269,56 @@ export function managedByGitOf(value: unknown): ManagedByGit {
   return value === 'warn' || value === 'block' ? value : 'off';
 }
 
+const MODULE_ID = /^[a-z][a-z0-9-]{1,62}$/;
+const ROUTE_KEY = /^[a-z][a-z0-9-]{0,55}$/;
+const ROUTE_METHODS = new Set(['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE']);
+/** A lower-case DNS name: no port, no wildcard, no IP literal (kn-dev spec p4/12 C19). */
+const REDIRECT_HOST = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+
+function toModuleRoute(value: unknown): ModuleRouteRef | null {
+  const entry = record(value);
+  const module = str(entry.module);
+  const key = str(entry.key);
+  const path = str(entry.path);
+  const methods = Array.isArray(entry.methods) ? entry.methods : [];
+  if (
+    module === null ||
+    !MODULE_ID.test(module) ||
+    key === null ||
+    !ROUTE_KEY.test(key) ||
+    path === null ||
+    !path.startsWith('/') ||
+    path.length > 256 ||
+    methods.length === 0 ||
+    !methods.every((method): method is string => typeof method === 'string' && ROUTE_METHODS.has(method))
+  ) {
+    return null;
+  }
+  if (entry.answer === undefined) {
+    return { module, key, path, methods };
+  }
+  // An answer the shell does not know drops the route: the button must not show for it.
+  const answer = record(entry.answer);
+  const hosts = Array.isArray(answer.hosts) ? answer.hosts : [];
+  if (
+    answer.kind !== 'redirect' ||
+    hosts.length === 0 ||
+    hosts.length > 8 ||
+    !hosts.every((host): host is string => typeof host === 'string' && REDIRECT_HOST.test(host))
+  ) {
+    return null;
+  }
+  return { module, key, path, methods, answer: { kind: 'redirect', hosts } };
+}
+
+/**
+ * The manifest's `moduleRoutes` attribute (kn-protocol `ui-manifest.v1`, kn-dev spec p4/12 C34);
+ * a document without it, or with something else there, is `[]`.
+ */
+export function moduleRoutesOf(value: unknown): readonly ModuleRouteRef[] {
+  return (Array.isArray(value) ? value : []).map(toModuleRoute).filter(notNull);
+}
+
 /**
  * The `ui-manifests` singleton (kn-protocol `ui-manifest.v1`): each relationship's resources, in
  * its `data` order, from `included`. A member the shell does not know is ignored.
@@ -280,6 +336,7 @@ export function readUiManifest(document: unknown): {
   readonly messagesVersion: string | null;
   readonly safeModeAvailable: boolean;
   readonly managedByGit: ManagedByGit;
+  readonly moduleRoutes: readonly ModuleRouteRef[];
 } {
   const doc = record(document);
   const included = new Map<string, Resource>();
@@ -320,6 +377,7 @@ export function readUiManifest(document: unknown): {
     messagesVersion: str(attributes.messagesVersion),
     safeModeAvailable: attributes.safeModeAvailable === true,
     managedByGit: managedByGitOf(attributes.managedByGit),
+    moduleRoutes: moduleRoutesOf(attributes.moduleRoutes),
   };
 }
 

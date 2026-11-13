@@ -24,7 +24,7 @@ export function ShellRoot({
 }: {
   readonly recordActions?: Readonly<Record<string, RecordAction>>;
 }): ReactNode {
-  const { permissions, settings, principal } = useShell();
+  const { permissions, settings, principal, moduleRoutes } = useShell();
   const realtime = useRealtimeRegistry();
   // One allocation of count badges across the menus on screen (kn-dev spec p3/12 C10).
   const [countSlots] = useState(() => new MenuCountSlots(maxMenuCounts(settings)));
@@ -44,6 +44,7 @@ export function ShellRoot({
       settings={settings}
       userId={principal.userId}
       realtime={realtime}
+      moduleRoutes={moduleRoutes}
     >
       <MenuCountContext.Provider value={countSlots}>
         <Outlet />

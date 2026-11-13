@@ -2,7 +2,7 @@
 // route rows (`test/fixtures/`), the real router, chromes and registry, `@kn/shell-api`, and a
 // `ShellValue` whose moves are recorded. Never imported by app code. A bundle's tests render its
 // pages through it, with `bundles` loading the bundle's source (spec p2/09a).
-import { BlocksProvider, type RecordAction } from '@kn/blocks';
+import { BlocksProvider, type ModuleRouteRef, type RecordAction } from '@kn/blocks';
 import { createApiClient, type PrincipalPermissions, type UiMenuItems } from '@kn/sdk';
 import { ApiProvider } from '@kn/sdk/react';
 import { I18nProvider, Toaster } from '@kn/ui';
@@ -367,6 +367,8 @@ export interface ShellOptions {
   readonly safeModeAvailable?: boolean;
   /** The manifest's `managedByGit`. */
   readonly managedByGit?: 'off' | 'warn' | 'block';
+  /** The manifest's `moduleRoutes`. */
+  readonly moduleRoutes?: readonly ModuleRouteRef[];
   /** The manifest's `messagesVersion`. */
   readonly messagesVersion?: string | null;
   /** The data catalog boot read (`GET /api/ui/messages`): the app's copy, such as the approval actions'. */
@@ -446,6 +448,7 @@ export function testShell(options: ShellOptions = {}) {
     safeMode: options.safeMode ?? false,
     safeModeAvailable: options.safeModeAvailable ?? false,
     managedByGit: options.managedByGit ?? 'off',
+    moduleRoutes: options.moduleRoutes ?? [],
     enterSafeMode: vi.fn(),
     exitSafeMode: vi.fn(),
     now: () => Date.now(),

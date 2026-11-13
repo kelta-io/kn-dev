@@ -1,5 +1,6 @@
 // What every signed-in page reads from the shell (spec p1/11 → Boot step 7, Ready): the
 // workspace, the caller, the route table, the issuer client and the page-level moves.
+import type { ModuleRouteRef } from '@kn/blocks';
 import type { PrincipalPermissions } from '@kn/sdk';
 import type { Messages } from '@kn/ui';
 import { createContext, type ReactNode, useContext } from 'react';
@@ -52,6 +53,8 @@ export interface ShellValue {
   readonly safeModeAvailable: boolean;
   /** The tenant's `config.managed-by-git` (kn-dev spec p2/37 R18). */
   readonly managedByGit: ManagedByGit;
+  /** The module routes the caller may call (the manifest's `moduleRoutes`, kn-dev spec p4/12 C34). */
+  readonly moduleRoutes: readonly ModuleRouteRef[];
   /** Loads the current page in safe mode (boot posts the entry first). */
   readonly enterSafeMode: () => void;
   /** Leaves safe mode for this tab and loads the current page normally. */
