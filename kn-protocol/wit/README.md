@@ -155,9 +155,16 @@ check code. `detail`, when present, is text the refusal's detail contains.
 | `unknown-import.wasm`, `wasi-http.wasm`, `wasi-sockets.wasm` | `WASM_IMPORT_NOT_ALLOWED` |
 | `world-2.wasm` (declared `kn:extension/write@2.0.0`) | `WASM_WORLD_UNSUPPORTED` |
 | `core-module.wasm`, `not-wasm.wasm`, `bundle-with-import.js`, `bundle-not-utf8.js` | `WASM_COMPONENT_INVALID` |
+| `kn-extension-stub.wasm`, `stub.js` (the conformance stubs) | `ok` |
+| `kn-extension-net.wasm` (the stub that opens a socket) | `WASM_IMPORT_NOT_ALLOWED` |
 
 `scripts/wit-vectors.mjs` builds them from the WIT (`wasm-tools component embed --dummy`, then
 `component new`): each component has its world's imports and exports and no behavior, which is all
-the check reads. Run `node scripts/wit-vectors.mjs` after a WIT change. The guest SDKs' stubs
-(kn-sdk-rust `kn-extension`, kn-sdk-web `@kn/extension`) join the list when they are built.
+the check reads. Run `node scripts/wit-vectors.mjs` after a WIT change.
+
+The last three are the guest SDK's real stubs, vendored as kn-sdk-rust built them (each entry's
+`from` names the release) and pinned by digest in the script: a component on `kn-extension`, the
+same with `wasi:sockets`, and the stub as a JavaScript bundle. A bundle's check outside a sandbox
+is its text only (UTF-8, no `import` declaration); whether it compiles is the engine's answer,
+which only the platform gives.
 kn-core's `core_wasm::check` tests and kn-conformance's `wasm-components` check run every vector.
