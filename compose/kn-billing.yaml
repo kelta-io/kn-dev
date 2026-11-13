@@ -16,9 +16,10 @@
 #                (acceptance/modules/support/billing.ts).
 #   kn-billing   Built from its repo's git context, as kn-shell is (the same GH_TOKEN: BuildKit's
 #                GIT_AUTH_TOKEN for the context, `github_token` for its kn-sdk-rust dependency).
-#                The default ref is `main` until kn-billing's first release; from then
-#                distribution.yaml pins it, the default ref is the pinned tag, and the gate and
-#                split stacks take KN_BILLING_IMAGE (spec p4/12 C25, C29; slice p4/15).
+#                The default ref is its first release, `v0.1.0`; once distribution.yaml pins
+#                kn-billing, the default ref is the pinned tag, and the gate and split stacks
+#                take KN_BILLING_IMAGE (spec p4/12 C25, C29; slice p4/15). It is healthy once
+#                kn-module's probe listener answers `/readyz` (port 8081, never published).
 #                Its own address is http://localhost:${KN_DEV_BILLING_PORT:-8091}: the cases read it
 #                as KN_BILLING_URL, the upstream of the module fixture's proxy.
 #
@@ -47,7 +48,7 @@ services:
     image: kelta-next/kn-billing:dev
     profiles: [billing]
     build:
-      context: https://github.com/kelta-io/kn-billing.git#${KN_DEV_BILLING_REF:-main}
+      context: https://github.com/kelta-io/kn-billing.git#${KN_DEV_BILLING_REF:-v0.1.0}
       secrets: [github_token, GIT_AUTH_TOKEN]
     environment:
       KN_MODULE_BASE_URL: https://module-fixture:8443/kn-billing
@@ -62,6 +63,13 @@ services:
       - kn-billing-state:/var/lib/kn-billing
     ports:
       - 127.0.0.1:${KN_DEV_BILLING_PORT:-8091}:8080
+    healthcheck:
+      # kn-module's probe listener (KN_MODULE_PROBE_LISTEN, default port 8081); the image carries
+      # busybox wget, as the kn image does.
+      test: [CMD, /usr/bin/wget, -q, -T, "2", -O, /dev/null, http://127.0.0.1:8081/readyz]
+      interval: 2s
+      timeout: 3s
+      retries: 30
     depends_on:
       stripe-mock:
         condition: service_started

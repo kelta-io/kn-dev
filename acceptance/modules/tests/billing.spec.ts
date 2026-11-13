@@ -238,8 +238,16 @@ test.describe("P4.12 kn-billing", forSlice("p4/12"), () => {
     expect(applyId, "the install names its apply").not.toBeNull();
     const apply = await call(request, admin, "GET", `${APPLIES}/${applyId}`);
     expect(apply.status, show(apply)).toBe(200);
-    const consent = resourceOf(apply).attributes.consent;
-    const text = JSON.stringify(consent);
+    // The record holds what was consented to as its own attributes (`grants`, `egress`,
+    // `credentials`, `capabilities`; kn-protocol `tenant-module-apply.v1`), and that the admin
+    // allowed the destructive steps (spec p2/31 R18, R21: the new collections' access attributes).
+    const consented = resourceOf(apply).attributes;
+    expect(consented.allowDestructive).toBe(true);
+    const text = JSON.stringify({
+      egress: consented.egress,
+      credentials: consented.credentials,
+      capabilities: consented.capabilities,
+    });
     expect(text).toContain(CREDENTIAL_TYPE);
     expect(text).toMatch(/stripe-mock:12111|api\.stripe\.com:443/);
     for (const route of [
@@ -250,7 +258,16 @@ test.describe("P4.12 kn-billing", forSlice("p4/12"), () => {
       PORTAL_HOST,
     ])
       expect(text, route).toContain(route);
-    expect(text).toContain(SUBSCRIPTION_CHANGED);
+    // The event type is a package row, not a consent entry: the manifest has no `events` member
+    // (spec C3 as built), and the plan lists it under `package.steps`. The install made the row.
+    const eventType = await call(
+      request,
+      admin,
+      "GET",
+      `/api/event-types?filter[name][eq]=${encodeURIComponent(SUBSCRIPTION_CHANGED)}`,
+    );
+    expect(eventType.status, show(eventType)).toBe(200);
+    expect(JSON.stringify(eventType.body)).toContain(SUBSCRIPTION_CHANGED);
   });
 
   test("the install adds the billing collections, the two permissions and the credential type", async ({
@@ -276,7 +293,18 @@ test.describe("P4.12 kn-billing", forSlice("p4/12"), () => {
       );
       expect(read.status, show(read)).toBe(200);
       expect(JSON.stringify(read.body), name).toContain(name);
+      // A module's permission is never setup-grade (spec p2/41): neither row says so.
+      expect(JSON.stringify(read.body), name).not.toContain('"setupGrade":true');
     }
+    // So the setup page's route lists a core setup-grade permission only (spec C13, C17 as built).
+    const setup = await call(
+      request,
+      admin,
+      "GET",
+      "/api/ui-routes?filter[name][eq]=kn-billing.setup",
+    );
+    expect(setup.status, show(setup)).toBe(200);
+    expect(resourcesOf(setup).map((row) => row.attributes.permissions)).toEqual([["VIEW_SETUP"]]);
     const type = await call(
       request,
       admin,
@@ -1120,9 +1148,11 @@ test.describe("P4.12 kn-billing", forSlice("p4/12"), () => {
     await deliver(request, admin, install.webhookSecret, event);
     await signIn(page);
     await page.goto(uiPath("/m/kn-billing/setup"));
-    await expect(page.locator("body")).toContainText(
-      "/modules/kn-billing/webhooks/stripe",
-    );
+    // As built (spec C17, §10): no catalog block renders a text paragraph, so the page shows no
+    // webhook URL; the URL and the Stripe events to enable are in kn-billing's README. The page
+    // is its four tabs.
+    for (const tab of ["Plans", "Subscriptions", "Customers", "Events"])
+      await expect(page.getByRole("tab", { name: tab })).toBeVisible();
     await page.getByRole("tab", { name: "Events" }).click();
     await expect(
       page.getByRole("row").filter({ hasText: event.id }),

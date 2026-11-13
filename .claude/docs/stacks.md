@@ -260,7 +260,8 @@ docker compose -f compose.split.yaml -f compose.split.test.yaml -f compose.p2.ya
   `--profile billing`. `stripe-mock` (Stripe's API mock, by digest, `distribution.yaml`'s
   `infrastructure`) listens on 12111 on the stack's network and publishes no port; only kn-billing
   calls it. `kn-billing` is built from its repo's git context
-  (`KN_DEV_BILLING_REF`, default `main` until its first release) with the same `GH_TOKEN` as
+  (`KN_DEV_BILLING_REF`, default its first release `v0.1.0`; healthy once its probe listener
+  answers `/readyz` on 8081) with the same `GH_TOKEN` as
   kn-shell, runs with `KN_BILLING_STRIPE_API_BASE=http://stripe-mock:12111` and the test-only
   `KN_BILLING_STRIPE_INSECURE_HTTP=true`, keeps its install store on the volume
   `kn-billing-state`, and publishes its own port on `127.0.0.1:${KN_DEV_BILLING_PORT:-8091}`: the

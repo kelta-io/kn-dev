@@ -146,7 +146,10 @@ export async function installBilling(
   client: Client,
   versionId: string,
 ): Promise<BillingInstall> {
-  const installId = await installVersion(request, client, versionId);
+  // The install consents to its destructive steps: a new collection with `ownerScope: PORTAL` or
+  // `writableBy: module` is an access step, and every access step is destructive, by create as
+  // by update (spec p2/31 R18, R21).
+  const installId = await installVersion(request, client, versionId, true);
   const install = await awaitInstall(
     request,
     client,
