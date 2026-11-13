@@ -41,11 +41,12 @@ COPY acceptance/config/package.json acceptance/config/package-lock.json acceptan
 COPY acceptance/edge/package.json acceptance/edge/package-lock.json acceptance/edge/
 COPY acceptance/identity/package.json acceptance/identity/package-lock.json acceptance/identity/
 COPY acceptance/metadata-contract/package.json acceptance/metadata-contract/package-lock.json acceptance/metadata-contract/
+COPY acceptance/modules/package.json acceptance/modules/package-lock.json acceptance/modules/
 COPY acceptance/platform/package.json acceptance/platform/package-lock.json acceptance/platform/
 COPY acceptance/ui/package.json acceptance/ui/package-lock.json acceptance/ui/
 COPY acceptance/ui-runtime/package.json acceptance/ui-runtime/package-lock.json acceptance/ui-runtime/
 COPY acceptance/gate/package.json acceptance/gate/package-lock.json acceptance/gate/
-RUN for suite in acceptance/api acceptance/authz acceptance/automation acceptance/config acceptance/edge acceptance/identity acceptance/metadata-contract acceptance/platform acceptance/ui acceptance/ui-runtime acceptance/gate; do \
+RUN for suite in acceptance/api acceptance/authz acceptance/automation acceptance/config acceptance/edge acceptance/identity acceptance/metadata-contract acceptance/modules acceptance/platform acceptance/ui acceptance/ui-runtime acceptance/gate; do \
       (cd "$suite" && npm ci --no-audit --no-fund) || exit 1; \
     done
 COPY acceptance acceptance

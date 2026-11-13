@@ -9,7 +9,7 @@ changes with the tests, and the gate runs the suites of the same kn-dev commit (
 
 | File | What |
 |---|---|
-| [`p1.yaml`](p1.yaml), [`p2.yaml`](p2.yaml), [`p3.yaml`](p3.yaml) | each phase's gate list: the suites in run order, the probe scripts with their `PASS` counts, the exclusions with their reasons, the step timeouts and the run budget (`timeouts.run`, minutes). Later-phase cases need no entry (→ Later-phase cases) |
+| [`p1.yaml`](p1.yaml), [`p2.yaml`](p2.yaml), [`p3.yaml`](p3.yaml), [`p4.yaml`](p4.yaml) | each phase's gate list: the suites in run order, the probe scripts with their `PASS` counts, the exclusions with their reasons, the step timeouts and the run budget (`timeouts.run`, minutes). Later-phase cases need no entry (→ Later-phase cases) |
 | [`schema/gate-list.schema.json`](schema/gate-list.schema.json) | the list's JSON Schema |
 | [`schema/gate-result.schema.json`](schema/gate-result.schema.json) | `gate.json`'s JSON Schema; `#/$defs/run` is one run's `verdict.json`, `#/$defs/meta` the `meta.json` gate.sh writes, `#/$defs/image` an `images.json` entry |
 | [`verdict.mjs`](verdict.mjs) | validates the list, prints a topology's plan, resolves a run's gate cases, judges a run, merges the verdicts into `gate.json` |
@@ -390,6 +390,22 @@ minutes and the topology job `2 × run + 45` (preflight and prepare). `verdict.m
 requires `run` in a gate list; a milestone's selection leaves it out. `p1.yaml` and `p2.yaml` keep
 the earlier fixed 270; `p3.yaml` keeps 270 and `kn-automation`'s `timeout` 3600: every
 measured Phase 3 run fit them (→ spec p3/16 §9, Budgets).
+
+### The Phase 4 list (P4.15)
+
+[`p4.yaml`](p4.yaml) is Phase 4's cumulative list (spec p4/15 C1): every entry of `p3.yaml` in its
+order, counted at `KN_PHASE=4`, then `kn-modules` (`acceptance/modules`, every case). Phase 3 closed
+without a passing gate run, so this list is the first passing proof of its cases too. A slice that
+adds or removes a Phase 4 case moves `kn-modules`' count in its own PR. `kn-modules`' variables
+(`env.sh`): tenant A's admin (no platform-admin grant), member, tenant B and the platform admin;
+`OIDC_ISSUER` and `CORS_ORIGIN`; the shell sign-ins `UI_*`, `UI_MEMBER_*` and `UI_PLATFORM_*` with
+`UI_SECURE_ORIGINS=1`; `MODULE_FIXTURE_ORIGIN=https://module-fixture:8443`;
+`CONFORMANCE_STUB_URL=http://kn-module-stub:8080`; and `probe_common`. From phase 4 `gate.sh`
+starts the runner container with `--network-alias module-fixture`, so core fetches from the
+fixture the suite's worker runs, and `--add-host module-ui.localhost:127.0.0.1`. It also hands
+`compose/test-ca-bundle.test-only.pem` to compose and the runner as `KN_GATE_TEST_CA_BUNDLE`, which
+the Phase 4 gate overlays read. The module services, the conformance probes and the budgets'
+measurement are still to come (spec p4/15 §10).
 
 ### Phase-aware stack resolution
 
