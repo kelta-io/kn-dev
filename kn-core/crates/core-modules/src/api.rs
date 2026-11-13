@@ -1539,6 +1539,17 @@ async fn get_admin(
     ))
 }
 
+/// `422 MODULE_ID_RESERVED` for the registration of an id the seed holds or ever held (kn-dev
+/// spec p4/13 C8): `meta.pointer` into the manifest and `meta.id`.
+pub fn id_reserved(id: &str) -> ApiError {
+    ApiError::new(
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "MODULE_ID_RESERVED",
+        "This module id is reserved",
+    )
+    .with_meta(core_authz::error::meta(&[("pointer", json!("/id")), ("id", json!(id))]))
+}
+
 /// `POST /{slug}/api/admin/module-versions`: registers a version (Annex B, `registered` source).
 async fn register(
     State(state): State<ModulesState>,
@@ -1578,6 +1589,11 @@ async fn register(
     let manifest = &fetched.manifest;
     let mut tx = state.db().begin_platform(ADMIN_TX).await?;
     platform::serialize(&mut tx).await?;
+    // Kn-dev spec p4/13 C8: an id the seed holds or ever held, withdrawn or not, is the platform's.
+    if platform::seeded(&mut tx, &manifest.id).await? {
+        tx.rollback().await?;
+        return Err(id_reserved(&manifest.id));
+    }
     let details = PlatformModuleVersionRegistered {
         module_id: manifest.id.clone(),
         version: manifest.version.clone(),

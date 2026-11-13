@@ -391,3 +391,15 @@ fn package_is_opt_in_and_by_id_only() {
             .is_none()
     );
 }
+
+/// Kn-dev spec p4/13 C8: registering an id the seed holds or ever held is `422 MODULE_ID_RESERVED`
+/// naming the id, at the manifest's `/id`.
+#[test]
+fn a_seed_id_is_reserved() {
+    let error = id_reserved("kn-notify");
+    assert_eq!(error.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(error.code(), "MODULE_ID_RESERVED");
+    assert_eq!(error.errors()[0]["meta"]["id"], "kn-notify");
+    assert_eq!(error.errors()[0]["meta"]["pointer"], "/id");
+    assert!(error.errors()[0].get("source").is_none());
+}

@@ -69,6 +69,26 @@ const FIELDS: &str = "SELECT f.id, f.collection_id, f.name, jsonb_build_object(\
     'referenceCollectionId', f.reference_collection_id, 'relationshipName', f.relationship_name, 'inverseName', f.inverse_name) \
     FROM field f WHERE f.tenant_id = $1 ORDER BY f.id";
 
+/// The profiles that write a collection `writableBy: module` whose package is `package`
+/// (`module:<id>`): the principals of that module's installs. A collection without that provenance
+/// has none (kn-dev spec p4/12 C32).
+pub fn module_writers(package: Option<&str>, module_profiles: &[(String, Uuid)]) -> BTreeSet<Uuid> {
+    let Some(module) = package.and_then(|key| key.strip_prefix("module:")) else {
+        return BTreeSet::new();
+    };
+    module_profiles
+        .iter()
+        .filter(|(id, _)| id == module)
+        .map(|(_, profile)| *profile)
+        .collect()
+}
+
+/// The profiles that write a core-package collection `writableBy: modules` (kn-dev spec p4/13
+/// C2): every install's principal. Whether one may create, edit or delete is its consent's grant.
+pub fn all_module_writers(module_profiles: &[(String, Uuid)]) -> BTreeSet<Uuid> {
+    module_profiles.iter().map(|(_, profile)| *profile).collect()
+}
+
 /// Authoritative lightweight ordinary-lifecycle observation. Missing rows, invalid
 /// revisions and unavailable SQL fail closed. Full builds use the complete loader below.
 pub(crate) async fn head(db: &Db, scope: &TenantScope) -> Result<(Generation, kn_service::TenantStatus), Refused> {
@@ -233,15 +253,7 @@ where
         .map_err(refused)?;
     let mut writers: BTreeMap<Uuid, BTreeSet<Uuid>> = BTreeMap::new();
     for (collection, package) in module_written {
-        let set = writers.entry(collection).or_default();
-        if let Some(module) = package.as_deref().and_then(|key| key.strip_prefix("module:")) {
-            set.extend(
-                module_profiles
-                    .iter()
-                    .filter(|(id, _)| id == module)
-                    .map(|(_, profile)| *profile),
-            );
-        }
+        writers.insert(collection, module_writers(package.as_deref(), &module_profiles));
     }
     let mut collections = Vec::new();
     let mut served = BTreeMap::new();
@@ -281,13 +293,21 @@ where
             scope: owner.scope,
             reads: owner.scope_reads,
         });
+        // Kn-dev spec p4/13 C2: a core-package collection `writableBy: modules` is written by the
+        // install principals of every module, under the grants each one's consent holds.
+        let modules_written = system && resolved.spec.writable_by == Some(core_model::WritableBy::Modules);
+        let writers = if modules_written {
+            Some(all_module_writers(&module_profiles))
+        } else {
+            writers.remove(&id)
+        };
         collections.push(CollectionInput {
             id,
             access,
             owner,
             config: resolved.spec.kind == core_model::Kind::Config,
             closed,
-            writers: writers.remove(&id),
+            writers,
         });
         served.insert(id, resolved);
     }

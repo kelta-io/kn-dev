@@ -242,6 +242,17 @@
           "$ref": "#/$defs/Tenancy",
           "description": "`tenant`, or `self` for the kernel `tenants` only."
         },
+        "writableBy": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WritableBy"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Who may write the records beyond the grants (kn-dev spec p4/13 C2). Absent: the grants\ndecide. Core-authz clamps every other caller's grant to read; core's own writes and its\ncascades are not callers' writes."
+        },
         "writePermission": {
           "description": "The system permissions a write (create, update, delete, `_revert`) needs: one of them\n(spec p1/08 Q9). Absent: none beyond the edge's `API_ACCESS`.",
           "items": {
@@ -1046,6 +1057,16 @@
         }
       ],
       "description": "`reference.within`: the value is the last part of the target's natural key (spec p2/08 →\n`x-kn-ref`)."
+    },
+    "WritableBy": {
+      "description": "Who may write a core-package collection's records beyond the grants (kn-dev spec p4/13 C2).\nThe one value is `modules`: only the install principals of modules, under the object grants\ntheir consent holds. Declared by core's own package only; a `collections` row (a user\ncollection) holds `module` or nothing, and never this.",
+      "oneOf": [
+        {
+          "const": "modules",
+          "description": "Every module install's principal, and no other caller.",
+          "type": "string"
+        }
+      ]
     }
   },
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/metadata/package.v1.schema.json",

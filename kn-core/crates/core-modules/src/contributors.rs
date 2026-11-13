@@ -30,6 +30,7 @@ pub mod actions;
 pub mod credentials;
 pub mod event_types;
 pub mod jobs;
+pub mod permissions;
 pub mod provides;
 pub mod routes;
 pub mod subscriptions;

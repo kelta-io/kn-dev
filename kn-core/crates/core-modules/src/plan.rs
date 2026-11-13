@@ -473,6 +473,7 @@ pub fn catalog(snapshot: &Snapshot, items: &Items, registry: &core_model::System
                 system: true,
                 fields: collection.fields.iter().map(|f| f.name().to_owned()).collect(),
                 write_permission: collection.spec.write_permission.clone().unwrap_or_default(),
+                writable_by_modules: collection.spec.writable_by == Some(core_model::WritableBy::Modules),
             },
         );
     }

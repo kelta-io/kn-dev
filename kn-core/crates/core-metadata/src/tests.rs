@@ -41,3 +41,29 @@ fn writable_by_is_package_only() {
     assert!(check(true, None, &record(Some("module"))).is_empty());
     assert!(check(true, Some(&record(Some("module"))), &record(None)).is_empty());
 }
+
+/// Kn-dev spec p4/13 C2: `writableBy: modules` is core's own package's, on a system collection's
+/// definition. A `collections` row never holds it, whoever writes: a tenant, or a module's package
+/// apply.
+#[test]
+fn writable_by_modules_is_package_only() {
+    let code = |errors: Vec<crate::error::FieldError>| errors.first().and_then(|error| error.code.clone());
+    let refused = Some(WRITABLE_BY_IMMUTABLE.to_owned());
+    for module_apply in [false, true] {
+        assert_eq!(code(check(module_apply, None, &record(Some("modules")))), refused);
+        assert_eq!(
+            code(check(module_apply, Some(&record(None)), &record(Some("modules")))),
+            refused
+        );
+        assert_eq!(
+            code(check(
+                module_apply,
+                Some(&record(Some("module"))),
+                &record(Some("modules"))
+            )),
+            refused
+        );
+    }
+    // The module value still follows spec p4/12 C32's rule.
+    assert!(check(true, None, &record(Some("module"))).is_empty());
+}

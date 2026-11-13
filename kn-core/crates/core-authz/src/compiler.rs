@@ -396,6 +396,11 @@ pub(crate) fn grants_action(
     {
         return true;
     }
+    // A system collection `writableBy: modules` (kn-dev spec p4/13 C2) is written only under an
+    // object grant: no permission list or catalog action opens a write the consent did not give.
+    if collection.access.system && collection.writers.is_some() && action != Action::Read {
+        return false;
+    }
     let holds = |name: &str| {
         if name == MANAGE_TENANTS {
             platform_admin

@@ -142,6 +142,7 @@ fn collection(name: &str, display_name: &str, table: &str, kind: Kind, fields: V
         table: table.to_owned(),
         read_only: false,
         module_write: None,
+        writable_by: None,
         field_grants: true,
         tenancy: Tenancy::Tenant,
         kind,
@@ -429,10 +430,11 @@ fn collections_collection() -> CollectionSpec {
                 ),
                 // Kn-dev spec p4/12 C32: package-only; core-metadata's `writable_by` rule refuses any
                 // other writer, and core-authz clamps every other caller's grant to read.
-                field("writableBy", "STRING").max(10).one_of(&["module"]).access().describe(
+                field("writableBy", "STRING").max(10).one_of(&["module", "modules"]).access().describe(
                     "Who may write the collection's records beyond the grants: module (only the install \
                      principals of the module whose package created the collection). Set by a module's \
-                     package only.",
+                     package only. modules is core's own package's (kn-dev spec p4/13 C2) and is refused \
+                     here whoever writes.",
                 ),
                 // Spec p3/06 C12: a package sets its collections' in their definition.
                 field("flowAccess", "STRING")

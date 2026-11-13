@@ -36,6 +36,9 @@ pub struct CollectionFacts {
     pub fields: BTreeSet<String>,
     /// `writePermission`.
     pub write_permission: Vec<String>,
+    /// A system collection `writableBy: modules` (kn-dev spec p4/13 C2): the one kind a module's
+    /// principal may write. Its writes are the consent's to give, never the admin's own.
+    pub writable_by_modules: bool,
 }
 
 /// The tenant's catalog, collections and fields, with the package's own rows laid over them.
@@ -222,7 +225,7 @@ pub fn check(grants: &Grants, catalog: &Catalog) -> Vec<Finding> {
             continue;
         };
         let writes = object.actions.iter().any(|a| *a != RecordAction::Read);
-        if collection.system && writes {
+        if collection.system && !collection.writable_by_modules && writes {
             found.push(Finding::at(
                 "SYSTEM_COLLECTION_WRITE",
                 format!("A module may only read the system collection {}", object.collection),
@@ -319,7 +322,16 @@ pub fn bound(grants: &Grants, catalog: &Catalog, owned: &Owned, caller: &access:
         let Some(collection) = collection_access(caller, &object.collection) else {
             continue;
         };
+        // A write to a `writableBy: modules` collection is clamped for every caller, the consenting
+        // admin included: the consent grants it, and the one-writer rule (C3) bounds it.
+        let modules_written = catalog
+            .collections
+            .get(&object.collection)
+            .is_some_and(|facts| facts.writable_by_modules);
         for action in &object.actions {
+            if modules_written && *action != RecordAction::Read {
+                continue;
+            }
             if !access::allowed(&caller.grants, &caller.catalog, collection, record_action(*action)) {
                 found.push(exceeds(
                     format!("/permissions/objects/{i}/actions"),
@@ -445,6 +457,7 @@ mod tests {
                 system: true,
                 fields: ["email".to_owned()].into(),
                 write_permission: vec!["MANAGE_ROWS".into()],
+                writable_by_modules: false,
             },
         );
         c.collections.insert(
@@ -453,6 +466,7 @@ mod tests {
                 system: false,
                 fields: ["label".to_owned(), "total".to_owned()].into(),
                 write_permission: Vec::new(),
+                writable_by_modules: false,
             },
         );
         c
@@ -537,6 +551,65 @@ mod tests {
         edit: false,
         delete: false,
     };
+
+    /// Kn-dev spec p4/13 C2, C3: a hyphenated core collection that is `writableBy: modules`
+    /// resolves in a manifest's object grants; its writes are the consent's to give (no
+    /// `SYSTEM_COLLECTION_WRITE`, and the consenting admin's own bound skips them though no one
+    /// but a module writes it); any other hyphenated system collection stays read-only to a
+    /// module; and an unknown hyphenated name is `COLLECTION_UNKNOWN`.
+    #[test]
+    fn a_hyphenated_core_collection_resolves_in_object_grants() {
+        let mut catalog = catalog();
+        for (name, modules) in [("user-entitlements", true), ("tenant-modules", false)] {
+            catalog.collections.insert(
+                name.into(),
+                CollectionFacts {
+                    system: true,
+                    fields: ["values".to_owned()].into(),
+                    write_permission: Vec::new(),
+                    writable_by_modules: modules,
+                },
+            );
+        }
+        let declared = grants(json!({
+            "objects": [
+                {"collection": "user-entitlements", "actions": ["read", "create", "edit", "delete"]},
+                {"collection": "tenant-modules", "actions": ["read", "edit"]},
+                {"collection": "no-such-collection", "actions": ["read"]},
+            ],
+        }));
+        assert_eq!(
+            codes(&check(&declared, &catalog)),
+            vec![
+                ("SYSTEM_COLLECTION_WRITE", Some("/permissions/objects/1/actions")),
+                ("COLLECTION_UNKNOWN", Some("/permissions/objects/2/collection")),
+            ]
+        );
+        // The consenting admin holds no write on it (the compile clamps every person), and the
+        // bound still asks for the read.
+        let mut admin = caller(&[], &[], &[]);
+        admin.collections.push(CollectionAccess {
+            name: "user-entitlements".into(),
+            system: true,
+            read_only: false,
+            read_permission: None,
+            write_permission: Some(vec!["NEVER_HELD".into()]),
+        });
+        let writes = grants(json!({
+            "objects": [{"collection": "user-entitlements", "actions": ["read", "create", "edit", "delete"]}],
+        }));
+        assert!(bound(&writes, &catalog, &Owned::default(), &admin).is_empty());
+        // A system collection the rule does not name still binds the admin's write.
+        admin.collections.push(CollectionAccess {
+            name: "tenant-modules".into(),
+            system: true,
+            read_only: false,
+            read_permission: None,
+            write_permission: Some(vec!["NEVER_HELD".into()]),
+        });
+        let other = grants(json!({"objects": [{"collection": "tenant-modules", "actions": ["edit"]}]}));
+        assert_eq!(bound(&other, &catalog, &Owned::default(), &admin).len(), 1);
+    }
 
     #[test]
     fn consent_bound_system_object_and_field_rules() {

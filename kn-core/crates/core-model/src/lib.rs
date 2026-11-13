@@ -44,7 +44,7 @@ pub const VALIDATION_RULES: &str = "validation-rules";
 pub use spec::{
     Access, AccessWhen, AutoNumberSpec, Classification, CollectionSpec, FieldSpec, FlowAccess, FormulaReturnType,
     FormulaSpec, Kind, ModuleWrite, OnDelete, OwnerScope, OwnerSpec, ReferenceSpec, RollupCondition, RollupFunction,
-    RollupSpec, SchemaFromSpec, SidecarSpec, Tenancy, Within,
+    RollupSpec, SchemaFromSpec, SidecarSpec, Tenancy, Within, WritableBy,
 };
 
 /// Picklist configuration and validation (p2/15).

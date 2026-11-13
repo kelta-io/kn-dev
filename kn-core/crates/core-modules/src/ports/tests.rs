@@ -135,60 +135,121 @@ fn call_id_is_scoped_by_tenant_caller_port_op_and_key() {
     assert_eq!(one.get_version_num(), 7);
 }
 
-/// C4, C10: a `kn-` namespace resolves only to the module's non-withdrawn distribution version,
-/// never to an install, even one of that id; any other namespace only to the tenant's install of
-/// it. A distribution provider goes through the native transport.
+/// C4, C10 and kn-dev spec p4/13 C8: a module the seed holds resolves only to its non-withdrawn
+/// distribution version, never to an install, even one of that id; a distribution provider goes
+/// through the native transport. Any other module resolves only to the tenant's install of it.
 #[test]
-fn a_distribution_namespace_resolves_only_to_the_distribution_version() {
-    assert_eq!(provider_of("kn-notify.send"), ("kn-notify", Source::Distribution));
-    assert_eq!(provider_of("acc-crm.lookup"), ("acc-crm", Source::Install));
-    assert_eq!(provider_of("acc-crm.v2.lookup"), ("acc-crm", Source::Install));
+fn a_seeded_namespace_resolves_only_to_the_distribution_version() {
+    assert_eq!(provider_of("kn-notify.send"), "kn-notify");
+    assert_eq!(provider_of("acc-crm.v2.lookup"), "acc-crm");
+    assert_eq!(Source::of(true), Source::Distribution);
+    assert_eq!(Source::of(false), Source::Install);
 
     let port = "kn-notify.send";
     let provided = manifest("kn-notify", port, 1, "native");
     // An install named after the distribution module: never looked at.
     let squatter = install_of("kn-notify", "active", provided.clone());
-    assert_eq!(reason(choose(port, 1, "send", Some(squatter), None)), "no-provider");
+    assert_eq!(
+        reason(choose(port, 1, "send", true, Some(squatter), None)),
+        "no-provider"
+    );
     let distribution = version_of("kn-notify", Origin::Distribution, provided.clone());
     let squatter = install_of("kn-notify", "active", provided.clone());
-    let chosen = choose(port, 1, "send", Some(squatter), Some(&distribution)).unwrap();
+    let chosen = choose(port, 1, "send", true, Some(squatter), Some(&distribution)).unwrap();
     assert_eq!(chosen.module_id, "kn-notify");
     assert!(matches!(&chosen.transport, Transport::Native { module_id } if module_id == "kn-notify"));
     assert_eq!(chosen.operation.timeout_ms, 5000);
 
     // A registered (not seeded) or withdrawn version, or another module's, is no provider.
     let registered = version_of("kn-notify", Origin::Registered, provided.clone());
-    assert_eq!(reason(choose(port, 1, "send", None, Some(&registered))), "no-provider");
-    let mut withdrawn = distribution.clone();
-    withdrawn.withdrawn = true;
-    assert_eq!(reason(choose(port, 1, "send", None, Some(&withdrawn))), "no-provider");
-    let other = version_of("kn-identity", Origin::Distribution, provided.clone());
-    assert_eq!(reason(choose(port, 1, "send", None, Some(&other))), "no-provider");
-    // Below the caller's version; an operation it does not offer.
     assert_eq!(
-        reason(choose(port, 2, "send", None, Some(&distribution))),
+        reason(choose(port, 1, "send", true, None, Some(&registered))),
         "no-provider"
     );
-    assert_eq!(reason(choose(port, 1, "nope", None, Some(&distribution))), "unknown-op");
+    let mut withdrawn = distribution.clone();
+    withdrawn.withdrawn = true;
+    assert_eq!(
+        reason(choose(port, 1, "send", true, None, Some(&withdrawn))),
+        "no-provider"
+    );
+    let other = version_of("kn-identity", Origin::Distribution, provided.clone());
+    assert_eq!(reason(choose(port, 1, "send", true, None, Some(&other))), "no-provider");
+    // Below the caller's version; an operation it does not offer.
+    assert_eq!(
+        reason(choose(port, 2, "send", true, None, Some(&distribution))),
+        "no-provider"
+    );
+    assert_eq!(
+        reason(choose(port, 1, "nope", true, None, Some(&distribution))),
+        "unknown-op"
+    );
     // A distribution operation that is not native cannot be reached: it has no install.
     let http = version_of(
         "kn-notify",
         Origin::Distribution,
         manifest("kn-notify", port, 1, "http"),
     );
-    assert_eq!(reason(choose(port, 1, "send", None, Some(&http))), "not-deployed");
+    assert_eq!(reason(choose(port, 1, "send", true, None, Some(&http))), "not-deployed");
 
     // A tenant namespace: only the tenant's install, never a distribution version.
     let port = "acc-crm.lookup";
     let crm = manifest("acc-crm", port, 3, "http");
     let seeded = version_of("acc-crm", Origin::Distribution, crm.clone());
-    assert_eq!(reason(choose(port, 1, "send", None, Some(&seeded))), "no-provider");
+    assert_eq!(
+        reason(choose(port, 1, "send", false, None, Some(&seeded))),
+        "no-provider"
+    );
     let active = install_of("acc-crm", "active", crm.clone());
-    assert_eq!(reason(choose(port, 3, "send", Some(active), None)), "http");
+    assert_eq!(reason(choose(port, 3, "send", false, Some(active), None)), "http");
     let disabled = install_of("acc-crm", "disabled", crm.clone());
-    assert_eq!(reason(choose(port, 1, "send", Some(disabled), None)), "not-active");
+    assert_eq!(
+        reason(choose(port, 1, "send", false, Some(disabled), None)),
+        "not-active"
+    );
     let other = install_of("acc-shop", "active", crm);
-    assert_eq!(reason(choose(port, 1, "send", Some(other), None)), "no-provider");
+    assert_eq!(reason(choose(port, 1, "send", false, Some(other), None)), "no-provider");
+}
+
+/// Kn-dev spec p4/13 C8: a `kn-` id that is not the seed's (kn-billing: registered by the
+/// operator, installed by a tenant) resolves to the tenant's install, whatever its prefix.
+#[test]
+fn a_registered_kn_namespace_resolves_to_the_install() {
+    let port = "kn-billing.entitlements";
+    assert_eq!(provider_of(port), "kn-billing");
+    let provided = manifest("kn-billing", port, 1, "http");
+    let active = install_of("kn-billing", "active", provided.clone());
+    assert_eq!(reason(choose(port, 1, "send", false, Some(active), None)), "http");
+    // A distribution row of another origin is not looked at; no install, no provider.
+    let registered = version_of("kn-billing", Origin::Registered, provided.clone());
+    assert_eq!(
+        reason(choose(port, 1, "send", false, None, Some(&registered))),
+        "no-provider"
+    );
+    let disabled = install_of("kn-billing", "disabled", provided);
+    assert_eq!(
+        reason(choose(port, 1, "send", false, Some(disabled), None)),
+        "not-active"
+    );
+}
+
+/// Kn-dev spec p4/13 C8: a module the seed ever held keeps its namespace when every one of its
+/// versions is withdrawn: nothing serves its ports, and no install of that id is ever looked at.
+#[test]
+fn a_withdrawn_seed_namespace_never_resolves_to_an_install() {
+    let port = "kn-notify.send";
+    let provided = manifest("kn-notify", port, 1, "native");
+    let mut withdrawn = version_of("kn-notify", Origin::Distribution, provided.clone());
+    withdrawn.withdrawn = true;
+    let install = install_of("kn-notify", "active", provided.clone());
+    assert_eq!(
+        reason(choose(port, 1, "send", true, Some(install), Some(&withdrawn))),
+        "no-provider"
+    );
+    let install = install_of("kn-notify", "active", provided);
+    assert_eq!(
+        reason(choose(port, 1, "send", true, Some(install), None)),
+        "no-provider"
+    );
 }
 
 /// C1, C12: an operation's deadline defaults to 10 s; the call's is the least of it and the

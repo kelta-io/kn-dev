@@ -93,6 +93,17 @@ impl ModuleWrite {
     }
 }
 
+/// Who may write a core-package collection's records beyond the grants (kn-dev spec p4/13 C2).
+/// The one value is `modules`: only the install principals of modules, under the object grants
+/// their consent holds. Declared by core's own package only; a `collections` row (a user
+/// collection) holds `module` or nothing, and never this.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum WritableBy {
+    /// Every module install's principal, and no other caller.
+    Modules,
+}
+
 /// Which record tools of a flow may use a collection's records (spec p3/06 C12).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
@@ -719,6 +730,11 @@ pub struct CollectionSpec {
     /// `PACKAGE_TYPE_NOT_ALLOWED`, so a type added later is closed until its slice marks it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub module_write: Option<ModuleWrite>,
+    /// Who may write the records beyond the grants (kn-dev spec p4/13 C2). Absent: the grants
+    /// decide. Core-authz clamps every other caller's grant to read; core's own writes and its
+    /// cascades are not callers' writes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub writable_by: Option<WritableBy>,
     /// False: a field grant on this collection is refused `400 fieldGrantsClosed`, because a route
     /// reads or writes its rows with no read scope to enforce one (spec p2/24). Absent: true.
     #[serde(default = "field_grants_default", skip_serializing_if = "is_true")]

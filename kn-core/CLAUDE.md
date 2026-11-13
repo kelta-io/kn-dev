@@ -38,6 +38,12 @@ route and the route claim's `ui` and `settings` (`crates/kn-core/src/module_rout
 (`crates/core-metadata/src/writable_by.rs`, the clamp in `crates/core-authz/src/compiler.rs` and
 `loader.rs`) and `moduleRoutes` in the UI manifest (`crates/core-api/src/ui_manifest.rs`):
 `docs/modules.md` → Redirect answers, `docs/authorization.md` → Collections only their module writes.
+Spec p4/13 adds `writableBy: modules` for core-package collections (`core_model::WritableBy`, the
+loader's `all_module_writers`, `crates/core-authz/src/{compiler,loader,service_grants,records}.rs`),
+the one-writer rule for `user-entitlements` (`crates/core-modules/src/contributors/permissions.rs`)
+and the port broker's provider lookup by seed membership (`crates/core-modules/src/ports.rs`,
+`MODULE_ID_RESERVED` in `api.rs`): `docs/authorization.md` → Core collections only modules write,
+`docs/modules.md` → Where a provider is found.
 
 ## Package map
 

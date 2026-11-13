@@ -495,6 +495,9 @@ pub mod platform {
     const DELETE: &str = "DELETE FROM module_version WHERE id = $1";
     const DISTRIBUTION: &str = "SELECT id, module_id, version FROM module_version \
          WHERE origin = 'distribution' AND NOT withdrawn";
+    const SEEDED: &str =
+        "SELECT EXISTS (SELECT 1 FROM module_version WHERE module_id = $1 AND origin = 'distribution')";
+    const SEEDED_IDS: &str = "SELECT DISTINCT module_id FROM module_version WHERE origin = 'distribution'";
     const DISTRIBUTION_OF: &str = concat!(
         "SELECT ",
         columns!("true"),
@@ -664,6 +667,19 @@ pub mod platform {
     /// The distribution versions not withdrawn: (id, module id, version).
     pub async fn distribution(tx: &mut PlatformTx<'_>) -> Result<Vec<(Uuid, String, String)>, sqlx::Error> {
         sqlx::query_as(DISTRIBUTION).fetch_all(tx.conn()).await
+    }
+
+    /// Whether the seed holds, or ever held, a distribution version of `module_id`, withdrawn or
+    /// not (kn-dev spec p4/13 C8): such an id is the platform's, and only its non-withdrawn
+    /// distribution version serves its ports, never an install.
+    pub async fn seeded(tx: &mut PlatformTx<'_>, module_id: &str) -> Result<bool, sqlx::Error> {
+        sqlx::query_scalar(SEEDED).bind(module_id).fetch_one(tx.conn()).await
+    }
+
+    /// Every module id the seed holds or ever held (see [`seeded`]).
+    pub async fn seeded_ids(tx: &mut PlatformTx<'_>) -> Result<std::collections::BTreeSet<String>, sqlx::Error> {
+        let ids: Vec<String> = sqlx::query_scalar(SEEDED_IDS).fetch_all(tx.conn()).await?;
+        Ok(ids.into_iter().collect())
     }
 
     /// The non-withdrawn distribution version of `module_id`, with its manifest (kn-dev spec p4/07

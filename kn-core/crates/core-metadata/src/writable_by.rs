@@ -2,6 +2,10 @@
 //! package creates may set `writableBy: module`; then only that module's install principals write
 //! its records (core-authz clamps every other grant to read). A tenant cannot set the attribute,
 //! and a tenant edit cannot change or clear it: only the package apply of a module does.
+//!
+//! `writableBy: modules` (kn-dev spec p4/13 C2) belongs to core's own package, on a system
+//! collection's definition (`CollectionSpec::writable_by`), and never to a `collections` row: a row
+//! that holds it is refused, whoever writes it, module package apply included.
 
 use std::sync::Arc;
 
@@ -18,8 +22,10 @@ use crate::store::{Record, Tx};
 pub const WRITABLE_BY_IMMUTABLE: &str = "WRITABLE_BY_IMMUTABLE";
 /// The attribute.
 pub const WRITABLE_BY: &str = "writableBy";
-/// Its one value.
+/// Its value for a module's own collection.
 pub const MODULE: &str = "module";
+/// Its value for a core-package collection every module's principals may write (spec p4/13 C2).
+pub const MODULES: &str = "modules";
 
 const NAME: &str = "writable-by";
 const COLLECTIONS: &str = "collections";
@@ -39,6 +45,14 @@ fn value(record: Option<&Record>) -> Option<&str> {
 /// The rule: outside a module's package apply (`module_apply` false), the attribute stays what
 /// it was, and a new collection has none.
 pub fn check(module_apply: bool, before: Option<&Record>, after: &Record) -> Vec<FieldError> {
+    // `modules` is never a stored collection's: a user collection only ever has `module`.
+    if value(Some(after)) == Some(MODULES) {
+        return vec![FieldError::new(
+            WRITABLE_BY,
+            WRITABLE_BY_IMMUTABLE,
+            "Only core's own package declares a collection writable by modules",
+        )];
+    }
     if module_apply || value(before) == value(Some(after)) {
         return Vec::new();
     }

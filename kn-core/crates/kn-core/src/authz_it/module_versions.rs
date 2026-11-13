@@ -804,3 +804,53 @@ async fn registering_a_ui_version_answers_the_disclosure(pool: PgPoolOptions, co
     let body = register(host.url("acme-a", "1.1.0")).await;
     assert_eq!(body["meta"]["disclosure"], core_modules::plan::UI_DISCLOSURE, "{body}");
 }
+
+/// Kn-dev spec p4/13 C8: the registry refuses to register an id the seed holds or ever held,
+/// withdrawn or not (`422 MODULE_ID_RESERVED`, `meta.id`), though a `kn-` id the seed never held
+/// registers as any other.
+#[sqlx::test(migrations = false)]
+async fn registering_a_seed_id_is_reserved(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let host = Host::start().await;
+    let h = harness(pool, connect, &host, &[]).await;
+    let register = |url: String| {
+        let h = &h;
+        async move {
+            h.call(
+                Method::POST,
+                &registry_path(&h.a, ""),
+                &h.a,
+                Some(h.a.admin),
+                Some(fetch_body(&url)),
+            )
+            .await
+        }
+    };
+    // A `kn-` id the seed never held registers.
+    let (status, body) = register(host.serve("kn-seeded", "1.0.0", "Example")).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    // The seed comes to hold it (a distribution version, here by the row's origin).
+    let mut admin = h.tdb.admin().await;
+    sqlx::query("UPDATE module_version SET origin = 'distribution', url = NULL WHERE module_id = 'kn-seeded'")
+        .execute(&mut admin)
+        .await
+        .unwrap();
+    for withdrawn in [false, true] {
+        sqlx::query("UPDATE module_version SET withdrawn = $1 WHERE module_id = 'kn-seeded'")
+            .bind(withdrawn)
+            .execute(&mut admin)
+            .await
+            .unwrap();
+        let (status, body) = register(host.serve("kn-seeded", "2.0.0", "Example")).await;
+        assert_eq!(
+            status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "withdrawn {withdrawn}: {body}"
+        );
+        assert_eq!(body["errors"][0]["code"], "MODULE_ID_RESERVED");
+        assert_eq!(body["errors"][0]["meta"]["id"], "kn-seeded");
+        assert_eq!(body["errors"][0]["meta"]["pointer"], "/id");
+    }
+    // Another registered id is untouched by the rule.
+    let (status, body) = register(host.serve("kn-other", "1.0.0", "Example")).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+}

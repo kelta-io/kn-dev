@@ -520,25 +520,27 @@ impl From<ApiError> for PortError {
     }
 }
 
-/// Where the provider of a port is found (C10).
+/// Where the provider of a port is found (C10; kn-dev spec p4/13 C8).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Source {
-    /// A distribution module (its id starts `kn-`): only its non-withdrawn distribution version,
-    /// never an install.
+    /// A module the seed holds or ever held (any distribution version, withdrawn or not): only
+    /// its non-withdrawn distribution version, never an install.
     Distribution,
-    /// A tenant module: only the tenant's install of it.
+    /// Any other module: only the tenant's install of it.
     Install,
 }
 
-/// C4, C10: the module that provides `port` (its first segment) and where it is found.
-pub fn provider_of(port: &str) -> (&str, Source) {
-    let module = port.split('.').next().unwrap_or(port);
-    let source = if module.starts_with("kn-") {
-        Source::Distribution
-    } else {
-        Source::Install
-    };
-    (module, source)
+impl Source {
+    /// Where a module's ports are found: by where the module came from, never by its name
+    /// (a registered tenant-installable module may carry a `kn-` id, spec p4/13 C8).
+    pub fn of(seeded: bool) -> Self {
+        if seeded { Self::Distribution } else { Self::Install }
+    }
+}
+
+/// C4, C10: the module that provides `port` (its first segment).
+pub fn provider_of(port: &str) -> &str {
+    port.split('.').next().unwrap_or(port)
 }
 
 /// How an operation runs (C1, C14).
@@ -625,9 +627,10 @@ fn retry_after(retry_at: Option<jiff::Timestamp>) -> Option<u32> {
     Some(u32::try_from(seconds.clamp(1, 86_400)).unwrap_or(1))
 }
 
-/// C10's choice, given what the call read: for a distribution namespace only `distribution` is
-/// looked at (a non-withdrawn distribution version of that module), never `install`; otherwise
-/// only `install`, the tenant's install of that module, admitted by spec p4/04 C27.
+/// C10's choice, given what the call read: for a module the seed holds or ever held (`seeded`)
+/// only `distribution` is looked at (a non-withdrawn distribution version of that module), never
+/// `install`, so a seed module whose versions are all withdrawn serves nothing; otherwise only
+/// `install`, the tenant's install of that module, admitted by spec p4/04 C27 (spec p4/13 C8).
 ///
 /// # Errors
 /// The refusal.
@@ -635,10 +638,12 @@ pub fn choose(
     port: &str,
     version: u64,
     op: &str,
+    seeded: bool,
     install: Option<InstallCall>,
     distribution: Option<&Version>,
 ) -> Result<Provider, PortError> {
-    let (module_id, source) = provider_of(port);
+    let module_id = provider_of(port);
+    let source = Source::of(seeded);
     let none = PortError::Unavailable(Unavailable::NoProvider);
     match source {
         Source::Distribution => {
@@ -697,8 +702,22 @@ pub async fn find(
     version: u64,
     op: &str,
 ) -> Result<Provider, PortError> {
-    let (module_id, source) = provider_of(port);
-    match source {
+    let module_id = provider_of(port);
+    let mut ptx = state
+        .db()
+        .begin_platform_read(crate::store::REGISTRY_READ)
+        .await
+        .map_err(ApiError::from)?;
+    let seeded = platform::seeded(&mut ptx, module_id).await.map_err(ApiError::from)?;
+    let found = if seeded {
+        platform::distribution_of(&mut ptx, module_id)
+            .await
+            .map_err(ApiError::from)?
+    } else {
+        None
+    };
+    ptx.commit().await.map_err(ApiError::from)?;
+    match Source::of(seeded) {
         Source::Install => {
             let mut tx = state
                 .db()
@@ -709,20 +728,9 @@ pub async fn find(
                 .await
                 .map_err(|e| crate::api::internal(&e))?;
             tx.commit().await.map_err(ApiError::from)?;
-            choose(port, version, op, loaded, None)
+            choose(port, version, op, false, loaded, None)
         }
-        Source::Distribution => {
-            let mut ptx = state
-                .db()
-                .begin_platform_read(crate::store::REGISTRY_READ)
-                .await
-                .map_err(ApiError::from)?;
-            let found = platform::distribution_of(&mut ptx, module_id)
-                .await
-                .map_err(ApiError::from)?;
-            ptx.commit().await.map_err(ApiError::from)?;
-            choose(port, version, op, None, found.as_ref())
-        }
+        Source::Distribution => choose(port, version, op, true, None, found.as_ref()),
     }
 }
 

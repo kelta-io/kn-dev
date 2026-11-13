@@ -321,6 +321,32 @@ are untouched. The writers are in the bundle's input hash. A marked collection w
 longer installed (an uninstall that kept its data) has no writer: it stays readable and nobody
 writes it until the module is installed again.
 
+## Core collections only modules write (kn-dev spec p4/13 C2, C3)
+
+`writableBy: modules` is a member of a core-package collection's definition
+(`CollectionSpec::writable_by`, `core_model::WritableBy`), not a `collections` row: a row that holds
+it is refused whoever writes it (`400 WRITABLE_BY_IMMUTABLE`, `core-metadata`'s `writable_by`
+validator), so only core's own package declares one.
+
+The loader gives such a system collection `writers` = the profiles of the service principals of
+every module install (`loader::all_module_writers`). In the compile, any other profile (a profile's
+object grant, `MODIFY_ALL_DATA`, a platform admin, so also a personal access token) is clamped to
+read, and a writer needs an **object grant** on the collection to write: no permission list or
+catalog action opens it (`grants_action`), so the consent's grant decides what each install may
+do. The service-grant rule (`Grantable::of`) keeps those write bits, where it withholds them on
+every other system collection; a plan's `SYSTEM_COLLECTION_WRITE` refusal and the consenting
+admin's own-access bound (`CONSENT_EXCEEDS_CALLER`) skip such a collection's writes
+(`CollectionFacts::writable_by_modules`).
+
+Core's cascades are not callers' writes: `BundleCascadeAuthority` answers `All` for a member of
+such a collection (`cascade_unclamped`), so deleting a user deletes their rows though no caller may.
+
+**One writer per tenant** (C3, `core_modules::contributors::permissions`). An install's consent
+may hold `create`, `edit` or `delete` on `user-entitlements` only when no other install's consent
+does, enabled or not. The plan reads every install in its own transaction (`store::all`), which is
+the apply's, under the tenant guard, so two applies cannot both pass; otherwise the blocker
+`ENTITLEMENTS_WRITER_CONFLICT` at `/permissions/objects/<n>` with `meta.writer`.
+
 ## Setup grade and author limits (spec p2/41)
 
 - **Setup grade.** Every row of the permissions catalog states `setupGrade` (the package check

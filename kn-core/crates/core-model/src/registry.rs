@@ -680,6 +680,7 @@ impl SystemCollectionRegistry {
                 table: resource.table.clone(),
                 read_only: true,
                 module_write: None,
+                writable_by: None,
                 field_grants: false,
                 tenancy: Tenancy::Tenant,
                 kind: Kind::Config,

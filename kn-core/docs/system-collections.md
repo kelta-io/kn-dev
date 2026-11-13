@@ -143,7 +143,7 @@ Collections · table `collection` · kernel · kind `config` · tenancy `tenant`
 | `ownerField` | `STRING` | `owner_field` | ≤ 100 chars | Field holding the owning user's id (a lookup to users, or createdBy); empty when records are not owned. |
 | `ownerScope` | `STRING` | `owner_scope` | default `"NONE"`, one of NONE, PORTAL, ALL, ≤ 10 chars | Who sees and changes only their own records: NONE, PORTAL (portal members) or ALL (everyone without View/Modify All Data). |
 | `ownerScopeReads` | `BOOLEAN` | `owner_scope_reads` | default `true` | Whether owner scoping also hides other people's records from reads; false keeps reads open and limits only writes. |
-| `writableBy` | `STRING` | `writable_by` | one of module, ≤ 10 chars | Who may write the collection's records beyond the grants: module (only the install principals of the module whose package created the collection). Set by a module's package only. |
+| `writableBy` | `STRING` | `writable_by` | one of module, modules, ≤ 10 chars | Who may write the collection's records beyond the grants: module (only the install principals of the module whose package created the collection). Set by a module's package only. modules is core's own package's (kn-dev spec p4/13 C2) and is refused here whoever writes. |
 | `flowAccess` | `STRING` | `flow_access` | default `"write"`, one of write, read, none, ≤ 5 chars | Which record tools of a flow may use the records: write (create, update, delete, query and aggregate), read (query and aggregate) or none. A system collection takes its package's. |
 
 ## `fields`

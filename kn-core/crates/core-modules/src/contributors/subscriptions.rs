@@ -452,6 +452,46 @@ mod tests {
             .collect()
     }
 
+    /// Kn-dev spec p4/13 C3: a subscription's `collections` may name a hyphenated core collection
+    /// (`user-entitlements`) the consent reads; one it only writes, and an unknown one, are
+    /// refused at the entry's pointer.
+    #[test]
+    fn a_subscription_may_name_a_hyphenated_core_collection() {
+        let mut catalog = catalog();
+        for name in ["user-entitlements", "tenant-modules"] {
+            catalog.collections.insert(name.to_owned(), CollectionFacts::default());
+        }
+        let mut grants = grants();
+        grants.objects.push(ObjectGrant {
+            collection: "user-entitlements".to_owned(),
+            actions: vec![RecordAction::Read, RecordAction::Edit],
+        });
+        grants.objects.push(ObjectGrant {
+            collection: "tenant-modules".to_owned(),
+            actions: vec![RecordAction::Edit],
+        });
+        let found = plan(
+            &json!({"subscriptions": [
+                {"key": "a", "eventTypes": ["record.updated"], "collections": ["user-entitlements"]},
+                {"key": "b", "eventTypes": ["record.updated"], "collections": ["tenant-modules", "no-such-collection"]},
+            ]}),
+            &Items::default(),
+            &tenant_types(),
+            &catalog,
+            &grants,
+        );
+        assert!(
+            found.blockers.iter().all(|b| b
+                .pointer
+                .as_deref()
+                .is_some_and(|p| p.starts_with("/subscriptions/1/collections"))),
+            "{:?}",
+            codes(&found)
+        );
+        assert_eq!(found.blockers.len(), 2, "{:?}", codes(&found));
+        assert_eq!(found.capabilities.len(), 2);
+    }
+
     /// C1, C3: a valid record subscription and a catalog one plan clean, and each is a consent
     /// capability; a native one is neither checked nor listed (C5).
     #[test]

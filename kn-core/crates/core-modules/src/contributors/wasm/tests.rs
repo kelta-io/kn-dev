@@ -39,6 +39,7 @@ fn catalog() -> Catalog {
                 system: false,
                 fields: fields.into_iter().map(str::to_owned).collect(),
                 write_permission: Vec::new(),
+                writable_by_modules: false,
             },
         );
     }

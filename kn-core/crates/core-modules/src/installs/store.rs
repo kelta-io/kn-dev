@@ -81,6 +81,7 @@ const LOCK: &str = select!("id = $2", " FOR UPDATE");
 const BY_MODULE: &str = select!("module_id = $2", "");
 const LOCK_BY_MODULE: &str = select!("module_id = $2", " FOR UPDATE");
 const ENABLED: &str = select!("enabled", " ORDER BY module_id");
+const ALL: &str = select!("true", " ORDER BY module_id");
 const COUNT: &str = "SELECT count(*) FROM tenant_module WHERE tenant_id = $1";
 const BY_PRINCIPAL: &str = select!("principal_id = $2", "");
 const CONSENT: &str = "SELECT egress, credentials, requires FROM tenant_module_apply \
@@ -258,6 +259,17 @@ pub async fn by_module(tx: &mut TenantTx<'_>, module_id: &str, lock: bool) -> Re
 pub async fn enabled(tx: &mut TenantTx<'_>) -> Result<Vec<Install>, sqlx::Error> {
     let tenant = tx.tenant().as_uuid();
     let rows: Vec<Install> = sqlx::query_as(ENABLED).bind(tenant).fetch_all(tx.conn()).await?;
+    Ok(rows)
+}
+
+/// Every install of the tenant, enabled or not, by module id (kn-dev spec p4/13 C3: the one-writer
+/// rule counts a disabled install too).
+///
+/// # Errors
+/// The query's.
+pub async fn all(tx: &mut TenantTx<'_>) -> Result<Vec<Install>, sqlx::Error> {
+    let tenant = tx.tenant().as_uuid();
+    let rows: Vec<Install> = sqlx::query_as(ALL).bind(tenant).fetch_all(tx.conn()).await?;
     Ok(rows)
 }
 

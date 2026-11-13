@@ -309,6 +309,10 @@ async fn read_before(state: &ModulesState, caller: &Caller, request: &PlanReques
     }
     tx.commit().await?;
     let mut ptx = state.db().begin_platform_read(crate::store::REGISTRY_READ).await?;
+    // Kn-dev spec p4/13 C8: a module the seed holds or ever held is served by its distribution
+    // version alone, so no install of that id provides a port.
+    let seeded = platform::seeded_ids(&mut ptx).await?;
+    providers.retain(|provided| !seeded.contains(&provided.module));
     for (id, module_id, _) in platform::distribution(&mut ptx).await? {
         if let Some(version) = platform::get(&mut ptx, id, true).await? {
             providers.extend(plan::provides(
@@ -739,6 +743,14 @@ async fn assemble(
             let owned = plan::owned(planned.plan.as_ref().ok(), &planned.installed);
             blockers.extend(grants::check(&declared, &catalog));
             blockers.extend(grants::bound(&declared, &catalog, &owned, &planned.access));
+            // Kn-dev spec p4/13 C3: one writer of `user-entitlements` per tenant, every install
+            // counted, read in this transaction (the apply's, under the tenant guard).
+            let installs = store::all(session.tx()).await.map_err(|e| versions::internal(&e))?;
+            let others: Vec<contributors::permissions::Install> = installs
+                .iter()
+                .map(|i| contributors::permissions::Install::of(&i.module_id, &i.grants, i.enabled))
+                .collect();
+            blockers.extend(contributors::permissions::one_writer(&module_id, &declared, &others));
             blockers.extend(contributors::unsupported(&t.manifest));
             let lifecycle = if operation == Operation::Install {
                 Lifecycle::Install

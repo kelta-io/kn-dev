@@ -564,3 +564,33 @@ fn port_namespace_unique_and_self() {
     assert_eq!(found.len(), 1, "{found:?}");
     assert!(invalid_at(&found, "/jobs/1/timeoutMs", "maxValue"), "{found:?}");
 }
+
+/// Kn-dev spec p4/13 (the collection name's pattern allows `-`): a manifest names a hyphenated core
+/// collection (`user-entitlements`) in its object grants, field grants, subscriptions and a hook's
+/// reads; an upper-case or underscore-led name is still refused.
+#[test]
+fn a_hyphenated_collection_name_is_a_valid_grant_target() {
+    let mut document = base("tenant");
+    document["baseUrl"] = json!("https://example.com/m");
+    document["permissions"] = json!({
+        "objects": [{"collection": "user-entitlements", "actions": ["read", "create", "edit", "delete"]}],
+        "fields": [{"collection": "user-entitlements", "field": "values", "visibility": "READ_ONLY"}],
+    });
+    document["subscriptions"] = json!([
+        {"key": "plans", "runtime": "http", "eventTypes": ["record.updated"], "collections": ["user-entitlements"]},
+    ]);
+    let found = problems(&document, Source::Registered);
+    assert!(
+        !found.iter().any(
+            |p| matches!(p, Problem::Invalid { pointer, .. } if pointer.contains("user-entitlements")
+            || pointer.starts_with("/permissions") || pointer.starts_with("/subscriptions"))
+        ),
+        "{found:?}"
+    );
+    document["permissions"]["objects"][0]["collection"] = json!("User-Entitlements");
+    assert!(invalid_at(
+        &problems(&document, Source::Registered),
+        "/permissions/objects/0/collection",
+        "pattern"
+    ));
+}

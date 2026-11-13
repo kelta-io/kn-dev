@@ -302,9 +302,13 @@ carries a private member or an envelope.
 | 403 | `MODULE_CONSENT_NEEDS_SESSION` | An apply, or an enable, without `amr: oidc` |
 | 409 | `MODULE_ENABLE_BLOCKED` (`meta.blockers`) | An enable whose tenant checks fail |
 | 422 | `TIER_NOT_ALLOWED` | A `system`- or `platform`-tier version |
+| 422 | `MODULE_ID_RESERVED` (`meta.id`, `meta.pointer` `/id`) | A registration of an id the seed holds or ever held (spec p4/13 C8) |
 | 409 | `PLAN_STALE` (`meta.currentPlanDigest`), `PLAN_BLOCKED` (`meta.blockers`), `DESTRUCTIVE_NOT_ALLOWED` (`meta.steps`), `QUOTA_EXCEEDED` | As spec p2/31 and p2/06 |
 | 503 | `SCHEMA_BUSY` (`Retry-After`) | spec p2/31's lock budget: an apply, or an enable or disable, that waits past `config.apply.lock-timeout-ms` for the tenant guard (kn-dev spec p4/03 C23) |
 | 400 | `INVALID_PAYLOAD` / `immutable` | A `PATCH` of any attribute but `enabled` |
+
+Kn-dev spec p4/13 adds the plan blocker `ENTITLEMENTS_WRITER_CONFLICT` (`meta.writer`, at
+`/permissions/objects/<n>`): another install's consent already writes `user-entitlements`.
 
 Plan blockers and warnings, and `lastError`'s notice codes (`MODULE_NOTICE_REFUSED` with
 `meta.status`, `MODULE_NOTICE_UNDELIVERED`), are kn-dev spec p4/03 Annex D's.

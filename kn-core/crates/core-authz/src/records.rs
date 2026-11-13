@@ -1274,6 +1274,10 @@ impl core_query::cascade::CascadeAuthority for BundleCascadeAuthority {
             let subject = crate::compiler::Subject::User(&principal);
             let mut answers = Vec::with_capacity(asks.len());
             for (collection, action) in asks {
+                if cascade_unclamped(collection) {
+                    answers.push(CascadeScope::All);
+                    continue;
+                }
                 let action = match action {
                     CascadeAction::Delete => crate::access::Action::Delete,
                     CascadeAction::Edit => crate::access::Action::Edit,
@@ -1296,6 +1300,14 @@ impl core_query::cascade::CascadeAuthority for BundleCascadeAuthority {
             Ok(answers)
         })
     }
+}
+
+/// Whether a cascade's member in `collection` skips the bundle's decision (kn-dev spec p4/13 C2):
+/// a core-package collection `writableBy: modules` clamps its callers' writes, and a cascade is not
+/// a caller's write. The deleting caller's own grant on the row that caused it (a user) was judged
+/// at the root; the member (that user's entitlements) goes with it.
+pub(crate) fn cascade_unclamped(collection: &Collection) -> bool {
+    collection.spec.writable_by == Some(core_model::WritableBy::Modules)
 }
 
 /// The user principal of a hook's write and the bundle stamp its gate evidence names, read like

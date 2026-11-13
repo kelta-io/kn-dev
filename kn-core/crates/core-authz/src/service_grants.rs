@@ -43,6 +43,11 @@ impl Grantable {
         }
         let mut system_collections = BTreeSet::new();
         for collection in collections.iter().filter(|c| c.access.system) {
+            // A system collection `writableBy: modules` (kn-dev spec p4/13 C2) is the one system
+            // collection a module's principal writes: `writers` is set only for it.
+            if collection.writers.is_some() {
+                continue;
+            }
             system_collections.insert(collection.id);
             not_grantable.extend(collection.access.write_permission.iter().flatten().cloned());
         }

@@ -289,6 +289,7 @@ impl UserCollection {
             table: self.name.clone(),
             read_only: false,
             module_write: None,
+            writable_by: None,
             field_grants: true,
             tenancy: Tenancy::Tenant,
             kind: Kind::Data,

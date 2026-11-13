@@ -660,11 +660,20 @@ read for a distribution provider) and called. The answer is `201` of type `port-
 
 **The provider** (`ports::choose`, C10). `503 PORT_PROVIDER_UNAVAILABLE` with `meta.reason`:
 `no-provider` (no install of the namespace's module, its version does not provide the port at the
-caller's version, or a distribution version of a `kn-` namespace is missing), `not-active`,
+caller's version, or the seed's distribution version is missing or withdrawn), `not-active`,
 `degraded` (the breaker is open; `Retry-After` from `retry_at`), `not-deployed` (a native
 provider without an address in this process, or an `http` operation of a distribution module,
 which has no install to call) and `unreachable`. An operation the provider does not offer is `422 PORT_OPERATION_UNKNOWN`
 (`meta.op`). The tenant's provider is never searched in another tenant.
+
+**Where a provider is found** is where its module came from, never its name (kn-dev spec p4/13
+C8): a module the seed holds or ever held (any `distribution` version, withdrawn or not) is served
+by its non-withdrawn distribution version alone and never by an install, so one whose versions are
+all withdrawn serves nothing; any other module is served by the tenant's install. A registered
+module may therefore carry a `kn-` id (kn-billing's `kn-billing.entitlements`). The install plan's
+`requires` check agrees: an install of a seeded id provides no port there. The registry refuses
+to register such an id: `422 MODULE_ID_RESERVED` (`meta.id`, `meta.pointer` `/id`), checked in the
+registration's transaction against every distribution version (`store::platform::seeded`).
 
 **The dispatch seam.** `ports::Provider` holds a `ports::Transport`: `Http(InstallCall)` for an
 install's operation, `Native { module_id }` for a native one. `ports::dispatch` sends `Http` with

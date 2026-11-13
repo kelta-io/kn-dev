@@ -37,4 +37,5 @@
 /crates/core-modules/src/contributors/wasm.rs @cklinker
 /crates/core-wasm/engine/             @cklinker
 /.github/workflows/engine-provenance.yml @cklinker
+/crates/core-metadata/src/writable_by.rs @cklinker
 /crates/core-settings/src/validators.rs @cklinker
