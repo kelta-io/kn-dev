@@ -415,6 +415,17 @@ describe("env.sh", () => {
     }
   });
 
+  test("kn-conformance-notify: as kn-conformance, plus tenant A's slug, the module issuer and the database (spec p4/15 C6)", async () => {
+    const { code, vars, stderr } = await envOf(split, ["kn-conformance-notify", "conformance-notify.sh"]);
+    assert.equal(code, 0, stderr);
+    assert.equal(vars.COMPOSE, values.COMPOSE);
+    assert.equal(vars.REGISTER_SECRET, path.join(GATE_DIR, "register-secret.mjs"));
+    assert.equal(vars.TENANT_SLUG, "gate-a");
+    assert.equal(vars.MODULE_ISSUER, `${ORIGIN}/api/modules`);
+    for (const name of ["PGHOST", "PGPORT", "PGDATABASE", "ADMIN_USER", "ADMIN_PASSWORD"]) assert.ok(vars[name], name);
+    for (const name of ["API_TOKEN", "PLATFORM_TOKEN", "GATE_A_PASSWORD"]) assert.equal(name in vars, false, name);
+  });
+
   test("kn-ui: tenant A's admin, member and user without API_ACCESS, no token", async () => {
     const { code, vars, stderr } = await envOf(split, ["kn-ui"]);
     assert.equal(code, 0, stderr);

@@ -11,10 +11,20 @@
 # own kn-conformance.json) reach the kit on its stdin, since its image has no shell and the
 # daemon cannot see this checkout.
 #
-# Targets, in order (TARGETS selects some):
+# Targets, in order (TARGETS selects some; the default is the first three):
 #   conformance-stub        kn-module-stub-conformance, main version, inputs/conformance-stub.json
 #   conformance-stub-wasm   the same stub's wasm-only version (/wasm/kn-module.json), no inputs
 #   kn-billing              kn-billing-conformance, inputs/kn-billing.json
+#   kn-notify               kn-notify-conformance, a native module (--native kn-notify; spec p4/15
+#                           C6), on the split gate stack only (compose.split.p4.gate.yaml). Its
+#                           manifest is inputs/kn-notify/ (kn-notify's vendored kn-module.json and
+#                           kn-package.json: a native module serves none). Before its run the probe
+#                           copies tenant A's row into the replica's own database, recreates the
+#                           replica so it reads the platform's settings as they are now, and seeds a
+#                           volume with the manifest, the fixtures (tenant A, whose tenant check the
+#                           calls must pass) and the replica's internal token, which the kit's
+#                           native JWKS route requires (`docker cp` into a never-started container,
+#                           as module-conformance.yml does: the kit image has no shell).
 #
 # Each target's expected outcomes are conformance/<target>.json: every check the kit reports,
 # `passed` or `skipped`. The probe prints
@@ -37,6 +47,11 @@
 #   REGISTER_SECRET   acceptance/gate/register-secret.mjs, or empty to register nothing (local)
 #   KIT               the command that runs the kit with its arguments (default
 #                     "$COMPOSE run --rm --no-deps -T --use-aliases kn-conformance"); tests stub it
+#   TENANT_SLUG, MODULE_ISSUER, PGHOST, PGPORT, PGDATABASE, ADMIN_USER, ADMIN_PASSWORD
+#                     kn-notify only: tenant A's slug, the platform's module issuer
+#                     ({platform.public-base-url}/api/modules) and the stack's database as its
+#                     superuser (env.sh kn-conformance-notify)
+#   NOTIFY_DATABASE   kn-notify only: the replica's database (default kn_notify_conformance)
 #   RUN_TIMEOUT       seconds per target (default 180: three fit in the gate's probe timeout, 600)
 set -uo pipefail
 
@@ -47,8 +62,9 @@ KIT="${KIT:-$COMPOSE run --rm --no-deps -T --use-aliases kn-conformance}"
 RUN_TIMEOUT="${RUN_TIMEOUT:-180}"
 read -r -a kit <<<"$KIT"
 ISSUER=http://kn-conformance:9000/api/modules
-ALL_TARGETS=(conformance-stub conformance-stub-wasm kn-billing)
-read -r -a targets <<<"${TARGETS:-${ALL_TARGETS[*]}}"
+DEFAULT_TARGETS=(conformance-stub conformance-stub-wasm kn-billing)
+read -r -a targets <<<"${TARGETS:-${DEFAULT_TARGETS[*]}}"
+NOTIFY_DIR=/run/kn-conformance
 
 failed=0
 fail() { printf 'FAIL   %s\n' "$1"; failed=1; }
@@ -65,6 +81,12 @@ args() {
     kn-billing)
       printf '%s\n' "${common[@]}" --target http://kn-billing-conformance:8080 \
         --manifest http://kn-billing-conformance:8080/.well-known/kn-module.json --fixtures /dev/stdin ;;
+    kn-notify)
+      # Run as the platform's own issuer: the replica checks `iss` against the setting.
+      printf '%s\n' run --listen 0.0.0.0:9000 --issuer "${MODULE_ISSUER:-}" --wait-seconds 120 \
+        --native kn-notify --target http://kn-notify-conformance:8081/modules/kn-notify \
+        --manifest "$NOTIFY_DIR/manifest" --fixtures "$NOTIFY_DIR/fixtures.json" \
+        --internal-token-file "$NOTIFY_DIR/internal-token" ;;
     *) return 1 ;;
   esac
 }
@@ -93,13 +115,67 @@ if [[ -n "${REGISTER_SECRET:-}" ]]; then
 fi
 
 work="$(mktemp -d)"
-trap 'rm -rf "$work"' EXIT
+notify_volume=""
+cleanup() {
+  [[ -z "$notify_volume" ]] || docker volume rm -f "$notify_volume" >/dev/null 2>&1 || true
+  rm -rf "$work"
+}
+trap cleanup EXIT
+
+# notify_prepare: tenant A's row in the replica's database, the replica recreated, and the volume
+# of the kit's native inputs; prints why on failure.
+notify_prepare() {
+  local db="${NOTIFY_DATABASE:-kn_notify_conformance}" tenant token image seed
+  local name
+  for name in TENANT_SLUG MODULE_ISSUER PGHOST ADMIN_USER ADMIN_PASSWORD; do
+    [[ -n "${!name:-}" ]] || { printf 'set %s' "$name"; return 1; }
+  done
+  [[ "$MODULE_ISSUER" == */api/modules ]] || { printf 'MODULE_ISSUER does not end with /api/modules'; return 1; }
+  export PGUSER="$ADMIN_USER" PGPASSWORD="$ADMIN_PASSWORD"
+  local platform_db="${PGDATABASE:-kelta_next}"
+  tenant="$(psql -X -v ON_ERROR_STOP=1 -d "$platform_db" -tA -v slug="$TENANT_SLUG" \
+    -c "SELECT id FROM public.tenant WHERE slug = :'slug'" 2>&1)" || { printf 'tenant lookup: %s' "${tenant:0:200}"; return 1; }
+  [[ "$tenant" =~ ^[0-9a-f-]{36}$ ]] || { printf 'no tenant %s' "$TENANT_SLUG"; return 1; }
+  # The same core migrations made both schemas, so the row copies column for column.
+  if [[ "$(psql -X -d "$db" -tA -c "SELECT count(*) FROM public.tenant WHERE id = '$tenant'")" != 1 ]]; then
+    psql -X -v ON_ERROR_STOP=1 -d "$platform_db" -c "COPY (SELECT * FROM public.tenant WHERE id = '$tenant') TO STDOUT" \
+      | psql -X -v ON_ERROR_STOP=1 -d "$db" -c "COPY public.tenant FROM STDIN" >/dev/null \
+      || { printf 'copying tenant %s into %s failed' "$TENANT_SLUG" "$db"; return 1; }
+  fi
+  $COMPOSE up -d --no-deps --force-recreate --wait --wait-timeout 180 kn-notify-conformance >/dev/null 2>"$work/notify-up.err" \
+    || { printf 'kn-notify-conformance is not ready: %s' "$(tail -n 1 "$work/notify-up.err" | cut -c1-200)"; return 1; }
+  token="$($COMPOSE config --format json | jq -r '.services["kn-notify-conformance"].environment.KN_INTERNAL_TOKEN // empty')"
+  image="$($COMPOSE config --format json | jq -r '.services["kn-conformance"].image // empty')"
+  [[ -n "$token" && -n "$image" ]] || { printf 'no kn-notify-conformance token or kn-conformance image in the stack'; return 1; }
+  mkdir -p "$work/notify/manifest"
+  cp "$DIR/inputs/kn-notify/kn-module.json" "$DIR/inputs/kn-notify/kn-package.json" "$work/notify/manifest/"
+  printf '%s' "$token" >"$work/notify/internal-token"
+  jq -n --arg id "$tenant" --arg slug "$TENANT_SLUG" '{version: 1, tenant: {id: $id, slug: $slug}}' >"$work/notify/fixtures.json"
+  chmod -R a+rX "$work/notify"
+  notify_volume="kn-conformance-notify-$$-$RANDOM"
+  seed="$notify_volume-seed"
+  docker volume create "$notify_volume" >/dev/null \
+    && docker create --name "$seed" -v "$notify_volume:/t" "$image" >/dev/null \
+    && docker cp "$work/notify/." "$seed:/t/" >/dev/null \
+    && docker rm "$seed" >/dev/null \
+    || { docker rm -f "$seed" >/dev/null 2>&1; printf 'seeding the kit volume failed'; return 1; }
+}
 
 for target in "${targets[@]}"; do
   mapfile -t argv < <(args "$target")
   file="$(inputs "$target")"
   rc=0
-  timeout -k 30 "$RUN_TIMEOUT" "${kit[@]}" "${argv[@]}" <"${file:-/dev/null}" >"$work/$target.out" 2>"$work/$target.err" || rc=$?
+  run=("${kit[@]}")
+  if [[ "$target" == kn-notify ]]; then
+    # In this shell, not a subshell: the volume's name must reach cleanup.
+    if ! notify_prepare >"$work/notify.why"; then
+      fail "kn-notify › the kit: $(head -c 300 "$work/notify.why")"
+      continue
+    fi
+    # The volume, read-only, before the service name (`compose run` takes options first).
+    run=("${kit[@]:0:${#kit[@]}-1}" -v "$notify_volume:$NOTIFY_DIR:ro" "${kit[-1]}")
+  fi
+  timeout -k 30 "$RUN_TIMEOUT" "${run[@]}" "${argv[@]}" <"${file:-/dev/null}" >"$work/$target.out" 2>"$work/$target.err" || rc=$?
   # `<WORD> <check id>[  <detail>]`, one line per check (spec p4/10 C31).
   grep -E '^[A-Z]+ +[a-z]+\.[a-z0-9-]+( |$)' "$work/$target.out" | awk '{print $1 "\t" $2}' >"$work/$target.tsv" || true
   report="$(jq -R -s -c 'split("\n") | map(select(. != "") | split("\t")) | map({key: .[1], value: .[0]}) | group_by(.key) | map({key: .[0].key, value: (map(.value))}) | from_entries' "$work/$target.tsv")"

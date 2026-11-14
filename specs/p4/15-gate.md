@@ -7,8 +7,9 @@
 > install (C3). Built 2026-11-14 (§9): the module services in the test and gate stacks (C4), their
 > pinned images and the SDK-version check (C5), the conformance probe against the stub, its
 > wasm-only version and kn-billing (C7, as built: a kit run per target), and the fixtures' readiness
-> wait (C8). kn-notify's `KN_NOTIFY_MODULE_CALL_JWKS_URL` (C6) is in kelta-io/kn-notify#62; its
-> conformance target follows its release. The rest waits for the pin and the gate run (→ §10).
+> wait (C8). kn-notify's `KN_NOTIFY_MODULE_CALL_JWKS_URL` (C6) merged in kelta-io/kn-notify#62
+> (released in v2.0.2), and its conformance replica and target run on split (C6, C7). The rest
+> waits for the pin and the gate run (→ §10).
 > **A security slice** (reviewer bot, 2026-11-13): C6 moves where a gate-only kn-notify replica gets
 > its module-call trust, and the Phase 4 test stacks' CA bundle and the module fixture's CA decide
 > what core's outbound TLS accepts, as `github-stand-in/certs/` does. This PR adds
@@ -246,8 +247,8 @@ pairs passing, merged into `reports/p4-gate.json`. Its tooling has these tests.
     read its settings or tenants. kn-notify's migrations also need core's tables (`public.tenant`,
     `public.platform_user`, `public.module_version`), so the replica's own database needs core's
     schema and tenant A's rows. kn-notify reads the override from kelta-io/kn-notify#62 (the JWKS
-    is already fetched lazily, on an unknown `kid`); the replica and its target land in a
-    follow-up kn-dev PR on the kn-notify release.
+    is already fetched lazily, on an unknown `kid`); the replica and its target land in the
+    follow-up kn-dev PR below.
   - `fixtures.sh` with `KN_PHASE >= 4` waits for `KN_GATE_MODULE_READY` (default the stub's and
     kn-billing's `/readyz` on 8081; the stub's image is distroless and has no healthcheck) before
     the first fixture, and after `stack-origin.sh` (now passed `KN_PHASE`) fails unless
@@ -262,6 +263,30 @@ pairs passing, merged into `reports/p4-gate.json`. Its tooling has these tests.
     `› the_phase_four_gate_overlays_reset_the_fixture_name_and_pass_the_bundle_by_content` (no gate
     port, pinned images, nothing built). No compose file sets a Stripe key: kn-billing's comes from
     the credential the cases create. C6's compose assertions land with the replica.
+
+- **2026-11-14, the kn-notify target (C6, C7; slice 15 implementer):**
+  - `compose.split.p4.gate.yaml` runs `kn-notify-conformance` from `KN_NOTIFY_IMAGE` with
+    `KN_NOTIFY_MODULE_CALL_JWKS_URL=http://kn-conformance:9000/internal/modules/module-call-jwks`.
+    Its own database `kn_notify_conformance` is created by a one-shot `psql` and migrated first by
+    kn-core's migrate (kn-notify's migrations and its seed check read core's `tenant`,
+    `platform_user` and module tables) and then by kn-notify's. It has its own `nats-conformance`
+    and `mailpit` resolves to loopback. It reads settings and tenants from the platform's core.
+  - `conformance-notify.sh` (gate entry `kn-conformance-notify`, split only, with a reasoned
+    exclusion on all-in-one) runs `conformance.sh`'s `kn-notify` target: tenant A's row copied
+    into the replica's database (`COPY`, as the database superuser), the replica recreated so it
+    reads `platform.public-base-url` as set by the fixtures (its NATS gets no `ConfigChanged`),
+    then a volume seeded by `docker cp` with the manifest, the fixtures `{tenant: A}` and the
+    replica's internal token, and one native kit run with the platform's issuer.
+  - The manifest is a copy: a native module serves none. `inputs/kn-notify/` holds kn-notify's
+    `kn-module.json` and `kn-package.json`; `distribution.py check` refuses a copy whose version
+    is not the pinned kn-notify tag's.
+  - Expected: 35 pass. Skipped: the lifecycle checks and `auth.unknown-install` (natives get no
+    notice), `auth.route-claim-missing` and every route check (no route), the async-action and
+    event checks, `token.only-to-the-api` (no token), and `version.module-routes`, `.settings`,
+    `.ui`, `.wasm-components` (the package has none). The first gate run confirms them.
+  - Tests: `conformance.test.mjs › the kn-notify target`, `env.test.mjs › kn-conformance-notify`,
+    `compose.rs › the_notify_conformance_replica_shares_no_state_with_the_platform`,
+    `test_distribution.py › test_the_probes_kn_notify_manifest_carries_the_pinned_version`.
 
 - **The reviewer bot** (2026-11-13, on kelta-io/kn-dev#544): 2 blockers, 4 major and 5 minor,
   all taken.
@@ -290,7 +315,7 @@ The gate cannot pass before all of them are done.
 | ✅ `compose/modules.yaml` with `kn-module-stub` and its overlay values, C4 | the stub image (slice 10) | slice 15 implementer (2026-11-14) |
 | ✅ `kn-billing` and `stripe-mock` in `compose/modules.yaml`, C4; `KN_BILLING_IMAGE`, C5 | kn-billing released (slice 12) | slice 15 implementer (2026-11-14) |
 | ✅ The stub and kit as services by tag, and the SDK-version check, C5 | kn-sdk-rust's two image jobs (slice 10) | slice 15 implementer (2026-11-14) |
-| `KN_NOTIFY_MODULE_CALL_JWKS_URL` (fetched lazily): kelta-io/kn-notify#62. Then the kn-notify release, and on split only `kn-notify-conformance` with its own database (core's schema, tenant A's rows), NATS and no relay, its conformance target and count, C6 | kn-notify#62 merged and released | slice 15 implementer (kn-dev follow-up PR) |
+| ✅ `KN_NOTIFY_MODULE_CALL_JWKS_URL` (kelta-io/kn-notify#62), and on split `kn-notify-conformance` with its own database, NATS and no relay, its target and count, C6. The probe's manifest copy follows kn-notify v2.0.2 | kn-notify v2.0.2 | slice 15 implementer (2026-11-14) |
 | ✅ `conformance.sh`, its fixtures files, the `kn-conformance` list entry and its count, `env.sh`'s mapping, C7 (stub, wasm-only stub, kn-billing) | `kn-conformance` (slice 10), kn-billing's fixtures (slice 12) | slice 15 implementer (2026-11-14) |
 | ✅ `edge.isolated-ui.origin` in `fixtures.sh` and `stack-origin.sh`, C8, and the readiness wait | slice 14 | slice 14 (its C21); slice 15 the wait and the read-back (2026-11-14) |
 | `KN_NATIVE_MODULE_URLS` and the `!override` without `KN_NOTIFY_INTERNAL_URL` in `compose.split.p4.yaml`, and its `kn/tests/compose.rs` assertion, C12 | slice 07's kn-core release | slice 07's kn-dev PR |

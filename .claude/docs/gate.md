@@ -20,7 +20,8 @@ the gate); `fixtures.sh` waits for their `/readyz` (`KN_GATE_MODULE_READY`) and 
 the kit once per target with `compose run --rm --use-aliases kn-conformance` against the module
 twins of the compose profile `conformance`, and prints one PASS per expected pass of
 `acceptance/modules/conformance/<target>.json` (a declared skip is an INFO line, never a case; the
-list's count is the sum of the targets' passes, 54 + 4 + 48). No runner code names a phase: scripts test `KN_PHASE >= n`.
+list's count is the sum of the targets' passes, 54 + 4 + 48). On split, `kn-conformance-notify`
+(`conformance-notify.sh`, 35) runs the kit natively against kn-notify's conformance replica (C6). No runner code names a phase: scripts test `KN_PHASE >= n`.
 `gate.yml`'s `plan` job takes the manual `phase` (any phase whose list is committed) or, on a push
 that changes `distribution.yaml`, the phase `distribution.py get phase` reports, with a tracked
 `distribution.yaml` or `candidates/*.yaml`; it outputs the run budget (the list's `timeouts.run`,

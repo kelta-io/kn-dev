@@ -2,7 +2,7 @@
 // script that prints one `<WORD> <check id>` line per check of its scenario, as kn-conformance
 // does, and records its arguments and stdin. REGISTER_SECRET names a stub that records each value.
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { chmodSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { describe, test } from "node:test";
@@ -16,11 +16,12 @@ const MODULES = path.join(GATE_DIR, "..", "modules");
 const PROBE = path.join(MODULES, "conformance.sh");
 const expected = (target) => JSON.parse(readFileSync(path.join(MODULES, "conformance", `${target}.json`), "utf8")).checks;
 const TARGETS = ["conformance-stub", "conformance-stub-wasm", "kn-billing"];
+const ALL = [...TARGETS, "kn-notify"];
 
 /** A kit that answers each target's expected outcomes, with `change` applied to `target`'s. */
 function kit(dir, target, change = (lines) => lines, code = 0) {
   const scenarios = {};
-  for (const t of TARGETS) {
+  for (const t of ALL) {
     const lines = Object.entries(expected(t)).map(([id, want]) => `${want === "passed" ? "PASS" : "SKIP"}  ${id}`);
     scenarios[t] = t === target ? change(lines) : lines;
   }
@@ -34,6 +35,7 @@ cat > "${dir}/stdin-$$"
 manifest=""; prev=""
 for a in "$@"; do [[ "$prev" == --manifest ]] && manifest="$a"; prev="$a"; done
 case "$manifest" in
+  /run/kn-conformance/manifest) t=kn-notify ;;
   */wasm/*) t=conformance-stub-wasm ;;
   *kn-module-stub-conformance*) t=conformance-stub ;;
   *kn-billing-conformance*) t=kn-billing ;;
@@ -49,12 +51,13 @@ exit 0
   const register = path.join(dir, "register.mjs");
   writeFileSync(register, `import { appendFileSync, readFileSync } from "node:fs";\nappendFileSync(${JSON.stringify(path.join(dir, "secrets"))}, readFileSync(0, "utf8") + "\\n");\n`);
   writeFileSync(path.join(dir, "secrets"), "");
-  return { KIT: script, REGISTER_SECRET: register };
+  // As the default's last word, the service name: the kn-notify target's volume goes before it.
+  return { KIT: `${script} kn-conformance`, REGISTER_SECRET: register };
 }
 
-async function probe(env) {
+async function probe(env, script = PROBE) {
   try {
-    const { stdout, stderr } = await run("bash", [PROBE], { env: { PATH: process.env.PATH, COMPOSE: "docker compose -p x", ...env }, timeout: 30_000 });
+    const { stdout, stderr } = await run("bash", [script], { env: { PATH: process.env.PATH, COMPOSE: "docker compose -p x", ...env }, timeout: 30_000 });
     return { code: 0, stdout, stderr };
   } catch (error) {
     return { code: error.code, stdout: error.stdout ?? "", stderr: error.stderr ?? "" };
@@ -85,7 +88,7 @@ describe("conformance.sh", () => {
     await probe(kit(dir));
     const argv = readFileSync(path.join(dir, "argv"), "utf8").trim().split("\n");
     assert.equal(argv.length, 3);
-    for (const line of argv) assert.match(line, /^run --listen 0\.0\.0\.0:9000 --issuer http:\/\/kn-conformance:9000\/api\/modules /);
+    for (const line of argv) assert.match(line, /^kn-conformance run --listen 0\.0\.0\.0:9000 --issuer http:\/\/kn-conformance:9000\/api\/modules /);
     assert.match(argv[0], /--target http:\/\/kn-module-stub-conformance:8080 .*--fixtures \/dev\/stdin/);
     assert.match(argv[1], /--manifest http:\/\/kn-module-stub-conformance:8080\/wasm\/kn-module\.json$/);
     assert.match(argv[2], /--target http:\/\/kn-billing-conformance:8080 .*--fixtures \/dev\/stdin/);
@@ -140,5 +143,82 @@ describe("conformance.sh", () => {
     const refused = await probe({ ...env, TARGETS: "kn-nope" });
     assert.equal(refused.code, 2);
     assert.match(refused.stderr, /no target "kn-nope"/);
+  });
+
+  describe("the kn-notify target (spec p4/15 C6)", () => {
+    const TENANT = "0190a0a0-0000-7000-8000-00000000000a";
+    /** Stubs on PATH for psql and docker, and a compose command, each logging to dir/log. */
+    function notifyStack(dir, { tenant = TENANT, up = 0 } = {}) {
+      const bin = path.join(dir, "bin");
+      execFileSync("mkdir", ["-p", bin]);
+      const log = path.join(dir, "log");
+      writeFileSync(log, "");
+      const stub = (name, body) => {
+        writeFileSync(path.join(bin, name), `#!/usr/bin/env bash\nprintf '%s %s\\n' ${name} "$*" >> ${JSON.stringify(log)}\n${body}\n`);
+        chmodSync(path.join(bin, name), 0o755);
+      };
+      stub("psql", `case "$*" in
+  *"SELECT id FROM public.tenant"*) echo ${JSON.stringify(tenant)} ;;
+  *"SELECT count(*)"*) echo 0 ;;
+  *"TO STDOUT"*) printf 'row-of-tenant-a\\n' ;;
+  *"FROM STDIN"*) cat >> ${JSON.stringify(path.join(dir, "copied"))} ;;
+esac`);
+      stub("docker", `[[ "$1" != cp ]] || cp -r "$2" ${JSON.stringify(path.join(dir, "seeded"))}`);
+      stub("compose", `case "$1" in
+  up) exit ${up} ;;
+  config) echo '{"services": {"kn-notify-conformance": {"environment": {"KN_INTERNAL_TOKEN": "replica-token"}}, "kn-conformance": {"image": "kit@sha256:00"}}}' ;;
+esac`);
+      return {
+        PATH: `${bin}:${process.env.PATH}`,
+        COMPOSE: path.join(bin, "compose"),
+        TENANT_SLUG: "gate-a",
+        MODULE_ISSUER: "http://app.localhost:8080/api/modules",
+        PGHOST: "postgres",
+        ADMIN_USER: "postgres",
+        ADMIN_PASSWORD: "pg-dev",
+        log,
+      };
+    }
+
+    test("copies tenant A, recreates the replica, seeds the kit's inputs and runs it natively", async () => {
+      const dir = tempDir("kn-conformance-");
+      const env = { ...kit(dir), ...notifyStack(dir) };
+      const result = await probe(env, path.join(MODULES, "conformance-notify.sh"));
+      assert.equal(result.code, 0, result.stdout + result.stderr);
+      const passes = Object.values(expected("kn-notify")).filter((v) => v === "passed").length;
+      assert.equal(result.stdout.split("\n").map(probeLine).filter(Boolean).length, passes);
+      assert.ok(result.stdout.split("\n").filter(Boolean).every((x) => x.includes(" kn-notify › ")));
+      const log = readFileSync(env.log, "utf8");
+      assert.match(log, /^compose up -d --no-deps --force-recreate --wait --wait-timeout 180 kn-notify-conformance$/m);
+      assert.match(log, /^psql .*-d kn_notify_conformance -c COPY public\.tenant FROM STDIN$/m);
+      assert.equal(readFileSync(path.join(dir, "copied"), "utf8"), "row-of-tenant-a\n");
+      const seeded = path.join(dir, "seeded");
+      assert.equal(readFileSync(path.join(seeded, "internal-token"), "utf8"), "replica-token");
+      assert.deepEqual(JSON.parse(readFileSync(path.join(seeded, "fixtures.json"), "utf8")), { version: 1, tenant: { id: TENANT, slug: "gate-a" } });
+      assert.deepEqual(
+        JSON.parse(readFileSync(path.join(seeded, "manifest", "kn-module.json"), "utf8")),
+        JSON.parse(readFileSync(path.join(MODULES, "conformance", "inputs", "kn-notify", "kn-module.json"), "utf8")),
+      );
+      assert.match(log, /^docker volume rm -f kn-conformance-notify-/m, "the volume is removed");
+      const argv = readFileSync(path.join(dir, "argv"), "utf8").trim();
+      assert.match(argv, /^-v kn-conformance-notify-[0-9]+-[0-9]+:\/run\/kn-conformance:ro kn-conformance run --listen 0\.0\.0\.0:9000 --issuer http:\/\/app\.localhost:8080\/api\/modules /);
+      assert.match(argv, /--native kn-notify --target http:\/\/kn-notify-conformance:8081\/modules\/kn-notify --manifest \/run\/kn-conformance\/manifest --fixtures \/run\/kn-conformance\/fixtures\.json --internal-token-file \/run\/kn-conformance\/internal-token$/);
+    });
+
+    test("a missing tenant, an unready replica or a missing value fails the target before the kit runs", async () => {
+      for (const [stack, extra, why] of [
+        [{ tenant: "" }, {}, /no tenant gate-a/],
+        [{ up: 1 }, {}, /kn-notify-conformance is not ready/],
+        [{}, { MODULE_ISSUER: "" }, /set MODULE_ISSUER/],
+      ]) {
+        const dir = tempDir("kn-conformance-");
+        const result = await probe({ ...kit(dir), ...notifyStack(dir, stack), ...extra }, path.join(MODULES, "conformance-notify.sh"));
+        assert.equal(result.code, 1, result.stdout);
+        assert.deepEqual(fails(result.stdout).length, 1, result.stdout);
+        assert.match(fails(result.stdout)[0], /^FAIL {3}kn-notify › the kit: /);
+        assert.match(fails(result.stdout)[0], why);
+        assert.throws(() => readFileSync(path.join(dir, "argv")), "the kit never ran");
+      }
+    });
   });
 });

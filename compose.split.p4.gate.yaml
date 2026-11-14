@@ -53,6 +53,94 @@ services:
     image: ${KN_CONFORMANCE_IMAGE:?run `eval "$(python3 scripts/distribution.py env)"`}
     build: !reset null
 
+  # kn-notify's conformance replica (spec p4/15 C6, C7), split only: in the all-in-one stack core's
+  # internal API is on kn's loopback, out of a second kn-notify's reach. A second kn-notify that
+  # trusts the conformance kit's module-call keys (KN_NOTIFY_MODULE_CALL_JWKS_URL, which only this
+  # file sets) and shares no state with the platform's: its own database kn_notify_conformance
+  # (core's schema from core's migrate, then kn-notify's; acceptance/modules/conformance.sh copies
+  # tenant A's row in), its own NATS, and no SMTP relay (mailpit resolves to loopback). It reads
+  # settings and tenants from the platform's core, as the platform's kn-notify does. It is ready
+  # without the kit: it fetches the keys on the first call with an unknown kid.
+  nats-conformance:
+    image: nats:2.11.9-alpine@sha256:777787bbb4c7c4083ec2213b0b8b14151617610a3e0d85776bd995cd46599c73
+    command: [--jetstream, --http_port, "8222"]
+    healthcheck:
+      test: [CMD, wget, -q, -T, "2", -O, /dev/null, "http://127.0.0.1:8222/healthz?js-enabled-only=true"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+  kn-notify-conformance-db:
+    image: postgres:15@sha256:baa22e6286bf832cb147b8bb5aa9d8bc999846d69c21d11bf63f58fbeed1fa48
+    entrypoint: [sh, -ec]
+    command:
+      - >-
+        psql -h postgres -U postgres -d postgres -tAc
+        "SELECT 1 FROM pg_database WHERE datname = 'kn_notify_conformance'" | grep -q 1
+        || psql -h postgres -U postgres -d postgres -v ON_ERROR_STOP=1 -c
+        "CREATE DATABASE kn_notify_conformance OWNER kn_platform TEMPLATE template0 ENCODING 'UTF8' LC_COLLATE 'C' LC_CTYPE 'C'"
+    environment:
+      PGPASSWORD: postgres
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+  kn-notify-conformance-core-migrate:
+    image: ${KN_CORE_IMAGE:?run `eval "$(python3 scripts/distribution.py env)"`}
+    command: [migrate]
+    environment:
+      DATABASE_URL: postgres://kn_app@postgres:5432/kn_notify_conformance
+      DATABASE_PASSWORD: kn-dev
+      NATS_URL: nats://nats-conformance:4222
+      KELTA_AUTH_ISSUER_URI: http://auth.app.localhost:${KN_DEV_HTTP_PORT:-8080}
+    depends_on:
+      kn-notify-conformance-db:
+        condition: service_completed_successfully
+      nats-conformance:
+        condition: service_healthy
+    restart: "no"
+  kn-notify-conformance-migrate:
+    image: ${KN_NOTIFY_IMAGE:?run `eval "$(python3 scripts/distribution.py env)"`}
+    command: [migrate]
+    environment:
+      DATABASE_URL: postgres://kn_app@postgres:5432/kn_notify_conformance
+      DATABASE_PASSWORD: kn-dev
+      NATS_URL: nats://nats-conformance:4222
+    depends_on:
+      kn-notify-conformance-core-migrate:
+        condition: service_completed_successfully
+    restart: "no"
+  kn-notify-conformance:
+    image: ${KN_NOTIFY_IMAGE:?run `eval "$(python3 scripts/distribution.py env)"`}
+    command: [serve]
+    environment:
+      DATABASE_URL: postgres://kn_app@postgres:5432/kn_notify_conformance
+      DATABASE_PASSWORD: kn-dev
+      NATS_URL: nats://nats-conformance:4222
+      KN_INTERNAL_TOKEN: dev-internal-token-0123456789abcdef
+      KN_ASSERTION_PUBLIC_KEYS: |
+        -----BEGIN PUBLIC KEY-----
+        MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE9YewDqnKjgjQWoWXIH5SRXQYU2xe
+        wHJDQIuFhvyulz+8UmI6RXsVTzVk8h7/hmZqGMd6D7qjf5vDnXQ3D/5+Tw==
+        -----END PUBLIC KEY-----
+      KELTA_ENCRYPTION_KEY: AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=
+      KN_CORE_URL: http://kn-core:8080
+      KN_NOTIFY_INTERNAL_PORT: "8081"
+      # TEST ONLY: the kit's native JWKS route, behind the same internal token (spec p4/10 X2).
+      KN_NOTIFY_MODULE_CALL_JWKS_URL: http://kn-conformance:9000/internal/modules/module-call-jwks
+    extra_hosts:
+      - mailpit:127.0.0.1
+    depends_on:
+      kn-core:
+        condition: service_healthy
+      kn-notify-conformance-migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: [CMD, wget, -q, -T, "2", -O, /dev/null, http://127.0.0.1:8080/actuator/health/readiness]
+      interval: 2s
+      timeout: 3s
+      retries: 60
+    stop_grace_period: 35s
+
 configs:
   test-ca-bundle: !override
     environment: KN_GATE_TEST_CA_BUNDLE

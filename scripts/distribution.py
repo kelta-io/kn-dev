@@ -918,6 +918,7 @@ def check(data: dict[str, Any], sources: Sources, root: Path = ROOT, log=print) 
         )
     problems += build_pin_problems(data, sources)
     problems += sdk_image_problems(data)
+    problems += notify_manifest_problems(data, root)
     problems += catalog_problems(data, sources)
     problems += messages_problems(data, sources)
     problems += surface_problems(data, sources)
@@ -973,6 +974,30 @@ def sdk_image_problems(data: dict[str, Any]) -> list[str]:
                 "the kit must test the SDK the modules are built on"
             )
     return problems
+
+
+# Spec p4/15 C6: the conformance probe's copy of kn-notify's manifest (a native module serves none).
+NOTIFY_MANIFEST = Path("acceptance/modules/conformance/inputs/kn-notify/kn-module.json")
+
+
+def notify_manifest_problems(data: dict[str, Any], root: Path) -> list[str]:
+    """Spec p4/15 C6: the kit tests the kn-notify version the distribution pins, so the probe's copy
+    of its manifest carries the pinned tag's version."""
+    service = data["services"].get("kn-notify")
+    path = root / NOTIFY_MANIFEST
+    if distribution_phase(data) < 4 or service is None or not path.is_file():
+        return []
+    try:
+        version = json.loads(path.read_text(encoding="utf-8")).get("version")
+    except (json.JSONDecodeError, AttributeError):
+        return [f"{NOTIFY_MANIFEST}: not a JSON manifest"]
+    tag = service.get("tag") or ""
+    if version != tag.removeprefix("v"):
+        return [
+            f"{NOTIFY_MANIFEST}: version {version}, but kn-notify is pinned at {tag}: copy "
+            "crates/kn-notify/module/kn-module.json and kn-package.json from that tag"
+        ]
+    return []
 
 
 # The component catalog (spec p2/09 → Releases and skew): kn-shell generates it, kn-core installs

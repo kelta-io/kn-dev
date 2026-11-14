@@ -628,6 +628,20 @@ class PinTest(unittest.TestCase):
         self.assertTrue(any(p.startswith("services.kn-module-stub: an image of kelta-io/kn-sdk-rust")
                             for p in d.check(other, self.sources, self.repo.root, log=lambda _: None)))
 
+    def test_the_probes_kn_notify_manifest_carries_the_pinned_version(self) -> None:
+        # Spec p4/15 C6: the conformance probe's copy of kn-notify's manifest is the pinned tag's.
+        data = {"phase": 4, "services": {"kn-notify": {"tag": "v2.0.2"}}}
+        path = self.repo.root / d.NOTIFY_MANIFEST
+        self.assertEqual(d.notify_manifest_problems(data, self.repo.root), [], "no copy, nothing to check")
+        path.parent.mkdir(parents=True)
+        path.write_text(json.dumps({"id": "kn-notify", "version": "2.0.2"}))
+        self.assertEqual(d.notify_manifest_problems(data, self.repo.root), [])
+        path.write_text(json.dumps({"id": "kn-notify", "version": "2.0.1"}))
+        self.assertEqual(d.notify_manifest_problems(data, self.repo.root), [
+            f"{d.NOTIFY_MANIFEST}: version 2.0.1, but kn-notify is pinned at v2.0.2: copy "
+            "crates/kn-notify/module/kn-module.json and kn-package.json from that tag"])
+        self.assertEqual(d.notify_manifest_problems({**data, "phase": 3}, self.repo.root), [], "phase 4 only")
+
     def test_a_released_file_from_phase_2_names_its_node_sdk_artifact(self) -> None:
         # Spec p3/16 C5: the installed-package probe's archive is kn-sdk-web's Node candidate
         # artifact for the pinned kn-sdk-web commit; pin writes it, check requires it.

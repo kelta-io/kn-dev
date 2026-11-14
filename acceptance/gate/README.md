@@ -404,7 +404,9 @@ adds or removes a Phase 4 case moves `kn-modules`' count in its own PR. `kn-modu
 `CONFORMANCE_STUB_URL=http://kn-module-stub:8080`; `KN_BILLING_URL=http://kn-billing:8080`;
 `PORTAL_TOKEN`; and `probe_common`. `kn-conformance`'s: `COMPOSE` (the gate's, through which it runs
 the kit) and `REGISTER_SECRET`, no fixture user; its count is the sum of the targets' expected
-passes (`acceptance/modules/conformance/*.json`). From phase 4 `gate.sh`
+passes (`acceptance/modules/conformance/*.json`). `kn-conformance-notify` (split only,
+`conformance-notify.sh`, C6) adds `TENANT_SLUG`, `MODULE_ISSUER` (`$ORIGIN/api/modules`) and
+`probe_common`'s database values, to copy tenant A's row into kn-notify's replica. From phase 4 `gate.sh`
 starts the runner container with `--network-alias module-fixture`, so core fetches from the
 fixture the suite's worker runs, and `--add-host module-ui.localhost:127.0.0.1`. It also hands
 `compose/test-ca-bundle.test-only.pem` to compose and the runner as `KN_GATE_TEST_CA_BUNDLE`, which
