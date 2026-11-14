@@ -58,9 +58,11 @@
 #                          http://auth.app.localhost:8080 split).
 #   KN_GATE_PLATFORM_DIR   the acceptance/platform scripts (default ../platform next to this file).
 #   KN_GATE_SETTLE_SECONDS how long a settings write may take to reach kn-identity (default 30).
-#   KN_GATE_MODULE_READY   Phase 4: the module services' readiness URLs, space-separated (default
-#                          kn-module-stub's and kn-billing's /readyz on kn-module's probe port 8081,
-#                          as the runner reaches them on the stack's network).
+#   KN_GATE_MODULE_READY   Phase 4: the module services' probe URLs, space-separated (default
+#                          kn-module-stub's and kn-billing's /livez on kn-module's probe port 8081,
+#                          as the runner reaches them on the stack's network). Not /readyz: an
+#                          http module answers 503 there until it first fetches the platform's
+#                          keys, which it does on its first call (spec p4/10 C8).
 #   KN_GATE_MODULE_READY_SECONDS
 #                          how long they may take to answer 200 together (default 120).
 #   HTTP_TIMEOUT           seconds per request (default 30).
@@ -358,7 +360,7 @@ wait_ready() {
   done
 }
 if ((KN_PHASE >= 4)); then
-  read -r -a module_ready <<<"${KN_GATE_MODULE_READY-http://kn-module-stub:8081/readyz http://kn-billing:8081/readyz}"
+  read -r -a module_ready <<<"${KN_GATE_MODULE_READY-http://kn-module-stub:8081/livez http://kn-billing:8081/livez}"
   ready_seconds="${KN_GATE_MODULE_READY_SECONDS:-120}"
   [[ "$ready_seconds" =~ ^[0-9]+$ ]] || die "KN_GATE_MODULE_READY_SECONDS must be a number of seconds"
   step "the module services' readiness: ${module_ready[*]}"

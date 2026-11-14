@@ -1465,6 +1465,14 @@ fn only_the_p4_test_overlays_run_the_module_services() {
             serde_json::json!(true),
             "{MODULES_FILE}: {service} disables its healthcheck"
         );
+        // A module's `/readyz` answers 503 until its first call fetches the platform's keys
+        // (spec p4/10 C8), so no healthcheck that `up --wait` waits on may read it (gate run
+        // 43631074481).
+        let test = modules["services"][&service]["healthcheck"]["test"].to_string();
+        assert!(
+            !test.contains("/readyz"),
+            "{MODULES_FILE}: {service}'s healthcheck reads /readyz, which waits on a first call"
+        );
     }
 
     let mock = &modules["services"][STRIPE_MOCK];

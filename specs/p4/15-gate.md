@@ -250,8 +250,11 @@ pairs passing, merged into `reports/p4-gate.json`. Its tooling has these tests.
     is already fetched lazily, on an unknown `kid`); the replica and its target land in the
     follow-up kn-dev PR below.
   - `fixtures.sh` with `KN_PHASE >= 4` waits for `KN_GATE_MODULE_READY` (default the stub's and
-    kn-billing's `/readyz` on 8081; the stub's image is distroless and has no healthcheck) before
-    the first fixture, and after `stack-origin.sh` (now passed `KN_PHASE`) fails unless
+    kn-billing's `/livez` on 8081; the stub's image is distroless and has no healthcheck) before
+    the first fixture. Not `/readyz`: an http module fetches the platform's keys on its first
+    call, so `/readyz` answers 503 until then (spec p4/10 C8). Gate run 43631074481 stopped in
+    `up --wait` on the installed kn-billing's `/readyz` healthcheck, which now reads `/livez` too.
+    After `stack-origin.sh` (now passed `KN_PHASE`), it fails unless
     `edge.isolated-ui.origin` reads back as `module-ui.localhost` on the origin's scheme and port.
   - `env.sh kn-modules` also exports `KN_BILLING_URL=http://kn-billing:8080` and `PORTAL_TOKEN`.
   - Tests, against §6's names: C7 `acceptance/gate/test/conformance.test.mjs` (13 cases); C8
