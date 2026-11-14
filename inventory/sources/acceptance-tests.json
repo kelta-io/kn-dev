@@ -347,9 +347,20 @@
     "tags": []
   },
   {
+    "id": "kn-dev:acceptance/auth/tests/connected-apps.spec.ts",
+    "file": "acceptance/auth/README.md",
+    "line": 81,
+    "suite": "acceptance/auth",
+    "rows": [
+      "core.identity-data.connected-apps",
+      "identity.connected-app-oauth"
+    ],
+    "tags": []
+  },
+  {
     "id": "kn-dev:acceptance/auth/tests/delegated-tokens.spec.ts",
     "file": "acceptance/auth/README.md",
-    "line": 71,
+    "line": 80,
     "suite": "acceptance/auth",
     "rows": [],
     "tags": []
@@ -357,7 +368,7 @@
   {
     "id": "kn-dev:acceptance/auth/tests/password-policy.spec.ts",
     "file": "acceptance/auth/README.md",
-    "line": 68,
+    "line": 77,
     "suite": "acceptance/auth",
     "rows": [
       "core.identity-data.password-policy"
@@ -367,7 +378,7 @@
   {
     "id": "kn-dev:acceptance/auth/tests/sign-in-methods.spec.ts",
     "file": "acceptance/auth/README.md",
-    "line": 69,
+    "line": 78,
     "suite": "acceptance/auth",
     "rows": [
       "identity.password-login"
@@ -377,7 +388,7 @@
   {
     "id": "kn-dev:acceptance/auth/tests/sign-in-pages.spec.ts",
     "file": "acceptance/auth/README.md",
-    "line": 70,
+    "line": 79,
     "suite": "acceptance/auth",
     "rows": [
       "identity.password-login"
@@ -657,7 +668,8 @@
     "line": 140,
     "suite": "acceptance/automation",
     "rows": [
-      "core.flows.log-retention"
+      "core.flows.log-retention",
+      "identity.authorization-retention"
     ],
     "tags": []
   },
