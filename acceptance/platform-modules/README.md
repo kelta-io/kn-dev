@@ -6,20 +6,33 @@ the CLI's API-level cases. Kelta Next only. Every case is declared with `forSlic
 (`support/slices.ts`, a re-export of `../support/slices.ts`), so it is tagged `@p5-NN` and skips
 until the stack under test has built that slice.
 
-**Status (2026-11-14):** new with spec p5/17 (draft); slice p5/19's cases were written with its
-spec. No slice is built and no case has run. The suite is in no gate list: slice p5/23 adds it to
+**Status (2026-11-14):** new with spec p5/17 (draft); slices p5/12's and p5/19's cases were
+written with their specs. No slice is built and no case has run. The suite is in no gate list: slice p5/23 adds it to
 `acceptance/gate/p5.yaml`, so no earlier gate's `cases:` count changes.
 
 | File | Spec |
 |---|---|
 | `tests/observability.spec.ts` | p5/17: the request log, the request detail and the logs; tenant isolation of every telemetry read; the backends' `503`; four browser cases (35 cases) |
+| `tests/tenant-relay.spec.ts` | [p5/12](../../specs/p5/12-tenant-mail-relay.md) §6: the relay settings and login, which relay carries a tenant's mail, its failure codes, the login test (19 cases) |
+| `tests/tenant-relay-ui.spec.ts` | p5/12: the relay page and its test send, in a browser (2 cases) |
 | `tests/cli.spec.ts` | [p5/19](../../specs/p5/19-kn-cli-foundation.md) §6: sign-in, profiles, the credential store, refresh, sign-out, the `api` command, the served binaries and self-update (32 cases) |
 
 ## Environment
 
 As [`support/api.ts`](support/api.ts) documents: `API_BASE_URL` and `API_TOKEN` (a tenant A admin
-without the platform-admin grant), optionally `MEMBER_TOKEN`, and `KN_PHASE` / `KN_SLICES`
-(`support/slices.ts`).
+without the platform-admin grant), optionally `MEMBER_TOKEN` and `API_PAT` (that admin's PAT; the PAT cases skip without it), and
+`KN_PHASE` / `KN_SLICES` (`support/slices.ts`).
+
+The tenant relay cases (spec p5/12) also read, as [`support/relay.ts`](support/relay.ts)
+documents:
+
+- `RELAY_TENANT_BASE_URL` and `RELAY_TENANT_TOKEN`: a tenant no other case writes (the gate's
+  `gate-relay`, bootstrapped by `../gate/fixtures.sh` from `KN_PHASE=5`) and its admin. The cases
+  set and clear its relay settings in order, and clear them at the end.
+- `MAILPIT_URL`: the platform relay's Mailpit API. `RELAY_MAILPIT_URL`: the relay stand-in's
+  (`mailpit-relay`, spec p5/12 → The relay stand-in), with `RELAY_USERNAME` and `RELAY_PASSWORD`,
+  its test-only login, and optionally `RELAY_HOST`, `RELAY_PORT`, `RELAY_BLOCKED_HOST` and
+  `MAIL_TIMEOUT_MS`. A case fails without a required variable, never skips.
 
 The observability cases (spec p5/17) also read, as
 [`support/observability.ts`](support/observability.ts) documents:
@@ -51,8 +64,8 @@ to `127.0.0.1:<port>` must reach the CLI on the same machine. Each case uses its
 directory with `KN_CREDENTIAL_STORE=file`; no case touches your own `kelta` profiles. Every token the
 CLI stores and every PAT a case mints is registered with the run's secret inventory too.
 
-**Run secrets (spec p3/16 C2).** Every bearer token, the sign-in password and the observability
-cases' query-string canary are registered with the gate run's secret inventory through
+**Run secrets (spec p3/16 C2).** Every bearer token, the sign-in password, the relay login's password
+and the observability cases' query-string canary are registered with the gate run's secret inventory through
 [`support/run-secrets.ts`](support/run-secrets.ts), so the gate's scan finds any of them in the
 run's retained output.
 
@@ -73,3 +86,5 @@ reads this table as `kn-dev:acceptance/platform-modules/<test>`.
 |---|---|
 | `tests/observability.spec.ts` | `observability.request-log`, `observability.log-viewer`, `observability.platform-telemetry` |
 | `tests/cli.spec.ts` | `cli.auth-profiles`, `cli.distribution` |
+| `tests/tenant-relay.spec.ts` | `notify.tenant-email-settings` |
+| `tests/tenant-relay-ui.spec.ts` | `notify.tenant-email-settings` |
