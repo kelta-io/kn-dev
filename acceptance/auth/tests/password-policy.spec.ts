@@ -6,9 +6,9 @@
 import { expect, test, type APIRequestContext } from '@playwright/test';
 import {
   adminForMutation, as, attemptSignIn, attributesOf, auditEntry, call, changePassword, clearTenantSetting,
-  createUser, dataOf, errorCodes, errorDetails, formWith, isRecord, issuerCommand, newPassword, platformForMutation,
-  putTenantSetting, readSetting, retireUser, show, signIn, unknownId, userWithPassword, withBrowser,
-  withTenantSettings, type ApiClient, type Form,
+  createTenantSetting, createUser, dataOf, errorCodes, errorDetails, formWith, isRecord, issuerCommand, issuerOf, newPassword,
+  platformForMutation, putTenantSetting, readSetting, relatedId, retireUser, show, signIn, unknownId,
+  userWithPassword, whoAmI, withBrowser, withTenantSettings, type ApiClient, type Form,
 } from '../support/auth';
 import { registerRunSecret } from '../../support/run-secrets.mjs';
 import { forSlice } from '../support/slices';
@@ -16,6 +16,7 @@ import { forSlice } from '../support/slices';
 const DEPTH = 'identity.password.history-depth';
 const MAX_AGE = 'identity.password.max-age-days';
 const CLASSES = 'identity.password.required-character-classes';
+const REFUSAL_LIMIT = 'identity.password.history-refusal-limit';
 const THRESHOLD = 'identity.password.lockout-threshold';
 const REUSED = 'Password was recently used';
 const SIGN_IN_FAILURE = 'Invalid email or password. Please try again.';
@@ -66,7 +67,7 @@ test.describe('P5.04 the policy settings', forSlice('p5/04'), () => {
   test('the new policy settings have their defaults and take a tenant value', async ({ request }) => {
     const api = adminForMutation();
     // R2, C3: the defaults of a tenant that set nothing
-    for (const [key, value] of [[DEPTH, 3], [MAX_AGE, 0], [CLASSES, []]] as const) {
+    for (const [key, value] of [[DEPTH, 3], [REFUSAL_LIMIT, 5], [MAX_AGE, 0], [CLASSES, []]] as const) {
       await clearTenantSetting(request, api, key);
       const read = await readSetting(request, api, key);
       expect(read.status, show(read)).toBe(200);
@@ -83,13 +84,13 @@ test.describe('P5.04 the policy settings', forSlice('p5/04'), () => {
   test('a value out of bounds is refused and the stored value stays', async ({ request }) => {
     const api = adminForMutation();
     await withTenantSettings(request, api, { [DEPTH]: 4 }, async () => {
-      // R12, C3: depth 0–24, age 0–3650, classes from the four names, each once
+      // R12, C3: depth 1–24, refusal limit 3–20, age 0–3650, classes from the four names, each once
       for (const [key, value] of [
-        [DEPTH, 25], [DEPTH, -1], [MAX_AGE, 3651], [CLASSES, ['emoji']], [CLASSES, ['digit', 'digit']],
+        [DEPTH, 25], [DEPTH, 0], [REFUSAL_LIMIT, 2], [REFUSAL_LIMIT, 21], [MAX_AGE, 3651], [MAX_AGE, -1],
+        [CLASSES, ['emoji']], [CLASSES, ['digit', 'digit']],
       ] as const) {
         const refused = await putTenantSetting(request, api, key, value);
-        expect(refused.status, `${key} = ${JSON.stringify(value)}: ${show(refused)}`).toBeGreaterThanOrEqual(400);
-        expect(refused.status).toBeLessThan(500);
+        expect(refused.status, `${key} = ${JSON.stringify(value)}: ${show(refused)}`).toBe(400);
       }
       expect(attributesOf(await readSetting(request, api, DEPTH)).value, 'nothing of a refused write is stored').toBe(4);
     });
@@ -100,9 +101,10 @@ test.describe('P5.04 the policy settings', forSlice('p5/04'), () => {
     const member = await userWithPassword(playwright, request, api);
     try {
       const token = await withBrowser(playwright, (browser) => signIn(browser, member.email, member.password));
-      // R1: a Standard User holds no MANAGE_USERS
-      const refused = await putTenantSetting(request, as(api, token, 'member'), DEPTH, 10);
+      // R1: a Standard User holds no MANAGE_USERS; the write goes straight to the API, no lookup first
+      const refused = await createTenantSetting(request, as(api, token, 'member'), DEPTH, 10);
       expect(refused.status, show(refused)).toBe(403);
+      expect(errorCodes(refused)).toContain('FORBIDDEN');
     } finally {
       await retireUser(request, api, member.id);
     }
@@ -253,8 +255,11 @@ test.describe('P5.04 the admin unlock', forSlice('p5/04'), () => {
         });
         // C14: the unlock is audited, with the admin as actor
         const entry = await auditEntry(request, api, 'account.unlocked', user.id);
-        expect(entry.actorType).toBe('user');
-        expect(isRecord(entry.details) ? entry.details.wasLocked : undefined).toBe(true);
+        const attributes = isRecord(entry.attributes) ? entry.attributes : {};
+        expect(attributes.actorType).toBe('user');
+        expect(relatedId(entry, 'actor')).toBe((await whoAmI(request, api)).userId);
+        expect(relatedId(entry, 'user')).toBe(user.id);
+        expect(isRecord(attributes.details) ? attributes.details.wasLocked : undefined).toBe(true);
       } finally {
         await retireUser(request, api, user.id);
       }
@@ -278,16 +283,47 @@ test.describe('P5.04 the admin unlock', forSlice('p5/04'), () => {
     const unknown = await unlock(request, api, { userId: unknownId() });
     expect(unknown.status, show(unknown)).toBe(404);
     expect(errorCodes(unknown)).toContain('NOT_FOUND');
-    // R10: a user of another tenant is not found in the caller's tenant
-    const operator = platformForMutation();
-    const slug = `acc-p504-${Date.now().toString(36)}`;
-    const tenant = await call(request, operator, 'POST', '/api/admin/tenants', {
-      data: { type: 'tenants', attributes: { slug, name: `Acceptance ${slug}`, adminEmail: `${slug}@example.com` } },
-    });
-    expect(tenant.status, show(tenant)).toBe(201);
-    const meta = isRecord(tenant.body.meta) ? tenant.body.meta : {};
-    const foreign = await unlock(request, api, { userId: String(meta.adminUserId) });
+    // R10: a user of another tenant (the platform admin, in its own tenant) is not found in the caller's
+    const operator = await whoAmI(request, platformForMutation());
+    test.skip(operator.tenantId === (await whoAmI(request, api)).tenantId, 'needs the platform admin outside tenant A');
+    const foreign = await unlock(request, api, { userId: operator.userId });
     expect(foreign.status, show(foreign)).toBe(404);
+  });
+
+  test('a platform admin unlocks a user of another tenant with tenantId', async ({ playwright, request }) => {
+    const api = adminForMutation();
+    const operatorApi = platformForMutation();
+    const tenantA = (await whoAmI(request, api)).tenantId;
+    test.skip((await whoAmI(request, operatorApi)).tenantId === tenantA, 'needs the platform admin outside tenant A');
+    await withTenantSettings(request, api, { [THRESHOLD]: 3 }, async () => {
+      const user = await userWithPassword(playwright, request, api);
+      try {
+        await lock(playwright, user.email, user.password, 3);
+        // C10: spec p2/17 R1's cross-tenant rule: an effective platform admin names the tenant
+        const unlocked = await unlock(request, operatorApi, { userId: user.id, tenantId: tenantA });
+        expect(unlocked.status, show(unlocked)).toBe(201);
+        expect(attributesOf(unlocked).wasLocked).toBe(true);
+        const entry = await auditEntry(request, api, 'account.unlocked', user.id);
+        expect(isRecord(entry.attributes) ? entry.attributes.actorType : undefined).toBe('platform-admin');
+      } finally {
+        await retireUser(request, api, user.id);
+      }
+    });
+  });
+
+  test('an unlock with the wrong type answers 409 and an extra attribute 400', async ({ request }) => {
+    const api = adminForMutation();
+    const wrongType = await call(request, api, 'POST', `${issuerOf(api)}/account-unlocks`, {
+      data: { type: 'admin-password-resets', attributes: { userId: unknownId() } },
+    });
+    expect(wrongType.status, show(wrongType)).toBe(409);
+    expect(errorCodes(wrongType)).toContain('TYPE_CONFLICT');
+    // C10: no attribute but userId and tenantId is accepted
+    const extra = await unlock(request, api, { userId: unknownId(), resetPassword: true });
+    expect(extra.status, show(extra)).toBe(400);
+    expect(errorCodes(extra)).toContain('INVALID_PAYLOAD');
+    const malformed = await unlock(request, api, { userId: 'not-a-uuid' });
+    expect(malformed.status, show(malformed)).toBe(400);
   });
 
   test('an unlock without a caller is 401, and without MANAGE_USERS 403', async ({ playwright, request }) => {

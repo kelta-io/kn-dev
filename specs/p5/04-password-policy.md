@@ -1,6 +1,7 @@
 # P5.04 — Password policy, history and lockout
 
-> **Status:** ⚪ Draft (extractor, 2026-11-14). Waiting for Craig's review and the reviewer bot.
+> **Status:** ⚪ Draft (extractor, 2026-11-14). The reviewer bot's 19 findings are dispositioned in
+> §9. Waiting for Craig's review.
 > Security slice (README → Security slices): the code PRs touch kn-identity (rule 10) and kn-core's
 > metadata; they need Craig's review and never auto-merge (Phase 5 Decisions, Q5).
 > **Repos:** kn-identity, kn-core, kn-protocol, kn-dev · **Extractor session:** this PR ·
@@ -23,7 +24,7 @@ the lockout counters as `identity.password.*` settings, spec p1/09b the password
 forced change at sign-in, and spec p2/17 the admin reset, the lock notice mail and the per-user lock
 order. This slice adds:
 
-- three settings (history depth, maximum age, required character classes);
+- four settings (history depth, the history-refusal limit, maximum age, required character classes);
 - the password history table in schema `identity`;
 - the expiry check at sign-in;
 - the admin unlock command, `POST I/account-unlocks`;
@@ -42,7 +43,7 @@ class required, history 5, threshold 5, maximum age 90 days. Eight requests in 3
 | Term | Meaning |
 |---|---|
 | `I` | The tenant issuer, `<issuer base>/<slug>` (spec p1/09a). |
-| policy keys | The settings of category `password-policy` (C2): the six of spec p1/09a and the three of this slice. |
+| policy keys | The settings of category `password-policy` (C2): the six of spec p1/09a and the four of this slice. |
 | credential | A row of `identity.password_credential` (spec p1/09a). |
 | history entry | A row of `identity.password_history` (C5): the hash of a password the user had before. |
 | replace | Any write that gives an existing credential a new password hash. A rehash (spec p1/09a) is not a replace. |
@@ -73,7 +74,7 @@ class required, history 5, threshold 5, maximum age 90 days. Eight requests in 3
 |---|---|---|---|
 | C1 | The policy is the `identity.password.*` settings, not a table and its own API | yes | Rule 1; Phase 5 README design call 1 |
 | C2 | The policy keys get the category `password-policy` | admins: the page groups them | One page reads one category |
-| C3 | Three new settings: history depth, maximum age, required character classes | yes | R4, R5, R8 |
+| C3 | Four new settings: history depth, history-refusal limit, maximum age, required character classes | yes | R4, R5, R8 |
 | C4 | Today's minimum length 8 becomes spec p1/09a's floor 12 (default 15) | yes | Spec p1/09a C32, ASVS 5.0 L2 |
 | C5 | Password history is a table in schema `identity`, written when a password is replaced | no | Phase 5 README design call 1: operational state stays in identity |
 | C6 | The history check runs on every set, after the other rules | yes | R5, R6 |
@@ -112,7 +113,7 @@ These keys get `category: "password-policy"`:
 
 - spec p1/09a's `identity.password.min-length`, `max-length`, `dictionary-check`,
   `personal-data-check`, `lockout-threshold` and `lockout-duration-seconds`;
-- this slice's three (C3).
+- this slice's four (C3).
 
 Their category is `identity` today. `identity.password.argon2`, `hash-queue` and `hash-workers`
 stay `identity`: they are platform-only (scope P, exposure `platform`) and not tenant policy.
@@ -124,19 +125,22 @@ Owner `module:kn-identity`, category `password-policy`, scopes P T N, exposure `
 
 | Key | Type, bounds | Default | Read by |
 |---|---|---|---|
-| `identity.password.history-depth` | integer 0–24 | 3 (today's default) | every set (C6) |
+| `identity.password.history-depth` | integer 1–24 | 3 (today's default) | every set (C6) |
+| `identity.password.history-refusal-limit` | integer 3–20 | 5 | every set (C6): history refusals per credential per hour |
 | `identity.password.max-age-days` | integer 0–3650; 0 means no maximum | 0 (today's `null`) | sign-in (C7) |
 | `identity.password.required-character-classes` | array of unique strings, each `uppercase`, `lowercase`, `digit` or `symbol` | `[]` | every set (C9) |
 
 - **Depth counts the current password**, as today (R5): with depth N the new password must differ
-  from the current one and from the N − 1 before it. Spec p1/09b's rule "new equals current is
-  refused" holds at every depth, so 0 and 1 both mean "not the current one". 24 is the largest
-  history a common directory policy keeps.
+  from the current one and from the N − 1 before it. Depth 1 is spec p1/09b's rule alone ("new
+  equals current is refused"); there is no depth 0, since that rule always holds (review finding
+  12). 24 is the largest history a common directory policy keeps.
 - **Labels** (the page shows them): "Password history", "Passwords a user may not reuse, the
   current one included."; "Maximum password age", "Days until a password must be changed; 0
-  never."; "Required character classes", "Each new password needs one character of each class."
+  never."; "Required character classes", "Each new password needs one character of each class.";
+  "History refusal limit", "Reused-password refusals per hour before changes wait."
 - The descriptions of `max-age-days` and `required-character-classes` add "NIST SP 800-63B and
-  OWASP ASVS advise against this." (Q1).
+  OWASP ASVS advise against this." (Q1). `required-character-classes` adds "Letters without case,
+  such as CJK, count toward neither uppercase nor lowercase." (C9).
 
 ### C4. The minimum length
 
@@ -168,18 +172,32 @@ the parity report.
   spec p2/17's `ADMIN_RESET` link, and spec p5/03's reset link when it lands. A claim link of
   purpose `FIRST_PASSWORD` and `kn bootstrap` set a first password: there is no hash to keep.
 - A rehash (spec p1/09a) and a failure count are not replaces: they write no entry.
-- `kn bootstrap --reset-admin-credential` removes the credential and keeps the history, so the
-  next first password is still checked (C6).
-- A lower depth prunes at the user's next replace. The check (C6) reads only the newest `depth − 1`
-  entries, so a lower depth applies at once.
+- `kn bootstrap --reset-admin-credential` removes the credential: in the same transaction it
+  inserts the removed hash as an entry and keeps the others, so the next first password is checked
+  against it too (C6; review finding 8).
+- **A lower depth** applies at once: the check (C6) reads only the newest `depth − 1` entries.
+  The surplus rows are also deleted at once (review finding 9): the settings `ConfigChanged`
+  handler that sees a tenant's effective depth drop enqueues a prune of that tenant, which runs in
+  one `TenantTx` of the tenant and deletes every user's entries beyond the newest `depth − 1`. A
+  platform or tier change enqueues one per affected tenant. The handler itself only enqueues
+  (rule 3 is about the registry; the prune is ordinary tenant work).
+- **Retention.** A deactivated user keeps their entries (a reactivated user is still checked).
+  Entries go only by a prune, or with the user row, which `ON DELETE RESTRICT` makes the same rule
+  as the credential's.
+- **Migration** (Phase 7, `kn-migrate-from-kelta`; review finding 10): today's
+  `user_credential.password_changed_at` becomes `password_set_at` (a 90-day policy keeps its
+  clock; no mass expiry or reset at cutover), and today's `password_history` rows become entries
+  with their `created_at` as `replaced_at`. Recorded for the migration spec's inputs.
 - No API reads the table. It is never in an export, a log or an audit entry.
 - Spec p1/09a's equal-work rules do not apply to the history: it is read only after the user has
   proved a password (C6).
 
 ### C6. The history check
 
-Every set checks the new password, in this order, all within spec p1/09a's hashing pool and its
-queue (`503` with `Retry-After: 1` when full):
+Every set checks the new password, in this order, within spec p1/09a's hashing pool and its
+queue (`503` with `Retry-After: 1` when full). Each hash the check computes takes one queue unit:
+a set that reads 23 entries asks for 25 units at once and answers `503` when they are not free
+(review finding 2):
 
 1. spec p1/09a's rules (length, dictionary, personal data) and C9's classes; any failure answers
    every failed rule's message, and the history is not read;
@@ -187,15 +205,28 @@ queue (`503` with `Retry-After: 1` when full):
 3. the newest `depth − 1` history entries.
 
 - Step 3 verifies the new password against **every** entry it reads, whatever matched (R6). An
-  `{argon2}` entry is verified with its own stored parameters; a `{bcrypt}` entry like spec
-  p1/09a's verify. Any other value never matches.
+  `{argon2}` entry is verified with its own stored parameters when they are within
+  `identity.password.argon2`'s schema bounds and no larger than the current value's; a `{bcrypt}`
+  entry like spec p1/09a's verify, cost 4–14. Any other value, or parameters outside those bounds,
+  never matches and is never computed (review finding 1).
 - A match in step 2 or 3 answers what spec p1/09b answers for new equals current: detail
   "Password was recently used", pointer `/data/attributes/newPassword` on a JSON:API route, the
   same text on a form. It is the audit entry `password.change-failed` with `reason: policy` (spec
   p2/11) on the change routes.
-- The check runs in the set's `TenantTx`, under the user lock, after the current password is
-  proved where the route asks for it. It hashes at most 24 entries: an attacker must hold the
-  current password, a valid link or a valid ticket to make it work.
+- **No hashing under the user lock** (review finding 1). The set reads, in a short transaction
+  under the user lock, the credential's hash and credential/reset epoch (spec p2/17) and the
+  entries, then commits and releases the lock. It verifies outside any transaction, then takes the
+  user lock again and commits the new credential only when the hash and the epoch are unchanged
+  and no entry newer than those read exists (spec p1/09a's rehash guard, widened). A miss answers
+  spec p1/09b's `409` `CONFLICT` "Your password changed meanwhile. Try again." and counts nothing.
+- **A bound on history refusals** (review finding 2). A refusal by step 2 or 3 adds 1 to the
+  credential's history-refusal count, a KV key `h.<tenantId>.<userId>` in `KN_IDENTITY_PENDING`
+  with a one-hour TTL from its first refusal. At `identity.password.history-refusal-limit`, every
+  further set of that credential answers `429` `TOO_MANY_ATTEMPTS` with `Retry-After` (the key's
+  remaining TTL) before any hash, and a form re-renders "Too many attempts. Try again later.". The
+  count does not touch lockout (`failed_attempts`), so it cannot lock a user out of sign-in. A
+  successful set deletes the key. Without the bound, the holder of the current password, a link or
+  a ticket could test old passwords, often reused elsewhere, without limit.
 - The answer reveals only that the caller's own new password was used before.
 - On a claim link of purpose `FIRST_PASSWORD` the user has no current password: step 2 is skipped,
   and step 3 reads what `--reset-admin-credential` kept (usually nothing).
@@ -233,11 +264,19 @@ Expiry acts at sign-in only, as today:
   the history (C6). Success writes the credential, its history entry, revokes the user's grants and
   purges the user's sessions (reason `password-change`), then finishes the sign-in, as spec p1/09b
   does.
+- **After every other factor** (review finding 5). The expired and the flagged change come after
+  every factor the sign-in still needs. Today a password is the only one. When spec p5/05 adds
+  MFA, its step runs before the change ticket is stored, so a password alone can neither rotate the
+  password, end the real user's sessions nor finish a sign-in. Spec p5/05 inherits this as a rule
+  (its dependencies name p5/04).
 - **Direct login** (`POST I/auth/direct-login`): `403`
   `{"error":"credentials_expired","error_description":"Password must be changed before this account can authenticate"}`,
   the answer spec p1/09b gives a flagged credential. No tokens.
-- **Not a failure.** Neither path counts toward lockout or resets the count. The sign-in writes
-  the audit entry `password.expired` (C14).
+- **Not a failure.** Neither path counts toward lockout or resets the count.
+- **Audit sequence** (review finding 14). The expired sign-in writes `password.expired` only: no
+  `sign-in.succeeded`, no `sign-in.failed`. A completed change then writes `password.changed`
+  (`forced: true`) and `sign-in.succeeded` (`forcedChange: true`), as spec p1/09b's flagged change
+  does. Direct login writes `password.expired` only.
 - A credential that is both flagged and expired shows the expired text.
 
 ### C9. Character classes
@@ -245,7 +284,12 @@ Expiry acts at sign-in only, as today:
 - `uppercase`: a character of Unicode general category `Lu`.
 - `lowercase`: `Ll`.
 - `digit`: `Nd`.
-- `symbol`: any character that is not a letter (`L*`) or a number (`N*`), space included.
+- `symbol`: any character that is not a letter (`L*`) or a number (`N*`), space and combining
+  marks (`M*`) included.
+
+The check reads the exact code points that are hashed: no normalization, as spec p1/09a's rules
+(review finding 11). An NFD "é" is `e` (lowercase) plus a combining mark (symbol). A letter without
+case (`Lo`, `Lm`, `Lt`) counts toward neither `uppercase` nor `lowercase`.
 
 The reference used Java's `Character.isUpperCase` and similar, which match these on the BMP. Each
 missing class is its own message, today's text (`PasswordPolicyService.java:149-161`):
@@ -258,7 +302,9 @@ missing class is its own message, today's text (`PasswordPolicyService.java:149-
 | `symbol` | "Password must contain at least one special character" |
 
 They join spec p1/09a's rule messages: one error object per failed rule on a JSON:API route, the
-messages joined with "; " on a form.
+messages joined with "; " on a form. These texts, and C8's expired notice, are kn-identity's seeded
+defaults as spec p1/09a's rule messages are. When spec p5/02 adds the per-tenant identity messages,
+they become its rows with these texts as the seed (rule 1; review finding 13).
 
 ### C10. The admin unlock
 
@@ -275,12 +321,12 @@ Authorization is spec p2/17 R1's, word for word:
 - a tenant manager needs current `MANAGE_USERS` for the target tenant;
 - a cross-tenant unlock, and an unlock of an effective platform-admin grant holder, need an
   effective platform admin;
-- a signed-in OIDC session is required (C11).
+- the caller is a user's access token from the code flow (C11).
 
 | Case | Answer |
 |---|---|
 | No caller | `401` `UNAUTHORIZED` |
-| A PAT or a service principal's token | `403` `FORBIDDEN`, before the target is looked up |
+| Anything but a user's code-flow access token: a PAT, a service principal's token, a delegated token (an `act` claim, spec p5/01) | `403` `FORBIDDEN`, before the target is looked up |
 | No `MANAGE_USERS`, or another tenant named without platform admin | `403` `FORBIDDEN`, before the target is looked up |
 | A target that is a platform-admin grant holder, by a tenant manager | `403` `FORBIDDEN` |
 | Wrong `data.type` | `409` `TYPE_CONFLICT` (spec p2/40) |
@@ -295,7 +341,10 @@ Success, in one `TenantTx` of the target tenant, under the user lock:
 
 1. read the credential;
 2. `wasLocked` = `locked_until > now()`;
-3. set `failed_attempts = 0`, `locked_until = NULL`;
+3. only when `wasLocked`: set `failed_attempts = 0`, `locked_until = NULL`, and stage the
+   linkless notice `user.account_unlocked(firstName?, unlockedAt)` through spec p2/17's delivery
+   intent, as `user.account_locked` is (purpose `ACCOUNT_UNLOCKED`; a seeded `message-templates`
+   row);
 4. write the audit entry `account.unlocked`;
 5. commit.
 
@@ -304,22 +353,33 @@ The answer is `201` with
 `Cache-Control: no-store`, no `Location` (it has no read URL, like `password-changes`, spec p2/40
 A22).
 
-- An unlock of a user who is not locked succeeds with `wasLocked: false` and still zeroes the
-  count: an admin may clear a count that is about to lock.
+- An unlock of a user who is not locked succeeds with `wasLocked: false` and **changes nothing**
+  (review finding 3): it does not zero a running count, so an admin session, even a stolen one,
+  cannot keep a guessing run below the threshold. An unlock lifts only a lock that the threshold's
+  failures set, so each unlock buys an attacker at most one threshold of guesses, and each one is
+  an audit entry and a mail to the user. No separate per-target unlock limit is added.
 - The status of the user (`ACTIVE` or not) does not matter: the lock is only the credential's.
 - It does not touch `force_change`, `password_set_at`, sessions, grants or links. An expired
   password stays expired.
-- It sends no mail. Today's sends none either.
+- The user is told by mail (step 3). Today's sends no mail; the notice is new, so a user locked
+  out by a guessing run learns that an admin lifted the lock.
 - `kn-identity` keeps the command id only in the answer and the audit entry; nothing reads it back.
 
 ### C11. Unlock refuses a PAT
 
 Lockout caps guessing at 60 attempts an hour per account (spec p1/09a bounds). An unlock lifts the
-cap. A leaked PAT that could unlock could keep a guessing run going forever. So the unlock carries
-the `credential-issuance` tag, which spec p2/01's Cedar rule `pat-no-credential-issuance` refuses for
-a PAT, and spec p2/17's kn-identity check refuses for a service principal. The tag's meaning widens
-from "creates a credential" to "creates a credential or lifts a lock on one" (spec p2/01 Terms,
-updated in this PR's docs).
+cap. A leaked token that could unlock could keep a guessing run going. So:
+
+- The unlock carries the `credential-issuance` route tag. Spec p2/01's Cedar rule
+  `pat-no-credential-issuance` refuses a PAT at core for it.
+- **kn-identity checks an allowlist itself** (review finding 4), on this command and on spec p2/17's
+  two: the bearer is an access token of the tenant issued by the code flow to a user (`sub` a user,
+  `amr` the sign-in's methods, no `act` claim), and nothing else. A PAT, a service principal's
+  `client_credentials` or principal-grant token and a delegated token (spec p5/01) are refused,
+  as is any token kind added later, without a rule naming it. Spec p2/01's denylist stays as defence
+  in depth.
+- The tag's meaning widens from "creates a credential" to "creates a credential or lifts a lock on
+  one" (spec p2/01 Terms, updated with the build).
 
 ### C12. The Unlock record action
 
@@ -380,11 +440,19 @@ log already is.
 
 kn-protocol `schemas/internal/identity-security.v1.schema.json` → `passwordPolicyObservation`
 (the lease kn-identity takes from core before hashing a new password, spec p2/17 annex) gains
-`identity.password.history-depth` and `identity.password.required-character-classes` in `values`
-and `sources`. Its `schemaVersion` becomes 2. kn-identity's reader accepts version 2 only (it
-denies unknown fields today), and core's writer and kn-identity ship together in one coordinated
-release. `identity.password.max-age-days` is read at sign-in from kn-identity's settings view
-(C7), not from this lease.
+`identity.password.history-depth`, `identity.password.history-refusal-limit` and
+`identity.password.required-character-classes` in `values` and `sources`, as `schemaVersion` 2.
+
+The split topology upgrades its services one at a time (review finding 7), so:
+
+- `passwordPolicyRequest` gains `schemaVersion` (absent = 1). Core answers the version asked for,
+  1 or 2; a new core keeps answering 1 to an old kn-identity.
+- kn-core ships first. A new kn-identity asks for 2. An old core refuses the unknown member, and
+  kn-identity then fails closed (`503`) for that set only, never with default values.
+- Version 1 is dropped two releases later, in its own reviewed PR.
+
+`identity.password.max-age-days` is read at sign-in from kn-identity's settings view (C7), not from
+this lease.
 
 ## 4. Not ported
 
@@ -422,6 +490,10 @@ cannot meet a regime that asks for classes or expiry.
 
 ## 6. Test map
 
+One case is not black-box: the reuse refusal of spec p2/17's mailed `ADMIN_RESET` link needs the
+link out of Mailpit, so it is the internal `the_admin_reset_link_refuses_a_history_password`; the
+black-box forced-change case covers the same check on the flagged sign-in.
+
 ### Black-box (`acceptance/auth/tests/password-policy.spec.ts`, `forSlice('p5/04')`)
 
 | Rule | Test |
@@ -433,13 +505,15 @@ cannot meet a regime that asks for classes or expiry.
 | R7, C3 (depth counts the current) | `› the history depth counts the current password` |
 | R5, C6, C8 | `› the forced change refuses a password from the history` |
 | R4, C9 | `› a password without a required class is refused, one message per class` |
-| R8, C7 | `› a password younger than the maximum age signs in` |
+| C7 (smoke only: R8, C7 and C8 are proved by the internal `password::expiry` tests, since no stack moves its clock) | `› a password younger than the maximum age signs in` |
 | R9, R10, C10, C14 | `› an admin unlock lets a locked user sign in again` |
 | C10 | `› unlocking a user who is not locked answers wasLocked false` |
 | R10, C10 | `› an unlock of an unknown user or another tenant's user answers 404` |
 | R1, C10 | `› an unlock without a caller is 401, and without MANAGE_USERS 403` |
 | C11 | `› a PAT cannot unlock` |
 | C10 | `› an unlock of a user with no credential answers 409` |
+| C10 | `› an unlock with the wrong type answers 409 and an extra attribute 400` |
+| C10 | `› a platform admin unlocks a user of another tenant with tenantId` |
 | R13, C2, C12, C13 | `› the policy page and the unlock action are seeded` |
 
 ### Internal (kn-identity unless named)
@@ -450,33 +524,41 @@ cannot meet a regime that asks for classes or expiry.
 | C5 | `password::history::it::a_rehash_and_a_failure_write_no_entry` |
 | C5 | `password::history::it::a_failed_commit_leaves_neither_entry_nor_credential` |
 | C5 | `password::history::it::every_replace_path_writes_an_entry` (change, forced, expired, `ADMIN_RESET`) |
-| C5 | `password::history::it::reset_admin_credential_keeps_the_history` |
+| C5 | `password::history::it::reset_admin_credential_keeps_the_history` (and inserts the removed hash) |
 | C5 | `password::history::it::rls_hides_another_tenants_entries` |
 | C5, rule 5 | `password::history::tests::the_hash_is_a_secret` (no `Serialize`, no `Debug` of the value) |
 | R6, C6 | `password::history::tests::every_entry_is_verified_whatever_matched` (counting verifier) |
 | C6 | `password::history::tests::argon2_and_bcrypt_entries_both_match` |
 | C6 | `password::history::tests::a_lower_depth_applies_before_the_prune` |
 | C6 | `password::history::tests::rule_failures_read_no_history` |
-| C6 | `password::history::it::the_check_uses_the_hashing_queue` (full queue → `503`) |
+| C6 | `password::history::it::the_check_uses_the_hashing_queue` (one unit per hash; too few free → `503`) |
+| C6 | `password::history::tests::out_of_bounds_parameters_never_compute` |
+| C6 | `password::history::it::no_hash_runs_under_the_user_lock` (a sign-in failure of the same user commits while a set verifies) |
+| C6 | `password::history::it::a_concurrent_replace_during_verification_answers_conflict` |
+| C6 | `password::history::it::history_refusals_answer_429_at_the_limit_and_never_lock` |
+| C6 | `password::history::it::the_admin_reset_link_refuses_a_history_password` (spec p2/17's link, not only its forced change) |
+| C5 | `password::history::it::a_lowered_depth_prunes_the_tenant` |
 | C7 | `password::expiry::it::an_expired_password_goes_to_the_change_form` (`password_set_at` moved back in the test database) |
 | C7 | `password::expiry::it::raising_the_maximum_ends_an_expiry_at_once` |
 | C7 | `password::expiry::it::zero_never_expires` |
 | C7 | `password::expiry::tests::the_check_runs_after_every_other_sign_in_check` (a locked, expired user gets the lock failure) |
 | C8 | `password::expiry::it::direct_login_answers_credentials_expired_and_counts_nothing` |
 | C8 | `password::expiry::it::the_expired_change_finishes_the_sign_in` |
-| C8, C14 | `audit::it::an_expired_sign_in_records_password_expired` |
+| C8, C14 | `audit::it::an_expired_sign_in_records_password_expired` (and the change's `password.changed`, `sign-in.succeeded`; no other entry) |
 | C9 | `password::policy::tests::character_classes_follow_unicode_categories` (`É`, `ß`, `٣`, space, emoji) |
 | C9 | `password::policy::tests::each_missing_class_is_one_message` |
 | C10 | `unlock::it::unlock_zeroes_the_count_and_the_lock_under_the_user_lock` |
+| C10 | `unlock::it::unlocking_a_running_count_changes_nothing` |
+| C10 | `delivery::it::an_unlock_stages_the_account_unlocked_notice_once` |
 | C10 | `unlock::it::unlock_touches_no_flag_session_grant_or_link` |
 | C10 | `unlock::it::unlock_of_a_service_user_is_refused` |
 | C10 | `unlock::it::a_tenant_manager_cannot_unlock_a_platform_admin` |
 | C10 | `unlock::it::a_concurrent_failure_and_unlock_serialize` |
 | C10, C14 | `audit::it::an_unlock_records_account_unlocked` |
-| C11 | `unlock::it::a_service_principal_cannot_unlock` |
+| C11 | `commands::tests::only_a_users_code_flow_token_runs_a_command` (PAT, service, principal-grant, delegated `act`, ID token; every command) |
 | C10 | `routes::tests::route_table` (snapshot gains `/{slug}/account-unlocks`) |
-| C16 | `core_client::security::tests::password_policy_v2_reads_depth_and_classes`, `::version_1_is_refused` |
-| C16 | kn-core: `identity_security::tests::password_policy_observation_v2` |
+| C16 | `core_client::security::tests::password_policy_v2_reads_depth_and_classes`, `::an_old_core_fails_closed_never_defaults` |
+| C16 | kn-core: `identity_security::tests::password_policy_observation_answers_the_asked_version` |
 | C2, C3 | kn-core: `metadata::tests::identity_package_policy_keys_are_category_password_policy` |
 | C12, C13 | kn-core: the seeded-rows snapshot (`core.password-policy` view and route, `core.users.unlock`, `core.users.detail` actions) |
 | C12 | kn-shell: `setup/actions/unlock.test.tsx` (confirm, pending, both outcomes, refusal) |
@@ -484,7 +566,7 @@ cannot meet a regime that asks for classes or expiry.
 
 ## 7. Contracts touched
 
-- kn-protocol `modules/kn-identity/package/platform/setting-definitions.json`: three new keys (C3);
+- kn-protocol `modules/kn-identity/package/platform/setting-definitions.json`: four new keys (C3);
   category `password-policy` on six (C2).
 - kn-protocol `openapi/identity/admin.yaml`: `POST /{slug}/account-unlocks`, its `OPTIONS`, and the
   `account-unlocks` resource schema `schemas/identity/account-unlock.v1.schema.json` (C10).
@@ -492,6 +574,8 @@ cannot meet a regime that asks for classes or expiry.
 - kn-protocol `schemas/internal/identity-security.v1.schema.json` and
   `openapi/internal/identity-security.yaml`: `passwordPolicyObservation` version 2 (C16).
 - kn-core `metadata/system/records/event-types.json`: `account.unlocked`, `password.expired` (C14).
+- kn-identity migration: `identity.password_history`, and `ACCOUNT_UNLOCKED` in the delivery
+  intent's purposes; kn-core's seeded `message-templates` row `user.account_unlocked` (C10).
 - kn-core `metadata/system/records/`: `components.json` (`core.users.unlock`), `ui-views.json`
   (`core.password-policy`, `core.users.detail`), `ui-routes.json`, `ui-messages.json` (C12, C13).
   The shell's `catalog/components.json` copy follows (`distribution.py check`).
@@ -508,3 +592,29 @@ cannot meet a regime that asks for classes or expiry.
   when the slice is built and its cases pass.
 - `acceptance/auth/README.md`: the inventory table (done in this PR).
 - This status line, and the row in `specs/p5/README.md`.
+
+## 9. Reviewer bot dispositions
+
+The reviewer bot reviewed 768027b (kn-dev#567). Every finding is accepted; one in part.
+
+| # | Finding | Answer |
+|---|---|---|
+| 1 | Hashing under the user lock | C6: read, release, verify, re-lock and commit under a hash/epoch guard; out-of-bounds parameters never compute |
+| 2 | Amplification, old-password oracle | C6: one queue unit per hash; `identity.password.history-refusal-limit` → `429`, never lockout |
+| 3 | Unlock zeroes a running count | C10: a not-locked unlock changes nothing; the user gets an unlock mail. **In part:** no per-target unlock limit, since each unlock now buys at most one threshold and is audited and mailed |
+| 4 | Denylist lets delegated tokens through | C11: kn-identity's allowlist for every command (code-flow user token, no `act`) |
+| 5 | Expired change bypasses a later MFA | C8: the change follows every factor; p5/05 inherits it |
+| 6 | Member case cannot pass | Test writes directly and asserts `403` |
+| 7 | v2-only breaks rolling upgrades | C16: the caller asks for a version; core first; fail closed, never defaults |
+| 8 | Removed hash not kept | C5 |
+| 9 | Lowered depth keeps hashes | C5: prune enqueued on the change; retention stated |
+| 10 | Migration undefined | C5: `password_changed_at` → `password_set_at`, history rows imported |
+| 11 | Normalization, `M*`, `Lo` | C9, and the setting's description |
+| 12 | Depth 0 ≡ 1 | C3: bounds 1–24 |
+| 13 | Hard-coded English | C9: seeded defaults now, p5/02's message rows later |
+| 14 | Audit sequence | C8 |
+| 15 | Loose bounds assertions | Test asserts `400`, adds `max-age-days = -1` |
+| 16 | Age case proves nothing | §6 relabels it a smoke test; the internal expiry tests carry R8, C7, C8 |
+| 17 | Audit actor unchecked | Test asserts the `actor` relationship is the admin |
+| 18 | Helper restore, sleep, tenant leak | Helpers restore earlier values and poll the effective value before the settle wait; the 404 case uses the platform admin's own user, no new tenant |
+| 19 | Coverage gaps | Black-box: `TYPE_CONFLICT`, extra attribute, cross-tenant unlock; internal: the `ADMIN_RESET` link refusal and the delegated token (§6) |

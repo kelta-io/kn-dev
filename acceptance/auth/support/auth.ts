@@ -208,12 +208,24 @@ export async function readSetting(request: APIRequestContext, api: ApiClient, ke
   return call(request, api, 'GET', `/api/admin/settings/${encodeURIComponent(key)}`);
 }
 
-async function tenantValueId(request: APIRequestContext, api: ApiClient, key: string): Promise<string | null> {
+/** The tenant's stored value row of `key`: its id and value, or null. */
+async function tenantValue(request: APIRequestContext, api: ApiClient, key: string): Promise<{ id: string; value: unknown } | null> {
   const result = await call(request, api, 'GET', `/api/admin/setting-values?filter%5Bkey%5D=${encodeURIComponent(key)}`);
   expect(result.status, show(result)).toBe(200);
   const rows = Array.isArray(result.body.data) ? result.body.data.filter(isRecord) : [];
   const row = rows.find((r) => isRecord(r.attributes) && r.attributes.key === key && r.attributes.scope === 'tenant');
-  return row !== undefined && typeof row.id === 'string' ? row.id : null;
+  return row !== undefined && typeof row.id === 'string' && isRecord(row.attributes) ? { id: row.id, value: row.attributes.value } : null;
+}
+
+async function tenantValueId(request: APIRequestContext, api: ApiClient, key: string): Promise<string | null> {
+  return (await tenantValue(request, api, key))?.id ?? null;
+}
+
+/** `POST /api/admin/setting-values` of a tenant value, with no lookup first. */
+export async function createTenantSetting(request: APIRequestContext, api: ApiClient, key: string, value: unknown): Promise<ApiResult> {
+  return call(request, api, 'POST', '/api/admin/setting-values', {
+    data: { type: 'setting-values', attributes: { key, scope: 'tenant', value } },
+  });
 }
 
 /** Stores the tenant value of `key`: `200` on an update, `201` on a create; a refusal answers its error. */
@@ -229,9 +241,7 @@ export async function putTenantSetting(
       data: { type: 'setting-values', id, attributes: { value } },
     });
   }
-  return call(request, api, 'POST', '/api/admin/setting-values', {
-    data: { type: 'setting-values', attributes: { key, scope: 'tenant', value } },
-  });
+  return createTenantSetting(request, api, key, value);
 }
 
 /** Removes the tenant value of `key`, if any. */
@@ -243,24 +253,46 @@ export async function clearTenantSetting(request: APIRequestContext, api: ApiCli
   }
 }
 
-/** Sets tenant values for the length of `run`, then removes them, whatever happened. */
+/** Waits until core's effective value of `key` equals `value`, then for ConfigChanged to reach kn-identity. */
+async function settled(request: APIRequestContext, api: ApiClient, key: string, value: unknown): Promise<void> {
+  await eventually(`${key} is effective`, async () => {
+    const read = await readSetting(request, api, key);
+    return read.status === 200 && JSON.stringify(attributesOf(read).value) === JSON.stringify(value);
+  });
+}
+
+/**
+ * Sets tenant values for the length of `run`, then puts back what was stored before (or removes
+ * the value when none was), whatever happened.
+ */
 export async function withTenantSettings(
   request: APIRequestContext,
   api: ApiClient,
   values: Record<string, unknown>,
   run: () => Promise<void>,
 ): Promise<void> {
+  const before = new Map<string, { id: string; value: unknown } | null>();
+  for (const key of Object.keys(values)) {
+    before.set(key, await tenantValue(request, api, key));
+  }
   try {
     for (const [key, value] of Object.entries(values)) {
       const stored = await putTenantSetting(request, api, key, value);
       expect([200, 201], `${key}: ${show(stored)}`).toContain(stored.status);
+      await settled(request, api, key, value);
     }
-    // ConfigChanged reaches every replica (rule 3)
+    // kn-identity reads the policy from its own settings view, fed by ConfigChanged (rule 3):
+    // core's effective value does not prove it arrived there, so give it the settle time too.
     await new Promise((resolve) => setTimeout(resolve, SETTLE_MS));
     await run();
   } finally {
-    for (const key of Object.keys(values)) {
-      await clearTenantSetting(request, api, key);
+    for (const [key, earlier] of before) {
+      if (earlier === null) {
+        await clearTenantSetting(request, api, key);
+      } else {
+        const restored = await putTenantSetting(request, api, key, earlier.value);
+        expect([200, 201], `${key} restored: ${show(restored)}`).toContain(restored.status);
+      }
     }
   }
 }
@@ -544,7 +576,7 @@ export async function changePassword(
 // The audit log (spec p2/11)
 // ---------------------------------------------------------------------------------------------
 
-/** The newest audit entry named `name` about `userId`, waiting until it is readable. */
+/** The newest audit entry (the whole resource) named `name` about `userId`, waiting until it is readable. */
 export async function auditEntry(
   request: APIRequestContext,
   api: ApiClient,
@@ -560,8 +592,15 @@ export async function auditEntry(
     found = rows[0] ?? null;
     return found !== null;
   });
-  const row = found as Record<string, unknown> | null;
-  return row !== null && isRecord(row.attributes) ? row.attributes : {};
+  return (found as Record<string, unknown> | null) ?? {};
+}
+
+/** The id of a to-one relationship of a resource, or null. */
+export function relatedId(resource: Record<string, unknown>, name: string): string | null {
+  const relationships = isRecord(resource.relationships) ? resource.relationships : {};
+  const relationship = relationships[name];
+  const data = isRecord(relationship) ? relationship.data : null;
+  return isRecord(data) && typeof data.id === 'string' ? data.id : null;
 }
 
 /** A random UUIDv4: no row has it. */
