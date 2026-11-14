@@ -4576,7 +4576,7 @@
   notes: |
     finding: `/email-settings` has no setup-hub entry.
     planned: slice p5/12
-    Spec p5/12 drafted 2026-11-14 (specs/p5/12-tenant-mail-relay.md): five tenant settings, the `notify.relay` read capability, kn-egress TCP, the seeded page `kn-notify.email-relay`. 3 of 31 tenants use a relay today, all SES SMTP on 587 with STARTTLS.
+    Spec p5/12 reviewed 2026-11-14 (Craig: "i will accept your recommendations"; the tenant's admin sets the relay, any public host on an allowed port) (specs/p5/12-tenant-mail-relay.md): five tenant settings, the `notify.relay` read capability, kn-egress TCP, the seeded page `kn-notify.email-relay`. 3 of 31 tenants use a relay today, all SES SMTP on 587 with STARTTLS.
 
 - id: notify.email-templates
   name: "Email templates with tenant overrides"

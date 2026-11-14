@@ -1,12 +1,12 @@
 # P5.12 — Tenant mail relay
 
-> **Status:** ⚪ Draft (2026-11-14). Craig reviews this spec (README → Decisions, Q5); the Phase 4
-> auto-approve exception does not cover it. Not in the README's list of security slices, but its
+> **Status:** 🟡 Spec reviewed (Craig, 2026-11-14: "i will accept your recommendations"; drafted
+> 2026-11-14). Q1 and Q2 are decided as recommended (§5 → Decisions). Not in the README's list of security slices, but its
 > code PRs touch security paths, so the reviewer bot reads this spec first and each code PR names
 > the paths it touches: kn-notify's SMTP authentication (rule 10), kn-core's vault capabilities
 > (`crates/core-vault/`, `crates/kn-core/src/vault/`: the new capability `notify.relay`, C7) and
 > kn-sdk-rust `crates/kn-egress` (its new TCP connector, C6). Builds wait for the Phase 4 gate
-> (README → Order and waves, wave 1).
+> (README → Order and waves, wave 1). Reviewer bot: requested on kelta-io/kn-dev#568.
 > **Repos:** kn-notify (the settings, delivery through the tenant relay, the tenant-scope
 > `smtp-login` test, the template, the page rows), kn-core (the `notify.relay` capability, the
 > tenant-scope credential test call, the block's descriptor), kn-sdk-rust (`kn-egress` TCP
@@ -148,6 +148,15 @@ For Craig. Each with the extractor's recommendation.
   **Recommendation: any public host on an allowed port**, with the port list as the operator's
   knob. The egress guard already blocks private addresses, and a tenant's own relay authenticates
   the tenant's own mail.
+
+### Decisions
+
+Craig, 2026-11-14: "i will accept your recommendations".
+
+- **Q1. The tenant's own admin sets the tenant's relay**, through `MANAGE_EMAIL_RELAY` granted to
+  System Administrator (C15).
+- **Q2. A tenant may use any public relay host** on a port in `notify.relay.allowed-ports` (C5).
+  There is no operator list of relay hosts.
 
 ### Design calls (recommended; the reviewer may overturn)
 
