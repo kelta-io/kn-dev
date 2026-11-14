@@ -78,6 +78,7 @@ case "$suite" in
     esac ;;
   settings-propagation) [[ -z "$script" || "$script" == settings-propagation.sh ]] || usage ;;
   edge-lifecycle) [[ -z "$script" || "$script" == edge-lifecycle.sh ]] || usage ;;
+  kn-conformance) [[ -z "$script" || "$script" == conformance.sh ]] || usage ;;
   *) printf 'env: no mapping for suite "%s"\n' "$suite" >&2; exit 2 ;;
 esac
 ((known == 0)) || exit 0
@@ -299,17 +300,24 @@ case "$suite" in
     # member, tenant B and the platform admin; the browser sign-ins of slices p4/08, p4/09 and
     # p4/14; the module fixture's origin, which the runner container serves on the stack's
     # network as `module-fixture` (gate.sh), and the conformance stub's own address (spec p4/10
-    # C35). MODULE_ISSUER keeps its default, API_BASE_URL's origin plus /api/modules.
+    # C35) and kn-billing's (spec p4/12 C25), the upstreams of the fixture's proxy; the PORTAL user
+    # the billing portal case reads with. MODULE_ISSUER keeps its default, API_BASE_URL's origin
+    # plus /api/modules.
     export API_BASE_URL="$A_BASE" OIDC_ISSUER="$GATE_A_ISSUER" CORS_ORIGIN="$GATE_CORS_ORIGIN"
     probe_common
-    admin_a; member; tenant_b; platform
+    admin_a; member; tenant_b; platform; portal
     export UI_BASE_URL="$ORIGIN" UI_TENANT_SLUG="$GATE_TENANT_A" UI_SECURE_ORIGINS=1
     export UI_USERNAME="$GATE_A_USERNAME" UI_PASSWORD="$GATE_A_PASSWORD"
     export UI_MEMBER_USERNAME="$GATE_MEMBER_USERNAME" UI_MEMBER_PASSWORD="$GATE_MEMBER_PASSWORD"
     export UI_PLATFORM_TENANT_SLUG="$GATE_PLATFORM_SLUG"
     export UI_PLATFORM_USERNAME="$GATE_PLATFORM_USERNAME" UI_PLATFORM_PASSWORD="$GATE_PLATFORM_PASSWORD"
     export MODULE_FIXTURE_ORIGIN=https://module-fixture:8443
-    export CONFORMANCE_STUB_URL=http://kn-module-stub:8080 ;;
+    export CONFORMANCE_STUB_URL=http://kn-module-stub:8080 KN_BILLING_URL=http://kn-billing:8080 ;;
+  kn-conformance)
+    # acceptance/modules/conformance.sh (spec p4/15 C7): the gate's compose command, through which
+    # it runs the kit, and the secret inventory its input fixtures' secrets are registered in. It
+    # needs no fixture user: the kit plays the platform.
+    export COMPOSE="$GATE_COMPOSE" REGISTER_SECRET="$HERE/register-secret.mjs" ;;
   kn-authz | kn-authz-runtime)
     export API_BASE_URL="$A_BASE" OIDC_ISSUER_BASE="$GATE_ISSUER_BASE" ALLOW_MUTATION=1
     admin_a; platform; tenant_b

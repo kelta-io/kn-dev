@@ -217,6 +217,48 @@ npx playwright test --list           # the cases and their tags
 npx playwright test                  # against a Phase 4 test stack, with the variables above
 ```
 
+The module services run beside a Phase 4 test stack from `compose/modules.yaml`
+([`.claude/docs/stacks.md`](../../.claude/docs/stacks.md) → The module services): add
+`--profile modules` to the stack's `up` for `stripe-mock`, kn-billing (`KN_BILLING_URL`
+`http://localhost:${KN_DEV_BILLING_PORT:-8091}`) and the conformance stub (`CONFORMANCE_STUB_URL`
+`http://localhost:${KN_DEV_STUB_PORT:-8092}`). A split stack sets
+`KN_DEV_MODULES_PLATFORM_ORIGIN=http://app.localhost:8080` and `KN_DEV_MODULES_EDGE_URL=http://kn-edge:8080`
+first. In the gate both run by digest and `acceptance/gate/env.sh kn-modules` sets both URLs.
+
+## Conformance (spec p4/15 C7)
+
+`conformance.sh` runs kn-sdk-rust's conformance kit (`kn-conformance`) against each module target
+and prints one `PASS` line per check that passes as its target expects. The kit plays the platform:
+it signs every call with keys it makes for that run. So each target is a module started to trust
+the kit (compose profile `conformance`), never one the stack installed. Each target is one
+`docker compose run --rm --use-aliases kn-conformance run …` (profile `kit`), on the stack's
+network as `kn-conformance`, with the module's input fixtures on stdin.
+
+| Target | Module | Inputs | Expected (`conformance/<target>.json`) |
+|---|---|---|---|
+| `conformance-stub` | `kn-module-stub-conformance`, main version | `conformance/inputs/conformance-stub.json` (kn-sdk-rust's `crates/kn-module-stub/kn-conformance.json`) | 54 pass; `version.ui`, `version.wasm-components` skip |
+| `conformance-stub-wasm` | the same stub's wasm-only version (`/wasm/kn-module.json`) | none | 4 pass; every call check and the version checks of what it lacks skip |
+| `kn-billing` | `kn-billing-conformance` | `conformance/inputs/kn-billing.json` (kn-billing's own `kn-conformance.json`) | 48 pass; the UI, wasm, action, SSE and WebSocket checks skip |
+
+A declared skip prints an `INFO` line, which is no case. Anything else fails: a check that fails
+or errors, an unknown status, a skip the file does not declare, a declared skip that ran, an
+expected check the kit did not report, or one the file does not list. The gate list's count is the
+sum of the targets' passes (106). Before the first target, every secret string of the input
+fixtures is registered in the run's secret inventory (`REGISTER_SECRET`), so a leak of one in a log
+fails the run. A kit, stub or kn-billing release that adds or changes a check updates the expected
+file and the count in the same PR. `acceptance/gate/test/conformance.test.mjs` runs the script
+against a stubbed kit.
+
+```bash
+# against a local Phase 4 test stack, from the repo root: start the two targets, then run the probe
+STACK="docker compose -f compose.yaml -f compose.test.yaml -f compose.p2.yaml -f compose.p3.test.yaml -f compose.p4.test.yaml"
+GH_TOKEN=$(gh auth token) $STACK --profile conformance up --build -d kn-module-stub-conformance kn-billing-conformance
+COMPOSE="$STACK" acceptance/modules/conformance.sh
+```
+
+The kn-notify target (spec p4/15 C6) is not in the list yet: it needs a kn-notify release that
+reads `KN_NOTIFY_MODULE_CALL_JWKS_URL`, and runs on the split topology only.
+
 ## Invocation (slice p4/04)
 
 `tests/invocation.spec.ts` installs a fixture module whose manifest declares `actions` and `jobs`
@@ -283,7 +325,8 @@ p4/09 they need slices p4/01–p4/05.
 proxy at `/kn-billing` (spec p4/10 C35), and installs it in tenant A
 ([`support/billing.ts`](support/billing.ts)). kn-billing runs beside the stack with `stripe-mock`
 (spec p4/12 C25) and calls only `stripe-mock`. The cases read `KN_BILLING_URL` (kn-billing's own
-address, for the proxy) and `PLATFORM_*`, and skip without them. `stripe-mock` sends no webhooks, so
+address, for the proxy), `PLATFORM_*` and, for the portal case, `PORTAL_TOKEN`, and skip without
+them. `stripe-mock` sends no webhooks, so
 a case signs each Stripe event with the credential's `webhookSecret` as Stripe does and posts it to
 the public route. The two redirect-answer cases use a fixture module and need neither. They
 typecheck and list; none has run yet: slice p4/12 is built (kn-billing `v0.1.0`), but its kn-core

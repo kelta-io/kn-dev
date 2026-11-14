@@ -1,6 +1,6 @@
 # The Phase 4 gate cases (kn-dev spec p4/15, C1). The cumulative list: every entry of p3.yaml in
-# its order, with KN_PHASE=4 and KN_SLICES unset, then the modules suite (spec p4/15 C2) and, once
-# slice p4/10's kit exists, the conformance probes (C7). Phase 3 closed without a passing gate run
+# its order, with KN_PHASE=4 and KN_SLICES unset, then the modules suite (spec p4/15 C2) and the
+# conformance probes (C7). Phase 3 closed without a passing gate run
 # (spec p3/16 §9), so this list is the first passing proof of its cases too.
 # Read by kn-dev's scripts/gate.sh (KN_GATE_PHASE=4, through `verdict.mjs plan --list`) and by
 # verdict.mjs. Schema: schema/gate-list.schema.json; check with
@@ -59,6 +59,10 @@ suites:                                # in run order
   # Phase 4 (spec p4/15 C1, C2): the module host. Its browser cases sign in as the shell does; the
   # module fixture runs in the suite's one worker.
   - { id: kn-modules, dir: acceptance/modules, cases: 353, timeout: 3600 }
+  # The conformance kit against each module target (spec p4/15 C7, D3): the stub's main and
+  # wasm-only versions and kn-billing, each started to trust the kit. The count is the sum of the
+  # targets' expected passes (acceptance/modules/conformance/*.json): 54 + 4 + 48.
+  - { id: kn-conformance, dir: acceptance/modules, probes: { conformance.sh: 106 } }
 
 exclude:
   # Approved for Phase 1 (p1.yaml) and still true of the topologies.
