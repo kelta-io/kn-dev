@@ -5244,6 +5244,7 @@
     - "kn-acc:api/tests/endpoints/admin-observability.spec.ts › Endpoint index: observability › GET /api/admin/observability/request-logs/{traceId}"
     - "kn-acc:ui/tests/admin/monitoring/request-log-detail.spec.ts"
     - "kn-acc:ui/tests/admin/monitoring/request-log.spec.ts"
+    - "kn-dev:acceptance/platform-modules/tests/observability.spec.ts"
   notes: |
     planned: slice p5/17
 
@@ -5264,6 +5265,7 @@
     - "e2e:admin/monitoring/log-viewer.spec.ts › *"
     - "kn-acc:api/tests/endpoints/admin-observability.spec.ts › Endpoint index: observability › GET /api/admin/observability/logs"
     - "kn-acc:ui/tests/admin/monitoring/log-viewer.spec.ts"
+    - "kn-dev:acceptance/platform-modules/tests/observability.spec.ts"
   notes: |
     planned: slice p5/17
 
@@ -5460,9 +5462,13 @@
   owns: []
   usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
-  tests: []
+  tests:
+    - "kn-dev:acceptance/platform-modules/tests/observability.spec.ts"
   notes: |
-    untestable: internal telemetry; verified through the ops dashboards (Grafana/Tempo/Mimir), not black-box.
+    planned: slice p5/17
+
+    Tenant stamping is tested black-box through the request log and logs (spec p5/17 C1-C6), and its
+    internal rules by unit tests in kn-sdk-rust, kn-edge and kn-core (spec p5/17 §6).
 
 - id: webhooks.outbound
   name: "Outbound webhooks (endpoints portal, delivery)"

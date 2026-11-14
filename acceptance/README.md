@@ -18,6 +18,7 @@ rule 1), so there is no `@contract` tag, no reference stack and no `E2E_STACK` s
 | [`metadata-contract/`](metadata-contract/README.md) | the config read API and the reference guards (Phase 2) |
 | [`modules/`](modules/README.md) | the module host: manifests and versions, the platform registry, install, invocation, events, routes, module UI, wasm, with the module fixture (Phase 4, draft) |
 | [`platform/`](platform/README.md) | events, streams, settings, realtime, and the probe scripts (`*.sh`) for what has no HTTP surface |
+| [`platform-modules/`](platform-modules/README.md) | the platform modules: kn-notify's tenant relay, suppression and feedback, kn-mcp, kn-observability (Phase 5, draft) |
 | [`ui/`](ui/README.md) | the shell and the catalog in a browser |
 | [`gate/`](gate/README.md) | the phase gate: the gate list, fixtures, verdict, secret scan and runner image |
 
