@@ -347,9 +347,19 @@
     "tags": []
   },
   {
+    "id": "kn-dev:acceptance/auth/tests/delegated-tokens.spec.ts",
+    "file": "acceptance/auth/README.md",
+    "line": 62,
+    "suite": "acceptance/auth",
+    "rows": [
+      "mcp.*"
+    ],
+    "tags": []
+  },
+  {
     "id": "kn-dev:acceptance/auth/tests/password-policy.spec.ts",
     "file": "acceptance/auth/README.md",
-    "line": 50,
+    "line": 61,
     "suite": "acceptance/auth",
     "rows": [
       "core.identity-data.password-policy"

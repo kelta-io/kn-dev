@@ -1,0 +1,336 @@
+# P5.01 — Delegated tokens
+
+> **Status:** 🟡 Spec reviewed (Craig, 2026-11-14; drafted 2026-11-14). Q1 and Q2 are decided as
+> recommended ("i will accept your recommendations"), and Q3, raised by the reviewer bot's B1, too
+> ("Accept Q3"); §5. Craig reviews every Phase 5 spec
+> (specs/p5/README.md → Decisions Q5); the Phase 4 auto-approve exception does not apply. Security slice: the reviewer
+> bot reviews this spec before Craig, and its findings and answers go in §9. Code PRs will touch
+> security paths: all of kn-identity (the delegation grant, the delegated token, the revoke
+> cascade); all of kn-edge (`auth_method` `delegated`, the source check, the actor's principal
+> check); kn-core `crates/core-authz/` (the two-sided decision), `crates/core-modules/` (the token
+> client's delegation request, route calls that act for the caller, the contributor's consent
+> entries), `crates/core-identity-data/src/pats.rs` (the `pid.` marker), `crates/core-metadata/`
+> (`Actor`, `changedVia`); kn-sdk-rust `crates/kn-service/src/assertion.rs` (`Amr::Delegated`, `act`),
+> `crates/kn-routes/` (`actsFor`), `crates/kn-revocation` (the `pid.` key), `crates/kn-jose/` and
+> `crates/kn-module/` (the route call's token); kn-dev `kn/src/serve.rs` only if wiring changes.
+> They never auto-merge (CLAUDE.md rule 10 as written, Q5).
+> **Repos:** kn-identity, kn-core, kn-edge, kn-sdk-rust, kn-protocol, kn-dev (`acceptance/auth/`) ·
+> **Extractor session:** the p5/01 extractor session, 2026-11-14 · **Implementer session:** —
+> **Reference:** `kelta-io/kelta` at `2a24658`. Trust the code at that SHA over any doc. It shows
+> the jobs, not the shapes: Java compatibility is dropped (Craig, 2026-11-02).
+
+Reference paths are relative to the `kelta-io/kelta` checkout. `MCP/` =
+`kelta-mcp/src/main/java/io/kelta/mcp/`, `W/` = `kelta-worker/src/main/java/io/kelta/worker/`.
+"Spec p1/NN" to "p4/NN" are earlier slices, and their terms are used as defined there: `TenantTx`,
+`Kn-Assertion`, grant, grant token, revocation marker, `statusChangedAt`, install, module call,
+assertion, service principal, service profile, principal token, grant request, module route, route
+call, consent, widening. The README's design calls 4 and 7 bind this spec.
+
+## 1. Scope
+
+Inventory rows: none of its own. The README maps no row to slice 01: it is the mechanism kn-mcp
+(slice 14) needs to act as its caller, and kn-ai's agents reuse later (README → Not in Phase 5).
+The rows it unblocks are `mcp.transport`, `mcp.user-record-tools` and every other `mcp.*` row.
+
+Today the MCP server receives the user's own personal access token, keeps it in memory per MCP
+session, and forwards it on every API call (`MCP/auth/PatSessionStore.java`,
+`MCP/observe/PatPropagatingToolDecorator.java`). A module installed by URL is untrusted (spec p4
+Q1), so Kelta Next never hands it a user's credential (spec p4/06 R5). Phase 4 modules act only as
+their install's service principal, whose grants are its own. This slice adds the one other way: a
+module acts **for the user who called it**, through a token that:
+
+- kn-identity mints, on core's signed request, as it mints principal tokens (spec p4/02 C19–C22);
+- names the user as `sub` and the install's principal as `act.sub` (RFC 8693 §4.1);
+- reaches only what the user may do **and** what the admin consented the module may do for a user;
+- lives minutes, never past the user's own credential, and ends when that credential, the user or
+  the install ends;
+- is sent to the module only on a route call of a route that declares `actsFor: "caller"`, which
+  the install's consent shows.
+
+Audit, record history and the edge's log name both actors.
+
+It moves no gate suite. Its black-box cases are the new suite `acceptance/auth/`
+(`tests/delegated-tokens.spec.ts`, `forSlice('p5/01')`), which the Phase 5 gate runs (slice 23).
+
+### Terms
+
+| Term | Meaning |
+|---|---|
+| caller | The signed-in user whose request to a module route caused the route call: `sub` of the edge's `Kn-Assertion`, `amr` `oidc` or `pat`. |
+| source credential | The caller's credential the edge verified for that request: an access token (its `jti` and `exp`) or a PAT (its `id` and `expiresAt`). |
+| delegated token | An access token kn-identity mints for a caller and an install's principal together: `auth_method` `delegated`, `sub` the caller, `act.sub` the principal. |
+| delegation grant request | Core's signed request to kn-identity for a delegated token (C7). |
+| delegated grants | The grants an install's consent allows a module to use for a caller (C2): the ceiling of every delegated token of the install. |
+| acting route | A module route that declares `actsFor: "caller"` (C1). |
+
+## 2. Behavior to keep
+
+| # | Rule | Reference |
+|---|---|---|
+| R1 | An agent's tools act as the signed-in user: every API call made for a tool runs with that user's own access, so the agent can do exactly what the user can, no more. | `MCP/observe/PatPropagatingToolDecorator.java` (the PAT set per call); `MCP/auth/McpAuthFilter.java` |
+| R2 | The tenant comes from the URL, never from a header the client sends: client tenant and user headers are dropped. | `MCP/auth/McpAuthFilter.java` (`SanitizedRequest`) |
+| R3 | The credential is never logged and never persisted. | `MCP/auth/PatSessionStore.java` header; `MCP/observe/PatRedactionFilter.java` |
+| R4 | A revoked or expired credential stops working at the next API call. | the gateway's PAT check on each forwarded call (`McpAuthFilter.java` header) |
+| R5 | Writes made through the agent are the user's: `createdBy` is the user. | the forwarded PAT authenticates as its owner |
+
+## 3. Deliberate changes
+
+### Declaring and consenting
+
+| # | Change | Visible to a client? | Why |
+|---|---|---|---|
+| C1 | **`actsFor` in `module-routes.json`** (kn-protocol `module-routes.v1`, amends spec p4/06 C1). A route entry gains `actsFor`, optional, one value: `"caller"`. Allowed only on an `auth: required` route of `kind` `http` or `sse`; on a `public` route (no caller) or a `ws` route (no token on a socket, spec p4/06 C19) it is `notAllowed`, so the fetch is `422 INVALID_PACKAGE` with `meta.problem: "ROUTES"`, `meta.pointer` `/routes/<n>/actsFor`, `meta.constraint: "notAllowed"`. The derived edge route (spec p4/06 C3) carries `actsFor` too, so the edge knows to sign the source credential (C13). Without `permissions.delegated` (C2) an acting route's delegated grants are `API_ACCESS` alone. | yes (modules) | README design call 7: declared per route. A route is the one module call a user causes and waits on; actions, jobs and event deliveries have no caller in the room (spec p4/04 C8, p4/05 X4), and a socket gets no token |
+| C2 | **`permissions.delegated` in the manifest** (kn-protocol `manifest.v2`, amends spec p4/02 C15a). A closed object of the same shape as `permissions` (`system`, `objects`, `fields`, the same bounds and the same no-wildcard rule), default absent. It is what a module may use **for a caller**, never what its principal holds: the principal's profile keeps exactly `permissions` plus `API_ACCESS`. `API_ACCESS` is implied here too and refused in the list. The plan (spec p4/03 C9) checks each name as it checks `permissions` (unknown names, `objects` collections, `SYSTEM_COLLECTION_WRITE` on a system collection's write action, fields), with one difference in the grantable rule (Q3): a delegated system permission is checked against the catalog attribute **`delegationGrantable`** (spec p4/03 C4's catalog, data, rule 1) instead of `serviceGrantable` and `system-write`. A permission whose `delegationGrantable` is `false` is refused, `PERMISSION_NOT_GRANTABLE` with `meta.reason: "delegated"`. The seed sets it `false` for every `platformOnly` permission, `MANAGE_TENANTS`, and each permission that lets its holder create a credential or a standing authority that outlives the token (Q3's list: `MANAGE_USERS`, `MANAGE_DELEGATED_ADMINS`, `MANAGE_CONNECTED_APPS`, `MANAGE_CREDENTIALS`, `MODIFY_ALL_DATA`), and `true` for the rest, among them `CUSTOMIZE_APPLICATION` and `VIEW_SETUP`; a permission a later slice adds declares it. The consent flags a delegated grant `setupGrade` as before. The consent bound applies unchanged: the consenting admin holds every delegated grant at install, at enable and at every upgrade (spec p4/03 C9, C23, C25). A version with `delegated` and no acting route is the warning `DELEGATED_UNUSED`. | yes (modules, consent) | README design call 7: the token is "the user's grants intersected with the install's consent". A separate list keeps the principal's own access small while a module like kn-mcp (slice 15) can apply configuration for an admin, which needs `CUSTOMIZE_APPLICATION`, a permission no principal may hold (spec p4/03 C4). One list for both would either give the principal setup-grade access of its own or make the module unable to act for an admin. Q2 confirms the product call |
+| C3 | **What the plan shows** (amends spec p4/03 C5, Annex B; spec p4/06 C5). `consent.delegated`: each delegated grant with its flags (`setupGrade`, `dataWide`), separate from `consent.grants`. Each acting route's capability entry gains `actsFor: "caller"` and the disclosure: "This route acts for each signed-in caller: the module uses the caller's own access, limited to the delegated grants above. It never gets more than the caller has." The plan's `access` section is unchanged: a delegated grant gives no profile anything. The install's page (spec p4/09) shows the acting routes, so an admin can see which modules act as their users. | yes | README design call 7: "an admin knows which modules can act as their users" |
+| C4 | **The digest** (spec p4/03 C13) covers `consent.delegated` and each route's `actsFor`, through `consent`. The apply row (`tenant-module-applies`) records the delegated grants beside the grants. A `delegatedGrantsDigest` joins `install` in the digest input, as `grantsDigest` is. | yes | What the admin consented to is what the apply wrote |
+| C5 | **Widening** (amends spec p4/03 C25 and p4/06 C6): a route that gains `actsFor`; an added delegated system permission or object action; a delegated field whose visibility relaxes. Removing any of them does not widen. Until the upgrade applies, the install acts for callers with the old version's delegated grants and acting routes. Once it applies, the narrower grants hold on the next request, because C11 reads the delegation profile at each decision; a token minted for a route the new version no longer marks acting stays valid until its `exp` (at most `identity.delegated-tokens.ttl-seconds`), within the new grants. | yes | A module that starts acting for users must be seen before it does |
+| C6 | **Storage.** The delegated grants are stored like the principal's, in a second profile of the install: `profile.service_principal = true`, `profile.delegation = true` (a new read-only attribute, `delegation`), name `module-<install id>-delegated`, held by no user (a `CHECK` and the validator: a `delegation` profile has no holder). Only `PlatformWriter::MODULE_HOST` writes it, as spec p4/02 C15's service profile, through a new lifecycle function `set_delegated_grants(install, grants)` called at install and upgrade apply; uninstall retires it with the principal. The Cedar bundle compiles it as any profile (spec p2/14, p2/24), so C11's second side is an ordinary profile decision. The principal read (`schemas/internal/principal.v1`, spec p1/10) answers `delegationProfileId` beside `profileId` for a `SERVICE` row; the edge and core take the second side from it, server-side, never from the token and never from the principal's own `profileId`. It is not in the config tree, a plan or a bundle. | no | One compiler and one store for every grant set; a profile with no holder grants nobody anything by itself |
+
+### The token
+
+| # | Change | Visible to a client? | Why |
+|---|---|---|---|
+| C7 | **The delegation grant request** (kn-protocol `schemas/modules/delegation-grant.v1.schema.json`). Core sends it to kn-identity's internal `POST /internal/oauth2/token` exactly as spec p4/02 C19 sends a principal grant request (`grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer`, `KN_INTERNAL_TOKEN`, no other parameter). It is a JWT signed with the `principal-grant` ring's `current` key, header `typ` `kn-delegation-grant+jwt`, claims: `iss` `kn-core`; `sub` the caller; `act` `{sub: <principal id>}`; `aud` the tenant's issuer; `tenant_id`; `tenant_module_id`; `source` (C9: `{type: "access-token", jti, exp}` or `{type: "pat", id, exp}`); `min_lifetime` (seconds, C9); `iat`; `exp` (`iat + 30`, spec p4/02 C19's fixed request lifetime, a protocol constant like the assertion's); `jti`. kn-identity dispatches on `typ`: a `kn-principal-grant+jwt` keeps spec p4/02 C20's checks, and any other `typ` is `invalid_grant`. The public token endpoint still refuses `jwt-bearer` (`unsupported_grant_type`) and discovery does not advertise it. | no | README design call 4: every token comes from the one token endpoint. RFC 7523 for the reason spec p4/02 C19 gives: core holds no token of the caller (the edge never forwards it), so RFC 8693's `subject_token` would be a JWT core makes up. RFC 8693 §4.1's `act` claim is still the standard way to name the actor, in the request and in the token. The `principal-grant` ring already signs only core-to-identity requests and never reaches a module; `typ` keeps the two requests apart (RFC 8725 §3.11) |
+| C8 | **kn-identity's checks**, in order, each failure `invalid_grant` with no detail unless stated. (1)–(8) as spec p4/02 C20 (internal token, form, `typ` and `alg` before the key, `kid`, signature, `iss` and `aud`, lifetime and skew, the tenant `ACTIVE` and named by `tenant_id`). (9) `act.sub` is a `SERVICE` user of that tenant, `ACTIVE`, not retired, and the principal of `tenant_module_id` (`/internal/principals/{tenantId}/{id}` answers `tenantModuleId`, a new member). (10) `sub` is an `INTERNAL` or `PORTAL` user of that tenant, `ACTIVE`, and not a `SERVICE` user; `act.sub` differs from `sub`; `act` has no nested `act`. (11) The source: an `access-token` source names a `grant_token` of a grant of `sub` in that tenant that is live (not revoked, `expires_at` after now and equal to `exp`), whose client is first-party (`identity.clients.first_party`, a new attribute, data: seeded `true` for the shell's and kn-cli's public clients, `false` for `kn-module-host` and every client slices 08 and 09 register) and whose token carries no `scope` or `aud` narrower than the client's default; a `pat` source is core's to check (C10 (3)), and kn-identity takes its `exp`. A narrowed or third-party source is refused, so no module turns a scoped token into the caller's full reach; slice 09 may lift the rule by carrying the source's scope into C11. (12) The mint, in one transaction under the advisory locks of both user ids (lower id first), which `user-inactive` takes too: both users are read again under the locks, `iat` is the database's `now()`, and an `iat` before either user's `statusChangedAt` answers `503 temporarily_unavailable`. It finds or creates the one live delegated grant of `(sub, act.sub, source)` and inserts its `grant_token` with the unique `assertion_jti`. A core lookup failure is `503`. Each refusal writes the `security` line `delegated_token.refused` with the reason and counts `kn_identity_delegated_tokens_total{outcome}`. | no | One issuer and one revoke model (spec p4/02 C21). Both users under the same lock as their revoke, so no mint outlives a suspend of either. kn-identity owns grants, so it checks an access-token source itself; core owns PATs |
+| C9 | **The delegated token** (kn-identity's `at+jwt`, RS256, `JWK_SET`). `iss` the tenant's issuer; `sub` the caller; `aud` `["{issuer}/api"]`; `client_id` `kn-module-host`; `scope` `[]`; `tenant_id`; `profile_id`, `profile_name` and `user_type` the caller's; `auth_method` `delegated`; `act` `{sub: <principal id>}`; `source` `{type: "access-token", jti}` or `{type: "pat", id}` (no `exp`: the token's own `exp` bounds it); `iat`, `nbf`, `exp`, `jti`. No `email` or `preferred_username`, no ID token, no refresh token. `exp` is the earlier of `iat + identity.delegated-tokens.ttl-seconds` (60–900, default 300) and the source's `exp`; a source whose remaining life is less than the request's `min_lifetime` (C7: core sends the route's `timeoutMs`, rounded up to seconds) is refused (`invalid_grant`), and core then fails the route call (C10 (5)). The answer is RFC 6749 §5.1 with `Cache-Control: no-store`. Storage: `identity.grant` gains `actor_user_id uuid NULL` (the principal), `source_type text NULL` and `source_ref text NULL`, with a unique partial index on `(tenant_id, user_id, actor_user_id, source_type, source_ref)` where not revoked. Migration `0006_delegated_tokens.sql` (the next number on kn-identity's main). The background task `service token cleanup` (spec p4/02 C21) also deletes expired delegated `grant_token` rows after `identity.delegated-tokens.retention-hours` (1–720, default 24) and revoked delegated grants left without one. | yes (modules) | R1, R3. A token per caller and principal, never the caller's own. Short-lived, since a route call lasts seconds and an `sse` stream does its later API work through actions (spec p4/10 C18). No email: the module learns who called from `caller` and `GET /api/me`, which the caller's own grants govern |
+| C10 | **Core's route call on an acting route** (amends spec p4/06 C13, C14; p4/02 C11, C22). After spec p4/06 C13's checks and before signing: (1) the caller's `amr` is `oidc` or `pat` (anything else never reaches here: C12); (2) the `Kn-Assertion` carries the source (C13 below); (3) a `pat` source is live in core's PAT table under the request's `TenantTx` (not revoked, `expiresAt` after now) and its `userId` is the caller, else `401 UNAUTHORIZED`; (4) core takes a delegated token from its per-replica cache keyed by `(install, caller, source)`, or requests one (C7) through spec p4/02 C22's token client, with its deadline `modules.principal-token.timeout-ms`, no redirect and its answer cap; a cached token is reused while its remaining life is more than half its lifetime and more than the route's `timeoutMs`; the cache holds at most `modules.delegated-token.cache-entries` (100–100000, default 10000), evicting the least recently used, and drops an entry on `kn.inval.principal.<id>` of either user, on the install's `ConfigChanged`, on the source's revocation marker (core's realtime revocation view) and on any `401` from kn-identity; (5) a request that fails, times out or is refused fails the call with `503 MODULE_TOKEN_UNAVAILABLE` and `Retry-After: 1`, and the call is never sent without its token. The call then carries the delegated token as `Kn-Access-Token`, **in place of** the principal token, and `ath` binds it. The assertion's `route` claim gains `actsFor: "caller"`. `caller` is set as on every `required` route. A route without `actsFor` is unchanged: the principal token. | yes (modules) | One token per call: a handler that held both could act for a user with the principal's grants, which is the confused deputy design call 7 closes. A module that needs its own access does that work in an action or a job (spec p4/04) |
+| C11 | **The two-sided decision** (kn-core `core-authz`). A request with `amr` `delegated` passes only where both sides pass: the caller as themself (their profile, groups, shares, owner scope and data actions), and the install's `delegation` profile (C6) as a **grant set only**: its system permissions, object actions and field visibilities, with no owner scope, groups or shares of its own. Concretely: a route's or a check's permission needs both; a collection action needs both; a record list's rows are the caller's (row predicates, owner scope and sharing come from the caller's side alone) on a collection whose action the delegation side grants; each field's visibility is the more restrictive of the two (`HIDDEN` over `READ_ONLY` over `VISIBLE`), and a field is writable only if both may write it. `API_ACCESS` holds on the delegation side always. **One choke point:** admission builds the request's `Caller` once, with the intersected grant set, and every reader of held grants (`granted()`, `pinned_permissions()`, the field map, the route and setting checks, the module contributors' checks) sees only that set; no code reads the caller's raw profile when `amr` is `delegated` (a source scan test fails the build if one does). **Never a platform admin:** a delegated request's `Caller` and the edge's principal have `platform_admin = false` whatever the caller holds, as a run identity does (spec p3/06 C2). Guest admission (spec p2/25) never applies: the caller is a user. The bundle cache keys both profiles, and either one's change recompiles as any profile change does (spec p2/14). | yes | README design call 7. Each side is the ordinary decision of an existing actor, so field security, owner scope and every later rule apply without a second rule set |
+| C12 | **What a delegated token cannot do, whatever both sides hold.** Every rule that limits `amr` `pat` or `service` limits `delegated`, because each is written `amr != Oidc` (spec p4/02 C18): no `session-only` route, no PAT mint, no claim link, invitation or reset, no config plan approval (spec p2/31), no guard setting, no destructive config apply by PAT consent (`config.apply.destructive-by-pat` never extends to it). A flow, schedule or trigger a delegated request saves or edits is saved inactive, and activating it needs `amr` `oidc` (Q3). The realtime socket is `403` at the edge. A module route (`/{slug}/modules/**`) is `403 FORBIDDEN` at the edge and again in core (spec p4/06 C10, C13), so a module never makes another module act for the user. In kn-identity, every route that takes a bearer token admits `auth_method` `internal` only (userinfo `401`, `auth/password/change`, claim links, and every route slices 02–11 add: sessions, MFA, consent withdrawal); a route-table test enforces it, so a new route cannot forget. The token cannot be refreshed or exchanged: kn-identity's public token endpoint has no grant that takes it. | yes | A module acting for a user must not gain a credential, a session or another module's trust that outlives the call |
+
+### The edge and the services
+
+| # | Change | Visible to a client? | Why |
+|---|---|---|---|
+| C13 | **The source in the `Kn-Assertion`** (kn-sdk-rust `kn-service`, kn-edge). On a derived route with `actsFor`, the edge signs the source credential into the assertion: `cexp` and `cjti` for an access token (spec p2/02 E10, extended from `ws` and `sse` routes), and `cexp` and the new `cpid` (the PAT's id, from the PAT lookup the edge already makes, `pat-lookup.v1`) for a PAT. kn-service's `Credential` becomes an enum, `AccessToken { jti, expires_at } | Pat { id, expires_at }`, and verifier step 14 becomes: `cexp` with `cjti` needs `amr` `oidc`, `cexp` with `cpid` needs `amr` `pat`, anything else is `Malformed`. No other route carries `cpid`. An acting `sse` route admits a PAT (amends spec p4/06 C10 and spec p2/02 E10, which keep refusing a PAT on every other `sse` route); core ends such a stream on the `pid.<id>` marker as it ends an access-token stream on `j.<jti>`. kn-mcp (slice 14) needs it: MCP clients hold PATs. | no | Core and kn-identity can bind the token to the credential without ever seeing it |
+| C14 | **The edge admits a delegated token** (amends spec p1/10's checks; p4/02 C23). For `auth_method` `delegated`: `act.sub` is a UUID different from `sub`, `act` has only `sub`, and `source` is present and well-formed, else `401`. The principal of `sub` must be `INTERNAL` or `PORTAL` and `ACTIVE`, with `iat` not before its `statusChangedAt`; the principal of `act.sub` must be `SERVICE`, `ACTIVE` and not retired, with `iat` not before its `statusChangedAt`; both through the principal cache of spec p1/10, each invalidated on its own `kn.inval.principal.<id>`; the route check's second side is the principal's `delegationProfileId` (C6). Besides the token's own `j.<jti>` marker, the edge refuses it while the source's marker is in its revocation view: `j.<source.jti>` for an access-token source, `pid.<source.id>` for a PAT source. Each failure is `401` with spec p1/10's `WWW-Authenticate`. The route check (spec p2/14) evaluates the route's permission for both sides (C11). The edge signs `Kn-Assertion` with `amr` `delegated` and the new claim `act` (the principal's id). kn-service's `Amr` gains `Delegated`, and its verifier's check 11 becomes: `sub` and `amr` are both present or both absent, and `act` (a UUID, not `sub`) is present exactly when `amr` is `delegated`. kn-edge's audit coalescing labels `delegated` as itself. | yes | R4. The marker of the source is written whenever the source is revoked (spec p1/09b C5, C10; spec p2/01 Lifecycle and C15 below), and it lives until the source's `exp`, which is never before the delegated token's (a marker's life is capped by `KN_REVOCATIONS`' `max_age`, 86 520 s, spec p2/01 Lifecycle; the cap is safe because a delegated token lives at most 900 s, C9). So a sign-out, a PAT revoke or a grant revoke ends every delegated token minted from it within the edge's 1 s bound, with no list of children to keep |
+| C15 | **`pid.` markers** (kn-core `core-identity-data` `pats.rs`; kn-sdk-rust `kn-revocation`). Every path that writes a PAT's `pat.<sha256>` marker (self revoke, admin revoke, the users write that revokes a deactivated user's tokens, spec p2/01 Lifecycle) also writes `pid.<id>` with the same expiry, in the same outbox entry. `kn-revocation` gains `pat_id_key(id)`. The edge reads `pid.` keys only for C14's source check. | no | The edge holds a PAT's hash only while a request carries the PAT; a delegated token names the PAT by id |
+| C16 | **The revoke cascade** (kn-identity, spec p1/09b's revoke procedure). `user-inactive` of a user revokes the delegated grants where that user is `user_id` **or** `actor_user_id`, and writes a `j.<jti>` marker for each live token, through kn-identity's outbox, in the same transaction as the user's other grants. So suspending a caller, and disabling or uninstalling an install (which suspends or retires its principal, spec p4/02 C24), end every delegated token of either. Revoking a source grant (sign-out, refresh reuse, RFC 7009 revocation) also revokes the delegated grants whose `source_ref` names one of its `grant_token` rows. A tenant leaving `ACTIVE` ends them through spec p1/09b's tenant sweep. | no | Belt and braces with C14: the edge's source and actor checks are the 1 s path, the markers make every replica agree without its principal cache, and the grant rows follow the live tokens |
+
+### Who did it
+
+| # | Change | Visible to a client? | Why |
+|---|---|---|---|
+| C17 | **Writes name the caller, history names both** (kn-core `core-metadata`, spec p2/30). A write made with a delegated token is the caller's: `createdBy`, `updatedBy` and a default `ownerId` are the caller (R5), and `changeSource` is `API`. `Actor::User` gains `via: Option<UserId>` (the principal), set only from a verified `act` claim. `data_record_version` gains `changed_via uuid NULL`, and `record-version.v1` the optional attribute `changedVia` (a user id, beside `changedBy`), readable exactly when `changedBy` is (spec p2/30 C10). A record event's envelope keeps `userId` the caller and gains `via` (the principal). | yes | Audit names both actors (README row 01): a reader sees "the user, through module X" |
+| C18 | **Audit** (spec p2/11). `audit-event.v1`'s `actor` gains `via`: `{type: "module", userId: <principal id>}` on an event caused by a request with `amr` `delegated`, else `null`; `audit_event` gains `actor_via_id uuid NULL`. A new security `event-types` row, category `module`: `delegated-token.issued` (kn-identity; actor `user` the caller with `via` the principal; target `{type: "grant", id: <delegated grant id>}`; details `tenantModule`, `source.type`, `jti`, `exp`), coalesced per `(caller, principal, source.type)` over `identity.delegated-tokens.audit-window-seconds` (60–86400, default 3600) with `repeats`, as `service-token.issued` is. The edge's `access.denied` and request log record `amr` `delegated` and the actor. No entry holds a token or a source `jti`. | yes (audit log) | R3; an admin can see who acted through which module |
+| C19 | **Metrics and settings.** `kn_module_delegated_tokens_total{outcome}` (core: `cached`, `minted`, `failed`), `kn_identity_delegated_tokens_total{outcome}`, `kn_edge_delegated_refused_total{reason}` (`source-revoked`, `actor-inactive`, `subject-inactive`, `malformed`); no label carries a tenant, a user or a module. Settings, platform scope, each `guard: true` (spec p2/31 R49): kn-identity `identity.delegated-tokens.ttl-seconds`, `identity.delegated-tokens.audit-window-seconds`, `identity.delegated-tokens.retention-hours`; kn-core `modules.delegated-token.cache-entries`. | no | Rule 1; a PAT or a delegated token cannot lengthen its own life |
+| C20 | **`kn-module` and `kn-conformance`** (kn-sdk-rust, spec p4/10). `RouteCall::acts_for()` is `true` when the `route` claim says `actsFor: "caller"`, and then `platform()` is a client with the delegated token (`sse` too, for the token's lifetime, never the stream's). `kn-module.src.json`'s routes and manifest take the new members, checked by `kn_module::pack`. `kn-conformance` adds: an acting route's call carries `route.actsFor` and a `Kn-Access-Token` whose `ath` matches; the module refuses (`401`) an acting call whose `route` claim drops `actsFor` and the reverse. M13 is unchanged: the module never parses the token. | yes (module authors) | Spec p4/10's one SDK; a module cannot mistake which token it holds |
+| C21 | **Work a delegated request starts stays two-sided** (amends spec p3/06 C2, p3/07). A flow run that a delegated request starts, directly (an exposed flow) or through a record event with `via`, records `actorVia` (the principal) beside its actor, and every step of it is decided as C11 decides a delegated request: the run's identity and the install's delegation profile. A waiting run keeps it for its life; if the install is disabled or uninstalled, the next step is refused (`403`) and the run fails as spec p3/06 fails a step its actor may not take. An approval answered with a delegated token is the caller's answer and records `via`. Nothing a delegated request starts runs with more than C11 allows. | yes (flow runs, history) | Without it a module with `create` on one collection reaches every grant of an admin's flow, and the reach outlives the token |
+
+## 4. Not ported
+
+| What | Why (dead / stub / unused / reference bug) | Evidence |
+|---|---|---|
+| The module receives the user's PAT and keeps it per MCP session | The user's credential never reaches a module (spec p4/06 R5); C9's token replaces it. kn-mcp is stateless (README design call 8) | `MCP/auth/PatSessionStore.java`, `MCP/auth/RequestPatHolder.java` |
+| PAT-only bearers at the MCP endpoint (`klt_` required) | A module route admits whatever spec p4/06 admits, and C13 binds either credential | `MCP/auth/McpAuthFilter.java` (`invalid_token_prefix`) |
+| `X-Tenant-ID` / `X-User-Id` stripping in the module | No such header reaches a module: spec p4/06 C14's allowlist sends none on a `required` route | `MCP/auth/McpAuthFilter.java` (`SanitizedRequest`) |
+| Per-user consent before a module first acts for a user | Not built in Phase 5 (Q1): the admin's install consent covers it | — |
+
+## 5. Open questions
+
+Product calls for Craig, each with a recommendation. All are decided as recommended (Craig,
+2026-11-14: Q1 and Q2 "i will accept your recommendations"; Q3 "Accept Q3").
+
+- **Q1. Does a user consent before a module first acts for them?** Today any MCP user hands their
+  PAT to the MCP server; there is no per-user step. Third-party OAuth apps get a consent screen in
+  slice 09. *Recommendation:* no per-user consent in Phase 5. The admin consents at install, sees
+  each acting route (C3), and every delegated token is bounded by the user's own grants (C11), so
+  it never lets a module do what the user could not. History and audit show "via module" (C17,
+  C18). A user who does not want a module to act for them does not call its routes. If a
+  third-party module later needs it, slice 09's consent records extend to `(user, install)`.
+  **Decided (Craig, 2026-11-14):** as recommended, no per-user consent in Phase 5.
+- **Q2. May a module act for a user with setup-grade permissions?** kn-mcp's configuration tools
+  (slice 15) apply collections, layouts and flows for an admin, which needs
+  `CUSTOMIZE_APPLICATION`; no principal may hold it (spec p4/03 C4). *Recommendation:* yes, through
+  `permissions.delegated` (C2): the admin consents to each one, the consent flags it setup-grade,
+  the admin must hold it, and each token is bounded by the caller. Credential issuance, sessions,
+  plan approval and guard settings stay refused whatever the grants (C12). The alternative is that
+  kn-mcp's configuration tools ship read-only, and admins configure through the shell or kn-cli.
+  **Decided (Craig, 2026-11-14):** as recommended, yes, through `permissions.delegated`.
+- **Q3. Which setup-grade permissions does Q2's "yes" cover?** (The reviewer bot's B1.) A module
+  acting for an admin with some permissions could create something that outlives the token: a
+  user's email or profile (`MANAGE_USERS`), a connected app's secret (`MANAGE_CONNECTED_APPS`), a
+  vault credential, grant rows (`MODIFY_ALL_DATA`), or a flow that later runs as a user
+  (`MANAGE_WORKFLOWS`). *Recommendation:* a catalog attribute `delegationGrantable` (C2), `false`
+  for `MANAGE_USERS`, `MANAGE_DELEGATED_ADMINS`, `MANAGE_CONNECTED_APPS`, `MANAGE_CREDENTIALS`,
+  `MODIFY_ALL_DATA`, `MANAGE_TENANTS` and every platform permission; `true` for the rest,
+  `CUSTOMIZE_APPLICATION`, `VIEW_SETUP` and `MANAGE_WORKFLOWS` among them, so kn-mcp can still
+  configure collections, layouts and flows for an admin. A flow a delegated request saves or edits
+  is saved inactive, and activating it needs a signed-in session (`amr` `oidc`), so an agent
+  drafts and a person switches it on; C21 bounds any run it starts. The alternative is to refuse
+  `MANAGE_WORKFLOWS` too, and kn-mcp's flow tools ship read-only.
+  **Decided (Craig, 2026-11-14: "Accept Q3"):** as recommended. `delegationGrantable` is `false`
+  for `MANAGE_USERS`, `MANAGE_DELEGATED_ADMINS`, `MANAGE_CONNECTED_APPS`, `MANAGE_CREDENTIALS`,
+  `MODIFY_ALL_DATA`, `MANAGE_TENANTS` and every platform permission, and `true` for the rest.
+
+Design calls this spec makes, open to review:
+
+- **D1. RFC 7523 with an `act` claim, not RFC 8693 token exchange.** C7's Why. The edge never
+  forwards the caller's token (it is the caller's credential, and a module must not receive it), so
+  core has no subject token to exchange. kn-identity verifies the access-token source against its
+  own grant rows (C8 (11)), which is what a `subject_token` would have given it.
+- **D2. Bound to the source credential, checked at the edge.** A delegated token names its source,
+  and the edge refuses it while the source's marker is held (C14). Every revocation already writes
+  that marker, so nothing tracks children. The alternative, revoking children in kn-identity only,
+  cannot see a PAT revoke, which is core's.
+- **D3. Delegated grants are their own list** (C2, C6), not the principal's grants. Q2 is the
+  product half.
+- **D4. One token per route call.** C10's Why.
+- **D5. Routes only.** Actions run in flows as the run's identity (spec p3/06, p4/04 C7), jobs and
+  deliveries have no caller, and a socket carries no token. A later slice that lets an action act
+  for the run's identity reuses C7–C16 with a `source` of type `run`; that is not this slice.
+- **D6. The caller's profile claims, not their email.** The token says who the caller is and which
+  profile they hold (the edge's principal check needs it); a module that needs more reads
+  `GET /api/me`, which the caller's grants govern.
+- **D7. Short-lived and cached per replica.** Default 300 s, never past the source. A cached token
+  is bound to one caller, one install and one source credential, so caching adds no reach; it
+  saves a kn-identity round trip per call (spec p4/02 D4's reasoning).
+
+Hand-offs to other slices (each slice's spec answers its own):
+
+- **X1. Slice 14 (kn-mcp)** declares its MCP route `actsFor: "caller"` (`http` and `sse`), and its
+  tools call the API with `RouteCall::platform()` (C20). Its record and schema tools need the
+  matching `permissions.delegated` entries; its tool list follows the two-sided decision (C11),
+  so a tool the module cannot use for the caller is not listed.
+- **X2. Slice 15** lists `CUSTOMIZE_APPLICATION`, `VIEW_SETUP` and
+  `MANAGE_WORKFLOWS` (Q3) in kn-mcp's `permissions.delegated` (Q2 is decided yes).
+- **X3. Slice 09** may extend its consent records to `(user, install)` if Q1 changes.
+- **X4. Slice 23** lists `acceptance/auth/` in `acceptance/gate/p5.yaml` and maps its variables in
+  `acceptance/gate/env.sh` (the module fixture, as `kn-modules`; the identity values, as
+  `kn-identity`).
+- **X5. Phase 7** (`kn-migrate-from-kelta`): today's MCP clients keep their PATs; they call kn-mcp's
+  route, and nothing is imported.
+
+## 6. Test map
+
+### Black-box (`acceptance/auth/tests/delegated-tokens.spec.ts`, `forSlice('p5/01')`)
+
+The cases install the module fixture (`acceptance/modules/support/`) with routes, as spec p4/06's
+cases do, and verify every route call (M1–M12). A case reads the delegated token the fixture
+received and then calls the API with it, as the module would, within the token's lifetime. The
+member case needs `MEMBER_TOKEN` and the userinfo check `OIDC_ISSUER`. No tenant route is
+`session-only` today (every one is a platform-admin route), so C12's session-only rule is the edge's
+unit test. The session and
+deactivation case needs a disposable signed-in user (`SESSION_TOKEN`, `SESSION_CLIENT_ID`) and
+`OIDC_ISSUER`, and skips without them (`acceptance/auth/README.md`).
+
+| Rule | Test |
+|---|---|
+| C1 | `delegated-tokens.spec.ts › actsFor on a public or ws route is refused at fetch` |
+| C2, C3, C4 | `delegated-tokens.spec.ts › the plan shows the delegated grants and each acting route with its disclosure` |
+| C2 | `delegated-tokens.spec.ts › a platform-only or non-delegation-grantable permission blocks the plan` |
+| C5 | `delegated-tokens.spec.ts › an upgrade that adds actsFor or a delegated grant widens consent` |
+| C7, C9, C10, C13 | `delegated-tokens.spec.ts › an acting route call carries a delegated token for the caller in place of the principal token` |
+| C10 | `delegated-tokens.spec.ts › a route without actsFor still carries the principal token` |
+| R1, C9, C14 | `delegated-tokens.spec.ts › the delegated token reaches the API as the caller` |
+| C11 | `delegated-tokens.spec.ts › the delegated token reaches only what the delegated grants allow` |
+| C11 | `delegated-tokens.spec.ts › the delegated token reaches only what the caller may do` |
+| R5, C17 | `delegated-tokens.spec.ts › a delegated write is the caller's and its history names the module` |
+| C18 | `delegated-tokens.spec.ts › the issue is audited with the caller and the module` |
+| C12 | `delegated-tokens.spec.ts › a delegated token cannot mint a PAT, reach a module route, open the realtime socket or read userinfo` |
+| C13 | `delegated-tokens.spec.ts › an acting sse route takes a PAT and carries a delegated token minted from it` |
+| R4, C14, C15 | `delegated-tokens.spec.ts › revoking the caller's PAT ends the delegated tokens minted from it` |
+| R4, C14, C16 | `delegated-tokens.spec.ts › ending the caller's session ends only its delegated tokens, and deactivating the caller ends the rest` |
+| C14, C16 | `delegated-tokens.spec.ts › disabling the install ends its delegated tokens` |
+| C14, C16 | `delegated-tokens.spec.ts › uninstalling the install ends its delegated tokens` |
+
+### Internal (unit and integration tests)
+
+| Rule | Test | Where |
+|---|---|---|
+| C1 | `kn_routes::module::tests::acts_for_only_on_required_http_and_sse`; kn-protocol `schemas/module/examples/module-routes/invalid/acts-for-on-public.json`, `acts-for-on-ws.json`, `valid/acts-for-caller.json` (`scripts/module-routes.mjs`) | kn-sdk-rust, kn-protocol |
+| C2 | kn-protocol `schemas/module/examples/` `valid/with-delegated`, `invalid/delegated-api-access`; `core_modules::manifest::tests::delegated_shape`; `core_modules::plan::tests::delegated_checks_delegation_grantable_not_service_grantable`, `::delegated_refuses_platform_only_and_q3_list`, `::delegated_keeps_system_collection_write`, `::delegated_is_bound_by_the_consenting_user`, `::delegated_unused_warns`; `core_settings::catalog::tests::every_permission_declares_delegation_grantable` | kn-protocol, kn-core |
+| C3, C4, C5 | `core_modules::plan::tests::consent_lists_delegated_and_acting_routes`, `::digest_covers_delegated_and_acts_for`, `::widening_table_delegated` | kn-core |
+| C6 | `kn_core::authz_it::module_principals::delegation_profile_has_no_holder`, `::only_module_host_writes_the_delegation_profile`, `::uninstall_retires_the_delegation_profile`, `::principal_read_answers_delegation_profile_id` | kn-core integration |
+| C7, C8 | `kn_identity::delegation::tests::refuses_wrong_typ_alg_iss_aud_lifetime`, `::refuses_a_principal_of_another_install_or_tenant`, `::refuses_an_inactive_or_service_subject`, `::refuses_nested_act_and_act_equal_to_sub`, `::refuses_a_revoked_or_foreign_access_token_source`, `::refuses_a_kn_module_host_source`, `::refuses_a_third_party_or_narrowed_source`, `::min_lifetime_is_enforced`, `::a_mint_racing_a_suspend_of_either_user_never_outlives_it`, `::refuses_a_replayed_jti`; `kn_identity::oidc::token::tests::jwt_bearer_is_unsupported_on_the_public_endpoint` (kept) | kn-identity integration |
+| C9 | `kn_identity::delegation::tests::claims` (no `email`, `auth_method` `delegated`, `act`, `source`), `::exp_is_the_earlier_of_ttl_and_source`, `::a_source_about_to_expire_is_refused`, `::one_live_grant_per_user_actor_and_source`, `::no_id_or_refresh_token`, `::cleanup_deletes_expired_delegated_rows` | kn-identity integration |
+| C10 | `kn_core::modules_it::route_calls::an_acting_route_sends_the_delegated_token_not_the_principal_token`, `::a_revoked_pat_source_is_401_before_any_call`, `::a_failed_delegation_is_503_and_nothing_is_sent`, `::the_cache_is_keyed_by_install_caller_and_source`, `::the_cache_drops_on_either_users_invalidation_and_on_the_source_marker`, `::the_cache_is_bounded`, `::a_pat_source_of_another_user_is_401`, `::a_cached_token_shorter_than_the_route_timeout_is_not_reused`; `core_modules::call::tests::route_claim_carries_acts_for` | kn-core integration |
+| C11 | `core_authz::delegated::tests::both_sides_must_permit_a_route_and_an_action`, `::row_predicates_are_conjoined`, `::field_visibility_is_the_stricter`, `::rows_and_owner_scope_are_the_callers`, `::never_platform_admin`, `::guest_admission_never_applies`, `::either_profile_change_recompiles`; `kn_core::authz_it::delegated::a_list_returns_only_rows_both_may_read`, `::settings_install_and_contributor_checks_see_the_intersection`; `kn_core::source_scan::no_raw_profile_read_for_delegated` | kn-core |
+| C12 | `kn_core::authz_it::modules::amr_delegated_is_bound_by_every_pat_rule`; `kn_edge_core::pipeline::tests::a_delegated_token_is_refused_on_session_only_module_and_realtime_routes`; `kn_identity::routes::tests::no_bearer_route_admits_delegated`; `kn_core::records_it::flows::a_flow_saved_by_a_delegated_request_is_inactive` | kn-core, kn-edge, kn-identity |
+| C13 | `kn_service::assertion::tests::cpid_round_trips`, `::cjti_and_cpid_together_are_refused`; `kn_edge_core::signer::tests::an_acting_route_signs_the_source` (access token and PAT), `::no_other_route_signs_cpid`, `::only_acting_sse_routes_admit_a_pat`; `kn_service::assertion::tests::step_14_pairs_cjti_with_oidc_and_cpid_with_pat`; `kn_core::modules_it::route_calls::a_pat_sse_stream_ends_on_its_pid_marker` | kn-sdk-rust, kn-edge, kn-core |
+| C14 | `kn_service::assertion::tests::act_exactly_with_amr_delegated`, `::amr_delegated_round_trips`; `kn_edge_core::jwt::tests::delegated_needs_an_active_subject_and_an_active_service_actor`, `::delegated_iat_before_either_status_change_is_refused`, `::delegated_with_a_revoked_source_is_refused` (`j.` and `pid.`), `::delegated_malformed_act_or_source_is_refused`; `kn_edge_core::authz::tests::route_check_decides_both_sides`, `::route_check_uses_the_delegation_profile_not_the_principals`, `::never_platform_admin`; `kn_edge_core::audit::coalesce::tests::delegated_is_labelled_delegated` | kn-sdk-rust, kn-edge |
+| C15 | `core_identity_data::pats::tests::every_revoke_writes_pid_and_pat_markers`; `kn_revocation::tests::pat_id_key` | kn-core, kn-sdk-rust |
+| C16 | `kn_identity::revoke::tests::user_inactive_revokes_delegated_grants_as_subject_and_actor`, `::revoking_a_source_grant_revokes_its_delegated_grants`, `::a_tenant_sweep_revokes_delegated_grants`; `kn/tests/modules.rs › a_suspended_callers_delegated_token_is_refused_at_the_edge`, `› disabling_the_install_ends_its_delegated_tokens` | kn-identity, kn integration |
+| C17 | `kn_core::records_it::history::a_delegated_write_records_changed_via`, `::changed_via_follows_changed_by_visibility`; `core_metadata::actor::tests::via_only_from_a_verified_act`; `core_events::envelope::tests::record_event_carries_via` | kn-core |
+| C21 | `kn_core::flows_it::delegated::a_run_started_by_a_delegated_write_is_two_sided` (record trigger, exposed flow, event trigger), `::a_waiting_run_fails_after_the_install_is_disabled`, `::an_approval_answer_records_via` | kn-core integration |
+| C18 | `kn_identity::delegation::tests::issues_are_audited_once_per_window_and_source_type_with_repeats`; `kn_core::audit_it::actor_via_is_recorded_for_delegated_requests`; kn-protocol `audit-event.v1` vectors | kn-identity, kn-core, kn-protocol |
+| C19 | `core_settings::seed::tests::delegated_token_settings_are_guards`; `kn_identity::settings::tests::delegated_token_settings_are_guards` | kn-core, kn-identity |
+| C20 | `kn_module::routes::tests::acts_for_gives_the_delegated_platform_client`, `::acts_for_claim_must_match_the_declaration`; `kn_conformance::checks::tests::acting_route_calls` | kn-sdk-rust |
+| R2, R3 | spec p4/06's `required_routes_forward_only_the_allowlist` and `headers_are_redacted_in_logs_and_spans` (kept); `kn_core::modules_it::route_calls::the_delegated_token_is_redacted` | kn-core integration |
+
+## 7. Contracts touched
+
+kn-protocol:
+
+- `schemas/module/module-routes.v1.schema.json`: `actsFor` (`const: "caller"`), with the
+  `notAllowed` rule in `scripts/module-routes.mjs` and the vectors above.
+- `schemas/module/manifest.v2.schema.json`: `permissions.delegated`.
+- `schemas/modules/delegation-grant.v1.schema.json` (new, C7).
+- `schemas/modules/module-call-assertion.v1.schema.json`: `route.actsFor`; `module/openapi.yaml`
+  → Routes and "Calling the platform": the delegated `Kn-Access-Token` on an acting route.
+- `schemas/modules/tenant-module-plan.v1.schema.json`: `consent.delegated`, the route capability's
+  `actsFor`; `tenant-module-apply.v1`: the delegated grants; `schemas/modules/module-plan-vectors.json`.
+- `schemas/identity/access-token-claims.v1.schema.json`: `auth_method` `delegated`, `act`, `source`,
+  no `email` for `delegated`.
+- `schemas/internal/principal.v1.schema.json`: `tenantModuleId` and `delegationProfileId` on a
+  `SERVICE` answer.
+- The permission catalog: `delegationGrantable` (C2); `identity.clients`: `firstParty` (C8).
+- `schemas/events/record-event.v1` envelope: `via`; `flow-runs`: `actorVia` (C21).
+- `openapi/identity/internal.yaml`: `POST /internal/oauth2/token` takes either request.
+- `schemas/events/audit-event.v1.schema.json` and `schemas/core/audit-event.v1.schema.json`:
+  `actor.via`. `schemas/events/event-types.v1.yaml`: `delegated-token.issued`.
+- `schemas/metadata/record-version.v1.schema.json`: `changedVia`.
+- The profile schema: `delegation` (read-only).
+- `errors.yaml`: `DELEGATED_UNUSED` (a plan warning); `PERMISSION_NOT_GRANTABLE` gains
+  `meta.reason: "delegated"`.
+- Settings: C19's definitions in kn-identity's and kn-core's packages, `guard: true`.
+
+kn-sdk-rust: `kn-service` (`Amr::Delegated`, `act`, `cpid`), `kn-routes` (`actsFor`), `kn-revocation`
+(`pat_id_key`), `kn-module` and `kn-conformance` (C20).
+
+## 8. Docs to update
+
+- kn-identity `CLAUDE.md`, `docs/tokens.md` (the delegation grant, the delegated token, the revoke
+  cascade), `docs/asvs.json` (V3 and V10 rows this slice tests).
+- kn-core `CLAUDE.md` and `docs/modules.md` (acting routes, the delegation profile, the two-sided
+  decision), `docs/errors.md`.
+- kn-edge `CLAUDE.md` (`auth_method` `delegated`, the source and actor checks, `cpid`).
+- kn-sdk-rust `CLAUDE.md` (`Amr::Delegated`, `pid.` markers, `RouteCall::acts_for`).
+- kn-dev `CLAUDE.md` rule 10: kn-core `crates/core-identity-data/src/pats.rs` is already listed; add
+  kn-sdk-rust `crates/kn-revocation` and `crates/kn-routes/src/module.rs` if the build touches them.
+  The acceptance section lists the suite `auth`.
+- Specs amended, each with a pointer here: p4/02 C8 (`caller` adds no authority except on an acting
+  route, where the token is the caller's delegated one), C11 (a module receives a user's delegated
+  token, never the user's own), C15a, C20, C21 (delegated grants share `client_id` `kn-module-host`;
+  the one-live-grant rule is per principal grant, not per delegated grant), C22 and M13's note;
+  p4/03 C4 (`delegationGrantable`), C5, C9, C13, C25; p4/06 C1, C3, C5, C6, C10 (a PAT on an acting
+  `sse` route), C14; p4/10 C17; p1/09a's claims table (`delegated`); p1/10's checks; p2/02 E10
+  (`cexp`/`cjti`/`cpid` on acting routes, a PAT on an acting `sse` route); kn-service's verifier
+  step 14; p2/11's payload; p2/30's version shape; p3/06 C2 and p3/07 (C21).
+- This status line, and the README row 01.
+
+## 9. Review
+
+The reviewer bot reviewed commit `786b1e0` (kelta-io/kn-dev#574, comment 6881253103: 3 blockers,
+6 major, 8 minor). Every finding is accepted. B1 changes the scope of a decided question, so it is
+answered as the recommendation of a new question, Q3, which Craig decided as recommended
+(2026-11-14: "Accept Q3").
+
+| # | Finding | Answer |
+|---|---|---|
+| B1 | C2 dropped p4/03 C9's grantable rules for delegated grants without saying which apply; either reading is wrong (standing authority, or Q2 defeated) | C2: a `delegationGrantable` catalog attribute replaces `serviceGrantable` and `system-write` for delegated system permissions; `SYSTEM_COLLECTION_WRITE` is kept. C12: a flow saved by a delegated request is inactive until a session activates it. The list is Q3, decided as recommended |
+| B2 | A platform-admin caller's delegated token keeps platform-admin authority | C11: `platform_admin = false` for every delegated request, at the edge and in core; tests `never_platform_admin` |
+| B3 | A scoped or third-party source yields the caller's full reach | C8 (11): only a first-party client's unnarrowed token is a source (`identity.clients.first_party`, data); test `refuses_a_third_party_or_narrowed_source` |
+| M1 | Which profile is the second side, and whose id, was undefined | C6: `principal.v1` answers `delegationProfileId`, read server-side; C11: the second side is a grant set only, rows and owner scope are the caller's; C14 |
+| M2 | No single choke point for the intersection | C11: admission builds the `Caller` once with the intersected set; a source scan test; tests for settings, installs and contributor checks |
+| M3 | Delegated writes start runs as the caller with full grants | C21 (new): runs started by a delegated request carry `actorVia` and are decided two-sided for life; record events carry `via` (C17) |
+| M4 | PATs on acting `sse` routes contradicted p4/06 C10 and E10; `Credential` could not carry them | C13: `Credential` is an enum, step 14 pairs `cjti`/`oidc` and `cpid`/`pat`, an acting `sse` route admits a PAT and its stream ends on `pid.`; amendments in §8; black-box case added |
+| M5 | Three black-box cases failed or passed vacuously | The plan case no longer republishes a version (C4 is the unit test's); the bound case tests `MANAGE_TENANTS` and `MANAGE_USERS` (the consent bound is the unit test's, since a hidden field is auto-hidden, not blocked); the C12 case drops the platform-only route and adds a positive control for the PAT mint (no tenant route is `session-only`, so that rule is the edge's unit test) |
+| M6 | C12 was a denylist for kn-identity | C12: every kn-identity bearer route admits `internal` only, enforced by a route-table test |
+| m1 | C10 (3) did not check the PAT's owner | C10 (3): the PAT's `userId` is the caller; test added |
+| m2 | Narrowing upgrades left live tokens | C5: the narrower grants hold on the next request (C11 reads the profile live); a de-acting route's tokens last at most the TTL, within the new grants |
+| m3 | Hardcoded bounds unrelated to the route deadline | C7/C9: `min_lifetime` is the route's `timeoutMs`; C10: reuse needs more than the route's `timeoutMs` left; `iat + 30` is p4/02's protocol constant |
+| m4 | Coalescing hid PAT-sourced issues | C18: coalesced per `(caller, principal, source.type)` |
+| m5 | §8's amendment list was incomplete | §8 adds p4/02 C8, C11, C21, p2/02 E10, step 14, p3/06 C2 and p3/07 |
+| m6 | The C1 case tested a wrong value the spec does not define | The entry is dropped; the schema's `const` covers it (kn-protocol vectors) |
+| m7 | Black-box gaps | Added: uninstall, acting `sse` with a PAT. Left to internal tests, each named in the map: tenant suspend (destructive on a shared stack), a call right after a source revoke (the edge refuses the revoked source before core's cache is reached), a platform-admin caller (`API_TOKEN` is not one), a scoped source (slice 08 builds scoped tokens) |
+| m8 | The marker-lifetime claim relied on the `max_age` cap | C14 states the dependency on the 900 s TTL bound |
