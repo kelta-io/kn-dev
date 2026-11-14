@@ -3,7 +3,7 @@
 // module scope, B15 and B16). `pnpm run test` runs it with `node --test`.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, describe, it } from 'node:test';
@@ -418,5 +418,30 @@ describe('setup source checks (kn-dev spec p2/41)', () => {
       ['core.x', 'users'],
     );
     assert.equal(withoutComments("a // b\n'http://x' /* c */"), "a     \n'http://x'        ");
+  });
+});
+
+// kn-dev spec p4/08 C12: `catalog/module-surface.json` is kn-protocol's `ui/module-surface.json`
+// byte for byte (kn-dev `distribution.py check` compares it with kn-core's copy). biome.json keeps
+// the formatter off it. Re-vendor from kn-protocol and update the hash; never reformat the file.
+const MODULE_SURFACE_SOURCE = {
+  protocolCommit: '2e5834085f12388c2203ebfc5c438da6a274ba9e',
+  sha256: '52c54140ab004e4ab96114a97b76e9bd46636607af88d2a684134d80e71599dd',
+};
+
+describe('module surface', () => {
+  const bytes = readFileSync(new URL('../catalog/module-surface.json', import.meta.url));
+
+  it("is kn-protocol's ui/module-surface.json byte for byte", () => {
+    assert.equal(
+      createHash('sha256').update(bytes).digest('hex'),
+      MODULE_SURFACE_SOURCE.sha256,
+      `re-vendor kn-protocol ${MODULE_SURFACE_SOURCE.protocolCommit} ui/module-surface.json unchanged`,
+    );
+  });
+
+  it("keeps kn-protocol's formatting (two-space JSON, final newline)", () => {
+    const text = bytes.toString('utf8');
+    assert.equal(text, `${JSON.stringify(JSON.parse(text), null, 2)}\n`);
   });
 });
