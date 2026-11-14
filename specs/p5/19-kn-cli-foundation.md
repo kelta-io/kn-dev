@@ -1,7 +1,7 @@
 # P5.19 — kn-cli foundation: sign-in, profiles, the token store, `api`, binaries and self-update
 
-> **Status:** ⚪ Draft (2026-11-14). Craig reviews this spec (Phase 5 has no auto-approve, README
-> Q5). Security review: the CLI's token store. The reviewer bot reviewed this spec before Craig;
+> **Status:** 🟡 Spec reviewed (Craig, 2026-11-14: "i will accept your recommendations"; drafted
+> 2026-11-14). Q1 is decided as recommended (§5). Security review: the CLI's token store. The reviewer bot reviewed this spec before Craig;
 > its 21 findings and their answers are in §9.
 > **Security paths it plans** (CLAUDE.md rule 10, added by the first code PR, §8):
 >
@@ -168,7 +168,8 @@ Each row is a job today's CLI does, with the reference that shows it. §3 says h
 
 For Craig. Product calls only; everything else is a design call above.
 
-- **Q1. Should `kelta update` install an older build when the platform serves one?** A person who
+- **Q1. Should `kelta update` install an older build when the platform serves one?** **Decided
+  (Craig, 2026-11-14: "i will accept your recommendations"), as recommended:** yes (C26). A person who
   signs in to a platform pinned to an older CLI gets a binary that may call API shapes that
   platform lacks. *Recommendation:* yes, install the served build whichever way it moves, and say
   "older" (C26). The platform's pin is the build that matches its API, and the person can still
