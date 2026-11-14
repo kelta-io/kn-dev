@@ -71,10 +71,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_vendored_version_is_2_0_1_with_its_action_job_and_port() {
+    fn the_vendored_version_is_the_crate_version_with_its_action_job_and_port() {
         let manifest: serde_json::Value = serde_json::from_slice(MANIFEST).unwrap();
         assert_eq!(manifest["id"], MODULE_ID);
-        assert_eq!(version(), "2.0.1");
         assert_eq!(version(), env!("CARGO_PKG_VERSION"));
         assert_eq!(manifest["tier"], "platform");
         assert_eq!(manifest["actions"][0]["key"], "email");
