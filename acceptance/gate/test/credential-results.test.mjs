@@ -229,7 +229,7 @@ test(
   }),
 );
 test(
-  "native failed command leaves private pending evidence",
+  "native command that exits with a code keeps the inventory complete; a signal does not",
   fixture(async (f) => {
     const result = spawnSync(
       process.execPath,
@@ -243,9 +243,25 @@ test(
       { encoding: "utf8", timeout: 4000, env: process.env },
     );
     assert.equal(result.status, 1);
+    // Every supervised script registers a value before it prints it, so its own exit leaves
+    // the output scannable (kn-dev spec p4/15, gate run 43640217369).
+    assert.equal(result.stderr, "supervised: exit 3\n");
+    assert.deepEqual(f.pending(), []);
+    const killed = spawnSync(
+      process.execPath,
+      [
+        fileURLToPath(new URL("../register-secret.mjs", import.meta.url)),
+        "supervise",
+        process.execPath,
+        "-e",
+        "process.kill(process.pid, 'SIGKILL')",
+      ],
+      { encoding: "utf8", timeout: 4000, env: process.env },
+    );
+    assert.equal(killed.status, 1);
     assert.equal(
-      result.stderr,
-      "supervised: exit 3\ncredential inventory incomplete\n",
+      killed.stderr,
+      "supervised: signal SIGKILL\ncredential inventory incomplete\n",
     );
     assert(f.pending().length);
   }),

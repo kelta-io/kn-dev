@@ -602,7 +602,7 @@ test("every declared slice needs eligible frozen and recorded coverage on each t
 test("actual host missing-inventory prerequisite is scan2 for milestones before any output copy", () => {
   const host = readFileSync(path.join(REPO_ROOT, "scripts/gate.sh"), "utf8");
   const start = host.indexOf(
-    '  if timeout -k 30 "$(limit verdict)" docker exec "$RUNNER" test -f "$SECRETS"; then',
+    '  if timeout -k 30 "$(limit verdict)" docker exec "$RUNNER" sh -c \'test -f "$1" || test -f "$1.minted"\' - "$SECRETS"; then',
   );
   const end = host.indexOf("  if ((scan == 1)); then", start);
   assert(start > 0 && end > start);

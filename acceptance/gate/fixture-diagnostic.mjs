@@ -58,9 +58,21 @@ export function classifyFixtureFailure(text) {
       if (Number.isInteger(cause.httpStatus) && cause.httpStatus >= 400 && cause.httpStatus <= 599) httpStatus = cause.httpStatus;
     } catch { /* Untrusted text never becomes diagnostics. */ }
   }
+  // A refused claim's password rules, as closed codes: kn-identity's fixed policy messages
+  // (crates/kn-identity/src/password/policy.rs, pages.rs PASSWORDS_DIFFER), never the page's text.
+  const rules = [
+    [/Password must be at least \d{1,4} characters/, 'min-length'],
+    [/Password must be at most \d{1,4} characters/, 'max-length'],
+    [/Password is too common/, 'dictionary'],
+    [/Password must not contain your name or email/, 'personal-data'],
+    [/New passwords do not match\./, 'confirm-differs'],
+  ];
+  const policy = category === 'claim-redemption'
+    ? rules.filter(([pattern]) => pattern.test(text)).map(([, code]) => code)
+    : [];
   // register-secret.mjs's fixed word for how a supervised command ended, when it did not end well.
   const supervised = text.match(/(?:^|: )supervised: (exit \d{1,3}|signal SIG[A-Z0-9]{1,12}|spawn|capture)$/m)?.[1];
-  return { kind: 'fixture-failure', stage, category, httpStatus, ...(supervised ? { supervised } : {}) };
+  return { kind: 'fixture-failure', stage, category, httpStatus, ...(policy.length ? { policy } : {}), ...(supervised ? { supervised } : {}) };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

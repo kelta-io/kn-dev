@@ -12,7 +12,9 @@
 # a usage error or a fixtures file that is missing or unsafe.
 #
 # Environment:
-#   KN_GATE_SECRETS   required. The fixtures file: mode 0600, owned by this user.
+#   KN_GATE_SECRETS   required. The fixtures file: mode 0600, owned by this user. When the fixtures
+#                     failed before writing it, only its inventory KN_GATE_SECRETS.minted exists:
+#                     the scan then searches for what that holds (scan-output.py reads it).
 set -euo pipefail
 shopt -s inherit_errexit
 
@@ -20,8 +22,11 @@ die() { printf 'secret-scan: %s\n' "$1" >&2; exit 2; }
 
 (($# > 0)) || die "usage: scan-secrets.sh <directory or file>..."
 file="${KN_GATE_SECRETS:-}"
-[[ -n "$file" && -f "$file" ]] || die "KN_GATE_SECRETS does not name the fixtures file"
-[[ "$(stat -c '%a %u' "$file")" == "600 $(id -u)" ]] || die "$file must be mode 0600 and owned by $(id -un)"
+[[ -n "$file" ]] || die "KN_GATE_SECRETS does not name the fixtures file"
+[[ -f "$file" || -f "$file.minted" ]] || die "KN_GATE_SECRETS does not name the fixtures file"
+if [[ -f "$file" ]]; then
+  [[ "$(stat -c '%a %u' "$file")" == "600 $(id -u)" ]] || die "$file must be mode 0600 and owned by $(id -un)"
+fi
 for path in "$@"; do [[ -e "$path" ]] || die "$path does not exist"; done
 
 umask 077
@@ -33,7 +38,7 @@ trap 'rm -f "$patterns"' EXIT
 # stack's database service, image and containers, so every run's images.json, verdict.json and
 # container logs would hold it.
 # shellcheck disable=SC1090  # the file fixtures.sh wrote
-(
+[[ ! -f "$file" ]] || (
   source "$file"
   for name in ${!GATE_@}; do
     [[ "$name" != GATE_PG_PASSWORD ]] || continue
@@ -42,6 +47,6 @@ trap 'rm -f "$patterns"' EXIT
 ) >"$patterns"
 # scan-output.py reads the dynamic inventory through O_NOFOLLOW and verifies its private
 # ownership/mode/link count; an unreadable or unsafe inventory must not silently disappear.
-[[ -s "$patterns" ]] || die "$file holds no password or token"
+[[ -s "$patterns" || ! -f "$file" ]] || die "$file holds no password or token"
 
 python3 "$(dirname "${BASH_SOURCE[0]}")/scan-output.py" "$patterns" "$@"

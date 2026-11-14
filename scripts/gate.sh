@@ -567,7 +567,9 @@ EOF
 
   say "$topology run $run: secret scan"
   local scan=0
-  if timeout -k 30 "$(limit verdict)" docker exec "$RUNNER" test -f "$SECRETS"; then
+  # A fixture failure leaves no fixtures file, only the inventory of what the fixtures minted
+  # (`$SECRETS.minted`): the scan reads that, so the failure's log can leave (gate run 43640217369).
+  if timeout -k 30 "$(limit verdict)" docker exec "$RUNNER" sh -c 'test -f "$1" || test -f "$1.minted"' - "$SECRETS"; then
     in_runner "$(limit verdict)" -e "KN_GATE_SECRETS=$SECRETS" -- acceptance/gate/scan-secrets.sh "$RUN_OUT" \
       >"$stage/scan.txt" 2>&1 || scan=$?
   else

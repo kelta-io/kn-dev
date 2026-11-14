@@ -60,7 +60,9 @@ scripts/gate.sh merge <gate.json> <verdict.json|gate.json>…
   copied in (`docker cp`), `loopback.mjs` to the edge, `fixtures.sh`, every step of `verdict.mjs
   plan` through `env.sh` (each Playwright suite listed first, then `resolve`, then run with its
   arguments, `--retries=0` among them; each probe's `.out`/`.err`/`.rc`), `verdict`, the
-  containers' logs, `scan-secrets.sh` (a hit fails the run and drops the file), the copy out,
+  containers' logs, `scan-secrets.sh` (a hit fails the run and drops the file; when the fixtures
+  failed before writing their file it searches for what they registered, `$SECRETS.minted`, so
+  the failure's log leaves), the copy out,
   and `down -v` whatever happened. Every command runs under `timeout -k 30` with the list's
   `timeouts:` or the suite's own. A set `KN_SLICES` refuses to run.
 - **Reports**: each suite's Playwright JSON report and its `line` output, not the HTML report:

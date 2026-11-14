@@ -3,7 +3,7 @@
 // (test/fixtures/stub-bin/docker). Every suite and probe script of p1.yaml has a mapping.
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { chmodSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { after, before, describe, test } from "node:test";
 import { promisify } from "node:util";
@@ -503,8 +503,9 @@ describe("env.sh", () => {
     writeFileSync(log, "claim\tgate-member@example.test\tanother-password-000000\n");
     const { code, stderr } = await envOf(split, ["kn-api"], { STUB_LOG: log });
     assert.equal(code, 1);
-    assert.match(stderr, /^env: gate-member@example\.test could not sign in at http:\/\/auth\.app\.localhost:8080\/gate-a: credential inventory incomplete/m);
-    assert.match(readFileSync(`${split}.minted.incomplete`, "utf8"), /capture incomplete/);
+    assert.match(stderr, /^env: gate-member@example\.test could not sign in at http:\/\/auth\.app\.localhost:8080\/gate-a: supervised: exit 1$/m);
+    // The token script exited on its own: what it registered keeps the output scannable.
+    assert(!existsSync(`${split}.minted.incomplete`));
     assert(!stderr.includes("another-password-000000"));
   });
 });
