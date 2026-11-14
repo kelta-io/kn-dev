@@ -1273,7 +1273,7 @@
   {
     "id": "kn-dev:acceptance/platform-modules/tests/cli.spec.ts",
     "file": "acceptance/platform-modules/README.md",
-    "line": 75,
+    "line": 88,
     "suite": "acceptance/platform-modules",
     "rows": [
       "cli.auth-profiles",
@@ -1284,12 +1284,32 @@
   {
     "id": "kn-dev:acceptance/platform-modules/tests/observability.spec.ts",
     "file": "acceptance/platform-modules/README.md",
-    "line": 74,
+    "line": 87,
     "suite": "acceptance/platform-modules",
     "rows": [
       "observability.log-viewer",
       "observability.platform-telemetry",
       "observability.request-log"
+    ],
+    "tags": []
+  },
+  {
+    "id": "kn-dev:acceptance/platform-modules/tests/tenant-relay-ui.spec.ts",
+    "file": "acceptance/platform-modules/README.md",
+    "line": 90,
+    "suite": "acceptance/platform-modules",
+    "rows": [
+      "notify.tenant-email-settings"
+    ],
+    "tags": []
+  },
+  {
+    "id": "kn-dev:acceptance/platform-modules/tests/tenant-relay.spec.ts",
+    "file": "acceptance/platform-modules/README.md",
+    "line": 89,
+    "suite": "acceptance/platform-modules",
+    "rows": [
+      "notify.tenant-email-settings"
     ],
     "tags": []
   },
