@@ -285,8 +285,15 @@ export function routeUrl(client: Client, id: string, rest: string): string {
 }
 
 /** One `GET` to a module route through the edge with `token` (default the client's); asserts nothing. */
-export async function routeGet(request: APIRequestContext, client: Client, id: string, rest: string, token = client.token): Promise<number> {
-  const headers: Record<string, string> = { Accept: 'application/json' };
+export async function routeGet(
+  request: APIRequestContext,
+  client: Client,
+  id: string,
+  rest: string,
+  token = client.token,
+  accept = 'application/json',
+): Promise<number> {
+  const headers: Record<string, string> = { Accept: accept };
   if (token !== null && token !== '') headers.Authorization = `Bearer ${registerSecret(token)}`;
   const response = await request.fetch(routeUrl(client, id, rest), { method: 'GET', headers, failOnStatusCode: false, maxRedirects: 0 });
   return response.status();
@@ -391,28 +398,6 @@ export async function scratchCollection(request: APIRequestContext, client: Clie
   const ready = await until(() => call(request, client, 'GET', `/api/${name}?page[size]=1`), (r) => r.status === 200, 60_000);
   expect(ready.status, show(ready)).toBe(200);
   return { id, name, fieldId: resourceOf(field).id };
-}
-
-/** Hides field `fieldId` from the System Administrator profile; returns the grant row's path. */
-export async function hideFromAdmin(request: APIRequestContext, client: Client, fieldId: string): Promise<string> {
-  const profiles = await call(request, client, 'GET', `/api/profiles?filter[name][eq]=${encodeURIComponent('System Administrator')}`);
-  expect(profiles.status, show(profiles)).toBe(200);
-  const data = profiles.body.data;
-  const profileId = Array.isArray(data) && isRecord(data[0]) ? data[0].id : undefined;
-  expect(typeof profileId, show(profiles)).toBe('string');
-  const grant = await create(
-    request,
-    client,
-    '/api/profile-field-permissions',
-    'profile-field-permissions',
-    { visibility: 'HIDDEN' },
-    {
-      profileId: { data: { type: 'profiles', id: profileId } },
-      fieldId: { data: { type: 'fields', id: fieldId } },
-    },
-  );
-  expect(grant.status, show(grant)).toBe(201);
-  return `/api/profile-field-permissions/${resourceOf(grant).id}`;
 }
 
 /** Deletes a scratch collection; any status is accepted (cleanup). */

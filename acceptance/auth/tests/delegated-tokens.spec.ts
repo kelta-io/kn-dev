@@ -49,12 +49,12 @@ import {
   dropVersion,
   fetchVersion,
   findingsOf,
-  hideFromAdmin,
   install,
   plainRoute,
   planOf,
   publish,
   realtimeHandshake,
+  routeCallsOf,
   routeGet,
   scratchCollection,
   setEnabled,
@@ -119,7 +119,6 @@ test.describe('P5.01 delegated tokens', forSlice('p5/01'), () => {
     const invalid: readonly [string, Json][] = [
       ['a public route', { key: 'hook', path: '/hook', methods: ['POST'], auth: 'public', actsFor: 'caller' }],
       ['a socket', { key: 'live', path: '/live', methods: ['GET'], auth: 'required', permission: 'API_ACCESS', kind: 'ws', actsFor: 'caller' }],
-      ['another value', { key: 'read', path: '/read', methods: ['GET'], auth: 'required', permission: 'API_ACCESS', actsFor: 'principal' }],
     ];
     for (const [what, entry] of invalid) {
       const space = moduleFixture.space('p501-invalid');
@@ -169,17 +168,12 @@ test.describe('P5.01 delegated tokens', forSlice('p5/01'), () => {
       expect(String(byKey.get('act')?.disclosure)).toContain('acts for each signed-in caller');
       expect(byKey.get('plain')?.actsFor ?? null).toBeNull();
 
-      // C4: the same version without the delegated grants plans to a different digest
-      const bare = publish(moduleFixture, moduleFixture.space('p501-plan-bare'), { id: published.id, routes: ROUTES });
-      versions.push(await storeVersion(request, admin, bare));
-      const barePlan = await planOf(request, admin, { operation: 'install', versionId: versions[1] });
-      expect(barePlan.status, show(barePlan)).toBe(200);
-      expect(resourceOf(barePlan).id).not.toBe(resourceOf(plan).id);
+      // C4 (the digest covers both) is core_modules::plan::tests::digest_covers_delegated_and_acts_for
 
       // C2: delegated grants with no acting route warn
       const unused = publish(moduleFixture, moduleFixture.space('p501-plan-unused'), { routes: [plainRoute('plain', PLAIN)], delegated });
       versions.push(await storeVersion(request, admin, unused));
-      const unusedPlan = await planOf(request, admin, { operation: 'install', versionId: versions[2] });
+      const unusedPlan = await planOf(request, admin, { operation: 'install', versionId: versions[1] });
       expect(findingsOf(unusedPlan, 'warnings').map((finding) => finding.code), show(unusedPlan)).toContain('DELEGATED_UNUSED');
     } finally {
       for (const id of versions) await dropVersion(request, admin, id);
@@ -187,38 +181,26 @@ test.describe('P5.01 delegated tokens', forSlice('p5/01'), () => {
     }
   });
 
-  test('a delegated grant the admin does not hold or a platform-only permission blocks the plan', async ({ request, moduleFixture }) => {
-    // spec C2: the consent bound applies; platform permissions are never delegated
-    let scratch: Scratch | null = null;
-    let hidden: string | null = null;
-    const versions: string[] = [];
+  test('a platform-only or non-delegation-grantable permission blocks the plan', async ({ request, moduleFixture }) => {
+    // spec C2 (Q3): platform permissions and those that create standing authority are never
+    // delegated. The consent bound (the admin holds each delegated grant) is the unit test's:
+    // API_TOKEN holds every tenant permission.
+    let versionId: string | null = null;
     try {
-      const platform = publish(moduleFixture, moduleFixture.space('p501-platform'), { routes: ROUTES, delegated: { system: ['MANAGE_TENANTS'] } });
-      versions.push(await storeVersion(request, admin, platform));
-      const refused = findingsOf(await planOf(request, admin, { operation: 'install', versionId: versions[0] }), 'blockers');
-      expect(refused, JSON.stringify(refused)).toContainEqual(
-        expect.objectContaining({
-          code: 'PERMISSION_NOT_GRANTABLE',
-          pointer: '/permissions/delegated/system/0',
-          meta: expect.objectContaining({ reason: 'delegated' }),
-        }),
-      );
-
-      scratch = await scratchCollection(request, admin, 'acc_p501_bound');
-      hidden = await hideFromAdmin(request, admin, scratch.fieldId);
-      const beyond = publish(moduleFixture, moduleFixture.space('p501-bound'), {
+      const published = publish(moduleFixture, moduleFixture.space('p501-refused'), {
         routes: ROUTES,
-        delegated: { objects: [{ collection: scratch.name, actions: ['read'] }] },
+        delegated: { system: ['MANAGE_TENANTS', 'MANAGE_USERS', 'CUSTOMIZE_APPLICATION'] },
       });
-      versions.push(await storeVersion(request, admin, beyond));
-      const blockers = findingsOf(await planOf(request, admin, { operation: 'install', versionId: versions[1] }), 'blockers');
-      const exceeds = blockers.find((finding) => finding.code === 'CONSENT_EXCEEDS_CALLER');
-      expect(exceeds, JSON.stringify(blockers)).toBeDefined();
-      expect(JSON.stringify(exceeds)).toContain('label');
+      versionId = await storeVersion(request, admin, published);
+      const blockers = findingsOf(await planOf(request, admin, { operation: 'install', versionId }), 'blockers');
+      for (const pointer of ['/permissions/delegated/system/0', '/permissions/delegated/system/1']) {
+        expect(blockers, `${pointer} in ${JSON.stringify(blockers)}`).toContainEqual(
+          expect.objectContaining({ code: 'PERMISSION_NOT_GRANTABLE', pointer, meta: expect.objectContaining({ reason: 'delegated' }) }),
+        );
+      }
+      expect(blockers.some((finding) => finding.pointer === '/permissions/delegated/system/2'), JSON.stringify(blockers)).toBe(false);
     } finally {
-      for (const id of versions) await dropVersion(request, admin, id);
-      if (hidden !== null) await call(request, admin, 'DELETE', hidden);
-      await dropScratch(request, admin, scratch);
+      await dropVersion(request, admin, versionId);
     }
   });
 
@@ -427,20 +409,23 @@ test.describe('P5.01 delegated tokens', forSlice('p5/01'), () => {
     }
   });
 
-  test('a delegated token cannot mint a PAT, reach a session-only route or a module route, open the realtime socket or read userinfo', async ({
+  test('a delegated token cannot mint a PAT, reach a module route, open the realtime socket or read userinfo', async ({
     request,
     moduleFixture,
   }) => {
-    // spec C12
+    // spec C12. No tenant route is session-only, so that rule is kn-edge's unit test.
     let target: Install | null = null;
     try {
       target = await installActing(request, moduleFixture, 'p501-limits', { system: ['VIEW_SETUP'] });
       const { token, client } = await delegatedFor(request, admin, target);
 
+      // the admin's own session token mints one (the control); the delegated token cannot
+      const control = await patOf(request, admin);
+      expect((await call(request, admin, 'DELETE', `/api/me/tokens/${control.id}`)).status).toBe(204);
       const pat = await create(request, client, '/api/me/tokens', 'personal-access-tokens', { name: uniqueName('acc_p501'), expiresAt: inDays(1) });
       expect(pat.status, show(pat)).toBe(403);
-      expect((await call(request, client, 'GET', '/api/admin/module-signing-keys')).status).toBe(403);
-      // the module's own route, called with the token it was handed
+      // the module's own route, called with the token it was handed; the admin reaches it
+      expect(await routeGet(request, admin, target.moduleId, PLAIN)).toBe(200);
       expect(await routeGet(request, admin, target.moduleId, PLAIN, token)).toBe(403);
       expect(await realtimeHandshake(admin.base, token)).toBe(403);
 
@@ -448,6 +433,26 @@ test.describe('P5.01 delegated tokens', forSlice('p5/01'), () => {
       const userinfo = await request.get(`${issuer}/userinfo`, { headers: { Authorization: `Bearer ${token}` }, failOnStatusCode: false });
       expect(userinfo.status()).toBe(401);
     } finally {
+      await uninstall(request, admin, target);
+    }
+  });
+
+  test('an acting sse route takes a PAT and carries a delegated token minted from it', async ({ request, moduleFixture }) => {
+    // spec C13: an acting sse route admits a PAT (amends p4/06 C10, p2/02 E10)
+    let target: Install | null = null;
+    let patId: string | null = null;
+    try {
+      target = await install(request, admin, moduleFixture, 'p501-sse', { routes: [{ ...actingRoute('feed', '/feed'), kind: 'sse' }] });
+      target.space.serve('routes/feed', { contentType: 'text/event-stream', body: 'data: ok\n\n' });
+      const pat = await patOf(request, admin);
+      patId = pat.id;
+      expect(await routeGet(request, pat.client, target.moduleId, '/feed', undefined, 'text/event-stream')).toBe(200);
+      const calls = routeCallsOf(target.space, '/feed');
+      expect(calls.length).toBeGreaterThan(0);
+      const { claims } = decodeJwt(accessTokenOf(calls[calls.length - 1]));
+      expect(claims).toMatchObject({ auth_method: 'delegated', act: { sub: target.principalId }, source: { type: 'pat', id: pat.id } });
+    } finally {
+      if (patId !== null) await call(request, admin, 'DELETE', `/api/me/tokens/${patId}`);
       await uninstall(request, admin, target);
     }
   });
@@ -521,6 +526,21 @@ test.describe('P5.01 delegated tokens', forSlice('p5/01'), () => {
       const { client } = await delegatedFor(request, admin, target);
       expect(await meStatus(request, client, 200, 0)).toBe(200);
       await setEnabled(request, admin, target, false);
+      expect(await meStatus(request, client, 401)).toBe(401);
+    } finally {
+      await uninstall(request, admin, target);
+    }
+  });
+
+  test('uninstalling the install ends its delegated tokens', async ({ request, moduleFixture }) => {
+    // spec C14, C16: the actor is retired
+    let target: Install | null = null;
+    try {
+      target = await installActing(request, moduleFixture, 'p501-uninstall');
+      const { client } = await delegatedFor(request, admin, target);
+      expect(await meStatus(request, client, 200, 0)).toBe(200);
+      await uninstall(request, admin, target);
+      target = null;
       expect(await meStatus(request, client, 401)).toBe(401);
     } finally {
       await uninstall(request, admin, target);

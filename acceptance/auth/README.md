@@ -8,7 +8,8 @@ it. No gate lists this suite before slice p5/23 (`acceptance/gate/p5.yaml`).
 
 **Status (2026-11-14):** draft. The cases of slices p5/01 (17, `tests/delegated-tokens.spec.ts`:
 acting module routes, their consent, the delegated token a module receives, what it reaches, who a
-write and an audit entry name, what it cannot do, and every way it ends) and p5/04 typecheck and
+write and an audit entry name, what it cannot do, an acting `sse` route with a PAT, and every way it
+ends) and p5/04 typecheck and
 list; they have not run against a stack, since neither slice is built.
 
 This suite has its own helpers (`support/auth.ts` for p5/04; `support/api.ts`,
