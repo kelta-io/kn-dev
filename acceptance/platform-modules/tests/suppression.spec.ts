@@ -217,6 +217,14 @@ test.describe('P5.13 suppression and one-click unsubscribe', forSlice('p5/13'), 
     await clearSuppressions(request, admin, to);
   });
 
+  test('an address with an upper-case letter is refused 422, so one address is one record', async ({ request }) => {
+    const to = freshRecipient();
+    const [local, domain] = to.split('@');
+    const answer = await addSuppression(request, admin, `${local}@${domain.toUpperCase()}`);
+    expect(answer.status, show(answer)).toBe(422);
+    expect(await suppressionsOf(request, admin, to)).toEqual([]);
+  });
+
   test('a member without rights on email-suppressions cannot write it', async ({ request }) => {
     const m = need(member, 'needs MEMBER_TOKEN');
     const answer = await addSuppression(request, m, freshRecipient());

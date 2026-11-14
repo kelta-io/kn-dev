@@ -227,6 +227,16 @@ test.describe('P5.13 SES feedback', forSlice('p5/13'), () => {
     expect(answer.status).toBe(403);
   });
 
+  test("a SubscribeURL whose TopicArn is not the message's topic is 403 and not fetched", async ({ request }) => {
+    const path = `/confirm/${freshTopicArn().split(':').pop()}`;
+    const answer = await deliver(
+      request,
+      snsMessage({ type: 'SubscriptionConfirmation', topicArn: topic, message: 'confirm', subscribePath: path, subscribeTopicArn: freshTopicArn() }),
+    );
+    expect(answer.status).toBe(403);
+    expect(fixture.hits(path)).toBe(0);
+  });
+
   test('an unsubscribe confirmation answers 200 and is not acted on', async ({ request }) => {
     const path = `/confirm/${freshTopicArn().split(':').pop()}`;
     const answer = await deliver(request, snsMessage({ type: 'UnsubscribeConfirmation', topicArn: topic, message: 'bye', subscribePath: path }));
@@ -237,10 +247,12 @@ test.describe('P5.13 SES feedback', forSlice('p5/13'), () => {
   test("tenant A's topic on tenant B's route is 403; B's own topic suppresses in B only", async ({ request }) => {
     const b = need(tenantB, 'needs TENANT_B_BASE_URL and TENANT_B_TOKEN');
     const to = freshRecipient();
-    expect((await deliver(request, notification(bounce([to])), b)).status).toBe(403);
     const topicB = freshTopicArn();
+    // B lists a topic of its own first, so the 403 below comes from the tenant binding, not an empty list.
     await setTenantValue(request, b, TOPICS, [topicB]);
     try {
+      expect((await deliver(request, notification(bounce([to])), b)).status).toBe(403);
+      expect(await suppressionsOf(request, b, to)).toEqual([]);
       const answer = await deliver(request, snsMessage({ type: 'Notification', topicArn: topicB, message: bounce([to]) }), b);
       expect(answer.status, answer.text).toBe(200);
       await waitForSuppression(request, b, to);

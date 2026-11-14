@@ -9,9 +9,12 @@
  * The stack reaches the server as `https://<SNS_FIXTURE_HOST>:<SNS_FIXTURE_PORT>`. The TLS
  * certificate is issued for that one name by the test-only CA in `support/certs/` (spec p5/13 Annex
  * B: the implementer's `gen-certs.sh` writes the files, and the Phase 5 test overlays add the CA to
- * the stack's test CA bundle). The stack's platform settings name the host: spec p5/13 Annex B has
- * `acceptance/gate/fixtures.sh` (and `scripts/stack-origin.sh`) at `KN_PHASE=5` add
- * `<host>:<port>` to `notify.feedback.ses.cert-hosts` and to `net.egress.allowed-hosts`.
+ * the stack's test CA bundle). The same CA issues the signing certificate (`sns-signing.test-only.pem`)
+ * with the fixture's name as its subject, since kn-notify accepts only a signing certificate that
+ * chains to a trusted root and names a listed subject (spec p5/13 C17). The stack's platform
+ * settings name the host: spec p5/13 Annex B has `acceptance/gate/fixtures.sh` (and
+ * `scripts/stack-origin.sh`) at `KN_PHASE=5` add `<host>:<port>` to `notify.feedback.ses.cert-hosts`
+ * and to `net.egress.allowed-hosts`, and `<host>` to `notify.feedback.ses.cert-subjects`.
  *
  * Environment:
  *   SNS_FIXTURE_HOST   optional. The name the stack reaches the server by (default "sns-fixture").
@@ -106,6 +109,11 @@ export interface SnsInput {
   readonly subject?: string;
   /** The confirmation's path on the fixture (`/confirm/<id>`); default a fresh one. */
   readonly subscribePath?: string;
+  /**
+   * The `TopicArn` query parameter of the fixture's `SubscribeURL` (spec p5/13 C18); default the
+   * envelope's own `topicArn`, as SNS sends it.
+   */
+  readonly subscribeTopicArn?: string;
   /** A whole `SubscribeURL` instead of one on the fixture. */
   readonly subscribeUrl?: string;
 }
@@ -132,7 +140,14 @@ export function snsMessage(input: SnsInput): Record<string, string> {
   if (input.subject !== undefined) envelope.Subject = input.subject;
   if (input.type !== 'Notification') {
     envelope.Token = randomUUID().replace(/-/g, '');
-    envelope.SubscribeURL = input.subscribeUrl ?? `${SNS_ORIGIN}${input.subscribePath ?? `/confirm/${randomUUID()}`}`;
+    // SNS's real shape: `?Action=ConfirmSubscription&TopicArn=…&Token=…` (spec p5/13 C18).
+    const query = new URLSearchParams({
+      Action: 'ConfirmSubscription',
+      TopicArn: input.subscribeTopicArn ?? input.topicArn,
+      Token: envelope.Token,
+    });
+    envelope.SubscribeURL =
+      input.subscribeUrl ?? `${SNS_ORIGIN}${input.subscribePath ?? `/confirm/${randomUUID()}`}?${query.toString()}`;
   }
   const canonical = signedFields(input.type, envelope)
     .map((field) => `${field}\n${envelope[field]}\n`)

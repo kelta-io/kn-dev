@@ -4632,7 +4632,7 @@
     - "kn-dev:acceptance/platform-modules/tests/suppression.spec.ts"
   notes: |
     `EMAIL_ALERT transactional:false` checks suppression and sends List-Unsubscribe; plain `queueEmail` does not.
-    planned: slice p5/13; spec specs/p5/13-suppression-unsubscribe-feedback.md (draft)
+    planned: slice p5/13; spec specs/p5/13-suppression-unsubscribe-feedback.md (reviewed 2026-11-14)
 
 - id: notify.ses-feedback
   name: "SES bounce and complaint webhook"
@@ -4650,7 +4650,7 @@
     - "kn-acc:api/tests/endpoints/config-webhooks.spec.ts › Endpoint index: inbound webhooks › POST /api/webhooks/ses"
     - "kn-dev:acceptance/platform-modules/tests/ses-feedback.spec.ts"
   notes: |
-    planned: slice p5/13; spec specs/p5/13-suppression-unsubscribe-feedback.md (draft)
+    planned: slice p5/13; spec specs/p5/13-suppression-unsubscribe-feedback.md (reviewed 2026-11-14)
 
 - id: notify.email-alert-action
   name: "Email-alert flow action"
