@@ -165,7 +165,7 @@ mod tests {
         .unwrap();
         assert_eq!(
             rows,
-            vec![("2.0.0".to_owned(), "distribution".to_owned(), false)]
+            vec![(crate::package::version(), "distribution".to_owned(), false)]
         );
         let files: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM public.module_version_file f JOIN public.module_version v ON v.id = f.version_id WHERE v.module_id = 'kn-notify'",
