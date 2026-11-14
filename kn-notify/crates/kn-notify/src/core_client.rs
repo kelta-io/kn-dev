@@ -185,6 +185,8 @@ pub struct Client {
     base: Url,
     token: Secret<String>,
     http: reqwest::Client,
+    /// `KN_NOTIFY_MODULE_CALL_JWKS_URL` (kn-dev spec p4/15 C6), else core's internal route.
+    module_call_jwks: Option<Url>,
 }
 impl Client {
     /// Builds a redirect-refusing client. The caller supplies the live per-call deadline.
@@ -202,7 +204,18 @@ impl Client {
             .redirect(reqwest::redirect::Policy::none())
             .build()
             .map_err(|_| Error::Configuration)?;
-        Ok(Self { base, token, http })
+        Ok(Self {
+            base,
+            token,
+            http,
+            module_call_jwks: None,
+        })
+    }
+    /// The same client, reading the module-call JWKS at `url` instead of core's internal route
+    /// (kn-dev spec p4/15 C6), with the same internal token, deadline, cap and redirect policy.
+    pub fn with_module_call_jwks(mut self, url: Option<Url>) -> Self {
+        self.module_call_jwks = url;
+        self
     }
     fn url(&self, segments: &[&str]) -> Result<Url, Error> {
         let mut url = self.base.clone();
@@ -343,7 +356,10 @@ impl Client {
         if timeout.is_zero() {
             return Err(Error::Arguments);
         }
-        let url = self.url(&["internal", "modules", "module-call-jwks"])?;
+        let url = match &self.module_call_jwks {
+            Some(url) => url.clone(),
+            None => self.url(&["internal", "modules", "module-call-jwks"])?,
+        };
         tokio::time::timeout(timeout, async {
             let response = self
                 .http
@@ -488,6 +504,35 @@ mod tests {
             Client::new(base, Secret::new("test-token".to_owned())).unwrap(),
             task,
         )
+    }
+
+    /// Kn-dev spec p4/15 C6: the override is fetched instead of core's route, with the token.
+    #[tokio::test]
+    async fn module_call_jwks_reads_the_override_when_set() {
+        let body = r#"{"keys":[]}"#;
+        let (client, request) = server(
+            "HTTP/1.1 200 OK\r\nContent-Length: 11\r\nConnection: close\r\n\r\n{\"keys\":[]}",
+            Duration::ZERO,
+        )
+        .await;
+        let mut kit = client.base.clone();
+        kit.set_path("/kit/module-call-jwks");
+        let client = client.with_module_call_jwks(Some(kit));
+        let bytes = client
+            .module_call_jwks(Duration::from_secs(2))
+            .await
+            .unwrap();
+        assert_eq!(bytes, body.as_bytes());
+        let request = request.await.unwrap();
+        assert!(
+            request.starts_with("GET /kit/module-call-jwks HTTP/1.1"),
+            "{request}"
+        );
+        assert!(
+            request
+                .to_ascii_lowercase()
+                .contains("authorization: bearer test-token")
+        );
     }
 
     #[tokio::test]

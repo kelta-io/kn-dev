@@ -52,6 +52,9 @@ clap.workspace = true
 rustls.workspace = true
 rustls-pki-types.workspace = true
 
+# One startup warning (kn-dev spec p4/15 C6).
+tracing = "0.1"
+
 [dev-dependencies]
 kn-db = { workspace = true, features = ["testing"] }
 kn-outbox = { workspace = true, features = ["testing"] }
@@ -62,5 +65,4 @@ insta.workspace = true
 tokio-rustls.workspace = true
 base64.workspace = true
 sha2 = "0.10"
-tracing = "0.1"
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "std"] }

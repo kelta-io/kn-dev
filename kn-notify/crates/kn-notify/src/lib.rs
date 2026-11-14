@@ -77,7 +77,11 @@ pub fn service(
     let settings =
         settings::NotifySettings::new(Settings::new(layers.clone(), settings::fallback_registry()));
     layers.set_timeout(settings.live_platform().map(|v| v.core_timeout()));
-    let core = core_client::Client::new(config.core_url.clone(), bootstrap.internal_token.clone())?;
+    for warning in config.warnings() {
+        tracing::warn!("{warning}");
+    }
+    let core = core_client::Client::new(config.core_url.clone(), bootstrap.internal_token.clone())?
+        .with_module_call_jwks(config.module_call_jwks_url.clone());
     let calls = module_calls::Calls::new(core.clone(), settings.clone());
     let outbox = store::outbox();
     let admission = wiring::Admission::default();

@@ -6,6 +6,9 @@ use url::Url;
 pub const CORE_URL: &str = "KN_CORE_URL";
 /// The split service's internal listener, separate from SERVER_PORT.
 pub const INTERNAL_PORT: &str = "KN_NOTIFY_INTERNAL_PORT";
+/// Another address of the module-call JWKS than core's internal route (kn-dev spec p4/15 C6).
+/// Only the Phase 4 gate's conformance replica sets it: its keys are the conformance kit's.
+pub const MODULE_CALL_JWKS_URL: &str = "KN_NOTIFY_MODULE_CALL_JWKS_URL";
 /// CA certificates the relay's TLS session trusts besides the webpki roots (kn-dev spec p3/05
 /// C14): kn-egress's declaration, the same one kn-core uses.
 pub const EXTRA_CA_FILE: &str = kn_egress::EXTRA_CA_VAR.name;
@@ -27,6 +30,13 @@ pub const VARS: ServiceVars = ServiceVars {
             secret: false,
             format: "integer 1-65535, different from SERVER_PORT; unset in all-in-one topology",
         },
+        VarSpec {
+            name: MODULE_CALL_JWKS_URL,
+            required: false,
+            default: None,
+            secret: false,
+            format: "absolute http:// or https:// URL, no userinfo/query/fragment; unset uses Core's /internal/modules/module-call-jwks",
+        },
         kn_egress::EXTRA_CA_VAR,
     ],
 };
@@ -47,6 +57,8 @@ pub struct Config {
     pub internal_port: Option<u16>,
     /// The relay's TLS trust, with `KN_TLS_EXTRA_CA_FILE` read once here.
     pub tls_roots: crate::tls::Roots,
+    /// `KN_NOTIFY_MODULE_CALL_JWKS_URL`, or `None`: core's internal module-call JWKS route.
+    pub module_call_jwks_url: Option<Url>,
 }
 impl std::fmt::Debug for Config {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -54,6 +66,10 @@ impl std::fmt::Debug for Config {
             .field("core_url", &"[configured]")
             .field("internal_port", &self.internal_port)
             .field("tls_roots", &self.tls_roots)
+            .field(
+                "module_call_jwks_url",
+                &self.module_call_jwks_url.as_ref().map(|_| "[configured]"),
+            )
             .finish()
     }
 }
@@ -146,16 +162,43 @@ impl Config {
                     None
                 }
             };
+        let module_call_jwks_url = match raw(vars, MODULE_CALL_JWKS_URL) {
+            Some(value) => {
+                let parsed = base(value);
+                if parsed.is_none() {
+                    problem(
+                        &mut errors,
+                        MODULE_CALL_JWKS_URL,
+                        "must be an absolute HTTP(S) URL without userinfo, query or fragment",
+                    );
+                }
+                parsed
+            }
+            None => None,
+        };
         match (core_url, internal_port, tls_roots) {
             (Some(core_url), Some(internal_port), Some(tls_roots)) if errors.is_empty() => {
                 Ok(Self {
                     core_url,
                     internal_port,
                     tls_roots,
+                    module_call_jwks_url,
                 })
             }
             _ => Err(ConfigErrors(errors)),
         }
+    }
+    /// What `service()` logs once at startup, as `warn` lines: each names a variable, never its
+    /// value. A module-call JWKS other than core's means core's own calls are refused.
+    pub fn warnings(&self) -> Vec<String> {
+        self.module_call_jwks_url
+            .iter()
+            .map(|_| {
+                format!(
+                    "{MODULE_CALL_JWKS_URL} is set: module calls are verified against its key set, not core's"
+                )
+            })
+            .collect()
     }
     /// Reads the process environment once; shared Bootstrap still rejects undeclared KN_* names.
     pub fn from_env(
@@ -191,6 +234,51 @@ mod tests {
         vars.insert(INTERNAL_PORT.to_owned(), "8081".to_owned());
         let config = Config::from_vars(&vars, Topology::Split, 8080, None).unwrap();
         assert_eq!(config.internal_port, Some(8081));
+    }
+    /// Kn-dev spec p4/15 C6: unset, the keys are core's internal route and nothing is logged; set,
+    /// its URL is the key source and one warning names the variable, never the URL.
+    #[test]
+    fn module_call_jwks_url_defaults_to_core_and_warns_when_set() {
+        let core = Url::parse("http://127.0.0.1:9090/").unwrap();
+        let config = Config::from_vars(
+            &BTreeMap::new(),
+            Topology::AllInOne,
+            8080,
+            Some(core.clone()),
+        )
+        .unwrap();
+        assert!(config.module_call_jwks_url.is_none());
+        assert!(config.warnings().is_empty());
+        let kit = "http://kn-conformance:9000/internal/modules/module-call-jwks";
+        let vars = BTreeMap::from([(MODULE_CALL_JWKS_URL.to_owned(), kit.to_owned())]);
+        let config =
+            Config::from_vars(&vars, Topology::AllInOne, 8080, Some(core.clone())).unwrap();
+        assert_eq!(
+            config.module_call_jwks_url.as_ref().map(Url::as_str),
+            Some(kit)
+        );
+        let warnings = config.warnings();
+        assert_eq!(warnings.len(), 1);
+        assert!(
+            warnings[0].contains(MODULE_CALL_JWKS_URL) && !warnings[0].contains("kn-conformance")
+        );
+        assert!(!format!("{config:?}").contains("kn-conformance"));
+        for bad in [
+            "not a url",
+            "ftp://kit/jwks",
+            "http://u:SECRET@kit/jwks",
+            "http://kit/jwks?SECRET",
+        ] {
+            let vars = BTreeMap::from([(MODULE_CALL_JWKS_URL.to_owned(), bad.to_owned())]);
+            let text = Config::from_vars(&vars, Topology::AllInOne, 8080, Some(core.clone()))
+                .err()
+                .unwrap()
+                .to_string();
+            assert!(
+                text.contains(MODULE_CALL_JWKS_URL) && !text.contains("SECRET"),
+                "{bad}"
+            );
+        }
     }
     #[test]
     fn errors_do_not_expose_url_credentials_or_other_values() {

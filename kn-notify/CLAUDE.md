@@ -179,7 +179,16 @@ C22, C24, C27. `src/module_calls.rs` and `src/ports.rs` are security paths: CODE
 - **Keys**: core's `GET /internal/modules/module-call-jwks` (internal token, 5 s deadline),
   cached by kn-jose's `JwksCache`: an unknown `kid` refetches at most once per 10 s. The
   `ConfigChanged` handler of `module-signing-keys` (`wiring::config_task`) refetches at once; the
-  new set replaces the old.
+  new set replaces the old. Nothing fetches them before the first call or the first reload, and
+  a failed reload fails nothing, so readiness never waits on the keys.
+- **`KN_NOTIFY_MODULE_CALL_JWKS_URL`** (kn-dev spec p4/15 C6, optional): another address of the
+  key set, read with the same internal token, deadline, cap and no redirect
+  (`core_client::Client::with_module_call_jwks`). Set, core's own calls are refused, and serve logs
+  one `warn` naming the variable, never its value (`Config::warnings`). Only the Phase 4 gate's
+  `kn-notify-conformance` replica sets it, to the conformance kit's
+  `/internal/modules/module-call-jwks`; no install does. Test:
+  `config::tests::module_call_jwks_url_defaults_to_core_and_warns_when_set`,
+  `core_client::tests::module_call_jwks_reads_the_override_when_set`.
 - **The port `kn-notify.send` v1** (`ports`, kn-protocol `port-call.v1`): core's broker sends
   `{callId, port, version, op, input, caller, timeoutMs}` with `Idempotency-Key` the `callId`.
   A `system` caller (the claim's `user_type` `SYSTEM`, `sub` its module id) sends as its module
