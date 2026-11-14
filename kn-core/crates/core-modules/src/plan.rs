@@ -1337,10 +1337,17 @@ pub struct Assembly<'a> {
     pub settings: Vec<Value>,
     /// The install's dead letters an uninstall deletes (kn-dev spec p4/05 C19); `0` otherwise.
     pub dead_letters: i64,
+    /// The `user-entitlements` rows the module wrote that this plan deletes: an uninstall, or an
+    /// upgrade whose consent drops every write grant on the collection (kn-dev spec p4/13 C3);
+    /// `0` otherwise.
+    pub entitlement_rows: i64,
 }
 
 /// The collection of an install's dead letters (kn-dev spec p4/05 C17).
 pub const DEAD_LETTERS: &str = "tenant-module-dead-letters";
+
+/// The collection of a member's entitlements (kn-dev spec p4/13 C1).
+pub const USER_ENTITLEMENTS: &str = "user-entitlements";
 
 /// A finished plan.
 #[derive(Clone, Debug)]
@@ -1424,6 +1431,10 @@ impl Assembly<'_> {
             && self.dead_letters > 0
         {
             out.push(json!({"type": DEAD_LETTERS, "key": install.id, "count": self.dead_letters}));
+        }
+        // Kn-dev spec p4/13 C3: the rows a module wrote go when it no longer holds the write grant.
+        if self.entitlement_rows > 0 {
+            out.push(json!({"type": USER_ENTITLEMENTS, "key": self.module_id, "count": self.entitlement_rows}));
         }
         out
     }

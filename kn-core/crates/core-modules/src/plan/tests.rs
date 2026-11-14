@@ -148,6 +148,7 @@ fn assembly_of(input: &Value) -> Assembly<'static> {
         empty: false,
         settings: Vec::new(),
         dead_letters: 0,
+        entitlement_rows: 0,
     }
 }
 

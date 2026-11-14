@@ -66,9 +66,10 @@ fn annex_d_fixtures() {
     let invalid = expectations("invalid");
     assert_eq!(
         invalid.len(),
-        32,
+        35,
         "Annex D lists 16 fixtures; spec p4/02 C15a adds the three permissions ones, spec p4/11 `wasm-writes-on-star`, \
-         spec p4/07 the ten port ones and `job-http-timeout-too-long`, spec p4/08 `catalog-owner-id`"
+         spec p4/07 the ten port ones and `job-http-timeout-too-long`, spec p4/08 `catalog-owner-id`, spec p4/13 \
+         C19 the three collection-name ones (a leading hyphen, a space, upper case)"
     );
     for (name, want) in &invalid {
         let raw = std::fs::read(examples("invalid").join(format!("{name}.json"))).unwrap();
@@ -89,7 +90,11 @@ fn annex_d_fixtures() {
         );
     }
     let valid = expectations("valid");
-    assert!(!valid.is_empty());
+    assert_eq!(
+        valid.len(),
+        10,
+        "the eight earlier examples and spec p4/13 C19's two hyphenated collection names"
+    );
     for (name, want) in &valid {
         let raw = std::fs::read(examples("valid").join(format!("{name}.json"))).unwrap();
         let source = source_of(want["source"].as_str().unwrap());

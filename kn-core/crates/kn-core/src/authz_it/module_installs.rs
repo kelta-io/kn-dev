@@ -20,6 +20,7 @@ use crate::testing::{Served, ServedRoutes, https_routes};
 
 pub(crate) mod route_calls;
 pub(crate) mod routes;
+mod user_entitlements;
 mod wasm;
 
 const VERSIONS: &str = "module-versions";

@@ -26,6 +26,7 @@ pub mod contributors;
 pub mod dead;
 pub mod dead_api;
 pub mod deliveries;
+pub mod entitlements;
 pub mod fetch;
 pub mod health;
 pub mod health_api;

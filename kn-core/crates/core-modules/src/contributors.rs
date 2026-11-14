@@ -148,6 +148,7 @@ pub fn contributors() -> Vec<Box<dyn Contributor>> {
         Box::new(provides::Provides),
         Box::new(wasm::Wasm),
         Box::new(routes::Routes),
+        Box::new(crate::entitlements::Entitlements),
     ]
 }
 
@@ -302,8 +303,15 @@ mod tests {
         let built: Vec<&str> = contributors().iter().map(|c| c.list()).collect();
         assert_eq!(
             built,
-            ["subscriptions", "provides", "hooks", "module-routes.json"],
-            "spec p4/05's subscriptions, p4/07's provides, p4/11's wasm bindings and p4/06's routes contributors"
+            [
+                "subscriptions",
+                "provides",
+                "hooks",
+                "module-routes.json",
+                "permissions"
+            ],
+            "spec p4/05's subscriptions, p4/07's provides, p4/11's wasm bindings, p4/06's routes and \
+             p4/13's entitlements writer contributors"
         );
         let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
         let list: Vec<Box<dyn Contributor>> = vec![

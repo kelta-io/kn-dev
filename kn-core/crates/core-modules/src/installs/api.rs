@@ -722,6 +722,26 @@ async fn assemble(
         _ => 0,
     };
 
+    // Kn-dev spec p4/13 C3: the `user-entitlements` rows this plan deletes, because the module no
+    // longer holds the write grant: an uninstall, or an upgrade whose consent drops it.
+    let entitlement_rows = match (operation, install) {
+        (Operation::Uninstall | Operation::Upgrade, Some(old))
+            if crate::entitlements::drops_writer(
+                &old.grants,
+                if operation == Operation::Upgrade {
+                    target.map(|t| &t.manifest)
+                } else {
+                    None
+                },
+            ) =>
+        {
+            crate::entitlements::rows(session.tx(), &module_id)
+                .await
+                .map_err(|e| versions::internal(&e))?
+        }
+        _ => 0,
+    };
+
     // Kn-dev spec p4/07 C5: a provider an enabled install requires is not uninstalled, and an
     // upgrade keeps each port its dependants require at their version.
     if let (Operation::Uninstall | Operation::Upgrade, Some(old)) = (operation, &before.installed) {
@@ -1012,6 +1032,7 @@ async fn assemble(
         empty,
         settings: settings_section,
         dead_letters,
+        entitlement_rows,
     };
     let document = assembly.finish();
     let destructive = assembly.destructive();

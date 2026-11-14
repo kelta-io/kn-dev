@@ -878,6 +878,8 @@ approval-processes on AnyUpdate: collections.name
 approval-processes on AnyUpdate: fields.collectionId
 approval-processes on AnyUpdate: fields.name
 approval-processes on Delete: approval-processes.name
+user-entitlements on AnyUpdate: user-entitlements.provider
+user-entitlements on Delete: user-entitlements.provider
 member-quotas on write name: member-quotas.name
 member-quotas on Delete: member-quotas.name
 message-templates on write key: message-templates.key

@@ -347,6 +347,17 @@ does, enabled or not. The plan reads every install in its own transaction (`stor
 the apply's, under the tenant guard, so two applies cannot both pass; otherwise the blocker
 `ENTITLEMENTS_WRITER_CONFLICT` at `/permissions/objects/<n>` with `meta.writer`.
 
+**What the one writer does to the rows** (`core_modules::entitlements`, **security path**). The hook
+`Provider` is bound to `user-entitlements` (access and defaults stages): core stamps `provider`
+with the writing principal's module id on every create, so a body that names `provider` is `400
+systemMaintained`; an edit or delete is `403` unless the stored row's `provider` is the writer's own
+module, or the body moves it; anyone who is not a module's principal, and not core's own writer
+(`Actor::Platform`, the user cascade), is `403` too (the bundle already clamps every person to read,
+so this is the second lock). The `Entitlements` contributor deletes the rows `provider = <module>`
+in the apply's transaction when the module is uninstalled, or upgraded to a consent that holds no
+write on the collection; the plan counts them in `destructive` as `{type: "user-entitlements", key:
+<module id>, count}`, so the apply needs the admin's allowance. Disabling keeps the rows.
+
 ## Setup grade and author limits (spec p2/41)
 
 - **Setup grade.** Every row of the permissions catalog states `setupGrade` (the package check

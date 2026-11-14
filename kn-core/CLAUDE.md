@@ -49,6 +49,9 @@ the one-writer rule for `user-entitlements` (`crates/core-modules/src/contributo
 and the port broker's provider lookup by seed membership (`crates/core-modules/src/ports.rs`,
 `MODULE_ID_RESERVED` in `api.rs`): `docs/authorization.md` → Core collections only modules write,
 `docs/modules.md` → Where a provider is found.
+The writer's rows: `crates/core-modules/src/entitlements.rs` (the `provider` stamp hook bound in
+`crates/kn-core/src/wiring.rs`, and the contributor that deletes a module's `user-entitlements` rows
+at an uninstall or a narrowing upgrade; `docs/authorization.md` → Core collections only modules write).
 
 ## Package map
 

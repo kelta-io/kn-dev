@@ -187,6 +187,8 @@ ui-views validator assigned-view
 ui-views validator author-limits
 ui-views validator reference-guard
 ui-views delete-guard reference-guard
+user-entitlements access provider
+user-entitlements defaults provider
 users access grant-holders
 users normalize login-names
 users defaults default-locale-and-timezone

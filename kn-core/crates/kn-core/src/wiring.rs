@@ -210,6 +210,8 @@ fn bind_authorization(
     let builder = core_authz::routes::hooks(builder);
     let builder = core_authz::author::hooks(builder);
     let builder = core_authz::users::bind(builder, grants);
+    // Kn-dev spec p4/13 C3: the provider stamp of `user-entitlements`, the one-writer rule's row side.
+    let builder = core_modules::entitlements::bind(builder);
     let builder = core_identity_data::users::bind(builder);
     let builder = core_authz::profiles::bind(builder);
     let builder = core_metadata::message_templates::Rules::bind(builder);
