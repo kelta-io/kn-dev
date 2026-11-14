@@ -1457,6 +1457,15 @@ fn only_the_p4_test_overlays_run_the_module_services() {
         "{MODULES_FILE}"
     );
     let profiles = |service: &str| modules["services"][service]["profiles"].clone();
+    // `docker compose up --wait` refuses a service whose healthcheck is disabled (gate run
+    // 43626310595), and the gate starts every one of these but the kit with it.
+    for service in services(&modules) {
+        assert_ne!(
+            modules["services"][&service]["healthcheck"]["disable"],
+            serde_json::json!(true),
+            "{MODULES_FILE}: {service} disables its healthcheck"
+        );
+    }
 
     let mock = &modules["services"][STRIPE_MOCK];
     let image = mock["image"].as_str().unwrap_or_default();
