@@ -295,7 +295,8 @@ docker compose -f compose.split.yaml -f compose.split.test.yaml -f compose.p2.ya
     `kn-billing-conformance`, each trusting the kit's issuer `http://kn-conformance:9000/api/modules`
     and naming no service of the stack (kn-billing's Stripe base is `https://stripe.invalid`). The
     kit makes its keys per run, so a module the stack installed cannot be its target. Neither is
-    ready until a kit run serves its keys, so neither has a healthcheck.
+    ready until a kit run serves its keys, so no healthcheck reads `/readyz`: kn-billing's checks
+    `/livez`, since `up --wait` refuses a disabled healthcheck (gate run 43626310595).
   - profile `kit`, `kn-conformance` (kn-sdk-rust's conformance kit): only
     `docker compose run --rm --use-aliases kn-conformance run …` starts it, one run per target
     (`acceptance/modules/conformance.sh`); `up` never does.

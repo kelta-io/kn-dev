@@ -49,8 +49,9 @@
 # the platform: it signs every call with keys it makes per run, so a module the stack installed
 # (whose issuer is the stack's) cannot be its target. These two never reach the stack, Stripe or
 # stripe-mock (KN_BILLING_STRIPE_API_BASE names no host that resolves, as kn-billing's own CI
-# does). They are not ready until a kit run serves their issuer's keys, so neither has a
-# healthcheck.
+# does). They are not ready until a kit run serves their issuer's keys, so no healthcheck reads
+# `/readyz`: the stub's distroless image has none, and kn-billing's checks its probe listener's
+# `/livez`. `docker compose up --wait` refuses a service whose healthcheck is disabled.
 #
 # Profile `kit`, the conformance kit (kn-sdk-rust's `kn-conformance`): only `docker compose run
 # --rm --use-aliases kn-conformance run …` starts it, one run per target, as `kn-conformance` on
@@ -143,7 +144,11 @@ services:
     volumes:
       - kn-billing-conformance-state:/var/lib/kn-billing
     healthcheck:
-      disable: true
+      # Live, not ready: ready only once a kit run serves the keys it trusts.
+      test: [CMD, /usr/bin/wget, -q, -T, "2", -O, /dev/null, http://127.0.0.1:8081/livez]
+      interval: 2s
+      timeout: 3s
+      retries: 30
 
   kn-conformance:
     image: kelta-next/kn-conformance:dev
