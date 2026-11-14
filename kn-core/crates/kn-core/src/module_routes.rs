@@ -875,6 +875,13 @@ impl ModuleRoutes {
         }
     }
 
+    /// The request body bytes reserved now (`modules.routes.max-buffered-bytes`), for a test to
+    /// wait on: a request that holds its reservation is past every check before its body read.
+    #[cfg(test)]
+    pub(crate) fn buffered_bytes(&self) -> u64 {
+        self.inner.buffered.used()
+    }
+
     pub(crate) fn open_streams(&self) -> &Arc<Limiter> {
         &self.inner.open
     }

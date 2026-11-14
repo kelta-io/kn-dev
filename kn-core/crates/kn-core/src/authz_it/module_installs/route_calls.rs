@@ -129,6 +129,15 @@ impl Proxy {
         let (install, _) = f.install(&stored).await;
         let row = f.settled(install).await;
         assert_eq!(row.status, "active", "{row:?}");
+        // The install closed the tenant's authorization bundle; a request sent before the rebuild
+        // publishes it is answered `503 DATABASE_BUSY` (a replica converging), never served.
+        assert!(
+            f.h.running
+                .authorization
+                .settled(f.h.b.id, Duration::from_secs(30))
+                .await,
+            "the tenant's authorization bundle never became usable after the install"
+        );
         Self { f, install }
     }
 
@@ -588,7 +597,9 @@ pub(crate) async fn buffered_bytes_past_the_budget_are_module_busy(pool: PgPoolO
     // One upload reserves its whole cap, which is the replica's budget.
     let call = Call::new(Method::POST, "/upload", Some(p.admin()));
     let _held = raw(&p, &call, 10, b"ab").await;
-    tokio::time::sleep(Duration::from_millis(300)).await;
+    // The held upload reserves at step 7, after the tenant read, the install and the caller; wait
+    // for the reservation itself, not for a guess of how long that takes under load.
+    p.f.h.running.wait_buffered(4_194_304).await;
     let (status, code, body) = p
         .refused(Call::new(Method::POST, "/upload", Some(p.admin())).body("text/plain", "x"))
         .await;

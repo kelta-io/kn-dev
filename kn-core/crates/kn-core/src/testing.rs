@@ -240,6 +240,8 @@ pub(crate) struct Running {
     /// One exception: its build seam ([`core_authz::runtime::TenantAuthorization::on_build`])
     /// may overtake a build, as a newer event would, to close the bundle at a chosen point.
     pub(crate) authorization: Arc<core_authz::runtime::TenantAuthorization>,
+    /// Its module route proxy, to observe its budgets, never to drive.
+    pub(crate) module_routes: crate::module_routes::ModuleRoutes,
     stop: SignalSender,
     task: JoinHandle<Exit>,
     _stop_on_drop: StopOnDrop,
@@ -659,7 +661,7 @@ impl Running {
             },
             crate::schema::MIGRATE_COMMAND,
         );
-        let (service, authorization) = match service {
+        let (service, observed) = match service {
             Ok(wired) => wired,
             Err(e) => panic!("wire the core service: {e}"),
         };
@@ -679,11 +681,30 @@ impl Running {
             readiness,
             addr,
             signer,
-            authorization,
+            authorization: observed.authorization,
+            module_routes: observed.module_routes,
             _stop_on_drop: StopOnDrop(stop.clone()),
             stop,
             task,
         }
+    }
+
+    /// Waits (30 s at most) until the module route proxy holds exactly `bytes` of request bodies
+    /// in its buffered-bytes budget. A request that holds its reservation is past every check
+    /// before its body read, so what a test sends next meets a budget that is spent, whatever the
+    /// load: the budget is an atomic, and the wait is for the first request to reach it.
+    pub(crate) async fn wait_buffered(&self, bytes: u64) {
+        let reached = tokio::time::timeout(Duration::from_secs(30), async {
+            while self.module_routes.buffered_bytes() != bytes {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await;
+        assert!(
+            reached.is_ok(),
+            "the buffered-bytes budget holds {} bytes, not {bytes}",
+            self.module_routes.buffered_bytes()
+        );
     }
 
     /// The `Kn-Assertion` of one request to `path_and_query` (`/<slug>/…`), for `tenant` and,

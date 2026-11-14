@@ -204,12 +204,17 @@ pub(crate) fn service_on(wiring: Wiring, migrate_command: &'static str) -> Resul
     service_observed(wiring, migrate_command).map(|(service, _)| service)
 }
 
-/// [`service_on`], and the record and metadata authorization follower it serves, which a test
-/// observes (its full builds) and never drives.
-pub(crate) fn service_observed(
-    wiring: Wiring,
-    migrate_command: &'static str,
-) -> Result<(Service, Arc<core_authz::runtime::TenantAuthorization>), BoxError> {
+/// What a test observes of a running core service, and never drives.
+#[allow(dead_code, reason = "read by tests only")]
+pub(crate) struct Observed {
+    /// The record and metadata authorization follower (its full builds).
+    pub(crate) authorization: Arc<core_authz::runtime::TenantAuthorization>,
+    /// The module route proxy, for its budgets (`modules.routes.max-buffered-bytes`).
+    pub(crate) module_routes: module_routes::ModuleRoutes,
+}
+
+/// [`service_on`], and what a test observes of the running service.
+pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) -> Result<(Service, Observed), BoxError> {
     let Wiring {
         preparation,
         export,
@@ -679,6 +684,7 @@ pub(crate) fn service_observed(
         module_streams.clone(),
     )
     .with_admission(modules_state.clone());
+    let observed_routes = module_route_proxy.clone();
     let module_streams_task = module_streams.task(nats.clone(), settings::broadcast(&settings));
     let state = routes::CoreState::new(
         LayersState::new(
@@ -921,5 +927,11 @@ pub(crate) fn service_observed(
     for step in lifecycle::shutdown_steps(db, nats) {
         service = service.shutdown_step(step);
     }
-    Ok((service, authorization))
+    Ok((
+        service,
+        Observed {
+            authorization,
+            module_routes: observed_routes,
+        },
+    ))
 }
