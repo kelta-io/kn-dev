@@ -3,7 +3,8 @@
  *
  * Every secret a case mints or reads back is registered here before it is sent or kept: the relay
  * logins' passwords (support/relay.ts), the bearer tokens the clients send (support/api.ts `call`),
- * the sign-in password and the tokens a browser context receives (support/browser.ts). The gate's
+ * the sign-in password and the tokens a browser context receives (support/browser.ts), every token
+ * the CLI stores (support/cli.ts `registerStoredSecrets`) and every PAT a CLI case mints. The gate's
  * scan (acceptance/gate/scan-secrets.sh) then finds any of them in the run's retained output, as
  * for acceptance/automation.
  *

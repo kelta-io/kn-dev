@@ -1271,9 +1271,20 @@
     "tags": []
   },
   {
+    "id": "kn-dev:acceptance/platform-modules/tests/cli.spec.ts",
+    "file": "acceptance/platform-modules/README.md",
+    "line": 75,
+    "suite": "acceptance/platform-modules",
+    "rows": [
+      "cli.auth-profiles",
+      "cli.distribution"
+    ],
+    "tags": []
+  },
+  {
     "id": "kn-dev:acceptance/platform-modules/tests/observability.spec.ts",
     "file": "acceptance/platform-modules/README.md",
-    "line": 59,
+    "line": 74,
     "suite": "acceptance/platform-modules",
     "rows": [
       "observability.log-viewer",

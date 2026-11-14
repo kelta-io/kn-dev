@@ -7089,9 +7089,11 @@
   tests:
     - "e2e:admin/cli-smoke.spec.ts › kelta CLI smoke › missing auth fails with the machine-readable error contract and exit 3"
     - "kn-acc:ui/tests/admin/cli-smoke.spec.ts › kelta CLI smoke › missing auth fails with the machine-readable error contract and exit 3"
+    - "kn-dev:acceptance/platform-modules/tests/cli.spec.ts"
   notes: |
     Browser login → PAT via a loopback PKCE client registered in kelta-auth.
     planned: slice p5/19
+    specced: slice p5/19 (spec reviewed by Craig, 2026-11-14): the CLI keeps its OAuth session (no PAT minted), refresh tokens on the seeded kelta-cli client, keychain or 0600 file store with a per-profile refresh lock. specs/p5/19-kn-cli-foundation.md
 
 - id: cli.schema-commands
   name: "CLI schema commands: collections, fields, picklists, constraints, validation rules"
@@ -7372,9 +7374,11 @@
     - "ci-script:kelta-cli-downloads/install.sh"
     - "ci-script:kelta-cli-downloads/install.ps1"
     - "kn-acc:ui/tests/admin/cli-smoke.spec.ts › kelta CLI smoke › version prints and exits 0"
+    - "kn-dev:acceptance/platform-modules/tests/cli.spec.ts"
   notes: |
     finding: Windows binary never executed in CI; binaries are unsigned; update settings are env-only.
     planned: slice p5/19
+    specced: slice p5/19 (spec reviewed by Craig, 2026-11-14): linux-x64, linux-arm64 and darwin-arm64 served by the kn-cli image under /cli/**, each SHA-256 pinned in distribution.yaml; update installs the platform's served build. specs/p5/19-kn-cli-foundation.md
 
 - id: sdk.client
   name: "TypeScript API client and type generator (`@kelta/sdk`)"

@@ -1,7 +1,7 @@
 {
   "name": "kn-dev-acceptance-platform-modules",
   "private": true,
-  "description": "The acceptance/platform-modules/ suite: black-box specs for Kelta Next's Phase 5 platform modules (kn-notify's tenant relay, suppression and feedback; kn-mcp; kn-observability). Kelta Next only.",
+  "description": "The acceptance/platform-modules/ suite: black-box specs for Kelta Next's Phase 5 platform modules (kn-notify's tenant relay, suppression and feedback; kn-mcp; kn-observability) and the CLI. Kelta Next only.",
   "type": "module",
   "scripts": {
     "test": "playwright test",
