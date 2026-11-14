@@ -1763,7 +1763,7 @@
     - "kn-acc:authz/tests/portal-users.spec.ts"
   notes: |
     `user_type` INTERNAL/PORTAL (V167); seat cap via `maxPortalUsers` quota.
-    planned: slice p5
+    planned: slice p5/10
 
 - id: core.identity-data.connected-apps
   name: "Connected apps registry, tokens and audit"
@@ -1796,7 +1796,7 @@
     - "kn-acc:ui/tests/admin/integrations/connected-apps.spec.ts"
   notes: |
     Security — not auto-merged.
-    planned: slice p5
+    planned: slice p5/08
 
 - id: core.identity-data.connected-app-token-mint
   name: "Worker-side connected-app token mint"
@@ -1847,7 +1847,7 @@
     - "kn-acc:ui/tests/admin/security/password-policy.spec.ts"
   notes: |
     Data lives in core; enforcement runs in kn-identity (identity.password-login).
-    planned: slice p5
+    planned: slice p5/04
     Security baseline: Craig re-decides it under the slim-core direction (2026-10-31).
 
 - id: core.flows.definitions
@@ -3951,7 +3951,7 @@
     - "kn-acc:identity/tests/connected-apps.spec.ts › Authorization code for a connected app › *"
   notes: |
     planned: identity/ — OAuth consent screen for a connected app grant
-    planned: slice p5
+    planned: slice p5/09
     Security baseline: Craig re-decides it under the slim-core direction (2026-10-31).
 
 - id: identity.refresh-rotation
@@ -4115,7 +4115,7 @@
     - "kn-acc:ui/tests/auth/forgot-password.spec.ts"
   notes: |
     A password change ends the user's other sessions and revokes their refresh tokens.
-    planned: slice p5
+    planned: slice p5/03
     Security baseline: Craig re-decides it under the slim-core direction (2026-10-31).
 
 - id: identity.password-change
@@ -4185,7 +4185,7 @@
     - "kn-acc:identity/tests/email-verification.spec.ts › Email verification › *"
   notes: |
     planned: identity/ — email verification link via Mailpit
-    planned: slice p5
+    planned: slice p5/03
     Security baseline: Craig re-decides it under the slim-core direction (2026-10-31).
 
 - id: identity.mfa
@@ -4220,7 +4220,7 @@
     finding: zero e2e coverage of MFA (ROADMAP gap list).
     finding: status.md cites `MfaController (/api/auth/mfa/*)`; the mappings are `/mfa-challenge` and `/mfa-setup` in kelta-auth.
     planned: identity/ — TOTP enrolment, sign-in and recovery codes
-    planned: slice p5
+    planned: slice p5/05
     Security baseline: Craig re-decides it under the slim-core direction (2026-10-31).
 
 - id: identity.mfa-admin
@@ -4249,7 +4249,7 @@
     - "kn-acc:identity/tests/mfa.spec.ts › MFA policy › *"
   notes: |
     planned: identity/ — MFA policy enforcement and per-user reset
-    planned: slice p5
+    planned: slice p5/05
     Security baseline: Craig re-decides it under the slim-core direction (2026-10-31).
 
 - id: identity.sms-otp
@@ -4274,7 +4274,7 @@
   notes: |
     `SmsProvider` SPI (Twilio) becomes a `providers` entry.
     planned: identity/ — SMS one-time code with a stub SMS provider
-    planned: slice p5
+    planned: slice p5/05
     Security baseline: Craig re-decides it under the slim-core direction (2026-10-31).
 
 - id: identity.oidc-federation
@@ -4304,7 +4304,7 @@
     - "kn-acc:identity/tests/oidc-federation.spec.ts › OIDC sign-in › *"
     - "kn-acc:ui/tests/admin/customization/oidc-providers.spec.ts"
   notes: |
-    planned: slice p5
+    planned: slice p5/06
     Client secret encrypted on save, discovery on save; needs KELTA_ENCRYPTION_KEY.
 
 - id: identity.saml-sso
@@ -4351,7 +4351,7 @@
     - "kn-acc:identity/tests/saml.spec.ts › SAML single logout › *"
   notes: |
     planned: identity/ — SAML single logout against Keycloak
-    planned: slice p5
+    planned: slice p5/06
     Security baseline: Craig re-decides it under the slim-core direction (2026-10-31).
 
 - id: identity.jit-provisioning
@@ -4372,7 +4372,7 @@
     - "kn-acc:identity/tests/oidc-federation.spec.ts › JIT provisioning › *"
     - "kn-acc:identity/tests/saml.spec.ts › SAML single sign-on › *"
   notes: |
-    planned: slice p5
+    planned: slice p5/07
     Internal contract between identity and core (kn-protocol/internal/).
     planned: identity/ — OIDC brokering against Keycloak provisions the user on first sign-in
 
@@ -4400,7 +4400,7 @@
     - "kn-acc:api/tests/endpoints/auth-pages.spec.ts › Endpoints: kelta-auth portal sign-in › POST /portal/login/request"
     - "kn-acc:ui/tests/auth/portal-login.spec.ts"
   notes: |
-    planned: slice p5
+    planned: slice p5/10
 
 - id: identity.headless-portal-auth
   name: "Headless portal auth API for external frontends"
@@ -4426,7 +4426,7 @@
     - "kn-acc:identity/tests/portal.spec.ts › Headless portal login › *"
     - "kn-acc:identity/tests/portal.spec.ts › Portal auth settings › *"
   notes: |
-    planned: slice p5
+    planned: slice p5/11
     Missing: portal refresh tokens, revocation of issued portal JWTs, allowlist authoring UI. Security — not auto-merged.
     planned: identity/ — headless portal magic-link login for an external frontend
 
@@ -4451,7 +4451,7 @@
   notes: |
     Always 202, off by default, seat-capped.
     planned: identity/ — portal self-signup and verification
-    planned: slice p5
+    planned: slice p5/11
 
 - id: identity.bot-challenge
   name: "Proof-of-work bot challenge (ALTCHA)"
@@ -4471,7 +4471,7 @@
     - "kn-acc:identity/tests/portal.spec.ts › Bot challenge › *"
   notes: |
     planned: identity/ — proof-of-work challenge required on public sign-up
-    planned: slice p5
+    planned: slice p5/11
     Security baseline: Craig re-decides it under the slim-core direction (2026-10-31).
 
 - id: identity.connected-app-oauth
@@ -4493,7 +4493,7 @@
     - "kn-acc:identity/tests/connected-apps.spec.ts › Token endpoint › *"
   notes: |
     Clients resolve live from `connected_app` (no restart); PKCE/consent honored; every issued token recorded.
-    planned: slice p5
+    planned: slice p5/08
 
 - id: notify.email-send
   name: "Email send API and email log"
@@ -4573,7 +4573,7 @@
     - "kn-acc:ui/tests/admin/setup/email-settings.spec.ts"
   notes: |
     finding: `/email-settings` has no setup-hub entry.
-    planned: slice p5
+    planned: slice p5/12
 
 - id: notify.email-templates
   name: "Email templates with tenant overrides"
@@ -4624,7 +4624,7 @@
     - "kn-acc:api/tests/endpoints/apps-track.spec.ts › Endpoint index: flow-mail unsubscribe › POST /api/track/email-unsubscribe"
   notes: |
     `EMAIL_ALERT transactional:false` checks suppression and sends List-Unsubscribe; plain `queueEmail` does not.
-    planned: slice p5
+    planned: slice p5/13
 
 - id: notify.ses-feedback
   name: "SES bounce and complaint webhook"
@@ -4641,7 +4641,7 @@
   tests:
     - "kn-acc:api/tests/endpoints/config-webhooks.spec.ts › Endpoint index: inbound webhooks › POST /api/webhooks/ses"
   notes: |
-    planned: slice p5
+    planned: slice p5/13
 
 - id: notify.email-alert-action
   name: "Email-alert flow action"
@@ -4995,7 +4995,7 @@
     - "ci-script:ci/mcp-smoke.sh"
   notes: |
     Today's URLs `/{tenantSlug}/mcp/{profile}` are a black-box contract; PAT auth, stateless.
-    planned: slice p5
+    planned: slice p5/14
 
 - id: mcp.admin-schema-tools
   name: "MCP admin tools: collections, fields, picklists, rules, constraints"
@@ -5039,7 +5039,7 @@
     - "ci-script:ci/mcp-replay.sh"
     - "ci-script:ci/mcp-replay-compare.sh"
   notes: |
-    planned: slice p5
+    planned: slice p5/15
 
 - id: mcp.admin-ui-tools
   name: "MCP admin tools: layouts, list views, menus, pages, dashboards"
@@ -5070,7 +5070,7 @@
     - "ci-script:ci/mcp-replay.sh"
   notes: |
     `create_layout` is deprecated and delegates to `apply_layout`; keep only as an alias.
-    planned: slice p5
+    planned: slice p5/15
 
 - id: mcp.admin-flow-tools
   name: "MCP admin tools: flows"
@@ -5089,7 +5089,7 @@
   docs: []
   tests: []
   notes: |
-    planned: slice p5
+    planned: slice p5/15
 
 - id: mcp.admin-package-tools
   name: "MCP admin tools: metadata export / diff / apply, seed records"
@@ -5110,7 +5110,7 @@
     - "ci-script:ci/mcp-replay.sh"
   notes: |
     Meta operations stay hand-written in kn-mcp (ROADMAP).
-    planned: slice p5
+    planned: slice p5/15
 
 - id: mcp.admin-api-spec-tools
   name: "MCP admin tools: API spec import and materialize"
@@ -5151,7 +5151,7 @@
   tests:
     - "ci-script:ci/mcp-smoke.sh"
   notes: |
-    planned: slice p5
+    planned: slice p5/14
 
 - id: mcp.user-automation-tools
   name: "MCP user tools: flows, approvals, notifications"
@@ -5172,7 +5172,7 @@
   docs: []
   tests: []
   notes: |
-    planned: slice p5
+    planned: slice p5/16
 
 - id: mcp.user-search-tools
   name: "MCP user tools: full-text and semantic search"
@@ -5189,7 +5189,7 @@
   docs: []
   tests: []
   notes: |
-    planned: slice p5
+    planned: slice p5/16
 
 - id: mcp.resources
   name: "MCP resources: authoring docs, collections, OpenAPI"
@@ -5207,7 +5207,7 @@
   tests: []
   notes: |
     8 `kelta://docs/<topic>` docs per toolset + collections + openapi.json.
-    planned: slice p5
+    planned: slice p5/14
 
 - id: observability.request-log
   name: "Request log and request detail"
@@ -5233,7 +5233,7 @@
     - "kn-acc:ui/tests/admin/monitoring/request-log-detail.spec.ts"
     - "kn-acc:ui/tests/admin/monitoring/request-log.spec.ts"
   notes: |
-    planned: slice p5
+    planned: slice p5/17
 
 - id: observability.log-viewer
   name: "Log viewer"
@@ -5253,7 +5253,7 @@
     - "kn-acc:api/tests/endpoints/admin-observability.spec.ts › Endpoint index: observability › GET /api/admin/observability/logs"
     - "kn-acc:ui/tests/admin/monitoring/log-viewer.spec.ts"
   notes: |
-    planned: slice p5
+    planned: slice p5/17
 
 - id: observability.user-activity
   name: "User activity view"
@@ -5297,7 +5297,7 @@
     - "kn-acc:api/tests/endpoints/apps-metrics.spec.ts › Endpoint index: monitoring metrics › GET /api/metrics/query"
     - "kn-acc:ui/tests/admin/monitoring/metrics.spec.ts"
   notes: |
-    planned: slice p5
+    planned: slice p5/18
 
 - id: observability.overview
   name: "Monitoring overview"
@@ -5317,7 +5317,7 @@
     - "e2e:admin/monitoring/monitoring-overview.spec.ts › *"
     - "kn-acc:ui/tests/admin/monitoring/monitoring-overview.spec.ts"
   notes: |
-    planned: slice p5
+    planned: slice p5/18
 
 - id: observability.endpoint-performance
   name: "Endpoint performance dashboard"
@@ -5335,7 +5335,7 @@
     - "e2e:admin/monitoring/endpoint-performance.spec.ts › *"
     - "kn-acc:ui/tests/admin/monitoring/endpoint-performance.spec.ts"
   notes: |
-    planned: slice p5
+    planned: slice p5/18
 
 - id: observability.error-dashboard
   name: "Error dashboard"
@@ -5353,7 +5353,7 @@
     - "e2e:admin/monitoring/error-dashboard.spec.ts › *"
     - "kn-acc:ui/tests/admin/monitoring/error-dashboard.spec.ts"
   notes: |
-    planned: slice p5
+    planned: slice p5/18
 
 - id: observability.settings
   name: "Observability settings"
@@ -5376,7 +5376,7 @@
     - "kn-acc:api/tests/endpoints/admin-observability.spec.ts › Endpoint index: observability › PUT /api/admin/observability-settings"
     - "kn-acc:ui/tests/admin/monitoring/observability-settings.spec.ts"
   notes: |
-    planned: slice p5
+    planned: slice p5/18
 
 - id: observability.tenant-otlp-export
   name: "Per-tenant OTLP trace export"
@@ -7066,7 +7066,7 @@
     - "kn-acc:ui/tests/admin/cli-smoke.spec.ts › kelta CLI smoke › missing auth fails with the machine-readable error contract and exit 3"
   notes: |
     Browser login → PAT via a loopback PKCE client registered in kelta-auth.
-    planned: slice p5
+    planned: slice p5/19
 
 - id: cli.schema-commands
   name: "CLI schema commands: collections, fields, picklists, constraints, validation rules"
@@ -7109,7 +7109,7 @@
     - "kn-acc:ui/tests/admin/cli-smoke.spec.ts › kelta CLI smoke › admin round-trip: collection → field → validation rule → rejected record → delete"
     - "kn-acc:ui/tests/admin/cli-smoke.spec.ts › kelta CLI smoke › collections list returns flattened JSON rows"
   notes: |
-    planned: slice p5
+    planned: slice p5/20
 
 - id: cli.ui-commands
   name: "CLI UI metadata commands: layouts, list views, menus, pages, dashboards, reports"
@@ -7174,7 +7174,7 @@
     - "kn-acc:ui/tests/agent-authoring.spec.ts"
   notes: |
     agent-authoring.spec.ts benchmarks a full tenant UI build in ≤20 HTTP requests with zero 5xx.
-    planned: slice p5
+    planned: slice p5/20
 
 - id: cli.flow-commands
   name: "CLI flow commands"
@@ -7203,7 +7203,7 @@
   tests: []
   notes: |
     finding: no CLI smoke test covers the 13 flow commands.
-    planned: slice p5
+    planned: slice p5/21
 
 - id: cli.record-commands
   name: "CLI record commands"
@@ -7232,7 +7232,7 @@
     - "kn-acc:ui/tests/admin/cli-smoke.spec.ts › kelta CLI smoke › destructive command without --yes is refused off-TTY with exit 2"
     - "kn-acc:ui/tests/admin/cli-smoke.spec.ts › kelta CLI smoke › records list works against a system collection with pagination"
   notes: |
-    planned: slice p5
+    planned: slice p5/21
 
 - id: cli.admin-commands
   name: "CLI admin commands: users, tokens, limits, tenants, audit, notifications"
@@ -7266,7 +7266,7 @@
   tests: []
   notes: |
     finding: no CLI smoke test covers users/token/limits/tenants/audit commands.
-    planned: slice p5
+    planned: slice p5/21
 
 - id: cli.metadata-commands
   name: "CLI metadata, promotion and sandbox commands"
@@ -7299,7 +7299,7 @@
     - "kn-acc:ui/tests/admin/cli-smoke.spec.ts › kelta CLI smoke › metadata export -> diff -> apply --dry-run round-trips against the tenant"
     - "kn-acc:ui/tests/admin/cli-smoke.spec.ts › kelta CLI smoke › metadata export never carries seed records and --exclude drops list views and dashboards"
   notes: |
-    planned: slice p5
+    planned: slice p5/20
 
 - id: cli.agent-ergonomics
   name: "CLI agent ergonomics: manifest, raw API, docs, local MCP, SDK types"
@@ -7324,7 +7324,7 @@
     - "ci-script:ci/mcp-smoke.sh"
   notes: |
     `mcp install` only prints config; manifest has no per-command examples.
-    planned: slice p5
+    planned: slice p5/22
 
 - id: cli.distribution
   name: "CLI binaries, downloads service and self-update"
@@ -7349,7 +7349,7 @@
     - "kn-acc:ui/tests/admin/cli-smoke.spec.ts › kelta CLI smoke › version prints and exits 0"
   notes: |
     finding: Windows binary never executed in CI; binaries are unsigned; update settings are env-only.
-    planned: slice p5
+    planned: slice p5/19
 
 - id: sdk.client
   name: "TypeScript API client and type generator (`@kelta/sdk`)"

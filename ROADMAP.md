@@ -945,6 +945,9 @@ connected apps, policies, revocation); `kn-files`, `kn-ai`, `kn-mcp`, `kn-observ
 - Gate: OIDF conformance (code flow, PKCE, refresh, client_credentials) + SAML interop; the
   Phase 5 identity suites; each module's slice tests; `kn-cli` and `kn-mcp` smoke against
   Kelta Next.
+- Slices: [`specs/p5/README.md`](specs/p5/README.md) (draft, 2026-11-14): slices 01–23, their
+  order and design calls, the rows moved out and Q1–Q6 for Craig (kn-files, kn-ai and kn-webhooks
+  `later`?, SAML, the identity baseline, OIDF certification, security PR merges, CLI platforms).
 
 **Phase 6 — Tenant modules (parallel)**: telehealth, alerting, support, campaigns, analytics,
 SCIM, environments, data-ops, external data. Default to declarative views; a custom component
