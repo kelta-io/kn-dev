@@ -1,6 +1,11 @@
 # P4.13 — kn-billing entitlements and passes
 
-> **Status:** 🔵 Building (2026-11-13: code PRs are open; Craig, 2026-11-11: "Auto-approve everything";
+> **Status:** ✅ Built (kn-protocol kelta-io/kn-protocol#218, #219, #220; kn-sdk-rust v0.37.2;
+> kn-core kelta-io/kn-core#253, #254, #256, in kn-core v0.56.0; kn-billing kelta-io/kn-billing#6, tag `v0.2.0`,
+> image `ghcr.io/kelta-io/kn-billing:0.2.0`
+> (`sha256:1d0b715ec29bc097bab55ca66be8f1460da548b34f666610b4630fc19ca04410`); kn-dev
+> kelta-io/kn-dev#558, 2026-11-14). kn-billing is not pinned in `distribution.yaml` and no black-box case has
+> run. What the build changed or left is in §10. Spec reviewed (Craig, 2026-11-11: "Auto-approve everything";
 > drafted 2026-11-13; the reviewer bot's findings are answered in §9).
 > **Security paths it plans** (CLAUDE.md rule 10; the reviewer bot reviewed this spec, §9):
 >
@@ -365,3 +370,43 @@ and 18 minor findings. All are taken, and each is fixed in this PR.
 | 32 (minor) §4's claim about module and flow creates | §4 now states what C6 step 1 counts for each owner kind |
 | 33 (minor) `meta.kind` is one-sided | C6: spec p2/06's refusals carry `kind: "tenant"`, in `errors.yaml` (§7) |
 | 34 (minor) The one-writer check is read-then-act | C3 runs under the tenant guard of spec p4/03 C14 and C30. Test `::concurrent_applies_admit_one_writer` |
+
+## 10. As built
+
+**Verified.** kn-core v0.56.0's own plan and apply took kn-billing `v0.2.0` (`4ff3b21d`) on a test database: plan 200
+with no `ENTITLEMENTS_WRITER_CONFLICT` and no refusal of the `ENTITLEMENTS` field type; apply without
+`allowDestructive` refused `409 DESTRUCTIVE_NOT_ALLOWED` (spec p2/31 R18/R21, a first install of a plan with
+tables); apply with it `201`, install `active`. kn-core's `authz_it::{member_quotas, user_entitlements}` tests and
+the manifest fixtures (`annex_d_fixtures`, 35 invalid) pass in CI.
+
+**Not verified.** Nothing ran against the real kn-billing process, a real edge, Stripe or a browser. The probe's
+`user_entitlement` table stayed empty, so the provider stamp on a module write is covered only by kn-core's tests.
+Uninstall row deletes against the real package are untested. No black-box case in `entitlements.spec.ts` has run.
+The `kn-conformance` workflow cannot pull its package for kn-billing until the package grants that repo Actions
+access (a GitHub setting), so `conformance / Quality Gate` is red and not required.
+
+**Departures from this spec.**
+
+- **C1/C13:** `values` and a plan's `entitlements` use a new field type `ENTITLEMENTS` (a field-type catalog entry,
+  data-driven, with C4's schema and limits enforced on every write), because a package field row cannot carry a
+  schema. Codes `pattern`, `maxProperties`, `maxLength`.
+- **Hyphenated collection names:** `user-entitlements` needed the manifest's `collectionName` pattern widened to
+  `^[a-z][a-z0-9_-]*$` (kn-protocol#219, kn-sdk-rust v0.37.2); core refuses a leading hyphen, a space and upper case.
+- **`writableBy: modules`** is a member of a core-package collection's definition, not a stored `collections` row;
+  a row holding it is refused `WRITABLE_BY_IMMUTABLE`.
+- **Tests** live in `core_metadata::quota::member::tests`, `kn_core::authz_it::{member_quotas, user_entitlements}`
+  and `core_settings::seed::tests`. No separate tests for `restore_is_checked`, `service_owner_is_never_counted`,
+  `locks_in_one_order`, `member_quota_makes_no_remote_call`: update-starts-matching is covered by
+  `an_update_that_starts_matching_is_checked`; a `SERVICE` owner never matches (`appliesTo` takes `PORTAL` and
+  `INTERNAL`); lock order and no remote call hold by construction.
+- **A null `LOOKUP` owner on a create** is judged against the actor but the row stays unowned and uncounted, so only
+  a limit of 0 refuses it. A deleted collection's member quotas are not deactivated; they are never read, and a
+  recreated collection of the same name picks them up.
+- **Enable** runs no writer check: every install counts at its own install or upgrade.
+- **Plan page:** one "Get this plan" button; the tab is "Customers and passes"; the checkout link is a
+  `kn.action-button`; the entitlements list is not limited to one row; the last enable time is kept in memory;
+  `kn_billing_passes.user` is a plain `LOOKUP`.
+- **Concurrency test** sends five waves of four requests, not 20 at once: the tenant concurrency limit answered 503.
+
+**Still needed.** A `distribution.yaml` pin for kn-billing `v0.2.0`, the gate overlays, and package read access for
+the conformance kit.

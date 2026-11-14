@@ -5510,7 +5510,7 @@
   notes: |
     Actions `resolve-entitlements` and `expire-passes` (hourly module schedule) and the wildcard before-create quota hook of `module:kelta-billing`.
     The JAR-era findings (uncached entitlements, `appliesTo=PORTAL` rules skipped) are fixed in the Rust module (per-tenant TTL caches; portal rules hold for portal members).
-    planned: slice p4/13
+    built: slice p4/13 (kn-billing v0.2.0: passes, `user-entitlements` rows, the `kn-billing.entitlements` port and the maintenance job; kn-core v0.56.0 member quotas, `writableBy: modules` and the one-writer rule; kn-core's plan and apply took the package, no black-box case has run).
 
 - id: billing.stripe-webhook
   name: "Stripe webhook processing"
