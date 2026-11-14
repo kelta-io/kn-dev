@@ -63,6 +63,10 @@ suites:                                # in run order
   # wasm-only versions and kn-billing, each started to trust the kit. The count is the sum of the
   # targets' expected passes (acceptance/modules/conformance/*.json): 54 + 4 + 48.
   - { id: kn-conformance, dir: acceptance/modules, probes: { conformance.sh: 106 } }
+  # kn-notify, a native module, against its conformance replica (C6): split only, since the
+  # all-in-one stack's core keeps its internal API on kn's loopback. Expected passes:
+  # acceptance/modules/conformance/kn-notify.json.
+  - { id: kn-conformance-notify, dir: acceptance/modules, probes: { conformance-notify.sh: 35 }, topologies: [split] }
 
 exclude:
   # Approved for Phase 1 (p1.yaml) and still true of the topologies.
@@ -76,6 +80,9 @@ exclude:
     why: "the PROXY group (CASES=proxy) needs an edge with KN_EDGE_PROXY_PROTOCOL=required behind a trusted sender, the homelab front (spec §4); kn-edge's framing tests cover it"
   - case: "acceptance/platform/edge-lifecycle.sh › the health listener answers without PROXY"
     why: "the PROXY group (CASES=proxy), as above"
+  - case: "acceptance/modules/conformance-notify.sh › *"
+    topologies: [all-in-one]
+    why: "kn-notify's conformance replica runs on split only: the all-in-one stack's core keeps its internal API on kn's loopback, out of a second kn-notify's reach (spec p4/15 C6)"
   - case: "acceptance/platform/settings-propagation.sh › *"
     topologies: [split]
     why: "needs each replica's own edge (spec X1); on split every gate case runs against two core replicas instead"

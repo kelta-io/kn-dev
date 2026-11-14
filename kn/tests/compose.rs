@@ -87,6 +87,18 @@ const CONFORMANCE_MODULES: [(&str, &str); 2] = [
 ];
 const KIT: (&str, &str) = ("kn-conformance", "KN_CONFORMANCE_IMAGE");
 const KIT_ISSUER: &str = "http://kn-conformance:9000/api/modules";
+/// Spec p4/15 C6: kn-notify's conformance replica and what it alone runs on, in the split gate
+/// overlay only; the variable that points it at the kit's keys; its own database and NATS.
+const NOTIFY_REPLICA: [&str; 5] = [
+    "kn-notify-conformance",
+    "kn-notify-conformance-core-migrate",
+    "kn-notify-conformance-db",
+    "kn-notify-conformance-migrate",
+    "nats-conformance",
+];
+const NOTIFY_JWKS_URL: &str = "KN_NOTIFY_MODULE_CALL_JWKS_URL";
+const NOTIFY_DATABASE: &str = "postgres://kn_app@postgres:5432/kn_notify_conformance";
+const NOTIFY_NATS: &str = "nats://nats-conformance:4222";
 
 /// Every compose file of the stacks: the all-in-one stack, its test and gate overrides, the
 /// infrastructure both topologies include, and the split stack with its overrides (spec p1/12).
@@ -1394,7 +1406,14 @@ fn the_phase_four_gate_overlays_reset_the_fixture_name_and_pass_the_bundle_by_co
         }
         assert_eq!(required_image(&gate, gate_name, KIT.0), KIT.1, "{gate_name}: the kit");
         expected[KIT.0] = serde_json::json!({ "image": gate["services"][KIT.0]["image"], "build": null });
-        assert_eq!(gate["services"], expected, "{gate_name}");
+        // The split overlay also runs kn-notify's conformance replica (C6), checked below.
+        let mut services_here = gate["services"].clone();
+        if edge == "kn-edge" {
+            for service in NOTIFY_REPLICA {
+                services_here.as_object_mut().unwrap().remove(service);
+            }
+        }
+        assert_eq!(services_here, expected, "{gate_name}");
         let source = stand_in_ca_config(overlay, &load(overlay), core);
         assert_eq!(
             gate["configs"],
@@ -1540,6 +1559,92 @@ fn only_the_p4_test_overlays_run_the_module_services() {
                 file["services"].get(&service).is_none(),
                 "{name} defines {service}, a service of {MODULES_FILE}"
             );
+        }
+    }
+}
+
+/// Spec p4/15 C6: kn-notify's conformance replica runs in the split gate overlay alone, and only
+/// it trusts the kit's keys (`KN_NOTIFY_MODULE_CALL_JWKS_URL`, which no other compose file sets).
+/// It shares no state with the platform: every service it runs on uses its own database
+/// `kn_notify_conformance` and its own NATS, it names neither the platform's database nor its
+/// NATS, and `mailpit` resolves to loopback in it, so no mail it accepts reaches the platform's
+/// sink. Its images are the pinned kn-core and kn-notify ones and the infrastructure's digests.
+#[test]
+fn the_notify_conformance_replica_shares_no_state_with_the_platform() {
+    let gate_name = "compose.split.p4.gate.yaml";
+    let gate = load(gate_name);
+    let infra = load("compose/infra.yaml");
+    for service in NOTIFY_REPLICA {
+        let definition = &gate["services"][service];
+        assert!(definition.is_object(), "{gate_name} runs no {service}");
+        for (needle, what) in [
+            ("/kelta_next", "the platform's database"),
+            ("nats://nats:", "the platform's NATS"),
+        ] {
+            let named = mentions_of(definition, needle);
+            assert!(named.is_empty(), "{gate_name}: {service} names {what}: {named:?}");
+        }
+        assert!(
+            definition.get("ports").is_none(),
+            "{gate_name}: {service} publishes a port"
+        );
+    }
+    for service in [
+        "kn-notify-conformance",
+        "kn-notify-conformance-core-migrate",
+        "kn-notify-conformance-migrate",
+    ] {
+        assert_eq!(
+            env(&gate, service, "DATABASE_URL"),
+            NOTIFY_DATABASE,
+            "{gate_name}: {service}"
+        );
+        assert_eq!(env(&gate, service, "NATS_URL"), NOTIFY_NATS, "{gate_name}: {service}");
+    }
+    assert_eq!(
+        required_image(&gate, gate_name, "kn-notify-conformance-core-migrate"),
+        "KN_CORE_IMAGE"
+    );
+    for service in ["kn-notify-conformance", "kn-notify-conformance-migrate"] {
+        assert_eq!(
+            required_image(&gate, gate_name, service),
+            "KN_NOTIFY_IMAGE",
+            "{gate_name}: {service}"
+        );
+    }
+    assert_eq!(
+        gate["services"]["nats-conformance"]["image"],
+        infra["services"]["nats"]["image"]
+    );
+    assert_eq!(
+        gate["services"]["kn-notify-conformance-db"]["image"],
+        infra["services"]["postgres"]["image"]
+    );
+    let replica = &gate["services"]["kn-notify-conformance"];
+    assert_eq!(
+        replica["extra_hosts"],
+        serde_json::json!(["mailpit:127.0.0.1"]),
+        "{gate_name}: mailpit resolves to loopback in the replica"
+    );
+    assert_eq!(
+        env(&gate, "kn-notify-conformance", NOTIFY_JWKS_URL),
+        "http://kn-conformance:9000/internal/modules/module-call-jwks"
+    );
+
+    for name in compose_files() {
+        let file = load(&name);
+        let found = set_on(&service_settings(&file, NOTIFY_JWKS_URL));
+        if name == gate_name {
+            assert_eq!(
+                found,
+                ["kn-notify-conformance"],
+                "{name}: only the replica trusts the kit"
+            );
+        } else {
+            assert!(found.is_empty(), "{name} sets {NOTIFY_JWKS_URL} on {found:?}");
+            for service in NOTIFY_REPLICA {
+                assert!(file["services"].get(service).is_none(), "{name} defines {service}");
+            }
         }
     }
 }

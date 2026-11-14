@@ -79,6 +79,7 @@ case "$suite" in
   settings-propagation) [[ -z "$script" || "$script" == settings-propagation.sh ]] || usage ;;
   edge-lifecycle) [[ -z "$script" || "$script" == edge-lifecycle.sh ]] || usage ;;
   kn-conformance) [[ -z "$script" || "$script" == conformance.sh ]] || usage ;;
+  kn-conformance-notify) [[ -z "$script" || "$script" == conformance-notify.sh ]] || usage ;;
   *) printf 'env: no mapping for suite "%s"\n' "$suite" >&2; exit 2 ;;
 esac
 ((known == 0)) || exit 0
@@ -318,6 +319,14 @@ case "$suite" in
     # it runs the kit, and the secret inventory its input fixtures' secrets are registered in. It
     # needs no fixture user: the kit plays the platform.
     export COMPOSE="$GATE_COMPOSE" REGISTER_SECRET="$HERE/register-secret.mjs" ;;
+  kn-conformance-notify)
+    # The kn-notify target (spec p4/15 C6): as kn-conformance, plus tenant A's slug (the calls'
+    # tenant, which the replica's tenant check passes), the platform's module issuer (the replica
+    # checks `iss` against platform.public-base-url) and the database as its superuser, to copy
+    # tenant A's row into the replica's own database.
+    probe_common
+    export COMPOSE="$GATE_COMPOSE" REGISTER_SECRET="$HERE/register-secret.mjs"
+    export TENANT_SLUG="$GATE_TENANT_A" MODULE_ISSUER="$ORIGIN/api/modules" ;;
   kn-authz | kn-authz-runtime)
     export API_BASE_URL="$A_BASE" OIDC_ISSUER_BASE="$GATE_ISSUER_BASE" ALLOW_MUTATION=1
     admin_a; platform; tenant_b

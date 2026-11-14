@@ -256,8 +256,17 @@ GH_TOKEN=$(gh auth token) $STACK --profile conformance up --build -d kn-module-s
 COMPOSE="$STACK" acceptance/modules/conformance.sh
 ```
 
-The kn-notify target (spec p4/15 C6) is not in the list yet: it needs a kn-notify release that
-reads `KN_NOTIFY_MODULE_CALL_JWKS_URL`, and runs on the split topology only.
+The `kn-notify` target (spec p4/15 C6, `conformance-notify.sh`) runs on the split gate stack
+only, against `kn-notify-conformance` (`compose.split.p4.gate.yaml`). kn-notify is native, so the
+kit signs for `kn-native://kn-notify`, sends no token and serves its keys at
+`/internal/modules/module-call-jwks` behind the replica's internal token, which
+`KN_NOTIFY_MODULE_CALL_JWKS_URL` points the replica at. A native module serves no manifest:
+`conformance/inputs/kn-notify/` is kn-notify's own `kn-module.json` and `kn-package.json` at the
+pinned tag (`distribution.py check` refuses another version). Before the run the probe copies
+tenant A's row into the replica's database, recreates the replica (it reads
+`platform.public-base-url`, the issuer it checks), and seeds a volume with the manifest, the
+fixtures (tenant A) and the token. 35 checks pass; the lifecycle, async, event, route, token and
+UI/wasm/settings/routes version checks skip (`conformance/kn-notify.json`).
 
 ## Invocation (slice p4/04)
 

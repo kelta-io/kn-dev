@@ -312,6 +312,17 @@ docker compose -f compose.split.yaml -f compose.split.test.yaml -f compose.p2.ya
   so `up` starts them. The installed modules start once the edge is healthy; on split they use the
   split origin's issuer and `kn-edge`. `kn/tests/compose.rs ›
   the_phase_four_gate_overlays_reset_the_fixture_name_and_pass_the_bundle_by_content` pins both.
+- **kn-notify's conformance replica** (spec p4/15 C6; `compose.split.p4.gate.yaml` only, since
+  the all-in-one stack's core keeps its internal API on `kn`'s loopback): `kn-notify-conformance`
+  sets `KN_NOTIFY_MODULE_CALL_JWKS_URL` to the kit's native JWKS route
+  (`http://kn-conformance:9000/internal/modules/module-call-jwks`), which no other compose file
+  sets. It shares no state with the platform: its own database `kn_notify_conformance`
+  (`kn-notify-conformance-db` creates it, `kn-notify-conformance-core-migrate` runs core's
+  migrations on it, `kn-notify-conformance-migrate` kn-notify's), its own NATS
+  `nats-conformance`, and `mailpit:127.0.0.1` in its hosts. It reads settings and tenants from the
+  platform's `kn-core`. `acceptance/modules/conformance.sh` copies tenant A's row into its
+  database and recreates it before the kit's run (`kn/tests/compose.rs ›
+  the_notify_conformance_replica_shares_no_state_with_the_platform`).
 
 ## Gate stacks (`compose.gate.yaml`, `compose.split.gate.yaml`)
 
