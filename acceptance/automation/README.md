@@ -137,7 +137,7 @@ reads this table as `kn-dev:acceptance/automation/<test>`.
 | `tests/scheduled-jobs.spec.ts` | `core.flows.scheduled-jobs` |
 | `tests/flow-definitions.spec.ts` | `core.flows.definitions`, `core.flows.step-catalog` |
 | `tests/flow-runs.spec.ts` | `core.flows.engine`, `core.flows.executions`, `core.flows.schedule-triggers` |
-| `tests/retention.spec.ts` | `core.flows.log-retention` |
+| `tests/retention.spec.ts` | `core.flows.log-retention`, `identity.authorization-retention` |
 | `tests/credentials.spec.ts` | `core.tenancy.credentials-vault` |
 | `tests/record-tools.spec.ts` | `core.flows.record-actions`, `core.flows.sql-query` |
 | `tests/record-triggers.spec.ts` | `core.flows.record-triggers` |

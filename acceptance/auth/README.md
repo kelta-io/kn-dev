@@ -11,10 +11,12 @@ acting module routes, their consent, the delegated token a module receives, what
 write and an audit entry name, what it cannot do, an acting `sse` route with a PAT, and every way it
 ends), p5/02 (28, `tests/sign-in-methods.spec.ts` and `tests/sign-in-pages.spec.ts`: the config
 type `auth-methods` and the tenant sign-in pages drawn from it, the theme and `ui-messages`) and
-p5/04 typecheck and list; they have not run against a stack, since none of these slices is built.
+p5/04 and p5/08 (38, `tests/connected-apps.spec.ts`, from its reviewed spec) typecheck and list;
+they have not run against a stack, since none of these slices is built.
 
 This suite has its own helpers (`support/auth.ts` for p5/04; `support/sign-in.ts` for p5/02; `support/api.ts`,
-`support/delegation.ts` and `support/test.ts` for p5/01). It never imports another suite's
+`support/delegation.ts` and `support/test.ts` for p5/01; `support/issuer.ts` and
+`support/connected-apps.ts` for p5/08). It never imports another suite's
 Playwright helpers: they import `@playwright/test` from that suite's `node_modules`, and a second
 copy of it fails at load time. p5/01 imports only framework-free files of `acceptance/modules`: the
 module fixture `support/module-fixture.mjs` (a worker fixture in `support/test.ts`) and the
@@ -32,7 +34,11 @@ run-secret inventory `support/run-secrets.ts`.
 | `KN_PHASE`, `KN_SLICES` | which slices the stack has built (`KN_PHASE=5 KN_SLICES=p5/04`) |
 | `SETTLE_MS` | optional: how long a settings change takes to reach every replica (default 2000) |
 | `AUTH_INSECURE_TLS=1` | optional: accept the stack's self-signed certificate |
-| `MEMBER_TOKEN` | optional (p5/01): a Standard User's access token; `the delegated token reaches only what the caller may do` skips without it |
+| `MEMBER_TOKEN` | optional (p5/01, p5/08): a Standard User's access token (no `MANAGE_CONNECTED_APPS`); `the delegated token reaches only what the caller may do` and `a member without MANAGE_CONNECTED_APPS cannot create an app` skip without it |
+| `OIDC_USERNAME`, `OIDC_PASSWORD` | p5/08: tenant A's admin, for the code-flow cases (`API_TOKEN` is that admin's session token, holding `MANAGE_CONNECTED_APPS`) |
+| `DELEGATE_TOKEN` | optional (p5/08): a session token of a tenant A user who holds `MANAGE_CONNECTED_APPS` and no grant on the cases' scratch collections (the grant-bound cases) |
+| `TENANT_B_ISSUER`, `TENANT_B_TOKEN` | optional (p5/08): tenant B's issuer and its admin's session token (the cross-tenant cases) |
+| `AUTH_BASE_URL` | optional (p5/08): reach the issuer's origin through this origin instead |
 | `SESSION_TOKEN`, `SESSION_CLIENT_ID` | optional (p5/01): a disposable tenant A user's fresh access token and its public client. The session case revokes that grant and deactivates the user, so never point it at a user you need; it skips without them and `OIDC_ISSUER` |
 | `OIDC_USERNAME`, `OIDC_PASSWORD` | p5/02: an ACTIVE internal user of tenant A with a password (the audit case) |
 | `TENANT_B_ISSUER`, `TENANT_B_API_BASE_URL`, `TENANT_B_TOKEN` | optional (p5/02): a second tenant's issuer, API base and admin token; the tenant-isolation cases skip without them |
@@ -56,6 +62,9 @@ npm ci && KN_PHASE=5 KN_SLICES=p5/04 ALLOW_MUTATION=1 npx playwright test
 | `support/sign-in.ts` | p5/02's clients, config rows and plans, themes, the sign-in page and its CSP | — |
 | `tests/sign-in-methods.spec.ts` | Playwright `request` spec (p5/02) | C1–C5, C13, C14, access attributes |
 | `tests/sign-in-pages.spec.ts` | Playwright `request` spec and Chromium (p5/02) | R1–R4, R8, C6–C11, C15, C16 |
+| `support/issuer.ts` | p5/08: the environment, JSON:API calls, kn-identity's issuer routes, the token endpoint, JWT reads, a minimal code-flow driver | — |
+| `support/connected-apps.ts` | p5/08's fixtures: apps, secrets, machine tokens, grants, scratch collections, audit entries | — |
+| `tests/connected-apps.spec.ts` | Playwright `request` spec (p5/08) | R1–R7, R9–R12, C1–C3a, C5–C7, C9–C22 |
 
 ## Inventory rows
 
@@ -69,3 +78,10 @@ relative to `acceptance/auth/`; kn-dev's `extract_acceptance.py` reads this tabl
 | `tests/sign-in-methods.spec.ts` | `identity.password-login` |
 | `tests/sign-in-pages.spec.ts` | `identity.password-login` |
 | `tests/delegated-tokens.spec.ts` | — (p5/01 maps no row: it is the mechanism the mcp slices build on) |
+| `tests/connected-apps.spec.ts` | `core.identity-data.connected-apps`, `identity.connected-app-oauth` |
+
+The Phase 5 gate (slice 23) sets every optional token and issuer above, so no p5/08 case skips
+there. The p5/08 code-flow cases use the redirect URI `http://127.0.0.1:53682/p508/callback`, which
+no server answers: they read the code from the redirect itself. Every client secret, token, PAT,
+code and verifier a p5/08 case receives is registered with the gate's secret inventory before it is
+kept.

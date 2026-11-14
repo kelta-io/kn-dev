@@ -42,6 +42,13 @@ export const RETENTION: readonly RetentionType[] = (
       row: 'email-log-retention',
       dryRun: 'notify.log-retention.dry-run',
     },
+    {
+      // Spec p5/08 C24: kn-identity's expired-grant sweep, a native job of the kn-identity module.
+      type: 'kn-identity.authorization.retention',
+      row: 'authorization-retention',
+      dryRun: 'identity.grant-retention.dry-run',
+      needs: 'p5/08',
+    },
   ] satisfies RetentionType[]
 ).filter((entry: RetentionType) => entry.needs === undefined || sliceBuilt(entry.needs));
 

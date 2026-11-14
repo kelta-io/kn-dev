@@ -1794,8 +1794,10 @@
     - "kn-acc:api/tests/endpoints/config-connected-apps.spec.ts › Endpoint index: connected app tokens › GET /api/connected-apps/{appId}/tokens"
     - "kn-acc:identity/tests/connected-apps.spec.ts › Connected apps › *"
     - "kn-acc:ui/tests/admin/integrations/connected-apps.spec.ts"
+    - "kn-dev:acceptance/auth/tests/connected-apps.spec.ts"
   notes: |
     Security — not auto-merged.
+    Spec p5/08 reviewed (Craig, 2026-11-14: "i will accept your recommendations").
     planned: slice p5/08
 
 - id: core.identity-data.connected-app-token-mint
@@ -3994,9 +3996,11 @@
     - "scheduled-job:auth:AuthorizationRetentionSweep.sweep"
   usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
-  tests: []
+  tests:
+    - "kn-dev:acceptance/automation/tests/retention.spec.ts"
   notes: |
-    untestable: background housekeeping with no public surface; verify via job-run rows in Kelta Next.
+    Spec p5/08 reviewed (Craig, 2026-11-14: "i will accept your recommendations").
+    Spec p5/08 C24: the retention type `kn-identity.authorization.retention` (a native job of the `kn-identity` module), tested through spec p3/04's retention cases (`acceptance/automation/support/retention.ts`, `needs: 'p5/08'`) and kn-identity's own.
     Spec p1/09b (finding 20): deferred to Phase 5, not dropped; the sweep keeps a grant's rows until its refresh family (`identity.grant.expires_at`) has expired. Phase 1 deletes no grant row.
 
 - id: identity.password-login
@@ -4494,8 +4498,10 @@
     - "kn-acc:identity/tests/connected-apps.spec.ts › Authorization code for a connected app › *"
     - "kn-acc:identity/tests/connected-apps.spec.ts › Connected apps › *"
     - "kn-acc:identity/tests/connected-apps.spec.ts › Token endpoint › *"
+    - "kn-dev:acceptance/auth/tests/connected-apps.spec.ts"
   notes: |
     Clients resolve live from `connected_app` (no restart); PKCE/consent honored; every issued token recorded.
+    Spec p5/08 reviewed (Craig, 2026-11-14: "i will accept your recommendations").
     planned: slice p5/08
 
 - id: notify.email-send
