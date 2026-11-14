@@ -805,3 +805,33 @@ class FetchRetryTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CiLogTest(unittest.TestCase):
+    """The CI-log fallback takes the digest of the job that pushed this image, not another one."""
+
+    def test_two_images_of_one_commit_get_their_own_digests(self):
+        commit = "c" * 40
+        logs = {
+            "1": f"pushing ghcr.io/kelta-io/kn-module-stub:{commit}\n {commit}: digest: sha256:{'1' * 64} size: 3229\n",
+            "2": f"pushing ghcr.io/kelta-io/kn-conformance:{commit}\n {commit}: digest: sha256:{'2' * 64} size: 3022\n",
+        }
+        runs = json.dumps({"workflow_runs": [{"id": 9}]})
+        jobs = json.dumps({"jobs": [
+            {"id": 1, "name": "stub / Image", "conclusion": "success"},
+            {"id": 2, "name": "conformance / Image", "conclusion": "success"},
+        ]})
+
+        def run(args, capture_output=True, text=True, timeout=None):
+            path = args[2]
+            out = runs if "/runs?" in path else jobs if path.endswith("jobs?per_page=100") else logs[path.split("/")[-2]]
+            return mock.Mock(returncode=0, stdout=out)
+
+        sources = d.LiveSources(Path("/nonexistent"))
+        with mock.patch.object(d.shutil, "which", return_value="/usr/bin/gh"), mock.patch.object(d.subprocess, "run", run):
+            stub = sources._from_ci_log("kelta-io/kn-sdk-rust", commit, "ghcr.io/kelta-io/kn-module-stub")
+            kit = sources._from_ci_log("kelta-io/kn-sdk-rust", commit, "ghcr.io/kelta-io/kn-conformance")
+            kn = sources._from_ci_log("kelta-io/kn-sdk-rust", commit, "ghcr.io/kelta-io/kn")
+        self.assertEqual(stub, (f"sha256:{'1' * 64}", True))
+        self.assertEqual(kit, (f"sha256:{'2' * 64}", True))
+        self.assertEqual(kn, (None, True))

@@ -650,9 +650,11 @@ class LiveSources:
                 raise Problem(f"{host}: {e.reason}") from None
         return None, 401
 
-    def _from_ci_log(self, repo: str, commit: str) -> tuple[str | None, bool]:
-        """The digest `repo`'s CI Image job printed when it pushed `:<commit>`, and whether the
-        runs could be read at all (`gh api`; the job's `<commit>: digest: sha256:…` line)."""
+    def _from_ci_log(self, repo: str, commit: str, name: str) -> tuple[str | None, bool]:
+        """The digest `repo`'s CI Image job printed when it pushed `name:<commit>`, and whether the
+        runs could be read at all (`gh api`; the job's `<commit>: digest: sha256:…` line). A
+        repository can push several images from one commit (kn-sdk-rust's stub and conformance
+        kit), so only a job whose log names `name` counts."""
         if not shutil.which("gh"):
             return None, False
 
@@ -669,6 +671,8 @@ class LiveSources:
                 if not job["name"].endswith("Image") or job.get("conclusion") != "success":
                     continue
                 log = api(f"repos/{repo}/actions/jobs/{job['id']}/logs") or ""
+                if not re.search(rf"{re.escape(name)}(?![\w.-])", log):
+                    continue
                 m = re.search(rf"\s{commit}: digest: (sha256:[0-9a-f]{{64}}) size:", log)
                 if m:
                     return m.group(1), True
@@ -685,7 +689,7 @@ class LiveSources:
         refused = f"{name.partition('/')[0]} answered {status}"
         if status in (401, 403) and name.startswith("ghcr.io/") and repo and SHA.match(ref):
             refused += ": the token cannot read the package (read:packages; in CI, packages: read)"
-            from_log, readable = self._from_ci_log(repo, ref)
+            from_log, readable = self._from_ci_log(repo, ref, name)
             if from_log:
                 return from_log, f"the CI log of {repo}'s Image job ({refused})"
             if readable:
