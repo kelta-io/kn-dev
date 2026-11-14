@@ -6,13 +6,14 @@ the CLI's API-level cases. Kelta Next only. Every case is declared with `forSlic
 (`support/slices.ts`, a re-export of `../support/slices.ts`), so it is tagged `@p5-NN` and skips
 until the stack under test has built that slice.
 
-**Status (2026-11-14):** new with spec p5/17 (draft). No slice is built and no case has run. The
-suite is in no gate list: slice p5/23 adds it to `acceptance/gate/p5.yaml`, so no earlier gate's
-`cases:` count changes.
+**Status (2026-11-14):** new with spec p5/17 (draft); slice p5/19's cases were written with its
+spec. No slice is built and no case has run. The suite is in no gate list: slice p5/23 adds it to
+`acceptance/gate/p5.yaml`, so no earlier gate's `cases:` count changes.
 
 | File | Spec |
 |---|---|
 | `tests/observability.spec.ts` | p5/17: the request log, the request detail and the logs; tenant isolation of every telemetry read; the backends' `503`; four browser cases (35 cases) |
+| `tests/cli.spec.ts` | [p5/19](../../specs/p5/19-kn-cli-foundation.md) §6: sign-in, profiles, the credential store, refresh, sign-out, the `api` command, the served binaries and self-update (32 cases) |
 
 ## Environment
 
@@ -38,6 +39,18 @@ The browser cases read, as [`support/browser.ts`](support/browser.ts) documents,
 and take `test` from `support/browser.ts`, whose context registers every authentication secret it
 sends or receives.
 
+The CLI cases (spec p5/19; [`support/cli.ts`](support/cli.ts) documents each variable) read
+`API_BASE_URL` (tenant A's base URL, `<edge origin>/<slug>`), `UI_USERNAME` and `UI_PASSWORD`
+(tenant A's admin, ACTIVE, INTERNAL, with a password, no platform-admin grant; the cases sign them in
+on the issuer's own page), `OIDC_ISSUER_BASE` (the stack's `KELTA_AUTH_ISSUER_URI`) and, optionally,
+`KN_CLI_PINNED_FILES` (the distribution's pin of the CLI files as JSON,
+`python3 scripts/distribution.py get services.kn-cli.files`; its one case skips without it). They
+download the binary for the runner's target from the stack's `/cli/` and run it, so they test the
+build the stack serves. The runner must reach the issuer as the CLI does, and the browser's redirect
+to `127.0.0.1:<port>` must reach the CLI on the same machine. Each case uses its own config
+directory with `KN_CREDENTIAL_STORE=file`; no case touches your own `kelta` profiles. Every token the
+CLI stores and every PAT a case mints is registered with the run's secret inventory too.
+
 **Run secrets (spec p3/16 C2).** Every bearer token, the sign-in password and the observability
 cases' query-string canary are registered with the gate run's secret inventory through
 [`support/run-secrets.ts`](support/run-secrets.ts), so the gate's scan finds any of them in the
@@ -45,6 +58,8 @@ run's retained output.
 
 ```bash
 cd acceptance/platform-modules && npm ci && KN_PHASE=5 KN_SLICES=p5/17 npx playwright test
+npx playwright install chromium   # the CLI cases' sign-in browser
+KN_PHASE=5 KN_SLICES=p5/19 OIDC_ISSUER_BASE=http://localhost:8080/auth npx playwright test tests/cli.spec.ts
 npm run typecheck
 ```
 
@@ -57,3 +72,4 @@ reads this table as `kn-dev:acceptance/platform-modules/<test>`.
 | Test | Inventory rows |
 |---|---|
 | `tests/observability.spec.ts` | `observability.request-log`, `observability.log-viewer`, `observability.platform-telemetry` |
+| `tests/cli.spec.ts` | `cli.auth-profiles`, `cli.distribution` |
