@@ -1820,7 +1820,7 @@
   name: "Password policy, history and lockout (admin)"
   area: core.identity-data
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-core, phase: 5 }
   status: complete
@@ -1848,7 +1848,7 @@
   notes: |
     Data lives in core; enforcement runs in kn-identity (identity.password-login).
     planned: slice p5/04
-    Security baseline: Craig re-decides it under the slim-core direction (2026-10-31).
+    Craig 2026-11-14: built in Phase 5 (spec p5 → Decisions, Q3).
 
 - id: core.flows.definitions
   name: "Flow definitions, versions and publishing"
@@ -3937,7 +3937,7 @@
   name: "OAuth consent screen"
   area: identity
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-identity, phase: 5 }
   status: complete
@@ -3952,7 +3952,7 @@
   notes: |
     planned: identity/ — OAuth consent screen for a connected app grant
     planned: slice p5/09
-    Security baseline: Craig re-decides it under the slim-core direction (2026-10-31).
+    Craig 2026-11-14: built in Phase 5 (spec p5 → Decisions, Q3).
 
 - id: identity.refresh-rotation
   name: "Refresh-token rotation for the SPA client"
@@ -4089,7 +4089,7 @@
   name: "Forgot / reset password"
   area: identity
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-identity, phase: 5 }
   status: complete
@@ -4116,7 +4116,7 @@
   notes: |
     A password change ends the user's other sessions and revokes their refresh tokens.
     planned: slice p5/03
-    Security baseline: Craig re-decides it under the slim-core direction (2026-10-31).
+    Craig 2026-11-14: built in Phase 5 (spec p5 → Decisions, Q3).
 
 - id: identity.password-change
   name: "Forced and self-service password change"
@@ -4170,7 +4170,7 @@
   name: "Email verification"
   area: identity
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-identity, phase: 5 }
   status: complete
@@ -4186,13 +4186,13 @@
   notes: |
     planned: identity/ — email verification link via Mailpit
     planned: slice p5/03
-    Security baseline: Craig re-decides it under the slim-core direction (2026-10-31).
+    Craig 2026-11-14: built in Phase 5 (spec p5 → Decisions, Q3).
 
 - id: identity.mfa
   name: "Multi-factor auth: TOTP and recovery codes"
   area: identity
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-identity, phase: 5 }
   status: complete
@@ -4221,13 +4221,13 @@
     finding: status.md cites `MfaController (/api/auth/mfa/*)`; the mappings are `/mfa-challenge` and `/mfa-setup` in kelta-auth.
     planned: identity/ — TOTP enrolment, sign-in and recovery codes
     planned: slice p5/05
-    Security baseline: Craig re-decides it under the slim-core direction (2026-10-31).
+    Craig 2026-11-14: built in Phase 5 (spec p5 → Decisions, Q3).
 
 - id: identity.mfa-admin
   name: "MFA policy and per-user reset (admin)"
   area: identity
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-identity, phase: 5 }
   status: complete
@@ -4250,15 +4250,15 @@
   notes: |
     planned: identity/ — MFA policy enforcement and per-user reset
     planned: slice p5/05
-    Security baseline: Craig re-decides it under the slim-core direction (2026-10-31).
+    Craig 2026-11-14: built in Phase 5 (spec p5 → Decisions, Q3).
 
 - id: identity.sms-otp
   name: "SMS one-time codes"
   area: identity
-  decision: port
-  decisionSource: draft
-  why: ""
-  target: { repo: kn-identity, phase: 5 }
+  decision: later
+  decisionSource: reviewed
+  why: "0 codes, 0 tenants; TOTP and recovery codes do the job, SMS is the weakest factor and costs per message (spec p5 → Decisions, Q3)"
+  target: { repo: kn-identity, phase: null }
   status: complete
   owns:
     - "endpoint:auth:POST /auth/sms/send"
@@ -4274,8 +4274,6 @@
   notes: |
     `SmsProvider` SPI (Twilio) becomes a `providers` entry.
     planned: identity/ — SMS one-time code with a stub SMS provider
-    planned: slice p5/05
-    Security baseline: Craig re-decides it under the slim-core direction (2026-10-31).
 
 - id: identity.oidc-federation
   name: "OIDC federation (per-tenant external IdPs)"
@@ -4311,7 +4309,7 @@
   name: "SAML 2.0 SSO"
   area: identity
   decision: later
-  decisionSource: draft
+  decisionSource: reviewed
   why: "0 SAML IdPs configured; the 36 requests find none"
   target: { repo: kn-identity, phase: null }
   status: complete
@@ -4332,14 +4330,15 @@
     - "kn-acc:identity/tests/saml.spec.ts › SAML single sign-on › *"
   notes: |
     finding: zero e2e coverage of SAML (positive e2e needs a live IdP); spike f checks `samael` against Keycloak.
+    Craig 2026-11-14: stays `later` (spec p5 → Decisions, Q2).
 
 - id: identity.saml-slo
   name: "SAML single logout"
   area: identity
-  decision: port
-  decisionSource: draft
-  why: ""
-  target: { repo: kn-identity, phase: 5 }
+  decision: later
+  decisionSource: reviewed
+  why: "needs SAML SSO, which is later: 0 SAML IdPs configured (spec p5 → Decisions, Q2)"
+  target: { repo: kn-identity, phase: null }
   status: complete
   owns:
     - "endpoint:auth:GET /logout/saml2/initiate"
@@ -4351,8 +4350,6 @@
     - "kn-acc:identity/tests/saml.spec.ts › SAML single logout › *"
   notes: |
     planned: identity/ — SAML single logout against Keycloak
-    planned: slice p5/06
-    Security baseline: Craig re-decides it under the slim-core direction (2026-10-31).
 
 - id: identity.jit-provisioning
   name: "Just-in-time user provisioning from federation"
@@ -4457,7 +4454,7 @@
   name: "Proof-of-work bot challenge (ALTCHA)"
   area: identity
   decision: port
-  decisionSource: draft
+  decisionSource: reviewed
   why: ""
   target: { repo: kn-identity, phase: 5 }
   status: partial
@@ -4472,7 +4469,7 @@
   notes: |
     planned: identity/ — proof-of-work challenge required on public sign-up
     planned: slice p5/11
-    Security baseline: Craig re-decides it under the slim-core direction (2026-10-31).
+    Craig 2026-11-14: built in Phase 5 (spec p5 → Decisions, Q3).
 
 - id: identity.connected-app-oauth
   name: "Connected-app OAuth grants (client credentials, auth code)"
@@ -4730,7 +4727,7 @@
   name: "Record attachments (presigned upload, finalize, delete)"
   area: files
   decision: later
-  decisionSource: draft
+  decisionSource: reviewed
   why: "2 tenants, 22 attachments"
   target: { repo: kn-files, phase: null }
   status: complete
@@ -4752,12 +4749,13 @@
   notes: |
     finding: zero e2e coverage of files — the e2e stack has no object store (ROADMAP gap list).
     planned: platform/ — files on Garage: presigned upload, finalize, delete
+    Craig 2026-11-14: stays `later`, built when a tenant due to move uses it (spec p5 → Decisions, Q1).
 
 - id: files.notes
   name: "Record notes"
   area: files
   decision: later
-  decisionSource: draft
+  decisionSource: reviewed
   why: "2 tenants, 3 notes"
   target: { repo: kn-files, phase: null }
   status: complete
@@ -4770,12 +4768,13 @@
     - "kn-acc:platform/tests/files.spec.ts › Record notes › *"
   notes: |
     planned: api/ — record notes CRUD
+    Craig 2026-11-14: stays `later`, built when a tenant due to move uses it (spec p5 → Decisions, Q1).
 
 - id: files.file-serving
   name: "Direct file serving (range requests)"
   area: files
   decision: later
-  decisionSource: draft
+  decisionSource: reviewed
   why: "0 requests in 30 days"
   target: { repo: kn-files, phase: null }
   status: complete
@@ -4793,12 +4792,13 @@
     - "kn-acc:platform/tests/files.spec.ts › Attachments › upload, finalize, list and download the bytes back"
   notes: |
     planned: platform/ — files on Garage: direct serving with range requests
+    Craig 2026-11-14: stays `later`, built when a tenant due to move uses it (spec p5 → Decisions, Q1).
 
 - id: files.image-transforms
   name: "Image transforms"
   area: files
   decision: later
-  decisionSource: draft
+  decisionSource: reviewed
   why: "0 requests in 30 days"
   target: { repo: kn-files, phase: null }
   status: complete
@@ -4813,12 +4813,13 @@
     - "kn-acc:platform/tests/files.spec.ts › Attachments › transforms an image on the way out"
   notes: |
     planned: platform/ — files on Garage: image transform output
+    Craig 2026-11-14: stays `later`, built when a tenant due to move uses it (spec p5 → Decisions, Q1).
 
 - id: files.media-fields
   name: "Media fields (public-capable uploads)"
   area: files
   decision: later
-  decisionSource: draft
+  decisionSource: reviewed
   why: "0 requests in 30 days"
   target: { repo: kn-files, phase: null }
   status: complete
@@ -4835,12 +4836,13 @@
     - "kn-acc:platform/tests/files.spec.ts › Media fields › *"
   notes: |
     finding: media objects have no cleanup and no governor accounting; declared size is advisory.
+    Craig 2026-11-14: stays `later`, built when a tenant due to move uses it (spec p5 → Decisions, Q1).
 
 - id: ai.chat
   name: "AI chat assistant (SSE streaming, history)"
   area: ai
   decision: later
-  decisionSource: draft
+  decisionSource: reviewed
   why: "0 requests in 30 days"
   target: { repo: kn-ai, phase: null }
   status: complete
@@ -4860,12 +4862,13 @@
   notes: |
     finding: zero e2e coverage of AI (ROADMAP gap list); acceptance needs a stub Anthropic server.
     finding: kelta-ai keeps its own Flyway migrations (ai_agent, ai_conversation, ai_message, ai_token_usage, ai_config, ai_agent_execution); the tables extractor reads only kelta-worker's, so these 6 tables are missing from sources/tables.json.
+    Craig 2026-11-14: stays `later`, built when a tenant due to move uses it (spec p5 → Decisions, Q1).
 
 - id: ai.config
   name: "AI settings (model, enablement)"
   area: ai
   decision: later
-  decisionSource: draft
+  decisionSource: reviewed
   why: "0 requests in 30 days"
   target: { repo: kn-ai, phase: null }
   status: complete
@@ -4879,12 +4882,13 @@
   tests: []
   notes: |
     finding: `/ai-settings` has no setup-hub entry.
+    Craig 2026-11-14: stays `later`, built when a tenant due to move uses it (spec p5 → Decisions, Q1).
 
 - id: ai.usage
   name: "AI token usage ledger"
   area: ai
   decision: later
-  decisionSource: draft
+  decisionSource: reviewed
   why: "0 requests in 30 days"
   target: { repo: kn-ai, phase: null }
   status: complete
@@ -4896,12 +4900,13 @@
   tests: []
   notes: |
     Reads `aiTokensPerMonth` / `aiEnabled` quotas.
+    Craig 2026-11-14: stays `later`, built when a tenant due to move uses it (spec p5 → Decisions, Q1).
 
 - id: ai.proposals
   name: "AI proposals and AI page generation"
   area: ai
   decision: later
-  decisionSource: draft
+  decisionSource: reviewed
   why: "0 requests in 30 days"
   target: { repo: kn-ai, phase: null }
   status: complete
@@ -4913,12 +4918,13 @@
   tests: []
   notes: |
     finding: the widget allow-list is duplicated between the UI and `ProposalService.ALLOWED_WIDGET_TYPES`. Page generation creates unpublished drafts only.
+    Craig 2026-11-14: stays `later`, built when a tenant due to move uses it (spec p5 → Decisions, Q1).
 
 - id: ai.agents
   name: "Governed AI agents"
   area: ai
   decision: later
-  decisionSource: draft
+  decisionSource: reviewed
   why: "0 requests in 30 days"
   target: { repo: kn-ai, phase: null }
   status: complete
@@ -4939,12 +4945,13 @@
   tests: []
   notes: |
     Bounded tool-use runtime, audited executions, PII masking of tool results; becomes the `AI_AGENT` flow tool too.
+    Craig 2026-11-14: stays `later`, built when a tenant due to move uses it (spec p5 → Decisions, Q1).
 
 - id: ai.flow-generation
   name: "AI flow generation"
   area: ai
   decision: later
-  decisionSource: draft
+  decisionSource: reviewed
   why: "0 requests in 30 days"
   target: { repo: kn-ai, phase: null }
   status: complete
@@ -4953,13 +4960,14 @@
   usage: { requests30d: 0, tenantsUsing: null, rowCount: null }
   docs: []
   tests: []
-  notes: ""
+  notes: |
+    Craig 2026-11-14: stays `later`, built when a tenant due to move uses it (spec p5 → Decisions, Q1).
 
 - id: ai.semantic-search
   name: "Semantic search / RAG over VECTOR fields"
   area: ai
   decision: later
-  decisionSource: draft
+  decisionSource: reviewed
   why: "0 requests in 30 days"
   target: { repo: kn-ai, phase: null }
   status: complete
@@ -4974,6 +4982,7 @@
   notes: |
     Embeddings move to kn-ai (local fastembed default); VECTOR stays a core storage type. Prod Postgres needs pgvector.
     The `VECTOR` field type joins the `field-types` catalog with this row, not with slice p2/05 (spec p2/05 Q1, decided by Craig 2026-11-02): a catalog entry over the `vector` storage type, plus the pgvector extension step.
+    Craig 2026-11-14: stays `later`, built when a tenant due to move uses it (spec p5 → Decisions, Q1).
 
 - id: mcp.transport
   name: "MCP server endpoints and sessions"
@@ -5456,7 +5465,7 @@
   name: "Outbound webhooks (endpoints portal, delivery)"
   area: webhooks
   decision: later
-  decisionSource: draft
+  decisionSource: reviewed
   why: "8 requests in 30 days"
   target: { repo: kn-webhooks, phase: null }
   status: complete
@@ -5471,6 +5480,7 @@
     - "kn-acc:ui/tests/admin/integrations/webhooks.spec.ts"
   notes: |
     finding: the e2e Add-Endpoint test calls `test.skip(true, …)` when Svix is not configured, so endpoint creation is not exercised on a stack without Svix.
+    Craig 2026-11-14: stays `later`, built when a tenant due to move uses it (spec p5 → Decisions, Q1).
 
 - id: billing.plans-checkout
   name: "Billing plans, checkout and customer portal"

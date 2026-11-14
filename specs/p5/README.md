@@ -4,13 +4,13 @@ Scope and gate: `ROADMAP.md` → Phases → Phase 5. Every slice below gets its 
 [`../_template.md`](../_template.md) just before it is built (extractor ≠ implementer). Inventory
 rows are the 47 `target.phase: 5` rows of `inventory/features.yaml`. Each maps to exactly one slice
 below, or is moved out with its reason (→ Rows moved out). Each row's `planned: slice p5/<n>`
-note names its slice. Until Craig decides Q2 and Q3, the two rows this plan moves out still name
-the slice they would join: `identity.sms-otp` names 05 and `identity.saml-slo` names 06.
+note names its slice. The two rows moved out (Q2, Q3) are `later` rows.
 
-**Status (2026-11-14):** ⚪ Draft for Craig's review. Nothing is specced or built. Specs may be
-written now, in parallel with the Phase 4 gate (spec p4/15). Builds start after that gate passes.
-**Craig reviews every Phase 5 spec.** The Phase 4 auto-approve exception (CLAUDE.md rule 10) ends
-at the Phase 4 gate and does not cover Phase 5. How security PRs merge is Q5.
+**Status (2026-11-14):** ⚪ Slice list approved by Craig (2026-11-14), with Q1–Q6 decided as
+recommended (→ Decisions). Nothing is specced or built. Specs may be written now, in parallel with
+the Phase 4 gate (spec p4/15). Builds start after that gate passes. **Craig reviews every Phase 5
+spec.** The Phase 4 auto-approve exception (CLAUDE.md rule 10) ends at the Phase 4 gate and does
+not cover Phase 5. Security PRs follow rule 10 as written (Q5).
 
 **Scope.** Today's platform-module jobs, each with the simplest design that does the job:
 
@@ -323,7 +323,7 @@ is new:
 ## Questions for Craig
 
 Product calls only, each with a recommendation. Everything else above is a design call made by
-this plan.
+this plan. Craig decided all six on 2026-11-14 (→ Decisions).
 
 - **Q1. kn-files, kn-ai and kn-webhooks: in Phase 5, or `later`?** ROADMAP's Phase 5 lists all
   three. The inventory's draft decisions put all of their rows at `later`:
@@ -373,3 +373,25 @@ this plan.
     self-update checks (GitHub artifact attestations need GitHub Enterprise on private repos);
   - no Apple notarization or Windows signing, which need paid accounts;
   - Windows `later`.
+
+## Decisions
+
+Craig approved this plan on 2026-11-14 ("approved"), with every question decided as recommended.
+The slices above follow these decisions.
+
+- **Q1. kn-files, kn-ai and kn-webhooks are `later`.** Each becomes one wave of slices on the v2
+  host when a tenant due to move in Phase 7 uses it, and kn-files comes first. ROADMAP's Phase 5
+  line no longer lists them.
+- **Q2. SAML is `later`**, SSO and SLO both (`identity.saml-slo` moves to `later`). The gate has
+  no SAML interop probe.
+- **Q3. The identity baseline is built as recommended**: MFA (TOTP, recovery codes, the admin
+  policy and reset), forgot password, email verification, the bot challenge, the password policy
+  with history and lockout, and consent. `identity.sms-otp` moves to `later`. Passkeys are not in
+  Phase 5.
+- **Q4. No formal OpenID certification in Phase 5.** The gate runs the OIDF plans itself.
+- **Q5. Security PRs follow CLAUDE.md rule 10 as written**: Craig reviews them, and they never
+  auto-merge. `allow_auto_merge` goes off for kn-identity and kn-edge when the Phase 4 gate passes.
+  Other Phase 5 PRs merge on green once their spec is reviewed.
+- **Q6. kn-cli ships for Linux x64 and arm64, built and executed in CI, and for macOS arm64, built
+  only.** Each file's SHA-256 is pinned in `distribution.yaml` and the platform serves it. There is
+  no notarization or code signing, and Windows is `later`.

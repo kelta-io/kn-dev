@@ -939,15 +939,19 @@ Modules page with consent; `kn-billing` (9f's Rust module on v2, UI as declarati
   module's UI runs isolated; Phase 4 is auto-approved like Phase 3; the tenant-built module is
   rebuilt by its owner on `kn-module`.
 
-**Phase 5 — Platform modules**: identity complete (MFA, federation, SAML, magic link + portal,
-connected apps, policies, revocation); `kn-files`, `kn-ai`, `kn-mcp`, `kn-observability`,
-`kn-webhooks`, `kn-notify` complete; `kn-cli` against the new stack.
-- Gate: OIDF conformance (code flow, PKCE, refresh, client_credentials) + SAML interop; the
-  Phase 5 identity suites; each module's slice tests; `kn-cli` and `kn-mcp` smoke against
-  Kelta Next.
+**Phase 5 — Platform modules**: identity complete (sign-in methods, MFA, federation and JIT,
+password recovery and policy, magic link + portal, connected apps and consent, revocation);
+delegated tokens for modules; `kn-mcp`, `kn-observability`, `kn-notify` complete; `kn-cli`
+against the new stack. `kn-files`, `kn-ai`, `kn-webhooks` and SAML are `later` (Craig,
+2026-11-14).
+- Gate: OIDF conformance (code flow, PKCE, refresh, RP-initiated logout, config) run against the
+  gate stack, plus `client_credentials` cases; the Phase 5 identity suites; each module's slice
+  tests and `kn-conformance`; `kn-cli` and `kn-mcp` smoke against Kelta Next.
 - Slices: [`specs/p5/README.md`](specs/p5/README.md) (draft, 2026-11-14): slices 01–23, their
-  order and design calls, the rows moved out and Q1–Q6 for Craig (kn-files, kn-ai and kn-webhooks
-  `later`?, SAML, the identity baseline, OIDF certification, security PR merges, CLI platforms).
+  order and design calls. Craig approved it on 2026-11-14 with Q1–Q6 as recommended (its
+  Decisions section): kn-files, kn-ai, kn-webhooks and SAML are `later`; the identity baseline is
+  built, without SMS OTP; no formal OIDF certification; security PRs follow rule 10 as written;
+  kn-cli ships for Linux and macOS without code signing.
 
 **Phase 6 — Tenant modules (parallel)**: telehealth, alerting, support, campaigns, analytics,
 SCIM, environments, data-ops, external data. Default to declarative views; a custom component
