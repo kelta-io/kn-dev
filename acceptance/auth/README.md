@@ -59,4 +59,4 @@ relative to `acceptance/auth/`; kn-dev's `extract_acceptance.py` reads this tabl
 | Test | Inventory rows |
 |---|---|
 | `tests/password-policy.spec.ts` | `core.identity-data.password-policy` |
-| `tests/delegated-tokens.spec.ts` | — (p5/01 maps no row: it is the mechanism the `mcp.*` slices build on) |
+| `tests/delegated-tokens.spec.ts` | — (p5/01 maps no row: it is the mechanism the MCP slices build on, spec p5/01 §1) |

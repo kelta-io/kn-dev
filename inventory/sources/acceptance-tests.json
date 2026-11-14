@@ -351,9 +351,7 @@
     "file": "acceptance/auth/README.md",
     "line": 62,
     "suite": "acceptance/auth",
-    "rows": [
-      "mcp.*"
-    ],
+    "rows": [],
     "tags": []
   },
   {
