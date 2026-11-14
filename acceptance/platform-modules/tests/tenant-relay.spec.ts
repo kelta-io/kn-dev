@@ -16,6 +16,7 @@ import { expect, test } from '@playwright/test';
 import {
   admin,
   call,
+  clearTenantValue,
   create,
   expectError,
   member,
@@ -23,13 +24,14 @@ import {
   pat,
   relayAdmin,
   resourceOf,
+  setTenantValue,
   show,
+  writeTenantValue,
   type Client,
 } from '../support/api';
 import {
   blockedHost,
   clearRelay,
-  clearTenantValue,
   createLogin,
   dropLogin,
   expectFailedWith,
@@ -43,12 +45,10 @@ import {
   relayLogin,
   relayPort,
   setRelay,
-  setTenantValue,
   tenantFromAddress,
   testLogin,
   testSend,
   waitForMail,
-  writeTenantValue,
 } from '../support/relay';
 import { forSlice } from '../support/slices';
 

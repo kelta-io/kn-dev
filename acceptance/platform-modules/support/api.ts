@@ -260,27 +260,39 @@ export function uniqueName(prefix: string): string {
 // Tenant settings (spec p2/40 → Settings: `setting-values` under `/api/admin/setting-values`).
 // ---------------------------------------------------------------------------------------------
 
-const VALUES_PATH = '/api/admin/setting-values';
+const VALUES = '/api/admin/setting-values';
 
-async function findTenantValue(request: APIRequestContext, client: Client, key: string): Promise<string | null> {
-  const query = `?filter%5Bkey%5D=${encodeURIComponent(key)}&filter%5Bscope%5D=tenant`;
-  const result = await call(request, client, 'GET', `${VALUES_PATH}${query}`);
+/** The id of `key`'s stored tenant value, or null. */
+async function storedId(request: APIRequestContext, client: Client, key: string): Promise<string | null> {
+  const result = await call(request, client, 'GET', `${VALUES}?filter%5Bkey%5D=${encodeURIComponent(key)}&filter%5Bscope%5D=tenant`);
   if (result.status !== 200) return null;
   return resourcesOf(result).find((row) => row.attributes.key === key && row.attributes.scope === 'tenant')?.id ?? null;
 }
 
-/** Sets the tenant value of `key` (PATCH of the stored value, else POST); asserts 200 or 201. */
-export async function setTenantValue(request: APIRequestContext, client: Client, key: string, value: unknown): Promise<void> {
-  const id = await findTenantValue(request, client, key);
-  const result =
-    id === null
-      ? await create(request, client, VALUES_PATH, 'setting-values', { key, scope: 'tenant', value })
-      : await update(request, client, `${VALUES_PATH}/${encodeURIComponent(id)}`, 'setting-values', id, { value });
-  expect([200, 201], `${client.label} set ${key}: ${show(result)}`).toContain(result.status);
+/** Writes `key`'s tenant value (PATCH the stored one, else POST); asserts nothing. */
+export async function writeTenantValue(
+  request: APIRequestContext,
+  client: Client,
+  key: string,
+  value: unknown,
+): Promise<ApiResult> {
+  const id = await storedId(request, client, key);
+  if (id !== null) {
+    return call(request, client, 'PATCH', `${VALUES}/${id}`, { data: { type: 'setting-values', id, attributes: { value } } });
+  }
+  return create(request, client, VALUES, 'setting-values', { scope: 'tenant', key, value });
 }
 
-/** Removes the tenant value of `key`, if one is stored (cleanup; any status is accepted). */
+/** Writes `key`'s tenant value and expects it stored. */
+export async function setTenantValue(request: APIRequestContext, client: Client, key: string, value: unknown): Promise<void> {
+  const result = await writeTenantValue(request, client, key, value);
+  expect([200, 201], `${client.label} write ${key}: ${show(result)}`).toContain(result.status);
+}
+
+/** Removes `key`'s tenant value, if one is stored (the default holds again). */
 export async function clearTenantValue(request: APIRequestContext, client: Client, key: string): Promise<void> {
-  const id = await findTenantValue(request, client, key);
-  if (id !== null) await call(request, client, 'DELETE', `${VALUES_PATH}/${encodeURIComponent(id)}`);
+  const id = await storedId(request, client, key);
+  if (id === null) return;
+  const removed = await call(request, client, 'DELETE', `${VALUES}/${id}`);
+  expect(removed.status, `${client.label} DELETE ${key}: ${show(removed)}`).toBe(204);
 }
