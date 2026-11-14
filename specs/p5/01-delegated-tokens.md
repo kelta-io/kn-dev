@@ -1,9 +1,8 @@
 # P5.01 — Delegated tokens
 
-> **Status:** ⚪ Draft (2026-11-14). Q1 and Q2 are decided as recommended (Craig, 2026-11-14: "i
-> will accept your recommendations"; §5). Q3, raised by the reviewer bot's B1, is open: it decides
-> which setup-grade permissions Q2's "yes" covers. The spec is marked reviewed once Q3 is decided.
-> Craig reviews every Phase 5 spec
+> **Status:** 🟡 Spec reviewed (Craig, 2026-11-14; drafted 2026-11-14). Q1 and Q2 are decided as
+> recommended ("i will accept your recommendations"), and Q3, raised by the reviewer bot's B1, too
+> ("Accept Q3"); §5. Craig reviews every Phase 5 spec
 > (specs/p5/README.md → Decisions Q5); the Phase 4 auto-approve exception does not apply. Security slice: the reviewer
 > bot reviews this spec before Craig, and its findings and answers go in §9. Code PRs will touch
 > security paths: all of kn-identity (the delegation grant, the delegated token, the revoke
@@ -128,8 +127,8 @@ It moves no gate suite. Its black-box cases are the new suite `acceptance/auth/`
 
 ## 5. Open questions
 
-Product calls for Craig, each with a recommendation. Both are decided as recommended (Craig,
-2026-11-14: "i will accept your recommendations").
+Product calls for Craig, each with a recommendation. All are decided as recommended (Craig,
+2026-11-14: Q1 and Q2 "i will accept your recommendations"; Q3 "Accept Q3").
 
 - **Q1. Does a user consent before a module first acts for them?** Today any MCP user hands their
   PAT to the MCP server; there is no per-user step. Third-party OAuth apps get a consent screen in
@@ -159,6 +158,9 @@ Product calls for Craig, each with a recommendation. Both are decided as recomme
   is saved inactive, and activating it needs a signed-in session (`amr` `oidc`), so an agent
   drafts and a person switches it on; C21 bounds any run it starts. The alternative is to refuse
   `MANAGE_WORKFLOWS` too, and kn-mcp's flow tools ship read-only.
+  **Decided (Craig, 2026-11-14: "Accept Q3"):** as recommended. `delegationGrantable` is `false`
+  for `MANAGE_USERS`, `MANAGE_DELEGATED_ADMINS`, `MANAGE_CONNECTED_APPS`, `MANAGE_CREDENTIALS`,
+  `MODIFY_ALL_DATA`, `MANAGE_TENANTS` and every platform permission, and `true` for the rest.
 
 Design calls this spec makes, open to review:
 
@@ -189,8 +191,8 @@ Hand-offs to other slices (each slice's spec answers its own):
   tools call the API with `RouteCall::platform()` (C20). Its record and schema tools need the
   matching `permissions.delegated` entries; its tool list follows the two-sided decision (C11),
   so a tool the module cannot use for the caller is not listed.
-- **X2. Slice 15** lists `CUSTOMIZE_APPLICATION`, `VIEW_SETUP` and, if Q3 is
-  decided as recommended, `MANAGE_WORKFLOWS` in kn-mcp's `permissions.delegated` (Q2 is decided yes).
+- **X2. Slice 15** lists `CUSTOMIZE_APPLICATION`, `VIEW_SETUP` and
+  `MANAGE_WORKFLOWS` (Q3) in kn-mcp's `permissions.delegated` (Q2 is decided yes).
 - **X3. Slice 09** may extend its consent records to `(user, install)` if Q1 changes.
 - **X4. Slice 23** lists `acceptance/auth/` in `acceptance/gate/p5.yaml` and maps its variables in
   `acceptance/gate/env.sh` (the module fixture, as `kn-modules`; the identity values, as
@@ -310,11 +312,12 @@ kn-sdk-rust: `kn-service` (`Amr::Delegated`, `act`, `cpid`), `kn-routes` (`actsF
 
 The reviewer bot reviewed commit `786b1e0` (kelta-io/kn-dev#574, comment 6881253103: 3 blockers,
 6 major, 8 minor). Every finding is accepted. B1 changes the scope of a decided question, so it is
-answered as the recommendation of a new question, Q3, for Craig.
+answered as the recommendation of a new question, Q3, which Craig decided as recommended
+(2026-11-14: "Accept Q3").
 
 | # | Finding | Answer |
 |---|---|---|
-| B1 | C2 dropped p4/03 C9's grantable rules for delegated grants without saying which apply; either reading is wrong (standing authority, or Q2 defeated) | C2: a `delegationGrantable` catalog attribute replaces `serviceGrantable` and `system-write` for delegated system permissions; `SYSTEM_COLLECTION_WRITE` is kept. C12: a flow saved by a delegated request is inactive until a session activates it. The list is Q3 (open) |
+| B1 | C2 dropped p4/03 C9's grantable rules for delegated grants without saying which apply; either reading is wrong (standing authority, or Q2 defeated) | C2: a `delegationGrantable` catalog attribute replaces `serviceGrantable` and `system-write` for delegated system permissions; `SYSTEM_COLLECTION_WRITE` is kept. C12: a flow saved by a delegated request is inactive until a session activates it. The list is Q3, decided as recommended |
 | B2 | A platform-admin caller's delegated token keeps platform-admin authority | C11: `platform_admin = false` for every delegated request, at the edge and in core; tests `never_platform_admin` |
 | B3 | A scoped or third-party source yields the caller's full reach | C8 (11): only a first-party client's unnarrowed token is a source (`identity.clients.first_party`, data); test `refuses_a_third_party_or_narrowed_source` |
 | M1 | Which profile is the second side, and whose id, was undefined | C6: `principal.v1` answers `delegationProfileId`, read server-side; C11: the second side is a grant set only, rows and owner scope are the caller's; C14 |
