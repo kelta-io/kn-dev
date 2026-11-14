@@ -16,6 +16,7 @@
  *                       `{"<target>": {"sha256": "…", "size": n}, …}`
  *                       (`python3 scripts/distribution.py get services.kn-cli.files`). The pin
  *                       case skips without it; the gate sets it.
+ *   REVOCATION_BOUND_MS optional. How long a revocation may take to reach the edge (default 10000).
  *   KN_PHASE, KN_SLICES as support/slices.ts reads them.
  *
  * Nothing install-specific is written in a case: hosts, slugs and accounts come from the
@@ -23,11 +24,11 @@
  */
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-import { expect, type Page } from '@playwright/test';
+import { expect, type Browser, type Page } from '@playwright/test';
 
 import { registerSecret } from './run-secrets';
 
@@ -143,12 +144,41 @@ export function cliBinary(): Promise<string> {
   return binary;
 }
 
-/** A fresh, private config directory for one case. */
+/** A config directory for one case, inside a private parent; it does not exist yet: the CLI creates it. */
 export function configDir(): string {
   const parent = mkdtempSync(path.join(tmpdir(), 'kn-cli-case-'));
-  const dir = path.join(parent, 'config');
-  mkdirSync(dir, { mode: 0o700 });
-  return dir;
+  return path.join(parent, 'config');
+}
+
+/** The directory of the file store's per-profile records (spec p5/19 C14). */
+export function credentialsDir(dir: string): string {
+  return path.join(dir, 'credentials');
+}
+
+/** The record files of the file store. */
+export function recordFiles(dir: string): string[] {
+  const records = credentialsDir(dir);
+  return existsSync(records)
+    ? readdirSync(records)
+        .filter((name) => name.endsWith('.json'))
+        .map((name) => path.join(records, name))
+    : [];
+}
+
+/** A copy of the case's file store, to put back later: a "stolen" copy. */
+export function snapshot(dir: string): string {
+  const copy = path.join(mkdtempSync(path.join(tmpdir(), 'kn-cli-copy-')), 'credentials');
+  cpSync(credentialsDir(dir), copy, { recursive: true });
+  return copy;
+}
+
+/** Puts a copy back as the case's file store, with the store's modes. */
+export function restore(dir: string, copy: string): void {
+  const records = credentialsDir(dir);
+  rmSync(records, { recursive: true, force: true });
+  cpSync(copy, records, { recursive: true });
+  chmodSync(records, 0o700);
+  for (const file of recordFiles(dir)) chmodSync(file, 0o600);
 }
 
 export interface Run {
@@ -163,6 +193,8 @@ export interface RunOptions {
   stdin?: string;
   binary?: string;
   timeoutMs?: number;
+  /** Run under `umask 000`, to show the store's modes do not depend on it. */
+  openUmask?: boolean;
 }
 
 /** The environment every run gets: no inherited KN_* value, the case's config dir, the file store. */
@@ -193,7 +225,9 @@ export interface Started {
 
 export async function start(args: string[], options: RunOptions): Promise<Started> {
   const file = options.binary ?? (await cliBinary());
-  const child = spawn(file, args, { env: runEnv(options), stdio: ['pipe', 'pipe', 'pipe'] });
+  const child = options.openUmask
+    ? spawn('sh', ['-c', 'umask 000 && exec "$0" "$@"', file, ...args], { env: runEnv(options), stdio: ['pipe', 'pipe', 'pipe'] })
+    : spawn(file, args, { env: runEnv(options), stdio: ['pipe', 'pipe', 'pipe'] });
   let stdout = '';
   let stderr = '';
   child.stdout.on('data', (chunk: Buffer) => {
@@ -273,27 +307,38 @@ export async function startLogin(dir: string, extra: string[] = [], options: Par
   return { cli, authorize };
 }
 
-/** A browser sign-in into `dir`'s profile (spec p5/19 C1): exits 0 and registers what it stored. */
-export async function login(page: Page, dir: string, extra: string[] = [], options: Partial<RunOptions> = {}): Promise<Run> {
-  const { cli, authorize } = await startLogin(dir, extra, options);
-  await signInOnIssuerPage(page, authorize);
-  const result = await cli.done;
-  expect(result.status, result.stderr).toBe(0);
-  registerStoredSecrets(dir);
-  return result;
+/**
+ * A browser sign-in into `dir`'s profile (spec p5/19 C1): exits 0 and registers what it stored.
+ * Each sign-in uses a new browser context, so the issuer has no session and shows its form.
+ */
+export async function login(browser: Browser, dir: string, extra: string[] = [], options: Partial<RunOptions> = {}): Promise<Run> {
+  const context = await browser.newContext();
+  try {
+    const page = await context.newPage();
+    const { cli, authorize } = await startLogin(dir, extra, options);
+    await signInOnIssuerPage(page, authorize);
+    const result = await cli.done;
+    expect(result.status, result.stderr).toBe(0);
+    registerStoredSecrets(dir);
+    return result;
+  } finally {
+    await context.close();
+  }
 }
 
-/** Every string of 20 or more characters in the case's `credentials.json` (the stored tokens). */
+/** The secret fields of a secret record (spec p5/19 Terms). */
+const SECRET_FIELDS = ['accessToken', 'refreshToken', 'token'];
+
+/** The stored tokens of the file store: the secret fields of every record. */
 export function storedSecrets(dir: string): string[] {
-  const file = path.join(dir, 'credentials.json');
-  if (!existsSync(file)) return [];
   const found: string[] = [];
-  const walk = (value: unknown): void => {
-    if (typeof value === 'string' && value.length >= 20) found.push(value);
-    else if (Array.isArray(value)) value.forEach(walk);
-    else if (typeof value === 'object' && value !== null) Object.values(value).forEach(walk);
-  };
-  walk(JSON.parse(readFileSync(file, 'utf-8')) as unknown);
+  for (const file of recordFiles(dir)) {
+    const record = JSON.parse(readFileSync(file, 'utf-8')) as Record<string, unknown>;
+    for (const field of SECRET_FIELDS) {
+      const value = record[field];
+      if (typeof value === 'string' && value !== '') found.push(value);
+    }
+  }
   return found;
 }
 
@@ -322,6 +367,17 @@ export async function mintPat(dir: string): Promise<{ id: string; token: string 
   expect(result.status, result.stderr).toBe(0);
   const document = JSON.parse(result.stdout) as { data: { id: string; attributes: { token: string } } };
   return { id: document.data.id, token: registerSecret(document.data.attributes.token) };
+}
+
+/** Polls `check` until it is true, or fails after REVOCATION_BOUND_MS. */
+export async function eventually(what: string, check: () => Promise<boolean>): Promise<void> {
+  const bound = Number(optional('REVOCATION_BOUND_MS') ?? '10000');
+  const ends = Date.now() + bound;
+  for (;;) {
+    if (await check()) return;
+    if (Date.now() > ends) throw new Error(`${what} within ${bound} ms`);
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
 }
 
 /** A direct `GET /api/me` with `token`: its status. */

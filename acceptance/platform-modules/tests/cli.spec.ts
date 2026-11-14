@@ -20,6 +20,11 @@ import {
   cliBinary,
   cliUrl,
   configDir,
+  credentialsDir,
+  eventually,
+  recordFiles,
+  restore,
+  snapshot,
   downloadTarget,
   env,
   fetchManifest,
@@ -47,21 +52,6 @@ const SKEW_ALWAYS = { KN_CLI_REFRESH_SKEW_SECONDS: '3600' };
 function json<T>(result: { status: number | null; stdout: string; stderr: string }): T {
   expect(result.status, result.stderr).toBe(0);
   return JSON.parse(result.stdout) as T;
-}
-
-/** A copy of one of the case's files (default the store), to put back later: a "stolen" copy. */
-function snapshot(dir: string, name = 'credentials.json'): string {
-  const copy = path.join(mkdtempSync(path.join(tmpdir(), 'kn-cli-copy-')), name);
-  copyFileSync(path.join(dir, name), copy);
-  return copy;
-}
-
-function restore(dir: string, copy: string): void {
-  const file = path.join(dir, path.basename(copy));
-  const staged = `${file}.restore`;
-  copyFileSync(copy, staged);
-  chmodSync(staged, 0o600);
-  renameSync(staged, file);
 }
 
 test.describe('P5.19 kn-cli: the served binaries', forSlice('p5/19'), () => {
@@ -185,11 +175,15 @@ test.describe('P5.19 kn-cli: sign-in and the token store', forSlice('p5/19'), ()
     expect(JSON.stringify(me.data.attributes).toLowerCase()).toContain(env.username.toLowerCase());
   });
 
-  test('the file store is 0600 in a 0700 directory, and no output or config holds a token', async ({ page }) => {
+  test('the file store is 0600 in a 0700 directory under umask 000, and no output or config holds a token', async ({ browser }) => {
     const dir = configDir();
-    const signedIn = await login(page, dir);
+    // the CLI creates the config directory itself, under a umask that would grant everything
+    const signedIn = await login(browser, dir, [], { openUmask: true });
     expect(modeOf(dir)).toBe(0o700);
-    expect(modeOf(path.join(dir, 'credentials.json'))).toBe(0o600);
+    expect(modeOf(credentialsDir(dir))).toBe(0o700);
+    expect(recordFiles(dir).length).toBe(1);
+    for (const file of recordFiles(dir)) expect(modeOf(file)).toBe(0o600);
+    expect(modeOf(path.join(dir, 'config.json'))).toBe(0o600);
     const secrets = storedSecrets(dir);
     expect(secrets.length, 'the store holds the session').toBeGreaterThan(0);
     const status = await run(['auth', 'status', '--output', 'json'], { dir });
@@ -209,13 +203,14 @@ test.describe('P5.19 kn-cli: sign-in and the token store', forSlice('p5/19'), ()
     expect(me.stderr).toContain('[redacted]');
   });
 
-  test('auto uses the file and says so when no keychain answers', async ({ page }) => {
+  test('auto uses the file and says so when no keychain answers', async ({ browser }) => {
+    test.skip(process.platform !== 'linux', 'a Linux runner without a session bus has no keychain');
     const dir = configDir();
-    const signedIn = await login(page, dir, [], { env: { KN_CREDENTIAL_STORE: undefined } });
+    const signedIn = await login(browser, dir, [], { env: { KN_CREDENTIAL_STORE: undefined } });
     expect(signedIn.stderr.toLowerCase()).toContain('file');
     const status = json<{ store: string }>(await run(['auth', 'status', '--output', 'json', '--offline'], { dir, env: { KN_CREDENTIAL_STORE: undefined } }));
     expect(status.store).toBe('file');
-    expect(modeOf(path.join(dir, 'credentials.json'))).toBe(0o600);
+    for (const file of recordFiles(dir)) expect(modeOf(file)).toBe(0o600);
   });
 
   test('a wrong state, another path or a POST on the callback port is refused and the sign-in waits', async ({ page }) => {
@@ -292,15 +287,16 @@ test.describe('P5.19 kn-cli: sign-in and the token store', forSlice('p5/19'), ()
     }
   });
 
-  test('a due access token is refreshed, and parallel commands share one refresh', async ({ page }) => {
+  test('a due access token is refreshed, and parallel due commands never trip reuse detection', async ({ browser }) => {
     const dir = configDir();
-    await login(page, dir);
+    await login(browser, dir);
     const before = storedSecrets(dir);
     const refreshed = await run(['api', 'GET', '/api/me'], { dir, env: SKEW_ALWAYS });
     expect(refreshed.status, refreshed.stderr).toBe(0);
     const after = registerStoredSecrets(dir);
     expect(after, 'the refresh rotated the stored tokens').not.toEqual(before);
-    // Four at once, each due: the lock serializes them, so no rotated token is presented twice
+    // Four at once, each due: the lock serializes them, and a command that finds the record changed
+    // after taking the lock uses it (C16), so no rotated token is presented twice
     const runs = await Promise.all([1, 2, 3, 4].map(async () => (await start(['api', 'GET', '/api/me'], { dir, env: SKEW_ALWAYS })).done));
     for (const result of runs) expect(result.status, result.stderr).toBe(0);
     registerStoredSecrets(dir);
@@ -309,9 +305,9 @@ test.describe('P5.19 kn-cli: sign-in and the token store', forSlice('p5/19'), ()
     registerStoredSecrets(dir);
   });
 
-  test('a stolen copy of the store is detected: reuse revokes the session for both copies', async ({ page }) => {
+  test('a stolen copy of the store is detected: reuse revokes the session for both copies', async ({ browser }) => {
     const dir = configDir();
-    await login(page, dir);
+    await login(browser, dir);
     const stolen = snapshot(dir);
     expect((await run(['api', 'GET', '/api/me'], { dir, env: SKEW_ALWAYS })).status).toBe(0);
     registerStoredSecrets(dir);
@@ -328,23 +324,26 @@ test.describe('P5.19 kn-cli: sign-in and the token store', forSlice('p5/19'), ()
     expect(firstError(owner).code).toBe('SESSION_ENDED');
   });
 
-  test('logout revokes the session on the server before deleting it', async ({ page }) => {
+  test('logout revokes the session on the server before deleting it', async ({ browser }) => {
     const dir = configDir();
-    await login(page, dir);
+    await login(browser, dir);
     const copy = snapshot(dir);
     const out = await run(['auth', 'logout'], { dir });
     expect(out.status, out.stderr).toBe(0);
     expect(storedSecrets(dir)).toEqual([]);
-    // A copy taken before the sign-out no longer works, with or without a refresh
-    restore(dir, copy);
-    expect((await run(['api', 'GET', '/api/me'], { dir })).status).toBe(3);
+    // A copy taken before the sign-out cannot refresh
     restore(dir, copy);
     expect((await run(['api', 'GET', '/api/me'], { dir, env: SKEW_ALWAYS })).status).toBe(3);
+    // and its access token is refused once the revocation reaches the edge
+    await eventually('the revoked access token is refused', async () => {
+      restore(dir, copy);
+      return (await run(['api', 'GET', '/api/me'], { dir })).status === 3;
+    });
   });
 
-  test('auth status shows the profile, issuer, method and store, never a token', async ({ page }) => {
+  test('auth status shows the profile, issuer, method and store, never a token', async ({ browser }) => {
     const dir = configDir();
-    await login(page, dir);
+    await login(browser, dir);
     const status = json<Record<string, unknown>>(await run(['auth', 'status', '--output', 'json'], { dir }));
     expect(status).toMatchObject({
       profile: env.slug,
@@ -363,10 +362,10 @@ test.describe('P5.19 kn-cli: sign-in and the token store', forSlice('p5/19'), ()
 });
 
 test.describe('P5.19 kn-cli: profiles', forSlice('p5/19'), () => {
-  test('profiles: list marks the default, use switches, rename keeps the session, remove revokes it', async ({ page }) => {
+  test('profiles: list marks the default, use switches, rename keeps the session, remove revokes it', async ({ browser }) => {
     const dir = configDir();
-    await login(page, dir);
-    await login(page, dir, ['--profile', 'second']);
+    await login(browser, dir);
+    await login(browser, dir, ['--profile', 'second']);
     const listed = json<Array<{ name: string; active: boolean }>>(await run(['profile', 'list', '--output', 'json'], { dir }));
     expect(listed.map((row) => row.name).sort()).toEqual([env.slug, 'second'].sort());
     expect(listed.find((row) => row.active)?.name, 'the first profile is the default').toBe(env.slug);
@@ -376,23 +375,24 @@ test.describe('P5.19 kn-cli: profiles', forSlice('p5/19'), () => {
     const renamed = await run(['api', 'GET', '/api/me', '--profile', 'renamed'], { dir });
     expect(renamed.status, renamed.stderr).toBe(0);
     const store = snapshot(dir);
-    const config = snapshot(dir, 'config.json');
+    const config = path.join(mkdtempSync(path.join(tmpdir(), 'kn-cli-config-')), 'config.json');
+    copyFileSync(path.join(dir, 'config.json'), config);
     expect((await run(['profile', 'remove', 'renamed'], { dir })).status).toBe(0);
     const left = json<Array<{ name: string }>>(await run(['profile', 'list', '--output', 'json'], { dir }));
     expect(left.map((row) => row.name)).toEqual([env.slug]);
     // remove signed the profile out: with both files put back, its session is gone on the server
     restore(dir, store);
-    restore(dir, config);
+    copyFileSync(config, path.join(dir, 'config.json'));
     const revoked = await run(['api', 'GET', '/api/me', '--profile', 'renamed'], { dir, env: SKEW_ALWAYS });
     expect(revoked.status).toBe(3);
     const kept = await run(['api', 'GET', '/api/me', '--profile', env.slug], { dir });
     expect(kept.status, kept.stderr).toBe(0);
   });
 
-  test('profile show and remove of a missing profile exit 4; rename onto an existing one exits 5', async ({ page }) => {
+  test('profile show and remove of a missing profile exit 4; rename onto an existing one exits 5', async ({ browser }) => {
     const dir = configDir();
-    await login(page, dir);
-    await login(page, dir, ['--profile', 'other']);
+    await login(browser, dir);
+    await login(browser, dir, ['--profile', 'other']);
     const show = await run(['profile', 'show', 'no-such-profile', '--output', 'json'], { dir });
     expect(show.status).toBe(4);
     expect(firstError(show).code).toBe('PROFILE_NOT_FOUND');
@@ -402,23 +402,23 @@ test.describe('P5.19 kn-cli: profiles', forSlice('p5/19'), () => {
     expect(firstError(clash).code).toBe('PROFILE_EXISTS');
   });
 
-  test('a login for another tenant without --profile changes nothing and exits 2', async ({ page }) => {
+  test('a login for another tenant without --profile changes nothing and exits 2', async ({ browser }) => {
     const dir = configDir();
-    await login(page, dir);
+    await login(browser, dir);
     const before = readFileSync(path.join(dir, 'config.json'), 'utf-8');
-    const stored = readFileSync(path.join(dir, 'credentials.json'), 'utf-8');
+    const stored = recordFiles(dir).map((file) => readFileSync(file, 'utf-8'));
     const other = `${env.origin}/${env.slug}-other`;
     const result = await run(['auth', 'login', '--base-url', other, '--no-browser', '--output', 'json'], { dir });
     expect(result.status).toBe(2);
     expect(firstError(result).code).toBe('PROFILE_TENANT_MISMATCH');
     expect(authorizeUrlOf(result.stderr), 'refused before any sign-in').toBeNull();
     expect(readFileSync(path.join(dir, 'config.json'), 'utf-8')).toBe(before);
-    expect(readFileSync(path.join(dir, 'credentials.json'), 'utf-8')).toBe(stored);
+    expect(recordFiles(dir).map((file) => readFileSync(file, 'utf-8'))).toEqual(stored);
   });
 
-  test('with-token stores a PAT from stdin, and logout --revoke revokes it', async ({ page }) => {
+  test('with-token stores a PAT from stdin, and logout --revoke revokes it', async ({ browser }) => {
     const session = configDir();
-    await login(page, session);
+    await login(browser, session);
     const pat = await mintPat(session);
     const dir = configDir();
     const stored = await run(['auth', 'login', '--base-url', env.baseUrl, '--with-token'], { dir, stdin: `${pat.token}\n` });
@@ -431,17 +431,17 @@ test.describe('P5.19 kn-cli: profiles', forSlice('p5/19'), () => {
     const out = await run(['auth', 'logout', '--revoke'], { dir });
     expect(out.status, out.stderr).toBe(0);
     expect(storedSecrets(dir)).toEqual([]);
-    expect(await meStatus(pat.token)).toBe(401);
+    await eventually('the revoked PAT is refused', async () => (await meStatus(pat.token)) === 401);
   });
 
-  test('KN_BASE_URL with KN_API_TOKEN works with no profile and writes nothing', async ({ page }) => {
+  test('KN_BASE_URL with KN_API_TOKEN works with no profile and writes nothing', async ({ browser }) => {
     const session = configDir();
-    await login(page, session);
+    await login(browser, session);
     const pat = await mintPat(session);
     const dir = configDir();
     const result = await run(['api', 'GET', '/api/me'], { dir, env: { KN_BASE_URL: env.baseUrl, KN_API_TOKEN: pat.token } });
     expect(result.status, result.stderr).toBe(0);
-    expect(existsSync(path.join(dir, 'credentials.json'))).toBe(false);
+    expect(existsSync(credentialsDir(dir))).toBe(false);
     expect(existsSync(path.join(dir, 'config.json'))).toBe(false);
     const alone = await run(['api', 'GET', '/api/me', '--output', 'json'], { dir, env: { KN_BASE_URL: env.baseUrl } });
     expect(alone.status).toBe(3);
@@ -461,16 +461,17 @@ test.describe('P5.19 kn-cli: errors, the store checks and api', forSlice('p5/19'
     expect(result.stdout).toBe('');
   });
 
-  test('a store readable by others or a symlinked store is refused before any request', async ({ page }) => {
+  test('a store readable by others or a symlinked store is refused', async ({ browser }) => {
     const dir = configDir();
-    await login(page, dir);
-    const file = path.join(dir, 'credentials.json');
+    await login(browser, dir);
+    const [file] = recordFiles(dir);
+    if (file === undefined) throw new Error('no record file');
     chmodSync(file, 0o644);
     const open = await run(['api', 'GET', '/api/me', '--output', 'json'], { dir });
     expect(open.status).toBe(3);
     expect(firstError(open).code).toBe('CREDENTIAL_STORE_UNSAFE');
     chmodSync(file, 0o600);
-    const elsewhere = path.join(mkdtempSync(path.join(tmpdir(), 'kn-cli-link-')), 'credentials.json');
+    const elsewhere = path.join(mkdtempSync(path.join(tmpdir(), 'kn-cli-link-')), path.basename(file));
     renameSync(file, elsewhere);
     symlinkSync(elsewhere, file);
     expect(lstatSync(file).isSymbolicLink()).toBe(true);
@@ -479,9 +480,9 @@ test.describe('P5.19 kn-cli: errors, the store checks and api', forSlice('p5/19'
     expect(firstError(linked).code).toBe('CREDENTIAL_STORE_UNSAFE');
   });
 
-  test('api answers verbatim and maps statuses to exit codes', async ({ page }) => {
+  test('api answers verbatim and maps statuses to exit codes', async ({ browser }) => {
     const dir = configDir();
-    await login(page, dir);
+    await login(browser, dir);
     const me = await run(['api', 'GET', '/api/me'], { dir });
     expect(me.status, me.stderr).toBe(0);
     const document = JSON.parse(me.stdout) as { data?: unknown };
@@ -496,17 +497,21 @@ test.describe('P5.19 kn-cli: errors, the store checks and api', forSlice('p5/19'
     expect(firstError(invalid).status).toMatch(/^4\d\d$/);
   });
 
-  test('api refuses an absolute URL, a dot segment and an Authorization header', async ({ page }) => {
+  test('api refuses a path outside /api/, a dot segment and a forbidden header', async ({ browser }) => {
     const dir = configDir();
-    await login(page, dir);
+    await login(browser, dir);
     for (const args of [
       ['GET', 'https://example.com/api/me'],
       ['GET', '//example.com/api/me'],
       ['GET', '/api/../api/me'],
       ['GET', '/api/%2e%2e/me'],
       ['GET', 'api/me'],
+      ['GET', '/ws/realtime'],
+      ['GET', '/app/home'],
       ['GET', '/api/me', '--header', 'Authorization: Bearer x'],
       ['GET', '/api/me', '--header', 'Cookie: a=b'],
+      ['GET', '/api/me', '--header', 'Transfer-Encoding: chunked'],
+      ['GET', '/api/me', '--header', 'X-A: b\r\nX-B: c'],
       ['TRACE', '/api/me'],
     ]) {
       const result = await run(['api', ...args, '--output', 'json'], { dir });
@@ -515,9 +520,9 @@ test.describe('P5.19 kn-cli: errors, the store checks and api', forSlice('p5/19'
     }
   });
 
-  test('a non-GET api call without --yes and no terminal is refused before any request', async ({ page }) => {
+  test('a non-GET api call without --yes and no terminal is refused before any request', async ({ browser }) => {
     const dir = configDir();
-    await login(page, dir);
+    await login(browser, dir);
     const body = JSON.stringify({ data: { type: 'personal-access-tokens', attributes: { name: 'p5-19 refused', expiresAt: new Date(Date.now() + 86_400_000).toISOString() } } });
     const result = await run(['api', 'POST', '/api/me/tokens', '--data', body, '--output', 'json'], { dir });
     expect(result.status).toBe(2);
@@ -539,10 +544,22 @@ test.describe('P5.19 kn-cli: update and base URLs', forSlice('p5/19'), () => {
     );
     const manifest = await fetchManifest();
     expect(check).toEqual({ current: manifest.version, served: manifest.version, updateAvailable: false, target: runnerTarget() });
-    const update = await run(['update', '--base-url', env.baseUrl], { dir: configDir(), binary: copy });
+    // no profile names this origin, so the install needs --yes (C26)
+    const update = await run(['update', '--base-url', env.baseUrl, '--yes'], { dir: configDir(), binary: copy });
     expect(update.status, update.stderr).toBe(0);
     expect(sha256(readFileSync(copy))).toBe(before);
     expect(existsSync(`${copy}.new`)).toBe(false);
+  });
+
+  test('update from an origin no profile names needs --yes', async () => {
+    const copy = path.join(mkdtempSync(path.join(tmpdir(), 'kn-cli-update-')), 'kelta');
+    copyFileSync(await cliBinary(), copy);
+    chmodSync(copy, 0o755);
+    const before = sha256(readFileSync(copy));
+    const refused = await run(['update', '--base-url', env.baseUrl, '--output', 'json'], { dir: configDir(), binary: copy });
+    expect(refused.status).toBe(2);
+    expect(firstError(refused).code).toBe('CONFIRMATION_REQUIRED');
+    expect(sha256(readFileSync(copy))).toBe(before);
   });
 
   test('an http base URL off a loopback host is refused', async () => {
