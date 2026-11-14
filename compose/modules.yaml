@@ -21,14 +21,16 @@
 #   kn-billing       Built from its repo's git context, as kn-shell is (the same GH_TOKEN:
 #                    BuildKit's GIT_AUTH_TOKEN for the context, `github_token` for its kn-sdk-rust
 #                    dependency), at distribution.yaml's tag. Healthy once kn-module's probe
-#                    listener answers `/readyz` (port 8081, never published). Its own address is
+#                    listener answers `/livez` (port 8081, never published). Not `/readyz`: it
+#                    answers 503 until the first call fetches the platform's keys (spec p4/10 C8;
+#                    gate run 43631074481). Its own address is
 #                    http://localhost:${KN_DEV_BILLING_PORT:-8091}: the cases read it as
 #                    KN_BILLING_URL, the upstream of the module fixture's proxy.
 #   kn-module-stub   kn-sdk-rust's conformance stub (spec p4/10 C33, C34), built from kn-sdk-rust's
 #                    git context at the SDK tag every service builds with. Its own address is
 #                    http://localhost:${KN_DEV_STUB_PORT:-8092}: the cases read it as
 #                    CONFORMANCE_STUB_URL. Its image is distroless (no shell, no wget), so it has no
-#                    healthcheck: acceptance/gate/fixtures.sh waits for its `/readyz` (spec p4/15 C8).
+#                    healthcheck: acceptance/gate/fixtures.sh waits for its `/livez` (spec p4/15 C8).
 #
 # How the stack reaches a module service: through the module fixture's proxy (spec p4/10 C35), at
 # /kn-billing and /conformance-stub, so core trusts no new CA, name or egress entry.
@@ -98,8 +100,9 @@ services:
       - 127.0.0.1:${KN_DEV_BILLING_PORT:-8091}:8080
     healthcheck:
       # kn-module's probe listener (KN_MODULE_PROBE_LISTEN, default port 8081); the image carries
-      # busybox wget, as the kn image does.
-      test: [CMD, /usr/bin/wget, -q, -T, "2", -O, /dev/null, http://127.0.0.1:8081/readyz]
+      # busybox wget, as the kn image does. `/livez`, not `/readyz`: an http module fetches the
+      # platform's keys on its first call, so `/readyz` answers 503 until one arrives (spec p4/10 C8).
+      test: [CMD, /usr/bin/wget, -q, -T, "2", -O, /dev/null, http://127.0.0.1:8081/livez]
       interval: 2s
       timeout: 3s
       retries: 30

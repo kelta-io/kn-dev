@@ -272,7 +272,8 @@ docker compose -f compose.split.yaml -f compose.split.test.yaml -f compose.p2.ya
     - `stripe-mock` (Stripe's API mock, by digest, `distribution.yaml`'s `infrastructure`) listens
       on 12111 on the stack's network and publishes no port; only kn-billing calls it.
     - `kn-billing`, built from its repo's git context (`KN_DEV_BILLING_REF`, default `v0.2.0`;
-      healthy once its probe listener answers `/readyz` on 8081) with the same `GH_TOKEN` as
+      healthy once its probe listener answers `/livez` on 8081; `/readyz` stays 503 until its
+      first call fetches the platform's keys, spec p4/10 C8, gate run 43631074481) with the same `GH_TOKEN` as
       kn-shell. It runs with `KN_BILLING_STRIPE_API_BASE=http://stripe-mock:12111` and the
       test-only `KN_BILLING_STRIPE_INSECURE_HTTP=true`, keeps its install store on the volume
       `kn-billing-state`, and publishes its own port on `127.0.0.1:${KN_DEV_BILLING_PORT:-8091}`:
@@ -280,7 +281,7 @@ docker compose -f compose.split.yaml -f compose.split.test.yaml -f compose.p2.ya
     - `kn-module-stub`, kn-sdk-rust's conformance stub (spec p4/10 C33, C34), built from
       kn-sdk-rust's git context (`KN_DEV_SDK_REF`, default `v0.37.2`). Its own port is
       `127.0.0.1:${KN_DEV_STUB_PORT:-8092}` (`CONFORMANCE_STUB_URL`). Its image is distroless, so it
-      has no healthcheck: `acceptance/gate/fixtures.sh` waits for its `/readyz` (spec p4/15 C8).
+      has no healthcheck: `acceptance/gate/fixtures.sh` waits for its `/livez` (spec p4/15 C8).
 
     The stack reaches each through the module fixture's proxy (`KN_MODULE_BASE_URL`
     `https://module-fixture:8443/kn-billing` and `/conformance-stub`, spec p4/10 C35), so core
