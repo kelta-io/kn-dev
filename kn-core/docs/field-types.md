@@ -16,6 +16,7 @@ Field-type catalog contract). A field's `type` is a key; code works per storage 
 | `DATETIME` | Date and Time | `datetime` |  |  | datetime |  | datetime |
 | `DOUBLE` | Number | `float` |  |  | number |  | number |
 | `EMAIL` | Email | `string` |  | `{"maxLength":320,"pattern":"^([^@\\s]+@[^@\\s]+\\.[^@\\s]+)?$"}` | email |  | email |
+| `ENTITLEMENTS` | Entitlements | `json` |  |  |  |  | json |
 | `EXTERNAL_ID` | External ID | `string` |  | `{"maxLength":255}` | external_id |  | text |
 | `FORMULA` | Formula | `—` |  |  | formula |  | formula |
 | `GEOLOCATION` | Geolocation | `json` |  |  | geolocation |  | geolocation |

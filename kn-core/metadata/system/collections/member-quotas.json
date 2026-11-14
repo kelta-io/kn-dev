@@ -1,0 +1,95 @@
+{
+  "name": "member-quotas",
+  "displayName": "Member quotas",
+  "description": "A count quota per owner (kn-dev spec p4/13 C5): how many rows of one collection a member may own, by one entitlement key. Core counts inside every write; a member's limit is read from their user-entitlements row.",
+  "table": "member_quota",
+  "displayField": "label",
+  "naturalKey": [
+    "name"
+  ],
+  "immutableFields": [
+    "name"
+  ],
+  "readPermission": [
+    "VIEW_SETUP"
+  ],
+  "writePermission": [
+    "CUSTOMIZE_APPLICATION"
+  ],
+  "fields": [
+    {
+      "name": "name",
+      "type": "STRING",
+      "required": true,
+      "unique": true,
+      "validation": {
+        "maxLength": 63,
+        "pattern": "^[a-z][a-z0-9-]{0,62}$"
+      },
+      "description": "The quota's key."
+    },
+    {
+      "name": "label",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "maxLength": 200
+      },
+      "description": "What the quota counts, for the refusal's detail."
+    },
+    {
+      "name": "collection",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "maxLength": 100
+      },
+      "description": "The tenant data collection counted."
+    },
+    {
+      "name": "entitlement",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "maxLength": 255,
+        "pattern": "^[a-z][a-z0-9-]{0,62}(\\.[a-z][a-z0-9-]{0,62}){0,3}$"
+      },
+      "description": "The entitlement key whose value is the limit."
+    },
+    {
+      "name": "where",
+      "type": "JSON",
+      "column": "where_filter",
+      "description": "Which rows count: field name to a non-empty array of values (spec p2/06's where)."
+    },
+    {
+      "name": "appliesTo",
+      "type": "JSON",
+      "column": "applies_to",
+      "default": [
+        "PORTAL"
+      ],
+      "description": "Whose rows are limited: PORTAL, INTERNAL or both."
+    },
+    {
+      "name": "default",
+      "type": "JSON",
+      "column": "default_limit",
+      "description": "The limit for an owner whose entitlements have no value for the key: an integer from 0 to 1000000000, or null for no limit."
+    },
+    {
+      "name": "message",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 500
+      },
+      "description": "The refusal's detail; empty uses the standard text."
+    },
+    {
+      "name": "active",
+      "type": "BOOLEAN",
+      "default": true,
+      "description": "An inactive quota is not enforced."
+    }
+  ]
+}

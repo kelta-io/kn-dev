@@ -154,6 +154,7 @@ mod tests {
             "job_run",
             "job_type",
             "list_view",
+            "member_quota",
             "message_template",
             "module_fetch_budget",
             "module_task",
@@ -199,6 +200,7 @@ mod tests {
             "ui_slot_assignment",
             "ui_theme",
             "ui_view",
+            "user_entitlement",
             "validation_rule",
         ]
         .iter()
@@ -311,6 +313,7 @@ mod tests {
             "job_type",
             "kn_export_catalog_guard",
             "list_view",
+            "member_quota",
             "message_template",
             "migrate_once_step",
             "module_blob",
@@ -388,6 +391,7 @@ mod tests {
             "ui_slot_assignment",
             "ui_theme",
             "ui_view",
+            "user_entitlement",
             "validation_rule",
         ];
         let mut expected: Vec<(String, String)> = tables

@@ -629,6 +629,36 @@
     },
     {
       "active": true,
+      "description": "A member's or a plan's entitlements: an object of entitlement keys to a boolean, an integer cap, null (no limit) or a list of strings (kn-dev spec p4/13 C4). The key pattern, the key count (200) and the size (16 KiB) are checked on every write.",
+      "displayName": "Entitlements",
+      "key": "ENTITLEMENTS",
+      "renderer": "json",
+      "schema": {
+        "additionalProperties": {
+          "items": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 100,
+          "maximum": 1000000000,
+          "minimum": 0,
+          "type": [
+            "boolean",
+            "integer",
+            "null",
+            "array"
+          ],
+          "uniqueItems": true
+        },
+        "description": "The schema the `values` and `entitlements` fields declare: this schema within kn-core's JSON Schema subset. The key pattern, the key count and the size are server checks (kn-dev spec p4/13 C4).",
+        "type": "object"
+      },
+      "search": "none",
+      "storageType": "json"
+    },
+    {
+      "active": true,
       "aliases": [
         "geolocation"
       ],

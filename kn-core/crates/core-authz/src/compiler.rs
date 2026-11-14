@@ -61,6 +61,9 @@ pub struct OwnerRule {
     pub scope: OwnerScope,
     /// Whether reads are scoped too (`ownerScopeReads`).
     pub reads: bool,
+    /// Whether a row with no owner is readable by every reader of the collection (kn-dev spec
+    /// p4/13 C1: the one named exception to spec p2/25 R7, core's package only).
+    pub ownerless_readable: bool,
 }
 
 /// One authorization-relevant resolved collection identity and metadata.
@@ -136,6 +139,8 @@ pub struct OwnerCondition {
     pub field: String,
     /// The caller.
     pub owner: Uuid,
+    /// A row with no owner matches too (a read of a collection whose rule says so).
+    pub ownerless: bool,
 }
 
 /// One record action's decision (spec p2/25 → One decision for all four actions).
@@ -575,12 +580,19 @@ fn owner_policies(policies: &mut PolicySet, collection: &CollectionInput, kind: 
     let target = json!({"Var": "resource"});
     let mine = and(
         json!({"has": {"left": target.clone(), "attr": "owner"}}),
-        eq(attr(target, "owner"), principal),
+        eq(attr(target.clone(), "owner"), principal),
     );
     for action in [Action::Read, Action::Edit, Action::Delete] {
         if action == Action::Read && !owner.reads {
             continue;
         }
+        // Kn-dev spec p4/13 C1: a row with no owner describes no one, so every reader reads it.
+        let allowed = if action == Action::Read && owner.ownerless_readable {
+            let ownerless = json!({"!": {"arg": {"has": {"left": target.clone(), "attr": "owner"}}}});
+            json!({"||": {"left": mine.clone(), "right": ownerless}})
+        } else {
+            mine.clone()
+        };
         add(
             owner_policy(collection.id, action),
             json!({
@@ -588,7 +600,7 @@ fn owner_policies(policies: &mut PolicySet, collection: &CollectionInput, kind: 
                 "action": action_is(action), "resource": resource,
                 "conditions": [
                     {"kind": "when", "body": owner_scoped(owner.scope, action)},
-                    {"kind": "unless", "body": mine},
+                    {"kind": "unless", "body": allowed},
                 ],
             }),
         )?;
@@ -1132,6 +1144,7 @@ impl Compiled {
                     ([id], Some(rule)) if *id == wanted => Ok(Decision::Conditions(OwnerCondition {
                         field: rule.field.clone(),
                         owner: principal.user_id,
+                        ownerless: rule.ownerless_readable && action == Action::Read,
                     })),
                     _ => Err(refuse("a residual of another policy")),
                 }
@@ -1520,6 +1533,7 @@ mod tests {
             field: "createdBy".into(),
             scope,
             reads,
+            ownerless_readable: false,
         });
         input.catalog = vec![
             CatalogEntry {
@@ -1778,6 +1792,7 @@ mod tests {
                 field: "createdBy".into(),
                 scope: OwnerScope::Portal,
                 reads,
+                ownerless_readable: false,
             });
         }
         let guest = Uuid::now_v7();

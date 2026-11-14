@@ -120,6 +120,30 @@ limit is the effective value (`null` = unlimited); tier values are core seed con
   transaction, counts the other matching rows (`store::count_matching`) and refuses at the limit
   with `409 QUOTA_EXCEEDED` (`meta.quota`, `limit`, `used`, `parentId`). A failing count fails
   the write (C11). Seats count `ACTIVE`, `LOCKED` and `PENDING_ACTIVATION` users.
+- **Member quotas** (kn-dev spec p4/13 C5–C7, `core_metadata::quota::member`): `member-quotas` is a
+  config type (table `member_quota`); a row is a `count` quota per owner whose limit is read from
+  the owner's `user-entitlements` row, else the default row (the row with no `user`), through
+  `limit_meaning`: `false` is 0, `true` and `null` no limit, an integer that limit, an array, an
+  absent key and no row at all the quota's own `default`. Stage 8b runs it after the tenant quotas
+  (so the locks are taken in one order: quotas by key, then member quotas by `name`) for every
+  actor but `Platform`: `store::member_quotas` (one indexed read on `(tenant_id, collection)
+  WHERE active`, in the write's transaction, no cache), the owner (`ownerField`, else `createdBy`;
+  a null `LOOKUP` owner or a `createdBy` of a create is the actor), the owner's `userType` against
+  `appliesTo`, the lock `kn.member-quota:{tenant}:{name}:{owner}`, the count as core
+  (`count_matching`, no read scope) and `409 QUOTA_EXCEEDED` with `meta.kind: "member"`, `quota`,
+  `entitlement`, `limit`, `used`, `owner`. Spec p2/06's own refusals carry `meta.kind: "tenant"`.
+  The write checks of `member-quotas` (`member::bind`): `MEMBER_QUOTA_COLLECTION_INVALID` (not a
+  tenant data collection, a `writableBy` one, or `meta.reason: "owner-scope"`),
+  `MEMBER_QUOTA_WHERE_INVALID`, `MEMBER_QUOTA_LIMIT` (the setting
+  `quotas.member.max-per-collection`, platform, 1–100, default 20), all `422`.
+  `user-entitlements` (table `user_entitlement`): one row per member and one default row (a unique
+  index on `coalesce(user_id, nil)`), the `values` field of the built-in type `ENTITLEMENTS`
+  (kn-protocol `entitlements/values.v1`: its `$defs/fieldSchema` is the type's `schema`; the key
+  pattern, 200 keys and 16 KiB are `core_metadata::entitlements::problems`, codes `pattern`,
+  `maxProperties`, `maxLength`), owner `user` with `ownerScope: PORTAL` and
+  `nullOwnerReadable`: the one named exception to spec p2/25 R7, a row with no owner is readable
+  by every reader of the collection (the `OwnerRule.ownerless_readable` policy and the
+  `Condition::Any` of `read_scope::owner_condition`; security path `crates/core-authz/`).
 - **Usage**: `/{slug}/api/admin/settings` adds the quota spec to a quota's definition and
   `meta.usage` (`core_settings::quota::usage`: `count` from the store, `period` from
   `quota_usage`), read in one `TenantTx`; a failed read omits the usage and logs a warning.
@@ -146,7 +170,8 @@ limit is the effective value (`null` = unlimited); tier values are core seed con
 - Unit: `core-settings` (`schema`, `definitions`, `value`, `authz`, `tier`, `seed`, `quota`,
   `tiers`, `internal`); core-metadata's quota stage (`pipeline::tests::quota_stage_*`) and seed
   content (`loader::tests::seed_*`).
-- Integration: `kn_core::quota::it` (the meter, the stage under 20 concurrent writes, the
+- Integration: `kn_core::authz_it::member_quotas` and `::user_entitlements` (spec p4/13: the stage
+  over a user collection, the concurrency, the write checks, the read scope), `kn_core::quota::it` (the meter, the stage under 20 concurrent writes, the
   internal report), `schema::tests::phase1_tiers_become_seeded`,
   `authz_it::nested_setting_write_stamps_null_and_logs`.
 - Integration: `kn_core::settings::it` (database, NATS, two core processes, the API over HTTP;

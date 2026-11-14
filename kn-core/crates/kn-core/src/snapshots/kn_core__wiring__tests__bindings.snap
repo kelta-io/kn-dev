@@ -104,6 +104,9 @@ job-types delete-guard reference-guard
 list-views validator list-view-rules
 list-views validator reference-guard
 list-views delete-guard reference-guard
+member-quotas validator member-quota-rules
+member-quotas validator reference-guard
+member-quotas delete-guard reference-guard
 message-templates validator message-template
 message-templates validator reference-guard
 message-templates delete-guard reference-guard

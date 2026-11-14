@@ -3169,6 +3169,7 @@ mod config_export;
 mod config_git;
 mod config_plan;
 mod lifecycle_builds;
+mod member_quotas;
 mod message_templates;
 mod module_versions;
 
@@ -3198,6 +3199,7 @@ mod setup_audit;
 mod slots;
 mod system_calls;
 mod themes;
+mod user_entitlements;
 mod vault;
 mod views;
 mod webhooks;

@@ -123,6 +123,18 @@ pub fn check_value(field: &Field, value: &Value, errors: &mut Vec<FieldError>) -
         ));
         return false;
     }
+    // Kn-dev spec p4/13 C4: the limits the type's schema subset cannot carry.
+    if field.entry.key == crate::entitlements::FIELD_TYPE {
+        let problems = crate::entitlements::problems(value);
+        if !problems.is_empty() {
+            errors.extend(
+                problems
+                    .into_iter()
+                    .map(|(code, message)| FieldError::new(name, code, message)),
+            );
+            return false;
+        }
+    }
     let rules = &field.rules;
     if let Some(n) = number_of(field, value) {
         if let Some(min) = rules.min_value.filter(|min| n < *min) {

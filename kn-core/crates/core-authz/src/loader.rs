@@ -292,6 +292,7 @@ where
             field: owner.field.clone(),
             scope: owner.scope,
             reads: owner.scope_reads,
+            ownerless_readable: owner.null_owner_readable,
         });
         // Kn-dev spec p4/13 C2: a core-package collection `writableBy: modules` is written by the
         // install principals of every module, under the grants each one's consent holds.

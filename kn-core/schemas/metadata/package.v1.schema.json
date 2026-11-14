@@ -683,6 +683,10 @@
           "description": "The field holding the owner: a `LOOKUP` to `users`.",
           "type": "string"
         },
+        "nullOwnerReadable": {
+          "description": "Whether a row with no owner is readable by every caller who may read the collection: a\nnamed exception to owner scope for a row that describes no one (kn-dev spec p4/13 C1: the\ntenant's default entitlements). Reads only; edit and delete stay scoped. Core's package\nonly: a user collection's owner (`ownerField`, `ownerScope`) has no such member.",
+          "type": "boolean"
+        },
         "scope": {
           "$ref": "#/$defs/OwnerScope",
           "description": "Who is scoped."
@@ -17100,6 +17104,7 @@
         "platform",
         "query",
         "quota",
+        "quotas",
         "realtime",
         "retention",
         "scripts",
@@ -17555,6 +17560,36 @@
           "renderer": "json",
           "schema": {
             "type": "array"
+          },
+          "search": "none",
+          "storageType": "json"
+        },
+        {
+          "active": true,
+          "description": "A member's or a plan's entitlements: an object of entitlement keys to a boolean, an integer cap, null (no limit) or a list of strings (kn-dev spec p4/13 C4). The key pattern, the key count (200) and the size (16 KiB) are checked on every write.",
+          "displayName": "Entitlements",
+          "key": "ENTITLEMENTS",
+          "renderer": "json",
+          "schema": {
+            "additionalProperties": {
+              "items": {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxItems": 100,
+              "maximum": 1000000000,
+              "minimum": 0,
+              "type": [
+                "boolean",
+                "integer",
+                "null",
+                "array"
+              ],
+              "uniqueItems": true
+            },
+            "description": "The schema the `values` and `entitlements` fields declare: this schema within kn-core's JSON Schema subset. The key pattern, the key count and the size are server checks (kn-dev spec p4/13 C4).",
+            "type": "object"
           },
           "search": "none",
           "storageType": "json"
@@ -36157,6 +36192,185 @@
       "table": "module_task"
     },
     {
+      "description": "One member's resolved entitlements, or the tenant's default (the row with no user): features on or off, caps and lists of allowed options (kn-dev spec p4/13 C1). Written by the one module install that holds the write grant (writableBy modules); read by member quotas inside every write.",
+      "displayName": "User entitlements",
+      "fields": [
+        {
+          "column": "user_id",
+          "description": "The member; empty on the tenant's default row.",
+          "name": "user",
+          "reference": {
+            "collection": "users",
+            "onDelete": "cascade"
+          },
+          "type": "LOOKUP"
+        },
+        {
+          "description": "Entitlement key to value: true or false, an integer cap, null for no limit, or a list of strings.",
+          "name": "values",
+          "required": true,
+          "type": "ENTITLEMENTS"
+        },
+        {
+          "column": "plan_code",
+          "description": "The plan the base entitlements come from.",
+          "name": "planCode",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 64
+          }
+        },
+        {
+          "description": "Where the base comes from: a subscription, the default plan (with a pass on top), or the default row.",
+          "enum": [
+            "subscription",
+            "pass",
+            "default"
+          ],
+          "name": "source",
+          "type": "STRING"
+        },
+        {
+          "column": "subscription_status",
+          "description": "The base subscription's status.",
+          "name": "subscriptionStatus",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 32
+          }
+        },
+        {
+          "column": "valid_until",
+          "description": "The earliest end of a live pass.",
+          "name": "validUntil",
+          "type": "DATETIME"
+        },
+        {
+          "description": "The writing module's id, set by core.",
+          "name": "provider",
+          "systemMaintained": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100
+          }
+        },
+        {
+          "column": "computed_at",
+          "description": "When the writer computed the row.",
+          "name": "computedAt",
+          "required": true,
+          "type": "DATETIME"
+        }
+      ],
+      "kind": "data",
+      "name": "user-entitlements",
+      "naturalKey": [
+        "user"
+      ],
+      "owner": {
+        "field": "user",
+        "nullOwnerReadable": true,
+        "scope": "PORTAL"
+      },
+      "table": "user_entitlement",
+      "writableBy": "modules"
+    },
+    {
+      "description": "A count quota per owner (kn-dev spec p4/13 C5): how many rows of one collection a member may own, by one entitlement key. Core counts inside every write; a member's limit is read from their user-entitlements row.",
+      "displayField": "label",
+      "displayName": "Member quotas",
+      "fields": [
+        {
+          "description": "The quota's key.",
+          "name": "name",
+          "required": true,
+          "type": "STRING",
+          "unique": true,
+          "validation": {
+            "maxLength": 63,
+            "pattern": "^[a-z][a-z0-9-]{0,62}$"
+          }
+        },
+        {
+          "description": "What the quota counts, for the refusal's detail.",
+          "name": "label",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 200
+          }
+        },
+        {
+          "description": "The tenant data collection counted.",
+          "name": "collection",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100
+          }
+        },
+        {
+          "description": "The entitlement key whose value is the limit.",
+          "name": "entitlement",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 255,
+            "pattern": "^[a-z][a-z0-9-]{0,62}(\\.[a-z][a-z0-9-]{0,62}){0,3}$"
+          }
+        },
+        {
+          "column": "where_filter",
+          "description": "Which rows count: field name to a non-empty array of values (spec p2/06's where).",
+          "name": "where",
+          "type": "JSON"
+        },
+        {
+          "column": "applies_to",
+          "default": [
+            "PORTAL"
+          ],
+          "description": "Whose rows are limited: PORTAL, INTERNAL or both.",
+          "name": "appliesTo",
+          "type": "JSON"
+        },
+        {
+          "column": "default_limit",
+          "description": "The limit for an owner whose entitlements have no value for the key: an integer from 0 to 1000000000, or null for no limit.",
+          "name": "default",
+          "type": "JSON"
+        },
+        {
+          "description": "The refusal's detail; empty uses the standard text.",
+          "name": "message",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 500
+          }
+        },
+        {
+          "default": true,
+          "description": "An inactive quota is not enforced.",
+          "name": "active",
+          "type": "BOOLEAN"
+        }
+      ],
+      "immutableFields": [
+        "name"
+      ],
+      "name": "member-quotas",
+      "naturalKey": [
+        "name"
+      ],
+      "readPermission": [
+        "VIEW_SETUP"
+      ],
+      "table": "member_quota",
+      "writePermission": [
+        "CUSTOMIZE_APPLICATION"
+      ]
+    },
+    {
       "description": "The consent record of every committed module install, upgrade and uninstall (kn-dev spec p4/03 C3). Written by the apply route only, never updated or purged.",
       "displayName": "Module applies",
       "fields": [
@@ -39226,6 +39440,23 @@
           "protected": true,
           "schema": {
             "maximum": 1024,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "quota",
+          "default": 20,
+          "description": "How many active member quotas (kn-dev spec p4/13 C5) one collection may carry. Every write of the collection reads and counts for each of them.",
+          "exposure": "platform",
+          "guard": true,
+          "key": "quotas.member.max-per-collection",
+          "label": "Member quotas per collection",
+          "schema": {
+            "maximum": 100,
             "minimum": 1,
             "type": "integer"
           }

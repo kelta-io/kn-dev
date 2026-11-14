@@ -2534,6 +2534,23 @@
       "protected": true
     },
     {
+      "key": "quotas.member.max-per-collection",
+      "label": "Member quotas per collection",
+      "description": "How many active member quotas (kn-dev spec p4/13 C5) one collection may carry. Every write of the collection reads and counts for each of them.",
+      "category": "quota",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 100
+      },
+      "default": 20,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
       "key": "tenancy.request-concurrency",
       "label": "Requests in flight per tenant",
       "description": "How many API requests of one tenant one core process serves at once; one more answers 503 TENANT_CONCURRENCY_LIMIT with Retry-After: 1.",

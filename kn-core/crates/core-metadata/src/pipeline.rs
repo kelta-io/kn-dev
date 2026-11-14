@@ -865,15 +865,17 @@ impl Pipeline {
         before: Option<&Record>,
         body: &Record,
     ) -> Result<(), WriteError> {
-        let Some(rules) = &self.quota else {
-            return Ok(());
-        };
         if matches!(request.actor, Actor::Platform(_)) {
             return Ok(());
         }
         let mut after = before.cloned().unwrap_or_default();
         after.extend(body.iter().map(|(k, v)| (k.clone(), v.clone())));
-        quota::check(rules.as_ref(), tx, collection, before, &after).await
+        if let Some(rules) = &self.quota {
+            quota::check(rules.as_ref(), tx, collection, before, &after).await?;
+        }
+        // Kn-dev spec p4/13 C6: member quotas count too, after spec p2/06's quotas, so a write
+        // takes its locks in one order (quotas by key, then member quotas by name).
+        quota::member::check(tx, request.actor, collection, before, &after).await
     }
 
     /// The system collections.

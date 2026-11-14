@@ -57,6 +57,9 @@ the edge).
 | 406 | `NOT_ACCEPTABLE` | `The Accept header allows no supported JSON:API media type` (`source.header` `Accept`) | spec p2/40 (kn-jsonapi) |
 | 409 | `TYPE_CONFLICT` | `Resource type '<sent>' does not match '<expected>'` (pointer `/data/type`) | spec p2/40 R10 |
 | 403 | `EXPORT_INCOMPLETE_VISIBILITY` | The caller cannot read all of the selection; nothing is masked | spec p2/20 |
+| 422 | `MEMBER_QUOTA_COLLECTION_INVALID` | A member quota's collection is not a tenant data collection, or only a module writes it, or (`meta.reason: owner-scope`) a portal quota's lookup owner is not portal scoped (pointer `/data/attributes/collection`) | spec p4/13 C5 |
+| 422 | `MEMBER_QUOTA_WHERE_INVALID` | A member quota's `where` fails spec p2/06's definition check 7 (pointer `/data/attributes/where`) | spec p4/13 C5 |
+| 422 | `MEMBER_QUOTA_LIMIT` | The collection already holds `quotas.member.max-per-collection` active member quotas, `meta.limit` | spec p4/13 C5, C20 |
 | 422 | `ROOT_NOT_EXPORTABLE` | An existing export root outside the tenant's tree | spec p2/20 |
 | 422 | `EXPORT_REFERENCE_UNRESOLVED` | A row has no unique natural key, or a reference no target | spec p2/20 |
 | 422 | `EXPORT_PATH_UNREPRESENTABLE` | A natural key has no portable path | spec p2/20 |
@@ -81,7 +84,7 @@ the edge).
 | 409 | `STALE_WRITE` | `This record was modified since you opened it. …` | R30 |
 | 409 | `UNIQUE_VIOLATION` | `Unique constraint violation: field '<field>' in collection '<name>' already has value '<value>'`, `source.pointer` at the field | R26 (a race past the validator) |
 | 409 | `REFERENCED_RECORD` | `Record '<id>' in collection '<name>' is still referenced by other records and cannot be deleted` | R27 |
-| 409 | `QUOTA_EXCEEDED` | `Quota '<label>' allows <limit>; <used> in use`, `meta.quota`, `meta.limit`, `meta.used`, `meta.parentId` (a `per` quota) | spec p2/06 C6: the pipeline's quota stage (8b) on a write that adds a counted row |
+| 409 | `QUOTA_EXCEEDED` | `Quota '<label>' allows <limit>; <used> in use` (a member quota: its `message`), `meta.kind` (`tenant`, or `member`), `meta.quota`, `meta.limit`, `meta.used`, `meta.parentId` (a `per` quota); a member quota also `meta.entitlement`, `meta.owner` | spec p2/06 C6: the pipeline's quota stage (8b) on a write that adds a counted row |
 | 409 | `DEFAULT_VIEW_EXISTS` | `The collection already has a default view: '<id>'`, `meta.existing` (that view's id); nothing changes the other row | spec p2/28 R6: a `list-views` write with `isDefault` when its collection and owner already have one |
 | 409 | `TIER_IN_USE` | `Tier '<code>' is in use`, `meta.tenants` (tenants on it), `meta.defaultTier` (whether `tenancy.default-tier` names it) | spec p2/06 Q3: `DELETE /{slug}/api/admin/tiers/{code}` |
 | 409 | `CASCADE_TOO_LARGE` | `Deleting record '<id>' would delete more than <limit> records`, `meta.counts` | C22 |

@@ -425,6 +425,8 @@ mod tests {
         ("quota.guest-api-calls-per-day", r#"null"#, "N", "admin", true),
         ("quota.guest-records-per-day", r#"null"#, "N", "admin", true),
         ("quota.guest-max-concurrent", r#"4"#, "N", "admin", true),
+        // Kn-dev spec p4/13 C20.
+        ("quotas.member.max-per-collection", r#"20"#, "P", "platform", false),
         ("tenancy.request-concurrency", r#"10"#, "P T N", "admin", true),
         ("audit.retention-days", r#"365"#, "P T N", "admin", false),
         ("audit.queue.max-bytes", r#"268435456"#, "P", "platform", false),
@@ -1045,6 +1047,21 @@ mod tests {
         }
         let issuer = find(&defs, "platform.public-base-url").unwrap();
         assert!(issuer.guard, "platform.public-base-url is a guard setting");
+    }
+
+    /// Kn-dev spec p4/13 C20: how many member quotas one collection may carry is a platform guard
+    /// setting, 1 to 100, default 20.
+    #[test]
+    fn member_quota_settings_definitions() {
+        let defs = embedded();
+        let d = find(&defs, "quotas.member.max-per-collection").expect("the setting is defined");
+        assert!(d.guard, "a guard setting");
+        assert_eq!(sorted(d), [Scope::Platform]);
+        assert_eq!(d.default, Value::from(20));
+        assert_eq!(d.schema["minimum"], Value::from(1));
+        assert_eq!(d.schema["maximum"], Value::from(100));
+        assert_eq!(violations(d, Value::from(0)), ["minValue"]);
+        assert_eq!(violations(d, Value::from(101)), ["maxValue"]);
     }
 
     /// Kn-dev spec p4/03 C33, Annex E: the lifecycle notice settings are platform-only guard

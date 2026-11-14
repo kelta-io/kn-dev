@@ -214,10 +214,16 @@ pub(crate) fn owner_condition(
     condition: &crate::compiler::OwnerCondition,
 ) -> Option<core_query::Condition> {
     let field = owner_query_field(collection, &condition.field)?;
-    Some(core_query::Condition::Compare {
-        field,
+    let mine = core_query::Condition::Compare {
+        field: field.clone(),
         op: core_query::Operator::Eq,
         value: core_query::Typed::Uuid(condition.owner),
+    };
+    // Kn-dev spec p4/13 C1: a row with no owner is readable by every reader of the collection.
+    Some(if condition.ownerless {
+        core_query::Condition::Any(vec![mine, core_query::Condition::IsNull { field, null: true }])
+    } else {
+        mine
     })
 }
 

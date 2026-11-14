@@ -341,6 +341,9 @@ fn raw_sql_reads_are_the_checked_list() {
             "core-metadata/src/message_templates.rs",
             "core-metadata/src/owner_rules.rs",
             "core-metadata/src/provenance.rs",
+            // Kn-dev spec p4/13 C5: the member-quota write checks read the collection's definition
+            // row and its active quotas; they serve no field.
+            "core-metadata/src/quota/member.rs",
             "core-metadata/src/reset.rs",
             "core-metadata/src/rollups.rs",
             "core-metadata/src/search_index.rs",

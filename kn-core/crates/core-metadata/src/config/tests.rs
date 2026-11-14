@@ -33,6 +33,7 @@ fn phase1_types() {
             "global-picklists",
             "job-types",
             "list-views",
+            "member-quotas",
             "message-templates",
             "permissions",
             "profile-field-permissions",

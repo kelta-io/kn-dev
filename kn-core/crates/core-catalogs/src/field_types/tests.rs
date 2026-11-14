@@ -51,6 +51,7 @@ fn phase_2_entries_build_a_catalog() {
             "DATETIME",
             "DOUBLE",
             "EMAIL",
+            "ENTITLEMENTS",
             "EXTERNAL_ID",
             "FORMULA",
             "GEOLOCATION",

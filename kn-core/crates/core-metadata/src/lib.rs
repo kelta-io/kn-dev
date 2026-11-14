@@ -14,6 +14,7 @@ pub mod collections;
 pub mod config;
 pub mod define;
 pub mod definitions;
+pub mod entitlements;
 pub mod error;
 pub mod export;
 pub mod extensions;

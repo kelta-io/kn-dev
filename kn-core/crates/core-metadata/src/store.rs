@@ -840,5 +840,76 @@ pub async fn advisory_lock(tx: &mut Tx<'_, '_>, key: &str) -> Result<(), WriteEr
     Ok(())
 }
 
+/// One active member quota row (kn-dev spec p4/13 C5), as the quota stage reads it.
+pub struct MemberQuotaRow {
+    /// `name`.
+    pub name: String,
+    /// `label`.
+    pub label: String,
+    /// `entitlement`.
+    pub entitlement: String,
+    /// `where`: field → values.
+    pub matching: Option<Value>,
+    /// `appliesTo`.
+    pub applies_to: Value,
+    /// `default`: `NULL` and JSON `null` are no limit.
+    pub default_limit: Option<i64>,
+    /// `message`.
+    pub message: Option<String>,
+}
+
+/// The active member quotas of `collection`, by name (spec p4/13 C5: one indexed read in the
+/// write's own transaction, with no cache).
+pub async fn member_quotas(tx: &mut Tx<'_, '_>, collection: &str) -> Result<Vec<MemberQuotaRow>, WriteError> {
+    let query = sqlx::query_as::<
+        _,
+        (
+            String,
+            String,
+            String,
+            Option<Value>,
+            Value,
+            Option<Value>,
+            Option<String>,
+        ),
+    >(
+        "SELECT name, label, entitlement, where_filter, applies_to, default_limit, message \
+         FROM member_quota WHERE collection = $1 AND active ORDER BY name",
+    )
+    .bind(collection);
+    let rows = on_conn!(tx, |conn| query.fetch_all(conn).await)?;
+    Ok(rows
+        .into_iter()
+        .map(
+            |(name, label, entitlement, matching, applies_to, default_limit, message)| MemberQuotaRow {
+                name,
+                label,
+                entitlement,
+                matching,
+                applies_to,
+                default_limit: default_limit.and_then(|value| value.as_i64()),
+                message,
+            },
+        )
+        .collect())
+}
+
+/// The `values` of `user`'s entitlement row, else of the tenant's default row (spec p4/13 C6
+/// step 4), in the write's own transaction and as core: never through the caller's grants.
+pub async fn entitlement_values(tx: &mut Tx<'_, '_>, user: Uuid) -> Result<Option<Value>, WriteError> {
+    let own = sqlx::query_scalar::<_, Value>("SELECT \"values\" FROM user_entitlement WHERE user_id = $1").bind(user);
+    if let Some(values) = on_conn!(tx, |conn| own.fetch_optional(conn).await)? {
+        return Ok(Some(values));
+    }
+    let default = sqlx::query_scalar::<_, Value>("SELECT \"values\" FROM user_entitlement WHERE user_id IS NULL");
+    Ok(on_conn!(tx, |conn| default.fetch_optional(conn).await)?)
+}
+
+/// `user`'s `userType` (`None`: no such user in this tenant).
+pub async fn user_type_of(tx: &mut Tx<'_, '_>, user: Uuid) -> Result<Option<String>, WriteError> {
+    let query = sqlx::query_scalar::<_, String>("SELECT user_type FROM platform_user WHERE id = $1").bind(user);
+    Ok(on_conn!(tx, |conn| query.fetch_optional(conn).await)?)
+}
+
 #[cfg(test)]
 mod tests;

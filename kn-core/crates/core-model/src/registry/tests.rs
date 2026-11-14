@@ -63,6 +63,8 @@ fn built_from_embedded_package_without_db() {
             "approval-requests",
             "approval-assignments",
             "module-tasks",
+            "user-entitlements",
+            "member-quotas",
             "tenant-module-applies",
             "tenant-modules",
             "tenant-module-dead-letters",
@@ -72,7 +74,7 @@ fn built_from_embedded_package_without_db() {
     assert_eq!(registry.package().key(), "core");
     assert_eq!(registry.package().hash.len(), 64);
     let keys: Vec<&str> = registry.catalog().entries().map(|e| e.key.as_str()).collect();
-    assert_eq!(keys.len(), 27);
+    assert_eq!(keys.len(), 28);
     assert!(keys.contains(&"FORMULA"));
     for collection in registry.collections() {
         let audit: Vec<&str> = collection.fields.iter().take(4).map(Field::name).collect();

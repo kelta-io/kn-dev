@@ -38,6 +38,11 @@ route and the route claim's `ui` and `settings` (`crates/kn-core/src/module_rout
 (`crates/core-metadata/src/writable_by.rs`, the clamp in `crates/core-authz/src/compiler.rs` and
 `loader.rs`) and `moduleRoutes` in the UI manifest (`crates/core-api/src/ui_manifest.rs`):
 `docs/modules.md` → Redirect answers, `docs/authorization.md` → Collections only their module writes.
+Spec p4/13 adds `user-entitlements` and member quotas (`crates/core-metadata/src/quota/member.rs`,
+`entitlements.rs`; `.claude/docs/settings.md` → Quotas and tiers → Member quotas) and, in
+`crates/core-authz/` (`compiler.rs`, `loader.rs`, `read_scope.rs`), the one named exception to
+owner scope: a row with no owner is readable by every reader of a collection whose owner says
+`nullOwnerReadable` (core's package only).
 Spec p4/13 adds `writableBy: modules` for core-package collections (`core_model::WritableBy`, the
 loader's `all_module_writers`, `crates/core-authz/src/{compiler,loader,service_grants,records}.rs`),
 the one-writer rule for `user-entitlements` (`crates/core-modules/src/contributors/permissions.rs`)

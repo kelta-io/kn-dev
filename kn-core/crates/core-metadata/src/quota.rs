@@ -17,6 +17,8 @@
 //!
 //! `Actor::Platform` writes (`migrate`, a package install, the converter) never run it.
 
+pub mod member;
+
 use std::sync::Arc;
 
 use core_model::Collection;
@@ -104,6 +106,8 @@ fn lock_key(tenant: TenantId, rule: &QuotaRule, per: &Value) -> String {
 pub fn exceeded(key: &str, label: &str, limit: i64, used: i64, parent: Option<&str>) -> WriteError {
     let mut meta = Map::new();
     meta.insert("quota".into(), json!(key));
+    // Kn-dev spec p4/13 C6: the discriminator of a refusal; member quotas answer `member`.
+    meta.insert("kind".into(), json!("tenant"));
     meta.insert("limit".into(), json!(limit));
     meta.insert("used".into(), json!(used));
     if let Some(parent) = parent {
@@ -233,7 +237,17 @@ mod tests {
         };
         assert_eq!(
             Value::Object(meta),
-            json!({"quota": "quota.max-fields-per-collection", "limit": 3, "used": 3, "parentId": "p"})
+            json!({"quota": "quota.max-fields-per-collection", "kind": "tenant", "limit": 3, "used": 3, "parentId": "p"})
         );
+    }
+
+    /// Kn-dev spec p4/13 C6: spec p2/06's refusals say `kind: "tenant"`, so `kind` is a closed
+    /// discriminator beside a member quota's `member`.
+    #[test]
+    fn tenant_refusal_has_kind() {
+        let WriteError::Conflict { meta, .. } = exceeded("quota.max-users", "Users", 5, 5, None) else {
+            panic!("a conflict");
+        };
+        assert_eq!(meta.get("kind"), Some(&json!("tenant")));
     }
 }

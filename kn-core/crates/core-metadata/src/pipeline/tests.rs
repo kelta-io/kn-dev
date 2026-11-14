@@ -778,7 +778,7 @@ async fn quota_stage_skips_platform_actor(pool: PgPoolOptions, connect: PgConnec
         .unwrap_err();
     assert_eq!(
         quota_meta(&refused),
-        json!({"quota": "quota.test-tools", "limit": 1, "used": 1})
+        json!({"quota": "quota.test-tools", "kind": "tenant", "limit": 1, "used": 1})
     );
     assert_eq!(refused.status(), 409);
     f.create(&Actor::MIGRATE, "tools", json!({"name": "c", "size": 1}))

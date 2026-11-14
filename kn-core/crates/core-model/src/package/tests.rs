@@ -605,6 +605,8 @@ fn every_phase1_field_type_has_a_catalog_renderer() {
         ("RICH_TEXT", "rich_text"),
         ("EXTERNAL_ID", "text"),
         ("ARRAY", "json"),
+        // Kn-dev spec p4/13 C4.
+        ("ENTITLEMENTS", "json"),
         ("GEOLOCATION", "geolocation"),
     ];
     let package = core().unwrap();

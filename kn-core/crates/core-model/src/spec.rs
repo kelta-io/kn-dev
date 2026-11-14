@@ -172,6 +172,12 @@ pub struct OwnerSpec {
     /// Whether reads are scoped too, or only writes.
     #[serde(default = "yes", skip_serializing_if = "is_true")]
     pub scope_reads: bool,
+    /// Whether a row with no owner is readable by every caller who may read the collection: a
+    /// named exception to owner scope for a row that describes no one (kn-dev spec p4/13 C1: the
+    /// tenant's default entitlements). Reads only; edit and delete stay scoped. Core's package
+    /// only: a user collection's owner (`ownerField`, `ownerScope`) has no such member.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub null_owner_readable: bool,
 }
 
 /// What deleting a reference's target does to the referencing item (spec p2/08 → Guards).

@@ -211,6 +211,7 @@ impl UserCollection {
             field: self.owner_field.clone().filter(|field| !field.is_empty())?,
             scope,
             scope_reads: self.owner_scope_reads.unwrap_or(true),
+            null_owner_readable: false,
         })
     }
 

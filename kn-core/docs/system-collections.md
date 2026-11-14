@@ -52,6 +52,8 @@ audit fields first, R2). How they are defined, checked and installed:
 | [`approval-requests`](#approval-requests) | `approval_request` | core package | `log` |
 | [`approval-assignments`](#approval-assignments) | `approval_assignment` | core package | `log` |
 | [`module-tasks`](#module-tasks) | `module_task` | core package | `log` |
+| [`user-entitlements`](#user-entitlements) | `user_entitlement` | core package | `data` |
+| [`member-quotas`](#member-quotas) | `member_quota` | core package | `config` |
 | [`tenant-module-applies`](#tenant-module-applies) | `tenant_module_apply` | core package | `log` |
 | [`tenant-modules`](#tenant-modules) | `tenant_module` | core package | `log` |
 | [`tenant-module-dead-letters`](#tenant-module-dead-letters) | `tenant_module_dead_letter` | core package | `log` |
@@ -1159,6 +1161,51 @@ Module tasks · table `module_task` · core package · kind `log` · tenancy `te
 | `tenantModule` | `LOOKUP` → `tenant-modules` | `tenant_module_id` | required | The install. |
 | `run` | `LOOKUP` → `flow-runs` | `run_id` | required | The flow run. |
 | `step` | `LOOKUP` → `flow-run-steps` | `step_id` | required | The waiting step. |
+
+## `user-entitlements`
+
+One member's resolved entitlements, or the tenant's default (the row with no user): features on or off, caps and lists of allowed options (kn-dev spec p4/13 C1). Written by the one module install that holds the write grant (writableBy modules); read by member quotas inside every write.
+
+User entitlements · table `user_entitlement` · core package · kind `data` · tenancy `tenant` · natural key `user`
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `user` | `LOOKUP` → `users` | `user_id` |  | The member; empty on the tenant's default row. |
+| `values` | `ENTITLEMENTS` | `values` | required | Entitlement key to value: true or false, an integer cap, null for no limit, or a list of strings. |
+| `planCode` | `STRING` | `plan_code` | ≤ 64 chars | The plan the base entitlements come from. |
+| `source` | `STRING` | `source` | one of subscription, pass, default | Where the base comes from: a subscription, the default plan (with a pass on top), or the default row. |
+| `subscriptionStatus` | `STRING` | `subscription_status` | ≤ 32 chars | The base subscription's status. |
+| `validUntil` | `DATETIME` | `valid_until` |  | The earliest end of a live pass. |
+| `provider` | `STRING` | `provider` | system-maintained, ≤ 100 chars | The writing module's id, set by core. |
+| `computedAt` | `DATETIME` | `computed_at` | required | When the writer computed the row. |
+
+## `member-quotas`
+
+A count quota per owner (kn-dev spec p4/13 C5): how many rows of one collection a member may own, by one entitlement key. Core counts inside every write; a member's limit is read from their user-entitlements row.
+
+Member quotas · table `member_quota` · core package · kind `config` · tenancy `tenant` · natural key `name`
+
+Immutable: `name`.
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `name` | `STRING` | `name` | required, unique, ≤ 63 chars, pattern `^[a-z][a-z0-9-]{0,62}$` | The quota's key. |
+| `label` | `STRING` | `label` | required, ≤ 200 chars | What the quota counts, for the refusal's detail. |
+| `collection` | `STRING` | `collection` | required, ≤ 100 chars | The tenant data collection counted. |
+| `entitlement` | `STRING` | `entitlement` | required, ≤ 255 chars, pattern `^[a-z][a-z0-9-]{0,62}(\.[a-z][a-z0-9-]{0,62}){0,3}$` | The entitlement key whose value is the limit. |
+| `where` | `JSON` | `where_filter` |  | Which rows count: field name to a non-empty array of values (spec p2/06's where). |
+| `appliesTo` | `JSON` | `applies_to` | default `["PORTAL"]` | Whose rows are limited: PORTAL, INTERNAL or both. |
+| `default` | `JSON` | `default_limit` |  | The limit for an owner whose entitlements have no value for the key: an integer from 0 to 1000000000, or null for no limit. |
+| `message` | `STRING` | `message` | ≤ 500 chars | The refusal's detail; empty uses the standard text. |
+| `active` | `BOOLEAN` | `active` | default `true` | An inactive quota is not enforced. |
 
 ## `tenant-module-applies`
 
