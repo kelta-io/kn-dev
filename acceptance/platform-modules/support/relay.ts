@@ -28,7 +28,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, type APIRequestContext } from '@playwright/test';
 
-import { call, create, isRecord, resourceOf, resourcesOf, show, type ApiResult, type Client, type Resource } from './api';
+import { call, clearTenantValue, create, isRecord, resourceOf, resourcesOf, setTenantValue, show, type ApiResult, type Client, type Resource } from './api';
 import { registerSecret } from './run-secrets';
 
 function optional(name: string): string | null {
@@ -55,7 +55,6 @@ export type RelayKey = (typeof RELAY_KEYS)[number];
 
 export const TEST_TEMPLATE = 'notify.relay_test';
 export const MESSAGES = '/api/notify/email-messages';
-const VALUES = '/api/admin/setting-values';
 
 /** The stand-in relay as the stack reaches it. */
 export function relayHost(): string {
@@ -94,40 +93,7 @@ export function freshCredentialName(): string {
 // Settings
 // ---------------------------------------------------------------------------------------------
 
-/** The id of `key`'s stored tenant value, or null. */
-async function storedId(request: APIRequestContext, client: Client, key: string): Promise<string | null> {
-  const result = await call(request, client, 'GET', `${VALUES}?filter%5Bkey%5D=${encodeURIComponent(key)}&filter%5Bscope%5D=tenant`);
-  if (result.status !== 200) return null;
-  return resourcesOf(result).find((row) => row.attributes.key === key && row.attributes.scope === 'tenant')?.id ?? null;
-}
-
-/** Writes `key`'s tenant value (PATCH the stored one, else POST); asserts nothing. */
-export async function writeTenantValue(
-  request: APIRequestContext,
-  client: Client,
-  key: string,
-  value: unknown,
-): Promise<ApiResult> {
-  const id = await storedId(request, client, key);
-  if (id !== null) {
-    return call(request, client, 'PATCH', `${VALUES}/${id}`, { data: { type: 'setting-values', id, attributes: { value } } });
-  }
-  return create(request, client, VALUES, 'setting-values', { scope: 'tenant', key, value });
-}
-
-/** Writes `key`'s tenant value and expects it stored. */
-export async function setTenantValue(request: APIRequestContext, client: Client, key: string, value: unknown): Promise<void> {
-  const result = await writeTenantValue(request, client, key, value);
-  expect([200, 201], `${client.label} write ${key}: ${show(result)}`).toContain(result.status);
-}
-
-/** Removes `key`'s tenant value, if one is stored (the default holds again). */
-export async function clearTenantValue(request: APIRequestContext, client: Client, key: string): Promise<void> {
-  const id = await storedId(request, client, key);
-  if (id === null) return;
-  const removed = await call(request, client, 'DELETE', `${VALUES}/${id}`);
-  expect(removed.status, `${client.label} DELETE ${key}: ${show(removed)}`).toBe(204);
-}
+// The tenant-value helpers (setTenantValue, writeTenantValue, clearTenantValue) are in ./api.ts.
 
 /** Removes every relay value: the tenant sends through the platform relay again. */
 export async function clearRelay(request: APIRequestContext, client: Client): Promise<void> {

@@ -9,30 +9,23 @@
  * A case finds its own request by the `X-Request-Id` the edge answered with (spec p1/08 C4): the
  * edge sets it on every response and stamps it on the entry span as `kn.request.id` (spec p5/17 C2).
  *
- * Environment, besides support/api.ts's and support/browser.ts's:
- *   TENANT_B_BASE_URL  optional. Same as API_BASE_URL for a second tenant B, and a System
- *   TENANT_B_TOKEN     Administrator of it; the cross-tenant cases skip without both.
+ * Environment, besides support/api.ts's (TENANT_B_BASE_URL, TENANT_B_TOKEN among them) and
+ * support/browser.ts's:
  *   PLATFORM_BASE_URL  optional. Base URL up to "/api" for a platform admin (a signed-in user with
  *   PLATFORM_TOKEN     an effective platform-admin grant, not a PAT); the backend case skips without
  *                      both.
  */
 import { expect, type APIRequestContext } from '@playwright/test';
 
-import { admin, call, errorsOf, isRecord, resourcesOf, show, until, type ApiError, type ApiResult, type Client, type Resource } from './api';
+import { call, errorsOf, isRecord, resourcesOf, show, until, type ApiError, type ApiResult, type Client, type Resource } from './api';
 
 function optional(name: string): string | null {
   const value = process.env[name];
   return value === undefined || value.trim() === '' ? null : value.trim();
 }
 
-/** Tenant A with no token: the edge answers it. */
-export const anonymous: Client = { label: 'anonymous', base: admin.base, token: null };
-
-/** Tenant B's admin (TENANT_B_*), or null. */
-export const tenantB: Client | null =
-  optional('TENANT_B_BASE_URL') === null || optional('TENANT_B_TOKEN') === null
-    ? null
-    : { label: 'tenant B admin', base: (optional('TENANT_B_BASE_URL') ?? '').replace(/\/+$/, ''), token: optional('TENANT_B_TOKEN') };
+// Tenant A with no token, and tenant B's admin, are shared with the other specs (support/api.ts).
+export { anonymous, tenantB } from './api';
 
 /** The platform admin (PLATFORM_*), or null. */
 export const platformAdmin: Client | null =
