@@ -1,7 +1,7 @@
 # P5.04 — Password policy, history and lockout
 
-> **Status:** ⚪ Draft (extractor, 2026-11-14). The reviewer bot's 19 findings are dispositioned in
-> §9. Waiting for Craig's review.
+> **Status:** 🟡 Spec reviewed (Craig, 2026-11-14: "i will accept your recommendations"; Q1
+> decided as recommended, §5). The reviewer bot's 19 findings are answered in §9.
 > Security slice (README → Security slices): the code PRs touch kn-identity (rule 10) and kn-core's
 > metadata; they need Craig's review and never auto-merge (Phase 5 Decisions, Q5).
 > **Repos:** kn-identity, kn-core, kn-protocol, kn-dev · **Extractor session:** this PR ·
@@ -473,6 +473,10 @@ The reference bug fixed here (C7, the sign-in that finds a password expired stil
 behavior change for the parity report.
 
 ## 5. Open questions
+
+**Decided (Craig, 2026-11-14: "i will accept your recommendations").** Q1 as recommended: both are
+built, off by default, with the page's warning; `docs/asvs.json` records that ASVS L2 holds at the
+platform defaults and a tenant that turns either on departs by its own choice.
 
 **Q1. Keep character-class rules and password expiry?** Production's one policy uses both: at least
 one class required and a 90-day maximum age. NIST SP 800-63B-4 says a verifier shall not impose
