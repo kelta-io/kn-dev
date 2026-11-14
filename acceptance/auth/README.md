@@ -9,10 +9,11 @@ it. No gate lists this suite before slice p5/23 (`acceptance/gate/p5.yaml`).
 **Status (2026-11-14):** draft. The cases of slices p5/01 (17, `tests/delegated-tokens.spec.ts`:
 acting module routes, their consent, the delegated token a module receives, what it reaches, who a
 write and an audit entry name, what it cannot do, an acting `sse` route with a PAT, and every way it
-ends) and p5/04 typecheck and list; they have not run against a stack, since neither slice is
-built.
+ends), p5/02 (28, `tests/sign-in-methods.spec.ts` and `tests/sign-in-pages.spec.ts`: the config
+type `auth-methods` and the tenant sign-in pages drawn from it, the theme and `ui-messages`) and
+p5/04 typecheck and list; they have not run against a stack, since none of these slices is built.
 
-This suite has its own helpers (`support/auth.ts` for p5/04; `support/api.ts`,
+This suite has its own helpers (`support/auth.ts` for p5/04; `support/sign-in.ts` for p5/02; `support/api.ts`,
 `support/delegation.ts` and `support/test.ts` for p5/01). It never imports another suite's
 Playwright helpers: they import `@playwright/test` from that suite's `node_modules`, and a second
 copy of it fails at load time. p5/01 imports only framework-free files of `acceptance/modules`: the
@@ -25,14 +26,17 @@ run-secret inventory `support/run-secrets.ts`.
 |---|---|
 | `OIDC_ISSUER` | tenant A's issuer, `<issuer base>/<slug>` |
 | `OIDC_CLIENT_ID`, `OIDC_REDIRECT_URI` | a public code-flow client of tenant A (the SPA client) |
-| `API_BASE_URL`, `API_TOKEN` | tenant A's API base and its admin's access token (`MANAGE_USERS`) |
-| `PLATFORM_BASE_URL`, `PLATFORM_TOKEN` | optional: the platform admin, for the cases that need another tenant |
+| `API_BASE_URL`, `API_TOKEN` | tenant A's API base and its admin's access token (`MANAGE_USERS`; p5/02 also `CUSTOMIZE_APPLICATION`, `VIEW_SETUP` and the audit log's read) |
+| `PLATFORM_BASE_URL`, `PLATFORM_TOKEN` | optional: the platform admin, for the cases that need another tenant (p5/02's logo case uses `PLATFORM_TOKEN` on tenant A's API base for the platform setting `edge.image-origins`) |
 | `ALLOW_MUTATION=1` | the cases create users and change tenant A's settings, and put the settings back |
 | `KN_PHASE`, `KN_SLICES` | which slices the stack has built (`KN_PHASE=5 KN_SLICES=p5/04`) |
 | `SETTLE_MS` | optional: how long a settings change takes to reach every replica (default 2000) |
 | `AUTH_INSECURE_TLS=1` | optional: accept the stack's self-signed certificate |
 | `MEMBER_TOKEN` | optional (p5/01): a Standard User's access token; `the delegated token reaches only what the caller may do` skips without it |
 | `SESSION_TOKEN`, `SESSION_CLIENT_ID` | optional (p5/01): a disposable tenant A user's fresh access token and its public client. The session case revokes that grant and deactivates the user, so never point it at a user you need; it skips without them and `OIDC_ISSUER` |
+| `OIDC_USERNAME`, `OIDC_PASSWORD` | p5/02: an ACTIVE internal user of tenant A with a password (the audit case) |
+| `TENANT_B_ISSUER`, `TENANT_B_API_BASE_URL`, `TENANT_B_TOKEN` | optional (p5/02): a second tenant's issuer, API base and admin token; the tenant-isolation cases skip without them |
+| `CUSTOMIZER_TOKEN` | optional (p5/02): a user's token with `CUSTOMIZE_APPLICATION` and without `MANAGE_USERS`; the identity-copy permission case skips without it |
 | `MODULE_FIXTURE_*` | p5/01: the module fixture the stack fetches modules from, as in `acceptance/modules` ([`../modules/support/module-fixture.mjs`](../modules/support/module-fixture.mjs)) |
 
 Run on kn-dev's Phase 5 test stack (`compose.p5.test.yaml`, slice p5/23) after
@@ -49,6 +53,9 @@ npm ci && KN_PHASE=5 KN_SLICES=p5/04 ALLOW_MUTATION=1 npx playwright test
 | `tests/password-policy.spec.ts` | Playwright `request` spec (p5/04) | R1, R2, R4–R10, R12, R13, C1–C3, C6–C14 |
 | `support/api.ts`, `support/delegation.ts`, `support/test.ts` | p5/01's environment, JSON:API client, fixture modules and installs, route calls, the module fixture as a worker fixture | — |
 | `tests/delegated-tokens.spec.ts` | Playwright `request` spec (p5/01) | R1, R3–R5, C1–C3, C5, C7, C9–C18 |
+| `support/sign-in.ts` | p5/02's clients, config rows and plans, themes, the sign-in page and its CSP | — |
+| `tests/sign-in-methods.spec.ts` | Playwright `request` spec (p5/02) | C1–C5, C13, C14, access attributes |
+| `tests/sign-in-pages.spec.ts` | Playwright `request` spec and Chromium (p5/02) | R1–R4, R8, C6–C11, C15, C16 |
 
 ## Inventory rows
 
@@ -59,4 +66,6 @@ relative to `acceptance/auth/`; kn-dev's `extract_acceptance.py` reads this tabl
 | Test | Inventory rows |
 |---|---|
 | `tests/password-policy.spec.ts` | `core.identity-data.password-policy` |
-| `tests/delegated-tokens.spec.ts` | — (p5/01 maps no row: it is the mechanism the `mcp.*` slices build on) |
+| `tests/sign-in-methods.spec.ts` | `identity.password-login` |
+| `tests/sign-in-pages.spec.ts` | `identity.password-login` |
+| `tests/delegated-tokens.spec.ts` | — (p5/01 maps no row: it is the mechanism the mcp slices build on) |

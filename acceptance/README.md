@@ -9,7 +9,7 @@ rule 1), so there is no `@contract` tag, no reference stack and no `E2E_STACK` s
 | Suite | Tests |
 |---|---|
 | [`api/`](api/README.md) | tenants, users and `/api/me`; collections and fields; the record API (JSON:API) and its query grammar; the router goldens |
-| [`auth/`](auth/README.md) | Phase 5 identity: password policy, history and lockout (p5/04); later sign-in methods, recovery, MFA, federation, connected apps, consent and portal sign-in (draft) |
+| [`auth/`](auth/README.md) | Phase 5 identity: password policy, history and lockout (p5/04), sign-in methods and tenant pages (p5/02); later recovery, MFA, federation, connected apps, consent and portal sign-in (draft) |
 | [`authz/`](authz/README.md) | profiles, grants and the permissions catalog (Phase 2) |
 | [`automation/`](automation/README.md) | scheduled jobs, flows, approvals, the vault and the git connector (Phase 3, draft) |
 | [`config/`](config/README.md) | plan and apply, bundles, the git workflow and managed by git (Phase 2, draft) |

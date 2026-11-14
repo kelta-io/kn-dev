@@ -420,6 +420,14 @@ export const builders: Readonly<Record<string, Builder>> = {
       return null;
     },
   },
+  // Spec p5/02: one row per kind, and only `password` is served, so no second valid create
+  // exists (`409 AUTH_METHOD_DUPLICATE`). Slice p5/06 replaces this with an `oidc` row on a
+  // provider fixture.
+  'auth-methods': {
+    async prepare() {
+      return null;
+    },
+  },
   profiles: {
     async prepare(request) {
       const prefix = uniqueName('Acc p204 profile');
