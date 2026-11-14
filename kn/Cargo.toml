@@ -38,7 +38,7 @@ kn-edge = { git = "https://github.com/kelta-io/kn-edge", tag = "v0.9.2" }
 kn-edge-core = { git = "https://github.com/kelta-io/kn-edge", tag = "v0.9.2" }
 kn-identity = { git = "https://github.com/kelta-io/kn-identity", tag = "v0.8.1" }
 kn-identity-admin = { git = "https://github.com/kelta-io/kn-identity", tag = "v0.8.1" }
-kn-notify = { git = "https://github.com/kelta-io/kn-notify", tag = "v2.0.1" }
+kn-notify = { git = "https://github.com/kelta-io/kn-notify", tag = "v2.0.2" }
 kn-nats = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.37.2" }
 kn-service = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.37.2" }
 # `kn config bundle`: a bundle is gzip (spec p2/36).
