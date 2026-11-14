@@ -1,7 +1,7 @@
 # P5.17 — kn-observability: tenant telemetry, the request log and logs
 
-> **Status:** ⚪ Draft (2026-11-14). Waiting for Craig's review: Phase 5 specs are reviewed by
-> Craig (`specs/p5/README.md` → Decisions, Q5); the Phase 4 auto-approve exception does not apply.
+> **Status:** 🟡 Spec reviewed (Craig, 2026-11-14: "i will accept your recommendations"; Q1 and Q2
+> decided as recommended, §5). The reviewer bot's 15 findings are answered in §9.
 > **Security slice for its spec** (README → Security slices): the reviewer bot reviews this spec
 > for tenant isolation of telemetry reads (C11–C17), the stamping rules (C1–C8) and the new
 > platform-module host paths (C20–C23). Its review and the dispositions go in §9.
@@ -189,7 +189,10 @@ slice's port.
 
 ## 5. Open questions
 
-For Craig. Each with the extractor's recommendation.
+**Decided (Craig, 2026-11-14: "i will accept your recommendations").** Q1 as recommended: request
+and response bodies are not captured or shown (C7). Q2 as recommended: the pages and routes need
+`KN_OBSERVABILITY__READ`, granted with the System Administrator profile, beside `VIEW_SETUP` on the
+setup pages (C24, C25).
 
 - **Q1. Request and response bodies in the request detail?** Today's detail shows JSON bodies up to
   16 KiB with a key denylist. They bypass field security, so any setup admin reads every record any
@@ -348,4 +351,5 @@ finding is taken, finding 8 in part, with the rest recorded as an accepted risk.
 | 14 | minor: multi-tenant backends; README updates; whose readiness; no native address | `observability.backends.org-id` (C17, C19); §8 lists the README changes; C23 names core's seed task and `kn serve`; C20 answers `not-deployed` |
 | 15 | minor: internal calls carry no assertion | C5 stamps an `/internal/**` call that names a tenant after its own check; test `::internal_call_naming_a_tenant_is_stamped_after_its_check` |
 
-Craig: pending.
+Craig reviewed the spec on 2026-11-14 ("i will accept your recommendations"); no finding changes
+Q1 or Q2.
