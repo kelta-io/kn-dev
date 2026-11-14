@@ -2,8 +2,9 @@
  * Shared environment and helpers for the platform-modules specs in ../tests (Phase 5: kn-dev
  * specs/p5/README.md, slices 12–18). Not a test file.
  *
- * Kelta Next only. Every route is JSON:API (spec p2/40): requests and answers are
- * `application/vnd.api+json`.
+ * Kelta Next only. Every route under `/api` is JSON:API (spec p2/40): requests and answers are
+ * `application/vnd.api+json`. The public mail routes of spec p5/13 (`/{slug}/notify/…`) are not, and
+ * are called with `raw`.
  *
  * Status (2026-11-14): written with spec p5/12. Every case is declared with `forSlice('p5/NN')`
  * and skips until its slice lands.
@@ -15,6 +16,8 @@
  *                         System Administrator profile, without the platform-admin grant.
  *   MEMBER_TOKEN          optional. Bearer token of a tenant A user on the Standard User profile.
  *                         The member cases skip without it.
+ *   TENANT_B_BASE_URL     optional. Same as API_BASE_URL for a second tenant B, and a System
+ *   TENANT_B_TOKEN        Administrator of it; the cross-tenant cases skip without both.
  *   API_PAT               optional. A personal access token of the API_TOKEN user. The PAT cases
  *                         skip without it.
  *   RELAY_TENANT_BASE_URL required by the tenant relay cases (spec p5/12). Same as API_BASE_URL
@@ -26,7 +29,7 @@ import { expect, test, type APIRequestContext } from '@playwright/test';
 
 import { registerSecret } from './run-secrets';
 
-function optional(name: string): string | null {
+export function optional(name: string): string | null {
   const value = process.env[name];
   return value === undefined || value.trim() === '' ? null : value.trim();
 }
@@ -46,6 +49,15 @@ const apiBase = trimBase(optional('API_BASE_URL') ?? '');
 export const admin: Client = { label: 'tenant A admin', base: apiBase, token: optional('API_TOKEN') ?? '' };
 export const member: Client | null =
   optional('MEMBER_TOKEN') === null ? null : { label: 'tenant A member', base: apiBase, token: optional('MEMBER_TOKEN') };
+/** Tenant A with no token: the edge answers it. */
+export const anonymous: Client = { label: 'anonymous', base: apiBase, token: null };
+
+/** Tenant B's admin (TENANT_B_*), or null. */
+export const tenantB: Client | null =
+  optional('TENANT_B_BASE_URL') === null || optional('TENANT_B_TOKEN') === null
+    ? null
+    : { label: 'tenant B admin', base: trimBase(optional('TENANT_B_BASE_URL') ?? ''), token: optional('TENANT_B_TOKEN') };
+
 export const pat: Client | null =
   optional('API_PAT') === null ? null : { label: 'tenant A admin PAT', base: apiBase, token: optional('API_PAT') };
 
@@ -126,6 +138,33 @@ export async function call(
     }
   }
   return { status: response.status(), body: isRecord(parsed) ? parsed : { value: parsed }, headers: response.headers() };
+}
+
+export interface RawResult {
+  readonly status: number;
+  readonly text: string;
+  readonly headers: Record<string, string>;
+}
+
+/**
+ * One call without a credential to `url` (an absolute URL, or a path below `base`), with the
+ * given headers and body bytes, as a mail client or Amazon SNS sends it; asserts nothing.
+ */
+export async function raw(
+  request: APIRequestContext,
+  method: 'GET' | 'HEAD' | 'POST',
+  url: string,
+  options: { readonly headers?: Record<string, string>; readonly body?: string | Buffer; readonly base?: string } = {},
+): Promise<RawResult> {
+  const absolute = /^https?:\/\//.test(url) ? url : `${options.base ?? apiBase}${url}`;
+  const response = await request.fetch(absolute, {
+    method,
+    headers: options.headers ?? {},
+    data: options.body,
+    failOnStatusCode: false,
+    maxRedirects: 0,
+  });
+  return { status: response.status(), text: method === 'HEAD' ? '' : await response.text(), headers: response.headers() };
 }
 
 export function show(result: ApiResult): string {
@@ -215,4 +254,33 @@ export async function until<T>(read: () => Promise<T>, accept: (value: T) => boo
 /** A name no other case or run uses: lower case, a prefix, then a random suffix. */
 export function uniqueName(prefix: string): string {
   return `${prefix}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Tenant settings (spec p2/40 → Settings: `setting-values` under `/api/admin/setting-values`).
+// ---------------------------------------------------------------------------------------------
+
+const VALUES_PATH = '/api/admin/setting-values';
+
+async function findTenantValue(request: APIRequestContext, client: Client, key: string): Promise<string | null> {
+  const query = `?filter%5Bkey%5D=${encodeURIComponent(key)}&filter%5Bscope%5D=tenant`;
+  const result = await call(request, client, 'GET', `${VALUES_PATH}${query}`);
+  if (result.status !== 200) return null;
+  return resourcesOf(result).find((row) => row.attributes.key === key && row.attributes.scope === 'tenant')?.id ?? null;
+}
+
+/** Sets the tenant value of `key` (PATCH of the stored value, else POST); asserts 200 or 201. */
+export async function setTenantValue(request: APIRequestContext, client: Client, key: string, value: unknown): Promise<void> {
+  const id = await findTenantValue(request, client, key);
+  const result =
+    id === null
+      ? await create(request, client, VALUES_PATH, 'setting-values', { key, scope: 'tenant', value })
+      : await update(request, client, `${VALUES_PATH}/${encodeURIComponent(id)}`, 'setting-values', id, { value });
+  expect([200, 201], `${client.label} set ${key}: ${show(result)}`).toContain(result.status);
+}
+
+/** Removes the tenant value of `key`, if one is stored (cleanup; any status is accepted). */
+export async function clearTenantValue(request: APIRequestContext, client: Client, key: string): Promise<void> {
+  const id = await findTenantValue(request, client, key);
+  if (id !== null) await call(request, client, 'DELETE', `${VALUES_PATH}/${encodeURIComponent(id)}`);
 }

@@ -1291,7 +1291,7 @@
   {
     "id": "kn-dev:acceptance/platform-modules/tests/cli.spec.ts",
     "file": "acceptance/platform-modules/README.md",
-    "line": 88,
+    "line": 104,
     "suite": "acceptance/platform-modules",
     "rows": [
       "cli.auth-profiles",
@@ -1302,7 +1302,7 @@
   {
     "id": "kn-dev:acceptance/platform-modules/tests/observability.spec.ts",
     "file": "acceptance/platform-modules/README.md",
-    "line": 87,
+    "line": 101,
     "suite": "acceptance/platform-modules",
     "rows": [
       "observability.log-viewer",
@@ -1312,9 +1312,30 @@
     "tags": []
   },
   {
+    "id": "kn-dev:acceptance/platform-modules/tests/ses-feedback.spec.ts",
+    "file": "acceptance/platform-modules/README.md",
+    "line": 103,
+    "suite": "acceptance/platform-modules",
+    "rows": [
+      "notify.ses-feedback",
+      "notify.suppression-unsubscribe"
+    ],
+    "tags": []
+  },
+  {
+    "id": "kn-dev:acceptance/platform-modules/tests/suppression.spec.ts",
+    "file": "acceptance/platform-modules/README.md",
+    "line": 102,
+    "suite": "acceptance/platform-modules",
+    "rows": [
+      "notify.suppression-unsubscribe"
+    ],
+    "tags": []
+  },
+  {
     "id": "kn-dev:acceptance/platform-modules/tests/tenant-relay-ui.spec.ts",
     "file": "acceptance/platform-modules/README.md",
-    "line": 90,
+    "line": 106,
     "suite": "acceptance/platform-modules",
     "rows": [
       "notify.tenant-email-settings"
@@ -1324,7 +1345,7 @@
   {
     "id": "kn-dev:acceptance/platform-modules/tests/tenant-relay.spec.ts",
     "file": "acceptance/platform-modules/README.md",
-    "line": 89,
+    "line": 105,
     "suite": "acceptance/platform-modules",
     "rows": [
       "notify.tenant-email-settings"

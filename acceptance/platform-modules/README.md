@@ -6,8 +6,8 @@ the CLI's API-level cases. Kelta Next only. Every case is declared with `forSlic
 (`support/slices.ts`, a re-export of `../support/slices.ts`), so it is tagged `@p5-NN` and skips
 until the stack under test has built that slice.
 
-**Status (2026-11-14):** new with spec p5/17 (draft); slices p5/12's and p5/19's cases were
-written with their specs. No slice is built and no case has run. The suite is in no gate list: slice p5/23 adds it to
+**Status (2026-11-14):** new with spec p5/17 (draft); slices p5/12's, p5/13's and p5/19's cases
+were written with their specs. No slice is built and no case has run. The suite is in no gate list: slice p5/23 adds it to
 `acceptance/gate/p5.yaml`, so no earlier gate's `cases:` count changes.
 
 | File | Spec |
@@ -15,6 +15,8 @@ written with their specs. No slice is built and no case has run. The suite is in
 | `tests/observability.spec.ts` | p5/17: the request log, the request detail and the logs; tenant isolation of every telemetry read; the backends' `503`; four browser cases (35 cases) |
 | `tests/tenant-relay.spec.ts` | [p5/12](../../specs/p5/12-tenant-mail-relay.md) §6: the relay settings and login, which relay carries a tenant's mail, its failure codes, the login test (19 cases) |
 | `tests/tenant-relay-ui.spec.ts` | p5/12: the relay page and its test send, in a browser (2 cases) |
+| `tests/suppression.spec.ts` | [p5/13](../../specs/p5/13-suppression-unsubscribe-feedback.md) §6: the suppression list, the `SUPPRESSED` status and RFC 8058 one-click unsubscribe (16 cases) |
+| `tests/ses-feedback.spec.ts` | [p5/13](../../specs/p5/13-suppression-unsubscribe-feedback.md) §6: SES bounce and complaint feedback through the SNS fixture (21 cases) |
 | `tests/cli.spec.ts` | [p5/19](../../specs/p5/19-kn-cli-foundation.md) §6: sign-in, profiles, the credential store, refresh, sign-out, the `api` command, the served binaries and self-update (32 cases) |
 
 ## Environment
@@ -47,6 +49,17 @@ The stack's services export to the LGTM backends of the Phase 5 test overlays, a
 fixtures set the backend URLs (spec p5/17 C32). A case finds its own request by the `X-Request-Id`
 the edge answered with and waits up to 90 s for its telemetry.
 
+The suppression and SES feedback cases (spec p5/13) read `TENANT_B_BASE_URL` and `TENANT_B_TOKEN`
+as above (their cross-tenant cases skip without both), and, as [`support/mail.ts`](support/mail.ts)
+documents, `MAILPIT_URL` (the stack's Mailpit API, required by the mail cases) and `MAIL_TIMEOUT_MS`.
+The feedback cases run the SNS fixture ([`support/sns-fixture.ts`](support/sns-fixture.ts)):
+`SNS_FIXTURE_HOST` (default `sns-fixture`), `SNS_FIXTURE_PORT` (default `8444`), `SNS_FIXTURE_BIND`
+and `SNS_FIXTURE_CERTS`. The stack must reach the worker by that name and trust the fixture's
+test-only CA, and its platform settings must list the fixture (`net.egress.allowed-hosts`,
+`notify.feedback.ses.cert-hosts`, `notify.feedback.ses.cert-subjects`): spec p5/13 Annex B has the
+Phase 5 test overlays and `fixtures.sh` (`KN_PHASE=5`) do that, and the implementer adds the
+certificates.
+
 The browser cases read, as [`support/browser.ts`](support/browser.ts) documents, `UI_BASE_URL`,
 `UI_TENANT_SLUG`, `UI_USERNAME` and `UI_PASSWORD` (the `API_TOKEN` user) and `UI_SECURE_ORIGINS`,
 and take `test` from `support/browser.ts`, whose context registers every authentication secret it
@@ -71,6 +84,7 @@ run's retained output.
 
 ```bash
 cd acceptance/platform-modules && npm ci && KN_PHASE=5 KN_SLICES=p5/17 npx playwright test
+KN_PHASE=5 KN_SLICES=p5/13 MAILPIT_URL=http://localhost:8025 npx playwright test tests/suppression.spec.ts tests/ses-feedback.spec.ts
 npx playwright install chromium   # the CLI cases' sign-in browser
 KN_PHASE=5 KN_SLICES=p5/19 OIDC_ISSUER_BASE=http://localhost:8080/auth npx playwright test tests/cli.spec.ts
 npm run typecheck
@@ -85,6 +99,8 @@ reads this table as `kn-dev:acceptance/platform-modules/<test>`.
 | Test | Inventory rows |
 |---|---|
 | `tests/observability.spec.ts` | `observability.request-log`, `observability.log-viewer`, `observability.platform-telemetry` |
+| `tests/suppression.spec.ts` | `notify.suppression-unsubscribe` |
+| `tests/ses-feedback.spec.ts` | `notify.ses-feedback`, `notify.suppression-unsubscribe` |
 | `tests/cli.spec.ts` | `cli.auth-profiles`, `cli.distribution` |
 | `tests/tenant-relay.spec.ts` | `notify.tenant-email-settings` |
 | `tests/tenant-relay-ui.spec.ts` | `notify.tenant-email-settings` |
