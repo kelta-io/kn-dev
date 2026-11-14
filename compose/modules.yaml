@@ -1,0 +1,161 @@
+# The module services beside the Phase 4 test stacks (spec p4/12 C25, p4/15 C4, C7). One
+# definition, which the Phase 4 test overlays include: compose.p4.test.yaml (all-in-one) and
+# compose.split.p4.test.yaml (split). TEST ONLY: no dev stack includes this file, and only it sets
+# KN_BILLING_STRIPE_INSECURE_HTTP or names stripe-mock (kn/tests/compose.rs).
+#
+# On a local Phase 4 test stack every service here is in a compose profile, so the stack starts
+# them only when asked. The gate overlays (compose.p4.gate.yaml, compose.split.p4.gate.yaml) run
+# them by digest, from distribution.yaml's KN_*_IMAGE variables, and start all but the kit with
+# `up`:
+#
+#   GH_TOKEN=$(gh auth token) docker compose -f compose.yaml -f compose.test.yaml \
+#     -f compose.p2.yaml -f compose.p3.test.yaml -f compose.p4.test.yaml \
+#     --profile modules up --build --wait
+#
+# Profile `modules`, the services the stack installs (acceptance/modules):
+#
+#   stripe-mock      Stripe's official API mock, HTTP on 12111, on the stack's network only and
+#                    never published. Only kn-billing calls it: the platform never does. It is
+#                    stateless and sends no webhook, so the cases sign Stripe events themselves
+#                    (acceptance/modules/support/billing.ts).
+#   kn-billing       Built from its repo's git context, as kn-shell is (the same GH_TOKEN:
+#                    BuildKit's GIT_AUTH_TOKEN for the context, `github_token` for its kn-sdk-rust
+#                    dependency), at distribution.yaml's tag. Healthy once kn-module's probe
+#                    listener answers `/readyz` (port 8081, never published). Its own address is
+#                    http://localhost:${KN_DEV_BILLING_PORT:-8091}: the cases read it as
+#                    KN_BILLING_URL, the upstream of the module fixture's proxy.
+#   kn-module-stub   kn-sdk-rust's conformance stub (spec p4/10 C33, C34), built from kn-sdk-rust's
+#                    git context at the SDK tag every service builds with. Its own address is
+#                    http://localhost:${KN_DEV_STUB_PORT:-8092}: the cases read it as
+#                    CONFORMANCE_STUB_URL. Its image is distroless (no shell, no wget), so it has no
+#                    healthcheck: acceptance/gate/fixtures.sh waits for its `/readyz` (spec p4/15 C8).
+#
+# How the stack reaches a module service: through the module fixture's proxy (spec p4/10 C35), at
+# /kn-billing and /conformance-stub, so core trusts no new CA, name or egress entry.
+# KN_MODULE_BASE_URL is that proxied base.
+#
+# How a module service reaches the stack: it verifies calls against the platform's module issuer,
+# `{platform.public-base-url}/api/modules`, and fetches the JWKS and calls the API at the edge's
+# address on the stack's network (spec p4/10 C4: the overrides may be `http` because the issuer
+# is). The defaults are the all-in-one stack's; compose.split.p4.gate.yaml sets the split values
+# in the gate. A local split stack sets, before `up`:
+#
+#   KN_DEV_MODULES_PLATFORM_ORIGIN=http://app.localhost:${KN_DEV_HTTP_PORT:-8080}
+#   KN_DEV_MODULES_EDGE_URL=http://kn-edge:8080
+#
+# Profile `conformance`, the conformance probe's modules (spec p4/15 C7,
+# acceptance/modules/conformance.sh): a second stub and a second kn-billing, each trusting the
+# conformance kit as its issuer, as kn-dev's module-conformance.yml starts a module. The kit plays
+# the platform: it signs every call with keys it makes per run, so a module the stack installed
+# (whose issuer is the stack's) cannot be its target. These two never reach the stack, Stripe or
+# stripe-mock (KN_BILLING_STRIPE_API_BASE names no host that resolves, as kn-billing's own CI
+# does). They are not ready until a kit run serves their issuer's keys, so neither has a
+# healthcheck.
+#
+# Profile `kit`, the conformance kit (kn-sdk-rust's `kn-conformance`): only `docker compose run
+# --rm --use-aliases kn-conformance run …` starts it, one run per target, as `kn-conformance` on
+# the stack's network. `up` never starts it, even in the gate.
+#
+# These are compose variables, never read by a kn binary. KN_BILLING_STRIPE_INSECURE_HTTP lets
+# kn-billing call stripe-mock over plain HTTP; it logs a warning at startup and no install sets it.
+x-kn-phase: 4
+
+x-billing-build: &billing-build
+  context: https://github.com/kelta-io/kn-billing.git#${KN_DEV_BILLING_REF:-v0.2.0}
+  secrets: [github_token, GIT_AUTH_TOKEN]
+x-stub-build: &stub-build
+  context: https://github.com/kelta-io/kn-sdk-rust.git#${KN_DEV_SDK_REF:-v0.37.2}
+  dockerfile: crates/kn-module-stub/Dockerfile
+  secrets: [github_token, GIT_AUTH_TOKEN]
+# The kit's issuer, as the conformance modules trust it: the kit serves its JWKS below it.
+x-kit-issuer: &kit-issuer http://kn-conformance:9000/api/modules
+# The base URL the conformance modules declare: a name the kit's calls carry, never resolved.
+x-kit-base: &kit-base https://module.conformance.test
+
+services:
+  stripe-mock:
+    # stripe-mock 0.206.0, by digest: distribution.yaml's `infrastructure` pins the same image.
+    image: stripe/stripe-mock@sha256:aeb96b83e87a893d2ac005e363ac01ffa6e59a5ad85b49c155dfc9129de02e78
+    profiles: [modules]
+
+  kn-billing:
+    image: kelta-next/kn-billing:dev
+    profiles: [modules]
+    build: *billing-build
+    environment:
+      KN_MODULE_BASE_URL: https://module-fixture:8443/kn-billing
+      KN_MODULE_ISSUER: ${KN_DEV_MODULES_PLATFORM_ORIGIN:-http://localhost:${KN_DEV_HTTP_PORT:-8080}}/api/modules
+      KN_MODULE_JWKS_URL: ${KN_DEV_MODULES_EDGE_URL:-http://kn:8080}/api/modules/.well-known/jwks.json
+      KN_MODULE_API_BASE: ${KN_DEV_MODULES_EDGE_URL:-http://kn:8080}
+      KN_BILLING_STRIPE_API_BASE: http://stripe-mock:12111
+      # TEST ONLY: plain HTTP to stripe-mock (spec p4/12 C24).
+      KN_BILLING_STRIPE_INSECURE_HTTP: "true"
+      KN_BILLING_STATE_DIR: /var/lib/kn-billing
+    volumes:
+      - kn-billing-state:/var/lib/kn-billing
+    ports:
+      - 127.0.0.1:${KN_DEV_BILLING_PORT:-8091}:8080
+    healthcheck:
+      # kn-module's probe listener (KN_MODULE_PROBE_LISTEN, default port 8081); the image carries
+      # busybox wget, as the kn image does.
+      test: [CMD, /usr/bin/wget, -q, -T, "2", -O, /dev/null, http://127.0.0.1:8081/readyz]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    depends_on:
+      stripe-mock:
+        condition: service_started
+
+  kn-module-stub:
+    image: kelta-next/kn-module-stub:dev
+    profiles: [modules]
+    build: *stub-build
+    environment:
+      KN_MODULE_BASE_URL: https://module-fixture:8443/conformance-stub
+      KN_MODULE_ISSUER: ${KN_DEV_MODULES_PLATFORM_ORIGIN:-http://localhost:${KN_DEV_HTTP_PORT:-8080}}/api/modules
+      KN_MODULE_JWKS_URL: ${KN_DEV_MODULES_EDGE_URL:-http://kn:8080}/api/modules/.well-known/jwks.json
+      KN_MODULE_API_BASE: ${KN_DEV_MODULES_EDGE_URL:-http://kn:8080}
+    volumes:
+      - kn-module-stub-state:/var/lib/kn-module-stub
+    ports:
+      - 127.0.0.1:${KN_DEV_STUB_PORT:-8092}:8080
+
+  kn-module-stub-conformance:
+    image: kelta-next/kn-module-stub:dev
+    profiles: [conformance]
+    build: *stub-build
+    environment:
+      KN_MODULE_BASE_URL: *kit-base
+      KN_MODULE_ISSUER: *kit-issuer
+    volumes:
+      - kn-module-stub-conformance-state:/var/lib/kn-module-stub
+
+  kn-billing-conformance:
+    image: kelta-next/kn-billing:dev
+    profiles: [conformance]
+    build: *billing-build
+    environment:
+      KN_MODULE_BASE_URL: *kit-base
+      KN_MODULE_ISSUER: *kit-issuer
+      # No conformance check reaches Stripe, and this name does not resolve if one did.
+      KN_BILLING_STRIPE_API_BASE: https://stripe.invalid
+      KN_BILLING_STATE_DIR: /var/lib/kn-billing
+    volumes:
+      - kn-billing-conformance-state:/var/lib/kn-billing
+    healthcheck:
+      disable: true
+
+  kn-conformance:
+    image: kelta-next/kn-conformance:dev
+    profiles: [kit]
+    build:
+      context: https://github.com/kelta-io/kn-sdk-rust.git#${KN_DEV_SDK_REF:-v0.37.2}
+      dockerfile: crates/kn-conformance/Dockerfile
+      secrets: [github_token, GIT_AUTH_TOKEN]
+
+volumes:
+  # kn-module's install stores (spec p4/10 C21, p4/12 C22).
+  kn-billing-state:
+  kn-module-stub-state:
+  kn-module-stub-conformance-state:
+  kn-billing-conformance-state:

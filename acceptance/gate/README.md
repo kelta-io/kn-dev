@@ -394,18 +394,25 @@ measured Phase 3 run fit them (→ spec p3/16 §9, Budgets).
 ### The Phase 4 list (P4.15)
 
 [`p4.yaml`](p4.yaml) is Phase 4's cumulative list (spec p4/15 C1): every entry of `p3.yaml` in its
-order, counted at `KN_PHASE=4`, then `kn-modules` (`acceptance/modules`, every case). Phase 3 closed
+order, counted at `KN_PHASE=4`, then `kn-modules` (`acceptance/modules`, every case) and
+`kn-conformance` (`acceptance/modules/conformance.sh`, the kit against each module target, C7). Phase 3 closed
 without a passing gate run, so this list is the first passing proof of its cases too. A slice that
 adds or removes a Phase 4 case moves `kn-modules`' count in its own PR. `kn-modules`' variables
 (`env.sh`): tenant A's admin (no platform-admin grant), member, tenant B and the platform admin;
 `OIDC_ISSUER` and `CORS_ORIGIN`; the shell sign-ins `UI_*`, `UI_MEMBER_*` and `UI_PLATFORM_*` with
 `UI_SECURE_ORIGINS=1`; `MODULE_FIXTURE_ORIGIN=https://module-fixture:8443`;
-`CONFORMANCE_STUB_URL=http://kn-module-stub:8080`; and `probe_common`. From phase 4 `gate.sh`
+`CONFORMANCE_STUB_URL=http://kn-module-stub:8080`; `KN_BILLING_URL=http://kn-billing:8080`;
+`PORTAL_TOKEN`; and `probe_common`. `kn-conformance`'s: `COMPOSE` (the gate's, through which it runs
+the kit) and `REGISTER_SECRET`, no fixture user; its count is the sum of the targets' expected
+passes (`acceptance/modules/conformance/*.json`). From phase 4 `gate.sh`
 starts the runner container with `--network-alias module-fixture`, so core fetches from the
 fixture the suite's worker runs, and `--add-host module-ui.localhost:127.0.0.1`. It also hands
 `compose/test-ca-bundle.test-only.pem` to compose and the runner as `KN_GATE_TEST_CA_BUNDLE`, which
-the Phase 4 gate overlays read. The module services, the conformance probes and the budgets'
-measurement are still to come (spec p4/15 §10).
+the Phase 4 gate overlays read. The gate stacks run the module services by digest, and
+`fixtures.sh` with `KN_PHASE=4` first waits for their `/readyz` (`KN_GATE_MODULE_READY`, default
+`kn-module-stub` and `kn-billing` on port 8081; `KN_GATE_MODULE_READY_SECONDS`, default 120), then,
+after `stack-origin.sh`, fails unless `edge.isolated-ui.origin` is `module-ui.localhost` on the
+origin's scheme and port (C8).
 
 ### Phase-aware stack resolution
 

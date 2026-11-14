@@ -548,6 +548,86 @@ class PinTest(unittest.TestCase):
         self.assertIn(f"infrastructure.github-stand-in: the compose files run {STAND_IN}, the file pins nothing",
                       d.check(written, self.sources, self.repo.root, log=lambda _: None))
 
+    def modules(self) -> None:
+        """Phase 4 (spec p4/15 C4, C5): kn-billing v6.0.0 with an image, built on kn-sdk-rust v1, and
+        kn-sdk-rust's two images at v1's commit."""
+        self.repo.add({
+            **PHASE_FILES,
+            "compose/modules.yaml": textwrap.dedent(
+                f"""\
+                x-kn-phase: 4
+                services:
+                  stripe-mock:
+                    image: stripe/stripe-mock@sha256:{"6" * 64}
+                  kn-billing:
+                    image: kelta-next/kn-billing:dev
+                    build:
+                      context: https://github.com/kelta-io/kn-billing.git#${{KN_DEV_BILLING_REF:-v6.0.0}}
+                  kn-module-stub:
+                    image: kelta-next/kn-module-stub:dev
+                    build:
+                      context: https://github.com/kelta-io/kn-sdk-rust.git#${{KN_DEV_SDK_REF:-v1}}
+                """
+            ),
+            "compose.p4.test.yaml": "x-kn-phase: 4\ninclude: [compose/modules.yaml]\nservices: {}\n",
+            "compose.p4.gate.yaml": textwrap.dedent(
+                """\
+                x-kn-phase: 4
+                services:
+                  kn-billing:
+                    image: ${KN_BILLING_IMAGE:?run distribution.py env}
+                  kn-module-stub:
+                    image: ${KN_MODULE_STUB_IMAGE:?run distribution.py env}
+                  kn-conformance:
+                    image: ${KN_CONFORMANCE_IMAGE:?run distribution.py env}
+                """
+            ),
+        })
+        self.notify()
+        self.sources.tags[("kelta-io/kn-billing", "v6.0.0")] = C["j"]
+        self.sources.trees[("kelta-io/kn-billing", C["j"])] = {"Cargo.toml": cargo(("kn-module", "kn-sdk-rust", "v1"))}
+        self.sources.images[("ghcr.io/kelta-io/kn-billing", C["j"])] = DIGEST["j"]
+        self.sources.images[("ghcr.io/kelta-io/kn-module-stub", C["e"])] = DIGEST["e"]
+        self.sources.images[("ghcr.io/kelta-io/kn-conformance", C["e"])] = DIGEST["f"]
+
+    def test_pin_phase_4_takes_kn_billing_and_the_sdk_images(self) -> None:
+        # Spec p4/15 C5: kn-billing by its compose build context's tag; the stub and the kit as
+        # kn-sdk-rust's images at the SDK tag kn builds with; stripe-mock as infrastructure.
+        self.modules()
+        pinned = d.pin(copy.deepcopy(self.data), {}, self.sources, self.repo.root, log=lambda _: None, phase=4,
+                       node_sdk={"runId": 7, "artifactId": 70})
+        self.assertEqual(list(pinned["services"]), [
+            "kn", "kn-billing", "kn-conformance", "kn-core", "kn-edge", "kn-identity", "kn-module-stub", "kn-notify", "kn-shell"])
+        self.assertEqual(pinned["services"]["kn-billing"], {
+            "repo": "kelta-io/kn-billing", "tag": "v6.0.0", "commit": C["j"], "image": f"ghcr.io/kelta-io/kn-billing@{DIGEST['j']}"})
+        self.assertEqual(pinned["services"]["kn-module-stub"], {
+            "repo": "kelta-io/kn-sdk-rust", "tag": "v1", "commit": C["e"], "image": f"ghcr.io/kelta-io/kn-module-stub@{DIGEST['e']}"})
+        self.assertEqual(pinned["services"]["kn-conformance"], {
+            "repo": "kelta-io/kn-sdk-rust", "tag": "v1", "commit": C["e"], "image": f"ghcr.io/kelta-io/kn-conformance@{DIGEST['f']}"})
+        # kn-sdk-rust stays a library: the images are its, not a service other services link.
+        self.assertEqual(pinned["libraries"]["kn-sdk-rust"], self.data["libraries"]["kn-sdk-rust"])
+        self.assertEqual(pinned["infrastructure"]["stripe-mock"], "stripe/stripe-mock@sha256:" + "6" * 64)
+        written = d.yaml.safe_load(d.dump(pinned))
+        self.assertEqual(d.check(written, self.sources, self.repo.root, log=lambda _: None), [])
+        self.assertIn("export KN_MODULE_STUB_IMAGE=ghcr.io/kelta-io/kn-module-stub@" + DIGEST["e"], d.env_lines(written))
+
+    def test_the_stub_and_the_kit_match_the_pinned_kn_sdk_rust_tag(self) -> None:
+        # Spec p4/15 C5: a stub or kit of another kn-sdk-rust tag than the services build with fails.
+        self.modules()
+        pinned = d.pin(copy.deepcopy(self.data), {}, self.sources, self.repo.root, log=lambda _: None, phase=4,
+                       node_sdk={"runId": 7, "artifactId": 70})
+        self.sources.tags[("kelta-io/kn-sdk-rust", "v0")] = C["i"]
+        self.sources.images[("ghcr.io/kelta-io/kn-conformance", C["i"])] = DIGEST["i"]
+        older = copy.deepcopy(pinned)
+        older["services"]["kn-conformance"].update(tag="v0", commit=C["i"], image=f"ghcr.io/kelta-io/kn-conformance@{DIGEST['i']}")
+        self.assertIn("services.kn-conformance: kelta-io/kn-sdk-rust v0, but the services build with v1: "
+                      "the kit must test the SDK the modules are built on",
+                      d.check(older, self.sources, self.repo.root, log=lambda _: None))
+        other = copy.deepcopy(pinned)
+        other["services"]["kn-module-stub"]["repo"] = "kelta-io/kn-module-stub"
+        self.assertTrue(any(p.startswith("services.kn-module-stub: an image of kelta-io/kn-sdk-rust")
+                            for p in d.check(other, self.sources, self.repo.root, log=lambda _: None)))
+
     def test_a_released_file_from_phase_2_names_its_node_sdk_artifact(self) -> None:
         # Spec p3/16 C5: the installed-package probe's archive is kn-sdk-web's Node candidate
         # artifact for the pinned kn-sdk-web commit; pin writes it, check requires it.

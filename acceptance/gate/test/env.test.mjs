@@ -395,10 +395,22 @@ describe("env.sh", () => {
     assert.equal(vars.UI_SECURE_ORIGINS, "1");
     assert.equal(vars.MODULE_FIXTURE_ORIGIN, "https://module-fixture:8443");
     assert.equal(vars.CONFORMANCE_STUB_URL, "http://kn-module-stub:8080");
+    assert.equal(vars.KN_BILLING_URL, "http://kn-billing:8080");
+    assert.ok(vars.PORTAL_TOKEN, "the billing portal case's PORTAL user");
     assert.equal(vars.COMPOSE, values.COMPOSE);
     assert.equal("KN_SLICES" in vars, false);
     assert.equal("MODULE_ISSUER" in vars, false, "its default is the gate's");
     for (const name of ["NATS_URL", "OIDC_CLIENT_ID", "TENANT_C_BASE_URL", "LIMITED_AUTHOR_TOKEN", "GIT_TENANT_TOKEN", "EDGE_URL", "GATE_A_PASSWORD"]) {
+      assert.equal(name in vars, false, name);
+    }
+  });
+
+  test("kn-conformance: the gate's compose command and the secret inventory, no fixture user (spec p4/15 C7)", async () => {
+    const { code, vars, stderr } = await envOf(split, ["kn-conformance", "conformance.sh"]);
+    assert.equal(code, 0, stderr);
+    assert.equal(vars.COMPOSE, values.COMPOSE);
+    assert.equal(vars.REGISTER_SECRET, path.join(GATE_DIR, "register-secret.mjs"));
+    for (const name of ["API_TOKEN", "PLATFORM_TOKEN", "PGPASSWORD", "ADMIN_PASSWORD", "GATE_A_PASSWORD"]) {
       assert.equal(name in vars, false, name);
     }
   });

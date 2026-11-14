@@ -84,6 +84,11 @@ SCHEMA = ROOT / "schemas" / "distribution.schema.json"
 DEFAULT_FILE = ROOT / "distribution.yaml"
 OWNER = "kelta-io"
 SELF_REPO = f"{OWNER}/kn-dev"
+# Spec p4/15 C5: images of a library, listed as services by tag, commit and digest. They are not
+# deployables: the conformance stub and the conformance kit are kn-sdk-rust's (spec p4/10 C2), at
+# the kn-sdk-rust tag every service builds with, so the kit tests the SDK the modules are built on.
+SDK_REPO = f"{OWNER}/kn-sdk-rust"
+SDK_IMAGES = ("kn-conformance", "kn-module-stub")
 GIT_TIMEOUT = 300
 HTTP_TIMEOUT = 30
 # How far back `pin` looks on kn-dev's main for a commit with a `kn:<commit>` image.
@@ -793,7 +798,8 @@ def discover(services: dict[str, dict[str, Any]], sources: Sources, *, source_ca
         graph = inspect(services, sources)
         return Discovery(graph.libraries, graph.problems, bool(graph.problems))
     found = Discovery()
-    service_repos = {s["repo"]: (name, s) for name, s in services.items()}
+    # An SDK image is the library's: its repo stays a library, which sdk_image_problems compares.
+    service_repos = {s["repo"]: (name, s) for name, s in services.items() if name not in SDK_IMAGES}
     tags: dict[str, dict[str, list[str]]] = {}
     commits: dict[tuple[str, str], str | None] = {}
     visited: set[tuple[str, str, str]] = set()
@@ -835,7 +841,9 @@ def discover(services: dict[str, dict[str, Any]], sources: Sources, *, source_ca
             if commits[key]:
                 visit(dep.repo, commits[key], dep.ref, "")
 
-    for service in services.values():
+    for name, service in services.items():
+        if name in SDK_IMAGES:
+            continue
         visit(service["repo"], service["commit"], service.get("tag") or service["commit"][:12], service.get("path", ""))
     for repo in sorted(tags):
         if len(tags[repo]) > 1:
@@ -909,6 +917,7 @@ def check(data: dict[str, Any], sources: Sources, root: Path = ROOT, log=print) 
             "artifact for the installed-package probe: pin --node-artifact RUN_ID:ARTIFACT_ID"
         )
     problems += build_pin_problems(data, sources)
+    problems += sdk_image_problems(data)
     problems += catalog_problems(data, sources)
     problems += messages_problems(data, sources)
     problems += surface_problems(data, sources)
@@ -942,6 +951,27 @@ def build_pin_problems(data: dict[str, Any], sources: Sources) -> list[str]:
                 problems.append(
                     f"services.{name}: {prefix}/Cargo.lock locks {repo} {kind} {ref} at {locked}, the file has {tag or 'nothing'} at {want or 'nothing'}"
                 )
+    return problems
+
+
+def sdk_image_problems(data: dict[str, Any]) -> list[str]:
+    """Spec p4/15 C5: the conformance stub and kit are kn-sdk-rust's images, at the kn-sdk-rust tag
+    the services build with."""
+    problems = []
+    library = data["libraries"].get(SDK_REPO.split("/")[1])
+    for name in SDK_IMAGES:
+        service = data["services"].get(name)
+        if service is None:
+            continue
+        if service["repo"] != SDK_REPO:
+            problems.append(f"services.{name}: an image of {SDK_REPO}, not of {service['repo']}")
+        elif library is None:
+            problems.append(f"services.{name}: no service builds with {SDK_REPO}, so its tag has nothing to match")
+        elif (service.get("tag"), service["commit"]) != (library["tag"], library["commit"]):
+            problems.append(
+                f"services.{name}: {SDK_REPO} {service.get('tag')}, but the services build with {library['tag']}: "
+                "the kit must test the SDK the modules are built on"
+            )
     return problems
 
 
@@ -1131,6 +1161,8 @@ def phase_services(root: Path, phase: int, current: dict[str, Any] | None) -> di
             services[key] = dict(known[key])
         elif key == "kn":
             services[key] = {"repo": SELF_REPO, "path": "kn", "image": f"ghcr.io/{OWNER}/kn"}
+        elif key in SDK_IMAGES:
+            services[key] = {"repo": SDK_REPO, "tag": None, "image": f"ghcr.io/{OWNER}/{key}"}
         else:
             services[key] = {"repo": f"{OWNER}/{key}", "tag": None, "image": f"ghcr.io/{OWNER}/{key}"}
     return services

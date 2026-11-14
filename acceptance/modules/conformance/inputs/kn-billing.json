@@ -1,0 +1,100 @@
+{
+  "$schema": "https://schemas.kelta.io/kn-protocol/schemas/modules/conformance-fixtures.v1.schema.json",
+  "version": 1,
+  "settings": {
+    "success-path": "/m/kn-billing/account",
+    "cancel-path": "/m/kn-billing/plans",
+    "portal-return-path": "/m/kn-billing/account",
+    "webhook-tolerance-seconds": 300,
+    "ledger-retention-days": 90
+  },
+  "jobs": {
+    "maintenance": {
+      "parameters": {}
+    }
+  },
+  "ports": {
+    "kn-billing.entitlements": {
+      "resolve": {
+        "input": {
+          "user": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0b21"
+        }
+      }
+    }
+  },
+  "subscriptions": {
+    "plans": {
+      "event": {
+        "id": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0b30",
+        "type": "record.created",
+        "occurredAt": "2026-11-13T12:00:00Z",
+        "userId": null,
+        "record": {
+          "type": "kn_billing_plans",
+          "id": "019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0b31",
+          "attributes": {
+            "code": "free",
+            "name": "Free",
+            "kind": "default",
+            "active": true,
+            "sortOrder": 0
+          },
+          "references": {}
+        },
+        "change": "created",
+        "changedFields": [],
+        "previous": null,
+        "payloadOmitted": false
+      }
+    }
+  },
+  "routes": {
+    "checkout-sessions": {
+      "request": {
+        "method": "POST",
+        "headers": {
+          "Content-Type": "application/vnd.api+json"
+        },
+        "body": {
+          "text": "{\"data\":{\"type\":\"checkout-sessions\",\"attributes\":{\"plan\":\"019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0b31\"}}}"
+        }
+      }
+    },
+    "portal-sessions": {
+      "request": {
+        "method": "POST",
+        "headers": {
+          "Content-Type": "application/vnd.api+json"
+        },
+        "body": {
+          "text": "{\"data\":{\"type\":\"portal-sessions\"}}"
+        }
+      }
+    },
+    "stripe-webhook": {
+      "request": {
+        "method": "POST",
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "body": {
+          "text": "{\"id\":\"evt_conformancefixture0001\",\"object\":\"event\",\"type\":\"customer.subscription.updated\",\"created\":1800000000,\"livemode\":false,\"data\":{\"object\":{\"id\":\"sub_conformancefixture0001\",\"object\":\"subscription\",\"customer\":\"cus_conformancefixture0001\",\"status\":\"active\",\"cancel_at_period_end\":false,\"canceled_at\":null,\"current_period_end\":1802592000,\"items\":{\"data\":[{\"price\":{\"id\":\"price_conformancefixture0001\"}}]},\"metadata\":{\"knUserId\":\"019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0b21\",\"knPlanCode\":\"fixture\"}}}}"
+        }
+      },
+      "sign": {
+        "header": "Stripe-Signature",
+        "scheme": "stripe-v1",
+        "secret": "whsec_conformancefixturefiller",
+        "payload": "timestamp.body"
+      }
+    }
+  },
+  "credentials": {
+    "stripe": {
+      "secret": {
+        "secretKey": "sk_test_conformancefixturefiller",
+        "webhookSecret": "whsec_conformancefixturefiller"
+      }
+    }
+  }
+}

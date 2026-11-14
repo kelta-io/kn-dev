@@ -32,7 +32,10 @@
 # `github-stand-in:443` in net.egress.allowed-hosts, so kn-core reaches the GitHub stand-in. Phase
 # 4 (spec p4/01 C24): `module-fixture:8443` there too, so kn-core fetches module versions from the
 # module fixture (acceptance/modules/support/module-fixture.mjs), and modules.fetch.max-per-minute
-# 600 (C24 (4)), so the suite's fetches stay under the per-tenant rate.
+# 600 (C24 (4)), so the suite's fetches stay under the per-tenant rate. Before any fixture it waits
+# for the module services' readiness probes (spec p4/15 C8), so a missing service fails here and
+# not case by case; after stack-origin.sh it reads `edge.isolated-ui.origin` back (spec p4/14 C21)
+# and fails unless it is `module-ui.localhost` on the origin's scheme and port.
 #
 # Every password is random (16 bytes of /dev/urandom). The file is written once, at the end; a
 # failed step leaves no file and exits 1.
@@ -55,6 +58,11 @@
 #                          http://auth.app.localhost:8080 split).
 #   KN_GATE_PLATFORM_DIR   the acceptance/platform scripts (default ../platform next to this file).
 #   KN_GATE_SETTLE_SECONDS how long a settings write may take to reach kn-identity (default 30).
+#   KN_GATE_MODULE_READY   Phase 4: the module services' readiness URLs, space-separated (default
+#                          kn-module-stub's and kn-billing's /readyz on kn-module's probe port 8081,
+#                          as the runner reaches them on the stack's network).
+#   KN_GATE_MODULE_READY_SECONDS
+#                          how long they may take to answer 200 together (default 120).
 #   HTTP_TIMEOUT           seconds per request (default 30).
 #
 # Needs bash 4.4+, curl, jq, GNU coreutils; the acceptance/platform scripts it runs need openssl, docker
@@ -333,6 +341,30 @@ tenant_user() {
   claim "$A_ISSUER" "$user_id" "${prefix}_PASSWORD"
 }
 
+# --- 0. the module services (Phase 4) ----------------------------------------------------------
+
+# wait_ready <seconds> <url>…: every URL answers 200 before the deadline, else names the first
+# that does not and what it last answered.
+wait_ready() {
+  local deadline=$((SECONDS + $1)) url status
+  shift
+  for url in "$@"; do
+    while :; do
+      status="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 5 "$url" 2>/dev/null)" || status="no answer"
+      [[ "$status" != 200 ]] || break
+      ((SECONDS < deadline)) || die "$url is not ready (last answer: $status): is its module service up?"
+      sleep 2
+    done
+  done
+}
+if ((KN_PHASE >= 4)); then
+  read -r -a module_ready <<<"${KN_GATE_MODULE_READY-http://kn-module-stub:8081/readyz http://kn-billing:8081/readyz}"
+  ready_seconds="${KN_GATE_MODULE_READY_SECONDS:-120}"
+  [[ "$ready_seconds" =~ ^[0-9]+$ ]] || die "KN_GATE_MODULE_READY_SECONDS must be a number of seconds"
+  step "the module services' readiness: ${module_ready[*]}"
+  wait_ready "$ready_seconds" "${module_ready[@]}"
+fi
+
 # --- 1. the platform admin ---------------------------------------------------------------------
 
 step "first access: the platform admin"
@@ -344,7 +376,7 @@ PLATFORM_BASE="$ORIGIN/$PLATFORM_SLUG"
 
 step "the stack origin $ORIGIN in the SPA client"
 ADMIN_PASSWORD="$PLATFORM_PASSWORD" ADMIN_EMAIL="$PLATFORM_USERNAME" TENANT_SLUG="$PLATFORM_SLUG" \
-  STACK_ORIGIN="$ORIGIN" ISSUER="$PLATFORM_ISSUER" SETTLE_SECONDS="$SETTLE_SECONDS" \
+  STACK_ORIGIN="$ORIGIN" ISSUER="$PLATFORM_ISSUER" SETTLE_SECONDS="$SETTLE_SECONDS" KN_PHASE="$KN_PHASE" \
   "$KN_GATE_STACK_ORIGIN" >/dev/null 2>"$WORK/stack-origin.err" \
   || die "stack-origin.sh: $(tail -n 1 "$WORK/stack-origin.err")"
 
@@ -387,6 +419,15 @@ if ((KN_PHASE >= 3)); then
   allow_egress_host "$GITHUB_STAND_IN_HOST"
 fi
 if ((KN_PHASE >= 4)); then
+  # stack-origin.sh set it (spec p4/14 C21), or left isolated module UI off on a stack without the
+  # setting: the gate needs it on.
+  [[ "$ORIGIN" =~ ^(https?)://[^/:]+(:[0-9]+)?$ ]] || die "the origin $ORIGIN has no scheme and port to share"
+  isolated_origin="${BASH_REMATCH[1]}://module-ui.localhost${BASH_REMATCH[2]}"
+  step "edge.isolated-ui.origin is $isolated_origin"
+  status="$(api platform "$WORK/isolated" GET "$PLATFORM_BASE" /api/admin/settings/edge.isolated-ui.origin)"
+  [[ "$status" == 200 ]] || die "GET edge.isolated-ui.origin answered $status $(errors_of "$WORK/isolated")"
+  jq -e --arg o "$isolated_origin" '.data.attributes.value == $o' "$WORK/isolated" >/dev/null \
+    || die "edge.isolated-ui.origin is $(jq -c '.data.attributes.value' "$WORK/isolated" | head -c 200), not \"$isolated_origin\" (stack-origin.sh with KN_PHASE=4)"
   allow_egress_host "$MODULE_FIXTURE_HOST"
   # Spec p4/01 C24 (4): acceptance/modules fetches about 45 versions as one tenant in under a
   # minute, past the seeded 30 a minute. Its rate case sets that tenant's own value to 1.

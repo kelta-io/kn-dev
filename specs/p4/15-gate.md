@@ -4,7 +4,11 @@
 > Drafted 2026-11-13. Built with this spec: the list `acceptance/gate/p4.yaml` (C1, every case the
 > suites list today), `env.sh`'s `kn-modules` mapping (C2), the runner container's module-fixture
 > alias, isolated-origin host and CA bundle by content, and the runner image's `acceptance/modules`
-> install (C3). The rest waits for the slices it runs (→ §10).
+> install (C3). Built 2026-11-14 (§9): the module services in the test and gate stacks (C4), their
+> pinned images and the SDK-version check (C5), the conformance probe against the stub, its
+> wasm-only version and kn-billing (C7, as built: a kit run per target), and the fixtures' readiness
+> wait (C8). kn-notify's `KN_NOTIFY_MODULE_CALL_JWKS_URL` (C6) is in kelta-io/kn-notify#62; its
+> conformance target follows its release. The rest waits for the pin and the gate run (→ §10).
 > **A security slice** (reviewer bot, 2026-11-13): C6 moves where a gate-only kn-notify replica gets
 > its module-call trust, and the Phase 4 test stacks' CA bundle and the module fixture's CA decide
 > what core's outbound TLS accepts, as `github-stand-in/certs/` does. This PR adds
@@ -209,6 +213,56 @@ pairs passing, merged into `reports/p4-gate.json`. Its tooling has these tests.
   - `gate.sh` gives the runner the alias, the host and the CA bundle from phase 4.
   - The runner image installs `acceptance/modules`.
 
+- **2026-11-14, the wiring (C4, C5, C7, C8; slice 15 implementer):**
+  - `compose/kn-billing.yaml` is now `compose/modules.yaml`: profile `modules` (`stripe-mock`,
+    `kn-billing`, `kn-module-stub`), profile `conformance` (`kn-module-stub-conformance`,
+    `kn-billing-conformance`, each trusting the kit's issuer `http://kn-conformance:9000/api/modules`
+    and naming no stack service) and profile `kit` (`kn-conformance`). Local builds default to the
+    released tags (kn-billing `v0.2.0`, kn-sdk-rust `v0.37.2`). The installed modules' issuer and
+    edge are compose variables (`KN_DEV_MODULES_PLATFORM_ORIGIN`, `KN_DEV_MODULES_EDGE_URL`) with
+    the all-in-one defaults; `compose.split.p4.gate.yaml` sets the split values.
+  - Both Phase 4 gate overlays run every module service by `KN_BILLING_IMAGE`,
+    `KN_MODULE_STUB_IMAGE` and `KN_CONFORMANCE_IMAGE`, reset builds, build secrets and ports, and
+    clear every profile but the kit's; the installed modules start once the edge is healthy.
+  - `distribution.py`: the stub and the kit are services of kn-sdk-rust whose tag is the pinned
+    `kn-sdk-rust` library's (`sdk_image_problems` in `check`). `pin --phase 4` discovers them and
+    kn-billing from the compose image variables, so the pin follows this wiring.
+  - **As built, C7: a kit run per target, not `kn-conformance serve`.** kn-sdk-rust is frozen at
+    v0.37.2, whose kit has `run` and `version` only and makes its keys per run. So
+    `conformance.sh` runs `docker compose run --rm --no-deps -T --use-aliases kn-conformance run …`
+    per target (project-scoped, on the stack's network as `kn-conformance`), against a twin of
+    each module started to trust the kit; the installed modules trust the stack's issuer and cannot
+    be a target. Input fixtures reach the kit on stdin (`--fixtures /dev/stdin`): its image has no
+    shell and the daemon cannot see the checkout. Their secret strings are registered in the run's
+    secret inventory before the first run. The kit's keys are never written, so there is nothing
+    of the kit's to register. `env.sh` maps `kn-conformance` to `COMPOSE` and `REGISTER_SECRET`
+    only: no target needs a tenant.
+  - Targets and counts: `conformance-stub` 54 (skips `version.ui`, `version.wasm-components`),
+    `conformance-stub-wasm` 4 (no base URL, no fixtures), `kn-billing` 48 (the outcomes of
+    kn-billing's own CI conformance run at `v0.2.0`). `p4.yaml`'s `kn-conformance` entry counts
+    106. Each target runs under 180 s (`RUN_TIMEOUT`), so three fit the probe's 600 s.
+  - **As built, C6: the kn-notify target is split only, and follows its release.** In the
+    all-in-one stack core's internal API listens on `kn`'s loopback, so a separate kn-notify cannot
+    read its settings or tenants. kn-notify's migrations also need core's tables (`public.tenant`,
+    `public.platform_user`, `public.module_version`), so the replica's own database needs core's
+    schema and tenant A's rows. kn-notify reads the override from kelta-io/kn-notify#62 (the JWKS
+    is already fetched lazily, on an unknown `kid`); the replica and its target land in a
+    follow-up kn-dev PR on the kn-notify release.
+  - `fixtures.sh` with `KN_PHASE >= 4` waits for `KN_GATE_MODULE_READY` (default the stub's and
+    kn-billing's `/readyz` on 8081; the stub's image is distroless and has no healthcheck) before
+    the first fixture, and after `stack-origin.sh` (now passed `KN_PHASE`) fails unless
+    `edge.isolated-ui.origin` reads back as `module-ui.localhost` on the origin's scheme and port.
+  - `env.sh kn-modules` also exports `KN_BILLING_URL=http://kn-billing:8080` and `PORTAL_TOKEN`.
+  - Tests, against §6's names: C7 `acceptance/gate/test/conformance.test.mjs` (13 cases); C8
+    `fixtures.test.mjs › fixtures.sh with KN_PHASE=4` (3 cases); C5
+    `test_distribution.py › test_pin_phase_4_takes_kn_billing_and_the_sdk_images`,
+    `› test_the_stub_and_the_kit_match_the_pinned_kn_sdk_rust_tag`; C4
+    `kn/tests/compose.rs › only_the_p4_test_overlays_run_the_module_services` (test overlays only,
+    profiles, loopback ports, the twins name no stack service) and
+    `› the_phase_four_gate_overlays_reset_the_fixture_name_and_pass_the_bundle_by_content` (no gate
+    port, pinned images, nothing built). No compose file sets a Stripe key: kn-billing's comes from
+    the credential the cases create. C6's compose assertions land with the replica.
+
 - **The reviewer bot** (2026-11-13, on kelta-io/kn-dev#544): 2 blockers, 4 major and 5 minor,
   all taken.
 
@@ -233,14 +287,14 @@ The gate cannot pass before all of them are done.
 
 | Item | Needs | Who |
 |---|---|---|
-| `compose/modules.yaml` with `kn-module-stub` and its overlay values, C4 | the stub image (slice 10) | slice 15 implementer |
-| `kn-billing` and `stripe-mock` in `compose/modules.yaml`, C4; `KN_BILLING_IMAGE`, C5 | kn-billing released (slice 12) | slice 15 implementer |
-| The stub and kit as services by tag, and the SDK-version check, C5 | kn-sdk-rust's two image jobs (slice 10) | slice 15 implementer |
-| `KN_NOTIFY_MODULE_CALL_JWKS_URL` (fetched lazily), `kn-notify-conformance` with its own database, NATS and no relay, C6 | kn-notify on module v2 (slice 07) | slice 15 implementer (kn-notify PR, then kn-dev) |
-| `conformance.sh`, its fixtures files, the `kn-conformance` list entry and its count, `env.sh`'s mapping, C7 | `kn-conformance` (slice 10), kn-billing's fixtures (slice 12) | slice 15 implementer |
-| `edge.isolated-ui.origin` in `fixtures.sh` and `stack-origin.sh`, C8 | slice 14 | slice 14 (its C21, tested in `scripts/stack-origin_test.sh`); slice 15 adds the readiness wait |
+| ✅ `compose/modules.yaml` with `kn-module-stub` and its overlay values, C4 | the stub image (slice 10) | slice 15 implementer (2026-11-14) |
+| ✅ `kn-billing` and `stripe-mock` in `compose/modules.yaml`, C4; `KN_BILLING_IMAGE`, C5 | kn-billing released (slice 12) | slice 15 implementer (2026-11-14) |
+| ✅ The stub and kit as services by tag, and the SDK-version check, C5 | kn-sdk-rust's two image jobs (slice 10) | slice 15 implementer (2026-11-14) |
+| `KN_NOTIFY_MODULE_CALL_JWKS_URL` (fetched lazily): kelta-io/kn-notify#62. Then the kn-notify release, and on split only `kn-notify-conformance` with its own database (core's schema, tenant A's rows), NATS and no relay, its conformance target and count, C6 | kn-notify#62 merged and released | slice 15 implementer (kn-dev follow-up PR) |
+| ✅ `conformance.sh`, its fixtures files, the `kn-conformance` list entry and its count, `env.sh`'s mapping, C7 (stub, wasm-only stub, kn-billing) | `kn-conformance` (slice 10), kn-billing's fixtures (slice 12) | slice 15 implementer (2026-11-14) |
+| ✅ `edge.isolated-ui.origin` in `fixtures.sh` and `stack-origin.sh`, C8, and the readiness wait | slice 14 | slice 14 (its C21); slice 15 the wait and the read-back (2026-11-14) |
 | `KN_NATIVE_MODULE_URLS` and the `!override` without `KN_NOTIFY_INTERNAL_URL` in `compose.split.p4.yaml`, and its `kn/tests/compose.rs` assertion, C12 | slice 07's kn-core release | slice 07's kn-dev PR |
-| `kn-conformance serve` (one process holding its keys and serving its JWKS across targets), C7 | slice 10 | slice 10 (kn-sdk-rust), at this spec's request |
+| ~~`kn-conformance serve`~~, C7: not needed. kn-sdk-rust is frozen at v0.37.2; the probe runs the kit per target (§9) | — | — |
 | Count moves in `p4.yaml` | each slice that adds or removes a case (12, 13, and any re-key) | that slice's PR |
 | Manifest schema `2.0.0` and the re-vendor, C10 | slices 01–14 built | slice 15 implementer |
 | Fixes for the three Phase 3 defects (D6) | — | kn-sdk-rust/kn-edge (config backstop), kn-core (`rate_authority`), kn-shell (list filter) |

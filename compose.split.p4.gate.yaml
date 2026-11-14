@@ -12,6 +12,52 @@ services:
   kn-core:
     extra_hosts: !reset []
 
+  # The module services (compose/modules.yaml, spec p4/15 C4, C5, C7): distribution.yaml's images
+  # by digest, nothing built, no port published, and every one but the kit started by `up`.
+  stripe-mock:
+    profiles: !reset []
+  kn-billing:
+    image: ${KN_BILLING_IMAGE:?run `eval "$(python3 scripts/distribution.py env)"`}
+    build: !reset null
+    profiles: !reset []
+    ports: !reset []
+    environment:
+      KN_MODULE_ISSUER: http://app.localhost:${KN_DEV_HTTP_PORT:-8080}/api/modules
+      KN_MODULE_JWKS_URL: http://kn-edge:8080/api/modules/.well-known/jwks.json
+      KN_MODULE_API_BASE: http://kn-edge:8080
+    depends_on:
+      kn-edge:
+        condition: service_healthy
+  kn-module-stub:
+    image: ${KN_MODULE_STUB_IMAGE:?run `eval "$(python3 scripts/distribution.py env)"`}
+    build: !reset null
+    profiles: !reset []
+    ports: !reset []
+    environment:
+      KN_MODULE_ISSUER: http://app.localhost:${KN_DEV_HTTP_PORT:-8080}/api/modules
+      KN_MODULE_JWKS_URL: http://kn-edge:8080/api/modules/.well-known/jwks.json
+      KN_MODULE_API_BASE: http://kn-edge:8080
+    depends_on:
+      kn-edge:
+        condition: service_healthy
+  kn-module-stub-conformance:
+    image: ${KN_MODULE_STUB_IMAGE:?run `eval "$(python3 scripts/distribution.py env)"`}
+    build: !reset null
+    profiles: !reset []
+  kn-billing-conformance:
+    image: ${KN_BILLING_IMAGE:?run `eval "$(python3 scripts/distribution.py env)"`}
+    build: !reset null
+    profiles: !reset []
+  # The kit stays in its profile: conformance.sh runs it, one `compose run` per target.
+  kn-conformance:
+    image: ${KN_CONFORMANCE_IMAGE:?run `eval "$(python3 scripts/distribution.py env)"`}
+    build: !reset null
+
 configs:
   test-ca-bundle: !override
     environment: KN_GATE_TEST_CA_BUNDLE
+
+secrets:
+  # The module services' builds read these; the gate builds nothing.
+  github_token: !reset null
+  GIT_AUTH_TOKEN: !reset null

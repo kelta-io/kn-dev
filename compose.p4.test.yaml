@@ -27,8 +27,10 @@
 # fixture. A `kn` without slice p4/01 has no module versions to fetch.
 x-kn-phase: 4
 
-# kn-billing and stripe-mock, in the compose profile `billing` (spec p4/12 C25).
-include: [compose/kn-billing.yaml]
+# The module services (spec p4/12 C25, p4/15 C4): kn-billing, stripe-mock and the conformance stub
+# in the compose profile `modules`, the conformance probe's modules in `conformance`, the kit in
+# `kit` (compose/modules.yaml says how each starts).
+include: [compose/modules.yaml]
 
 services:
   kn:

@@ -264,30 +264,54 @@ docker compose -f compose.split.yaml -f compose.split.test.yaml -f compose.p2.ya
   isolated `Host`. No compose file changes. `scripts/test_stack_origin.py` runs the script against
   a fake issuer and settings API.
 - No other compose file names `module-fixture` or the bundle (`kn/tests/compose.rs`), except
-  `compose/kn-billing.yaml`, which names the fixture only as kn-billing's proxied base URL.
-- **kn-billing and `stripe-mock`** (spec p4/12 C25, `compose/kn-billing.yaml`, which both Phase 4
-  test overlays include): two services in the compose profile `billing`, so they start only with
-  `--profile billing`. `stripe-mock` (Stripe's API mock, by digest, `distribution.yaml`'s
-  `infrastructure`) listens on 12111 on the stack's network and publishes no port; only kn-billing
-  calls it. `kn-billing` is built from its repo's git context
-  (`KN_DEV_BILLING_REF`, default its first release `v0.1.0`; healthy once its probe listener
-  answers `/readyz` on 8081) with the same `GH_TOKEN` as
-  kn-shell, runs with `KN_BILLING_STRIPE_API_BASE=http://stripe-mock:12111` and the test-only
-  `KN_BILLING_STRIPE_INSECURE_HTTP=true`, keeps its install store on the volume
-  `kn-billing-state`, and publishes its own port on `127.0.0.1:${KN_DEV_BILLING_PORT:-8091}`: the
-  cases read that address as `KN_BILLING_URL`. The stack reaches it through the module fixture's
-  proxy at `/kn-billing` (`KN_MODULE_BASE_URL=https://module-fixture:8443/kn-billing`, spec p4/10
-  C35), so core trusts nothing new. kn-billing verifies calls against the issuer
-  `{platform.public-base-url}/api/modules` and reads the JWKS and the API at the edge on the
-  stack's network: the defaults are the all-in-one stack's (`http://localhost:8080`,
-  `http://kn:8080`), and the split stack sets
-  `KN_DEV_BILLING_PLATFORM_ORIGIN=http://app.localhost:8080` and
-  `KN_DEV_BILLING_EDGE_URL=http://kn-edge:8080` before `up` (compose variables, never read by a kn
-  binary). `compose.split.p4.test.yaml` declares the two build secrets, since the split stack
-  builds nothing else. Only this file sets `KN_BILLING_STRIPE_INSECURE_HTTP` or names
-  `stripe-mock` (`kn/tests/compose.rs › only_the_p4_test_overlays_run_stripe_mock_and_insecure_http`).
-  The gate does not run them yet: slice p4/15 adds kn-billing by `KN_BILLING_IMAGE` after its first
-  release.
+  `compose/modules.yaml`, which names the fixture only as the installed modules' proxied base URLs.
+- **The module services** (spec p4/12 C25, p4/15 C4, C7; `compose/modules.yaml`, which both
+  Phase 4 test overlays include), each in a compose profile, so a local stack starts them only
+  when asked:
+  - profile `modules`, the modules the stack installs (`--profile modules`):
+    - `stripe-mock` (Stripe's API mock, by digest, `distribution.yaml`'s `infrastructure`) listens
+      on 12111 on the stack's network and publishes no port; only kn-billing calls it.
+    - `kn-billing`, built from its repo's git context (`KN_DEV_BILLING_REF`, default `v0.2.0`;
+      healthy once its probe listener answers `/readyz` on 8081) with the same `GH_TOKEN` as
+      kn-shell. It runs with `KN_BILLING_STRIPE_API_BASE=http://stripe-mock:12111` and the
+      test-only `KN_BILLING_STRIPE_INSECURE_HTTP=true`, keeps its install store on the volume
+      `kn-billing-state`, and publishes its own port on `127.0.0.1:${KN_DEV_BILLING_PORT:-8091}`:
+      the cases read that address as `KN_BILLING_URL`.
+    - `kn-module-stub`, kn-sdk-rust's conformance stub (spec p4/10 C33, C34), built from
+      kn-sdk-rust's git context (`KN_DEV_SDK_REF`, default `v0.37.2`). Its own port is
+      `127.0.0.1:${KN_DEV_STUB_PORT:-8092}` (`CONFORMANCE_STUB_URL`). Its image is distroless, so it
+      has no healthcheck: `acceptance/gate/fixtures.sh` waits for its `/readyz` (spec p4/15 C8).
+
+    The stack reaches each through the module fixture's proxy (`KN_MODULE_BASE_URL`
+    `https://module-fixture:8443/kn-billing` and `/conformance-stub`, spec p4/10 C35), so core
+    trusts nothing new. Each verifies calls against the issuer
+    `{platform.public-base-url}/api/modules` and reads the JWKS and the API at the edge on the
+    stack's network: the defaults are the all-in-one stack's (`http://localhost:8080`,
+    `http://kn:8080`); a local split stack sets
+    `KN_DEV_MODULES_PLATFORM_ORIGIN=http://app.localhost:8080` and
+    `KN_DEV_MODULES_EDGE_URL=http://kn-edge:8080` before `up` (compose variables, never read by a
+    kn binary).
+  - profile `conformance`, the conformance probe's modules: `kn-module-stub-conformance` and
+    `kn-billing-conformance`, each trusting the kit's issuer `http://kn-conformance:9000/api/modules`
+    and naming no service of the stack (kn-billing's Stripe base is `https://stripe.invalid`). The
+    kit makes its keys per run, so a module the stack installed cannot be its target. Neither is
+    ready until a kit run serves its keys, so neither has a healthcheck.
+  - profile `kit`, `kn-conformance` (kn-sdk-rust's conformance kit): only
+    `docker compose run --rm --use-aliases kn-conformance run …` starts it, one run per target
+    (`acceptance/modules/conformance.sh`); `up` never does.
+
+  `compose.split.p4.test.yaml` declares the two build secrets, since the split stack builds
+  nothing else. Only this file sets `KN_BILLING_STRIPE_INSECURE_HTTP` or names `stripe-mock`, and
+  only it and the Phase 4 gate overlays define a module service
+  (`kn/tests/compose.rs › only_the_p4_test_overlays_run_the_module_services`).
+- **The module services in the gate** (spec p4/15 C4, C5): `compose.p4.gate.yaml` and
+  `compose.split.p4.gate.yaml` run them by `KN_BILLING_IMAGE`, `KN_MODULE_STUB_IMAGE` and
+  `KN_CONFORMANCE_IMAGE` (`distribution.yaml`; the stub and the kit come from kn-sdk-rust's image
+  jobs at the SDK tag every service builds with, which `distribution.py check` enforces), reset
+  their builds and the build secrets, publish no port, and clear the profiles of all but the kit,
+  so `up` starts them. The installed modules start once the edge is healthy; on split they use the
+  split origin's issuer and `kn-edge`. `kn/tests/compose.rs ›
+  the_phase_four_gate_overlays_reset_the_fixture_name_and_pass_the_bundle_by_content` pins both.
 
 ## Gate stacks (`compose.gate.yaml`, `compose.split.gate.yaml`)
 

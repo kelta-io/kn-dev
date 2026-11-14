@@ -34,7 +34,7 @@ const SEEDED_CLIENTS = [
 
 /** The stand-in stack: what fixtures.sh calls, with the state a test reads back. */
 function stack(log) {
-  const state = { settings: {}, writes: {}, users: {}, usernames: {}, claimed: {}, clients: new Set(SEEDED_CLIENTS.map((c) => c.clientId)), unauthenticated: 0 };
+  const state = { ready: {}, readyCalls: {}, settings: {}, writes: {}, users: {}, usernames: {}, claimed: {}, clients: new Set(SEEDED_CLIENTS.map((c) => c.clientId)), unauthenticated: 0 };
   let origin = "";
   let next = 0;
   const server = http.createServer((req, res) => {
@@ -49,6 +49,12 @@ function stack(log) {
       const bearer = /^Bearer \S+$/.test(req.headers.authorization ?? "");
       const p = url.pathname;
       let m;
+      // A module service's readiness probe (Phase 4), unauthenticated: answers 503 until state.ready[name] calls.
+      if (req.method === "GET" && (m = /^\/readyz\/([a-z-]+)$/.exec(p))) {
+        state.readyCalls[m[1]] = (state.readyCalls[m[1]] ?? 0) + 1;
+        const after = state.ready[m[1]];
+        return send(after !== undefined && state.readyCalls[m[1]] > after ? 200 : 503, "", "text/plain");
+      }
       if (req.method === "GET" && p === "/dev/api/me") {
         return send(bearer ? 200 : 401, { data: { type: "me", id: "platform-admin" } });
       }
@@ -77,6 +83,11 @@ function stack(log) {
       }
       if (req.method === "GET" && p === "/dev/api/admin/settings/identity.clients") {
         return send(200, { data: { type: "effective-settings", id: "identity.clients", attributes: { value: SEEDED_CLIENTS } } });
+      }
+      if (req.method === "GET" && p === "/dev/api/admin/settings/edge.isolated-ui.origin") {
+        // Set by stack-origin.sh with KN_PHASE=4 (the stub leaves it to the test).
+        if (!("edge.isolated-ui.origin" in state.settings)) return send(404, { errors: [{ code: "NOT_FOUND" }] });
+        return send(200, { data: { type: "effective-settings", id: "edge.isolated-ui.origin", attributes: { value: state.settings["edge.isolated-ui.origin"] } } });
       }
       if (req.method === "GET" && p === "/dev/api/admin/settings/net.egress.allowed-hosts") {
         // The effective value: the stored platform value, else the seeded default [].
@@ -392,5 +403,84 @@ describe("fixtures.sh with KN_PHASE=3", { skip: skipReason }, () => {
     assert.equal(result.stdout.includes(values.GATE_GIT_PASSWORD) || result.stderr.includes(values.GATE_GIT_PASSWORD), false);
     const captured = readFileSync(path.join(fake.dir, "gate.env.minted"), "utf8").split("\n");
     assert(captured.includes(values.GATE_GIT_PASSWORD));
+  });
+});
+
+describe("fixtures.sh with KN_PHASE=4", { skip: skipReason }, () => {
+  const fake = { stack: null, dir: "", log: "" };
+  let result;
+  let isolated;
+
+  const phaseEnv = (secrets, extra = {}) => ({
+    KN_PHASE: "4",
+    KN_GATE_TOPOLOGY: "split",
+    KN_GATE_ORIGIN: fake.stack.origin,
+    KN_GATE_ISSUER_BASE: `${fake.stack.origin}/auth`,
+    KN_GATE_COMPOSE: "docker compose -p kn-gate-p4-test -f compose.split.yaml",
+    KN_GATE_STACK_ORIGIN: path.join(STUBS, "stack-origin.sh"),
+    KN_GATE_PG_PASSWORD: "pg-dev-value-not-secret-here",
+    KN_GATE_PLATFORM_DIR: STUBS,
+    KN_GATE_SETTLE_SECONDS: "3",
+    KN_GATE_SECRETS: secrets,
+    KN_GATE_MODULE_READY: `${fake.stack.origin}/readyz/stub ${fake.stack.origin}/readyz/billing`,
+    KN_GATE_MODULE_READY_SECONDS: "20",
+    STUB_ISSUER_BASE: `${fake.stack.origin}/auth`,
+    STUB_LOG: fake.log,
+    ...extra,
+  });
+  const fresh = () => path.join(mkdtempSync(path.join(SHM, "kn-gate-fixtures-")), "gate.env");
+
+  before(async () => {
+    fake.dir = mkdtempSync(path.join(SHM, "kn-gate-fixtures-"));
+    fake.log = path.join(fake.dir, "stub.log");
+    writeFileSync(fake.log, "");
+    fake.stack = stack(fake.log);
+    await fake.stack.start();
+    isolated = `${new URL(fake.stack.origin).protocol}//module-ui.localhost:${new URL(fake.stack.origin).port}`;
+    // The stub stays unready for two probes, kn-billing for one: the wait outlasts both.
+    fake.stack.state.ready = { stub: 2, billing: 1 };
+    fake.stack.state.settings["edge.isolated-ui.origin"] = isolated;
+    result = await fixtures(phaseEnv(path.join(fake.dir, "gate.env")));
+  });
+
+  after(async () => {
+    await fake.stack.stop();
+    rmSync(fake.dir, { recursive: true, force: true });
+  });
+
+  test("phase 4 sets the isolated origin and waits for the module services (spec p4/15 C8)", () => {
+    assert.equal(result.code, 0, result.stderr);
+    assert.equal(fake.stack.state.readyCalls.stub, 3);
+    assert.equal(fake.stack.state.readyCalls.billing, 2);
+    const steps = result.stderr.trim().split("\n");
+    const wait = steps.findIndex((line) => line.startsWith("fixtures: the module services' readiness: "));
+    assert.ok(wait >= 0 && wait < steps.findIndex((line) => line === "fixtures: first access: the platform admin"), "the wait comes before any fixture");
+    assert.match(result.stderr, new RegExp(`^fixtures: edge\\.isolated-ui\\.origin is ${isolated.replace(/[.]/g, "\\.")}$`, "m"));
+    assert.ok(readFileSync(fake.log, "utf8").includes("stack-origin\tphase 4\n"), "stack-origin.sh runs with the phase");
+    assert.ok(fake.stack.state.settings["net.egress.allowed-hosts"].includes("module-fixture:8443"));
+  });
+
+  test("a module service that never answers fails fixtures and writes no file", async () => {
+    const secrets = fresh();
+    const failed = await fixtures(phaseEnv(secrets, { KN_GATE_MODULE_READY: `${fake.stack.origin}/readyz/missing`, KN_GATE_MODULE_READY_SECONDS: "1" }));
+    assert.equal(failed.code, 1);
+    assert.match(failed.stderr, /^fixtures: .*\/readyz\/missing is not ready \(last answer: 503\): is its module service up\?$/m);
+    assert.doesNotMatch(failed.stderr, /first access/);
+    assert.equal(readdirSync(path.dirname(secrets)).includes("gate.env"), false);
+    rmSync(path.dirname(secrets), { recursive: true, force: true });
+  });
+
+  test("an isolated origin that is missing or wrong fails fixtures", async () => {
+    for (const value of [undefined, "http://module-ui.localhost:1"]) {
+      if (value === undefined) delete fake.stack.state.settings["edge.isolated-ui.origin"];
+      else fake.stack.state.settings["edge.isolated-ui.origin"] = value;
+      const secrets = fresh();
+      const failed = await fixtures(phaseEnv(secrets, { KN_GATE_MODULE_READY: "" }));
+      assert.equal(failed.code, 1);
+      assert.match(failed.stderr, value === undefined ? /^fixtures: GET edge\.isolated-ui\.origin answered 404/m : /^fixtures: edge\.isolated-ui\.origin is "http:\/\/module-ui\.localhost:1", not "/m);
+      assert.equal(readdirSync(path.dirname(secrets)).includes("gate.env"), false);
+      rmSync(path.dirname(secrets), { recursive: true, force: true });
+    }
+    fake.stack.state.settings["edge.isolated-ui.origin"] = isolated;
   });
 });
