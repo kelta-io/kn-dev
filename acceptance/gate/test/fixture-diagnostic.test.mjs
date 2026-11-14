@@ -23,6 +23,20 @@ test('fixture failure exports only a closed stage, category and numeric HTTP fai
 });
 
 
+test('a refused claim exports its password rules as closed codes, never the page', () => {
+  const text = 'fixtures: first access: the platform admin\nidentity-first-access: the claim answered 400 "secret-canary" '
+    + '(Password must be at least 15 characters;Password must not contain your name or email;New passwords do not match.;secret-canary;): a used link';
+  const result = classifyFixtureFailure(text);
+  assert.deepEqual(result, {
+    kind: 'fixture-failure', stage: 'platform-first-access', category: 'claim-redemption', httpStatus: 400,
+    policy: ['min-length', 'personal-data', 'confirm-differs'],
+  });
+  assert(!JSON.stringify(result).includes('secret-canary'));
+  assert.equal(classifyFixtureFailure('the claim answered 400 "x" ()').policy, undefined);
+  // Only a claim refusal carries rules.
+  assert.equal(classifyFixtureFailure('Password is too common\ncould not sign in').policy, undefined);
+});
+
 test('nested private cause survives supervisor redaction without reflecting private fields', () => {
   const cause = classifyFixtureFailure('identity-first-access: no claim link at secret-canary\ncredential inventory incomplete');
   assert.equal(cause.category, 'claim-link');

@@ -62,9 +62,18 @@ try {
         });
         child.once("close", (exit, killed) => resolve([exit, killed]));
       });
-      if (code !== 0) {
-        reason = signal ? `signal ${signal}` : `exit ${code}`;
+      if (code !== 0 && (signal || code === null)) {
+        reason = signal ? `signal ${signal}` : "exit unknown";
         throw new Error("command failed");
+      }
+      if (code !== 0) {
+        // A command that exits on its own with a code still printed nothing unregistered: every
+        // supervised script registers a value before it prints or sends it, and a registration
+        // that fails closes the inventory itself. Its output stays scannable, so a failed fixture
+        // still leaves its log (kn-dev spec p4/15; gate run 43640217369).
+        complete();
+        process.stderr.write(`supervised: exit ${code}\n`);
+        process.exit(1);
       }
       reason = "capture";
       complete();

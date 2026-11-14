@@ -127,4 +127,29 @@ describe("scan-secrets.sh", () => {
       chmodSync(file, 0o600);
     }
   });
+
+  // A fixture failure writes no fixtures file; what the fixtures minted is still searched for, so
+  // the failure's log can leave (kn-dev spec p4/15, gate run 43640217369).
+  test("scans with the minted inventory alone when the fixtures failed before writing their file", async () => {
+    const failed = tempDir("kn-gate-scan-failed-");
+    const missing = path.join(failed, "gate.env");
+    const log = path.join(failed, "out");
+    mkdirSync(log);
+    writeFileSync(path.join(log, "fixtures.log"), "fixtures: first access: the platform admin\n");
+    try {
+      // No inventory at all: nothing may leave.
+      assert.equal((await scan({ KN_GATE_SECRETS: missing }, log)).code, 2);
+      writeFileSync(`${missing}.minted`, `${PASSWORD}\n`, { mode: 0o600 });
+      assert.deepEqual(await scan({ KN_GATE_SECRETS: missing }, log), { code: 0, stdout: "", stderr: "" });
+      writeFileSync(path.join(log, "leak.log"), `claim with ${PASSWORD}\n`);
+      const hit = await scan({ KN_GATE_SECRETS: missing }, log);
+      assert.equal(hit.code, 1);
+      assert.equal(hit.stdout, `secret-scan: a secret is in ${path.join(log, "leak.log")}\n`);
+      // A capture that did not complete still closes the scan.
+      writeFileSync(`${missing}.minted.incomplete`, "incomplete\n", { mode: 0o600 });
+      assert.equal((await scan({ KN_GATE_SECRETS: missing }, log)).code, 2);
+    } finally {
+      rmSync(failed, { recursive: true, force: true });
+    }
+  });
 });

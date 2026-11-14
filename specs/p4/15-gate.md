@@ -256,6 +256,18 @@ pairs passing, merged into `reports/p4-gate.json`. Its tooling has these tests.
     `up --wait` on the installed kn-billing's `/readyz` healthcheck, which now reads `/livez` too.
     After `stack-origin.sh` (now passed `KN_PHASE`), it fails unless
     `edge.isolated-ui.origin` reads back as `module-ui.localhost` on the origin's scheme and port.
+  - **As built: a fixture failure leaves its evidence** (gate run 43640217369, where split's
+    platform first access answered 400 and only a classification left the runner). A supervised
+    script that exits with a code no longer closes the run's secret inventory: every supervised
+    script registers a value before it prints or sends it, and a registration that fails closes
+    the inventory itself; a signal, a spawn failure or the supervisor's deadline still closes it.
+    When the fixtures failed before writing their file, `scan-secrets.sh` searches for what they
+    registered (`KN_GATE_SECRETS.minted`), so `fixtures.log` and the container logs are scanned
+    and kept (R24 holds: nothing unscanned leaves). `fixture-diagnostic.json` also names a refused
+    claim's password rules as closed codes (`min-length`, `max-length`, `dictionary`,
+    `personal-data`, `confirm-differs`). The fixture password (`Pw-` and 16 random bytes in
+    decimal, at least 19 characters) meets kn-core v0.56.0's seeded rules (15 to 128 characters,
+    the common-password list, personal data; no character classes).
   - `env.sh kn-modules` also exports `KN_BILLING_URL=http://kn-billing:8080` and `PORTAL_TOKEN`.
   - Tests, against §6's names: C7 `acceptance/gate/test/conformance.test.mjs` (13 cases); C8
     `fixtures.test.mjs › fixtures.sh with KN_PHASE=4` (3 cases); C5
