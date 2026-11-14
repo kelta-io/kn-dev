@@ -12,7 +12,7 @@ suite is in no gate list: slice p5/23 adds it to `acceptance/gate/p5.yaml`, so n
 
 | File | Spec |
 |---|---|
-| `tests/observability.spec.ts` | p5/17: the request log, the request detail and the logs; tenant isolation of every telemetry read; the backends' `503`; three browser cases (30 cases) |
+| `tests/observability.spec.ts` | p5/17: the request log, the request detail and the logs; tenant isolation of every telemetry read; the backends' `503`; four browser cases (35 cases) |
 
 ## Environment
 

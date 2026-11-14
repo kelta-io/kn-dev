@@ -7,7 +7,8 @@
  * A's admin, and no filter value can widen a query (C14–C16). A case finds its own request by the
  * request id the edge answered with, and waits for its telemetry to land (support/observability.ts).
  *
- * Status (2026-11-14): written with the spec; not yet run. Tokens are never printed.
+ * Status (2026-11-14): written with the spec and revised after the reviewer bot (spec §9); not yet
+ * run. Tokens are never printed.
  */
 import { expect } from '@playwright/test';
 
@@ -38,6 +39,7 @@ import { registerSecret } from '../support/run-secrets';
 import { forSlice } from '../support/slices';
 
 const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/;
+const SPAN_ID = /^[0-9a-f]{16}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 /** A path of tenant A's API every stack serves to its admin with `200`. */
@@ -49,15 +51,15 @@ test.describe('P5.17 request log', forSlice('p5/17'), () => {
     expect(result.status, show(result)).toBe(200);
     const row = await waitForRequest(request, admin, requestId);
     expect(row.type).toBe('requests');
-    expect(row.id).toMatch(TRACE_ID);
-    expect(row.attributes).toMatchObject({ traceId: row.id, requestId, method: 'GET', status: 200 });
+    expect(row.id).toMatch(SPAN_ID);
+    expect(String(row.attributes.traceId)).toMatch(TRACE_ID);
+    expect(row.attributes).toMatchObject({ spanId: row.id, requestId, method: 'GET', status: 200 });
     expect(String(row.attributes.path)).toMatch(/\/api\/collections$/);
     expect(String(row.attributes.path)).not.toContain('?');
     expect(typeof row.attributes.route).toBe('string');
     expect(String(row.attributes.startedAt)).toMatch(ISO);
     expect(typeof row.attributes.durationMs).toBe('number');
     expect(row.attributes.durationMs as number).toBeGreaterThanOrEqual(0);
-    expect(String(row.attributes.spanId)).toMatch(/^[0-9a-f]{16}$/);
     expect(String(row.attributes.user)).toMatch(UUID);
   });
 
@@ -187,6 +189,35 @@ test.describe('P5.17 request log', forSlice('p5/17'), () => {
     expect(Date.parse(String(b.attributes.startedAt))).toBeLessThanOrEqual(Date.parse(String(a.attributes.startedAt)));
   });
 
+  test('a cursor is bound to its filters', async ({ request }) => {
+    await traced(request, admin, PROBE);
+    const { requestId } = await traced(request, admin, PROBE);
+    await waitForRequest(request, admin, requestId);
+    const first = await listRequests(request, admin, { 'filter[method]': 'GET', 'page[size]': 1 });
+    expect(first.status, show(first)).toBe(200);
+    const next = (first.body.links as Record<string, unknown> | undefined)?.next;
+    expect(typeof next, show(first)).toBe('string');
+    const cursor = new URL(String(next), 'http://base.invalid').searchParams.get('page[cursor]');
+    expect(cursor, String(next)).not.toBeNull();
+    const other = await listRequests(request, admin, { 'filter[method]': 'POST', 'page[size]': 1, 'page[cursor]': String(cursor) });
+    expectParameterError(other, 400, 'INVALID_FILTER', 'page[cursor]');
+  });
+
+  test("the module's own calls are left out", async ({ request }) => {
+    const { result, requestId } = await traced(request, admin, '/modules/kn-observability/requests?page%5Bsize%5D=1');
+    expect(result.status, show(result)).toBe(200);
+    const route = 'module.kn-observability.requests';
+    const named = await until(
+      () => listRequests(request, admin, { 'filter[requestId]': requestId, 'filter[route]': route }),
+      (reply) => reply.status === 200 && resourcesOf(reply).length > 0,
+      TELEMETRY_WAIT_MS,
+    );
+    expect(resourcesOf(named), show(named)).toHaveLength(1);
+    const unnamed = await listRequests(request, admin, { 'filter[requestId]': requestId });
+    expect(unnamed.status, show(unnamed)).toBe(200);
+    expect(resourcesOf(unnamed)).toEqual([]);
+  });
+
   test('the range must be ordered and within the maximum', async ({ request }) => {
     const now = Date.now();
     const at = (ms: number) => new Date(ms).toISOString();
@@ -221,19 +252,18 @@ test.describe('P5.17 request detail', forSlice('p5/17'), () => {
     const row = await waitForRequest(request, admin, requestId);
     // The core span is exported after the edge's; wait until the trace holds more than the entry span.
     const detail = await until(
-      () => requestDetail(request, admin, row.id),
+      () => requestDetail(request, admin, String(row.attributes.traceId)),
       (result) => result.status === 200 && spansOf(resourceOf(result)).length > 1,
       TELEMETRY_WAIT_MS,
     );
     expect(detail.status, show(detail)).toBe(200);
     const resource = resourceOf(detail);
-    expect(resource).toMatchObject({ type: 'requests', id: row.id });
-    expect(resource.attributes).toMatchObject({ traceId: row.id, requestId, method: 'GET', status: 200 });
+    expect(resource).toMatchObject({ type: 'traces', id: row.attributes.traceId });
     const spans = spansOf(resource);
     expect(spans.length).toBeGreaterThan(1);
     const ids = new Set(spans.map((span) => String(span.spanId)));
     const roots = spans.filter((span) => span.parentSpanId === null);
-    expect(roots.map((span) => span.spanId)).toEqual([row.attributes.spanId]);
+    expect(roots.map((span) => span.spanId)).toEqual([row.id]);
     for (const span of spans) {
       if (span.parentSpanId !== null) expect(ids.has(String(span.parentSpanId)), JSON.stringify(span)).toBe(true);
       expect(String(span.startedAt)).toMatch(ISO);
@@ -249,7 +279,7 @@ test.describe('P5.17 request detail', forSlice('p5/17'), () => {
     const b = need(tenantB, 'needs TENANT_B_BASE_URL and TENANT_B_TOKEN');
     const { requestId } = await traced(request, b, PROBE);
     const row = await waitForRequest(request, b, requestId);
-    const theirs = await requestDetail(request, admin, row.id);
+    const theirs = await requestDetail(request, admin, String(row.attributes.traceId));
     const unknown = await requestDetail(request, admin, randomTraceId());
     expectError(theirs, 404, 'REQUEST_NOT_FOUND');
     expectError(unknown, 404, 'REQUEST_NOT_FOUND');
@@ -259,8 +289,24 @@ test.describe('P5.17 request detail', forSlice('p5/17'), () => {
         return { status, code, title, detail };
       });
     expect(shape(theirs)).toEqual(shape(unknown));
-    const own = await requestDetail(request, b, row.id);
+    const own = await requestDetail(request, b, String(row.attributes.traceId));
     expect(own.status, show(own)).toBe(200);
+  });
+
+  test("the detail lists the trace's entry spans", async ({ request }) => {
+    const { requestId } = await traced(request, admin, PROBE);
+    const row = await waitForRequest(request, admin, requestId);
+    const detail = await requestDetail(request, admin, String(row.attributes.traceId));
+    expect(detail.status, show(detail)).toBe(200);
+    const entries = resourceOf(detail).attributes.entries;
+    expect(Array.isArray(entries), show(detail)).toBe(true);
+    const list = (entries as Record<string, unknown>[]).filter((entry) => typeof entry === 'object' && entry !== null);
+    expect(list.map((entry) => entry.id)).toContain(row.id);
+    for (const entry of list) {
+      expect(String(entry.id)).toMatch(SPAN_ID);
+      expect(entry.traceId).toBe(row.attributes.traceId);
+    }
+    expect(list.find((entry) => entry.id === row.id)).toMatchObject({ requestId, method: 'GET', status: 200 });
   });
 
   test('a malformed trace id is refused', async ({ request }) => {
@@ -269,9 +315,10 @@ test.describe('P5.17 request detail', forSlice('p5/17'), () => {
     }
     const { requestId } = await traced(request, admin, PROBE);
     const row = await waitForRequest(request, admin, requestId);
-    const upper = await requestDetail(request, admin, row.id.toUpperCase());
+    const traceId = String(row.attributes.traceId);
+    const upper = await requestDetail(request, admin, traceId.toUpperCase());
     expect(upper.status, show(upper)).toBe(200);
-    expect(resourceOf(upper).id).toBe(row.id);
+    expect(resourceOf(upper).id).toBe(traceId);
   });
 
   test('no query string or token reaches the detail or the logs', async ({ request }) => {
@@ -279,9 +326,9 @@ test.describe('P5.17 request detail', forSlice('p5/17'), () => {
     const { result, requestId } = await traced(request, admin, `${PROBE}?filter%5Bname%5D=${canary}`);
     expect(result.status, show(result)).not.toBe(500);
     const row = await waitForRequest(request, admin, requestId);
-    const detail = await requestDetail(request, admin, row.id);
+    const detail = await requestDetail(request, admin, String(row.attributes.traceId));
     expect(detail.status, show(detail)).toBe(200);
-    const logs = await waitForLogs(request, admin, row.id);
+    const logs = await waitForLogs(request, admin, String(row.attributes.traceId));
     for (const text of [JSON.stringify(row), JSON.stringify(detail.body), JSON.stringify(logs)]) {
       expect(text).not.toContain(canary);
       expect(text).not.toMatch(/Bearer /i);
@@ -292,7 +339,7 @@ test.describe('P5.17 request detail', forSlice('p5/17'), () => {
   test('span attributes are the exposed list only', async ({ request }) => {
     const { requestId } = await traced(request, admin, PROBE);
     const row = await waitForRequest(request, admin, requestId);
-    const detail = await requestDetail(request, admin, row.id);
+    const detail = await requestDetail(request, admin, String(row.attributes.traceId));
     expect(detail.status, show(detail)).toBe(200);
     for (const span of spansOf(resourceOf(detail))) {
       const attributes = span.attributes as Record<string, unknown>;
@@ -307,16 +354,16 @@ test.describe('P5.17 logs', forSlice('p5/17'), () => {
   test("a request's log lines are listed by its trace id", async ({ request }) => {
     const { requestId } = await traced(request, admin, PROBE);
     const row = await waitForRequest(request, admin, requestId);
-    const lines = await waitForLogs(request, admin, row.id);
+    const lines = await waitForLogs(request, admin, String(row.attributes.traceId));
     for (const line of lines) {
       expect(line.type).toBe('logs');
-      expect(line.attributes.traceId).toBe(row.id);
+      expect(line.attributes.traceId).toBe(row.attributes.traceId);
       expect(String(line.attributes.timestamp)).toMatch(ISO);
       expect(['trace', 'debug', 'info', 'warn', 'error']).toContain(line.attributes.level);
       expect(typeof line.attributes.service).toBe('string');
       expect(typeof line.attributes.message).toBe('string');
     }
-    const result = await listLogs(request, admin, { 'filter[traceId]': row.id });
+    const result = await listLogs(request, admin, { 'filter[traceId]': String(row.attributes.traceId) });
     expect(result.headers['content-type']).toContain('application/vnd.api+json');
     const stamps = resourcesOf(result).map((line) => String(line.attributes.timestamp));
     expect([...stamps].sort().reverse()).toEqual(stamps);
@@ -326,8 +373,8 @@ test.describe('P5.17 logs', forSlice('p5/17'), () => {
     const b = need(tenantB, 'needs TENANT_B_BASE_URL and TENANT_B_TOKEN');
     const { requestId } = await traced(request, b, PROBE);
     const row = await waitForRequest(request, b, requestId);
-    await waitForLogs(request, b, row.id);
-    const theirs = await listLogs(request, admin, { 'filter[traceId]': row.id });
+    await waitForLogs(request, b, String(row.attributes.traceId));
+    const theirs = await listLogs(request, admin, { 'filter[traceId]': String(row.attributes.traceId) });
     expect(theirs.status, show(theirs)).toBe(200);
     expect(resourcesOf(theirs)).toEqual([]);
   });
@@ -341,6 +388,20 @@ test.describe('P5.17 logs', forSlice('p5/17'), () => {
     expectParameterError(await listLogs(request, admin, { 'filter[q]': 'x'.repeat(201) }), 400, 'INVALID_FILTER', 'filter[q]');
   });
 
+  test('a value a caller sent never appears in a log line', async ({ request }) => {
+    const canary = registerSecret(`kn-obs-value-${randomTraceId()}`);
+    const result = await call(request, admin, 'POST', PROBE, {
+      data: { type: 'collections', attributes: { name: `${canary} !not a valid name!`, label: canary } },
+    });
+    expect(result.status, show(result)).toBeGreaterThanOrEqual(400);
+    const requestId = result.headers['x-request-id'];
+    const row = await waitForRequest(request, admin, requestId);
+    const lines = await waitForLogs(request, admin, String(row.attributes.traceId));
+    expect(JSON.stringify(lines)).not.toContain(canary);
+    const detail = await requestDetail(request, admin, String(row.attributes.traceId));
+    expect(JSON.stringify(detail.body)).not.toContain(canary);
+  });
+
   test('filter[level] means that level and above', async ({ request }) => {
     expectParameterError(await listLogs(request, admin, { 'filter[level]': 'fatal' }), 400, 'INVALID_FILTER', 'filter[level]');
     const warn = await listLogs(request, admin, { 'filter[level]': 'warn', 'page[size]': 500 });
@@ -348,8 +409,8 @@ test.describe('P5.17 logs', forSlice('p5/17'), () => {
     for (const line of resourcesOf(warn)) expect(['warn', 'error']).toContain(line.attributes.level);
     const { requestId } = await traced(request, admin, PROBE);
     const row = await waitForRequest(request, admin, requestId);
-    await waitForLogs(request, admin, row.id);
-    const info = await listLogs(request, admin, { 'filter[level]': 'info', 'filter[traceId]': row.id });
+    await waitForLogs(request, admin, String(row.attributes.traceId));
+    const info = await listLogs(request, admin, { 'filter[level]': 'info', 'filter[traceId]': String(row.attributes.traceId) });
     expect(info.status, show(info)).toBe(200);
     expect(resourcesOf(info).length).toBeGreaterThan(0);
     for (const line of resourcesOf(info)) expect(['info', 'warn', 'error']).toContain(line.attributes.level);
@@ -382,7 +443,7 @@ test.describe('P5.17 access', forSlice('p5/17'), () => {
 });
 
 test.describe('P5.17 backends', forSlice('p5/17'), () => {
-  test('an unreachable backend answers 503, never an empty list', async ({ request }) => {
+  test('an unreachable backend answers 424, never an empty list', async ({ request }) => {
     const operator = need(platformAdmin, 'needs PLATFORM_BASE_URL and PLATFORM_TOKEN');
     const keys = ['observability.traces.query-url', 'observability.logs.query-url'] as const;
     const before = new Map<string, unknown>();
@@ -390,11 +451,11 @@ test.describe('P5.17 backends', forSlice('p5/17'), () => {
     try {
       // Port 9 (discard) on the loopback: nothing answers there in any stack.
       for (const key of keys) await writePlatformSetting(request, operator, key, 'http://127.0.0.1:9');
-      const requests = await until(() => listRequests(request, admin), (result) => result.status === 503, 30_000);
-      const traces = expectError(requests, 503, 'TELEMETRY_UNAVAILABLE');
+      const requests = await until(() => listRequests(request, admin), (result) => result.status === 424, 30_000);
+      const traces = expectError(requests, 424, 'TELEMETRY_UNAVAILABLE');
       expect(traces.meta?.backend).toBe('traces');
-      const logs = await until(() => listLogs(request, admin), (result) => result.status === 503, 30_000);
-      expect(expectError(logs, 503, 'TELEMETRY_UNAVAILABLE').meta?.backend).toBe('logs');
+      const logs = await until(() => listLogs(request, admin), (result) => result.status === 424, 30_000);
+      expect(expectError(logs, 424, 'TELEMETRY_UNAVAILABLE').meta?.backend).toBe('logs');
     } finally {
       for (const key of keys) {
         const value = before.get(key);
@@ -425,12 +486,13 @@ test.describe('P5.17 pages', forSlice('p5/17'), () => {
     test.skip(!browserConfigured(), 'needs UI_BASE_URL, UI_TENANT_SLUG, UI_USERNAME and UI_PASSWORD');
     const { requestId } = await traced(request, admin, PROBE);
     const entry = await waitForRequest(request, admin, requestId);
-    await waitForLogs(request, admin, entry.id);
+    const traceId = String(entry.attributes.traceId);
+    await waitForLogs(request, admin, traceId);
     await signIn(page);
-    await page.goto(uiPath(`/m/kn-observability/logs?traceId=${entry.id}`));
+    await page.goto(uiPath(`/m/kn-observability/logs?traceId=${traceId}`));
     await expect(page.getByTestId('kn-observability-log-row').first()).toBeVisible({ timeout: 60_000 });
     await page.getByTestId('kn-observability-trace-link').first().click();
-    await expect.poll(() => new URL(page.url()).pathname).toMatch(new RegExp(`/m/kn-observability/requests/${entry.id}$`));
+    await expect.poll(() => new URL(page.url()).pathname).toMatch(new RegExp(`/m/kn-observability/requests/${traceId}$`));
     await expect(page.getByTestId('kn-observability-span-row').first()).toBeVisible({ timeout: 60_000 });
   });
 
@@ -440,6 +502,20 @@ test.describe('P5.17 pages', forSlice('p5/17'), () => {
     await page.goto(uiPath('/setup'));
     await expect(page.getByRole('link', { name: 'Requests' }).first()).toBeVisible({ timeout: 60_000 });
     await expect(page.getByRole('link', { name: 'Logs' }).first()).toBeVisible();
+  });
+
+
+  test('(browser) a hostile path is shown as text', async ({ page, request }) => {
+    test.skip(!browserConfigured(), 'needs UI_BASE_URL, UI_TENANT_SLUG, UI_USERNAME and UI_PASSWORD');
+    const hostile = '<img src=x onerror="window.__knObsXss=1">';
+    const { requestId } = await traced(request, anonymous, `/api/collections/${hostile}`);
+    await waitForRequest(request, admin, requestId);
+    await signIn(page);
+    await page.goto(uiPath(`/m/kn-observability/requests?requestId=${encodeURIComponent(requestId)}`));
+    const row = page.getByTestId('kn-observability-request-row').first();
+    await expect(row).toBeVisible({ timeout: 60_000 });
+    await expect(row.locator('img')).toHaveCount(0);
+    expect(await page.evaluate(() => (globalThis as unknown as { __knObsXss?: number }).__knObsXss)).toBeUndefined();
   });
 
 });
