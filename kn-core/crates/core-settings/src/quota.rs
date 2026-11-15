@@ -93,6 +93,18 @@ impl Period {
     }
 }
 
+/// The `count` quotas whose `collection` is a resource its owner counts, not a collection: no
+/// write runs the quota stage on it, and its usage comes from the owner's [`OwnedCount`]
+/// (`module-versions`: a tenant's own module versions, spec p4/01 C19).
+pub const OWNED_COUNTS: &[&str] = &["module-versions"];
+
+/// The live count of an owner-counted resource (one of [`OWNED_COUNTS`]) in the transaction's
+/// tenant.
+pub trait OwnedCount: Send + Sync {
+    /// How many the tenant holds.
+    fn count<'a>(&'a self, tx: &'a mut TenantTx<'_>) -> BoxFuture<'a, Result<i64, WriteError>>;
+}
+
 /// A definition's `quota` member (spec p2/06 → Quota definition contract).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -186,6 +198,12 @@ pub fn check_definition(quota: &Value, definition: &Definition, collections: &[C
                 problems.push("quota: a count quota names its collection".to_owned());
                 return problems;
             };
+            if OWNED_COUNTS.contains(&name.as_str()) {
+                if spec.matching.is_some() || spec.per.is_some() {
+                    problems.push(format!("quota: {name} is counted by its owner, with no where or per"));
+                }
+                return problems;
+            }
             let Some(collection) = collections.iter().find(|c| &c.name == name) else {
                 problems.push(format!("quota: collection {name} is not a collection of its package"));
                 return problems;
@@ -237,7 +255,13 @@ pub struct Quota {
 
 impl Quota {
     fn rule(&self) -> Option<QuotaRule> {
-        if self.spec.counter != Counter::Count {
+        if self.spec.counter != Counter::Count
+            || self
+                .spec
+                .collection
+                .as_deref()
+                .is_some_and(|c| OWNED_COUNTS.contains(&c))
+        {
             return None;
         }
         Some(QuotaRule {
@@ -325,12 +349,32 @@ fn quota_of_record(record: &Map<String, Value>) -> Option<Quota> {
     })
 }
 
+/// The owners' counts of [`OWNED_COUNTS`], by resource name.
+#[derive(Clone, Default)]
+pub struct OwnedCounts(BTreeMap<String, Arc<dyn OwnedCount>>);
+
+impl OwnedCounts {
+    /// Adds `counter` as the count of `resource`, one of [`OWNED_COUNTS`].
+    #[must_use]
+    pub fn with(mut self, resource: &str, counter: Arc<dyn OwnedCount>) -> Self {
+        debug_assert!(OWNED_COUNTS.contains(&resource), "{resource} is not an owned count");
+        self.0.insert(resource.to_owned(), counter);
+        self
+    }
+
+    /// The count of `resource`.
+    pub fn get(&self, resource: &str) -> Option<&dyn OwnedCount> {
+        self.0.get(resource).map(AsRef::as_ref)
+    }
+}
+
 /// The quota catalog (rule 3: it changes only in [`Quotas::apply`]).
 #[derive(Clone)]
 pub struct Quotas {
     db: Option<Db>,
     settings: Settings,
     inner: Arc<Inner>,
+    owned: OwnedCounts,
 }
 
 struct Inner {
@@ -364,6 +408,7 @@ impl Quotas {
             db: Some(db),
             settings,
             inner: Inner::new(Catalog::of(embedded())),
+            owned: OwnedCounts::default(),
         }
     }
 
@@ -373,7 +418,20 @@ impl Quotas {
             db: None,
             settings,
             inner: Inner::new(Catalog::of(quotas)),
+            owned: OwnedCounts::default(),
         }
+    }
+
+    /// The owners' counts a quota's usage reads (spec p4/01 C19).
+    #[must_use]
+    pub fn with_owned(mut self, owned: OwnedCounts) -> Self {
+        self.owned = owned;
+        self
+    }
+
+    /// The owners' counts.
+    pub fn owned(&self) -> &OwnedCounts {
+        &self.owned
     }
 
     /// The current catalog.
@@ -476,6 +534,7 @@ impl QuotaRules for Quotas {
 pub async fn usage(
     tx: &mut TenantTx<'_>,
     registry: &SystemCollectionRegistry,
+    owned: &OwnedCounts,
     quota: &Quota,
     now: Timestamp,
 ) -> Result<Value, WriteError> {
@@ -493,6 +552,13 @@ pub async fn usage(
         }
         Counter::Count => {
             let name = quota.spec.collection.as_deref().unwrap_or_default();
+            if OWNED_COUNTS.contains(&name) {
+                let counter = owned
+                    .get(name)
+                    .ok_or_else(|| WriteError::Internal(format!("quota {}: no count of {name}", quota.key)))?;
+                let used = counter.count(tx).await?;
+                return Ok(json!({"counter": "count", "used": used}));
+            }
             let collection = registry
                 .get(name)
                 .ok_or_else(|| WriteError::Internal(format!("quota {}: no collection {name}", quota.key)))?;
@@ -691,6 +757,18 @@ mod tests {
 
     use super::*;
 
+    fn embedded_definition(key: &str) -> Definition {
+        let package = core_model::package::core().unwrap();
+        let record = package
+            .platform
+            .iter()
+            .filter(|file| file.resource == crate::definitions::RESOURCE)
+            .flat_map(|file| file.records.iter())
+            .find(|record| record.get("key").and_then(Value::as_str) == Some(key))
+            .unwrap();
+        crate::definitions::parse(record, "core").unwrap()
+    }
+
     fn ts(s: &str) -> Timestamp {
         s.parse().unwrap()
     }
@@ -726,6 +804,7 @@ mod tests {
                 "quota.max-portal-users",
                 "quota.max-users",
                 "quota.module-installs",
+                "quota.module-versions",
                 "quota.ui-messages",
                 "quota.ui-routes",
                 "quota.ui-slot-assignments",
@@ -734,5 +813,47 @@ mod tests {
         assert_eq!(catalog.by_collection.get("users").map(|r| r.len()), Some(2));
         let fields = catalog.by_collection.get("fields").unwrap();
         assert_eq!(fields[0].per.as_deref(), Some("collectionId"));
+        // Spec p4/01 C19: module versions are counted by their owner, never by the write stage.
+        let versions = catalog.get("quota.module-versions").unwrap();
+        assert_eq!(versions.spec.counter, Counter::Count);
+        assert_eq!(versions.spec.collection.as_deref(), Some("module-versions"));
+        assert!(!catalog.by_collection.contains_key("module-versions"));
+    }
+
+    #[test]
+    fn an_owned_count_takes_no_where_or_per() {
+        let definition = embedded_definition("quota.module-versions");
+        assert!(
+            check_definition(
+                &json!({"counter": "count", "collection": "module-versions"}),
+                &definition,
+                &[]
+            )
+            .is_empty()
+        );
+        let problems = check_definition(
+            &json!({"counter": "count", "collection": "module-versions", "per": "moduleId"}),
+            &definition,
+            &[],
+        );
+        assert_eq!(
+            problems,
+            ["quota: module-versions is counted by its owner, with no where or per"]
+        );
+    }
+
+    struct Fixed(i64);
+
+    impl OwnedCount for Fixed {
+        fn count<'a>(&'a self, _tx: &'a mut TenantTx<'_>) -> BoxFuture<'a, Result<i64, WriteError>> {
+            Box::pin(async move { Ok(self.0) })
+        }
+    }
+
+    #[test]
+    fn owned_counts_find_their_resource() {
+        let owned = OwnedCounts::default().with("module-versions", Arc::new(Fixed(3)));
+        assert!(owned.get("module-versions").is_some());
+        assert!(owned.get("tenant-modules").is_none());
     }
 }

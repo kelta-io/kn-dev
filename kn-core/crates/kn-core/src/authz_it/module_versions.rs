@@ -507,6 +507,15 @@ async fn quota_and_storage_are_409(pool: PgPoolOptions, connect: PgConnectOption
     );
     assert_eq!(body["errors"][0]["meta"]["quota"], "quota.module-versions", "{body}");
     assert_eq!(body["errors"][0]["meta"]["limit"], 1, "{body}");
+    // C19: the quota's usage counts the tenant's own versions.
+    let path = format!("/{}/api/admin/settings/quota.module-versions", h.b.slug);
+    let (status, body) = h.get(&path, &h.b, h.b.admin).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(
+        body["data"]["meta"]["usage"],
+        json!({"counter": "count", "used": 1}),
+        "{body}"
+    );
     // Registry versions do not count.
     let url = host.serve("acme-r", "1.0.0", "Example");
     let (status, body) = h

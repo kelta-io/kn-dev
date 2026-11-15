@@ -196,3 +196,51 @@ async fn invalid_new_default_points_at_default_and_rolls_back_definition(
     assert_eq!(status, StatusCode::OK, "{read}");
     assert!(read["data"].as_array().unwrap().is_empty());
 }
+
+/// A field's write checks its own collection's picklists, not every collection's: a controller
+/// in another collection is still refused, and a field written beside it is still admitted.
+#[sqlx::test(migrations = false)]
+async fn a_field_write_checks_its_own_collection(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    h.define(
+        "tickets",
+        None,
+        json!([{ "name":"state","type":"PICKLIST","picklist":{"values":[{"value":"open"}]}}]),
+        true,
+    )
+    .await;
+    let orders = h
+        .define("orders", None, json!([{ "name":"notes","type":"STRING" }]), true)
+        .await;
+    let field = |attributes: Value| {
+        json!({"data":{
+            "type":"fields",
+            "attributes":attributes,
+            "relationships":{"collectionId":{"data":{"type":"collections","id":orders.to_string()}}}
+        }})
+    };
+    let (status, body) = h
+        .call(
+            Method::POST,
+            "fields",
+            Some(field(json!({"name":"tags","fieldType":"MULTI_PICKLIST","picklist":{
+                "values":[{"value":"open"}],"dependency":{"field":"state","mapping":{"open":["open"]}}
+            }}))),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(
+        body["errors"][0]["source"]["pointer"], "/data/attributes/picklist",
+        "{body}"
+    );
+    let (status, body) = h
+        .call(
+            Method::POST,
+            "fields",
+            Some(field(
+                json!({"name":"kind","fieldType":"PICKLIST","picklist":{"values":[{"value":"a"}]}}),
+            )),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+}

@@ -1320,6 +1320,25 @@ async fn reserved_ids(state: &ModulesState) -> Result<BTreeSet<String>, ApiError
     Ok(ids)
 }
 
+/// `quota.module-versions`' usage (C19): the tenant's own versions, the count [`room`] checks.
+pub struct OwnVersions;
+
+impl OwnVersions {
+    /// The resource name of `quota.module-versions`' `collection`.
+    pub const RESOURCE: &'static str = "module-versions";
+}
+
+impl core_settings::quota::OwnedCount for OwnVersions {
+    fn count<'a>(&'a self, tx: &'a mut TenantTx<'_>) -> futures::future::BoxFuture<'a, Result<i64, WriteError>> {
+        Box::pin(async move {
+            let used = tenant::count(tx)
+                .await
+                .map_err(|e| WriteError::Internal(format!("module versions: {e}")))?;
+            Ok(i64::try_from(used).unwrap_or(i64::MAX))
+        })
+    }
+}
+
 /// The tenant's room for one more version (C12, C19): `quota.module-versions` and
 /// `modules.tenant.max-stored-bytes`, with `adding` bytes more.
 async fn room(tx: &mut TenantTx<'_>, view: &kn_settings::View, adding: u64) -> Result<(), ApiError> {

@@ -207,7 +207,29 @@ impl ValidatorHook for Rules {
                 .into_iter()
                 .filter_map(|r| text(&r, "name").map(str::to_owned).map(|name| (name, r)))
                 .collect();
-            let mut fields = store::list(tx, fields_type).await?;
+            // A global's write can change any collection's picklists. A field's write changes only
+            // its own collection's (and, when it moves, the one it leaves): the other collections'
+            // fields and the globals are as they were, so reading them would only cost a scan of
+            // every field of the tenant per field write (a config apply writes hundreds).
+            let mut fields = if context.collection.name() == GLOBAL {
+                store::list(tx, fields_type).await?
+            } else {
+                let mut parents: Vec<&Value> = Vec::new();
+                for parent in [after.get("collectionId"), before.and_then(|b| b.get("collectionId"))]
+                    .into_iter()
+                    .flatten()
+                    .filter(|v| !v.is_null())
+                {
+                    if !parents.contains(&parent) {
+                        parents.push(parent);
+                    }
+                }
+                let mut fields = Vec::new();
+                for parent in parents {
+                    fields.extend(store::find_by(tx, fields_type, "collectionId", parent).await?);
+                }
+                fields
+            };
             let attribute;
             if context.collection.name() == GLOBAL {
                 attribute = "values";
@@ -251,7 +273,8 @@ impl ValidatorHook for Rules {
     }
 
     fn reads(&self, _collection: &Collection) -> Vec<StoredRead> {
-        // Every write rechecks every collection's picklist fields against the globals.
+        // A global's write rechecks every collection's picklist fields against the globals; a
+        // field's write rechecks its own collection's.
         [Trigger::AnyCreate, Trigger::AnyUpdate]
             .iter()
             .flat_map(|trigger| {

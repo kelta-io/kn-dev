@@ -67,7 +67,7 @@ use core_query::Engine;
 use core_settings::SettingsService;
 use core_settings::api::ApiState;
 use core_settings::internal::{LayersState, QuotaUsageState};
-use core_settings::quota::{QuotaMeter, Quotas};
+use core_settings::quota::{OwnedCounts, QuotaMeter, Quotas};
 use core_tenancy::{Provisioner, TenantRegistry};
 use kn_config::{Bootstrap, Secret};
 use kn_db::{Db, DbOptions};
@@ -269,7 +269,10 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
     )
     .map_err(|problems| problems.join("; "))?;
     // Spec p2/06: the quota catalog feeds the write pipeline's quota stage (8b).
-    let quotas = Quotas::new(db.clone(), settings.clone());
+    let quotas = Quotas::new(db.clone(), settings.clone()).with_owned(OwnedCounts::default().with(
+        core_modules::api::OwnVersions::RESOURCE,
+        Arc::new(core_modules::api::OwnVersions),
+    ));
     let hooks = Arc::new(hooks);
     authorization.bind_hooks(hooks.clone());
     let pipeline = Pipeline::new(registry.clone(), hooks, emitter.clone())

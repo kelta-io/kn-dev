@@ -176,7 +176,7 @@ impl ApiState {
         };
         let now = jiff::Timestamp::now();
         for quota in wanted {
-            match crate::quota::usage(&mut tx, self.service.pipeline().registry(), quota, now).await {
+            match crate::quota::usage(&mut tx, self.service.pipeline().registry(), quotas.owned(), quota, now).await {
                 Ok(usage) => {
                     found.insert(quota.key.clone(), usage);
                 }

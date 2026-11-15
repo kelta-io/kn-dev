@@ -41843,6 +41843,10 @@
           "key": "quota.module-versions",
           "label": "Module versions",
           "protected": true,
+          "quota": {
+            "collection": "module-versions",
+            "counter": "count"
+          },
           "schema": {
             "minimum": 0,
             "type": [
