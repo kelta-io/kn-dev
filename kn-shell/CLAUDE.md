@@ -330,8 +330,8 @@ under Module route buttons, below.
 
 ## Module route buttons (Phase 4 slice 12)
 
-Spec `kn-dev/specs/p4/12-billing.md` C20, C34. Every `@kn/*` package pins kn-sdk-web v0.11.1
-(`4836d66ca8eecb8963b5d98e09887d32e19b3951`), which adds the catalog block
+Spec `kn-dev/specs/p4/12-billing.md` C20, C34. Every `@kn/*` package pins kn-sdk-web v0.11.2
+(`07c59cbbeca07c1cd04519c39c41a2ecab177349`). v0.11.1 added the catalog block
 `kn.module-route-button` (`@kn/blocks` `ModuleRouteButton`; `catalog/components.json` has its
 entry).
 
