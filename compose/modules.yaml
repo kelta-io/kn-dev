@@ -64,10 +64,10 @@
 x-kn-phase: 4
 
 x-billing-build: &billing-build
-  context: https://github.com/kelta-io/kn-billing.git#${KN_DEV_BILLING_REF:-v0.2.0}
+  context: https://github.com/kelta-io/kn-billing.git#${KN_DEV_BILLING_REF:-v0.2.1}
   secrets: [github_token, GIT_AUTH_TOKEN]
 x-stub-build: &stub-build
-  context: https://github.com/kelta-io/kn-sdk-rust.git#${KN_DEV_SDK_REF:-v0.37.2}
+  context: https://github.com/kelta-io/kn-sdk-rust.git#${KN_DEV_SDK_REF:-v0.37.3}
   dockerfile: crates/kn-module-stub/Dockerfile
   secrets: [github_token, GIT_AUTH_TOKEN]
 # The kit's issuer, as the conformance modules trust it: the kit serves its JWKS below it.
@@ -157,7 +157,7 @@ services:
     image: kelta-next/kn-conformance:dev
     profiles: [kit]
     build:
-      context: https://github.com/kelta-io/kn-sdk-rust.git#${KN_DEV_SDK_REF:-v0.37.2}
+      context: https://github.com/kelta-io/kn-sdk-rust.git#${KN_DEV_SDK_REF:-v0.37.3}
       dockerfile: crates/kn-conformance/Dockerfile
       secrets: [github_token, GIT_AUTH_TOKEN]
 
