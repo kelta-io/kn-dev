@@ -259,11 +259,11 @@ async function sleep(ms: number): Promise<void> {
 }
 
 /** Calls `check` every 200 ms until it returns true or SETTLE_MS passes. */
-export async function eventually(what: string, check: () => Promise<boolean>): Promise<void> {
-  const deadline = Date.now() + SETTLE_MS;
+export async function eventually(what: string, check: () => Promise<boolean>, boundMs = SETTLE_MS): Promise<void> {
+  const deadline = Date.now() + boundMs;
   while (!(await check())) {
     if (Date.now() > deadline) {
-      throw new Error(`${what}: not within ${SETTLE_MS} ms`);
+      throw new Error(`${what}: not within ${boundMs} ms`);
     }
     await sleep(200);
   }

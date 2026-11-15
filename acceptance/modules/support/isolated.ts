@@ -71,7 +71,9 @@ const PROPS_SCHEMA: Json = {
 };
 
 /** The events every hand-written isolated block declares. */
-export const ISOLATED_EVENTS = ['selected'];
+export const ISOLATED_EVENTS: Json[] = [
+  { name: 'selected', description: 'The person picked something in the block.', payloadSchema: null },
+];
 
 /** One component of a hand-written isolated bundle. */
 export interface IsolatedComponent {

@@ -512,7 +512,9 @@ test.describe('P4.03 install, consent, upgrade, uninstall', forSlice('p4/03'), (
     const plan = await planOf(request, admin, { operation: 'install', versionId: served.versionId });
     const blockers = blockersOf(plan);
     expectFinding(blockers, 'REFERENCE_UNRESOLVED', { meta: { file: 'records/fields.json' } });
-    expectFinding(blockers, 'MODULE_CAPABILITY_UNSUPPORTED', { pointer: '/ui' });
+    // Every contributor is built (C10, amended by spec p4/14 C17), so a UI the package cannot
+    // run is the `ui` contributor's own blocker: here a bundle with no `components` items.
+    expectFinding(blockers, 'MODULE_UI_INVALID', { pointer: '/ui', meta: { problem: 'DESCRIPTOR_MISSING' } });
     expectFinding(blockers, 'PORT_UNAVAILABLE', { pointer: '/requires/0' });
     expectFinding(warningsOf(plan), 'PORT_UNAVAILABLE', { pointer: '/requires/1' });
     expect(blockers.filter((found) => found.pointer === '/requires/1')).toEqual([]);

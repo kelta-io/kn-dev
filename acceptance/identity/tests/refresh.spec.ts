@@ -62,6 +62,9 @@ import {
 // review 2026-11-01, finding 11)
 gateOnIdentitySlices('09b');
 
+/** How long the edge may take to serve a tenant created in the case (its policy fetch retries). */
+const NEW_TENANT_MS = Math.max(SETTLE_MS, 30_000);
+
 function scopeOf(accessToken: string): string[] {
   const scope = decodeJwt(accessToken).claims.scope;
   return Array.isArray(scope) ? scope.map(String) : String(scope ?? '').split(' ').filter((s) => s !== '');
@@ -364,12 +367,14 @@ test('a tenant that leaves ACTIVE loses every grant', async ({ playwright, reque
     if (edgeBase !== null) {
       // The edge answers 503 while its policy snapshot of the new tenant converges, and 403 while
       // the snapshot it holds is not yet usable (it fails closed: gate 42808228438, split); then
-      // 200. A 403 that lasts past the settle time still fails below.
+      // 200. A 403 that lasts past the settle time still fails below. The bound is NEW_TENANT_MS,
+      // not SETTLE_MS: one policy fetch the edge retries takes its 2000 ms call timeout alone
+      // (gate 43736481011, split).
       let status = 503;
       await eventually('the edge serves the new tenant', async () => {
         status = await edgeStatus(request, second.accessToken, edgeBase);
         return status !== 503 && status !== 403;
-      }).catch(() => undefined);
+      }, NEW_TENANT_MS).catch(() => undefined);
       expect(status).toBe(200);
     }
     // The token endpoint, read while the tenant is ACTIVE: behind the edge (slice 10) discovery

@@ -80,8 +80,10 @@ test.describe('P4.10 the module SDK through the platform', forSlice('p4/10'), ()
 
   test.afterAll(async () => {
     if (context === null) return;
-    await removeStub(context, admin, stub);
+    // The credential first: while it exists, the uninstall plan answers MODULE_ROW_IN_USE for its
+    // credential type (spec p4/03 C18) and the stub stays installed.
     if (credentialId !== null) await call(context, admin, 'DELETE', `/api/credentials/${credentialId}`);
+    await removeStub(context, admin, stub);
     await context.dispose();
   });
 

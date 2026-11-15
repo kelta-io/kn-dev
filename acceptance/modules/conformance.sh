@@ -133,8 +133,9 @@ notify_prepare() {
   [[ "$MODULE_ISSUER" == */api/modules ]] || { printf 'MODULE_ISSUER does not end with /api/modules'; return 1; }
   export PGUSER="$ADMIN_USER" PGPASSWORD="$ADMIN_PASSWORD"
   local platform_db="${PGDATABASE:-kelta_next}"
+  # On stdin, not -c: psql interpolates :'slug' only in a script it reads, never in -c's text.
   tenant="$(psql -X -v ON_ERROR_STOP=1 -d "$platform_db" -tA -v slug="$TENANT_SLUG" \
-    -c "SELECT id FROM public.tenant WHERE slug = :'slug'" 2>&1)" || { printf 'tenant lookup: %s' "${tenant:0:200}"; return 1; }
+    <<<"SELECT id FROM public.tenant WHERE slug = :'slug'" 2>&1)" || { printf 'tenant lookup: %s' "${tenant:0:200}"; return 1; }
   [[ "$tenant" =~ ^[0-9a-f-]{36}$ ]] || { printf 'no tenant %s' "$TENANT_SLUG"; return 1; }
   # The same core migrations made both schemas, so the row copies column for column.
   if [[ "$(psql -X -d "$db" -tA -c "SELECT count(*) FROM public.tenant WHERE id = '$tenant'")" != 1 ]]; then

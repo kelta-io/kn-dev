@@ -16,6 +16,7 @@ test('real first-access helper checks successful claim content independently of 
   let title = 'Tenant Display Name';
   let heading = 'Password set';
   let reads = [];
+  let posts = [];
   let getCount = 0;
   let postCount = 0;
   const server = http.createServer((request, response) => {
@@ -29,6 +30,13 @@ test('real first-access helper checks successful claim content independently of 
       }
       else {
         postCount++;
+        const unseen = posts.shift();
+        if (unseen !== undefined) {
+          // A replica that has not observed the tenant: kn-identity's bodyless 404, or another body.
+          response.statusCode = 404;
+          response.end(unseen);
+          return;
+        }
         response.statusCode = status;
         response.end(`<title>${title}</title><h1>${heading}</h1>`);
       }
@@ -74,6 +82,23 @@ fi
     await assert.rejects(run('bash', [script], { env: { ...env, TENANT_SLUG: 'gate-a', SETTLE_SECONDS: '1' } }));
     assert.ok(getCount <= 2);
     assert.equal(postCount, 0);
+    // A post that reaches a replica which has not observed the tenant yet is sent again.
+    reads = []; posts = ['', '']; getCount = 0; postCount = 0;
+    await run('bash', [script], { env: { ...env, TENANT_SLUG: 'gate-a', SETTLE_SECONDS: '5' } });
+    assert.equal(getCount, 1);
+    assert.equal(postCount, 3);
+    // A 404 with a body, or a bodyless 404 for the stack's own admin, is final.
+    reads = []; posts = ['<h1>Not found</h1>']; getCount = 0; postCount = 0;
+    await assert.rejects(run('bash', [script], { env: { ...env, TENANT_SLUG: 'gate-a', SETTLE_SECONDS: '5' } }));
+    assert.equal(postCount, 1);
+    reads = []; posts = ['']; getCount = 0; postCount = 0;
+    await assert.rejects(run('bash', [script], { env }));
+    assert.equal(postCount, 1);
+    // The deadline bounds the retries.
+    reads = []; posts = ['', '', '', '', '', '']; getCount = 0; postCount = 0;
+    await assert.rejects(run('bash', [script], { env: { ...env, TENANT_SLUG: 'gate-a', SETTLE_SECONDS: '1' } }));
+    assert.ok(postCount <= 3);
+    posts = [];
   } finally {
     await new Promise(resolve => server.close(resolve));
     rmSync(directory, { recursive: true, force: true });
