@@ -314,6 +314,23 @@ export const builders: Readonly<Record<string, Builder>> = {
       };
     },
   },
+  // Spec p4/13's member quotas: inactive, on a collection of their own, so no write is counted.
+  'member-quotas': {
+    async prepare(request) {
+      const collection = uniqueName('acc_p413_mq');
+      const collectionId = await createCollection(request, collection);
+      const prefix = uniqueName('acc-p413-mq').replaceAll('_', '-').toLowerCase().slice(0, 50);
+      let n = 0;
+      return {
+        body: () => ({ name: `${prefix}-${n++}`, label: 'Acceptance quota', collection,
+          entitlement: 'acc.items', default: 5, appliesTo: ['INTERNAL'], active: false }),
+        cleanup: async () => {
+          await dropNamed(request, 'member-quotas', 'name', prefix);
+          await dropCollection(request, collectionId);
+        },
+      };
+    },
+  },
   // Inactive, so no shell shows it while it exists; the target is a slot-placeable component.
   'ui-slot-assignments': {
     async prepare(request) {

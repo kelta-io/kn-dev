@@ -109,6 +109,18 @@
       },
       "dependentRequired": { "clamped": ["requestedSize"], "requestedSize": ["clamped"] }
     },
+    "keysetPageMeta": {
+      "description": "A keyset-paged collection's `meta.page` (a live position, no count: the setup audit trail, kn-dev spec p2/19 R7): `size` the page size served; `requestedSize` and `clamped` only when `page[size]` was above the maximum. Its links still hold `first`, `last`, `prev` and `next`.",
+      "type": "object",
+      "required": ["size"],
+      "additionalProperties": false,
+      "properties": {
+        "size": { "type": "integer", "minimum": 1 },
+        "requestedSize": { "type": "integer" },
+        "clamped": { "const": true }
+      },
+      "dependentRequired": { "clamped": ["requestedSize"], "requestedSize": ["clamped"] }
+    },
     "resourceDocument": {
       "description": "A document whose primary data is one resource (`null` where a to-one read finds none).",
       "type": "object",
@@ -123,7 +135,7 @@
       }
     },
     "collectionDocument": {
-      "description": "A document whose primary data is an array of resources. A paged collection has `links` `self`, `first`, `last`, `prev`, `next` (`prev`/`next` `null` at the ends, each repeating every other parameter of the request) and `meta.page`; an unpaged one `links.self` only.",
+      "description": "A document whose primary data is an array of resources. A paged collection has `links` `self`, `first`, `last`, `prev`, `next` (`prev`/`next` `null` at the ends, each repeating every other parameter of the request) and `meta.page` (`pageMeta`, or `keysetPageMeta` for a keyset-paged one); an unpaged one `links.self` only.",
       "type": "object",
       "required": ["jsonapi", "data", "links"],
       "additionalProperties": false,
@@ -144,7 +156,7 @@
         "meta": {
           "allOf": [
             { "$ref": "#/$defs/meta" },
-            { "properties": { "page": { "$ref": "#/$defs/pageMeta" } } }
+            { "properties": { "page": { "oneOf": [{ "$ref": "#/$defs/pageMeta" }, { "$ref": "#/$defs/keysetPageMeta" }] } } }
           ]
         }
       }
