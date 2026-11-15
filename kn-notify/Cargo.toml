@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/*"]
 
 [workspace.package]
-version = "2.0.4"
+version = "2.0.5"
 edition = "2024"
 rust-version = "1.99"
 license = "MIT"
@@ -40,24 +40,24 @@ kn-db = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.37.3" }
 kn-nats = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.37.3" }
 kn-outbox = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.37.3" }
 sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "postgres", "uuid", "migrate", "macros"] }
-kn-core = { git = "https://github.com/kelta-io/kn-core", tag = "v0.56.2" }
+kn-core = { git = "https://github.com/kelta-io/kn-core", tag = "v0.56.3" }
 kn-settings = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.37.3" }
 async-nats = { version = "0.51", default-features = false, features = ["crypto", "jetstream", "kv", "nkeys", "nuid", "ring", "server_2_10", "server_2_11"] }
 kn-service = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.37.3" }
 tokio-util = { version = "0.7", features = ["rt"] }
 opentelemetry = "0.33"
-core-api = { git = "https://github.com/kelta-io/kn-core", tag = "v0.56.2" }
-core-catalogs = { git = "https://github.com/kelta-io/kn-core", tag = "v0.56.2" }
-core-metadata = { git = "https://github.com/kelta-io/kn-core", tag = "v0.56.2" }
+core-api = { git = "https://github.com/kelta-io/kn-core", tag = "v0.56.3" }
+core-catalogs = { git = "https://github.com/kelta-io/kn-core", tag = "v0.56.3" }
+core-metadata = { git = "https://github.com/kelta-io/kn-core", tag = "v0.56.3" }
 kn-jsonapi = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.37.3" }
 axum = "0.8"
 jiff = { version = "0.2", features = ["serde"] }
 kn-routes = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.37.3" }
 kn-jose = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.37.3" }
-core-modules = { git = "https://github.com/kelta-io/kn-core", tag = "v0.56.2" }
+core-modules = { git = "https://github.com/kelta-io/kn-core", tag = "v0.56.3" }
 bytes = "1"
 insta = "1"
-core-settings = { git = "https://github.com/kelta-io/kn-core", tag = "v0.56.2" }
+core-settings = { git = "https://github.com/kelta-io/kn-core", tag = "v0.56.3" }
 
 kn-telemetry = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.37.3" }
 clap = { version = "4", features = ["derive"] }
