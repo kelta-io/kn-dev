@@ -960,6 +960,26 @@ pub(crate) async fn content_length_over_the_cap_is_502(pool: PgPoolOptions, conn
     assert_eq!(response.bytes().await.unwrap().len(), 1024);
 }
 
+/// An empty answer, typed or not, is relayed empty: the source that ended before the head is
+/// never polled again (gate run 43640217369's panic).
+pub(crate) async fn an_empty_answer_is_relayed_empty(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let p = Proxy::new(pool, connect).await;
+    for (status, headers) in [
+        (200, vec![("content-type", "application/json")]),
+        (200, vec![]),
+        (204, vec![]),
+    ] {
+        p.answers(http(status, &headers, b""));
+        let response = p.send(Call::new(Method::GET, "/plans", Some(p.admin()))).await;
+        assert_eq!(response.status().as_u16(), status, "{headers:?}");
+        assert!(response.bytes().await.unwrap().is_empty(), "{headers:?}");
+    }
+    // The process still answers: no task panicked holding the call's caps.
+    p.answers(http(200, &[("content-type", "application/json")], b"{}"));
+    let response = p.send(Call::new(Method::GET, "/plans", Some(p.admin()))).await;
+    assert_eq!(response.status(), StatusCode::OK);
+}
+
 pub(crate) async fn a_body_over_the_cap_is_cut(pool: PgPoolOptions, connect: PgConnectOptions) {
     let settings = [("modules.routes.max-response-bytes", "1024")];
     let p = Proxy::with(pool, connect, &settings, routes()).await;

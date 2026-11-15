@@ -131,6 +131,9 @@ pub struct TenantAuthorization {
     /// True while [`Self::load_all`] runs: a delivery that finds the follower closed then leaves
     /// its tenant to the resynchronization's final sweep instead of failing.
     resyncing: std::sync::atomic::AtomicBool,
+    /// The tenants an edge document is compiling for now ([`Self::edge_document`]): one build per
+    /// tenant, however many edge calls wait for it.
+    edge_builds: std::sync::Mutex<std::collections::BTreeSet<TenantId>>,
     /// Test seam: called once per tenant build, after its ticket and before its inputs load, so
     /// a test can supersede the build the way a config event would.
     #[cfg(any(test, feature = "testing"))]
@@ -204,6 +207,7 @@ impl TenantAuthorization {
             guests_seen: Default::default(),
             deliveries: kn_nats::config::ConfigRegistry::new(()),
             resyncing: std::sync::atomic::AtomicBool::new(false),
+            edge_builds: Default::default(),
             #[cfg(any(test, feature = "testing"))]
             mid_build: Default::default(),
             #[cfg(any(test, feature = "testing"))]
@@ -1214,30 +1218,72 @@ impl TenantAuthorization {
 
     /// The internal lifecycle RPC checks the authoritative revision head, rather than using
     /// an old complete cache after another replica has observed a committed revocation.
-    /// This performs no compilation or request-side cache fill.
+    ///
+    /// A closed bundle is the convergence window after a config event, not an answer (kn-dev
+    /// gate run 43640217369: every new tenant's and module install's first seconds answered the
+    /// edge `503`, which it turned into denials). Within `wait`, the edge's own call budget:
+    ///
+    /// 1. A usable bundle at the durable head (and `minimum`) answers.
+    /// 2. The identical complete bundle reopens when the head is still its revision, as an
+    ///    ordinary config delivery reopens it ([`Snapshots::revalidate_complete`]).
+    /// 3. A tenant this replica never built (one provisioned elsewhere a moment ago) is compiled
+    ///    once here, one build per tenant however many calls wait for it.
+    /// 4. Otherwise the call waits for the follower's own publication.
+    ///
+    /// `None` when none of it gives a bundle in time.
     pub async fn edge_document(
         &self,
         scope: &TenantScope,
         minimum: Generation,
+        wait: std::time::Duration,
     ) -> Result<Option<PolicyDocument>, Refused> {
-        let mut tx = self.db.begin_tenant_read(scope).await.map_err(refused)?;
-        let (head, status): (i64, String) = sqlx::query_as("SELECT a.revision, t.status FROM authz_revision a JOIN tenant t ON t.id = a.tenant_id WHERE a.tenant_id = $1")
-            .bind(scope.id().as_uuid())
-            .fetch_one(tx.conn())
-            .await
-            .map_err(refused)?;
-        let status: kn_service::TenantStatus = status.parse().map_err(refused)?;
-        let head = Generation::new(head).ok_or_else(|| refused("invalid durable authorization revision"))?;
-        tx.rollback().await.map_err(refused)?;
+        let deadline = tokio::time::Instant::now() + wait;
+        let (head, status) = crate::loader::head(&self.db, scope).await?;
         if !status.is_routable() {
             return Ok(None);
         }
-        Ok(self
-            .snapshots
-            .with_usable(scope.id(), |bundle, metadata| {
-                (metadata.generation >= minimum.max(head)).then(|| bundle.edge.clone())
-            })
-            .flatten())
+        let wanted = minimum.max(head);
+        let tenant = scope.id();
+        let serve = || {
+            self.snapshots
+                .with_usable(tenant, |bundle, metadata| {
+                    (metadata.generation >= wanted).then(|| bundle.edge.clone())
+                })
+                .flatten()
+        };
+        if let Some(document) = serve() {
+            return Ok(Some(document));
+        }
+        if let Some(ticket) = self.snapshots.begin_build(tenant)
+            && self.snapshots.revalidate_complete(ticket, head)
+            && let Some(document) = serve()
+        {
+            return Ok(Some(document));
+        }
+        if !self.snapshots.has_installed(tenant) {
+            let first = self
+                .edge_builds
+                .lock()
+                .is_ok_and(|mut building| building.insert(tenant));
+            if first {
+                let built = self.rebuild(scope).await;
+                if let Ok(mut building) = self.edge_builds.lock() {
+                    building.remove(&tenant);
+                }
+                if let Err(error) = built {
+                    tracing::debug!(%tenant, %error, "an edge document's build failed; the follower's own build follows");
+                }
+            }
+        }
+        loop {
+            if let Some(document) = serve() {
+                return Ok(Some(document));
+            }
+            if tokio::time::Instant::now() >= deadline {
+                return Ok(None);
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
     }
 }
 

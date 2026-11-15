@@ -201,6 +201,16 @@ impl<T> Snapshots<T> {
         }
     }
 
+    /// Whether `tenant` ever had a complete value installed in this follower epoch's state, usable
+    /// or not: `false` for a tenant this replica has not built yet.
+    pub fn has_installed(&self, tenant: TenantId) -> bool {
+        self.state
+            .read()
+            .ok()
+            .and_then(|state| state.tenants.get(&tenant).map(|t| t.installed.is_some()))
+            .unwrap_or(false)
+    }
+
     /// The durable revision `tenant` is already closed to (zero when none).
     pub fn watermark(&self, tenant: TenantId) -> Option<Generation> {
         self.state.read().ok()?.tenants.get(&tenant).map(|t| t.watermark)

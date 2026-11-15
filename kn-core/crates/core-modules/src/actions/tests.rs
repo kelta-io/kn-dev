@@ -17,6 +17,8 @@ fn entry() -> ModuleEntry {
         step: "Sync".to_owned(),
         attempt: 2,
         visit_id: Uuid::nil(),
+        timeout_seconds: None,
+        max_timeout_seconds: None,
     }
 }
 
@@ -280,4 +282,23 @@ fn limits_are_read_within_their_ranges() {
         output_problem(Some(&strict), &json!({})).map(|(code, _)| code),
         Some("required")
     );
+}
+
+/// Kn-dev spec p4/04 C2: absent bounds take the action's; a written one never passes them.
+#[test]
+fn absent_timeouts_take_the_actions_bounds() {
+    let with = |timeout, max| ModuleEntry {
+        timeout_seconds: timeout,
+        max_timeout_seconds: max,
+        ..entry()
+    };
+    let async_action = action(5000, Some(600));
+    assert_eq!(task_seconds(&with(None, None), &async_action), 600);
+    assert_eq!(task_seconds(&with(None, Some(120)), &async_action), 120);
+    assert_eq!(task_seconds(&with(Some(30), None), &async_action), 30);
+    assert_eq!(task_seconds(&with(Some(900), None), &async_action), 600);
+    assert_eq!(task_seconds(&with(None, Some(900)), &async_action), 600);
+    let sync_action = action(90_500, None);
+    assert_eq!(task_seconds(&with(None, None), &sync_action), 91);
+    assert_eq!(task_seconds(&with(Some(10), Some(20)), &sync_action), 10);
 }

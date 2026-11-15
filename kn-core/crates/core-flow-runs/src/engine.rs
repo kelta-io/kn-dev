@@ -222,7 +222,7 @@ enum Called {
     /// A core tool.
     Tool(Arc<dyn Tool>),
     /// A module's action (kn-dev spec p4/04 C3).
-    Module(Arc<dyn ModuleTool>, ModuleEntry),
+    Module(Arc<dyn ModuleTool>, Box<ModuleEntry>),
 }
 
 impl Called {
@@ -232,6 +232,16 @@ impl Called {
         if let Self::Module(_, entry) = self {
             entry.visit_id = call_id;
         }
+    }
+
+    /// Kn-dev spec p4/04 C2: a module action's call carries the task's timeouts as written, so
+    /// the module host fills an absent one from the action.
+    fn bounded(mut self, timeout_seconds: Option<u64>, max_timeout_seconds: Option<u64>) -> Self {
+        if let Self::Module(_, entry) = &mut self {
+            entry.timeout_seconds = timeout_seconds;
+            entry.max_timeout_seconds = max_timeout_seconds;
+        }
+        self
     }
 }
 
@@ -893,7 +903,7 @@ impl Inner {
             self.tools.module().map(|host| {
                 Called::Module(
                     host,
-                    ModuleEntry {
+                    Box::new(ModuleEntry {
                         key: key.to_owned(),
                         owner: tool.owner.clone(),
                         output_schema: tool.output_schema.clone().filter(|schema| !schema.is_null()),
@@ -901,7 +911,9 @@ impl Inner {
                         step: ctx.name.clone(),
                         attempt: u32::try_from(ctx.run.attempt).unwrap_or(1).max(1),
                         visit_id: Uuid::nil(),
-                    },
+                        timeout_seconds: None,
+                        max_timeout_seconds: None,
+                    }),
                 )
             })
         } else {
@@ -913,16 +925,23 @@ impl Inner {
             return Ok(Stepped::Done);
         }
         // C8: the task's timeout, else the tool's, at most the tool's ceiling and below the
-        // step job's own.
-        let mut seconds = ctx
+        // step job's own. Kn-dev spec p4/04 C2: a module row's absent bounds are its action's,
+        // which the module host applies; the engine bounds the call by the step job alone.
+        let written = ctx
             .state
             .get("timeoutSeconds")
             .and_then(Value::as_u64)
-            .or_else(|| tool.timeout_seconds.and_then(|s| u64::try_from(s).ok()))
-            .unwrap_or(DEFAULT_TASK_TIMEOUT);
-        if let Some(max) = tool.max_timeout_seconds.and_then(|s| u64::try_from(s).ok()) {
+            .or_else(|| tool.timeout_seconds.and_then(|s| u64::try_from(s).ok()));
+        let ceiling = tool.max_timeout_seconds.and_then(|s| u64::try_from(s).ok());
+        let mut seconds = written.unwrap_or(if matches!(engine, Some(Called::Module(..))) {
+            u64::MAX
+        } else {
+            DEFAULT_TASK_TIMEOUT
+        });
+        if let Some(max) = ceiling {
             seconds = seconds.min(max);
         }
+        let engine = engine.map(|called| called.bounded(written, ceiling));
         let budget = job.policy.timeout.saturating_sub(Duration::from_secs(30));
         let timeout = Duration::from_secs(seconds.max(1)).min(budget.max(Duration::from_secs(1)));
         let call_id = store::begin_attempt(tx, ctx.run.id, ctx.step_id).await?;
@@ -1790,9 +1809,11 @@ mod tests {
             step: "Send".to_owned(),
             attempt: 2,
             visit_id: Uuid::nil(),
+            timeout_seconds: None,
+            max_timeout_seconds: None,
         };
         let visit = Uuid::now_v7();
-        let mut called = Called::Module(Arc::new(NoHost), entry);
+        let mut called = Called::Module(Arc::new(NoHost), Box::new(entry));
         called.name_the_visit(visit);
         let Called::Module(_, entry) = &called else {
             unreachable!()

@@ -60,6 +60,11 @@ async fn binary_body_is_sent_byte_for_byte(pool: PgPoolOptions, connect: PgConne
 }
 
 #[sqlx::test(migrations = false)]
+async fn an_empty_answer_is_relayed_empty(pool: PgPoolOptions, connect: PgConnectOptions) {
+    cases::an_empty_answer_is_relayed_empty(pool, connect).await;
+}
+
+#[sqlx::test(migrations = false)]
 async fn required_routes_forward_only_the_allowlist(pool: PgPoolOptions, connect: PgConnectOptions) {
     cases::required_routes_forward_only_the_allowlist(pool, connect).await;
 }

@@ -933,13 +933,16 @@ pub(crate) async fn answer_of(
     let head = route_answer::head(rules, answer.status, &answer.headers)?;
     let mut source = answer.body;
     let mut first = None;
+    // The source ended in the read before the head: it is never polled again (a finished
+    // stream may panic when polled), so the answer is empty and needs no pump.
+    let mut ended = false;
     if !head.typed {
         // Without a media type only an empty body may follow.
         match tokio::time::timeout_at(deadline, next_bytes(&mut source)).await {
             Err(_) => return Err(Refusal::timeout()),
             Ok(Some(Err(error))) => return Err(CallError::Egress(error).into()),
             Ok(Some(Ok(_))) => return Err(Refusal::invalid(Invalid::ContentType)),
-            Ok(None) => {}
+            Ok(None) => ended = true,
         }
     } else if !head.stream {
         // The first chunk before the head goes out, so a module that fails right away is a
@@ -949,20 +952,24 @@ pub(crate) async fn answer_of(
             Ok(Some(Err(EgressError::TooLarge))) => return Err(Refusal::invalid(Invalid::TooLarge)),
             Ok(Some(Err(error))) => return Err(CallError::Egress(error).into()),
             Ok(Some(Ok(bytes))) => first = Some(bytes),
-            Ok(None) => {}
+            Ok(None) => ended = true,
         }
     }
-    let (sender, receiver) = mpsc::channel::<Result<Bytes, std::io::Error>>(8);
     let stream = head.stream;
-    let open = if stream { open } else { None };
-    let plan = Plan {
-        deadline: (!stream).then_some(deadline),
-        cap: if stream { None } else { cap },
+    let body = if ended {
+        drop((source, held, open));
+        Body::empty()
+    } else {
+        let (sender, mut receiver) = mpsc::channel::<Result<Bytes, std::io::Error>>(8);
+        let open = if stream { open } else { None };
+        let plan = Plan {
+            deadline: (!stream).then_some(deadline),
+            cap: if stream { None } else { cap },
+        };
+        tokio::spawn(pump(source, first, sender, held, plan, open));
+        // A closed receiver answers `None` on every poll, so the body may be polled past its end.
+        Body::from_stream(futures::stream::poll_fn(move |cx| receiver.poll_recv(cx)))
     };
-    tokio::spawn(pump(source, first, sender, held, plan, open));
-    let body = Body::from_stream(futures::stream::unfold(receiver, |mut receiver| async move {
-        receiver.recv().await.map(|item| (item, receiver))
-    }));
     let mut response = Response::new(body);
     *response.status_mut() = head.status;
     *response.headers_mut() = head.headers;

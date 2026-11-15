@@ -981,3 +981,26 @@ fn redirect_host_widens() {
     assert_eq!(found[0]["pointer"], "/routes/0");
     assert_eq!(found[0]["after"]["answer"], one);
 }
+
+#[test]
+fn an_invalid_tree_is_one_row_blocker_per_problem() {
+    let first = NodeId::new("fields", "orders.amount");
+    let second = NodeId::new("collections", "orders");
+    let mut items = Items::default();
+    for (node, path) in [(&first, "records/fields.json"), (&second, "records/collections.json")] {
+        items.items.insert(node.clone(), serde_json::Map::new());
+        items.files.insert(node.clone(), path.to_owned());
+    }
+    let error = PlanError::TreeInvalid(vec![(1, "bad name".to_owned()), (0, "bad type".to_owned())]);
+    let findings = refusal(&error, &items, &BTreeSet::new());
+    let by_order: Vec<&NodeId> = items.items.keys().collect();
+    assert_eq!(findings.len(), 2);
+    for (finding, (index, detail)) in findings.iter().zip([(1usize, "bad name"), (0, "bad type")]) {
+        let node = by_order[index];
+        assert_eq!(finding.code, "PACKAGE_ROW_INVALID");
+        assert_eq!(
+            finding.meta,
+            Some(json!({"type": node.kind, "key": node.key, "file": items.files[node], "detail": detail}))
+        );
+    }
+}

@@ -725,6 +725,7 @@ mod tests {
                 "quota.max-fields-per-collection",
                 "quota.max-portal-users",
                 "quota.max-users",
+                "quota.module-installs",
                 "quota.ui-messages",
                 "quota.ui-routes",
                 "quota.ui-slot-assignments",

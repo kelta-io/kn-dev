@@ -59,10 +59,13 @@ pub(crate) fn related(bytes: &[u8], kind: &str, name: &str, target: &str) -> Res
     if data.get("type").and_then(Value::as_str) != Some(kind) {
         return Err(invalid(&format!("The type must be {kind}"), "/data/type"));
     }
-    if let Some(member) = data
-        .keys()
-        .find(|member| !["type", "relationships"].contains(&member.as_str()))
-    {
+    // An empty `attributes` object is a resource with no attributes (JSON:API 1.1 §7.2), which
+    // clients send; any attribute is still refused (kn-dev spec p4/04 C32, p4/05 C18).
+    let empty_attributes =
+        |member: &str, value: &Value| member == "attributes" && value.as_object().is_some_and(Map::is_empty);
+    if let Some(member) = data.iter().find_map(|(member, value)| {
+        (!["type", "relationships"].contains(&member.as_str()) && !empty_attributes(member, value)).then_some(member)
+    }) {
         return Err(invalid(
             &format!("{kind} takes no {member}"),
             &format!("/data/{member}"),
@@ -251,10 +254,20 @@ mod tests {
         let good = json!({"data": {"type": CHECKS, "relationships": {
             "tenantModule": {"data": {"type": "tenant-modules", "id": id}}}}});
         assert_eq!(related(&body(&good), CHECKS, "tenantModule", TYPE).unwrap(), id);
+        let with_empty_attributes = json!({"data": {"type": CHECKS, "attributes": {}, "relationships": {
+            "tenantModule": {"data": {"type": "tenant-modules", "id": id}}}}});
+        assert_eq!(
+            related(&body(&with_empty_attributes), CHECKS, "tenantModule", TYPE).unwrap(),
+            id
+        );
         for (bad, at) in [
             (json!({}), "/data"),
             (json!({"data": {"type": "nope"}}), "/data/type"),
-            (json!({"data": {"type": CHECKS, "attributes": {}}}), "/data/attributes"),
+            (
+                json!({"data": {"type": CHECKS, "attributes": {"x": 1}}}),
+                "/data/attributes",
+            ),
+            (json!({"data": {"type": CHECKS, "attributes": []}}), "/data/attributes"),
             (json!({"data": {"type": CHECKS, "id": id}}), "/data/id"),
             (
                 json!({"data": {"type": CHECKS}}),

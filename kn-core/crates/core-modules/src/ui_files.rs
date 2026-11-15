@@ -46,6 +46,9 @@ use crate::store::{Filter, ModuleBlobs, Version, platform};
 
 /// The route (Annex B).
 pub const PATH: &str = "/ui/modules/{module_id}/{ui_sha256}/{*file}";
+/// The route's directory itself: `{*file}` matches no empty tail, so `…/{uiSha256}/` answers here
+/// as a miss of the route, never through another route's refusal.
+pub const DIRECTORY_PATH: &str = "/ui/modules/{module_id}/{ui_sha256}/";
 /// The startup task that loads the index (C6); readiness waits for it.
 pub const STARTUP: &str = "module ui index";
 /// The label of the index's and the files' reads of the platform registry (C6).
@@ -615,13 +618,20 @@ async fn file(
     files.answer(&module_id, &ui_sha256, &file, &headers).await
 }
 
-/// Adds the route.
+/// `GET /ui/modules/{moduleId}/{uiSha256}/`: no file is named, so the route's miss (`404`
+/// `no-store`, no body), or its `503` before the index is loaded.
+async fn directory(State(files): State<UiFiles>, Path(parts): Path<(String, String)>, headers: HeaderMap) -> Response {
+    let (module_id, ui_sha256) = parts;
+    files.answer(&module_id, &ui_sha256, "", &headers).await
+}
+
+/// Adds the route and its directory.
 pub fn add<S>(routes: Routes<S>) -> Routes<S>
 where
     S: Clone + Send + Sync + 'static,
     UiFiles: axum::extract::FromRef<S>,
 {
-    routes.get(PATH, file)
+    routes.get(PATH, file).get(DIRECTORY_PATH, directory)
 }
 
 // ---- The manifest's port (C7) ----

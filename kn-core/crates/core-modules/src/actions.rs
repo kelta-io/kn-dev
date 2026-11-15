@@ -144,6 +144,15 @@ pub fn deadline(action: &Action, remaining: Duration) -> Duration {
         .max(Duration::from_millis(1))
 }
 
+/// C2: the task's timeout in seconds: the timeout as written, else the ceiling, at most the
+/// ceiling. The ceiling is the row's `maxTimeoutSeconds`, else the action's bound, and never
+/// above the action's bound (`ceil(timeoutMs / 1000)` sync, `async.maxDurationSeconds` async).
+pub fn task_seconds(entry: &ModuleEntry, action: &Action) -> u64 {
+    let bound = action.bound_seconds();
+    let ceiling = entry.max_timeout_seconds.unwrap_or(bound).min(bound);
+    entry.timeout_seconds.unwrap_or(ceiling).min(ceiling).max(1)
+}
+
 /// C10: how long an async action's task may wait: the least of the action's
 /// `async.maxDurationSeconds`, what is left of the task state's timeout, and the platform's limit.
 pub fn task_duration(max_duration_seconds: u64, remaining: Duration, limit: Duration) -> Duration {
@@ -356,16 +365,18 @@ impl ActionCalls {
         let Some(tenant) = invocation.tenants.get(call.tenant.id()) else {
             return Err(unavailable("the tenant is not known to this process"));
         };
-        let remaining = call.deadline.saturating_duration_since(tokio::time::Instant::now());
+        // C2, C10: the task's timeout bounds its wait; the engine's deadline bounds this call
+        // only, within the step job's own timeout.
+        let task_timeout = Duration::from_secs(task_seconds(entry, &action));
         let task = match action.max_duration_seconds {
-            Some(max) => Some(self.task(&call, &loaded, &action, max, remaining).await?),
+            Some(max) => Some(self.task(&call, &loaded, &action, max, task_timeout).await?),
             None => None,
         };
         // The task's own row may be final already (a repeated step whose first call completed):
         // the engine takes that outcome; the module is still called with the same key, and
         // treats the repeat as the same call.
         let remaining = call.deadline.saturating_duration_since(tokio::time::Instant::now());
-        let timeout = deadline(&action, remaining);
+        let timeout = deadline(&action, remaining.min(task_timeout));
         let platform = self.state.settings().platform();
         let policy = Breaker::read(&platform);
         let bytes = serde_json::to_vec(&body(entry, &action, &call, &loaded.settings, timeout, task.as_ref()))
@@ -477,7 +488,8 @@ impl ActionCalls {
             ));
         }
         let remaining = call.deadline.saturating_duration_since(tokio::time::Instant::now());
-        let timeout = deadline(&action, remaining);
+        let task_timeout = Duration::from_secs(task_seconds(entry, &action));
+        let timeout = deadline(&action, remaining.min(task_timeout));
         let platform = self.state.settings().platform();
         let connect = Breaker::read(&platform).connect;
         let bytes = serde_json::to_vec(&body(entry, &action, &call, &json!({}), timeout, None))

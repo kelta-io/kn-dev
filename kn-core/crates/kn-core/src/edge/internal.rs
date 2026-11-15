@@ -148,6 +148,10 @@ fn minimum_generation(query: Option<&str>) -> Option<core_authz::snapshot::Gener
     core_authz::snapshot::Generation::new(value.parse().ok()?)
 }
 
+/// How long a tenant's edge document may wait for its bundle: inside the edge's own 2 s call
+/// timeout.
+const EDGE_DOCUMENT_WAIT: std::time::Duration = std::time::Duration::from_millis(1500);
+
 /// Internal-token verification precedes identifier/query parsing and every database read.
 pub async fn tenant_edge_route_policies(
     State(state): State<EdgeState>,
@@ -177,15 +181,18 @@ pub async fn tenant_edge_route_policies(
     };
     // Spec p2/14 → Read-your-writes: the edge asks for a durable revision this replica may not
     // have heard of yet. Close the bundle to it and wait for the publication, inside the
-    // edge's own 2 s call timeout, instead of answering 503 and making the edge ask again.
+    // edge's own 2 s call timeout, instead of answering 503 and making the edge ask again. The
+    // same budget covers a bundle that is converging after a config event (any `minGeneration`).
+    let until = tokio::time::Instant::now() + EDGE_DOCUMENT_WAIT;
     if let Ok(wanted) = i64::try_from(minimum.value())
         && wanted > 0
     {
         authorization
-            .at_least_requested(&tenant.scope(), wanted, std::time::Duration::from_millis(1500))
+            .at_least_requested(&tenant.scope(), wanted, EDGE_DOCUMENT_WAIT)
             .await;
     }
-    match authorization.edge_document(&tenant.scope(), minimum).await {
+    let left = until.saturating_duration_since(tokio::time::Instant::now());
+    match authorization.edge_document(&tenant.scope(), minimum, left).await {
         Ok(Some(document)) => axum::Json(document).into_response(),
         Ok(None) => StatusCode::SERVICE_UNAVAILABLE.into_response(),
         Err(error) => {

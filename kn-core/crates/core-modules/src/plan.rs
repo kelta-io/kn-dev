@@ -595,6 +595,17 @@ pub fn refusal(error: &PlanError, items: &Items, host_types: &BTreeSet<String>) 
                 "dependants": dependants.iter().map(|d| json!({"type": d.kind, "key": d.key})).collect::<Vec<_>>(),
             })),
         ],
+        // Kn-dev spec p4/03 C6: a row the engine's tree checks refuse, one blocker per problem at
+        // its file. A problem's index is the row's position in `items.items`: the apply builds
+        // the engine's files in that order (core-authz `package_apply::desired`).
+        PlanError::TreeInvalid(problems) => problems
+            .iter()
+            .map(|(index, detail)| match items.items.keys().nth(*index) {
+                Some(node) => Finding::new("PACKAGE_ROW_INVALID", format!("{} {}: {detail}", node.kind, node.key))
+                    .with_meta(json!({"type": node.kind, "key": node.key, "file": file(node), "detail": detail})),
+                None => Finding::new("PACKAGE_ROW_INVALID", detail.clone()).with_meta(json!({"detail": detail})),
+            })
+            .collect(),
         other => vec![Finding::new("REFERENCE_UNRESOLVED", other.to_string())],
     }
 }

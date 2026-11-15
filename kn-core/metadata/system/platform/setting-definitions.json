@@ -4960,7 +4960,11 @@
         "tenant"
       ],
       "exposure": "admin",
-      "protected": true
+      "protected": true,
+      "quota": {
+        "counter": "count",
+        "collection": "tenant-modules"
+      }
     },
     {
       "key": "vault.test.timeout-ms",

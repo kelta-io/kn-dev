@@ -111,6 +111,7 @@ fn get(path: &str) -> Request<Body> {
 async fn send(files: &UiFiles, request: Request<Body>) -> (StatusCode, HeaderMap, Bytes) {
     let router = axum::Router::new()
         .route(PATH, axum::routing::get(file))
+        .route(DIRECTORY_PATH, axum::routing::get(directory))
         .with_state(files.clone());
     let response = router.oneshot(request).await.unwrap();
     let status = response.status();
@@ -367,4 +368,14 @@ async fn the_index_holds_only_block_and_action_exposes() {
         ui.files.keys().map(String::as_str).collect::<Vec<_>>(),
         ["assets/remote-entry.js", UI_MANIFEST]
     );
+}
+
+/// The version's directory names no file: the route's miss, never another route's refusal.
+#[tokio::test]
+async fn the_directory_is_a_miss() {
+    let b = built(CACHE_BYTES_DEFAULT, None).await;
+    let (status, headers, body) = send(&b.files, get(&url(&b.ui_sha256, ""))).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert_eq!(headers[header::CACHE_CONTROL], "no-store");
+    assert!(body.is_empty());
 }

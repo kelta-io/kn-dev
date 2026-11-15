@@ -102,6 +102,13 @@ pub struct ModuleEntry {
     /// one visit, new on each visit. The action call's `visitId`, while its `callId` is the
     /// attempt's.
     pub visit_id: Uuid,
+    /// The task's timeout as written: the task state's `timeoutSeconds`, else the row's. Absent,
+    /// it is the row's ceiling (kn-dev spec p4/04 C2), which only the module host knows when the
+    /// row has none.
+    pub timeout_seconds: Option<u64>,
+    /// The row's `maxTimeoutSeconds`. Absent, it is the action's bound (C2): `ceil(timeoutMs /
+    /// 1000)` for a sync action, `async.maxDurationSeconds` for an async one.
+    pub max_timeout_seconds: Option<u64>,
 }
 
 /// How a module answered an action call (kn-dev spec p4/04 C5, C11).

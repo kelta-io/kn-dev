@@ -41864,6 +41864,10 @@
           "key": "quota.module-installs",
           "label": "Module installs",
           "protected": true,
+          "quota": {
+            "collection": "tenant-modules",
+            "counter": "count"
+          },
           "schema": {
             "maximum": 1000,
             "minimum": 0,
