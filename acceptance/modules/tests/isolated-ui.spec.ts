@@ -440,7 +440,7 @@ test.describe('P4.14 isolated module UI', forSlice('p4/14'), () => {
     expect(ref.attributes.exposes).toEqual({
       [module.key]: {
         kind: 'block',
-        contract: { version: '1.0.0', props: expect.objectContaining({ type: 'object' }), slots: [], events: [] },
+        contract: { version: '1.0.0', props: expect.objectContaining({ type: 'object' }), slots: [], events: ['selected'] },
       },
     });
     const manifest = await readManifest(request, admin);

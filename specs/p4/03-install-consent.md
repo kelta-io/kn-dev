@@ -293,7 +293,7 @@ which this slice fills. A module with a base URL answers its notices from a hand
 | R18, C4 | `install-consent.spec.ts › a member cannot plan, apply or change an install, and anonymous is 401` |
 | C4 | `install-consent.spec.ts › a personal access token may plan and disable but not install, enable or uninstall` |
 | C2 | `install-consent.spec.ts › a distribution version is not a tenant install` |
-| C2, C6, C10, C12 | `install-consent.spec.ts › an upgrade to another module, an unresolved reference, an unsupported list and a missing port are refused` |
+| C2, C6, C10, C12 | `install-consent.spec.ts › an upgrade to another module, an unresolved reference, an unsupported list and a missing port are refused` (every contributor is built since spec p4/14, so the UI case asserts the `ui` contributor's `MODULE_UI_INVALID` `DESCRIPTOR_MISSING` at `/ui`) |
 | C4, C9 | `install-consent.spec.ts › an unknown or ungrantable name, and a write on a system collection, are blockers at their pointers` |
 | C9 | `install-consent.spec.ts › a field hidden from the admin must be hidden from the principal` |
 | C8, C9 | `install-consent.spec.ts › an adopted collection is the tenant's, so the consent bound applies to it` |

@@ -157,7 +157,11 @@ describe("conformance.sh", () => {
         writeFileSync(path.join(bin, name), `#!/usr/bin/env bash\nprintf '%s %s\\n' ${name} "$*" >> ${JSON.stringify(log)}\n${body}\n`);
         chmodSync(path.join(bin, name), 0o755);
       };
-      stub("psql", `case "$*" in
+      // A script psql reads on stdin (no -c) is logged as "psql-stdin <text>": only there does psql
+      // interpolate a variable such as :'slug'.
+      stub("psql", `script=""
+if [[ " $* " != *" -c "* ]]; then script="$(cat)"; printf 'psql-stdin %s\\n' "$script" >> ${JSON.stringify(log)}; fi
+case "$* $script" in
   *"SELECT id FROM public.tenant"*) echo ${JSON.stringify(tenant)} ;;
   *"SELECT count(*)"*) echo 0 ;;
   *"TO STDOUT"*) printf 'row-of-tenant-a\\n' ;;
@@ -191,6 +195,8 @@ esac`);
       const log = readFileSync(env.log, "utf8");
       assert.match(log, /^compose up -d --no-deps --force-recreate --wait --wait-timeout 180 kn-notify-conformance$/m);
       assert.match(log, /^psql .*-d kn_notify_conformance -c COPY public\.tenant FROM STDIN$/m);
+      assert.match(log, /^psql .*-v slug=gate-a$/m, "the slug is a psql variable");
+      assert.match(log, /^psql-stdin SELECT id FROM public\.tenant WHERE slug = :'slug'$/m, "read as a script, so psql interpolates it");
       assert.equal(readFileSync(path.join(dir, "copied"), "utf8"), "row-of-tenant-a\n");
       const seeded = path.join(dir, "seeded");
       assert.equal(readFileSync(path.join(seeded, "internal-token"), "utf8"), "replica-token");

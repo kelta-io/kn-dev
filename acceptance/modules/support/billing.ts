@@ -110,9 +110,9 @@ export async function registerBilling(
   operator: Client,
   manifestUrl: string,
 ): Promise<string> {
-  return storedOf(
-    await fetchVersion(request, operator, manifestUrl, undefined, REGISTRY),
-  ).id;
+  // 200 when a suite before this one left the same version registered (the fetch is idempotent).
+  const fetched = await fetchVersion(request, operator, manifestUrl, undefined, REGISTRY);
+  return storedOf(fetched, fetched.status === 200 ? 200 : 201).id;
 }
 
 /** Creates tenant A's `stripe` credential with fresh test secrets; returns its id and webhook secret. */
@@ -176,13 +176,15 @@ export async function removeBilling(
   install: BillingInstall | null,
 ): Promise<void> {
   if (install === null) return;
-  await uninstallQuietly(request, client, install.installId, true);
+  // The credential first: while a credential of billing's type exists, the uninstall plan answers
+  // the blocker MODULE_ROW_IN_USE (spec p4/03 C18) and billing stays installed.
   await call(
     request,
     client,
     "DELETE",
     `/api/credentials/${install.credentialId}`,
   );
+  await uninstallQuietly(request, client, install.installId, true);
   if (operator !== null)
     await call(request, operator, "DELETE", `${REGISTRY}/${install.versionId}`);
 }

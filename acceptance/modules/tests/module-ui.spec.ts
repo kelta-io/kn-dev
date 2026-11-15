@@ -414,8 +414,10 @@ test.describe('P4.08 module UI', forSlice('p4/08'), () => {
     const { published } = publishUi(moduleFixture, tenantId, '1.0.0', { label: 'p408-tenant-plan' });
     const stored = made.version(storedOf(await fetchVersion(request, admin, published.url)).id);
     const refused = blockersOf(await planOf(request, admin, { operation: 'install', versionId: stored }));
-    expectFinding(refused, 'MODULE_CAPABILITY_UNSUPPORTED', {}, '/ui');
-    expect(refused.filter((finding) => finding.code === 'MODULE_UI_INVALID')).toEqual([]);
+    // A tenant version's UI runs isolated (spec p4/14 C17, which replaced this slice's blocker):
+    // a same-origin bundle, which shares the shell's modules, is refused by I4.
+    expectFinding(refused, 'MODULE_UI_INVALID', { problem: 'ISOLATED_SHARED' }, '/ui');
+    expect(refused.filter((finding) => finding.code === 'MODULE_CAPABILITY_UNSUPPORTED')).toEqual([]);
   });
 
   test('a bundle that does not fit the shell is a blocker for each problem', async ({ request, moduleFixture }) => {
@@ -835,8 +837,8 @@ test.describe('P4.08 module UI', forSlice('p4/08'), () => {
     await signIn(page);
     await page.goto(uiPath(`/components/${row?.id}`));
     const source = page.getByTestId('component-summary').getByTestId('component-source');
-    await expect(source).toContainText(name);
-    await expect(source).toContainText('1.0.0');
+    // The row's provenance names the module by its id (spec C16), not its display name.
+    await expect(source).toHaveText(`Provided by ${installed.published.id} 1.0.0`);
   });
 
   test("(browser) a disabled module's node turns unavailable in place, and comes back on enable", async ({ page, request, moduleFixture }) => {

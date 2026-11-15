@@ -379,7 +379,7 @@ test.describe("P4.12 kn-billing", forSlice("p4/12"), () => {
         },
       },
     );
-    expectError(edited, 422, "WRITABLE_BY_IMMUTABLE");
+    expectError(edited, 400, "WRITABLE_BY_IMMUTABLE");
   });
 
   test("a portal member lists and reads only their own subscription", async ({

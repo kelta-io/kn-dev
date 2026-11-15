@@ -130,11 +130,19 @@ if [[ "$action" == /* ]]; then action="$origin$action"; fi
 
 # The form post a browser sends: the token, the password twice, and the page's Origin. The
 # token and the password reach curl on stdin, never as arguments.
-status="$(CLAIM_TOKEN="${link#*#}" jq -rnj \
-    '"token=\(env.CLAIM_TOKEN|@uri)&newPassword=\(env.OIDC_PASSWORD|@uri)&confirmPassword=\(env.OIDC_PASSWORD|@uri)"' \
-  | curl -sS -o "$WORK/claimed.html" -w '%{http_code}' --max-time 60 -H 'Accept: text/html' \
-      -H 'Content-Type: application/x-www-form-urlencoded' -H "Origin: $origin" --data-binary @- \
-      "$(reach "$action")")"
+# The page's 200 came from one replica; the post may reach another that has not yet observed the
+# new tenant. That replica refuses the slug with a bodyless 404 before it reads the token
+# (kn-identity web.rs `Refusal::NotFound`), so the link is still open: post again until the
+# deadline. Any other answer, a 404 with a body among them, is final.
+while :; do
+  status="$(CLAIM_TOKEN="${link#*#}" jq -rnj \
+      '"token=\(env.CLAIM_TOKEN|@uri)&newPassword=\(env.OIDC_PASSWORD|@uri)&confirmPassword=\(env.OIDC_PASSWORD|@uri)"' \
+    | curl -sS -o "$WORK/claimed.html" -w '%{http_code}' --max-time 60 -H 'Accept: text/html' \
+        -H 'Content-Type: application/x-www-form-urlencoded' -H "Origin: $origin" --data-binary @- \
+        "$(reach "$action")")"
+  [[ -n "${TENANT_SLUG:-}" && "$status" == 404 && ! -s "$WORK/claimed.html" && SECONDS -lt deadline ]] || break
+  sleep 1
+done
 title="$(sed -n 's/.*<title>\([^<]*\)<\/title>.*/\1/p' "$WORK/claimed.html" | head -n 1)"
 # Tenant branding owns the browser title; the success heading identifies this response.
 if [[ "$status" != 200 ]] || ! grep -Fq '<h1>Password set</h1>' "$WORK/claimed.html"; then

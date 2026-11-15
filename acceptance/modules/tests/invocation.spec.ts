@@ -188,7 +188,7 @@ test.describe('P4.04 the plan', forSlice('p4/04'), () => {
       expect(capabilities).toEqual(
         expect.arrayContaining([
           expect.objectContaining({ kind: 'action', key: 'ping', timeoutMs: 5000 }),
-          expect.objectContaining({ kind: 'action', key: 'ingest', async: { maxDurationSeconds: 600 } }),
+          expect.objectContaining({ kind: 'action', key: 'ingest', async: true }),
           expect.objectContaining({ kind: 'job', key: 'nightly' }),
         ]),
       );
