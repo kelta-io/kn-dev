@@ -58,3 +58,12 @@ services:
       # compose.split.yaml's dev signing key (RS256, kid kn-dev): anyone can sign a token with it.
       # Never use it outside this stack.
       JWK_SET: '{"keys":[{"kty":"RSA","kid":"kn-dev","use":"sig","alg":"RS256","n":"yuOC_hQDDYf8IGs49uDwSb81ZEtC_KlewqB_yQ_1OTQhFOg1642cghHiiQLVYCgRmx_HCeOklXC_xpJVaP4tLi7AjrYD-_VR4MKgkBHxUqDUPg6Mj6r4OVi8gCsTjgat0qDfQyk1pJlw909ZxrqYeJPWMNQr55xCSpGG3yu0BnKz16SaX-zwu2fSlgnlNW6Flxl840qZUku34Iyq31Kohg_fxjCtll1jvfAmFTfmzRj4kmuoYEluXJv1gpLeCaUkioN6x95lszb7Wul1UOYeMLitdF3_SG-cEtXcynqL1SbMYHZSmSZce594MDbr0r-YVlVPPW_ETngD691CPfCViw","e":"AQAB","d":"ETIQL52dlp-AYHUF-nKdGvsAOPRiBI0MUX2N5woZtBP1e9Kkg0bYzXNbmlYppIEw4M9kLLPlBp9sOZW8dG4agTAINPA7TTcBDgYg2qUSqXilFG9iPWj1qdKaA1jjSuXJBLGKyqPq_nzcxLEugDffZVTOUgwhfntRaQWFg1Ouad9XKk_zBYPdAiLJGaf65I0QsRKjPIMXNV79vE8qLU7Gxv6mGulWi9AN4wQsW3bB4nS5vJENVGRLskQnL5AhYCESNw2ibwL9QR4B_AM2yL2G_uxQ0doKKSxBHYXZ_tpV499fSscKyi025ph41IJ70RWg_qEWCsQEWzgAZOkCC5gH_Q","p":"8R4vRb72sj0bYwG806a7BsYtp4qcSvfn5RNaFVMg7418SZhyxOJayZDuqSOKfNJQ1vcW01jUMPtqQZ35inOjVxjpRu0rDWNnIjLufy1mKUYwa5xI7IUJjN1j12IKk9PVd5I6RwF0m-bcg_-4wwWVEH5Y_6quD4tnCuOsgUa2yb8","q":"12lIGiTN2KMiC950Q8rw66X5cDiE1sz1Fx1CI8df1Ja13z_nRo5T9ncdH8TxZuHAIEG4thVHYJyWId-y7oBZCFzM2s3YaT6V7tzwTSIgOC9Z-Q_s4iE9QfCROOz_FhGHYsN6_9pWp36ZRR9Donj8zpP6WBtE0q-N5CKC-mkhbzU","dp":"ec_LCAxaq19Nt64IDFE-SUTTicHwBbvKbqNhLkbJ69vpv3CCAs9sGErdF5v5-edyqbc409sbkAdj_fRmPjj_ex_9sjRdPK1MTC246Y0xAIcSLTtOaBcp5P1v1D8Wouow_PBl-rtUgvKV0yXc3MG0NhnusnMy7m15yDmPS9xCuhc","dq":"FcWuY_YUWDEk3848Mh3w--Bqtc0AoDVXEF8EsFkWdoZFG6t51MfN9LtVVkCxpZRrttbttHmyHTG2evYBP9n5Jb87dWIY3YpV3S63mxQ37XXbwjC54KE7b87A3uAVaEWdSX44kGOhHozNMQ9X5rQT2U1boEwhSKo1zTkvw9-cYYE","qi":"erjeQia9CbuAk-4e-bPe7Pv2jh7TBA6027cYJqkQJknWtac9sBvJOoF2JEk00j_umrTxNyLfi4MFZTjTy9obd1imA6O_fVGyZe9s3L6R0furE2ea07yn8_VMc6EIXjW54VV5GYEDvgCVn4H2ib0bkeItNfyttbuj9Lnpd4xevAk"}]}'
+  kn-bootstrap:
+    depends_on:
+      # kn-notify's migrate installs kn-notify into every tenant (spec p4/07 C27): it adds its
+      # permissions to the System Administrator profile, which moves the admin's subject
+      # generation. Run after the bootstrap mints the admin's claim link, it revokes that link
+      # (kn-identity: `claim_link.refused`, `user-changed`). After it, the bootstrap's own tenant
+      # create installs kn-notify with the rest of the distribution set.
+      kn-notify-migrate:
+        condition: service_completed_successfully

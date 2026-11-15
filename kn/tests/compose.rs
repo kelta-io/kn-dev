@@ -789,7 +789,7 @@ fn phase_three_split_core_reaches_notify_internal_listener() {
 fn phase_four_split_core_reaches_identity_internal_listener() {
     let four = load("compose.split.p4.yaml");
     assert_eq!(four["x-kn-phase"], serde_json::json!(4));
-    assert_eq!(services(&four), ["kn-core", "kn-identity"]);
+    assert_eq!(services(&four), ["kn-bootstrap", "kn-core", "kn-identity"]);
     assert_eq!(
         four["services"]["kn-core"]["environment"]["KN_IDENTITY_INTERNAL_URL"],
         load("compose.split.yaml")["services"]["kn-edge"]["environment"]["KN_IDENTITY_INTERNAL_URL"],
@@ -853,6 +853,13 @@ fn phase_four_split_stack_reaches_notify_natively_and_sets_no_notify_internal_ur
     assert_eq!(
         four["services"]["kn-core"]["depends_on"]["kn-notify-migrate"]["condition"], "service_completed_successfully",
         "D7: core starts after kn-notify registered its version"
+    );
+    // kn-notify's migrate installs kn-notify into every tenant (spec p4/07 C27), which moves the
+    // admin's subject generation: run after the bootstrap, it revokes the admin's claim link.
+    assert_eq!(
+        four["services"]["kn-bootstrap"]["depends_on"]["kn-notify-migrate"]["condition"],
+        "service_completed_successfully",
+        "the bootstrap mints the admin's claim link after kn-notify's migrate"
     );
     // The test overlay restores what the override drops from compose.split.test.yaml.
     let test = load("compose.split.test.yaml");

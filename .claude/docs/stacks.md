@@ -143,7 +143,11 @@ cannot drop one key an earlier file set: so `compose.split.p4.yaml` restates bot
 `environment` with `!override` (compose.split.yaml's values, then Phase 4's), and
 `compose.split.p4.test.yaml` sets kn-identity's `KN_IDENTITY_DIRECT_LOGIN_ALLOWED` again. It also
 makes `kn-core` depend on `kn-notify-migrate` (spec p4/07 D7: core reads the registry's
-distribution versions at startup only, so it starts once kn-notify registered its version).
+distribution versions at startup only, so it starts once kn-notify registered its version), and
+`kn-bootstrap` too: kn-notify's migrate installs kn-notify into every tenant (spec p4/07 C27), adding
+its permissions to the System Administrator profile, which moves the admin's subject generation.
+Run after the bootstrap, it revoked the admin's claim link (`claim_link.refused`, `user-changed`;
+gate run 43731207970, split).
 `kn/tests/compose.rs › phase_four_split_stack_reaches_notify_natively_and_sets_no_notify_internal_url`
 checks the restated values against compose.split.yaml's.
 
