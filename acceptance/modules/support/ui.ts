@@ -80,11 +80,10 @@ export function descriptorOf(key: string, kind: 'block' | 'action' = 'block'): J
     displayName: `Acceptance ${key}`,
     description: 'A module component a p4/08 case made.',
     category: 'acceptance',
-    icon: null,
+    // An item form, as core's own `components` rows: `icon`, `bundle` and `authorPermission` are
+    // strings when present and absent otherwise; a null is refused, so the plan's tree is invalid.
     version: '1.0.0',
     placements: block ? ['view'] : ['record-action'],
-    bundle: null,
-    authorPermission: null,
     codeExport: null,
     propsSchema: block
       ? { type: 'object', properties: { label: { type: 'string', maxLength: 80 } }, additionalProperties: false }

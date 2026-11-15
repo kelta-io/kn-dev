@@ -250,13 +250,10 @@ test.describe("P4.12 kn-billing", forSlice("p4/12"), () => {
     });
     expect(text).toContain(CREDENTIAL_TYPE);
     expect(text).toMatch(/stripe-mock:12111|api\.stripe\.com:443/);
-    for (const route of [
-      "checkout-sessions",
-      "portal-sessions",
-      "stripe-webhook",
-      CHECKOUT_HOST,
-      PORTAL_HOST,
-    ])
+    // A route capability is `{kind, key}` in the apply record (kn-protocol
+    // `tenant-module-apply.v1` `capabilities`); its redirect hosts are the plan's answer and the
+    // UI manifest's, checked in "the UI manifest lists billing's member routes".
+    for (const route of ["checkout-sessions", "portal-sessions", "stripe-webhook"])
       expect(text, route).toContain(route);
     // The event type is a package row, not a consent entry: the manifest has no `events` member
     // (spec C3 as built), and the plan lists it under `package.steps`. The install made the row.

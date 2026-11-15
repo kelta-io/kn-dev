@@ -101,10 +101,10 @@ export function jobTypeRow(id: string, key: string, extra: Json = {}): Json {
   };
 }
 
-/** One definition of `module-settings.json` (spec C19). */
+/** One definition of `module-settings.json` (spec C19; kn-protocol `module-settings.v1` requires `displayName`). */
 export interface SettingDefinition {
   readonly key: string;
-  readonly displayName?: string;
+  readonly displayName: string;
   readonly schema: Json;
   readonly default: unknown;
 }

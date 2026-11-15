@@ -61,6 +61,8 @@ export function eventTypeRow(id: string, suffix: string, extra: Json = {}): Json
     producers: [`module:${id}`],
     scope: 'tenant',
     stream: 'KELTA_EVENTS',
+    // Required by kn-protocol `event-types.v1`; core checks it is the module subject (spec C20).
+    subject: `kelta.event.<tenantId>.${eventName(id, suffix)}`,
     audit: false,
     triggerable: true,
     inputSchema: { type: 'object', required: ['order'], properties: { order: { type: 'string' } }, additionalProperties: false },
