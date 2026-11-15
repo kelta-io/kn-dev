@@ -191,7 +191,11 @@ export function relatedId(resource: Resource, name: string): string | null {
   return isRecord(data) && typeof data.id === 'string' ? data.id : null;
 }
 
-/** Plans and applies an uninstall; any outcome is accepted (cleanup). */
+/**
+ * Plans and applies an uninstall; any outcome is accepted (cleanup). A refusal other than a gone
+ * install is written to stderr: a module left installed fails later suites (an entitlements writer
+ * blocks the next one), and the run log is the only place its cause shows.
+ */
 export async function uninstallQuietly(
   request: APIRequestContext,
   client: Client,
@@ -201,8 +205,12 @@ export async function uninstallQuietly(
   if (installId === null) return;
   const planned: PlanRequest = { operation: 'uninstall', installId, removeData };
   const plan = await planOf(request, client, planned);
-  if (plan.status !== 200) return;
-  await applyOf(request, client, planned, resourceOf(plan).id, true);
+  if (plan.status !== 200) {
+    if (plan.status !== 404) console.warn(`cleanup: uninstall plan of ${installId}: ${show(plan)}`);
+    return;
+  }
+  const applied = await applyOf(request, client, planned, resourceOf(plan).id, true);
+  if (applied.status >= 300) console.warn(`cleanup: uninstall apply of ${installId}: ${show(applied)}`);
 }
 
 /** Deletes a stored version; any outcome is accepted (cleanup, after its uninstall). */
@@ -291,6 +299,11 @@ export interface InstallOptions {
   readonly packageFiles?: readonly TreeFile[];
   /** The module id (default: a fresh `acc-…`). */
   readonly id?: string;
+  /**
+   * The manifest's `actions` (spec p4/01 Annex A). A package `flow-tools` row needs a matching
+   * entry, else the plan refuses it as `MODULE_TOOL_UNDECLARED` (spec p4/04).
+   */
+  readonly actions?: readonly { readonly key: string }[];
 }
 
 export interface FixtureInstall {
@@ -348,7 +361,11 @@ export async function installFixtureModule(
   const published = publishWithBaseUrl(fixture, options.space, {
     id: options.id,
     packageFiles: options.packageFiles,
-    manifest: (manifest) => ({ ...manifest, permissions: permissionsOf(options.grants, options.system) }),
+    manifest: (manifest) => ({
+      ...manifest,
+      permissions: permissionsOf(options.grants, options.system),
+      ...(options.actions === undefined ? {} : { actions: options.actions }),
+    }),
   });
   const versionId = await storeVersion(request, client, published);
   const installId = await installVersion(request, client, versionId);

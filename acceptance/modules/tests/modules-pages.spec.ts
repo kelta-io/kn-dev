@@ -604,6 +604,7 @@ test.describe('P4.09 modules pages: the shell', forSlice('p4/09'), () => {
       id,
       space: moduleFixture.space('pages'),
       grants: [],
+      actions: [{ key: 'ping' }],
       packageFiles: [
         recordsFile('flow-tools', [toolRow(id, 'ping')]),
         routesFile([{ key: 'hook', path: '/hook', methods: ['POST'], auth: 'public' }]),

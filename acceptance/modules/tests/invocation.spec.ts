@@ -320,7 +320,7 @@ test.describe('P4.04 actions', forSlice('p4/04'), () => {
     const { install, space, tool } = await withAction(request, moduleFixture, 'guarded', {
       id,
       actions: [{ key: 'guarded', permission }],
-      permissions: [{ name: permission, displayName: 'Run the guarded action', description: 'Acceptance.' }],
+      permissions: [{ name: permission, displayName: 'Run the guarded action', category: 'Acceptance', description: 'Acceptance.' }],
     });
     try {
       space.serve('actions/guarded', output({ ran: true }));
