@@ -310,7 +310,8 @@ export const CORE_GRANTABLE = [
  * Slice p2/25 adds Portal User and Guest, nine in all (spec p2/04 → built-in profile).
  */
 export const BUILT_IN: Readonly<Record<string, readonly string[]>> = {
-  'System Administrator': CORE_GRANTABLE,
+  // Spec p4/01 C18: from that slice core's package grants MANAGE_MODULES to System Administrator.
+  'System Administrator': [...CORE_GRANTABLE, ...(sliceBuilt('p4/01') ? ['MANAGE_MODULES'] : [])],
   'Standard User': ['API_ACCESS', 'MANAGE_LISTVIEWS', 'VIEW_CREDENTIALS'],
   'Read Only': ['VIEW_ALL_DATA'],
   'Marketing User': ['API_ACCESS', 'MANAGE_LISTVIEWS'],
