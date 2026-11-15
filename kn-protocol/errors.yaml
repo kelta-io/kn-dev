@@ -1623,6 +1623,11 @@ findings:
     detail: "Another package owns '<type>' '<key>'"
     since: p4/03
     description: "A package row whose tenant row belongs to another package: `core`, `bundle:<name>` or another `module:<id>` (kn-dev spec p4/03 C8). `meta.type`, `meta.key`, `meta.file` and `meta.owner`."
+  - code: PACKAGE_ROW_INVALID
+    kinds: [blocker]
+    detail: "<type> <key>: <what is wrong>"
+    since: p4/03
+    description: "A package row the config engine's tree checks refuse (kn-dev spec p4/03 C6; spec p2/31's `TREE_INVALID`): a malformed item, an unknown attribute, a key that does not match its row. One blocker per problem, with `meta.type`, `meta.key`, `meta.file` (the package path) and `meta.detail`."
   - code: MODULE_PERMISSION_NOT_ALLOWED
     kinds: [blocker]
     detail: "Permission '<name>' breaks the rules for a module's permissions"
