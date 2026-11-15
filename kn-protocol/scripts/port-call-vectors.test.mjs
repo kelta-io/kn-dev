@@ -89,7 +89,7 @@ test('the public request, the internal request and the result (C8, C9)', () => {
 test('kn-notify provides kn-notify.send v1, kn-identity requires it optionally (C19, C22)', () => {
   const notify = read('modules/kn-notify/kn-module.json')
   const identity = read('modules/kn-identity/kn-module.json')
-  assert.equal(notify.version, '2.0.3')
+  assert.equal(notify.version, '2.0.4')
   assert.deepEqual(notify.provides, [
     {
       port: 'kn-notify.send',
