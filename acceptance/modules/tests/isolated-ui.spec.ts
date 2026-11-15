@@ -172,7 +172,8 @@ function packagedView(name: string, nodes: readonly Json[], extra: { readonly st
     displayName: 'Acceptance module page',
     active: true,
     published: true,
-    requiredPermission: null,
+    // A package row is an item form: a member with no value is absent, never null (the type
+    // schema's `requiredPermission` is a string), else the plan's tree is invalid.
     definition: { ...definition(nodes), state: extra.state ?? {}, actions: extra.actions ?? {} },
   };
 }

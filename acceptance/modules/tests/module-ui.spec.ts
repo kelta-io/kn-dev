@@ -210,7 +210,8 @@ async function createView(request: APIRequestContext, nodes: readonly Json[]): P
 
 /** A `ui-views` package row: a published view holding only the heading. */
 function packageView(name: string): Json {
-  return { name, displayName: 'Acceptance module view', active: true, published: true, requiredPermission: null, definition: definition([]) };
+  // An item form: no `requiredPermission` member rather than null (its type schema says string).
+  return { name, displayName: 'Acceptance module view', active: true, published: true, definition: definition([]) };
 }
 
 /** A `ui-routes` row (spec p2/33) that opens view `view` at `path`. */
@@ -500,9 +501,10 @@ test.describe('P4.08 module UI', forSlice('p4/08'), () => {
     expectFinding(blockers, 'MODULE_NAME_NOT_ALLOWED', { type: 'ui-views', key: foreign, file: 'records/ui-views.json' });
     expectFinding(blockers, 'MODULE_NAME_NOT_ALLOWED', { type: 'ui-routes', key: foreignRoute, file: 'records/ui-routes.json' });
     expectFinding(blockers, 'MODULE_NAME_NOT_ALLOWED', { type: 'ui-routes', key: elsewhere, file: 'records/ui-routes.json' });
-    expectFinding(blockers, 'MODULE_NAME_NOT_ALLOWED', { type: 'ui-messages', key: 'tenant.acc-title', file: 'records/ui-messages.json' });
+    // A ui-messages item's key is its natural key, (key, locale), joined: `<key>:<locale>`.
+    expectFinding(blockers, 'MODULE_NAME_NOT_ALLOWED', { type: 'ui-messages', key: 'tenant.acc-title:en', file: 'records/ui-messages.json' });
     expectFinding(blockers, 'MODULE_NAME_NOT_ALLOWED', { type: 'components', key: 'kn.acc-stolen', file: 'records/components.json' });
-    for (const key of [own, `module.${id}.title`]) {
+    for (const key of [own, `module.${id}.title:en`]) {
       expect(blockers.filter((finding) => finding.meta?.key === key), `${key} is in the namespace`).toEqual([]);
     }
     expect(blockers.filter((finding) => finding.code === 'PACKAGE_TYPE_NOT_ALLOWED'), 'ui types are package-writable').toEqual([]);

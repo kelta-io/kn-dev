@@ -178,7 +178,7 @@ test.describe('P4.04 the plan', forSlice('p4/04'), () => {
       space,
       actions: [{ key: 'ping', timeoutMs: 5000 }, { key: 'ingest', async: { maxDurationSeconds: 600 } }],
       jobs: [{ key: 'nightly' }],
-      settings: [{ key: 'region', schema: { type: 'string', enum: ['eu', 'us'] }, default: 'eu' }],
+      settings: [{ key: 'region', displayName: 'Region', schema: { type: 'string', enum: ['eu', 'us'] }, default: 'eu' }],
     };
     const { versionId, plan } = await planned(request, moduleFixture, declared);
     let install: FixtureInstall | null = null;
@@ -217,7 +217,7 @@ test.describe('P4.04 the plan', forSlice('p4/04'), () => {
 test.describe('P4.04 actions', forSlice('p4/04'), () => {
   test("a flow task calls the module's action, signed, with its parameters and settings", async ({ request, moduleFixture }) => {
     const { install, space, tool } = await withAction(request, moduleFixture, 'ping', {
-      settings: [{ key: 'region', schema: { type: 'string' }, default: 'eu' }],
+      settings: [{ key: 'region', displayName: 'Region', schema: { type: 'string' }, default: 'eu' }],
     });
     try {
       space.serve('actions/ping', output({ pong: true }));
@@ -579,8 +579,8 @@ test.describe('P4.04 settings and credentials', forSlice('p4/04'), () => {
   test("a setting's default, the tenant's value and its validation", async ({ request, moduleFixture }) => {
     const { install, space, tool } = await withAction(request, moduleFixture, 'configured', {
       settings: [
-        { key: 'region', schema: { type: 'string', enum: ['eu', 'us'] }, default: 'eu' },
-        { key: 'batch.size', schema: { type: 'integer', minimum: 1, maximum: 500 }, default: 50 },
+        { key: 'region', displayName: 'Region', schema: { type: 'string', enum: ['eu', 'us'] }, default: 'eu' },
+        { key: 'batch.size', displayName: 'Batch size', schema: { type: 'integer', minimum: 1, maximum: 500 }, default: 50 },
       ],
     });
     try {
