@@ -34,10 +34,16 @@ class SdkVersionTest(unittest.TestCase):
             path.parent.mkdir(parents=True)
             path.write_text(CRATE.format(name=name, version=version))
         (self.root / 'Cargo.lock').write_text(LOCK)
-        for name, version in (('sdk', '0.11.2'), ('ui', '0.11.2'), ('protocol', '0.1.0')):
+        for name, version, peers in (
+                ('sdk', '0.11.2', {}),
+                ('ui', '0.11.2', {'@kn/sdk': '^0.11.2', 'react': '^0.11.2'}),
+                ('protocol', '0.1.0', {'@kn/sdk': '^0.11.2'})):
             path = self.root / 'kn-sdk-web/packages' / name / 'package.json'
             path.parent.mkdir(parents=True)
-            path.write_text(json.dumps({'name': f'@kn/{name}', 'version': version}) + '\n')
+            document = {'name': f'@kn/{name}', 'version': version}
+            if peers:
+                document['peerDependencies'] = peers
+            path.write_text(json.dumps(document) + '\n')
 
     def test_current(self):
         self.assertEqual(s.current('rust', self.root), '0.39.0')
@@ -56,9 +62,20 @@ class SdkVersionTest(unittest.TestCase):
 
     def test_web_bump_moves_the_shared_version_only(self):
         changed = s.bump('web', '0.12.0', self.root)
-        self.assertEqual(sorted(changed), ['kn-sdk-web/packages/sdk/package.json', 'kn-sdk-web/packages/ui/package.json'])
+        self.assertEqual(sorted(changed), ['kn-sdk-web/packages/protocol/package.json',
+                                           'kn-sdk-web/packages/sdk/package.json',
+                                           'kn-sdk-web/packages/ui/package.json'])
         protocol = json.loads((self.root / 'kn-sdk-web/packages/protocol/package.json').read_text())
         self.assertEqual(protocol['version'], '0.1.0')
+
+    def test_web_bump_moves_sibling_peer_ranges(self):
+        changed = s.bump('web', '0.12.0', self.root)
+        self.assertIn('kn-sdk-web/packages/protocol/package.json', changed)
+        ui = json.loads((self.root / 'kn-sdk-web/packages/ui/package.json').read_text())
+        self.assertEqual(ui['peerDependencies'], {'@kn/sdk': '^0.12.0', 'react': '^0.11.2'})
+        protocol = json.loads((self.root / 'kn-sdk-web/packages/protocol/package.json').read_text())
+        self.assertEqual(protocol, {'name': '@kn/protocol', 'version': '0.1.0',
+                                    'peerDependencies': {'@kn/sdk': '^0.12.0'}})
 
     def test_a_version_must_be_semver_and_greater(self):
         for version in ('0.39.0', '0.38.9', 'v0.40.0', '0.40', '0.40.0-rc.1'):

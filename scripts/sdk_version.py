@@ -79,13 +79,22 @@ def bump(sdk: str, version: str, root: Path = ROOT) -> list[str]:
             lock.write_text(text)
             changed.append('Cargo.lock')
     else:
-        for path in web_manifests(root):
-            document = json.loads(path.read_text())
-            if document.get('version') != old:
-                continue
-            document['version'] = version
-            path.write_text(json.dumps(document, indent=2) + '\n')
-            changed.append(str(path.relative_to(root)))
+        documents = {path: json.loads(path.read_text()) for path in web_manifests(root)}
+        names = {document.get('name') for document in documents.values()
+                 if document.get('version') == old}
+        for path, document in documents.items():
+            before = json.dumps(document, indent=2) + '\n'
+            if document.get('version') == old:
+                document['version'] = version
+            # A package's peer range on a sibling moves with it: `^0.11.2` does not admit 0.12.0.
+            peers = document.get('peerDependencies', {})
+            for name, spec in peers.items():
+                if name in names and spec == f'^{old}':
+                    peers[name] = f'^{version}'
+            after = json.dumps(document, indent=2) + '\n'
+            if after != before:
+                path.write_text(after)
+                changed.append(str(path.relative_to(root)))
     return changed
 
 
