@@ -21,7 +21,7 @@ test.describe('P5.02 sign-in methods', forSlice('p5/02'), () => {
   test('a tenant starts with the seeded password method', async ({ request }) => {
     const row = attrs(await passwordMethod(request));
     expect(row).toMatchObject({
-      name: 'password', kind: 'password', position: 100, enabled: true, userTypes: ['INTERNAL'], mfa: { required: 'never' },
+      name: 'password', kind: 'password', position: 100, enabled: true, userTypes: ['INTERNAL', 'PORTAL'], mfa: { required: 'never' },
     });
     expect(row.label ?? null).toBeNull();
     expect(row.provider ?? null).toBeNull();
@@ -78,7 +78,7 @@ test.describe('P5.02 sign-in methods', forSlice('p5/02'), () => {
     }
     const name = await api(request, 'POST', `/api/${TYPE}`, jsonapi(TYPE, { name: 'Not A Name', kind: 'password', position: 10 }));
     expectRefused(name, 400, undefined, '/data/attributes/name');
-    expect(attrs(await passwordMethod(request))).toMatchObject({ position: 100, userTypes: ['INTERNAL'], mfa: { required: 'never' } });
+    expect(attrs(await passwordMethod(request))).toMatchObject({ position: 100, userTypes: ['INTERNAL', 'PORTAL'], mfa: { required: 'never' } });
   });
 
   test('the last internal method cannot be disabled or deleted', async ({ request }) => {
@@ -117,7 +117,7 @@ test.describe('P5.02 sign-in methods', forSlice('p5/02'), () => {
     const files = await exportedTree(request);
     const item = files.find((file) => file.path.startsWith(`${TYPE}/`) && file.path.includes('password'));
     expect(item, 'the tree holds the password method').toBeDefined();
-    expect(JSON.parse(item?.content ?? '{}')).toMatchObject({ kind: 'password', userTypes: ['INTERNAL'] });
+    expect(JSON.parse(item?.content ?? '{}')).toMatchObject({ kind: 'password', userTypes: ['INTERNAL', 'PORTAL'] });
     const planned = await planTree(request, files);
     expect(planned.status, show(planned)).toBe(200);
     expect(attrs(planned.body.data as Json).empty).toBe(true);
