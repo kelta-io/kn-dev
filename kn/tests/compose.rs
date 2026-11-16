@@ -588,13 +588,20 @@ fn the_split_stack_has_two_loopback_origins_on_one_port() {
     );
 }
 
-/// The image variables `scripts/distribution.py env` exports: one per `distribution.yaml` service.
+/// The image variables `scripts/distribution.py env` exports: one per `distribution.yaml` image
+/// and module.
 fn pinned_image_variables() -> Vec<String> {
     let distribution = load("distribution.yaml");
-    distribution["services"]
-        .as_object()
-        .unwrap()
-        .keys()
+    ["images", "modules"]
+        .into_iter()
+        .flat_map(|section| {
+            distribution[section]
+                .as_object()
+                .unwrap_or_else(|| panic!("distribution.yaml has no {section} map"))
+                .keys()
+                .cloned()
+                .collect::<Vec<_>>()
+        })
         .map(|name| {
             let upper: String = name
                 .to_uppercase()
