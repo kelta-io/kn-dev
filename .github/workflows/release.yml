@@ -34,7 +34,8 @@ env:
   # crane 0.20.6 (google/go-containerregistry release asset), by checksum.
   CRANE_VERSION: v0.20.6
   CRANE_SHA256: c1d593d01551f2c9a3df5ca0a0be4385a839bd9b86d4a76e18d7b17d16559127
-  IMAGE_TAG_PREFIX: ${{ github.repository == 'kelta-io/kn-dev' && '' || 'rehearsal-' }}
+  # `cond && '' || x` always yields x: '' is falsy in an expression. Test the other way round.
+  IMAGE_TAG_PREFIX: ${{ github.repository != 'kelta-io/kn-dev' && 'rehearsal-' || '' }}
 
 jobs:
   release:
