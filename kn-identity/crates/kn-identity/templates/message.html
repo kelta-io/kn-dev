@@ -1,13 +1,15 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="{{ lang }}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{{ tenant_name|default(title, true) }}</title>
+{% if color_scheme %}<meta name="color-scheme" content="light dark">
+{% endif %}<title>{{ tenant_name|default(title, true) }}</title>
 <style>{{ style|safe }}</style>
-</head>
+{% if theme_style %}<style id="kn-theme">{{ theme_style|safe }}</style>
+{% endif %}</head>
 <body>
-<main>
+{{ brand|safe }}<main>
 <h1>{{ title }}</h1>
 {% if info %}<p id="message">{{ message }}</p>{% else %}<p id="error">{{ message }}</p>{% endif %}
 {% if link %}<p><a href="{{ link }}">{{ link_text }}</a></p>{% endif %}

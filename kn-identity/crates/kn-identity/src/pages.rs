@@ -1,15 +1,26 @@
 //! kn-identity's HTML pages (spec p1/09a → Sign-in form, Claim links, Security headers; spec
-//! p1/09b → Forced change at sign-in, End-session, Sign-out confirmation): the seeded templates
-//! (Q10, `templates/`), rendered with autoescaping, and the headers every page sends. Error
-//! pages show no request value (finding 19).
+//! p1/09b → Forced change at sign-in, End-session, Sign-out confirmation; kn-dev spec p5/02 →
+//! Tenant pages): the seeded templates (`templates/`), rendered with autoescaping, and the headers
+//! every page sends. Every tenant page is drawn per request from the tenant's sign-in data
+//! ([`read`]): its theme ([`theme`]) and its copy ([`copy`]), else the built-in look and the
+//! packaged copy. The sign-in page lists the tenant's methods. Error pages show no request value
+//! (finding 19).
+
+pub mod copy;
+pub mod read;
+pub mod theme;
 
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
-use minijinja::{Environment, context};
+use minijinja::{Environment, Value, context};
+use serde::Serialize;
 
+use crate::core_client::sign_in::{INTERNAL, SignInData, SignInMethod};
 use crate::util::sha256;
+use copy::{Key, Message, Texts};
+use theme::Look;
 
 const STYLE: &str = include_str!("../templates/style.css");
 const CLAIM_SCRIPT: &str = include_str!("../templates/claim.js");
@@ -18,37 +29,56 @@ const MESSAGE: &str = include_str!("../templates/message.html");
 const CLAIM: &str = include_str!("../templates/claim.html");
 const CHANGE_PASSWORD: &str = include_str!("../templates/change-password.html");
 const SIGN_OUT: &str = include_str!("../templates/sign-out.html");
+const BRAND: &str = include_str!("../templates/brand.html");
+
+/// The templates, by name.
+const TEMPLATES: [(&str, &str); 6] = [
+    ("signin.html", SIGNIN),
+    ("message.html", MESSAGE),
+    ("claim.html", CLAIM),
+    ("change-password.html", CHANGE_PASSWORD),
+    ("sign-out.html", SIGN_OUT),
+    ("brand.html", BRAND),
+];
 
 /// The sign-in error page's title.
-pub const SIGN_IN_ERROR: &str = "Sign-in error";
+pub const SIGN_IN_ERROR: Key = Key("module.kn-identity.error.title");
 /// The 503 page's title.
-pub const UNAVAILABLE: &str = "Sign-in is temporarily unavailable";
+pub const UNAVAILABLE: Key = Key("module.kn-identity.unavailable.title");
+/// The 503 page's text.
+pub const UNAVAILABLE_TEXT: Key = Key("module.kn-identity.unavailable.text");
 /// The claim page's refusal title.
-pub const LINK_EXPIRED: &str = "Link expired";
+pub const LINK_EXPIRED: Key = Key("module.kn-identity.claim.expired.title");
 /// The claim page's refusal text.
-pub const LINK_EXPIRED_TEXT: &str = "This link is no longer valid. Ask your administrator for a new one.";
+pub const LINK_EXPIRED_TEXT: Key = Key("module.kn-identity.claim.expired.text");
+/// The claim success page's title.
+pub const PASSWORD_SET_TITLE: Key = Key("module.kn-identity.claim.done.title");
 /// The claim page's success text.
-pub const PASSWORD_SET: &str = "Your password is set. Sign in with it.";
+pub const PASSWORD_SET: Key = Key("module.kn-identity.claim.done.text");
+/// The claim success page's link.
+pub const CONTINUE_TO_SIGN_IN: Key = Key("module.kn-identity.claim.done.link");
 /// The text of a mismatched confirmation.
-pub const PASSWORDS_DIFFER: &str = "New passwords do not match.";
+pub const PASSWORDS_DIFFER: Key = Key("module.kn-identity.change-password.passwords-differ");
 /// The text of a failed current-password check (spec p1/09b → Password change).
-pub const CURRENT_PASSWORD_INCORRECT: &str = "Current password is incorrect.";
+pub const CURRENT_PASSWORD_INCORRECT: Key = Key("module.kn-identity.change-password.current-incorrect");
 /// The text of a new password that equals the current one.
-pub const PASSWORD_REUSED: &str = "Password was recently used";
+pub const PASSWORD_REUSED: Key = Key("module.kn-identity.change-password.reused");
 /// The text of a rehash-guard miss (spec p1/09b finding 14).
-pub const PASSWORD_CHANGED_MEANWHILE: &str = "Your password changed meanwhile. Try again.";
+pub const PASSWORD_CHANGED_MEANWHILE: Key = Key("module.kn-identity.change-password.changed-meanwhile");
 /// The end-session error page's title (spec p1/09b → End-session).
-pub const SIGN_OUT_ERROR: &str = "Sign-out error";
+pub const SIGN_OUT_ERROR: Key = Key("module.kn-identity.sign-out.error.title");
 /// The signed-out page's title.
-pub const SIGNED_OUT: &str = "Signed out — Kelta Platform";
+pub const SIGNED_OUT: Key = Key("module.kn-identity.sign-out.done.title");
 /// The signed-out page's text.
-pub const SIGNED_OUT_TEXT: &str = "You are signed out.";
+pub const SIGNED_OUT_TEXT: Key = Key("module.kn-identity.sign-out.done.text");
 /// The text of a sign-out whose purge or commit failed (`503`, Q12).
-pub const SIGN_OUT_UNFINISHED: &str = "Sign-out did not finish. Try again.";
+pub const SIGN_OUT_UNFINISHED: Key = Key("module.kn-identity.sign-out.error.unfinished");
 /// The sign-out confirmation's title (spec p1/09b → Sign-out confirmation, C20).
-pub const SIGN_OUT_CONFIRM: &str = "Sign out — Kelta Platform";
+pub const SIGN_OUT_CONFIRM: Key = Key("module.kn-identity.sign-out.title");
 /// The sign-out confirmation's question.
-pub const SIGN_OUT_QUESTION: &str = "Do you want to sign out?";
+pub const SIGN_OUT_QUESTION: Key = Key("module.kn-identity.sign-out.question");
+/// A method's label when its row has none: `module.kn-identity.sign-in.method.<kind>`.
+pub const METHOD_LABEL_PREFIX: &str = "module.kn-identity.sign-in.method.";
 
 /// Which `form-action` a page sends.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -61,7 +91,8 @@ pub enum FormAction {
     SelfAnd(String),
 }
 
-/// The templates, parsed once, and the CSP hashes of the inline style and script.
+/// The templates, parsed once, and the CSP hashes of the inline style and script; per request, the
+/// tenant's copy and look ([`Pages::for_tenant`], [`Pages::for_data`]).
 #[derive(Clone, Debug)]
 pub struct Pages {
     env: Environment<'static>,
@@ -69,6 +100,9 @@ pub struct Pages {
     style_hash: String,
     script: &'static str,
     script_hash: String,
+    texts: Texts,
+    look: Look,
+    theme_hash: Option<String>,
 }
 
 fn csp_hash(text: &str) -> String {
@@ -110,8 +144,17 @@ pub struct ChangeForm<'a> {
     pub change_request: &'a str,
     /// The original `<path of I>/oauth2/authorize?…` (09a's restart URL).
     pub authorize_url: &'a str,
-    /// The failure text, if any: fixed texts and the rule messages, never a request value.
-    pub error: Option<&'a str>,
+    /// The failure texts, if any (joined by `; `): fixed texts and the rule messages, never a
+    /// request value.
+    pub error: &'a [Message],
+}
+
+/// One section of the sign-in page.
+#[derive(Debug, Serialize)]
+struct Section {
+    name: String,
+    kind: String,
+    label: String,
 }
 
 impl Default for Pages {
@@ -121,16 +164,10 @@ impl Default for Pages {
 }
 
 impl Pages {
-    /// Parses the seeded templates.
+    /// Parses the seeded templates: the built-in look and the packaged copy, no tenant.
     pub fn new() -> Self {
         let mut env = Environment::new();
-        for (name, source) in [
-            ("signin.html", SIGNIN),
-            ("message.html", MESSAGE),
-            ("claim.html", CLAIM),
-            ("change-password.html", CHANGE_PASSWORD),
-            ("sign-out.html", SIGN_OUT),
-        ] {
+        for (name, source) in TEMPLATES {
             if let Err(e) = env.add_template(name, source) {
                 // A broken seeded template is a build error; the tests render every one.
                 tracing::error!(template = name, error = %e, "seeded template does not parse");
@@ -144,15 +181,53 @@ impl Pages {
             style_hash: csp_hash(style),
             script,
             script_hash: csp_hash(script),
+            texts: Texts::packaged(None),
+            look: Look::built_in(),
+            theme_hash: None,
         }
+        .with(None, Texts::packaged(None), Look::built_in())
     }
 
-    /// A request-local template view of a known tenant's display name. The environment
-    /// clones share parsed templates but globals stay local; HTML autoescaping remains on.
+    /// A known tenant's pages with the built-in look and the packaged copy: the fallback when its
+    /// sign-in data cannot be read. The environment clones share parsed templates but globals
+    /// stay local; HTML autoescaping remains on.
     pub fn for_tenant(&self, name: &str) -> Self {
+        self.with(Some(name), Texts::packaged(Some(name)), Look::built_in())
+    }
+
+    /// A tenant's pages drawn from its sign-in data: its theme and its copy.
+    pub fn for_data(&self, name: &str, data: &SignInData) -> Self {
+        let look = data.theme.as_ref().map(Look::of).unwrap_or_default();
+        let texts = Texts::of(&data.locale, data.messages.clone(), Some(name));
+        self.with(Some(name), texts, look)
+    }
+
+    fn with(&self, name: Option<&str>, texts: Texts, look: Look) -> Self {
         let mut pages = self.clone();
-        pages.env.add_global("tenant_name", name.to_owned());
+        pages.env.add_global("lang", texts.lang().to_owned());
+        pages.env.add_global("t", Value::from_serialize(texts.table()));
+        pages.env.add_global("color_scheme", look.color_scheme);
         pages
+            .env
+            .add_global("theme_style", look.style.clone().map_or(Value::UNDEFINED, Value::from));
+        match name {
+            Some(name) => pages.env.add_global("tenant_name", name.to_owned()),
+            None => pages.env.add_global("tenant_name", Value::UNDEFINED),
+        }
+        let logo = look.logo.as_ref().map(|logo| {
+            context! { src => logo.src.clone(), dark_source => logo.dark_source.clone() }
+        });
+        let brand = pages.render("brand.html", context! { logo });
+        pages.env.add_global("brand", Value::from_safe_string(brand));
+        pages.theme_hash = look.style.as_deref().map(csp_hash);
+        pages.texts = texts;
+        pages.look = look;
+        pages
+    }
+
+    /// `key`'s text in this page's copy.
+    pub fn text(&self, key: Key) -> String {
+        self.texts.text(key.0)
     }
 
     fn csp(&self, script: bool, action: &FormAction) -> String {
@@ -166,9 +241,16 @@ impl Pages {
             FormAction::SelfOnly => "'self'".to_owned(),
             FormAction::SelfAnd(origin) => format!("'self' {origin}"),
         };
+        let style = match &self.theme_hash {
+            Some(theme) => format!("'self' {} {theme}", self.style_hash),
+            None => format!("'self' {}", self.style_hash),
+        };
+        let img = match &self.look.logo {
+            Some(logo) => logo.origins.join(" "),
+            None => "'none'".to_owned(),
+        };
         format!(
-            "default-src 'none'; style-src 'self' {}; {script}; base-uri 'none'; frame-ancestors 'none'; form-action {action}",
-            self.style_hash
+            "default-src 'none'; style-src {style}; img-src {img}; {script}; base-uri 'none'; frame-ancestors 'none'; form-action {action}"
         )
     }
 
@@ -196,12 +278,41 @@ impl Pages {
         response
     }
 
-    /// The sign-in form (`200`).
-    pub fn sign_in(&self, form: &SignInForm<'_>, redirect_origin: &str) -> Response {
+    /// The sections of `methods` the sign-in page shows: the served kinds whose `userTypes` holds
+    /// `INTERNAL`, by `position`, then `name`. A label row (`label.auth-methods.<name>.label`)
+    /// translates the label; a row without one shows the kind's packaged copy.
+    fn sections(&self, methods: &[SignInMethod]) -> Vec<Section> {
+        let mut shown: Vec<&SignInMethod> = methods
+            .iter()
+            .filter(|m| m.is_served() && m.signs_in(INTERNAL))
+            .collect();
+        shown.sort_by(|a, b| a.position.cmp(&b.position).then_with(|| a.name.cmp(&b.name)));
+        shown
+            .into_iter()
+            .map(|m| {
+                let label = self
+                    .texts
+                    .data(&format!("label.auth-methods.{}.label", m.name))
+                    .map(str::to_owned)
+                    .or_else(|| m.label.clone())
+                    .unwrap_or_else(|| self.texts.text(&format!("{METHOD_LABEL_PREFIX}{}", m.kind)));
+                Section {
+                    name: m.name.clone(),
+                    kind: m.kind.clone(),
+                    label,
+                }
+            })
+            .collect()
+    }
+
+    /// The sign-in page (`200`): one section per offered method of `methods` (the sign-in data's),
+    /// the password section holding 09a's form; `#no-method` when none is offered.
+    pub fn sign_in(&self, methods: &[SignInMethod], form: &SignInForm<'_>, redirect_origin: &str) -> Response {
         let html = self.render(
             "signin.html",
             context! {
                 style => self.style,
+                methods => self.sections(methods),
                 action => form.action,
                 auth_request => form.auth_request,
                 authorize_url => form.authorize_url,
@@ -222,6 +333,13 @@ impl Pages {
     /// origin of the ticket's `redirect_uri`: a completed change redirects to the client, and
     /// Chromium applies `form-action` to every redirect of a form navigation (finding 15).
     pub fn change_password(&self, form: &ChangeForm<'_>, redirect_origin: &str) -> Response {
+        let error = (!form.error.is_empty()).then(|| {
+            form.error
+                .iter()
+                .map(|m| self.texts.message(m))
+                .collect::<Vec<_>>()
+                .join("; ")
+        });
         let html = self.render(
             "change-password.html",
             context! {
@@ -229,7 +347,7 @@ impl Pages {
                 action => form.action,
                 change_request => form.change_request,
                 authorize_url => form.authorize_url,
-                error => form.error,
+                error,
             },
         );
         self.page(
@@ -261,7 +379,7 @@ impl Pages {
         self.page(StatusCode::OK, html, false, &action)
     }
 
-    fn message(&self, status: StatusCode, title: &str, message: &str, link: Option<(&str, &str)>) -> Response {
+    fn message(&self, status: StatusCode, title: Key, message: Key, link: Option<(&str, Key)>) -> Response {
         self.message_page(status, title, message, link, false)
     }
 
@@ -269,32 +387,37 @@ impl Pages {
     fn message_page(
         &self,
         status: StatusCode,
-        title: &str,
-        message: &str,
-        link: Option<(&str, &str)>,
+        title: Key,
+        message: Key,
+        link: Option<(&str, Key)>,
         info: bool,
     ) -> Response {
-        let (link, link_text) = link.unwrap_or_default();
+        let (link, link_text) = match link {
+            Some((url, text)) => (Some(url), Some(self.text(text))),
+            None => (None, None),
+        };
         let html = self.render(
             "message.html",
-            context! { style => self.style, title, message, link, link_text, info },
+            context! {
+                style => self.style,
+                title => self.text(title),
+                message => self.text(message),
+                link,
+                link_text,
+                info,
+            },
         );
         self.page(status, html, false, &FormAction::None)
     }
 
     /// The "Sign-in error" page (`400`). `message` is fixed text, never a request value.
-    pub fn sign_in_error(&self, message: &'static str) -> Response {
+    pub fn sign_in_error(&self, message: Key) -> Response {
         self.message(StatusCode::BAD_REQUEST, SIGN_IN_ERROR, message, None)
     }
 
     /// The "temporarily unavailable" page (`503`, `Retry-After`).
     pub fn unavailable(&self) -> Response {
-        let mut response = self.message(
-            StatusCode::SERVICE_UNAVAILABLE,
-            UNAVAILABLE,
-            "Please try again in a moment.",
-            None,
-        );
+        let mut response = self.message(StatusCode::SERVICE_UNAVAILABLE, UNAVAILABLE, UNAVAILABLE_TEXT, None);
         response
             .headers_mut()
             .insert(header::RETRY_AFTER, HeaderValue::from_static("1"));
@@ -308,7 +431,7 @@ impl Pages {
 
     /// The "Sign-out error" page (`400`, never a redirect; R10, R11). `message` is fixed text,
     /// never a request value.
-    pub fn sign_out_error(&self, message: &'static str) -> Response {
+    pub fn sign_out_error(&self, message: Key) -> Response {
         self.message(StatusCode::BAD_REQUEST, SIGN_OUT_ERROR, message, None)
     }
 
@@ -328,7 +451,8 @@ impl Pages {
     }
 
     /// The claim form, with `errors` and the token back in the hidden field after a refusal.
-    pub fn claim(&self, status: StatusCode, action: &str, token: &str, errors: &[String]) -> Response {
+    pub fn claim(&self, status: StatusCode, action: &str, token: &str, errors: &[Message]) -> Response {
+        let errors: Vec<String> = errors.iter().map(|m| self.texts.message(m)).collect();
         let html = self.render(
             "claim.html",
             context! { style => self.style, script => self.script, action, token, errors },
@@ -345,9 +469,9 @@ impl Pages {
     pub fn password_set(&self, sign_in: Option<&str>) -> Response {
         self.message(
             StatusCode::OK,
-            "Password set",
+            PASSWORD_SET_TITLE,
             PASSWORD_SET,
-            sign_in.map(|url| (url, "Continue to sign in")),
+            sign_in.map(|url| (url, CONTINUE_TO_SIGN_IN)),
         )
     }
 }
@@ -402,7 +526,7 @@ mod tests {
             expired: true,
             ..SignInForm::default()
         };
-        let response = pages.sign_in(&form, "https://app.test");
+        let response = pages.sign_in(&[SignInMethod::seeded_password()], &form, "https://app.test");
         let csp = response.headers()[header::CONTENT_SECURITY_POLICY]
             .to_str()
             .unwrap_or_default()
@@ -439,7 +563,11 @@ mod tests {
         let pages = Pages::new();
         let tenant = pages.for_tenant("Acme <script>& Co");
         for response in [
-            tenant.sign_in(&SignInForm::default(), "https://app.test"),
+            tenant.sign_in(
+                &[SignInMethod::seeded_password()],
+                &SignInForm::default(),
+                "https://app.test",
+            ),
             tenant.claim(StatusCode::OK, "/acme/claim", "", &[]),
             tenant.signed_out(),
             tenant.sign_out_confirm(&SignOutForm::default(), None),
@@ -448,7 +576,12 @@ mod tests {
             assert!(html.contains("<title>Acme &lt;script&gt;&amp; Co</title>"), "{html}");
             assert!(!html.contains("<title>Acme <script>"));
         }
-        let generic = body(pages.sign_in(&SignInForm::default(), "https://app.test")).await;
+        let generic = body(pages.sign_in(
+            &[SignInMethod::seeded_password()],
+            &SignInForm::default(),
+            "https://app.test",
+        ))
+        .await;
         assert!(generic.contains("<title>Sign In — Kelta Platform</title>"));
         let other = body(pages.for_tenant("Other tenant").signed_out()).await;
         assert!(other.contains("<title>Other tenant</title>"));
@@ -463,7 +596,7 @@ mod tests {
             login_hint: r#""><script>alert(1)</script>"#,
             ..SignInForm::default()
         };
-        let html = body(pages.sign_in(&form, "https://app.test")).await;
+        let html = body(pages.sign_in(&[SignInMethod::seeded_password()], &form, "https://app.test")).await;
         assert!(!html.contains("<script>alert(1)"));
         assert!(html.contains("&quot;&gt;&lt;script&gt;"));
     }
@@ -471,7 +604,7 @@ mod tests {
     #[tokio::test]
     async fn error_page_shows_no_request_value() {
         let pages = Pages::new();
-        let response = pages.sign_in_error("The request is not valid.");
+        let response = pages.sign_in_error(crate::oidc::authorize::NOT_VALID);
         assert_eq!(response.status(), StatusCode::BAD_REQUEST);
         let csp = response.headers()[header::CONTENT_SECURITY_POLICY]
             .to_str()
@@ -479,7 +612,10 @@ mod tests {
             .to_owned();
         assert!(csp.contains("form-action 'none'"));
         let html = body(response).await;
-        assert!(html.contains(r#"<p id="error">The request is not valid.</p>"#));
+        assert!(html.contains(&format!(
+            r#"<p id="error">{}</p>"#,
+            crate::oidc::authorize::NOT_VALID.en()
+        )));
         assert!(html.contains("<title>Sign-in error</title>"));
     }
 
@@ -489,8 +625,15 @@ mod tests {
     fn every_page_sends_the_security_headers() {
         let pages = Pages::new();
         for (name, response) in [
-            ("sign-in", pages.sign_in(&SignInForm::default(), "https://app.test")),
-            ("sign-in error", pages.sign_in_error("The request is not valid.")),
+            (
+                "sign-in",
+                pages.sign_in(
+                    &[SignInMethod::seeded_password()],
+                    &SignInForm::default(),
+                    "https://app.test",
+                ),
+            ),
+            ("sign-in error", pages.sign_in_error(crate::oidc::authorize::NOT_VALID)),
             ("unavailable", pages.unavailable()),
             ("claim", pages.claim(StatusCode::OK, "/acme/claim", "", &[])),
             ("link expired", pages.link_expired()),
@@ -522,7 +665,7 @@ mod tests {
         for (response, status, title) in [
             (pages.signed_out(), StatusCode::OK, SIGNED_OUT),
             (
-                pages.sign_out_error("The sign-out request is not valid."),
+                pages.sign_out_error(crate::oidc::logout::NOT_VALID),
                 StatusCode::BAD_REQUEST,
                 SIGN_OUT_ERROR,
             ),
@@ -541,17 +684,17 @@ mod tests {
             assert!(csp.contains("form-action 'none'"), "{csp}");
             assert!(csp.contains("frame-ancestors 'none'") && csp.contains("script-src 'none'"));
             let html = body(response).await;
-            assert!(html.contains(&format!("<title>{title}</title>")), "{html}");
+            assert!(html.contains(&format!("<title>{}</title>", title.en())), "{html}");
             assert!(!html.contains("<form"));
             assert_eq!(html.contains(r#"<p id="error">"#), status != StatusCode::OK, "{html}");
         }
         let unfinished = pages.sign_out_unfinished();
         assert_eq!(unfinished.headers()[header::RETRY_AFTER], "1");
-        assert!(body(unfinished).await.contains(SIGN_OUT_UNFINISHED));
+        assert!(body(unfinished).await.contains(SIGN_OUT_UNFINISHED.en()));
         assert!(
             body(pages.signed_out())
                 .await
-                .contains(&format!(r#"<p id="message">{SIGNED_OUT_TEXT}</p>"#))
+                .contains(&format!(r#"<p id="message">{}</p>"#, SIGNED_OUT_TEXT.en()))
         );
     }
 
@@ -564,7 +707,7 @@ mod tests {
             action: "/acme/change-password",
             change_request: "ticket",
             authorize_url: "/acme/oauth2/authorize?x=1",
-            error: Some(CURRENT_PASSWORD_INCORRECT),
+            error: &[CURRENT_PASSWORD_INCORRECT.into()],
         };
         let response = pages.change_password(&form, "https://app.test");
         assert_eq!(response.status(), StatusCode::OK);
@@ -593,7 +736,10 @@ mod tests {
         let clean = body(pages.change_password(&ChangeForm::default(), "https://app.test")).await;
         assert!(!clean.contains(r#"class="alert-error""#));
         let escaped = ChangeForm {
-            error: Some(r#"<script>alert(1)</script>"#),
+            error: &[Message::with(
+                crate::password::policy::TOO_SHORT,
+                vec![("min", "<script>alert(1)</script>".to_owned())],
+            )],
             ..ChangeForm::default()
         };
         let html = body(pages.change_password(&escaped, "https://app.test")).await;
@@ -642,5 +788,562 @@ mod tests {
         ] {
             assert_eq!(restart_location(issuer, path, bad), None, "{bad}");
         }
+    }
+
+    // ---- Spec p5/02: sign-in methods, the theme and the copy -------------------------------
+
+    use std::collections::BTreeMap;
+
+    use serde_json::json;
+    use tracing_subscriber::Layer as _;
+    use tracing_subscriber::layer::SubscriberExt as _;
+
+    use crate::core_client::sign_in::{Theme, ThemeLogo, ThemeTokens};
+    use crate::pages::copy::locales;
+    use crate::pages::read::{request_locales, ui_locales_of};
+    use crate::pages::theme::{Look, checked_url, token_names};
+
+    const ORIGIN: &str = "https://app.test";
+
+    /// minijinja's HTML escaping of an attribute value.
+    fn escaped(text: &str) -> String {
+        text.replace('&', "&amp;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;")
+            .replace('"', "&quot;")
+            .replace('\'', "&#x27;")
+            .replace('/', "&#x2f;")
+    }
+
+    fn colors(value: &str) -> BTreeMap<String, serde_json::Value> {
+        token_names().iter().map(|name| (name.clone(), json!(value))).collect()
+    }
+
+    fn theme(mode: &str, light: &str, dark: &str, logo: Option<ThemeLogo>) -> Theme {
+        Theme {
+            name: "brand".to_owned(),
+            tokens: ThemeTokens {
+                light: colors(light),
+                dark: colors(dark),
+            },
+            default_mode: mode.to_owned(),
+            logo,
+        }
+    }
+
+    fn logo(light: Option<&str>, dark: Option<&str>) -> Option<ThemeLogo> {
+        Some(ThemeLogo {
+            light: light.map(str::to_owned),
+            dark: dark.map(str::to_owned),
+        })
+    }
+
+    fn data(methods: Vec<SignInMethod>, theme: Option<Theme>, messages: &[(&str, &str)]) -> SignInData {
+        SignInData {
+            tenant_id: uuid::Uuid::nil(),
+            seeded: true,
+            methods,
+            theme,
+            locale: "en".to_owned(),
+            messages: messages
+                .iter()
+                .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+                .collect(),
+        }
+    }
+
+    fn method(name: &str, kind: &str, position: u32, user_types: &[&str]) -> SignInMethod {
+        SignInMethod {
+            name: name.to_owned(),
+            kind: kind.to_owned(),
+            label: None,
+            position,
+            user_types: user_types.iter().map(|t| (*t).to_owned()).collect(),
+            provider: None,
+            mfa: json!({ "required": "never" }),
+        }
+    }
+
+    fn csp_of(response: &Response) -> String {
+        response.headers()[header::CONTENT_SECURITY_POLICY]
+            .to_str()
+            .unwrap_or_default()
+            .to_owned()
+    }
+
+    /// Every field of every event `run` logs, as `name=value`.
+    fn logged<T>(run: impl FnOnce() -> T) -> (T, Vec<String>) {
+        let captured = crate::it::Captured::default();
+        let subscriber = tracing_subscriber::registry().with(
+            captured
+                .clone()
+                .with_filter(tracing_subscriber::filter::LevelFilter::TRACE),
+        );
+        let out = tracing::subscriber::with_default(subscriber, run);
+        let lines = captured.0.lock().map(|l| l.clone()).unwrap_or_default();
+        (out, lines)
+    }
+
+    /// C7 (review finding 2): `ui_locales` first, then `Accept-Language` by `q`; lower-cased,
+    /// checked against the locale pattern, `*` and duplicates dropped, at most 8.
+    #[test]
+    fn locales_are_normalized_before_core() {
+        assert_eq!(
+            locales(
+                Some("FR-CA de fr-ca"),
+                Some("en-US;q=0.5, nl, *;q=0.9, x;q=1, <script>, es;q=0, pt;q=bad, it;q=0.7")
+            ),
+            ["fr-ca", "de", "nl", "it", "en-us"]
+        );
+        assert!(locales(None, None).is_empty());
+        assert!(locales(Some("a-b"), Some("toolongtag-abcdefghij-x1")).is_empty());
+        assert!(locales(Some("en\u{0}"), Some("\"en\"")).is_empty());
+        let many = "aa ab ac ad ae af ag ah ai aj";
+        assert_eq!(locales(Some(many), None).len(), copy::MAX_LOCALES);
+        // The pending request's `ui_locales` comes first, read from its authorize URL.
+        let url = "/acme/oauth2/authorize?client_id=c&ui_locales=nl-BE%20en";
+        assert_eq!(ui_locales_of(url).as_deref(), Some("nl-BE en"));
+        let mut headers = HeaderMap::new();
+        headers.insert(header::ACCEPT_LANGUAGE, HeaderValue::from_static("de;q=0.8, en"));
+        assert_eq!(
+            request_locales(&headers, ui_locales_of(url).as_deref()),
+            ["nl-be", "en", "de"]
+        );
+    }
+
+    /// C8 (review finding 14): a value that is not `#rrggbb` writes no theme style and no logo;
+    /// `ERROR theme.invalid` names the theme, never the value.
+    #[tokio::test]
+    async fn an_invalid_token_writes_no_theme_style() {
+        let pages = Pages::new();
+        for bad in ["#FFFFFF", "red", "#fff", "#000000;}body{x:y", "</style><script>", ""] {
+            let mut bad_theme = theme(
+                "light",
+                "#112233",
+                "#445566",
+                logo(Some("https://cdn.test/l.png"), None),
+            );
+            bad_theme.tokens.dark.insert(token_names()[0].clone(), json!(bad));
+            let (look, lines) = logged(|| Look::of(&bad_theme));
+            assert_eq!(look, Look::built_in(), "{bad}");
+            assert!(lines.iter().any(|l| l == "event=theme.invalid"), "{lines:?}");
+            assert!(lines.iter().any(|l| l == "theme=brand"), "{lines:?}");
+            assert!(!bad.is_empty() && lines.iter().all(|l| !l.contains(bad)) || bad.is_empty());
+            let response = pages
+                .for_data(
+                    "Acme",
+                    &data(vec![SignInMethod::seeded_password()], Some(bad_theme), &[]),
+                )
+                .sign_in(&[SignInMethod::seeded_password()], &SignInForm::default(), ORIGIN);
+            let csp = csp_of(&response);
+            assert_eq!(
+                csp,
+                pages
+                    .for_tenant("Acme")
+                    .csp(false, &FormAction::SelfAnd(ORIGIN.to_owned()))
+            );
+            assert!(csp.contains("img-src 'none'"), "{csp}");
+            let html = body(response).await;
+            assert!(!html.contains("kn-theme") && !html.contains("brand-logo"), "{html}");
+        }
+        // A number is not a color either.
+        let mut numeric = theme("light", "#112233", "#445566", None);
+        numeric.tokens.light.insert(token_names()[0].clone(), json!(1));
+        assert_eq!(Look::of(&numeric), Look::built_in());
+    }
+
+    /// C8: a token name kn-identity does not know is skipped, never written, and does not fail
+    /// the theme.
+    #[test]
+    fn an_unknown_token_name_is_skipped() {
+        let mut t = theme("light", "#112233", "#445566", None);
+        t.tokens.light.insert("made-up".to_owned(), json!("#abcdef"));
+        t.tokens.light.insert("x}body{color".to_owned(), json!("not a color"));
+        let style = Look::of(&t).style.unwrap_or_default();
+        assert!(!style.contains("made-up") && !style.contains("body"), "{style}");
+        let expected: Vec<String> = token_names().iter().map(|n| format!("--kn-{n}:#112233")).collect();
+        assert_eq!(style, format!(":root{{{}}}", expected.join(";")));
+        assert!(!token_names().is_empty());
+    }
+
+    /// C8 (review finding 14): `system` writes both maps, the dark one under
+    /// `prefers-color-scheme: dark`, the exact text the CSP hash covers, plus the color-scheme
+    /// meta; `light` and `dark` write their own map only.
+    #[tokio::test]
+    async fn system_mode_writes_both_maps() {
+        let light: Vec<String> = token_names().iter().map(|n| format!("--kn-{n}:#112233")).collect();
+        let dark: Vec<String> = token_names().iter().map(|n| format!("--kn-{n}:#445566")).collect();
+        let (light, dark) = (light.join(";"), dark.join(";"));
+        let system = Look::of(&theme("system", "#112233", "#445566", None));
+        let text = format!(":root{{{light}}}@media (prefers-color-scheme: dark){{:root{{{dark}}}}}");
+        assert_eq!(system.style.as_deref(), Some(text.as_str()));
+        assert!(system.color_scheme);
+        let only_light = Look::of(&theme("light", "#112233", "#445566", None));
+        assert_eq!(only_light.style, Some(format!(":root{{{light}}}")));
+        assert!(!only_light.color_scheme);
+        let only_dark = Look::of(&theme("dark", "#112233", "#445566", None));
+        assert_eq!(only_dark.style, Some(format!(":root{{{dark}}}")));
+        assert_eq!(Look::of(&theme("sepia", "#112233", "#445566", None)), Look::built_in());
+
+        let pages = Pages::new().for_data(
+            "Acme",
+            &data(vec![], Some(theme("system", "#112233", "#445566", None)), &[]),
+        );
+        for response in [
+            pages.sign_in(&[SignInMethod::seeded_password()], &SignInForm::default(), ORIGIN),
+            pages.signed_out(),
+            pages.claim(StatusCode::OK, "/acme/claim", "", &[]),
+        ] {
+            let csp = csp_of(&response);
+            assert!(csp.contains(&csp_hash(&text)), "{csp}");
+            assert!(!csp.contains("unsafe-inline"), "{csp}");
+            let html = body(response).await;
+            assert!(
+                html.contains(&format!(r#"<style id="kn-theme">{text}</style>"#)),
+                "{html}"
+            );
+            assert!(html.contains(r#"<meta name="color-scheme" content="light dark">"#));
+        }
+        let plain = body(Pages::new().for_tenant("Acme").signed_out()).await;
+        assert!(!plain.contains("color-scheme") && !plain.contains("kn-theme"));
+    }
+
+    /// C8: `img-src` lists the logo's origins (both of `system` mode's), else `'none'`.
+    #[test]
+    fn img_src_is_the_logo_origins_or_none() {
+        let pages = Pages::new();
+        let page = |t: Option<Theme>| csp_of(&pages.for_data("Acme", &data(vec![], t, &[])).signed_out());
+        assert!(page(None).contains("img-src 'none';"));
+        assert!(page(Some(theme("light", "#112233", "#445566", None))).contains("img-src 'none';"));
+        let one = logo(Some("https://cdn.test/l.png"), Some("https://cdn.test/d.png"));
+        assert!(page(Some(theme("light", "#112233", "#445566", one.clone()))).contains("img-src https://cdn.test;"));
+        assert!(page(Some(theme("system", "#112233", "#445566", one))).contains("img-src https://cdn.test;"));
+        let two = logo(Some("https://a.test:8443/l.png"), Some("https://b.test/d.png"));
+        assert!(
+            page(Some(theme("system", "#112233", "#445566", two)))
+                .contains("img-src https://a.test:8443 https://b.test;")
+        );
+        // A URL that fails the check adds no origin.
+        let bad = logo(Some("http://cdn.test/l.png"), Some("https://user:pw@cdn.test/d.png"));
+        assert!(page(Some(theme("system", "#112233", "#445566", bad))).contains("img-src 'none';"));
+    }
+
+    /// C8 (review finding 14): the logo URL is parsed again and its serialization is written.
+    #[tokio::test]
+    async fn the_serialized_logo_url_is_written() {
+        let raw = "https://CDN.Test:443/a/../logo.png?v=1&x=\"y\"";
+        let serialized = checked_url(raw).map(|u| u.to_string()).unwrap_or_default();
+        assert_eq!(serialized, "https://cdn.test/logo.png?v=1&x=%22y%22");
+        for refused in [
+            "http://cdn.test/l.png",
+            "javascript:alert(1)",
+            "data:image/png;base64,AAAA",
+            "https://u@cdn.test/l.png",
+            "not a url",
+        ] {
+            assert_eq!(checked_url(refused), None, "{refused}");
+        }
+        let response = Pages::new()
+            .for_data(
+                "Acme <b>",
+                &data(
+                    vec![],
+                    Some(theme("light", "#112233", "#445566", logo(Some(raw), None))),
+                    &[],
+                ),
+            )
+            .signed_out();
+        let html = body(response).await;
+        assert!(html.contains(&format!(r#"src="{}""#, escaped(&serialized))), "{html}");
+        assert!(!html.contains("CDN.Test") && !html.contains("/../"));
+        assert!(html.contains(r#"alt="Acme &lt;b&gt;""#) && html.contains(r#"referrerpolicy="no-referrer""#));
+    }
+
+    /// C8 (review finding 14): `dark` mode shows the dark logo (else the light one); `system`
+    /// shows the light one with the dark one as a `prefers-color-scheme: dark` source.
+    #[tokio::test]
+    async fn dark_mode_uses_the_dark_logo() {
+        let both = logo(Some("https://cdn.test/light.png"), Some("https://cdn.test/dark.png"));
+        let src = |mode: &str, l: Option<ThemeLogo>| {
+            Look::of(&theme(mode, "#112233", "#445566", l))
+                .logo
+                .map(|l| (l.src, l.dark_source))
+        };
+        assert_eq!(
+            src("dark", both.clone()),
+            Some(("https://cdn.test/dark.png".to_owned(), None))
+        );
+        assert_eq!(
+            src("light", both.clone()),
+            Some(("https://cdn.test/light.png".to_owned(), None))
+        );
+        assert_eq!(
+            src("system", both.clone()),
+            Some((
+                "https://cdn.test/light.png".to_owned(),
+                Some("https://cdn.test/dark.png".to_owned())
+            ))
+        );
+        let light_only = logo(Some("https://cdn.test/light.png"), None);
+        assert_eq!(
+            src("dark", light_only),
+            Some(("https://cdn.test/light.png".to_owned(), None))
+        );
+        assert_eq!(src("light", logo(None, Some("https://cdn.test/dark.png"))), None);
+        let html = body(
+            Pages::new()
+                .for_data(
+                    "Acme",
+                    &data(vec![], Some(theme("system", "#112233", "#445566", both)), &[]),
+                )
+                .signed_out(),
+        )
+        .await;
+        assert!(
+            html.contains(&format!(
+                r#"<picture><source media="(prefers-color-scheme: dark)" srcset="{}">"#,
+                escaped("https://cdn.test/dark.png")
+            )),
+            "{html}"
+        );
+    }
+
+    /// C9 (review finding 12): a key the sign-in data lacks takes the embedded `en` text, one key
+    /// at a time; `lang` is the data's locale.
+    #[tokio::test]
+    async fn a_missing_key_takes_the_embedded_copy() {
+        let mut d = data(
+            vec![SignInMethod::seeded_password()],
+            None,
+            &[("module.kn-identity.sign-in.submit", "Anmelden")],
+        );
+        d.locale = "de-AT".to_owned();
+        let html = body(
+            Pages::new()
+                .for_data("Acme", &d)
+                .sign_in(&d.methods, &SignInForm::default(), ORIGIN),
+        )
+        .await;
+        assert!(html.contains(r#"<html lang="de-at">"#), "{html}");
+        assert!(html.contains(r#"class="btn-primary">Anmelden</button>"#), "{html}");
+        assert!(html.contains("<h1>Sign In</h1>"), "{html}");
+        assert!(html.contains(r#"<label for="password">Password</label>"#));
+        assert!(!html.contains("module.kn-identity."), "{html}");
+        // A locale that does not match the pattern renders as `en`.
+        d.locale = "\"><x".to_owned();
+        let html = body(Pages::new().for_data("Acme", &d).signed_out()).await;
+        assert!(html.contains(r#"<html lang="en">"#), "{html}");
+    }
+
+    /// C9 (review finding 12): a plural map renders its `other` form; any other non-text value
+    /// is dropped, and the key takes the embedded text.
+    #[tokio::test]
+    async fn a_plural_map_renders_other() {
+        let d: SignInData = serde_json::from_value(json!({
+            "tenantId": uuid::Uuid::nil(),
+            "seeded": true,
+            "methods": [{"name":"password","kind":"password","label":null,"position":100,
+                "userTypes":["INTERNAL","PORTAL"],"provider":null,"mfa":{"required":"never"}}],
+            "theme": null,
+            "locale": "en",
+            "messages": {
+                "module.kn-identity.sign-in.heading": {"one": "Log in once", "other": "Log in"},
+                "module.kn-identity.sign-in.submit": {"one": "Go"},
+                "module.kn-identity.sign-in.password": 7
+            }
+        }))
+        .unwrap_or_else(|e| panic!("{e}"));
+        let html = body(
+            Pages::new()
+                .for_data("Acme", &d)
+                .sign_in(&d.methods, &SignInForm::default(), ORIGIN),
+        )
+        .await;
+        assert!(html.contains("<h1>Log in</h1>"), "{html}");
+        assert!(html.contains(r#"class="btn-primary">Sign In</button>"#), "{html}");
+        assert!(html.contains(r#"<label for="password">Password</label>"#), "{html}");
+    }
+
+    /// C9: the embedded copy is kn-protocol's packaged file (vendored byte for byte): it parses,
+    /// holds only `module.kn-identity.*` rows of area `identity` in `en`, once each and sorted, and
+    /// holds every key the templates and the code show.
+    #[test]
+    fn packaged_copy_equals_the_package() {
+        let package: serde_json::Value = serde_json::from_str(copy::PACKAGED_JSON).unwrap_or_else(|e| panic!("{e}"));
+        let records = package["records"].as_array().cloned().unwrap_or_default();
+        assert!(!records.is_empty());
+        let keys: Vec<&str> = records.iter().filter_map(|r| r["key"].as_str()).collect();
+        assert_eq!(keys.len(), records.len());
+        let mut sorted = keys.clone();
+        sorted.sort_unstable();
+        sorted.dedup();
+        assert_eq!(keys, sorted, "rows sorted by key, once each");
+        for record in &records {
+            let key = record["key"].as_str().unwrap_or_default();
+            assert!(key.starts_with(copy::PREFIX), "{key}");
+            assert_eq!(record["locale"], "en", "{key}");
+            assert_eq!(record["area"], "identity", "{key}");
+            assert!(record["text"].as_str().is_some_and(|t| !t.is_empty()), "{key}");
+        }
+        assert_eq!(copy::packaged().len(), records.len());
+        // Every `t["…"]` key of the templates.
+        for (name, source) in TEMPLATES {
+            for part in source.split("t[\"").skip(1) {
+                let short = part.split('"').next().unwrap_or_default();
+                let key = format!("{}{short}", copy::PREFIX);
+                assert!(copy::packaged().contains_key(&key), "{name}: {key}");
+            }
+        }
+        // Every key constant of the code, and the served kinds' labels.
+        let constants = [
+            SIGN_IN_ERROR,
+            UNAVAILABLE,
+            UNAVAILABLE_TEXT,
+            LINK_EXPIRED,
+            LINK_EXPIRED_TEXT,
+            PASSWORD_SET_TITLE,
+            PASSWORD_SET,
+            CONTINUE_TO_SIGN_IN,
+            PASSWORDS_DIFFER,
+            CURRENT_PASSWORD_INCORRECT,
+            PASSWORD_REUSED,
+            PASSWORD_CHANGED_MEANWHILE,
+            SIGN_OUT_ERROR,
+            SIGNED_OUT,
+            SIGNED_OUT_TEXT,
+            SIGN_OUT_UNFINISHED,
+            SIGN_OUT_CONFIRM,
+            SIGN_OUT_QUESTION,
+            crate::oidc::authorize::NOT_VALID,
+            crate::oidc::signin::NO_REQUEST,
+            crate::oidc::signin::OTHER_BROWSER,
+            crate::oidc::logout::NOT_VALID,
+            crate::oidc::logout::BAD_HINT,
+            crate::oidc::logout::BAD_CLIENT,
+            crate::oidc::logout::BAD_REDIRECT,
+            crate::oidc::logout::NO_CLIENT,
+            crate::oidc::logout::CONFIRM_INVALID,
+            crate::oidc::logout::OTHER_BROWSER,
+            crate::password::policy::TOO_SHORT,
+            crate::password::policy::TOO_LONG,
+            crate::password::policy::TOO_COMMON,
+            crate::password::policy::PERSONAL_DATA,
+        ];
+        for key in constants {
+            assert!(copy::packaged().contains_key(key.0), "{}", key.0);
+        }
+        for kind in crate::core_client::sign_in::SERVED_KINDS {
+            let key = format!("{METHOD_LABEL_PREFIX}{kind}");
+            assert!(copy::packaged().contains_key(&key), "{key}");
+        }
+    }
+
+    /// C10: the served kinds for `INTERNAL`, by `position`, then `name`; a divider between two
+    /// sections; a label row, then the row's label, then the kind's copy.
+    #[tokio::test]
+    async fn sections_follow_position_then_name() {
+        let mut labelled = method("zeta", "password", 10, &["INTERNAL"]);
+        labelled.label = Some("Row label".to_owned());
+        let methods = vec![
+            method("password", "password", 100, &["INTERNAL"]),
+            labelled,
+            method("alpha", "password", 100, &["INTERNAL", "PORTAL"]),
+            method("portal-only", "password", 1, &["PORTAL"]),
+            method("sso", "oidc", 0, &["INTERNAL"]),
+        ];
+        let d = data(
+            methods.clone(),
+            None,
+            &[("label.auth-methods.alpha.label", "Translated")],
+        );
+        let pages = Pages::new().for_data("Acme", &d);
+        let names: Vec<String> = pages.sections(&methods).into_iter().map(|s| s.name).collect();
+        assert_eq!(names, ["zeta", "alpha", "password"]);
+        let labels: Vec<String> = pages.sections(&methods).into_iter().map(|s| s.label).collect();
+        assert_eq!(labels, ["Row label", "Translated", "Email and password"]);
+        let html = body(pages.sign_in(&methods, &SignInForm::default(), ORIGIN)).await;
+        let at = |needle: &str| html.find(needle).unwrap_or_else(|| panic!("{needle}: {html}"));
+        assert!(at(r#"id="method-zeta""#) < at(r#"id="method-alpha""#));
+        assert!(at(r#"id="method-alpha""#) < at(r#"id="method-password""#));
+        assert_eq!(html.matches(r#"class="method-divider""#).count(), 2, "{html}");
+        assert!(at(r#"id="method-zeta""#) < at(r#"class="method-divider""#));
+        assert!(!html.contains("method-sso") && !html.contains("method-portal-only"));
+        assert!(!html.contains(r#"id="no-method""#));
+        // One section: no divider, and today's form byte for byte.
+        let one = body(pages.sign_in(&[SignInMethod::seeded_password()], &SignInForm::default(), ORIGIN)).await;
+        assert!(!one.contains(r#"class="method-divider""#));
+        assert!(one.contains(concat!(
+            r#"<section class="method" id="method-password" data-method-kind="password" aria-label="Email and password">"#,
+            "\n",
+            r#"<form method="post" action="">"#,
+        )), "{one}");
+    }
+
+    /// C10: no section to show renders `#no-method` and no form.
+    #[tokio::test]
+    async fn no_section_shows_the_no_method_notice() {
+        let pages = Pages::new().for_tenant("Acme");
+        for methods in [
+            vec![],
+            vec![method("sso", "oidc", 0, &["INTERNAL"])],
+            vec![method("portal", "password", 0, &["PORTAL"])],
+        ] {
+            let html = body(pages.sign_in(&methods, &SignInForm::default(), ORIGIN)).await;
+            assert!(
+                html.contains(concat!(
+                    r#"<div class="alert-info" id="no-method" role="status">"#,
+                    "No sign-in method is available. Contact your administrator.</div>"
+                )),
+                "{html}"
+            );
+            assert!(!html.contains("<form") && !html.contains(r#"id="password""#), "{html}");
+        }
+    }
+
+    /// C9, V3.2.1 (finding 19): tenant copy, labels and the tenant name are plain text, escaped
+    /// on every page; `{tenant}` is filled, and its value escaped too.
+    #[tokio::test]
+    async fn copy_is_escaped() {
+        let attack = r#"<script>alert(1)</script>"#;
+        let mut m = method("password", "password", 100, &["INTERNAL"]);
+        m.label = Some(attack.to_owned());
+        let d = data(
+            vec![m],
+            None,
+            &[
+                (
+                    "module.kn-identity.sign-in.heading",
+                    "Hi {tenant} <img src=x onerror=alert(1)>",
+                ),
+                ("module.kn-identity.sign-out.done.text", attack),
+                ("module.kn-identity.sign-in.failed", "\" onmouseover=\"alert(1)"),
+            ],
+        );
+        let pages = Pages::new().for_data("<b>Acme</b>", &d);
+        let form = SignInForm {
+            failed: true,
+            ..SignInForm::default()
+        };
+        let sign_in = body(pages.sign_in(&d.methods, &form, ORIGIN)).await;
+        assert!(
+            sign_in.contains("<h1>Hi &lt;b&gt;Acme&lt;&#x2f;b&gt; &lt;img src=x onerror=alert(1)&gt;</h1>"),
+            "{sign_in}"
+        );
+        assert!(
+            sign_in.contains(r#"aria-label="&lt;script&gt;alert(1)&lt;&#x2f;script&gt;""#),
+            "{sign_in}"
+        );
+        assert!(sign_in.contains("&quot; onmouseover=&quot;alert(1)"), "{sign_in}");
+        let signed_out = body(pages.signed_out()).await;
+        for html in [&sign_in, &signed_out] {
+            assert!(
+                !html.contains("<script>") && !html.contains("<img src=x") && !html.contains("<b>Acme"),
+                "{html}"
+            );
+        }
+        assert!(
+            signed_out.contains(r#"<span id="brand-name">&lt;b&gt;Acme&lt;&#x2f;b&gt;</span>"#),
+            "{signed_out}"
+        );
     }
 }

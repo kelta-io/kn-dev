@@ -1255,7 +1255,7 @@ async fn emailed_first_and_reset_purposes_redeem_once_with_current_policy_genera
         assert!(matches!(s.check(user.login(), NEW_PASSWORD).await, Check::Ok));
         let replay = s.claim(&token, NEW_PASSWORD).await;
         assert_eq!(replay.status, 400);
-        assert!(replay.body.contains(LINK_EXPIRED_TEXT));
+        assert!(replay.body.contains(LINK_EXPIRED_TEXT.en()));
         let mut tx = s.h.state.db.begin_tenant(&scope).await.unwrap();
         let lock = sql::lock_user(&mut tx, user.user_id).await.unwrap();
         assert!(delivery::credential_epoch(&mut tx, &lock).await.unwrap() > epoch);
@@ -1313,7 +1313,7 @@ async fn emailed_reset_rejects_actual_email_aba_without_replacing_existing_passw
     drop(admin);
     let rejected = s.claim(&token, NEW_PASSWORD).await;
     assert_eq!(rejected.status, 400);
-    assert!(rejected.body.contains(LINK_EXPIRED_TEXT));
+    assert!(rejected.body.contains(LINK_EXPIRED_TEXT.en()));
     let after = s.credential(user.user_id).await.unwrap();
     assert!(
         after.password_hash == before,

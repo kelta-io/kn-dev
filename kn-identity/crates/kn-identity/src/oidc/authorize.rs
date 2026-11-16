@@ -15,6 +15,8 @@ use super::{CODE_MAX_BYTES, CODE_TTL, Code, CodeState, Grant, PENDING_OVERHEAD_B
 use crate::clients::{self, Client};
 use crate::core_client::{CoreError, Principal};
 use crate::keys::Typ;
+use crate::pages::copy::Key;
+use crate::pages::read::tenant_pages;
 use crate::session::{self, CookieSpec, CookieValue, Session};
 use crate::settings::Values;
 use crate::store::kv::{Bucket, KvError};
@@ -52,7 +54,7 @@ pub struct AuthRequest {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AuthError {
     /// Steps 0 and 1: the "Sign-in error" page, status `400`.
-    Page(&'static str),
+    Page(Key),
     /// Step 2: a redirect with `error`, `error_description`, `state` and `iss`.
     Redirect {
         /// The checked redirect URI.
@@ -66,7 +68,7 @@ pub enum AuthError {
     },
 }
 
-const NOT_VALID: &str = "The sign-in request is not valid.";
+pub(crate) const NOT_VALID: Key = Key("module.kn-identity.sign-in.request-invalid");
 
 /// `redirect_uri` plus `params` in its query.
 pub fn redirect_with(redirect_uri: &str, params: &[(&str, &str)]) -> String {
@@ -401,11 +403,11 @@ async fn run(state: &Identity, slug: &str, method: &Method, uri: &Uri, headers: 
     let values = state.settings.platform();
     // Step 0.
     if raw.len() > values.max_request_bytes() {
-        return state.pages.for_tenant(&ctx.tenant.name).sign_in_error(NOT_VALID);
+        return tenant_pages(state, &ctx, headers).await.sign_in_error(NOT_VALID);
     }
     let request = match check(&pairs(raw), &ctx.tenant.slug, &values) {
         Ok(request) => request,
-        Err(AuthError::Page(message)) => return state.pages.for_tenant(&ctx.tenant.name).sign_in_error(message),
+        Err(AuthError::Page(message)) => return tenant_pages(state, &ctx, headers).await.sign_in_error(message),
         Err(AuthError::Redirect {
             redirect_uri,
             state: s,
@@ -430,15 +432,15 @@ async fn run(state: &Identity, slug: &str, method: &Method, uri: &Uri, headers: 
         let key = session::session_key(ctx.id(), user, &id);
         // The tenant's idle limit, read when the session is used (spec 09b finding 22).
         let Some(tenant_id) = ctx.tenant_id() else {
-            return state.pages.for_tenant(&ctx.tenant.name).unavailable();
+            return tenant_pages(state, &ctx, headers).await.unavailable();
         };
         let idle = match state.settings.tenant(tenant_id).await {
             Ok(values) => values.session_idle(),
-            Err(_) => return state.pages.for_tenant(&ctx.tenant.name).unavailable(),
+            Err(_) => return tenant_pages(state, &ctx, headers).await.unavailable(),
         };
         let read = match session::read(&state.kv, &key, now, idle).await {
             Ok(read) => read,
-            Err(_) => return state.pages.for_tenant(&ctx.tenant.name).unavailable(),
+            Err(_) => return tenant_pages(state, &ctx, headers).await.unavailable(),
         };
         if let Some(read) = read {
             let fresh = request.max_age.is_none_or(|max| {
@@ -459,17 +461,17 @@ async fn run(state: &Identity, slug: &str, method: &Method, uri: &Uri, headers: 
             }
             if fresh && hint_matches {
                 match user_check(state, &ctx, user, &read.value).await {
-                    Err(_) => return state.pages.for_tenant(&ctx.tenant.name).unavailable(),
+                    Err(_) => return tenant_pages(state, &ctx, headers).await.unavailable(),
                     Ok(UserCheck::Ended) => {
                         if purge_dead_session(state, &ctx, user, &key).await.is_err() {
-                            return state.pages.for_tenant(&ctx.tenant.name).unavailable();
+                            return tenant_pages(state, &ctx, headers).await.unavailable();
                         }
                     }
                     Ok(UserCheck::Ok(principal)) => {
                         // The throttled touch (spec 09b → Touch); a key gone meanwhile is no
                         // session.
                         match session::touch(&state.kv, &key, read, now, idle).await {
-                            Err(_) => return state.pages.for_tenant(&ctx.tenant.name).unavailable(),
+                            Err(_) => return tenant_pages(state, &ctx, headers).await.unavailable(),
                             Ok(None) => {}
                             Ok(Some(session)) => {
                                 return match issue_code(
@@ -483,7 +485,7 @@ async fn run(state: &Identity, slug: &str, method: &Method, uri: &Uri, headers: 
                                 .await
                                 {
                                     Ok(location) => found(&location),
-                                    Err(_) => state.pages.for_tenant(&ctx.tenant.name).unavailable(),
+                                    Err(_) => tenant_pages(state, &ctx, headers).await.unavailable(),
                                 };
                             }
                         }
@@ -528,8 +530,8 @@ async fn run(state: &Identity, slug: &str, method: &Method, uri: &Uri, headers: 
         .await
     {
         Ok(_) => {}
-        Err(KvError::TooLarge) => return state.pages.for_tenant(&ctx.tenant.name).sign_in_error(NOT_VALID),
-        Err(_) => return state.pages.for_tenant(&ctx.tenant.name).unavailable(),
+        Err(KvError::TooLarge) => return tenant_pages(state, &ctx, headers).await.sign_in_error(NOT_VALID),
+        Err(_) => return tenant_pages(state, &ctx, headers).await.unavailable(),
     }
     let mut response = found(&format!("{}?auth_request={id}", ctx.url("/login")));
     if let Some(set) = new_cookie {

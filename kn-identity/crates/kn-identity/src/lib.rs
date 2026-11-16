@@ -151,6 +151,7 @@ pub fn service(
         verifier: Verifier::new(keys, AUDIENCE),
         clock: Arc::new(SystemClock),
         pages: Pages::new(),
+        sign_in_log: crate::pages::read::Throttle::default(),
     });
     let attempts = state.attempts.clone();
     let mut routes = routes::routes(state.clone());

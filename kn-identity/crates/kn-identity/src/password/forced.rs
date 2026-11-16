@@ -34,6 +34,8 @@ use crate::oidc::signin::{
     start_session,
 };
 use crate::oidc::{PENDING_OVERHEAD_BYTES, Pending};
+use crate::pages::copy::Message;
+use crate::pages::read::tenant_pages;
 use crate::pages::{
     CURRENT_PASSWORD_INCORRECT, ChangeForm, PASSWORD_CHANGED_MEANWHILE, PASSWORD_REUSED, PASSWORDS_DIFFER,
 };
@@ -127,6 +129,7 @@ impl ForcedForm {
 /// sign-in): the pending request is already taken. Stores the ticket and answers the change
 /// form. `cookie` is the browser's cookie, whose hash is the pending request's binding; an
 /// anonymous one is set again for the ticket's lifetime.
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn start(
     state: &Identity,
     ctx: &TenantCtx,
@@ -135,9 +138,10 @@ pub(crate) async fn start(
     pending: Pending,
     cookie: &str,
     credential_epoch: i64,
+    pages: &crate::pages::Pages,
 ) -> Response {
     if credential_epoch <= 0 {
-        return state.pages.for_tenant(&ctx.tenant.name).unavailable();
+        return pages.unavailable();
     }
     let now = state.clock.now();
     let ttl = values.pending_ttl();
@@ -158,19 +162,16 @@ pub(crate) async fn start(
         .await
         .is_err()
     {
-        return state.pages.for_tenant(&ctx.tenant.name).unavailable();
+        return pages.unavailable();
     }
     let action = ctx.path("/change-password");
     let form = ChangeForm {
         action: &action,
         change_request: &ticket,
         authorize_url: &value.pending.authorize_url,
-        error: None,
+        error: &[],
     };
-    let mut response = state
-        .pages
-        .for_tenant(&ctx.tenant.name)
-        .change_password(&form, &origin_of(&value.pending.grant.redirect_uri));
+    let mut response = pages.change_password(&form, &origin_of(&value.pending.grant.redirect_uri));
     if matches!(session::parse(cookie), Some(CookieValue::Anonymous(_))) {
         set_cookie(&mut response, &cookie_spec(state, ctx, values).set(cookie, ttl));
     }
@@ -183,7 +184,7 @@ enum Unchanged {
     Conflict,
     /// The new password breaks a rule that needs the user's own email or name, known only
     /// under the lock.
-    Rules(Vec<String>),
+    Rules(Vec<Message>),
     /// Another request used the ticket.
     TicketUsed,
     /// The member limit.
@@ -246,65 +247,67 @@ async fn submit_bounded(
 ) -> Response {
     let form = ForcedForm::parse(&body);
     drop(body);
+    // A tenant page: themed when the sign-in data reads, the built-in look otherwise (fail open).
+    let pages = tenant_pages(&state, &ctx, &headers).await;
     let values = state.settings.platform();
     let (Some(tenant_id), Some(scope)) = (ctx.tenant_id(), ctx.scope()) else {
-        return state.pages.for_tenant(&ctx.tenant.name).unavailable();
+        return pages.unavailable();
     };
     let tenant_values = match state.settings.tenant(tenant_id).await {
         Ok(v) => v,
-        Err(_) => return state.pages.for_tenant(&ctx.tenant.name).unavailable(),
+        Err(_) => return pages.unavailable(),
     };
     let spec = cookie_spec(&state, &ctx, &values);
-    let restart = || restart_sign_in(&state, &ctx, &spec, &form.authorize_url);
+    let restart = || restart_sign_in(&state, &ctx, &headers, &spec, &form.authorize_url);
     if form.ticket.expose().is_empty() {
-        return restart();
+        return restart().await;
     }
     let key = ticket_key(form.ticket.expose());
     let read = match state.kv.read::<Ticket>(Bucket::Tickets, &key, state.clock.now()).await {
         Ok(Some(read)) if read.value.tenant_id == ctx.id() => read,
-        Ok(_) => return restart(),
-        Err(_) => return state.pages.for_tenant(&ctx.tenant.name).unavailable(),
+        Ok(_) => return restart().await,
+        Err(_) => return pages.unavailable(),
     };
     let ticket = read.value;
     let cookie = session::read_cookie(&headers, &spec.name);
     if cookie.as_deref().map(session::binding).as_deref() != Some(ticket.binding.as_str()) {
-        return state.pages.for_tenant(&ctx.tenant.name).sign_in_error(OTHER_BROWSER);
+        return pages.sign_in_error(OTHER_BROWSER);
     }
     let action = ctx.path("/change-password");
     let origin = origin_of(&ticket.pending.grant.redirect_uri);
-    let refuse = |reason: &'static str, error: &str| {
+    let refuse = |reason: &'static str, error: &[Message]| {
         refused(&ctx, ticket.user_id, reason);
         let form = ChangeForm {
             action: &action,
             change_request: form.ticket.expose(),
             authorize_url: &ticket.pending.authorize_url,
-            error: Some(error),
+            error,
         };
-        state.pages.for_tenant(&ctx.tenant.name).change_password(&form, &origin)
+        pages.change_password(&form, &origin)
     };
     if form.new.expose() != form.confirm.expose() {
-        return refuse("confirmation", PASSWORDS_DIFFER);
+        return refuse("confirmation", &[PASSWORDS_DIFFER.into()]);
     }
     // The ticket and the binding are proven, so a refused one holds no permit (spec p2/11 → Scope).
     if !attempt.admit(&ctx, &headers).await {
-        return state.pages.for_tenant(&ctx.tenant.name).unavailable();
+        return pages.unavailable();
     }
     let decided = match attempt.decide_member(ticket.user_id) {
         Ok(decided) => decided,
-        Err(Refusal::Closed) => return state.pages.for_tenant(&ctx.tenant.name).unavailable(),
+        Err(Refusal::Closed) => return pages.unavailable(),
         Err(Refusal::Limited(retry_after)) => {
-            return limited(state.pages.for_tenant(&ctx.tenant.name).unavailable(), retry_after);
+            return limited(pages.unavailable(), retry_after);
         }
     };
     let found = match state.core.lookup(ctx.id(), &ticket.login).await {
         Ok(found) if found.user_id == ticket.user_id => Some(found),
         Ok(_) | Err(CoreError::NotFound) => None,
-        Err(CoreError::Unavailable(_)) => return state.pages.for_tenant(&ctx.tenant.name).unavailable(),
+        Err(CoreError::Unavailable(_)) => return pages.unavailable(),
     };
     let observed = match found.as_ref() {
         Some(found) => match state.core.security_subject(ctx.id(), found.user_id, deadline).await {
             Ok(value) => Some(value),
-            Err(_) => return state.pages.for_tenant(&ctx.tenant.name).unavailable(),
+            Err(_) => return pages.unavailable(),
         },
         None => None,
     };
@@ -312,14 +315,14 @@ async fn submit_bounded(
     let user = found.as_ref().map(|f| f.user_id);
     let current = Secret::new(form.current.expose().clone());
     let purpose = Purpose::Change { user: ticket.user_id };
-    let checked = check_credential(&attempt, decided, purpose, &scope, &tenant_values, user, current).await;
+    let checked = check_credential(&attempt, decided, purpose, &scope, &tenant_values, user, current, true).await;
     let (found, matched) = match (found, checked) {
         (Some(found), CredentialCheck::Matched(matched)) => (found, matched),
         (_, CredentialCheck::Busy | CredentialCheck::Unavailable) => {
-            return state.pages.for_tenant(&ctx.tenant.name).unavailable();
+            return pages.unavailable();
         }
         (_, CredentialCheck::Failed | CredentialCheck::Matched(_)) => {
-            return refuse("current-password", CURRENT_PASSWORD_INCORRECT);
+            return refuse("current-password", &[CURRENT_PASSWORD_INCORRECT.into()]);
         }
     };
     let Matched {
@@ -327,24 +330,24 @@ async fn submit_bounded(
     } = *matched;
     let settled = async |decided, reason| settle_change(&attempt, decided, ticket.user_id, reason).await;
     let Some(observed) = observed else {
-        return refuse("current-password", CURRENT_PASSWORD_INCORRECT);
+        return refuse("current-password", &[CURRENT_PASSWORD_INCORRECT.into()]);
     };
     if reused {
         if !settled(decided, POLICY).await {
-            return state.pages.for_tenant(&ctx.tenant.name).unavailable();
+            return pages.unavailable();
         }
-        return refuse("reused", PASSWORD_REUSED);
+        return refuse("reused", &[PASSWORD_REUSED.into()]);
     }
     let admitted = match state.core.password_policy(ctx.id(), deadline).await {
         Ok(value) => value,
-        Err(_) => return state.pages.for_tenant(&ctx.tenant.name).unavailable(),
+        Err(_) => return pages.unavailable(),
     };
     let violations = policy::violations(&admitted.rules(), form.new.expose(), "", "");
     if !violations.is_empty() {
         if !settled(decided, POLICY).await {
-            return state.pages.for_tenant(&ctx.tenant.name).unavailable();
+            return pages.unavailable();
         }
-        return refuse("rule", &violations.join("; "));
+        return refuse("rule", &violations);
     }
     let new = Secret::new(form.new.expose().clone());
     let hashed = match state
@@ -353,7 +356,7 @@ async fn submit_bounded(
         .await
     {
         Ok(Some(hash)) => hash,
-        Ok(None) | Err(_) => return state.pages.for_tenant(&ctx.tenant.name).unavailable(),
+        Ok(None) | Err(_) => return pages.unavailable(),
     };
     let changed = async {
         let mut tx = state
@@ -473,21 +476,21 @@ async fn submit_bounded(
         Ok(done) => done,
         Err(Unchanged::Conflict) => {
             if !settled(decided, CONFLICT).await {
-                return state.pages.for_tenant(&ctx.tenant.name).unavailable();
+                return pages.unavailable();
             }
-            return refuse("conflict", PASSWORD_CHANGED_MEANWHILE);
+            return refuse("conflict", &[PASSWORD_CHANGED_MEANWHILE.into()]);
         }
         Err(Unchanged::Rules(broken)) => {
             if !settled(decided, POLICY).await {
-                return state.pages.for_tenant(&ctx.tenant.name).unavailable();
+                return pages.unavailable();
             }
-            return refuse("rule", &broken.join("; "));
+            return refuse("rule", &broken);
         }
-        Err(Unchanged::TicketUsed) => return restart(),
+        Err(Unchanged::TicketUsed) => return restart().await,
         Err(Unchanged::Limited(retry_after)) => {
-            return limited(state.pages.for_tenant(&ctx.tenant.name).unavailable(), retry_after);
+            return limited(pages.unavailable(), retry_after);
         }
-        Err(Unchanged::Unavailable) => return state.pages.for_tenant(&ctx.tenant.name).unavailable(),
+        Err(Unchanged::Unavailable) => return pages.unavailable(),
     };
     sessions_ended(&ctx, found.user_id, sessions);
     tracing::info!(
@@ -507,6 +510,7 @@ async fn submit_bounded(
         &ticket.pending.grant,
         &found,
         started,
+        &pages,
     )
     .await
 }

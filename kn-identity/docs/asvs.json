@@ -572,8 +572,11 @@
       "id": "V3.2.1",
       "tests": [
         "kn-identity::pages::tests::seeded_template_renders_todays_markup",
-        "kn-identity::pages::tests::every_page_sends_the_security_headers"
+        "kn-identity::pages::tests::every_page_sends_the_security_headers",
+        "kn-identity::pages::tests::an_invalid_token_writes_no_theme_style",
+        "kn-identity::pages::tests::copy_is_escaped"
       ],
+      "note": "Tenant data on a page (kn-dev spec p5/02): theme token values are re-checked as #rrggbb before the theme style is written and logo URLs are re-parsed and serialized; copy, labels and the tenant name are autoescaped text.",
       "planned": "Unscheduled (no slice owns it yet; Craig decides): the JSON answers (token, userinfo, discovery, JWKS, errors) carry Content-Type application/json but no X-Content-Type-Options: nosniff (web::json_no_store); pages carry it."
     },
     {

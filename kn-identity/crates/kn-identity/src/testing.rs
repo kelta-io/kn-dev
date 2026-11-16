@@ -61,6 +61,41 @@ pub(crate) struct StubCore {
     grant_keys: Mutex<Vec<u8>>,
     grant_keys_failing: std::sync::atomic::AtomicBool,
     grant_key_fetches: AtomicUsize,
+    sign_in: Mutex<SignInStub>,
+    sign_in_reads: Mutex<Vec<(Uuid, Vec<String>)>>,
+}
+
+/// What the stub answers to the sign-in data read (kn-dev spec p5/02 C7).
+#[derive(Clone, Debug, Default)]
+pub(crate) enum SignInStub {
+    /// The seeded `password` row, no theme, no tenant copy.
+    #[default]
+    Seeded,
+    /// This answer (its `tenantId` set to the asked tenant's).
+    Data(serde_json::Value),
+    /// Unavailable.
+    Fail,
+    /// No answer within the core timeout: unavailable, after a short wait.
+    Hang,
+    /// `404` `{"reason":"tenant-not-active"}`.
+    NotActive,
+    /// `404` without a body: a core without the route.
+    RouteMissing,
+}
+
+/// The sign-in data of a tenant with the seeded `password` row.
+pub(crate) fn seeded_sign_in() -> serde_json::Value {
+    serde_json::json!({
+        "tenantId": Uuid::nil(),
+        "seeded": true,
+        "methods": [{
+            "name": "password", "kind": "password", "label": null, "position": 100,
+            "userTypes": ["INTERNAL", "PORTAL"], "provider": null, "mfa": {"required": "never"},
+        }],
+        "theme": null,
+        "locale": "en",
+        "messages": {},
+    })
 }
 
 /// What the stub answers to the receipt lookup: nothing stored, no storage state, until a test says.
@@ -89,6 +124,16 @@ pub(crate) struct Receipts {
 type Names = (Option<String>, Option<String>);
 
 impl StubCore {
+    /// Changes what the sign-in data read answers.
+    pub(crate) fn set_sign_in(&self, answer: SignInStub) {
+        *self.sign_in.lock().unwrap() = answer;
+    }
+
+    /// Every sign-in data read, as `(tenant, locales)`.
+    pub(crate) fn sign_in_reads(&self) -> Vec<(Uuid, Vec<String>)> {
+        self.sign_in_reads.lock().unwrap().clone()
+    }
+
     /// Changes what the receipt lookup answers.
     pub(crate) fn receipts(&self, change: impl FnOnce(&mut Receipts)) {
         change(&mut self.receipts.lock().unwrap());
@@ -504,6 +549,39 @@ impl CoreApi for StubCore {
         })
     }
 
+    fn sign_in_data<'a>(
+        &'a self,
+        tenant: Uuid,
+        locales: &'a [String],
+    ) -> BoxFuture<'a, Result<crate::core_client::sign_in::SignInData, crate::core_client::sign_in::SignInDataError>>
+    {
+        use crate::core_client::sign_in::SignInDataError;
+        Box::pin(async move {
+            self.sign_in_reads.lock().unwrap().push((tenant, locales.to_vec()));
+            if *self.failing.lock().unwrap() {
+                return Err(SignInDataError::Unavailable("stub failing".to_owned()));
+            }
+            let answer = self.sign_in.lock().unwrap().clone();
+            let mut value = match answer {
+                SignInStub::Seeded => seeded_sign_in(),
+                SignInStub::Data(value) => value,
+                SignInStub::Fail => return Err(SignInDataError::Unavailable("stub failing".to_owned())),
+                SignInStub::Hang => {
+                    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+                    return Err(SignInDataError::Unavailable("timed out".to_owned()));
+                }
+                SignInStub::NotActive => {
+                    return Err(crate::core_client::sign_in::not_found(
+                        br#"{"reason":"tenant-not-active"}"#,
+                    ));
+                }
+                SignInStub::RouteMissing => return Err(crate::core_client::sign_in::not_found(b"")),
+            };
+            value["tenantId"] = serde_json::json!(tenant);
+            serde_json::from_value(value).map_err(|e| SignInDataError::Unavailable(e.to_string()))
+        })
+    }
+
     fn principal(&self, tenant: Uuid, user: Uuid) -> BoxFuture<'_, Result<Principal, CoreError>> {
         Box::pin(async move {
             self.check()?;
@@ -783,6 +861,7 @@ pub(crate) async fn harness_with_notify(
         verifier: Verifier::new(signer.keys(), crate::AUDIENCE),
         clock: clock.clone(),
         pages: Pages::new(),
+        sign_in_log: crate::pages::read::Throttle::default(),
     });
     Harness {
         state,

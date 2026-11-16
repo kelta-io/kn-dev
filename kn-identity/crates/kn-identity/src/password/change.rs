@@ -361,7 +361,17 @@ async fn run_bounded(
     };
     let reused = new.expose() == current.expose();
     let purpose = Purpose::Change { user: caller.user };
-    let checked = check_credential(attempt, decided, purpose, &scope, &values, Some(caller.user), current).await;
+    let checked = check_credential(
+        attempt,
+        decided,
+        purpose,
+        &scope,
+        &values,
+        Some(caller.user),
+        current,
+        true,
+    )
+    .await;
     let matched = match checked {
         CredentialCheck::Matched(matched) => matched,
         CredentialCheck::Failed => {
@@ -370,7 +380,7 @@ async fn run_bounded(
                 ErrorObject::new(
                     StatusCode::BAD_REQUEST,
                     "CURRENT_PASSWORD_INVALID",
-                    CURRENT_PASSWORD_INCORRECT,
+                    CURRENT_PASSWORD_INCORRECT.en(),
                 )
                 .with_title(BAD_REQUEST)
                 .with_source(Source::Pointer(CURRENT_POINTER.into())),
@@ -387,9 +397,9 @@ async fn run_bounded(
         if !settle_change(attempt, decided, caller.user, POLICY).await {
             return answers.unavailable(false);
         }
-        return answers.validation(&[PASSWORD_REUSED.to_owned()]);
+        return answers.validation(&[PASSWORD_REUSED.en().to_owned()]);
     }
-    let violations = policy::violations(&admitted.rules(), new.expose(), "", "");
+    let violations = policy::violation_texts(&admitted.rules(), new.expose(), "", "");
     if !violations.is_empty() {
         refused(ctx, caller.user, "rule");
         if !settle_change(attempt, decided, caller.user, POLICY).await {
@@ -434,7 +444,7 @@ async fn run_bounded(
         admitted
             .bind_deadline(&mut tx, current.now, current.clock_started)
             .map_err(|_| Unchanged::Unavailable)?;
-        let broken = policy::violations(&admitted.rules(), new.expose(), recipient, &current.row.display_name);
+        let broken = policy::violation_texts(&admitted.rules(), new.expose(), recipient, &current.row.display_name);
         if !broken.is_empty() {
             return Err(Unchanged::Rules(broken));
         }
@@ -524,7 +534,7 @@ async fn run_bounded(
             return answers.one(ErrorObject::new(
                 StatusCode::CONFLICT,
                 "CONFLICT",
-                PASSWORD_CHANGED_MEANWHILE,
+                PASSWORD_CHANGED_MEANWHILE.en(),
             ));
         }
         Err(Unchanged::Rules(broken)) => {

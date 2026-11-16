@@ -15,6 +15,7 @@ use uuid::Uuid;
 use crate::audit::attempt::{Attempt, detach, limited};
 use crate::oidc::claims::{Issue, issue};
 use crate::oidc::signin::{Checked, DIRECT_LOGIN, Proven, SignInHow, check_password, subject_of_match};
+use crate::pages::read::{request_locales, sign_in_data};
 use crate::store::sql::{self, NewGrant};
 use crate::web::{AppState, json_no_store, resolve, temporarily_unavailable};
 
@@ -95,9 +96,16 @@ async fn attempt_login(
         Ok(v) => v,
         Err(_) => return temporarily_unavailable(),
     };
+    // Before any password work; a failed read answers 503, never a guess (kn-dev spec p5/02 C7).
+    let locales = request_locales(&headers, None);
+    let data = match sign_in_data(&state, &ctx, &locales).await {
+        Ok(data) if data.seeded => data,
+        _ => return temporarily_unavailable(),
+    };
     let how = SignInHow {
         client_id: &client.client_id,
         method: DIRECT_LOGIN,
+        password_method: data.password_method(),
     };
     let checked = check_password(
         &state,
@@ -130,7 +138,8 @@ async fn attempt_login(
             });
             return limited(json_no_store(StatusCode::TOO_MANY_REQUESTS, &body), retry_after);
         }
-        Checked::Failed => {
+        // A method the tenant does not offer fails like any failure (C12).
+        Checked::Failed | Checked::NotOffered => {
             return json_no_store(
                 StatusCode::UNAUTHORIZED,
                 &json!({ "error": "invalid_credentials", "error_description": "Authentication failed" }),

@@ -5,6 +5,8 @@
 use std::collections::HashSet;
 use std::sync::OnceLock;
 
+use crate::pages::copy::{Key, Message};
+
 /// The bundled list (`data/common-passwords.txt`): data of the package, not a setting.
 pub const COMMON_PASSWORDS: &str = include_str!("../../data/common-passwords.txt");
 
@@ -56,28 +58,46 @@ fn personal_segments(email: &str, display_name: &str) -> Vec<String> {
         .collect()
 }
 
-/// Every rule `password` fails, in today's words; empty when it passes.
-pub fn violations(rules: &Rules, password: &str, email: &str, display_name: &str) -> Vec<String> {
+/// The copy key of a password shorter than the minimum (`{min}`).
+pub const TOO_SHORT: Key = Key("module.kn-identity.password.too-short");
+/// The copy key of a password longer than the maximum (`{max}`).
+pub const TOO_LONG: Key = Key("module.kn-identity.password.too-long");
+/// The copy key of a listed password.
+pub const TOO_COMMON: Key = Key("module.kn-identity.password.too-common");
+/// The copy key of a password holding the user's name or email.
+pub const PERSONAL_DATA: Key = Key("module.kn-identity.password.personal-data");
+
+/// Every rule `password` fails, as copy keys with their values (a page shows the tenant's text,
+/// an API error the packaged `en` one: [`Message::en`]); empty when it passes.
+pub fn violations(rules: &Rules, password: &str, email: &str, display_name: &str) -> Vec<Message> {
     let mut violations = Vec::new();
     let length = password.chars().count();
     if length < rules.min_length {
-        violations.push(format!("Password must be at least {} characters", rules.min_length));
+        violations.push(Message::with(TOO_SHORT, vec![("min", rules.min_length.to_string())]));
     }
     if length > rules.max_length {
-        violations.push(format!("Password must be at most {} characters", rules.max_length));
+        violations.push(Message::with(TOO_LONG, vec![("max", rules.max_length.to_string())]));
     }
     let lower = password.to_lowercase();
     if rules.dictionary_check && common_passwords().contains(&lower) {
-        violations.push("Password is too common".to_owned());
+        violations.push(TOO_COMMON.into());
     }
     if rules.personal_data_check
         && personal_segments(email, display_name)
             .iter()
             .any(|segment| lower.contains(segment.as_str()))
     {
-        violations.push("Password must not contain your name or email".to_owned());
+        violations.push(PERSONAL_DATA.into());
     }
     violations
+}
+
+/// [`violations`] in today's `en` words.
+pub fn violation_texts(rules: &Rules, password: &str, email: &str, display_name: &str) -> Vec<String> {
+    violations(rules, password, email, display_name)
+        .iter()
+        .map(Message::en)
+        .collect()
 }
 
 #[cfg(test)]
@@ -98,31 +118,31 @@ mod tests {
             ..Rules::default()
         };
         assert_eq!(
-            violations(&rules, "Password1", "a@x.test", "A"),
+            violation_texts(&rules, "Password1", "a@x.test", "A"),
             ["Password is too common"]
         );
-        assert!(violations(&rules, "correct password horse battery", "a@x.test", "A").is_empty());
+        assert!(violation_texts(&rules, "correct password horse battery", "a@x.test", "A").is_empty());
     }
 
     #[test]
     fn length_bounds() {
         let rules = Rules::default();
         assert_eq!(
-            violations(&rules, "fourteen-chars", "a@x.test", "A"),
+            violation_texts(&rules, "fourteen-chars", "a@x.test", "A"),
             ["Password must be at least 15 characters"]
         );
-        assert!(violations(&rules, "fifteen-chars-x", "a@x.test", "A").is_empty());
-        assert_eq!(violations(&rules, &"z".repeat(129), "a@x.test", "A").len(), 1);
+        assert!(violation_texts(&rules, "fifteen-chars-x", "a@x.test", "A").is_empty());
+        assert_eq!(violation_texts(&rules, &"z".repeat(129), "a@x.test", "A").len(), 1);
     }
 
     #[test]
     fn personal_data() {
         let rules = Rules::default();
         assert_eq!(
-            violations(&rules, "my-name-is-jordan-smith", "jordan.smith@x.test", "Jordan Smith"),
+            violation_texts(&rules, "my-name-is-jordan-smith", "jordan.smith@x.test", "Jordan Smith"),
             ["Password must not contain your name or email"]
         );
         // Segments under 3 characters are ignored.
-        assert!(violations(&rules, "lorem ipsum dolor jo", "jo@x.test", "Jo").is_empty());
+        assert!(violation_texts(&rules, "lorem ipsum dolor jo", "jo@x.test", "Jo").is_empty());
     }
 }

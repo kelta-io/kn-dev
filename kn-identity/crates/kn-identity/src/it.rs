@@ -440,9 +440,17 @@ impl Stack {
     pub(crate) async fn check(&self, login: &str, password: &str) -> Check {
         let values = self.h.state.settings.tenant(self.tenant_id()).await.unwrap();
         let attempt = crate::audit::attempt::admitted(&self.h.state, &self.ctx()).await;
+        // The password row of the stub core's current sign-in data, as the form reads it.
+        // A failed read (a test of core's outage) keeps the seeded row: the check's own lookup
+        // then meets the outage.
+        let method = match crate::core_client::CoreApi::sign_in_data(&*self.h.core, self.tenant, &[]).await {
+            Ok(data) => data.password_method().cloned(),
+            Err(_) => Some(crate::core_client::sign_in::SignInMethod::seeded_password()),
+        };
         let how = crate::oidc::signin::SignInHow {
             client_id: "kelta-platform",
             method: crate::oidc::signin::PASSWORD,
+            password_method: method.as_ref(),
         };
         let checked = check_password(
             &self.h.state,
@@ -461,7 +469,7 @@ impl Stack {
                 Check::Ok
             }
             Checked::MustChange(_, _) => Check::MustChange,
-            Checked::Failed => Check::Failed,
+            Checked::Failed | Checked::NotOffered => Check::Failed,
             Checked::Limited(_) => Check::Unavailable,
             Checked::Unavailable => Check::Unavailable,
         }
@@ -921,6 +929,7 @@ mod refresh;
 mod revoke;
 mod secrets;
 mod sessions;
+mod sign_in_methods;
 mod store;
 mod sweeps;
 
@@ -931,7 +940,7 @@ fn token_of(minted: &Answer) -> String {
 
 /// Every field value of every event and span, as text.
 #[derive(Clone, Default)]
-struct Captured(Arc<Mutex<Vec<String>>>);
+pub(crate) struct Captured(pub(crate) Arc<Mutex<Vec<String>>>);
 
 struct Fields<'a>(&'a mut Vec<String>);
 
@@ -1031,7 +1040,7 @@ async fn full_flow_and_no_secret_reaches_tracing(pool: PgPoolOptions, connect: P
     let claim_token = token_of(&minted);
     let claimed = s.claim(&claim_token, NEW_PASSWORD).await;
     assert_eq!(claimed.status, 200, "{}", claimed.body);
-    assert!(claimed.body.contains(PASSWORD_SET));
+    assert!(claimed.body.contains(PASSWORD_SET.en()));
 
     // A direct login.
     let direct = s
@@ -1834,7 +1843,7 @@ async fn claim_link_mint_redeem_once(pool: PgPoolOptions, connect: PgConnectOpti
     assert_eq!(claimed.headers["referrer-policy"], "no-referrer");
     let replay = s.claim(&token, NEW_PASSWORD).await;
     assert_eq!(replay.status, 400);
-    assert!(replay.body.contains(LINK_EXPIRED_TEXT));
+    assert!(replay.body.contains(LINK_EXPIRED_TEXT.en()));
     assert!(matches!(s.check("grace@example.test", NEW_PASSWORD).await, Check::Ok));
     let again = s.mint(caller.user_id, target.user_id).await;
     assert_eq!(again.status, 409);
@@ -1888,7 +1897,7 @@ async fn expired_link_is_refused(pool: PgPoolOptions, connect: PgConnectOptions)
     drop(admin);
     let answer = s.claim(&token, NEW_PASSWORD).await;
     assert_eq!(answer.status, 400);
-    assert!(answer.body.contains(LINK_EXPIRED_TEXT));
+    assert!(answer.body.contains(LINK_EXPIRED_TEXT.en()));
 }
 
 /// Spec 10 review: a user who became a platform admin after a tenant admin's mint cannot redeem;
@@ -1902,7 +1911,7 @@ async fn grant_holders_at_redeem(pool: PgPoolOptions, connect: PgConnectOptions)
     s.h.core
         .change_principal(s.tenant, target.user_id, |p| p.platform_admin = true);
     let refused = s.claim(&token, NEW_PASSWORD).await;
-    assert!(refused.body.contains(LINK_EXPIRED_TEXT));
+    assert!(refused.body.contains(LINK_EXPIRED_TEXT.en()));
     assert!(s.credential(target.user_id).await.is_none());
     let mut admin = s.tdb.admin().await;
     let reason: Option<String> = sqlx::query_scalar("SELECT revoke_reason FROM identity.claim_link WHERE user_id = $1")

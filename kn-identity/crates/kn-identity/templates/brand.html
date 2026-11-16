@@ -1,0 +1,3 @@
+{% if logo %}<header id="brand">{% if logo.dark_source %}<picture><source media="(prefers-color-scheme: dark)" srcset="{{ logo.dark_source }}"><img id="brand-logo" src="{{ logo.src }}" alt="{{ tenant_name }}" referrerpolicy="no-referrer"></picture>{% else %}<img id="brand-logo" src="{{ logo.src }}" alt="{{ tenant_name }}" referrerpolicy="no-referrer">{% endif %}</header>
+{% elif tenant_name %}<header id="brand"><span id="brand-name">{{ tenant_name }}</span></header>
+{% endif %}

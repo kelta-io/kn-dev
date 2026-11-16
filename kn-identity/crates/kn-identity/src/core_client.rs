@@ -3,6 +3,7 @@
 //! (rule 8). kn-identity reads and writes no core table.
 
 pub mod security;
+pub mod sign_in;
 
 use std::time::Duration;
 
@@ -16,7 +17,7 @@ use url::Url;
 use uuid::Uuid;
 
 /// Every core route kn-identity calls, as `(method, path)`; the client calls no other.
-pub const ROUTES: [(&str, &str); 12] = [
+pub const ROUTES: [(&str, &str); 13] = [
     ("GET", "/internal/tenants"),
     ("GET", "/internal/tenants/{id}"),
     ("GET", "/internal/principals/{tenantId}/{userId}"),
@@ -29,6 +30,7 @@ pub const ROUTES: [(&str, &str); 12] = [
     ("POST", security::CREATION_RECEIPTS),
     ("POST", AUDIT_RECEIPTS),
     ("GET", PRINCIPAL_GRANT_JWKS),
+    ("GET", sign_in::SIGN_IN_DATA),
 ];
 
 /// Core's `principal-grant` keys (kn-dev spec p4/02 C20 (4)): the JWKS of that ring's `next`,
@@ -246,6 +248,17 @@ pub trait CoreApi: Send + Sync + 'static {
     fn principal_grant_jwks(&self) -> BoxFuture<'_, Result<bytes::Bytes, CoreError>> {
         Box::pin(async { Err(CoreError::Unavailable("no principal-grant keys".to_owned())) })
     }
+    /// `GET /internal/identity/sign-in/{tenantId}?locales=…` (kn-dev spec p5/02 C7): the tenant's
+    /// methods, theme and identity copy, at most [`sign_in::MAX_SIGN_IN_DATA_BYTES`], on the core
+    /// timeout. `locales` is already normalized ([`crate::pages::copy::locales`]). A core without
+    /// it fails closed.
+    fn sign_in_data<'a>(
+        &'a self,
+        _tenant: Uuid,
+        _locales: &'a [String],
+    ) -> BoxFuture<'a, Result<sign_in::SignInData, sign_in::SignInDataError>> {
+        Box::pin(async { Err(sign_in::SignInDataError::Unavailable("no sign-in data".to_owned())) })
+    }
 }
 
 /// Core over HTTP.
@@ -447,6 +460,15 @@ impl CoreApi for HttpCore {
                 .await
         })
     }
+
+    fn sign_in_data<'a>(
+        &'a self,
+        tenant: Uuid,
+        locales: &'a [String],
+    ) -> BoxFuture<'a, Result<sign_in::SignInData, sign_in::SignInDataError>> {
+        // Logged by the caller, once per tenant per minute (`pages::read`).
+        Box::pin(sign_in::read(self, tenant, locales))
+    }
 }
 
 #[cfg(test)]
@@ -480,6 +502,11 @@ mod tests {
             r#"{"id":"00000000-0000-7000-8000-000000000001","slug":"a","name":"Tenant A","status":"ACTIVE","statusChangedAt":"2026-01-01T00:00:00Z"}"#.to_owned()
         } else if path.starts_with("/internal/principals/") {
             r#"{"userId":"00000000-0000-7000-8000-000000000002","tenantId":"00000000-0000-7000-8000-000000000001","email":"a@x.test","userType":"INTERNAL","status":"ACTIVE","statusChangedAt":"2026-01-01T00:00:00Z","systemPermissions":[],"platformAdmin":false}"#.to_owned()
+        } else if path.starts_with("/internal/identity/sign-in/") {
+            format!(
+                r#"{{"tenantId":"{}","seeded":true,"methods":[],"theme":null,"locale":"en","messages":{{}}}}"#,
+                path.rsplit('/').next().unwrap_or_default()
+            )
         } else if path == PRINCIPAL_GRANT_JWKS {
             r#"{"keys":[]}"#.to_owned()
         } else if path == "/internal/users/lookup" {
@@ -503,6 +530,7 @@ mod tests {
             .map(|(i, part)| {
                 if Uuid::parse_str(part).is_ok() {
                     match (path.starts_with("/internal/principals/"), i) {
+                        (false, 4) if path.starts_with("/internal/identity/sign-in/") => "{tenantId}",
                         (true, 3) => "{tenantId}",
                         (true, _) => "{userId}",
                         (false, 3) if path.starts_with("/internal/users/") => "{userId}",
@@ -556,6 +584,7 @@ mod tests {
         };
         assert!(core.audit_receipts(lookup).await.is_err());
         core.principal_grant_jwks().await.unwrap();
+        core.sign_in_data(t, &["en".to_owned()]).await.unwrap();
         let called: BTreeSet<(String, String)> = seen
             .lock()
             .unwrap()
@@ -624,6 +653,10 @@ mod tests {
         assert!(matches!(core.lookup(t, "x").await, Err(CoreError::Unavailable(_))));
         assert!(matches!(core.record_login(t, u).await, Err(CoreError::Unavailable(_))));
         assert!(matches!(core.tenant(t).await, Err(CoreError::Unavailable(_))));
+        assert!(matches!(
+            core.sign_in_data(t, &[]).await,
+            Err(sign_in::SignInDataError::Unavailable(_))
+        ));
         assert!(started.elapsed() < Duration::from_secs(3));
     }
 }

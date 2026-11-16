@@ -243,7 +243,7 @@ mod tests {
         let (status, headers, body) = h.call(&served, tenant, "GET", authorize, None).await;
         assert_eq!(status, 503);
         assert_eq!(headers[header::RETRY_AFTER], "1");
-        assert!(body.contains(crate::pages::UNAVAILABLE));
+        assert!(body.contains(crate::pages::UNAVAILABLE.en()));
         let token_body = "grant_type=authorization_code&code=abc&client_id=kelta-platform".to_owned();
         let (status, _, body) = h
             .call(
@@ -264,9 +264,11 @@ mod tests {
         let ctx = h.ctx(tenant, "acme");
         let values = h.state.settings.platform();
         let attempt = crate::audit::attempt::admitted(&h.state, &ctx).await;
+        let seeded = crate::core_client::sign_in::SignInMethod::seeded_password();
         let how = crate::oidc::signin::SignInHow {
             client_id: "kelta-platform",
             method: crate::oidc::signin::PASSWORD,
+            password_method: Some(&seeded),
         };
         let checked = crate::oidc::signin::check_password(
             &h.state,

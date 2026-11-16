@@ -27,7 +27,7 @@ pub enum Outcome {
     /// Capability no longer matches; render the existing expired page.
     Expired,
     /// Current password policy failed; render the existing form with these safe errors.
-    Invalid(Vec<String>),
+    Invalid(Vec<crate::pages::copy::Message>),
 }
 /// Constant dependency failure, never raw password/SQL/Core diagnostics.
 #[derive(Clone, Copy, Debug, thiserror::Error)]
@@ -79,7 +79,7 @@ async fn run(
     let values = state.settings.tenant(tenant).await.map_err(|_| Unavailable)?;
     let mut errors = policy::violations(&policy.rules(), password.expose(), "", "");
     if password.expose() != confirm {
-        errors.push(crate::pages::PASSWORDS_DIFFER.to_owned());
+        errors.push(crate::pages::PASSWORDS_DIFFER.into());
     }
     if !errors.is_empty() {
         return Ok(Outcome::Invalid(errors));

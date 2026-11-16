@@ -19,7 +19,10 @@ use crate::audit::Staged;
 use crate::audit::attempt::{self, Attempt, Decided, detach};
 use crate::audit::events;
 use crate::audit::outcome::{self, Failure, Purpose, Reason};
+use crate::core_client::sign_in::{SignInData, SignInMethod};
 use crate::core_client::{CoreError, LoginMatch};
+use crate::pages::copy::Key;
+use crate::pages::read::{request_locales, sign_in_data, tenant_pages, ui_locales_of};
 use crate::pages::{SignInForm, restart_location};
 use crate::session::{self, CookieSpec, CookieValue, Session};
 use crate::settings::Values;
@@ -47,6 +50,10 @@ pub enum Checked<'a> {
     Unavailable,
     /// A right password, over the member limit: `429` after the hash, nothing committed.
     Limited(std::time::Duration),
+    /// The tenant offers no `password` method to `INTERNAL` users (kn-dev spec p5/02 C12): no
+    /// lookup, no hash, nothing counted; `sign-in.failed` `method-not-offered` recorded at the
+    /// floor. The form re-renders the page; direct login answers its failure.
+    NotOffered,
 }
 
 /// A sign-in's proof (spec p1/09b, review finding 7): the open transaction that took the user
@@ -84,6 +91,9 @@ pub struct SignInHow<'a> {
     pub client_id: &'a str,
     /// `sign-in.succeeded`'s `method`: [`PASSWORD`] or [`DIRECT_LOGIN`].
     pub method: &'static str,
+    /// The tenant's `password` method for `INTERNAL` users, from the sign-in data read before the
+    /// check (kn-dev spec p5/02 → Password post and direct login); `None` when it offers none.
+    pub password_method: Option<&'a SignInMethod>,
 }
 
 /// The sign-in form's `method`.
@@ -109,6 +119,12 @@ pub enum CredentialCheck {
 /// bcrypt computation; a failed outcome then goes through the outcome write and answers at the
 /// floor (spec p2/11 → One answer for every failure). A match writes nothing: the caller decides
 /// (sign-in resets the count and rehashes; a password change writes the new hash).
+///
+/// `offered: false` (kn-dev spec p5/02 C12, review finding 4): the user's type is not one the
+/// password method signs in. The credential row is read all the same, but only the dummy hashes
+/// run, never the user's own, so no branch is taken whatever the password: the attempt is a
+/// failure, counted like a wrong password, recorded as `method-not-offered`.
+#[allow(clippy::too_many_arguments)]
 pub async fn check_credential(
     attempt: &Attempt,
     decided: Decided,
@@ -117,6 +133,7 @@ pub async fn check_credential(
     values: &Values,
     user: Option<Uuid>,
     password: Secret<String>,
+    offered: bool,
 ) -> CredentialCheck {
     let state = attempt.state();
     attempt.set_floor(values.min_failure());
@@ -130,6 +147,23 @@ pub async fn check_credential(
     let Some(credential) = credential else {
         return CredentialCheck::Unavailable;
     };
+    if !offered && user.is_some() {
+        let checked = match state
+            .hasher
+            .check(password, None, values.argon2(), values.hash_queue())
+            .await
+        {
+            Ok(checked) => checked,
+            Err(_) => return CredentialCheck::Busy,
+        };
+        attempt.add_queue_wait(checked.queue_wait);
+        let failure = Failure::NotOffered(credential.map(Box::new));
+        return if outcome::settle(attempt, decided, purpose, failure, values).await {
+            CredentialCheck::Failed
+        } else {
+            CredentialCheck::Unavailable
+        };
+    }
     let now = state.clock.now();
     let (usable, unusable): (Option<sql::Credential>, Option<Reason>) = match credential {
         _ if user.is_none() => (None, Some(Reason::UnknownLogin)),
@@ -186,6 +220,21 @@ pub async fn check_password<'a>(
     let Ok(decided) = attempt.decide() else {
         return Checked::Unavailable;
     };
+    let Some(password_method) = how.password_method else {
+        // No password method for INTERNAL users: check nothing, count nothing (C12).
+        attempt.set_floor(values.min_failure());
+        let purpose = Purpose::SignIn {
+            login: login.to_owned(),
+            user: None,
+            client_id: Some(how.client_id.to_owned()),
+        };
+        let failure = Failure::Other(Reason::MethodNotOffered);
+        return if outcome::settle(attempt, decided, purpose, failure, values).await {
+            Checked::NotOffered
+        } else {
+            Checked::Unavailable
+        };
+    };
     let found = match state.core.lookup(ctx.id(), login).await {
         Ok(m) => Some(m),
         Err(CoreError::NotFound) => None,
@@ -197,7 +246,20 @@ pub async fn check_password<'a>(
         user,
         client_id: Some(how.client_id.to_owned()),
     };
-    let matched = match check_credential(attempt, decided, purpose.clone(), &scope, values, user, password).await {
+    // The type check runs right after the lookup, before every credential branch (C12).
+    let offered = found.as_ref().is_none_or(|m| password_method.signs_in(&m.user_type));
+    let checked = check_credential(
+        attempt,
+        decided,
+        purpose.clone(),
+        &scope,
+        values,
+        user,
+        password,
+        offered,
+    )
+    .await;
+    let matched = match checked {
         CredentialCheck::Matched(matched) => matched,
         CredentialCheck::Failed => return Checked::Failed,
         CredentialCheck::Busy | CredentialCheck::Unavailable => return Checked::Unavailable,
@@ -251,7 +313,13 @@ pub async fn check_password<'a>(
     // Direct login answers 403 to a flagged credential: it signed nobody in.
     let mut audit = Staged::new();
     if !current.force_change || how.method != DIRECT_LOGIN {
-        let event = events::sign_in_succeeded(found.user_id, how.client_id, how.method, current.force_change);
+        let event = events::sign_in_succeeded(
+            found.user_id,
+            how.client_id,
+            how.method,
+            &password_method.name,
+            current.force_change,
+        );
         let Ok(event) = attempt.stamp(event).build() else {
             return Checked::Unavailable;
         };
@@ -311,20 +379,39 @@ pub(crate) fn cookie_spec(state: &Identity, ctx: &TenantCtx, values: &Values) ->
 }
 
 /// The "Sign-in error" text of a request that cannot restart.
-pub(crate) const NO_REQUEST: &str = "The sign-in request expired or is not valid.";
+pub(crate) const NO_REQUEST: Key = Key("module.kn-identity.sign-in.request-expired");
 /// The "Sign-in error" text of a form posted by another browser.
-pub(crate) const OTHER_BROWSER: &str = "This sign-in form belongs to another browser.";
+pub(crate) const OTHER_BROWSER: Key = Key("module.kn-identity.sign-in.other-browser");
+
+/// The sign-in data of a sign-in form render or post, read before any password work (kn-dev spec
+/// p5/02 C7): `None` when it cannot be read, or the tenant has no method row at all. The caller
+/// then answers the `503` page: which methods are offered is never guessed (fail closed).
+pub(crate) async fn form_data(
+    state: &Identity,
+    ctx: &TenantCtx,
+    headers: &HeaderMap,
+    authorize_url: &str,
+) -> Option<SignInData> {
+    let locales = request_locales(headers, ui_locales_of(authorize_url).as_deref());
+    sign_in_data(state, ctx, &locales).await.ok().filter(|data| data.seeded)
+}
 
 /// The restart of an expired or used form (R9): `303` to the checked `authorize_url` with the
 /// notice cookie, or the "Sign-in error" page when the URL fails the check.
-pub(crate) fn restart_sign_in(state: &Identity, ctx: &TenantCtx, spec: &CookieSpec, authorize_url: &str) -> Response {
+pub(crate) async fn restart_sign_in(
+    state: &Identity,
+    ctx: &TenantCtx,
+    headers: &HeaderMap,
+    spec: &CookieSpec,
+    authorize_url: &str,
+) -> Response {
     match restart_location(&ctx.issuer, &ctx.issuer_path, authorize_url) {
         Some(location) => {
             let mut response = redirect(StatusCode::SEE_OTHER, &location);
             set_cookie(&mut response, &spec.set_notice());
             response
         }
-        None => state.pages.for_tenant(&ctx.tenant.name).sign_in_error(NO_REQUEST),
+        None => tenant_pages(state, ctx, headers).await.sign_in_error(NO_REQUEST),
     }
 }
 
@@ -342,7 +429,7 @@ pub async fn page(
     };
     let query = pairs(uri.query().unwrap_or_default());
     let Ok(Some(id)) = single(&query, "auth_request") else {
-        return state.pages.for_tenant(&ctx.tenant.name).sign_in_error(NO_REQUEST);
+        return tenant_pages(&state, &ctx, &headers).await.sign_in_error(NO_REQUEST);
     };
     let values = state.settings.platform();
     let pending = match state
@@ -351,8 +438,11 @@ pub async fn page(
         .await
     {
         Ok(Some(read)) if read.value.tenant_id == ctx.id() => read.value,
-        Ok(_) => return state.pages.for_tenant(&ctx.tenant.name).sign_in_error(NO_REQUEST),
-        Err(_) => return state.pages.for_tenant(&ctx.tenant.name).unavailable(),
+        Ok(_) => return tenant_pages(&state, &ctx, &headers).await.sign_in_error(NO_REQUEST),
+        Err(_) => return tenant_pages(&state, &ctx, &headers).await.unavailable(),
+    };
+    let Some(data) = form_data(&state, &ctx, &headers, &pending.authorize_url).await else {
+        return state.pages.for_tenant(&ctx.tenant.name).unavailable();
     };
     let spec = cookie_spec(&state, &ctx, &values);
     let expired = session::read_cookie(&headers, &spec.notice_name()).as_deref() == Some("expired");
@@ -365,10 +455,11 @@ pub async fn page(
         failed: false,
         expired,
     };
-    let mut response = state
-        .pages
-        .for_tenant(&ctx.tenant.name)
-        .sign_in(&form, &origin_of(&pending.grant.redirect_uri));
+    let mut response = state.pages.for_data(&ctx.tenant.name, &data).sign_in(
+        &data.methods,
+        &form,
+        &origin_of(&pending.grant.redirect_uri),
+    );
     if expired {
         set_cookie(&mut response, &spec.clear_notice());
     }
@@ -409,22 +500,23 @@ async fn submit_attempt(
     headers: HeaderMap,
     body: String,
 ) -> Response {
+    // The built-in 503 page: the sign-in data is not read, or could not be (fail closed).
+    let unavailable = || state.pages.for_tenant(&ctx.tenant.name).unavailable();
     if !attempt.admit(&ctx, &headers).await {
-        return state.pages.for_tenant(&ctx.tenant.name).unavailable();
+        return unavailable();
     }
     let form = pairs(&body);
     let field = |name: &str| single(&form, name).ok().flatten().unwrap_or_default().to_owned();
     let (auth_request, authorize_url) = (field("auth_request"), field("authorize_url"));
     let values = state.settings.platform();
     let Some(tenant_id) = ctx.tenant_id() else {
-        return state.pages.for_tenant(&ctx.tenant.name).unavailable();
+        return unavailable();
     };
     let tenant_values = match state.settings.tenant(tenant_id).await {
         Ok(v) => v,
-        Err(_) => return state.pages.for_tenant(&ctx.tenant.name).unavailable(),
+        Err(_) => return unavailable(),
     };
     let spec = cookie_spec(&state, &ctx, &values);
-    let restart = || restart_sign_in(&state, &ctx, &spec, &authorize_url);
     let now = state.clock.now();
     let pending = if auth_request.is_empty() {
         None
@@ -435,11 +527,11 @@ async fn submit_attempt(
             .await
         {
             Ok(read) => read.filter(|r| r.value.tenant_id == ctx.id()),
-            Err(_) => return state.pages.for_tenant(&ctx.tenant.name).unavailable(),
+            Err(_) => return unavailable(),
         }
     };
     let Some(pending) = pending else {
-        return restart();
+        return restart_sign_in(&state, &ctx, &headers, &spec, &authorize_url).await;
     };
     let cookie = session::read_cookie(&headers, &spec.name);
     if cookie.as_deref().map(session::binding).as_deref() != Some(pending.value.binding.as_str()) {
@@ -447,40 +539,45 @@ async fn submit_attempt(
         if let Some(CookieValue::Session { user, id }) = cookie.as_deref().and_then(session::parse) {
             let key = session::session_key(ctx.id(), user, &id);
             match state.kv.read::<Session>(Bucket::Sessions, &key, now).await {
-                Ok(Some(_)) => return restart(),
+                Ok(Some(_)) => return restart_sign_in(&state, &ctx, &headers, &spec, &authorize_url).await,
                 Ok(None) => {}
-                Err(_) => return state.pages.for_tenant(&ctx.tenant.name).unavailable(),
+                Err(_) => return unavailable(),
             }
         }
-        return state.pages.for_tenant(&ctx.tenant.name).sign_in_error(OTHER_BROWSER);
+        return tenant_pages(&state, &ctx, &headers).await.sign_in_error(OTHER_BROWSER);
     }
+    // Before any password work: which methods are offered is never guessed (kn-dev spec p5/02 C7).
+    let Some(data) = form_data(&state, &ctx, &headers, &pending.value.authorize_url).await else {
+        return unavailable();
+    };
+    let pages = state.pages.for_data(&ctx.tenant.name, &data);
     let password = Secret::new(field("password"));
     let login = field("username");
     let how = SignInHow {
         client_id: &pending.value.grant.client_id,
         method: PASSWORD,
+        password_method: data.password_method(),
     };
     let checked = check_password(&state, &attempt, &ctx, &tenant_values, &login, password, how).await;
+    let render = |failed: bool| {
+        let action = ctx.path("/login");
+        let form = SignInForm {
+            action: &action,
+            auth_request: &auth_request,
+            authorize_url: &pending.value.authorize_url,
+            login_hint: "",
+            failed,
+            expired: false,
+        };
+        pages.sign_in(&data.methods, &form, &origin_of(&pending.value.grant.redirect_uri))
+    };
     let (found, proven, credential_epoch) = match checked {
-        Checked::Unavailable => return state.pages.for_tenant(&ctx.tenant.name).unavailable(),
+        Checked::Unavailable => return pages.unavailable(),
         Checked::Limited(retry_after) => {
-            return attempt::limited(state.pages.for_tenant(&ctx.tenant.name).unavailable(), retry_after);
+            return attempt::limited(pages.unavailable(), retry_after);
         }
-        Checked::Failed => {
-            let action = ctx.path("/login");
-            let form = SignInForm {
-                action: &action,
-                auth_request: &auth_request,
-                authorize_url: &pending.value.authorize_url,
-                login_hint: "",
-                failed: true,
-                expired: false,
-            };
-            return state
-                .pages
-                .for_tenant(&ctx.tenant.name)
-                .sign_in(&form, &origin_of(&pending.value.grant.redirect_uri));
-        }
+        Checked::Failed => return render(true),
+        Checked::NotOffered => return render(false),
         Checked::MustChange(found, epoch) => (found, None, epoch),
         Checked::Ok(found, proven) => (found, Some(proven), 0),
     };
@@ -492,8 +589,8 @@ async fn submit_attempt(
         .await
     {
         Ok(()) => {}
-        Err(KvError::Conflict) => return restart(),
-        Err(_) => return state.pages.for_tenant(&ctx.tenant.name).unavailable(),
+        Err(KvError::Conflict) => return restart_sign_in(&state, &ctx, &headers, &spec, &authorize_url).await,
+        Err(_) => return pages.unavailable(),
     }
     match proven {
         Some(proven) => {
@@ -504,10 +601,10 @@ async fn submit_attempt(
                 audit,
             } = *proven;
             let Ok(started) = start_session(&state, &ctx, &tenant_values, &found, &tx, &lock, db_now).await else {
-                return state.pages.for_tenant(&ctx.tenant.name).unavailable();
+                return pages.unavailable();
             };
             if audit.commit(&state.audit, tx).await.is_err() {
-                return state.pages.for_tenant(&ctx.tenant.name).unavailable();
+                return pages.unavailable();
             }
             finish_sign_in(
                 &state,
@@ -517,12 +614,23 @@ async fn submit_attempt(
                 &pending.value.grant,
                 &found,
                 started,
+                &pages,
             )
             .await
         }
         None => {
             let cookie = cookie.as_deref().unwrap_or_default();
-            crate::password::forced::start(&state, &ctx, &values, &found, pending.value, cookie, credential_epoch).await
+            crate::password::forced::start(
+                &state,
+                &ctx,
+                &values,
+                &found,
+                pending.value,
+                cookie,
+                credential_epoch,
+                &pages,
+            )
+            .await
         }
     }
 }
@@ -564,6 +672,7 @@ pub(crate) async fn start_session(
 /// The end of every interactive sign-in (09a's, and the forced change's, C16), after the
 /// transaction that wrote `started` committed: the login recorded, a code, and `303` to the
 /// client with the session cookie.
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn finish_sign_in(
     state: &Identity,
     ctx: &TenantCtx,
@@ -572,6 +681,7 @@ pub(crate) async fn finish_sign_in(
     grant: &Grant,
     found: &LoginMatch,
     started: StartedSession,
+    pages: &crate::pages::Pages,
 ) -> Response {
     let StartedSession { id, key, session } = started;
     if let Err(error) = state.core.record_login(ctx.id(), found.user_id).await {
@@ -586,7 +696,7 @@ pub(crate) async fn finish_sign_in(
     );
     let location = match issue_code(state, ctx, grant, subject_of_match(found), &session, key).await {
         Ok(location) => location,
-        Err(_) => return state.pages.for_tenant(&ctx.tenant.name).unavailable(),
+        Err(_) => return pages.unavailable(),
     };
     let mut response = redirect(StatusCode::SEE_OTHER, &location);
     set_cookie(

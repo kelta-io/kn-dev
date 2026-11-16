@@ -33,6 +33,12 @@ browser goes to the sign-in form, or straight back with a code when its session 
 (`session_user_check`: the user is still `ACTIVE` and the session is newer than its
 `statusChangedAt`).
 
+## Sign-in form
+
+`I/login` reads the tenant's sign-in data per request (spec p5/02): its methods, theme and copy.
+A failed read answers `503`, as the post and direct login do. The form shows one section per
+offered method. Details are in `pages.md`.
+
 ## Token endpoint
 
 `grant_type=authorization_code`, and `refresh_token` for a client with `refreshTokens`

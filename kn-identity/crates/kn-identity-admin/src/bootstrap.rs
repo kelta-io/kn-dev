@@ -594,7 +594,7 @@ async fn first_access(
         return Ok(Access::Kept);
     }
     if let Some(password) = &config.admin_password {
-        let broken = policy::violations(
+        let broken = policy::violation_texts(
             &values.password_rules(),
             password.expose(),
             &admin.email,

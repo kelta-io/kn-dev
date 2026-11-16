@@ -38,6 +38,8 @@ use super::signin::origin_of;
 use crate::audit::{Staged, events};
 use crate::clients;
 use crate::keys::Typ;
+use crate::pages::copy::Key;
+use crate::pages::read::tenant_pages;
 use crate::pages::{SignOutForm, security_headers};
 use crate::password::forced::TICKET_OVERHEAD_BYTES;
 use crate::session::{self, CookieSpec, CookieValue};
@@ -49,13 +51,13 @@ use crate::util::{random_token, sha256_hex};
 use crate::web::{AppState, Identity, TenantCtx, found, pairs, resolve, set_cookie, single, take_secret};
 
 /// The error texts: fixed, never a request value.
-const NOT_VALID: &str = "The sign-out request is not valid.";
-const BAD_HINT: &str = "The id_token_hint is not valid.";
-const BAD_CLIENT: &str = "The client_id does not match the id_token_hint.";
-const BAD_REDIRECT: &str = "The post-logout redirect URI is not allowed for this client.";
-const NO_CLIENT: &str = "A post-logout redirect URI without an id_token_hint needs a client_id.";
-const CONFIRM_INVALID: &str = "The sign-out request expired or is not valid.";
-const OTHER_BROWSER: &str = "This sign-out request belongs to another browser.";
+pub(crate) const NOT_VALID: Key = Key("module.kn-identity.sign-out.error.request-invalid");
+pub(crate) const BAD_HINT: Key = Key("module.kn-identity.sign-out.error.hint-invalid");
+pub(crate) const BAD_CLIENT: Key = Key("module.kn-identity.sign-out.error.client-mismatch");
+pub(crate) const BAD_REDIRECT: Key = Key("module.kn-identity.sign-out.error.redirect-not-allowed");
+pub(crate) const NO_CLIENT: Key = Key("module.kn-identity.sign-out.error.client-required");
+pub(crate) const CONFIRM_INVALID: Key = Key("module.kn-identity.sign-out.error.request-expired");
+pub(crate) const OTHER_BROWSER: Key = Key("module.kn-identity.sign-out.error.other-browser");
 
 /// A checked end-session request.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -171,7 +173,7 @@ fn post_logout_allowed(state: &Identity, client: Option<&str>, uri: &str) -> boo
 /// The checks before any effect (spec 09b → End-session steps 1–5; without a hint, Sign-out
 /// confirmation → Checks). `Err` is the error page's fixed text.
 /// `id_token_hint` leaves the parsed form as a [`Secret`] (review finding 6).
-fn check(state: &Identity, ctx: &TenantCtx, mut pairs: Vec<(String, String)>) -> Result<Checked, &'static str> {
+fn check(state: &Identity, ctx: &TenantCtx, mut pairs: Vec<(String, String)>) -> Result<Checked, Key> {
     let mut names = BTreeSet::new();
     if !pairs.iter().all(|(name, _)| names.insert(name.as_str())) {
         return Err(NOT_VALID);
@@ -384,40 +386,43 @@ async fn run(state: &Identity, slug: &str, method: &Method, uri: &Uri, headers: 
     };
     let values = state.settings.platform();
     if raw.len() > values.max_request_bytes() {
-        return state.pages.for_tenant(&ctx.tenant.name).sign_out_error(NOT_VALID);
+        return tenant_pages(state, &ctx, headers).await.sign_out_error(NOT_VALID);
     }
     let checked = match check(state, &ctx, pairs(raw)) {
         Ok(checked) => checked,
-        Err(message) => return state.pages.for_tenant(&ctx.tenant.name).sign_out_error(message),
+        Err(message) => return tenant_pages(state, &ctx, headers).await.sign_out_error(message),
     };
     let spec = cookie_spec(state, &ctx, &values);
     let raw_cookie = session::read_cookie(headers, &spec.name);
     let request = match checked {
         Checked::Hint(request) => request,
-        Checked::Unhinted(request) => return ask(state, &ctx, &values, &spec, raw_cookie, request).await,
+        Checked::Unhinted(request) => return ask(state, &ctx, headers, &values, &spec, raw_cookie, request).await,
     };
     let cookie = raw_cookie.as_deref().and_then(session::parse);
     if let Err(error) = end(state, &ctx, &request, cookie.as_ref()).await {
         tracing::warn!(tenant_id = %ctx.id(), user_id = %request.user, %error, "end-session did not finish");
-        return state.pages.for_tenant(&ctx.tenant.name).sign_out_unfinished();
+        return tenant_pages(state, &ctx, headers).await.sign_out_unfinished();
     }
     let clear = clears_cookies(cookie.as_ref(), request.user);
     finished(
         state,
         &ctx,
+        headers,
         &spec,
         request.redirect_uri.as_deref(),
         request.state.as_deref(),
         clear,
     )
+    .await
 }
 
 /// The answer of a finished sign-out: `302` to the post-logout URI with `state` added when sent,
 /// else the "Signed out" page; with `clear`, the session cookie and the refresh cookie are
 /// cleared.
-fn finished(
+async fn finished(
     state: &Identity,
     ctx: &TenantCtx,
+    headers: &HeaderMap,
     spec: &CookieSpec,
     redirect_uri: Option<&str>,
     state_param: Option<&str>,
@@ -433,7 +438,7 @@ fn finished(
             security_headers(response.headers_mut());
             response
         }
-        None => state.pages.for_tenant(&ctx.tenant.name).signed_out(),
+        None => tenant_pages(state, ctx, headers).await.signed_out(),
     };
     if clear {
         set_cookie(&mut response, &spec.set("", Duration::ZERO));
@@ -450,6 +455,7 @@ fn finished(
 async fn ask(
     state: &Identity,
     ctx: &TenantCtx,
+    headers: &HeaderMap,
     values: &Values,
     spec: &CookieSpec,
     cookie: Option<String>,
@@ -479,8 +485,8 @@ async fn ask(
         .await
     {
         Ok(_) => {}
-        Err(KvError::TooLarge) => return state.pages.for_tenant(&ctx.tenant.name).sign_out_error(NOT_VALID),
-        Err(_) => return state.pages.for_tenant(&ctx.tenant.name).sign_out_unfinished(),
+        Err(KvError::TooLarge) => return tenant_pages(state, ctx, headers).await.sign_out_error(NOT_VALID),
+        Err(_) => return tenant_pages(state, ctx, headers).await.sign_out_unfinished(),
     }
     let action = ctx.path("/connect/logout/confirm");
     let origin = ticket.post_logout_redirect_uri.as_deref().map(origin_of);
@@ -488,9 +494,8 @@ async fn ask(
         action: &action,
         logout_request: &id,
     };
-    let mut response = state
-        .pages
-        .for_tenant(&ctx.tenant.name)
+    let mut response = tenant_pages(state, ctx, headers)
+        .await
         .sign_out_confirm(&form, origin.as_deref());
     if anonymous {
         set_cookie(&mut response, &spec.set(&cookie_value, ttl));
@@ -518,7 +523,7 @@ pub async fn confirm(
     };
     let values = state.settings.platform();
     if body.len() > values.max_request_bytes() {
-        return state.pages.for_tenant(&ctx.tenant.name).sign_out_error(NOT_VALID);
+        return tenant_pages(&state, &ctx, &headers).await.sign_out_error(NOT_VALID);
     }
     let mut fields = pairs(&body);
     drop(body);
@@ -526,7 +531,11 @@ pub async fn confirm(
     drop(fields);
     let key = match ticket {
         Ok(Some(ticket)) if !ticket.expose().is_empty() => sign_out_key(ticket.expose()),
-        _ => return state.pages.for_tenant(&ctx.tenant.name).sign_out_error(CONFIRM_INVALID),
+        _ => {
+            return tenant_pages(&state, &ctx, &headers)
+                .await
+                .sign_out_error(CONFIRM_INVALID);
+        }
     };
     let read = match state
         .kv
@@ -534,18 +543,26 @@ pub async fn confirm(
         .await
     {
         Ok(Some(read)) if read.value.tenant_id == ctx.id() => read,
-        Ok(_) => return state.pages.for_tenant(&ctx.tenant.name).sign_out_error(CONFIRM_INVALID),
-        Err(_) => return state.pages.for_tenant(&ctx.tenant.name).sign_out_unfinished(),
+        Ok(_) => {
+            return tenant_pages(&state, &ctx, &headers)
+                .await
+                .sign_out_error(CONFIRM_INVALID);
+        }
+        Err(_) => return tenant_pages(&state, &ctx, &headers).await.sign_out_unfinished(),
     };
     let spec = cookie_spec(&state, &ctx, &values);
     let raw_cookie = session::read_cookie(&headers, &spec.name);
     if raw_cookie.as_deref().map(session::binding).as_deref() != Some(read.value.binding.as_str()) {
-        return state.pages.for_tenant(&ctx.tenant.name).sign_out_error(OTHER_BROWSER);
+        return tenant_pages(&state, &ctx, &headers).await.sign_out_error(OTHER_BROWSER);
     }
     match state.kv.take(Bucket::Tickets, &key, read.revision).await {
         Ok(()) => {}
-        Err(KvError::Conflict) => return state.pages.for_tenant(&ctx.tenant.name).sign_out_error(CONFIRM_INVALID),
-        Err(_) => return state.pages.for_tenant(&ctx.tenant.name).sign_out_unfinished(),
+        Err(KvError::Conflict) => {
+            return tenant_pages(&state, &ctx, &headers)
+                .await
+                .sign_out_error(CONFIRM_INVALID);
+        }
+        Err(_) => return tenant_pages(&state, &ctx, &headers).await.sign_out_unfinished(),
     }
     let ticket = read.value;
     let cookie = raw_cookie.as_deref().and_then(session::parse);
@@ -560,7 +577,7 @@ pub async fn confirm(
         };
         if let Err(error) = end(&state, &ctx, &request, cookie.as_ref()).await {
             tracing::warn!(tenant_id = %ctx.id(), user_id = %user, %error, "end-session did not finish");
-            return state.pages.for_tenant(&ctx.tenant.name).sign_out_unfinished();
+            return tenant_pages(&state, &ctx, &headers).await.sign_out_unfinished();
         }
     } else {
         // An anonymous cookie: no session to end.
@@ -577,11 +594,13 @@ pub async fn confirm(
     finished(
         &state,
         &ctx,
+        &headers,
         &spec,
         ticket.post_logout_redirect_uri.as_deref(),
         ticket.state.as_deref(),
         true,
     )
+    .await
 }
 
 #[cfg(test)]
@@ -888,7 +907,7 @@ mod tests {
     }
 
     /// A case of a table test: its name or method, its parameters, and what it expects.
-    type Case<'a> = (&'a str, Vec<(&'a str, &'a str)>, &'a str);
+    type Case<'a> = (&'a str, Vec<(&'a str, &'a str)>, Key);
 
     fn encoded(pairs: &[(&str, &str)]) -> String {
         form_urlencoded::Serializer::new(String::new())
@@ -945,7 +964,8 @@ mod tests {
         h.call_with(served, tenant, "POST", &path, &headers, Some(body)).await
     }
 
-    fn assert_error_page(answer: &(u16, axum::http::HeaderMap, String), text: &str, name: &str, tenant_name: &str) {
+    fn assert_error_page(answer: &(u16, axum::http::HeaderMap, String), text: Key, name: &str, tenant_name: &str) {
+        let text = text.en();
         let (status, headers, body) = answer;
         assert_eq!(*status, 400, "{name}: {body}");
         assert!(headers.get("location").is_none(), "{name}");
@@ -968,7 +988,8 @@ mod tests {
         let target = "http://localhost:5173/acme/login";
         let state_marker = "marker-state-0909";
         let ttl = h.state.settings.platform().pending_ttl().as_secs();
-        let cases: [Case<'_>; 3] = [
+        type CspCase<'a> = (&'a str, Vec<(&'a str, &'a str)>, &'a str);
+        let cases: [CspCase<'_>; 3] = [
             ("GET", vec![], "form-action 'self'"),
             ("POST", vec![("state", state_marker)], "form-action 'self'"),
             (
@@ -1187,7 +1208,7 @@ mod tests {
         for (case, pairs, text) in &refused {
             for method in ["GET", "POST"] {
                 let answer = end_session(&h, &served, tenant, method, pairs, None).await;
-                assert_error_page(&answer, text, &format!("{case} {method}"), "Tenant acme");
+                assert_error_page(&answer, *text, &format!("{case} {method}"), "Tenant acme");
             }
         }
         assert_eq!(h.kv.len(Bucket::Tickets), 0, "no ticket for a refusal");

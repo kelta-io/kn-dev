@@ -37,6 +37,9 @@ pub enum Reason {
     Locked,
     /// The hash changed since it was read.
     StaleCredential,
+    /// The tenant offers no password method to the user's type, or none at all (kn-dev spec
+    /// p5/02 C12).
+    MethodNotOffered,
 }
 
 impl Reason {
@@ -48,6 +51,7 @@ impl Reason {
             Self::InactiveUser => "inactive-user",
             Self::Locked => "locked",
             Self::StaleCredential => "stale-credential",
+            Self::MethodNotOffered => "method-not-offered",
         }
     }
 }
@@ -59,6 +63,10 @@ pub enum Failure {
     Wrong(Box<Credential>),
     /// Anything else: a window, on a sign-in.
     Other(Reason),
+    /// A known user whose type the password method does not sign in (kn-dev spec p5/02 C12): with a
+    /// credential it is counted like a wrong password, with an individual `method-not-offered`
+    /// event; without one, a window of that reason.
+    NotOffered(Option<Box<Credential>>),
 }
 
 /// What the attempt was for: its callers name their outcome.
@@ -161,11 +169,23 @@ async fn write(
                 }
                 Subject::Unknown => match &failure {
                     Failure::Other(reason) => window(attempt, decided, purpose, *reason, values, deadline).await?,
+                    Failure::NotOffered(_) => {
+                        window(attempt, decided, purpose, Reason::MethodNotOffered, values, deadline).await?
+                    }
                     Failure::Wrong(_) => return Err(Unwritten),
                 },
                 Subject::Known(observed) => match &failure {
                     Failure::Wrong(credential) => {
-                        count(attempt, decided, purpose, credential, &observed, values, deadline).await?
+                        count(
+                            attempt, decided, purpose, credential, &observed, values, deadline, false,
+                        )
+                        .await?
+                    }
+                    Failure::NotOffered(Some(credential)) => {
+                        count(attempt, decided, purpose, credential, &observed, values, deadline, true).await?
+                    }
+                    Failure::NotOffered(None) => {
+                        window(attempt, decided, purpose, Reason::MethodNotOffered, values, deadline).await?
                     }
                     Failure::Other(reason) => window(attempt, decided, purpose, *reason, values, deadline).await?,
                 },
@@ -207,7 +227,11 @@ async fn observe(attempt: &Attempt, purpose: &Purpose, deadline: Instant) -> Res
 }
 
 /// A wrong password of a usable credential under the user fence: the count, its event and the lock
-/// transition's, in one commit. A case the fence reclassifies counts nothing.
+/// transition's, in one commit. A case the fence reclassifies counts nothing. `not_offered`: the
+/// attempt named a user whose type the password method does not sign in (kn-dev spec p5/02 C12),
+/// counted alike; its event's reason is `method-not-offered`, and so is a reclassified one's,
+/// unless the user is gone.
+#[allow(clippy::too_many_arguments)]
 async fn count(
     attempt: &Attempt,
     decided: &Decided,
@@ -216,6 +240,37 @@ async fn count(
     observed: &security::SubjectObservation,
     values: &Values,
     deadline: Instant,
+    not_offered: bool,
+) -> Result<Step, Unwritten> {
+    let step = count_once(
+        attempt,
+        decided,
+        purpose,
+        credential,
+        observed,
+        values,
+        deadline,
+        not_offered,
+    )
+    .await?;
+    Ok(match step {
+        Step::Reclassified(reason) if not_offered && reason != Reason::InactiveUser => {
+            Step::Reclassified(Reason::MethodNotOffered)
+        }
+        step => step,
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn count_once(
+    attempt: &Attempt,
+    decided: &Decided,
+    purpose: &Purpose,
+    credential: &Credential,
+    observed: &security::SubjectObservation,
+    values: &Values,
+    deadline: Instant,
+    not_offered: bool,
 ) -> Result<Step, Unwritten> {
     let state = attempt.state();
     let scope = attempt.scope().ok_or(Unwritten)?;
@@ -245,6 +300,9 @@ async fn count(
     sql::count_failure(&mut tx, credential.id, values.lockout_threshold(), duration).await?;
     let mut staged = Staged::new();
     let event = match purpose {
+        Purpose::SignIn { login, client_id, .. } if not_offered => {
+            events::method_not_offered(credential.user_id, login, client_id.as_deref())
+        }
         Purpose::SignIn { login, client_id, .. } => {
             events::wrong_password(credential.user_id, login, client_id.as_deref())
         }

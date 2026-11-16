@@ -24,6 +24,7 @@ use crate::audit::attempt::{Attempt, detach};
 use crate::audit::links::{self, Acting};
 use crate::audit::outcome::{Refused, settle_redeem};
 use crate::core_client::{CoreError, Principal};
+use crate::pages::read::tenant_pages;
 use crate::pages::security_headers;
 use crate::store::sql;
 use crate::util::{b64url, b64url_decode, random_bytes, sha256};
@@ -380,9 +381,8 @@ pub async fn page(
         Ok(ctx) => ctx,
         Err(refusal) => return refusal.into_response(),
     };
-    state
-        .pages
-        .for_tenant(&ctx.tenant.name)
+    tenant_pages(&state, &ctx, &headers)
+        .await
         .claim(StatusCode::OK, &ctx.path("/claim"), "", &[])
 }
 
@@ -422,7 +422,8 @@ async fn redeem_attempt(
     headers: HeaderMap,
     body: String,
 ) -> Response {
-    let pages = state.pages.for_tenant(&ctx.tenant.name);
+    // A tenant page: themed when the sign-in data reads, the built-in look otherwise (fail open).
+    let pages = tenant_pages(&state, &ctx, &headers).await;
     if !attempt.admit(&ctx, &headers).await {
         return pages.unavailable();
     }

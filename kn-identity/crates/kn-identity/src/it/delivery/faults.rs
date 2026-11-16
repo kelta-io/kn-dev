@@ -72,7 +72,7 @@ async fn assert_late_refusal(s: &Stack, answer: &Answer, token: &str) {
     assert!([400, 503].contains(&answer.status), "refused, not {}", answer.status);
     let retried = s.claim(token, NEW_PASSWORD).await;
     assert_eq!(retried.status, 400);
-    assert!(retried.body.contains(LINK_EXPIRED_TEXT));
+    assert!(retried.body.contains(LINK_EXPIRED_TEXT.en()));
 }
 
 const OPEN_LINKS: &str = "SELECT count(*) FROM identity.claim_link WHERE tenant_id=$1 AND user_id=$2 AND redeemed_at IS NULL AND revoked_at IS NULL";
@@ -185,7 +185,7 @@ async fn a_superseded_or_revoked_link_never_redeems(pool: PgPoolOptions, connect
     assert_ne!(first, second);
     let superseded = s.claim(&first, NEW_PASSWORD).await;
     assert_eq!(superseded.status, 400);
-    assert!(superseded.body.contains(LINK_EXPIRED_TEXT));
+    assert!(superseded.body.contains(LINK_EXPIRED_TEXT.en()));
     assert_eq!(
         count(&s, OPEN_LINKS, user.user_id).await,
         1,

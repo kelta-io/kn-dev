@@ -111,7 +111,7 @@ impl Stack {
         self.sign_in(&mut Jar::default(), email, password).await.status == 303
     }
 
-    async fn direct(&self, email: &str, password: &str) -> Answer {
+    pub(crate) async fn direct(&self, email: &str, password: &str) -> Answer {
         self.send(
             "POST",
             &format!("/{SLUG}/auth/direct-login"),
@@ -256,7 +256,7 @@ async fn locked_and_missing_look_like_wrong(pool: PgPoolOptions, connect: PgConn
         wrong.json(),
         json!({"jsonapi": {"version": "1.1"}, "errors": [{
             "status": "400", "code": "CURRENT_PASSWORD_INVALID", "title": "Bad Request",
-            "detail": CURRENT_PASSWORD_INCORRECT,
+            "detail": CURRENT_PASSWORD_INCORRECT.en(),
             "source": {"pointer": "/data/attributes/currentPassword"},
             "meta": {"requestId": "req-1"},
         }]})
@@ -356,7 +356,7 @@ async fn equal_work(pool: PgPoolOptions, connect: PgConnectOptions) {
             "{case}: one argon2id and one bcrypt"
         );
         if case == "reused" {
-            assert_eq!(answer.json()["errors"][0]["detail"], PASSWORD_REUSED);
+            assert_eq!(answer.json()["errors"][0]["detail"], PASSWORD_REUSED.en());
             assert_eq!(answer.json()["errors"][0]["code"], "VALIDATION_FAILED");
         } else {
             assert!(elapsed >= Duration::from_millis(300), "{case}: {elapsed:?}");
@@ -583,7 +583,7 @@ async fn concurrent_changes_one_wins(pool: PgPoolOptions, connect: PgConnectOpti
         loser.json(),
         json!({"jsonapi": {"version": "1.1"}, "errors": [{
             "status": "409", "code": "CONFLICT", "title": "Conflict",
-            "detail": PASSWORD_CHANGED_MEANWHILE,
+            "detail": PASSWORD_CHANGED_MEANWHILE.en(),
             "meta": {"requestId": "req-1", "path": CHANGE},
         }]})
     );
@@ -801,14 +801,19 @@ async fn guard_miss_rerenders_and_counts_nothing(pool: PgPoolOptions, connect: P
     let mut jar = Jar::default();
     let ticket = s.ticket(&mut jar, "root@example.test").await;
     for (current, new, confirm, text) in [
-        (PASSWORD, NEW_PASSWORD, THIRD_PASSWORD, crate::pages::PASSWORDS_DIFFER),
+        (
+            PASSWORD,
+            NEW_PASSWORD,
+            THIRD_PASSWORD,
+            crate::pages::PASSWORDS_DIFFER.en(),
+        ),
         (
             "wrong password here",
             NEW_PASSWORD,
             NEW_PASSWORD,
-            CURRENT_PASSWORD_INCORRECT,
+            CURRENT_PASSWORD_INCORRECT.en(),
         ),
-        (PASSWORD, PASSWORD, PASSWORD, PASSWORD_REUSED),
+        (PASSWORD, PASSWORD, PASSWORD, PASSWORD_REUSED.en()),
         (PASSWORD, "short", "short", "Password must be at least 15 characters"),
     ] {
         let answer = s.change_form(&mut jar, &ticket, current, new, confirm).await;
@@ -850,7 +855,7 @@ async fn guard_miss_rerenders_and_counts_nothing(pool: PgPoolOptions, connect: P
         }
     );
     assert_eq!(missed.status, 200, "{}", missed.body);
-    assert!(missed.body.contains(PASSWORD_CHANGED_MEANWHILE), "{}", missed.body);
+    assert!(missed.body.contains(PASSWORD_CHANGED_MEANWHILE.en()), "{}", missed.body);
     assert_eq!(s.failed_attempts(root.user_id).await, 1, "the miss counts nothing");
     assert!(s.credential(root.user_id).await.unwrap().force_change);
 
@@ -947,7 +952,7 @@ async fn later_admin_reset_invalidates_earlier_forced_change_ticket(pool: PgPool
         .change_form(&mut jar, &ticket, PASSWORD, NEW_PASSWORD, NEW_PASSWORD)
         .await;
     assert_eq!(refused.status, 200);
-    assert!(refused.body.contains(PASSWORD_CHANGED_MEANWHILE));
+    assert!(refused.body.contains(PASSWORD_CHANGED_MEANWHILE.en()));
     assert!(s.credential(root.user_id).await.unwrap().force_change);
     assert_eq!(s.failed_attempts(root.user_id).await, 0);
     // A new real password check captures the new epoch; it is not permanently denied.

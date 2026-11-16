@@ -69,6 +69,8 @@ pub struct Identity {
     pub clock: Arc<dyn Clock>,
     /// The page templates.
     pub pages: Pages,
+    /// The throttle of failed sign-in data reads' log lines (kn-dev spec p5/02 C7).
+    pub sign_in_log: crate::pages::read::Throttle,
 }
 
 impl std::fmt::Debug for Identity {

@@ -1,18 +1,20 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="{{ lang }}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{{ tenant_name|default('Sign out — Kelta Platform', true) }}</title>
+{% if color_scheme %}<meta name="color-scheme" content="light dark">
+{% endif %}<title>{{ tenant_name|default(t["sign-out.title"], true) }}</title>
 <style>{{ style|safe }}</style>
-</head>
+{% if theme_style %}<style id="kn-theme">{{ theme_style|safe }}</style>
+{% endif %}</head>
 <body>
-<main>
-<h1>Sign out</h1>
-<p id="message">Do you want to sign out?</p>
+{{ brand|safe }}<main>
+<h1>{{ t["sign-out.heading"] }}</h1>
+<p id="message">{{ t["sign-out.question"] }}</p>
 <form method="post" action="{{ action }}">
 <input type="hidden" name="logout_request" value="{{ logout_request }}">
-<button id="submit" type="submit" class="btn-primary">Sign out</button>
+<button id="submit" type="submit" class="btn-primary">{{ t["sign-out.submit"] }}</button>
 </form>
 </main>
 </body>

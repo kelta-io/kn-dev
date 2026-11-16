@@ -18,14 +18,21 @@ pub fn claim_link(link: Uuid) -> Target {
     Target::new("claim-link", link.to_string(), None)
 }
 
-/// `sign-in.succeeded`.
-pub fn sign_in_succeeded(user: Uuid, client_id: &str, method: &'static str, forced: bool) -> AuditEventBuilder {
+/// `sign-in.succeeded`. `auth_method` is the `auth-methods` row's name (kn-dev spec p5/02 C11).
+pub fn sign_in_succeeded(
+    user: Uuid,
+    client_id: &str,
+    method: &'static str,
+    auth_method: &str,
+    forced: bool,
+) -> AuditEventBuilder {
     AuditEvent::builder("sign-in.succeeded")
         .actor(Actor::user(user))
         .user(Some(user))
         .target(Some(oauth_client(client_id)))
         .details(&SignInSucceeded {
             method: method.to_owned(),
+            auth_method: Some(auth_method.to_owned()),
             forced_change: forced,
         })
 }
@@ -38,6 +45,20 @@ pub fn wrong_password(user: Uuid, login: &str, client_id: Option<&str>) -> Audit
         .target(client_id.map(oauth_client))
         .details(&SignInFailed {
             reason: "wrong-password".to_owned(),
+            coalescing: None,
+            repeats: None,
+        })
+}
+
+/// `sign-in.failed` with `method-not-offered` for a known user (kn-dev spec p5/02 C12): counted
+/// like a wrong password, so individual, never coalesced.
+pub fn method_not_offered(user: Uuid, login: &str, client_id: Option<&str>) -> AuditEventBuilder {
+    AuditEvent::builder("sign-in.failed")
+        .actor(Actor::anonymous_login(login))
+        .user(Some(user))
+        .target(client_id.map(oauth_client))
+        .details(&SignInFailed {
+            reason: "method-not-offered".to_owned(),
             coalescing: None,
             repeats: None,
         })
