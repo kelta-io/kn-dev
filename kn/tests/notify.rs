@@ -180,9 +180,36 @@ async fn create_metadata(http: &reqwest::Client, base: &str, access: &str, path:
 
 /// The body of one `kn-notify.send` port call through core's broker (spec p4/07 C9, Annex C).
 fn send_call(template: &str, key: &str) -> String {
+    send_call_with(template, key, json!({}))
+}
+
+/// [`send_call`] with the template's `variables`.
+fn send_call_with(template: &str, key: &str, variables: Value) -> String {
     json!({"port":"kn-notify.send","op":"send","idempotencyKey":key,"timeoutMs":5000,
-        "input":{"to":"recipient@example.com","templateKey":template,"variables":{}}})
+        "input":{"to":"recipient@example.com","templateKey":template,"variables":variables}})
     .to_string()
+}
+
+/// The tenant theme's light logo, an image origin that allows it, and its primary color (spec
+/// p5/02 C17).
+const BRAND_ORIGIN: &str = "https://cdn.example.com";
+const BRAND_LOGO: &str = "https://cdn.example.com/brand-logo.svg";
+const BRAND_PRIMARY: &str = "#1a4d8f";
+
+/// A theme's complete token map with `primary` (every contrast pair passes, spec p2/23), as the
+/// acceptance suites' `LIGHT`.
+fn theme_tokens(primary: &str) -> Value {
+    json!({"bg":"#ffffff","surface":"#ffffff","muted":"#f1f1f1","accent":"#ececec","fg":"#111111",
+        "muted-fg":"#444444","border":"#777777","input-border":"#777777","primary":primary,
+        "primary-hover":"#163f75","primary-fg":"#ffffff","danger":"#a11212","danger-fg":"#ffffff",
+        "success":"#1b6e2c","warning":"#7a4b00","ring":primary})
+}
+
+/// A quoted-printable MIME body as text: soft line breaks joined and `=3D` decoded, so a URL
+/// split over lines reads whole, and the template's escaped `/` (`&#x2f;`) read as a mail client
+/// reads the attribute.
+fn unfolded(mail: &str) -> String {
+    mail.replace("=\r\n", "").replace("=3D", "=").replace("&#x2f;", "/")
 }
 
 /// A `Kn-System-Call` from kn-identity for `tenant` over `body`, signed with the stack's identity
@@ -290,6 +317,34 @@ async fn identity_mail_goes_through_core_to_notify(pool: PgPoolOptions, connect:
         )
         .await;
     }
+    // Spec p5/02 C17: the tenant's active theme, its logo on an allowed image origin.
+    create_metadata(
+        &http,
+        &base,
+        &access,
+        "/api/admin/setting-values",
+        json!({"data":{"type":"setting-values","attributes":{"scope":"platform","key":"edge.image-origins","value":[BRAND_ORIGIN]}}}),
+    )
+    .await;
+    create_metadata(
+        &http,
+        &base,
+        &access,
+        "/api/ui-themes",
+        json!({"data":{"type":"ui-themes","attributes":{
+            "name":"brand","displayName":"Brand","defaultMode":"light","logo":{"light":BRAND_LOGO},
+            "tokens":{"light":theme_tokens(BRAND_PRIMARY),"dark":theme_tokens(BRAND_PRIMARY)}
+        }}}),
+    )
+    .await;
+    create_metadata(
+        &http,
+        &base,
+        &access,
+        "/api/admin/setting-values",
+        json!({"data":{"type":"setting-values","attributes":{"scope":"tenant","key":"ui.theme.active","value":"brand"}}}),
+    )
+    .await;
     create_metadata(&http, &base, &access, "/api/message-templates", json!({"data":{"type":"message-templates","attributes":{
         "key":"integration.loopback","locale":"en","name":"Loopback integration","subject":"Loopback SMTP integration",
         "html":"<p>Loopback body</p>","text":"Loopback text","variables":{"type":"object","properties":{}}
@@ -487,6 +542,29 @@ async fn identity_mail_goes_through_core_to_notify(pool: PgPoolOptions, connect:
         sink.messages_with("Loopback SMTP integration").len(),
         1,
         "the successful delivery fixture reached the actual SMTP sink once"
+    );
+
+    // Spec p5/02 C17: identity mail carries the tenant's brand. The packaged invite, sent as
+    // kn-identity's delivery client sends it, shows the active theme's logo and colors its button.
+    let invite = send_call_with(
+        "user.invite",
+        "integration-branded-invite",
+        json!({"firstName":"Ada","actionUrl":"https://example.com/claim","expiresAt":"2030-01-01T00:00:00Z"}),
+    );
+    let (sent, answer) = port_call(&http, &loopback, Some(&system_call(port, tenant, &invite)), &invite).await;
+    assert_eq!(sent, 200, "{answer}");
+    let mail = sink
+        .body_with("You are invited to", Duration::from_secs(30))
+        .await
+        .map(|mail| unfolded(&mail))
+        .expect("the invite reached the SMTP sink");
+    assert!(
+        mail.contains(&format!("<img src=\"{BRAND_LOGO}\"")),
+        "the invite shows the theme's logo"
+    );
+    assert!(
+        mail.contains(&format!("background-color:{BRAND_PRIMARY}")),
+        "the invite's button has the theme's primary color"
     );
     serve.stop();
 }

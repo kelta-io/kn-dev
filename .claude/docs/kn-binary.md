@@ -49,7 +49,11 @@ spec p1/10) runs the edge in front of core and identity:
   (`kn::serve::tests::native_module_urls_are_the_loopback_and_explicit_is_refused`). kn-identity
   sends its mail through core's port broker, `POST /internal/port-calls` with a `Kn-System-Call`
   it signs with its own key (C9, C25), at core's address on the same listener
-  (`kn/tests/notify.rs › identity_mail_goes_through_core_to_notify`). Every native call's issuer
+  (`kn/tests/notify.rs › identity_mail_goes_through_core_to_notify`; the same case checks that the
+  packaged invite carries the tenant's brand, spec p5/02 C17: the active theme's logo on an allowed
+  `edge.image-origins` origin and its `primary` on the button). kn-identity reads its sign-in data
+  from core on every render (spec p5/02 C7), so two replicas on one database both show a changed
+  method label at once (`kn/tests/identity.rs › a_label_change_shows_on_both_replicas`). Every native call's issuer
   is `{platform.public-base-url}/api/modules`: while that platform setting is blank, native calls
   fail with `MODULE_SIGNING_UNAVAILABLE` (identity's mail retries), so each `notify.rs` case sets it.
   A serve started before `kn migrate` needs a restart after it (D7:
