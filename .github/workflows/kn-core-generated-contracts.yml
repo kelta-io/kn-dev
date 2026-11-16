@@ -1,0 +1,88 @@
+# Diagnostic only (manual): regenerates kn-core's generated contracts and snapshots at one commit,
+# with the update flags, and keeps the reviewable patch. ci.yml keeps checking the committed files
+# without the flags.
+name: kn-core-generated-contracts
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_commit:
+        description: Exact commit to generate from
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  artifacts:
+    name: Generated contracts
+    runs-on: kelta-large
+    timeout-minutes: 60
+    steps:
+      - name: Validate source identity
+        timeout-minutes: 1
+        env:
+          SOURCE_COMMIT: ${{ inputs.source_commit }}
+        run: '[[ "$SOURCE_COMMIT" =~ ^[0-9a-f]{40}$ ]]'
+      - uses: actions/checkout@v7
+        timeout-minutes: 5
+        with:
+          ref: ${{ inputs.source_commit }}
+          fetch-depth: 0
+      - name: Verify checked out commit
+        timeout-minutes: 1
+        env:
+          SOURCE_COMMIT: ${{ inputs.source_commit }}
+        run: '[ "$(git rev-parse HEAD)" = "$SOURCE_COMMIT" ]'
+      - uses: ./.github/actions/rust-setup
+        timeout-minutes: 10
+        with:
+          tools: cargo-nextest
+      - name: Generate model contracts and snapshots
+        timeout-minutes: 20
+        env:
+          KN_UPDATE_DOCS: "1"
+          INSTA_UPDATE: always
+        run: cargo test --locked -p core-model --lib
+      - name: Generate config schema snapshots
+        timeout-minutes: 20
+        env:
+          KN_UPDATE_DOCS: "1"
+          INSTA_UPDATE: always
+        run: cargo test --locked -p core-metadata --lib schema::tests
+      - name: Generate published config schemas
+        timeout-minutes: 20
+        env:
+          KN_UPDATE_DOCS: "1"
+        run: cargo test --locked -p kn-core --lib published_config_schemas_are_generated
+      - name: Generate metadata documentation
+        timeout-minutes: 10
+        env:
+          KN_UPDATE_DOCS: "1"
+        run: cargo test --locked -p kn-core --test metadata_docs
+      - name: Generate wiring snapshot
+        timeout-minutes: 10
+        env:
+          INSTA_UPDATE: always
+        run: cargo test --locked -p kn-core --lib wiring::tests::bindings
+      - name: Generate router snapshot
+        timeout-minutes: 10
+        env:
+          INSTA_UPDATE: always
+        run: cargo test --locked -p kn-core --lib routes::tests::route_table
+      - name: Collect reviewable patch
+        if: always()
+        timeout-minutes: 2
+        run: scripts/kn-core-diagnostic-patch.sh diagnostic-artifacts
+      - uses: actions/upload-artifact@v7
+        if: always()
+        timeout-minutes: 5
+        with:
+          name: generated-contracts-${{ inputs.source_commit }}
+          path: diagnostic-artifacts/
+          retention-days: 7

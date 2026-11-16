@@ -1,0 +1,51 @@
+# The OpenID Foundation conformance suite against one tenant issuer of kn-identity (spec p1/09a
+# Q2, p1/09b Q17): the Basic OP, RP-Initiated Logout OP and Config OP plans, gated on no FAILURE
+# and no WARNING (basic, logout) and PASSED (config). kn-identity/conformance/run.sh does the work
+# on the node's Docker; this job builds the harness (kn-identity-conformance), runs the script and
+# keeps its output as an artifact. Nightly and on demand; kn-identity/.claude/docs/conformance.md
+# has the design. Not a required check.
+name: identity-conformance
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 3 * * *"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: identity-conformance
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  conformance:
+    name: Basic, RP-Initiated Logout and Config OP plans
+    runs-on: kelta-medium
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v7
+        timeout-minutes: 5
+      - uses: ./.github/actions/rust-setup
+        timeout-minutes: 10
+        with:
+          tools: cargo-nextest
+      - name: Build the harness
+        timeout-minutes: 30
+        run: cargo build --locked -p kn-identity-conformance
+      - name: Run the plans
+        timeout-minutes: 30
+        run: kn-identity/conformance/run.sh target/debug/kn-identity-conformance conformance-out
+      - name: Upload the summaries and logs
+        if: always()
+        timeout-minutes: 5
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: conformance-${{ github.run_id }}
+          path: conformance-out/
+          if-no-files-found: warn
+          retention-days: 30

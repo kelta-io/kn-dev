@@ -1,0 +1,26 @@
+name: Stop test services
+description: "Removes what test-services started. Call it with if: always()."
+inputs:
+  postgres-id:
+    default: ""
+  nats-id:
+    default: ""
+runs:
+  using: composite
+  steps:
+    - name: Remove the containers
+      shell: bash
+      env:
+        PG: ${{ inputs.postgres-id }}
+        NATS: ${{ inputs.nats-id }}
+      run: |
+        if [ -n "$PG" ]; then
+          docker rm -f "$PG-pgb" "$PG-pg" > /dev/null 2>&1 || true
+          docker network rm "$PG" > /dev/null 2>&1 || true
+          echo "Removed $PG."
+        fi
+        if [ -n "$NATS" ]; then
+          docker rm -f "$NATS-nats" > /dev/null 2>&1 || true
+          docker network rm "$NATS" > /dev/null 2>&1 || true
+          echo "Removed $NATS."
+        fi

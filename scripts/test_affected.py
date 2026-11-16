@@ -1,0 +1,156 @@
+"""T9 (spec ops/monorepo D7.1): the affected set on the real tree."""
+from __future__ import annotations
+
+import io
+import json
+import sys
+import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import affected  # noqa: E402
+
+
+def groups(res: affected.Result) -> set[str]:
+    return {s["group"] for s in affected.shards(res)}
+
+
+class AffectedTest(unittest.TestCase):
+    def test_docs_affect_nothing(self):
+        res = affected.compute(["specs/ops/monorepo.md", "kn-core/docs/runbooks/jobs.md", "kn-core/CLAUDE.md"])
+        self.assertFalse(res.everything)
+        self.assertEqual(res.rust, set())
+        self.assertEqual(res.pnpm, set())
+        self.assertEqual(res.jobs, {"guards"})
+        self.assertEqual(res.images, {})
+
+    def test_kn_db_affects_every_rust_group(self):
+        res = affected.compute(["kn-sdk-rust/crates/kn-db/src/lib.rs"])
+        self.assertFalse(res.everything)
+        self.assertEqual(groups(res), {"sdk", "core", "identity", "edge", "notify", "kn"})
+        self.assertIn("sdk", res.jobs)
+        self.assertEqual(res.pnpm, set())
+
+    def test_a_leaf_crate_affects_its_dependents_only(self):
+        res = affected.compute(["kn-edge/crates/kn-edge/src/lib.rs"])
+        self.assertIn("kn-edge", res.rust)
+        self.assertIn("kn", res.rust)
+        self.assertNotIn("kn-core", res.rust)
+        self.assertEqual(groups(res), {"edge", "kn"})
+        self.assertIn("kn-edge", res.images)
+        self.assertIn("kn", res.images)
+        self.assertEqual(res.kept.get("kn-core"), "no input changed")
+
+    def test_a_symlinked_protocol_file_affects_its_readers(self):
+        res = affected.compute(["kn-protocol/schemas/config/types/settings.json"])
+        self.assertIn("protocol", res.jobs)
+        self.assertIn("@kn/sdk", res.pnpm)
+        self.assertIn("kn-shell", res.pnpm)
+        self.assertIn("kn-shell", res.images)
+
+    def test_a_root_file_affects_everything(self):
+        for path in ("Cargo.lock", "rust-toolchain.toml", ".github/workflows/ci.yml", "pnpm-lock.yaml"):
+            with self.subTest(path=path):
+                res = affected.compute([path])
+                self.assertTrue(res.everything)
+                self.assertEqual(groups(res), {"sdk", "core", "identity", "edge", "notify", "kn"})
+                self.assertTrue(res.pnpm)
+                self.assertEqual(res.kept, {})
+
+    def test_an_unmapped_area_file_runs_the_whole_area(self):
+        res = affected.compute(["kn-core/scripts/precheck.sh"])
+        self.assertFalse(res.everything)
+        self.assertIn("core-authz", res.rust)
+        self.assertIn("core", groups(res))
+
+    def test_the_wasm_guests_run_their_own_job(self):
+        # The engine is its own workspace, outside the Cargo graph: only its job runs.
+        for path in ("kn-sdk-rust/crates/kn-js-engine/src/lib.rs", "kn-sdk-rust/scripts/build-wasm-guests.sh"):
+            with self.subTest(path=path):
+                res = affected.compute([path])
+                self.assertFalse(res.everything)
+                self.assertEqual(res.jobs, {"guards", "wasm-guests"})
+                self.assertEqual(res.rust, set())
+        # kn-core's vendored copy: the job, and core-wasm, which embeds it.
+        res = affected.compute(["kn-core/crates/core-wasm/engine/kn-js-engine.wasm"])
+        self.assertIn("wasm-guests", res.jobs)
+        self.assertIn("core-wasm", res.rust)
+
+    def test_the_clock_provider_runs_its_job_and_image(self):
+        res = affected.compute(["clock-provider/kn_rate_clock.c"])
+        self.assertEqual(res.jobs, {"guards", "clock"})
+        self.assertEqual(set(res.images), {"kn-postgres-clock"})
+        # Its smoke runs the role init script, which kn's compose test also reads.
+        res = affected.compute(["compose/postgres/10-kelta-next.sh"])
+        self.assertIn("clock", res.jobs)
+        self.assertIn("kn", res.rust)
+        self.assertNotIn("kn-postgres-clock", res.images)
+
+    def test_a_failure_means_everything(self):
+        out = io.StringIO()
+        with mock.patch.object(affected, "compute", side_effect=[RuntimeError("boom"), affected.compute(["Cargo.lock"])]):
+            with redirect_stdout(out), redirect_stderr(io.StringIO()):
+                affected.main(["--paths", "kn-core/docs/x.md", "--json"])
+        got = json.loads(out.getvalue())
+        self.assertEqual(got["everything"], "true")
+
+    def test_no_base_means_everything(self):
+        out = io.StringIO()
+        with redirect_stdout(out), redirect_stderr(io.StringIO()):
+            affected.main(["--base", "0" * 40, "--json"])
+        self.assertEqual(json.loads(out.getvalue())["everything"], "true")
+
+    def test_shards_partition_core_and_kn(self):
+        res = affected.compute(["Cargo.lock"])
+        names = [s["name"] for s in affected.shards(res)]
+        self.assertIn("core 3/3", names)
+        self.assertIn("kn 2/2", names)
+        self.assertEqual(sum(1 for s in affected.shards(res) if s["fast_profile"]), 1)
+
+
+class MarkerTest(unittest.TestCase):
+    """D7.6: a unit's key moves with its inputs only, and a passed unit is skipped."""
+
+    UNITS = {
+        "edge": {"rust": ["kn-edge"], "def": "edge"},
+        "cli": {"pnpm": ["kn-cli"], "def": "cli"},
+    }
+
+    def keys_with(self, path: str | None) -> dict[str, str]:
+        real = affected.tracked()
+        edited = [(p, "0" * 40 if p == path else b) for p, b in real]
+        with mock.patch.object(affected, "tracked", return_value=edited):
+            return affected.input_keys(self.UNITS)
+
+    def test_a_key_moves_with_its_inputs_only(self):
+        base = self.keys_with(None)
+        edge_src = next(p for p, _ in affected.tracked() if p.startswith("kn-edge/crates/kn-edge/src/"))
+        self.assertNotEqual(self.keys_with(edge_src)["edge"], base["edge"])
+        self.assertEqual(self.keys_with(edge_src)["cli"], base["cli"])
+        cli_src = next(p for p, _ in affected.tracked() if p.startswith("kn-cli/src/"))
+        self.assertEqual(self.keys_with(cli_src)["edge"], base["edge"])
+        self.assertNotEqual(self.keys_with(cli_src)["cli"], base["cli"])
+        # A root build input moves every key; a doc moves none.
+        lock = self.keys_with("Cargo.lock")
+        self.assertNotEqual(lock["edge"], base["edge"])
+        self.assertNotEqual(lock["cli"], base["cli"])
+        self.assertEqual(self.keys_with("specs/ops/monorepo.md"), base)
+
+    def test_a_passed_unit_is_skipped(self):
+        res = affected.compute(["kn-edge/crates/kn-edge/src/lib.rs"])
+        first = affected.outputs(res, set())
+        shard = json.loads(first["rust_matrix"])["include"][0]
+        self.assertTrue(shard["key"])
+        with redirect_stderr(io.StringIO()):
+            again = affected.outputs(affected.compute(["kn-edge/crates/kn-edge/src/lib.rs"]), {shard["key"], first["key_rust_lint"]})
+        names = [e["name"] for e in json.loads(again["rust_matrix"])["include"]]
+        self.assertNotIn(shard["name"], names)
+        self.assertEqual(again["run_rust_lint"], "false")
+        if not names:
+            self.assertEqual(again["rust_tests"], "false")
+
+
+if __name__ == "__main__":
+    unittest.main()

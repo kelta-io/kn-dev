@@ -1,0 +1,206 @@
+# The whole platform, every night (spec ops/monorepo D7.5): every Rust test of the workspace with the
+# #[ignore]d ones (the kn-outbox crash suite, kn-identity's equal-timing suite, …) in ci.yml's shards,
+# `pnpm -r test` and `test:browser`. It replaces kn-sdk-rust's and kn-identity's nightlies and
+# catches what the affected set missed (D7.4). Its `nightly / Quality Gate` is not a required check.
+# The SDK mirror export joins it with the export (D13).
+name: nightly
+
+on:
+  schedule:
+    - cron: "37 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+  SQLX_OFFLINE: "true"
+  # As ci.yml.
+  POSTGRES_IMAGE: ${{ vars.KN_CI_DOCKERHUB_MIRROR || 'docker.io' }}/library/postgres:15@sha256:baa22e6286bf832cb147b8bb5aa9d8bc999846d69c21d11bf63f58fbeed1fa48
+  PGBOUNCER_IMAGE: ${{ vars.KN_CI_DOCKERHUB_MIRROR || 'docker.io' }}/edoburu/pgbouncer@sha256:8638aa563607256d3c7440437534195f1066a92b68015d89ae9d6b935b444a6d
+  NATS_IMAGE: ${{ vars.KN_CI_DOCKERHUB_MIRROR || 'docker.io' }}/library/nats:2.11.9-alpine@sha256:777787bbb4c7c4083ec2213b0b8b14151617610a3e0d85776bd995cd46599c73
+  PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f
+
+jobs:
+  plan:
+    name: Plan
+    runs-on: kelta-small
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      rust_matrix: ${{ steps.everything.outputs.rust_matrix }}
+      rust_tests: ${{ steps.everything.outputs.rust_tests }}
+      run_typescript: ${{ steps.everything.outputs.run_typescript }}
+      run_browser: ${{ steps.everything.outputs.run_browser }}
+      key_typescript: ${{ steps.everything.outputs.key_typescript }}
+      key_browser: ${{ steps.everything.outputs.key_browser }}
+    steps:
+      - uses: actions/checkout@v7
+        timeout-minutes: 5
+      - uses: actions/setup-python@v6
+        timeout-minutes: 3
+        with:
+          python-version: "3.12"
+      # A unit whose inputs have not moved since a nightly passed it is skipped (D7.6): its
+      # `ci-pass-nightly-<key>` marker, uploaded by a run of this repository.
+      - id: passed
+        name: Pass markers (D7.6)
+        timeout-minutes: 3
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO_ID: ${{ github.repository_id }}
+        run: |
+          set -euo pipefail
+          python3 scripts/affected.py --markers --key-prefix nightly- --json 2> /dev/null \
+            | jq -r '(.rust_matrix | fromjson | .include[].key), .key_typescript, .key_browser | select(. != "")' \
+            > "$RUNNER_TEMP/keys.txt"
+          : > "$RUNNER_TEMP/passed.txt"
+          while read -r key; do
+            found=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=ci-pass-$key&per_page=10" \
+              --jq "[.artifacts[] | select(.expired == false and .workflow_run.head_repository_id == $REPO_ID)] | length")
+            if [ "$found" != "0" ]; then echo "$key" >> "$RUNNER_TEMP/passed.txt"; fi
+          done < "$RUNNER_TEMP/keys.txt"
+      # No base: affected.py answers "everything", in ci.yml's shards.
+      - id: everything
+        name: Every shard
+        timeout-minutes: 2
+        run: |
+          python3 scripts/affected.py --github-output "$GITHUB_OUTPUT" --key-prefix nightly- \
+            --passed "$RUNNER_TEMP/passed.txt" | tee -a "$GITHUB_STEP_SUMMARY"
+
+  rust:
+    name: Rust tests (${{ matrix.name }})
+    needs: plan
+    if: needs.plan.outputs.rust_tests == 'true'
+    runs-on: kelta-large
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.rust_matrix) }}
+    steps:
+      - uses: actions/checkout@v7
+        timeout-minutes: 5
+      - uses: ./.github/actions/rust-setup
+        timeout-minutes: 10
+        with:
+          sccache-key-id: ${{ secrets.KN_SCCACHE_ACCESS_KEY_ID }}
+          sccache-secret: ${{ secrets.KN_SCCACHE_SECRET_ACCESS_KEY }}
+          sccache-endpoint: ${{ vars.KN_CI_SCCACHE_ENDPOINT }}
+      - id: services
+        uses: ./.github/actions/test-services
+        timeout-minutes: 5
+        with:
+          postgres: ${{ matrix.postgres }}
+          nats: ${{ matrix.nats }}
+      - name: Tests, the ignored ones included
+        timeout-minutes: 75
+        env:
+          CI: "true"
+          PACKAGES: ${{ matrix.packages }}
+          PARTITION: ${{ matrix.partition }}
+        run: |
+          set -euo pipefail
+          args=(--locked --no-tests=pass --no-fail-fast --run-ignored all)
+          [ -z "$PARTITION" ] || args+=(--partition "$PARTITION")
+          # PACKAGES is a list of `-p <name>` arguments, split on purpose.
+          # shellcheck disable=SC2086
+          cargo nextest run "${args[@]}" $PACKAGES
+      - uses: ./.github/actions/test-services-stop
+        if: always()
+        timeout-minutes: 2
+        with:
+          postgres-id: ${{ steps.services.outputs.postgres-id }}
+          nats-id: ${{ steps.services.outputs.nats-id }}
+      - uses: ./.github/actions/pass-marker
+        timeout-minutes: 2
+        with:
+          key: ${{ matrix.key }}
+
+  typescript:
+    name: TypeScript tests
+    needs: plan
+    if: needs.plan.outputs.run_typescript == 'true'
+    runs-on: kelta-medium
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+        timeout-minutes: 5
+      - uses: actions/setup-node@v7
+        timeout-minutes: 5
+        with:
+          node-version-file: .node-version
+      - name: Install
+        timeout-minutes: 10
+        run: corepack enable && pnpm install --frozen-lockfile
+      - name: pnpm -r test
+        timeout-minutes: 30
+        env:
+          CI: "true"
+        run: pnpm -r --if-present run test
+      - uses: ./.github/actions/pass-marker
+        timeout-minutes: 2
+        with:
+          key: ${{ needs.plan.outputs.key_typescript }}
+
+  browser:
+    name: Browser tests
+    needs: plan
+    if: needs.plan.outputs.run_browser == 'true'
+    runs-on: kelta-medium
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        timeout-minutes: 5
+      - id: browser
+        name: Playwright in the pinned image
+        timeout-minutes: 55
+        run: |
+          set -euo pipefail
+          id="kn-nightly-browser-$(od -An -N6 -tx1 /dev/urandom | tr -d ' \n')"
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+          # The node's Docker cannot see this pod's checkout: the tree is streamed in (as ci.yml).
+          docker create --name "$id" -w /work -e CI=true \
+            --entrypoint timeout "$PLAYWRIGHT_IMAGE" -s INT -k 60 3000 \
+            bash -c 'npm install -g --silent "$(node -p "require(\"./package.json\").packageManager")" && pnpm install --frozen-lockfile && pnpm -r --if-present run test:browser' > /dev/null
+          tar -c --exclude=./.git --transform='s,^\.,work,S' -f - . | docker cp - "$id:/"
+          docker start -a "$id"
+      - name: Remove the browser container
+        if: always() && steps.browser.outputs.id != ''
+        timeout-minutes: 2
+        env:
+          ID: ${{ steps.browser.outputs.id }}
+        run: docker rm -f "$ID" > /dev/null 2>&1 || true
+      - uses: ./.github/actions/pass-marker
+        timeout-minutes: 2
+        with:
+          key: ${{ needs.plan.outputs.key_browser }}
+
+  quality-gate:
+    name: Quality Gate
+    needs: [plan, rust, typescript, browser]
+    if: always()
+    runs-on: kelta-small
+    timeout-minutes: 5
+    steps:
+      # A job skipped by its pass marker passed at these inputs on an earlier night.
+      - name: Every job passed
+        timeout-minutes: 2
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$NEEDS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          failed=$(printf '%s' "$NEEDS" | jq -r '[to_entries[] | select(.value.result != "success" and .value.result != "skipped") | .key] | join(", ")')
+          if [ -n "$failed" ]; then
+            echo "::error::nightly failed: ${failed}"
+            exit 1
+          fi

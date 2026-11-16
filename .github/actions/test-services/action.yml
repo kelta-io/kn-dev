@@ -1,0 +1,156 @@
+name: Test services
+description: >-
+  PostgreSQL 15 + PgBouncer and/or NATS with JetStream on the node's Docker for one job, as
+  rust-ci.yml's `postgres: true` / `nats: true` (spec p1/02 §6, CLAUDE.md → CI). Exports
+  DATABASE_URL, PGBOUNCER_URL, SQLX_OFFLINE and NATS_URL. Stop them with test-services-stop.
+inputs:
+  postgres:
+    description: start PostgreSQL and PgBouncer
+    default: "false"
+  nats:
+    description: start NATS
+    default: "false"
+outputs:
+  postgres-id:
+    description: the PostgreSQL containers' id prefix
+    value: ${{ steps.postgres.outputs.id }}
+  nats-id:
+    description: the NATS container's id prefix
+    value: ${{ steps.nats.outputs.id }}
+runs:
+  using: composite
+  steps:
+    - id: postgres
+      name: Start PostgreSQL and PgBouncer
+      if: inputs.postgres == 'true'
+      shell: bash
+      run: |
+        set -euo pipefail
+        # The runner shares its node's Docker daemon, so the containers run on the node, outside
+        # this pod. They publish on their network's gateway address, which the pod reaches and
+        # the LAN does not. A per-job id keeps concurrent jobs apart.
+        id="kn-ci-$(od -An -N6 -tx1 /dev/urandom | tr -d ' \n')"
+        echo "id=$id" >> "$GITHUB_OUTPUT"
+        password=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
+        echo "::add-mask::$password"
+        docker network create "$id" > /dev/null
+        gateway=$(docker network inspect "$id" -f '{{(index .IPAM.Config 0).Gateway}}')
+        # Leak guard: `timeout` ends the server after 2 h even if this job dies without its
+        # cleanup step, and --rm then removes the container. initdb uses collation and ctype
+        # C (spec p1/08 X10), so every sqlx::test database, created from template1, matches
+        # the database contract that `migrate` checks.
+        docker run -d --rm --name "$id-pg" --network "$id" --network-alias postgres \
+          -p "$gateway::5432" -e POSTGRES_PASSWORD="$password" \
+          -e POSTGRES_INITDB_ARGS="--encoding=UTF8 --locale=C" \
+          --tmpfs /var/lib/postgresql/data --entrypoint timeout "$POSTGRES_IMAGE" \
+          -s INT -k 60 7200 docker-entrypoint.sh postgres \
+          -c max_connections=300 -c fsync=off -c synchronous_commit=off -c full_page_writes=off \
+          > /dev/null
+        # The image restarts the server once after initdb: wait for the final server.
+        ready=0
+        for _ in $(seq 1 120); do
+          if docker logs "$id-pg" 2>&1 | grep -q "PostgreSQL init process complete" \
+             && docker exec "$id-pg" pg_isready -U postgres -h 127.0.0.1 -q 2>/dev/null; then
+            ready=1
+            break
+          fi
+          sleep 0.5
+        done
+        [ "$ready" = 1 ] || { docker logs "$id-pg" >&2; echo "::error::PostgreSQL did not start"; exit 1; }
+        # The cluster half of the role contract (spec p1/02, Database and role contract).
+        # kn_db::testing provisions each sqlx::test database: owner kn_platform, its own
+        # NOINHERIT app role.
+        docker exec -i "$id-pg" psql -v ON_ERROR_STOP=1 -U postgres -h 127.0.0.1 -q <<'SQL'
+        CREATE ROLE kn_platform NOLOGIN NOSUPERUSER BYPASSRLS NOCREATEROLE NOCREATEDB;
+        CREATE DATABASE kn_test OWNER kn_platform;
+        SQL
+        # PgBouncer in transaction mode in front of every database, any role: auth_query
+        # reads each role's SCRAM secret, so roles the tests create log in too.
+        conf=$(mktemp -d)
+        cat > "$conf/pgbouncer.ini" <<'INI'
+        [databases]
+        * = host=postgres port=5432
+        [pgbouncer]
+        listen_addr = 0.0.0.0
+        listen_port = 6432
+        auth_type = scram-sha-256
+        auth_file = /etc/pgbouncer/userlist.txt
+        auth_user = postgres
+        auth_query = SELECT usename, passwd FROM pg_shadow WHERE usename = $1
+        pool_mode = transaction
+        default_pool_size = 2
+        max_client_conn = 1000
+        max_prepared_statements = 200
+        ignore_startup_parameters = extra_float_digits
+        INI
+        printf '"postgres" "%s"\n' "$password" > "$conf/userlist.txt"
+        docker create --name "$id-pgb" --network "$id" -p "$gateway::6432" \
+          --entrypoint pgbouncer "$PGBOUNCER_IMAGE" /etc/pgbouncer/pgbouncer.ini > /dev/null
+        # No bind mounts: the daemon cannot see this pod's files.
+        docker cp "$conf/pgbouncer.ini" "$id-pgb:/etc/pgbouncer/pgbouncer.ini"
+        docker cp "$conf/userlist.txt" "$id-pgb:/etc/pgbouncer/userlist.txt"
+        rm -rf "$conf"
+        docker start "$id-pgb" > /dev/null
+        ready=0
+        for _ in $(seq 1 60); do
+          if docker exec "$id-pg" psql "postgres://postgres:$password@$id-pgb:6432/kn_test" -tAc 'SELECT 1' > /dev/null 2>&1; then
+            ready=1
+            break
+          fi
+          sleep 0.5
+        done
+        [ "$ready" = 1 ] || { docker logs "$id-pgb" >&2; echo "::error::PgBouncer did not start"; exit 1; }
+        pg_port=$(docker port "$id-pg" 5432/tcp | head -1 | sed 's/.*://')
+        pgb_port=$(docker port "$id-pgb" 6432/tcp | head -1 | sed 's/.*://')
+        # Both must be reachable from this pod, not only from the node.
+        for port in "$pg_port" "$pgb_port"; do
+          timeout 5 bash -c "exec 3<> /dev/tcp/$gateway/$port" \
+            || { echo "::error::$gateway:$port is not reachable from the runner"; exit 1; }
+        done
+        {
+          echo "DATABASE_URL=postgres://postgres:$password@$gateway:$pg_port/kn_test"
+          echo "PGBOUNCER_URL=postgres://$gateway:$pgb_port"
+          echo "SQLX_OFFLINE=true"
+        } >> "$GITHUB_ENV"
+        echo "PostgreSQL on $gateway:$pg_port, PgBouncer on $gateway:$pgb_port"
+    - id: nats
+      name: Start NATS
+      if: inputs.nats == 'true'
+      shell: bash
+      run: |
+        set -euo pipefail
+        # As for PostgreSQL: the server runs on the node's Docker, publishes on its own
+        # network's gateway address, and a per-job id keeps concurrent jobs apart.
+        id="kn-ci-$(od -An -N6 -tx1 /dev/urandom | tr -d ' \n')"
+        echo "id=$id" >> "$GITHUB_OUTPUT"
+        docker network create "$id" > /dev/null
+        gateway=$(docker network inspect "$id" -f '{{(index .IPAM.Config 0).Gateway}}')
+        # Leak guard: `timeout` ends the server after 2 h even if this job dies without its
+        # cleanup step, and --rm then removes the container. JetStream stores on a tmpfs.
+        docker run -d --rm --name "$id-nats" --network "$id" -p "$gateway::4222" \
+          --tmpfs /data --entrypoint timeout "$NATS_IMAGE" \
+          -s INT -k 60 7200 nats-server --jetstream --store_dir /data --http_port 8222 \
+          > /dev/null
+        # Ready once the server and JetStream have started.
+        ready=0
+        for _ in $(seq 1 60); do
+          if docker exec "$id-nats" wget -q -T 2 -O /dev/null \
+               'http://127.0.0.1:8222/healthz?js-enabled-only=true' 2>/dev/null; then
+            ready=1
+            break
+          fi
+          sleep 0.5
+        done
+        [ "$ready" = 1 ] || { docker logs "$id-nats" >&2 || true; echo "::error::NATS did not start"; exit 1; }
+        port=$(docker port "$id-nats" 4222/tcp | head -1 | sed 's/.*://')
+        # It must accept clients from this pod, not only from the node, and greet them with
+        # JetStream on: healthz passes without JetStream, the INFO line does not.
+        info=""
+        for _ in $(seq 1 20); do
+          info=$(timeout 3 bash -c "exec 3<> /dev/tcp/$gateway/$port && head -n 1 <&3" 2>/dev/null) && break
+          sleep 0.5
+        done
+        [ -n "$info" ] || { echo "::error::$gateway:$port is not reachable from the runner"; exit 1; }
+        [[ "$info" == *'"jetstream":true'* ]] || { echo "::error::NATS runs without JetStream"; exit 1; }
+        echo "NATS_URL=nats://$gateway:$port" >> "$GITHUB_ENV"
+        echo "NATS with JetStream on $gateway:$port"

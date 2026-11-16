@@ -30,3 +30,252 @@ paths:
   - path: /acceptance/modules/support/certs/
     spec: p4/15
     reason: "the module fixture's certificates decide what the Phase 4 test stacks' outbound TLS accepts"
+  - path: /kn-core/crates/core-authz/
+    spec: rule 10
+    reason: "Security paths need a human review and are never auto-merged (kn-dev CLAUDE.md, rule 10)."
+  - path: /kn-core/crates/core-modules/
+    spec: rule 10
+    reason: "kn-core security path (rule 10)"
+  - path: /kn-core/crates/core-wasm/
+    spec: rule 10
+    reason: "kn-core security path (rule 10)"
+  - path: /kn-core/crates/kn-core/src/module_signing.rs
+    spec: rule 10
+    reason: "kn-core security path (rule 10)"
+  - path: /kn-core/crates/kn-core/src/module_signing/
+    spec: rule 10
+    reason: "kn-core security path (rule 10)"
+  - path: /kn-core/crates/kn-core/src/protection/module_keys.rs
+    spec: rule 10
+    reason: "kn-core security path (rule 10)"
+  - path: /kn-core/crates/core-metadata/src/actor.rs
+    spec: rule 10
+    reason: "kn-core security path (rule 10)"
+  - path: /kn-core/crates/core-identity-data/src/signin.rs
+    spec: rule 10
+    reason: "kn-core security path (rule 10)"
+  - path: /kn-core/crates/core-identity-data/src/users.rs
+    spec: rule 10
+    reason: "kn-core security path (rule 10)"
+  - path: /kn-core/crates/core-identity-data/src/pats.rs
+    spec: rule 10
+    reason: "kn-core security path (rule 10)"
+  - path: /kn-core/crates/core-settings/src/authz.rs
+    spec: rule 10
+    reason: "kn-core security path (rule 10)"
+  - path: /kn-core/crates/core-settings/src/api.rs
+    spec: rule 10
+    reason: "kn-core security path (rule 10)"
+  - path: /kn-core/crates/core-vault/
+    spec: rule 10
+    reason: "kn-core security path (rule 10)"
+  - path: /kn-core/crates/core-protection/src/vault.rs
+    spec: rule 10
+    reason: "kn-core security path (rule 10)"
+  - path: /kn-core/crates/kn-core/src/vault/
+    spec: rule 10
+    reason: "kn-core security path (rule 10)"
+  - path: /kn-core/crates/core-flows/src/webhooks.rs
+    spec: rule 10
+    reason: "kn-core security path (rule 10)"
+  - path: /kn-core/crates/core-flows/src/webhooks/
+    spec: rule 10
+    reason: "kn-core security path (rule 10)"
+  - path: /kn-core/crates/core-flow-runs/src/webhook.rs
+    spec: rule 10
+    reason: "kn-core security path (rule 10)"
+  - path: /kn-core/crates/kn-core/src/webhooks.rs
+    spec: rule 10
+    reason: "kn-core security path (rule 10)"
+  - path: /kn-core/crates/kn-core/src/webhooks/
+    spec: rule 10
+    reason: "kn-core security path (rule 10)"
+  - path: /kn-core/crates/core-config-git/
+    spec: rule 10
+    reason: "kn-core security path (rule 10)"
+  - path: /kn-core/crates/kn-core/src/config_git/transport.rs
+    spec: rule 10
+    reason: "kn-core security path (rule 10)"
+  - path: /kn-core/crates/core-metadata/src/pipeline.rs
+    spec: rule 10
+    reason: "kn-core security path (rule 10)"
+  - path: /kn-core/crates/kn-core/src/record_tools.rs
+    spec: rule 10
+    reason: "kn-core security path (rule 10)"
+  - path: /kn-core/crates/kn-core/src/record_tools/
+    spec: rule 10
+    reason: "kn-core security path (rule 10)"
+  - path: /kn-core/crates/kn-core/src/edge/internal.rs
+    spec: rule 10
+    reason: "kn-core security path (rule 10)"
+  - path: /kn-core/crates/kn-core/src/internal.rs
+    spec: rule 10
+    reason: "kn-core security path (rule 10)"
+  - path: /kn-core/crates/kn-core/src/internal/
+    spec: rule 10
+    reason: "kn-core security path (rule 10)"
+  - path: /kn-core/crates/kn-core/src/module_routes.rs
+    spec: rule 10
+    reason: "kn-core security path (rule 10)"
+  - path: /kn-core/crates/kn-core/src/module_routes/
+    spec: rule 10
+    reason: "kn-core security path (rule 10)"
+  - path: /kn-core/crates/core-api/src/ui_manifest.rs
+    spec: rule 10
+    reason: "kn-core security path (rule 10)"
+  - path: /kn-core/crates/kn-core/src/extensions.rs
+    spec: rule 10
+    reason: "kn-core security path (rule 10)"
+  - path: /kn-core/crates/kn-core/src/extensions/
+    spec: rule 10
+    reason: "kn-core security path (rule 10)"
+  - path: /kn-core/crates/core-metadata/src/extensions.rs
+    spec: rule 10
+    reason: "kn-core security path (rule 10)"
+  - path: /kn-core/crates/core-modules/src/contributors/wasm.rs
+    spec: rule 10
+    reason: "kn-core security path (rule 10)"
+  - path: /kn-core/crates/core-wasm/engine/
+    spec: rule 10
+    reason: "kn-core security path (rule 10)"
+  - path: /kn-core/crates/core-metadata/src/writable_by.rs
+    spec: rule 10
+    reason: "kn-core security path (rule 10)"
+  - path: /kn-core/crates/core-settings/src/validators.rs
+    spec: rule 10
+    reason: "kn-core security path (rule 10)"
+  - path: /kn-sdk-rust/crates/kn-service/src/assertion.rs
+    spec: rule 10
+    reason: "kn-sdk-rust security path (rule 10)"
+  - path: /kn-sdk-rust/crates/kn-service/src/internal.rs
+    spec: rule 10
+    reason: "kn-sdk-rust security path (rule 10)"
+  - path: /kn-sdk-rust/crates/kn-config/src/lib.rs
+    spec: rule 10
+    reason: "kn-config's lib.rs parses the key material: KN_ASSERTION_PUBLIC_KEYS and KN_INTERNAL_TOKEN."
+  - path: /kn-sdk-rust/crates/kn-revocation/
+    spec: p1/09b
+    reason: "kn-revocation is on the edge's authorization path: the marker grammar, the writer's TTL rule and the view that refuses revoked tokens (spec p1/09b, spec p1/10)."
+  - path: /kn-sdk-rust/crates/kn-egress/
+    spec: p3/05
+    reason: "kn-egress decides which outbound destinations a tenant can reach (spec p3/05 C18)."
+  - path: /kn-sdk-rust/crates/kn-jose/
+    spec: p4/10
+    reason: "kn-jose signs and verifies the platform's module calls and core's principal grant requests; kn-module (kn-dev spec p4/10) verifies calls in a module (kn-dev spec p4/02)."
+  - path: /kn-sdk-rust/crates/kn-module/
+    spec: rule 10
+    reason: "kn-sdk-rust security path (rule 10)"
+  - path: /kn-sdk-rust/crates/kn-routes/
+    spec: p4/06
+    reason: "kn-routes holds the route table's rules and a module's route checks: what the edge may serve for a module and where it forwards it (kn-dev spec p4/06 C1, C3, C4, C9)."
+  - path: /kn-sdk-rust/crates/kn-js-engine/
+    spec: p4/11
+    reason: "kn-js-engine is the JavaScript engine kn-core vendors and runs for every tenant's modules, and the script is its build: the engine's digest is committed and CI holds the build to it (kn-dev spec p4/11 -> JavaScript, prov"
+  - path: /kn-sdk-rust/scripts/build-wasm-guests.sh
+    spec: rule 10
+    reason: "kn-sdk-rust security path (rule 10)"
+  - path: /kn-identity/
+    spec: p1/09a
+    reason: "all of kn-identity (rule 10)"
+  - path: /kn-edge/
+    spec: p1/10
+    reason: "all of kn-edge (rule 10)"
+  - path: /kn-notify/
+    spec: p3/05
+    reason: "all of kn-notify (rule 10)"
+  - path: /kn-protocol/wit/
+    spec: p4/11
+    reason: "Security paths need a human review (kn-dev CLAUDE.md, rule 10; kn-dev spec p4/11 → Security paths)."
+  - path: /kn-sdk-web/packages/sdk/src/http/
+    spec: p1/11
+    reason: "Security paths need Craig's review and are never auto-merged (kn-dev CLAUDE.md, rule 10; spec p1/11 Q6): the HTTP client every token passes through, the module UI SDK (spec p4/08 C19: `@kn/mfe-vite` decides what a bundle"
+  - path: /kn-sdk-web/packages/mfe-vite/
+    spec: rule 10
+    reason: "kn-sdk-web security path (rule 10)"
+  - path: /kn-sdk-web/packages/shell-api/
+    spec: rule 10
+    reason: "kn-sdk-web security path (rule 10)"
+  - path: /kn-sdk-web/packages/blocks/src/module-route-button/
+    spec: p4/12
+    reason: "The browser's host check of a module route's redirect answer (kn-dev spec p4/12 C20, C30)."
+  - path: /kn-sdk-web/**/package.json
+    spec: p1/11
+    reason: "kn-sdk-web's dependency manifests"
+  - path: /pnpm-lock.yaml
+    spec: p1/11
+    reason: "the one lock of every package's runtime dependencies"
+  - path: /kn-shell/src/auth/
+    spec: p1/11
+    reason: "Security paths need Craig's review and are never auto-merged (kn-dev CLAUDE.md, rule 10; spec p1/11 Q6): sign-in, tokens and boot; the realtime socket, which carries the access token (spec p2/02; Craig, 2026-11-02); what"
+  - path: /kn-shell/src/boot/
+    spec: rule 10
+    reason: "kn-shell security path (rule 10)"
+  - path: /kn-shell/src/realtime/
+    spec: rule 10
+    reason: "kn-shell security path (rule 10)"
+  - path: /kn-shell/index.html
+    spec: rule 10
+    reason: "kn-shell security path (rule 10)"
+  - path: /kn-shell/docker/entrypoint.sh
+    spec: rule 10
+    reason: "kn-shell security path (rule 10)"
+  - path: /kn-shell/nginx.conf
+    spec: rule 10
+    reason: "kn-shell security path (rule 10)"
+  - path: /kn-shell/package.json
+    spec: rule 10
+    reason: "kn-shell security path (rule 10)"
+  - path: /kn-shell/mfe/*/package.json
+    spec: rule 10
+    reason: "kn-shell security path (rule 10)"
+  - path: /kn-shell/src/pages/viewBlocks.ts
+    spec: rule 10
+    reason: "kn-shell security path (rule 10)"
+  - path: /kn-shell/src/router/recordActions.tsx
+    spec: rule 10
+    reason: "kn-shell security path (rule 10)"
+  - path: /kn-shell/src/views/moduleBlocks.tsx
+    spec: rule 10
+    reason: "kn-shell security path (rule 10)"
+  - path: /kn-shell/scripts/module-scope.mjs
+    spec: rule 10
+    reason: "kn-shell security path (rule 10)"
+  - path: /kn-cli/src/auth/
+    spec: p5/19
+    reason: "Security paths need Craig's review and are never auto-merged (kn-dev CLAUDE.md, rule 10; spec p5/19): sign-in and tokens, the credential store, self-update, the HTTP client and the one command that sends a session's toke"
+  - path: /kn-cli/src/credentials/
+    spec: rule 10
+    reason: "kn-cli security path (rule 10)"
+  - path: /kn-cli/src/update/
+    spec: rule 10
+    reason: "kn-cli security path (rule 10)"
+  - path: /kn-cli/src/http/
+    spec: rule 10
+    reason: "kn-cli security path (rule 10)"
+  - path: /kn-cli/src/commands/api.ts
+    spec: rule 10
+    reason: "kn-cli security path (rule 10)"
+  - path: /kn-cli/docker/entrypoint.sh
+    spec: rule 10
+    reason: "kn-cli security path (rule 10)"
+  - path: /kn-cli/nginx.conf
+    spec: rule 10
+    reason: "kn-cli security path (rule 10)"
+  - path: /kn-cli/install.sh
+    spec: rule 10
+    reason: "kn-cli security path (rule 10)"
+  - path: /kn-cli/Dockerfile
+    spec: rule 10
+    reason: "kn-cli security path (rule 10)"
+  - path: /kn-cli/scripts/
+    spec: rule 10
+    reason: "kn-cli security path (rule 10)"
+  - path: /kn-cli/package.json
+    spec: rule 10
+    reason: "kn-cli security path (rule 10)"
+  - path: /package.json
+    spec: ops/monorepo
+    reason: "the root manifest: its packageManager and scripts run in every TypeScript job"
+  - path: /pnpm-workspace.yaml
+    spec: ops/monorepo
+    reason: "onlyBuiltDependencies decides which install scripts run"

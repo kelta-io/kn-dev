@@ -2,9 +2,9 @@
 //! (kn-sdk-rust), vendored at `engine/kn-js-engine.wasm` and pinned by its `sha256`.
 //!
 //! - **The vendored engine is checked at startup.** [`check_engine`] recomputes its digest; a
-//!   mismatch refuses to start. kn-core's CI job `engine-provenance` rebuilds the engine from the
-//!   kn-sdk-rust tag `engine/SOURCE` names and compares digests, so a swapped binary cannot pass
-//!   review as a binary diff.
+//!   mismatch refuses to start. CI's `Guards` job checks it equals the digest
+//!   `kn-sdk-rust/crates/kn-js-engine` commits, and its `Wasm guests` job rebuilds the engine from
+//!   that source (twice) and compares, so a swapped binary cannot pass review as a binary diff.
 //! - **The engine is a guest like any other.** It is compiled once per process, on the compile
 //!   pool, when the first bundle needs it, and linked through the same allow-listed linker. It
 //!   gets no host function a module's component does not get.

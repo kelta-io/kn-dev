@@ -15,8 +15,8 @@ permissions:
   contents: read
 
 env:
-  YQ_IMAGE: mikefarah/yq:4.54.1
-  ACTIONLINT_IMAGE: rhysd/actionlint:1.7.12
+  YQ_IMAGE: ${{ vars.KN_CI_DOCKERHUB_MIRROR || 'docker.io' }}/mikefarah/yq:4.54.1@sha256:4b3d9475d65571d28cbb19544d3820ec2945e4c8b2f18279394282b8dc3a592e
+  ACTIONLINT_IMAGE: ${{ vars.KN_CI_DOCKERHUB_MIRROR || 'docker.io' }}/rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
 
 jobs:
   gate:

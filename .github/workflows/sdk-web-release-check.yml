@@ -1,0 +1,46 @@
+# The module UI SDK's release check (spec p4/08 C23, ops/monorepo D9): on each sdk-web/v* tag,
+# @kn/shell-api and @kn/mfe-vite build from the tag, their versions equal it, and a scratch module
+# installs `pnpm pack` tarballs of the SDK packages and builds with knModule
+# (kn-sdk-web/scripts/release-check.mjs). A dispatch checks the chosen tag.
+name: sdk-web-release-check
+
+on:
+  push:
+    tags: ["sdk-web/v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The SDK release tag to check, sdk-web/vX.Y.Z
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  release-check:
+    name: Release check
+    runs-on: kelta-medium
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        timeout-minutes: 3
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        timeout-minutes: 5
+        with:
+          node-version-file: .node-version
+      - name: Install frozen dependencies
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          corepack enable
+          pnpm install --frozen-lockfile
+      - name: Release check
+        timeout-minutes: 10
+        working-directory: kn-sdk-web
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: node scripts/release-check.mjs "$TAG"

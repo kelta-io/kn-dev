@@ -1,0 +1,87 @@
+# Diagnostic only (manual): runs every kn-core test at one commit on a fresh PostgreSQL and
+# PgBouncer without stopping at the first failure, and keeps the log and any snapshot or schema the
+# run wrote. ci.yml stays the check.
+name: kn-core-postgres-diagnostics
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_commit:
+        description: Exact commit to test
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  SQLX_OFFLINE: "true"
+  # As ci.yml.
+  POSTGRES_IMAGE: ${{ vars.KN_CI_DOCKERHUB_MIRROR || 'docker.io' }}/library/postgres:15@sha256:baa22e6286bf832cb147b8bb5aa9d8bc999846d69c21d11bf63f58fbeed1fa48
+  PGBOUNCER_IMAGE: ${{ vars.KN_CI_DOCKERHUB_MIRROR || 'docker.io' }}/edoburu/pgbouncer@sha256:8638aa563607256d3c7440437534195f1066a92b68015d89ae9d6b935b444a6d
+  NATS_IMAGE: ${{ vars.KN_CI_DOCKERHUB_MIRROR || 'docker.io' }}/library/nats:2.11.9-alpine@sha256:777787bbb4c7c4083ec2213b0b8b14151617610a3e0d85776bd995cd46599c73
+
+jobs:
+  diagnostics:
+    name: kn-core tests on PostgreSQL
+    runs-on: kelta-large
+    timeout-minutes: 60
+    steps:
+      - name: Validate source identity
+        timeout-minutes: 1
+        env:
+          SOURCE_COMMIT: ${{ inputs.source_commit }}
+        run: '[[ "$SOURCE_COMMIT" =~ ^[0-9a-f]{40}$ ]]'
+      - uses: actions/checkout@v7
+        timeout-minutes: 5
+        with:
+          ref: ${{ inputs.source_commit }}
+          fetch-depth: 0
+      - name: Verify checked out commit
+        timeout-minutes: 1
+        env:
+          SOURCE_COMMIT: ${{ inputs.source_commit }}
+        run: '[ "$(git rev-parse HEAD)" = "$SOURCE_COMMIT" ]'
+      - uses: ./.github/actions/rust-setup
+        timeout-minutes: 10
+        with:
+          tools: cargo-nextest
+      - name: Prepare isolated NATS fixture dependency
+        timeout-minutes: 5
+        # kn-nats::testing::NatsServer starts its own pinned container per fixture.
+        run: docker pull "$NATS_IMAGE"
+      - id: services
+        uses: ./.github/actions/test-services
+        timeout-minutes: 5
+        with:
+          postgres: "true"
+      - name: Run every kn-core test without stopping after the first failure
+        timeout-minutes: 40
+        env:
+          CI: "true"
+        run: |
+          set -o pipefail
+          mkdir -p diagnostic-artifacts
+          mapfile -t packages < <(cargo metadata --locked --no-deps --format-version 1 \
+            | jq -r '.packages[] | select(.manifest_path | contains("/kn-core/crates/")) | "-p", .name')
+          cargo nextest run --locked --no-tests=pass --run-ignored default --no-fail-fast "${packages[@]}" 2>&1 \
+            | tee diagnostic-artifacts/tests.log
+      - uses: ./.github/actions/test-services-stop
+        if: always()
+        timeout-minutes: 2
+        with:
+          postgres-id: ${{ steps.services.outputs.postgres-id }}
+          nats-id: ${{ steps.services.outputs.nats-id }}
+      - name: Collect reviewable patch
+        if: always()
+        timeout-minutes: 2
+        run: scripts/kn-core-diagnostic-patch.sh diagnostic-artifacts
+      - uses: actions/upload-artifact@v7
+        if: always()
+        timeout-minutes: 5
+        with:
+          name: postgres-diagnostics-${{ inputs.source_commit }}
+          path: diagnostic-artifacts/
+          retention-days: 7

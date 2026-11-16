@@ -9,10 +9,10 @@ name: acceptance
 # a required check, so a gate list whose counts drift from the suites cannot merge; it passes when
 # no path under acceptance/ changed. Every job and step has a timeout.
 
+# Called by ci.yml when acceptance/ changes (spec ops/monorepo D7): its Quality Gate is one of
+# ci / Quality Gate's needs, so there is no separate required check.
 on:
-  pull_request:
-  push:
-    branches: [main]
+  workflow_call:
 
 permissions:
   contents: read

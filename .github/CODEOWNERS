@@ -19,3 +19,169 @@
 /compose/test-ca-bundle.test-only.pem @cklinker
 # spec p4/15: the module fixture's certificates decide what the Phase 4 test stacks' outbound TLS accepts
 /acceptance/modules/support/certs/ @cklinker
+# spec rule 10: Security paths need a human review and are never auto-merged (kn-dev CLAUDE.md, rule 10).
+/kn-core/crates/core-authz/ @cklinker
+# spec rule 10: kn-core security path (rule 10)
+/kn-core/crates/core-modules/ @cklinker
+# spec rule 10: kn-core security path (rule 10)
+/kn-core/crates/core-wasm/ @cklinker
+# spec rule 10: kn-core security path (rule 10)
+/kn-core/crates/kn-core/src/module_signing.rs @cklinker
+# spec rule 10: kn-core security path (rule 10)
+/kn-core/crates/kn-core/src/module_signing/ @cklinker
+# spec rule 10: kn-core security path (rule 10)
+/kn-core/crates/kn-core/src/protection/module_keys.rs @cklinker
+# spec rule 10: kn-core security path (rule 10)
+/kn-core/crates/core-metadata/src/actor.rs @cklinker
+# spec rule 10: kn-core security path (rule 10)
+/kn-core/crates/core-identity-data/src/signin.rs @cklinker
+# spec rule 10: kn-core security path (rule 10)
+/kn-core/crates/core-identity-data/src/users.rs @cklinker
+# spec rule 10: kn-core security path (rule 10)
+/kn-core/crates/core-identity-data/src/pats.rs @cklinker
+# spec rule 10: kn-core security path (rule 10)
+/kn-core/crates/core-settings/src/authz.rs @cklinker
+# spec rule 10: kn-core security path (rule 10)
+/kn-core/crates/core-settings/src/api.rs @cklinker
+# spec rule 10: kn-core security path (rule 10)
+/kn-core/crates/core-vault/ @cklinker
+# spec rule 10: kn-core security path (rule 10)
+/kn-core/crates/core-protection/src/vault.rs @cklinker
+# spec rule 10: kn-core security path (rule 10)
+/kn-core/crates/kn-core/src/vault/ @cklinker
+# spec rule 10: kn-core security path (rule 10)
+/kn-core/crates/core-flows/src/webhooks.rs @cklinker
+# spec rule 10: kn-core security path (rule 10)
+/kn-core/crates/core-flows/src/webhooks/ @cklinker
+# spec rule 10: kn-core security path (rule 10)
+/kn-core/crates/core-flow-runs/src/webhook.rs @cklinker
+# spec rule 10: kn-core security path (rule 10)
+/kn-core/crates/kn-core/src/webhooks.rs @cklinker
+# spec rule 10: kn-core security path (rule 10)
+/kn-core/crates/kn-core/src/webhooks/ @cklinker
+# spec rule 10: kn-core security path (rule 10)
+/kn-core/crates/core-config-git/ @cklinker
+# spec rule 10: kn-core security path (rule 10)
+/kn-core/crates/kn-core/src/config_git/transport.rs @cklinker
+# spec rule 10: kn-core security path (rule 10)
+/kn-core/crates/core-metadata/src/pipeline.rs @cklinker
+# spec rule 10: kn-core security path (rule 10)
+/kn-core/crates/kn-core/src/record_tools.rs @cklinker
+# spec rule 10: kn-core security path (rule 10)
+/kn-core/crates/kn-core/src/record_tools/ @cklinker
+# spec rule 10: kn-core security path (rule 10)
+/kn-core/crates/kn-core/src/edge/internal.rs @cklinker
+# spec rule 10: kn-core security path (rule 10)
+/kn-core/crates/kn-core/src/internal.rs @cklinker
+# spec rule 10: kn-core security path (rule 10)
+/kn-core/crates/kn-core/src/internal/ @cklinker
+# spec rule 10: kn-core security path (rule 10)
+/kn-core/crates/kn-core/src/module_routes.rs @cklinker
+# spec rule 10: kn-core security path (rule 10)
+/kn-core/crates/kn-core/src/module_routes/ @cklinker
+# spec rule 10: kn-core security path (rule 10)
+/kn-core/crates/core-api/src/ui_manifest.rs @cklinker
+# spec rule 10: kn-core security path (rule 10)
+/kn-core/crates/kn-core/src/extensions.rs @cklinker
+# spec rule 10: kn-core security path (rule 10)
+/kn-core/crates/kn-core/src/extensions/ @cklinker
+# spec rule 10: kn-core security path (rule 10)
+/kn-core/crates/core-metadata/src/extensions.rs @cklinker
+# spec rule 10: kn-core security path (rule 10)
+/kn-core/crates/core-modules/src/contributors/wasm.rs @cklinker
+# spec rule 10: kn-core security path (rule 10)
+/kn-core/crates/core-wasm/engine/ @cklinker
+# spec rule 10: kn-core security path (rule 10)
+/kn-core/crates/core-metadata/src/writable_by.rs @cklinker
+# spec rule 10: kn-core security path (rule 10)
+/kn-core/crates/core-settings/src/validators.rs @cklinker
+# spec rule 10: kn-sdk-rust security path (rule 10)
+/kn-sdk-rust/crates/kn-service/src/assertion.rs @cklinker
+# spec rule 10: kn-sdk-rust security path (rule 10)
+/kn-sdk-rust/crates/kn-service/src/internal.rs @cklinker
+# spec rule 10: kn-config's lib.rs parses the key material: KN_ASSERTION_PUBLIC_KEYS and KN_INTERNAL_TOKEN.
+/kn-sdk-rust/crates/kn-config/src/lib.rs @cklinker
+# spec p1/09b: kn-revocation is on the edge's authorization path: the marker grammar, the writer's TTL rule and the view that refuses revoked tokens (spec p1/09b, spec p1/10).
+/kn-sdk-rust/crates/kn-revocation/ @cklinker
+# spec p3/05: kn-egress decides which outbound destinations a tenant can reach (spec p3/05 C18).
+/kn-sdk-rust/crates/kn-egress/ @cklinker
+# spec p4/10: kn-jose signs and verifies the platform's module calls and core's principal grant requests; kn-module (kn-dev spec p4/10) verifies calls in a module (kn-dev spec p4/02).
+/kn-sdk-rust/crates/kn-jose/ @cklinker
+# spec rule 10: kn-sdk-rust security path (rule 10)
+/kn-sdk-rust/crates/kn-module/ @cklinker
+# spec p4/06: kn-routes holds the route table's rules and a module's route checks: what the edge may serve for a module and where it forwards it (kn-dev spec p4/06 C1, C3, C4, C9).
+/kn-sdk-rust/crates/kn-routes/ @cklinker
+# spec p4/11: kn-js-engine is the JavaScript engine kn-core vendors and runs for every tenant's modules, and the script is its build: the engine's digest is committed and CI holds the build to it (kn-dev spec p4/11 -> JavaScript, prov
+/kn-sdk-rust/crates/kn-js-engine/ @cklinker
+# spec rule 10: kn-sdk-rust security path (rule 10)
+/kn-sdk-rust/scripts/build-wasm-guests.sh @cklinker
+# spec p1/09a: all of kn-identity (rule 10)
+/kn-identity/ @cklinker
+# spec p1/10: all of kn-edge (rule 10)
+/kn-edge/ @cklinker
+# spec p3/05: all of kn-notify (rule 10)
+/kn-notify/ @cklinker
+# spec p4/11: Security paths need a human review (kn-dev CLAUDE.md, rule 10; kn-dev spec p4/11 → Security paths).
+/kn-protocol/wit/ @cklinker
+# spec p1/11: Security paths need Craig's review and are never auto-merged (kn-dev CLAUDE.md, rule 10; spec p1/11 Q6): the HTTP client every token passes through, the module UI SDK (spec p4/08 C19: `@kn/mfe-vite` decides what a bundle
+/kn-sdk-web/packages/sdk/src/http/ @cklinker
+# spec rule 10: kn-sdk-web security path (rule 10)
+/kn-sdk-web/packages/mfe-vite/ @cklinker
+# spec rule 10: kn-sdk-web security path (rule 10)
+/kn-sdk-web/packages/shell-api/ @cklinker
+# spec p4/12: The browser's host check of a module route's redirect answer (kn-dev spec p4/12 C20, C30).
+/kn-sdk-web/packages/blocks/src/module-route-button/ @cklinker
+# spec p1/11: kn-sdk-web's dependency manifests
+/kn-sdk-web/**/package.json @cklinker
+# spec p1/11: the one lock of every package's runtime dependencies
+/pnpm-lock.yaml @cklinker
+# spec p1/11: Security paths need Craig's review and are never auto-merged (kn-dev CLAUDE.md, rule 10; spec p1/11 Q6): sign-in, tokens and boot; the realtime socket, which carries the access token (spec p2/02; Craig, 2026-11-02); what
+/kn-shell/src/auth/ @cklinker
+# spec rule 10: kn-shell security path (rule 10)
+/kn-shell/src/boot/ @cklinker
+# spec rule 10: kn-shell security path (rule 10)
+/kn-shell/src/realtime/ @cklinker
+# spec rule 10: kn-shell security path (rule 10)
+/kn-shell/index.html @cklinker
+# spec rule 10: kn-shell security path (rule 10)
+/kn-shell/docker/entrypoint.sh @cklinker
+# spec rule 10: kn-shell security path (rule 10)
+/kn-shell/nginx.conf @cklinker
+# spec rule 10: kn-shell security path (rule 10)
+/kn-shell/package.json @cklinker
+# spec rule 10: kn-shell security path (rule 10)
+/kn-shell/mfe/*/package.json @cklinker
+# spec rule 10: kn-shell security path (rule 10)
+/kn-shell/src/pages/viewBlocks.ts @cklinker
+# spec rule 10: kn-shell security path (rule 10)
+/kn-shell/src/router/recordActions.tsx @cklinker
+# spec rule 10: kn-shell security path (rule 10)
+/kn-shell/src/views/moduleBlocks.tsx @cklinker
+# spec rule 10: kn-shell security path (rule 10)
+/kn-shell/scripts/module-scope.mjs @cklinker
+# spec p5/19: Security paths need Craig's review and are never auto-merged (kn-dev CLAUDE.md, rule 10; spec p5/19): sign-in and tokens, the credential store, self-update, the HTTP client and the one command that sends a session's toke
+/kn-cli/src/auth/ @cklinker
+# spec rule 10: kn-cli security path (rule 10)
+/kn-cli/src/credentials/ @cklinker
+# spec rule 10: kn-cli security path (rule 10)
+/kn-cli/src/update/ @cklinker
+# spec rule 10: kn-cli security path (rule 10)
+/kn-cli/src/http/ @cklinker
+# spec rule 10: kn-cli security path (rule 10)
+/kn-cli/src/commands/api.ts @cklinker
+# spec rule 10: kn-cli security path (rule 10)
+/kn-cli/docker/entrypoint.sh @cklinker
+# spec rule 10: kn-cli security path (rule 10)
+/kn-cli/nginx.conf @cklinker
+# spec rule 10: kn-cli security path (rule 10)
+/kn-cli/install.sh @cklinker
+# spec rule 10: kn-cli security path (rule 10)
+/kn-cli/Dockerfile @cklinker
+# spec rule 10: kn-cli security path (rule 10)
+/kn-cli/scripts/ @cklinker
+# spec rule 10: kn-cli security path (rule 10)
+/kn-cli/package.json @cklinker
+# spec ops/monorepo: the root manifest: its packageManager and scripts run in every TypeScript job
+/package.json @cklinker
+# spec ops/monorepo: onlyBuiltDependencies decides which install scripts run
+/pnpm-workspace.yaml @cklinker

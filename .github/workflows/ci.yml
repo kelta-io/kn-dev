@@ -1,0 +1,1056 @@
+# The platform's one CI (spec ops/monorepo D7). Its `ci / Quality Gate` is the one required check.
+# `Changes` computes the affected set (scripts/affected.py, monorepo/affects.toml); every other job
+# runs only for what it affects. A skipped job passes the gate; a failed or cancelled one fails it.
+# Every job and step has a timeout (R11). Every job narrows its token to `contents: read` except
+# `Images` (packages: write).
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  merge_group:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}-${{ github.event_name == 'push' && github.sha || 'pr' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  # Smaller objects and test binaries: the 30 GiB work dir and the cache are the binding limits.
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+  SQLX_OFFLINE: "true"
+  # Test services, pinned by digest: PostgreSQL 15.19, PgBouncer 1.26.1, NATS 2.11.9 (as rust-ci.yml).
+  # Docker Hub images come through the registry mirror in the repository variable
+  # KN_CI_DOCKERHUB_MIRROR (a pull-through cache, `<host>/<project>`) when it is set.
+  POSTGRES_IMAGE: ${{ vars.KN_CI_DOCKERHUB_MIRROR || 'docker.io' }}/library/postgres:15@sha256:baa22e6286bf832cb147b8bb5aa9d8bc999846d69c21d11bf63f58fbeed1fa48
+  PGBOUNCER_IMAGE: ${{ vars.KN_CI_DOCKERHUB_MIRROR || 'docker.io' }}/edoburu/pgbouncer@sha256:8638aa563607256d3c7440437534195f1066a92b68015d89ae9d6b935b444a6d
+  NATS_IMAGE: ${{ vars.KN_CI_DOCKERHUB_MIRROR || 'docker.io' }}/library/nats:2.11.9-alpine@sha256:777787bbb4c7c4083ec2213b0b8b14151617610a3e0d85776bd995cd46599c73
+  YQ_IMAGE: ${{ vars.KN_CI_DOCKERHUB_MIRROR || 'docker.io' }}/mikefarah/yq:4.54.1@sha256:4b3d9475d65571d28cbb19544d3820ec2945e4c8b2f18279394282b8dc3a592e
+  ACTIONLINT_IMAGE: ${{ vars.KN_CI_DOCKERHUB_MIRROR || 'docker.io' }}/rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
+  PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f
+  # Images are pushed as :<commit> from kn-dev's main; any other repository (the rehearsal) pushes
+  # under a `rehearsal-` tag prefix.
+  IMAGE_TAG_PREFIX: ${{ github.repository == 'kelta-io/kn-dev' && '' || 'rehearsal-' }}
+
+jobs:
+  changes:
+    name: Changes
+    runs-on: kelta-small
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      everything: ${{ steps.affected.outputs.everything }}
+      rust: ${{ steps.affected.outputs.rust }}
+      rust_packages: ${{ steps.affected.outputs.rust_packages }}
+      rust_matrix: ${{ steps.affected.outputs.rust_matrix }}
+      rust_tests: ${{ steps.affected.outputs.rust_tests }}
+      rust_test_packages: ${{ steps.affected.outputs.rust_test_packages }}
+      run_rust_lint: ${{ steps.affected.outputs.run_rust_lint }}
+      run_typescript: ${{ steps.affected.outputs.run_typescript }}
+      run_browser: ${{ steps.affected.outputs.run_browser }}
+      key_rust_lint: ${{ steps.affected.outputs.key_rust_lint }}
+      key_typescript: ${{ steps.affected.outputs.key_typescript }}
+      key_browser: ${{ steps.affected.outputs.key_browser }}
+      pnpm: ${{ steps.affected.outputs.pnpm }}
+      pnpm_filters: ${{ steps.affected.outputs.pnpm_filters }}
+      browser: ${{ steps.affected.outputs.browser }}
+      browser_filters: ${{ steps.affected.outputs.browser_filters }}
+      protocol: ${{ steps.affected.outputs.job_protocol }}
+      acceptance: ${{ steps.affected.outputs.job_acceptance }}
+      tooling: ${{ steps.affected.outputs.job_tooling }}
+      sdk: ${{ steps.affected.outputs.job_sdk }}
+      stand_in: ${{ steps.affected.outputs.job_stand_in }}
+      clock: ${{ steps.affected.outputs.job_clock }}
+      wasm_guests: ${{ steps.affected.outputs.job_wasm_guests }}
+      images_matrix: ${{ steps.affected.outputs.images_matrix }}
+      images: ${{ steps.affected.outputs.images }}
+      images_kept: ${{ steps.affected.outputs.images_kept }}
+      lock_changed: ${{ steps.lock.outputs.changed }}
+    steps:
+      # The whole history for the affected set's merge base, without old blobs: the diff and the
+      # input keys read trees and HEAD's files only.
+      - uses: actions/checkout@v7
+        timeout-minutes: 10
+        with:
+          fetch-depth: 0
+          filter: blob:none
+      # scripts/*.py read TOML with tomllib (Python 3.11+); the runner image's python3 is older.
+      - uses: actions/setup-python@v6
+        timeout-minutes: 3
+        with:
+          python-version: "3.12"
+      - id: keys
+        name: Each unit's input key (D7.6)
+        if: github.event_name == 'push'
+        timeout-minutes: 2
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+        run: |
+          set -euo pipefail
+          python3 scripts/affected.py --base "${BASE:-}" --markers --json 2> /dev/null \
+            | jq -r '(.rust_matrix | fromjson | .include[].key), .key_rust_lint, .key_typescript, .key_browser | select(. != "")' \
+            > "$RUNNER_TEMP/keys.txt"
+      # A main push may skip a unit that passed at the same inputs, in any run of this repository:
+      # a marker artifact `ci-pass-<key>` that a run of a branch of this repository uploaded (a
+      # fork's run cannot vouch for main). Pull requests always run what they affect.
+      - id: passed
+        name: Pass markers (D7.6)
+        if: github.event_name == 'push'
+        timeout-minutes: 3
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO_ID: ${{ github.repository_id }}
+        run: |
+          set -euo pipefail
+          : > "$RUNNER_TEMP/passed.txt"
+          while read -r key; do
+            found=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=ci-pass-$key&per_page=10" \
+              --jq "[.artifacts[] | select(.expired == false and .workflow_run.head_repository_id == $REPO_ID)] | length")
+            if [ "$found" != "0" ]; then echo "$key" >> "$RUNNER_TEMP/passed.txt"; fi
+          done < "$RUNNER_TEMP/keys.txt"
+          echo "$(wc -l < "$RUNNER_TEMP/passed.txt") of $(wc -l < "$RUNNER_TEMP/keys.txt") units passed at these inputs." | tee -a "$GITHUB_STEP_SUMMARY"
+      - id: affected
+        name: Affected set
+        timeout-minutes: 2
+        env:
+          # A PR: its base. A main push: the previous main commit. Dispatch: everything.
+          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+          PASSED: ${{ steps.passed.outcome == 'success' && format('{0}/passed.txt', runner.temp) || '' }}
+        run: |
+          set -euo pipefail
+          args=(--base "${BASE:-}" --github-output "$GITHUB_OUTPUT" --json --markers)
+          [ -z "$PASSED" ] || args+=(--passed "$PASSED")
+          python3 scripts/affected.py "${args[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
+      - id: lock
+        name: Did a manifest or lock change
+        timeout-minutes: 1
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+        run: |
+          set -euo pipefail
+          if [ -z "${BASE:-}" ] || ! git cat-file -e "${BASE}^{commit}" 2>/dev/null; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          if git diff --name-only "$(git merge-base "$BASE" HEAD)" HEAD \
+               | grep -Eq '(^|/)(Cargo\.(toml|lock)|package\.json|pnpm-lock\.yaml)$'; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  guards:
+    name: Guards
+    runs-on: kelta-small
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        timeout-minutes: 5
+      # scripts/*.py read TOML with tomllib (Python 3.11+); the runner image's python3 is older.
+      - uses: actions/setup-python@v6
+        timeout-minutes: 3
+        with:
+          python-version: "3.12"
+      - name: No self-registration (spec p1/01, C5)
+        timeout-minutes: 2
+        run: |
+          set -euo pipefail
+          pattern='#\[ctor|linkme|inventory::submit!|distributed_slice'
+          if git grep -nE "$pattern" -- '*.rs' '*Cargo.toml' ':!spikes'; then
+            echo "::error::Self-registration found. Wire services explicitly in main() (CLAUDE.md, rule 6)."
+            exit 1
+          fi
+      - name: Tenant SQL stays in kn-db (spec p1/02, C6)
+        timeout-minutes: 2
+        run: |
+          set -euo pipefail
+          pattern='AssertSqlSafe|set_config|app\.current_tenant_id|set[[:space:]]+(local[[:space:]]+)?role'
+          if git grep -niE -- "$pattern" -- '*.rs' ':!kn-sdk-rust/crates/kn-db' ':!spikes' ':!gate0'; then
+            echo "::error::Tenant binding or raw SQL outside kn-sdk-rust/crates/kn-db. Use kn_db's TenantTx/PlatformTx (CLAUDE.md, rule 4)."
+            exit 1
+          fi
+      - name: One source per file (T6)
+        timeout-minutes: 2
+        run: |
+          set -euo pipefail
+          bad=0
+          if git ls-files | grep -E '(^|/)scripts/vendor-[^/]*\.sh$|(^|/)SOURCE$' | grep -v '^spikes/'; then
+            echo "::error::A vendor script or SOURCE file: read kn-protocol in place (spec ops/monorepo D6)."; bad=1
+          fi
+          if git grep -nE 'git\+ssh://[^"]*kelta-io|github\.com[:/]kelta-io/kn-(sdk-web|protocol)' -- '*package.json'; then
+            echo "::error::A kelta-io git dependency in a package.json: use workspace:* (D5)."; bad=1
+          fi
+          if git grep -nE 'type=ssh' -- '*Dockerfile' '*Dockerfile.*'; then
+            echo "::error::An SSH mount in a Dockerfile: every platform input is in the tree (D10)."; bad=1
+          fi
+          exit $bad
+      - name: kn-core's vendored JS engine is the SDK's build (spec p4/11)
+        timeout-minutes: 1
+        run: |
+          set -euo pipefail
+          # The Wasm guests job proves kn-sdk-rust/crates/kn-js-engine builds to its committed digest;
+          # every vendored copy must be that build.
+          built=$(tr -d '[:space:]' < kn-sdk-rust/crates/kn-js-engine/kn-js-engine.wasm.sha256)
+          bad=0
+          for dir in kn-core/crates/core-wasm/engine kn-sdk-web/packages/extension/engine; do
+            pinned=$(tr -d '[:space:]' < "$dir/kn-js-engine.wasm.sha256")
+            actual=$(sha256sum "$dir/kn-js-engine.wasm" | cut -c1-64)
+            if [ "$actual" != "$pinned" ] || [ "$actual" != "$built" ]; then
+              echo "::error::$dir/kn-js-engine.wasm is $actual, pinned $pinned; kn-sdk-rust builds $built (kn-sdk-rust/crates/kn-js-engine/BUILD.md)."
+              bad=1
+            fi
+          done
+          exit $bad
+      - name: Symlink rule (D6)
+        timeout-minutes: 2
+        run: python3 scripts/symlinks.py --check
+      - name: CODEOWNERS is generated and every path matches (D11, T15)
+        timeout-minutes: 2
+        run: python3 scripts/codeowners.py --check
+      - name: GitHub reports no CODEOWNERS error
+        timeout-minutes: 2
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REF: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          errors=$(gh api "repos/${GITHUB_REPOSITORY}/codeowners/errors?ref=$REF" --jq '.errors')
+          if [ "$errors" != "[]" ]; then
+            echo "::error::CODEOWNERS errors: $errors"
+            exit 1
+          fi
+      # The runner's Docker daemon cannot see the checkout: .github is streamed into each container.
+      - name: actionlint
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          cid=$(docker create -w / "$ACTIONLINT_IMAGE" -color -config-file .github/actionlint.yaml .github/workflows/*.yml)
+          trap 'docker rm -f "$cid" > /dev/null' EXIT
+          tar -c .github | docker cp - "$cid:/"
+          docker start -a "$cid"
+      - name: Every job and run step has timeout-minutes (R11)
+        timeout-minutes: 3
+        run: |
+          set -euo pipefail
+          cid=$(docker create -w / --entrypoint sh "$YQ_IMAGE" -c '
+            for f in .github/workflows/*.yml; do
+              F="$f" yq ".jobs | to_entries[] | select(.value.uses == null and .value[\"timeout-minutes\"] == null) | strenv(F) + \": job \" + .key" "$f"
+              F="$f" yq ".jobs | to_entries[] | .key as \$job | .value.steps[]? | select(.run != null and .[\"timeout-minutes\"] == null) | strenv(F) + \": \" + \$job + \" step \" + (.name // .id // .run)" "$f"
+            done')
+          trap 'docker rm -f "$cid" > /dev/null' EXIT
+          tar -c .github | docker cp - "$cid:/"
+          missing=$(docker start -a "$cid")
+          if [ -n "$missing" ]; then
+            printf '::error::without timeout-minutes: %s\n' "$missing"
+            exit 1
+          fi
+      - name: Tooling unit tests
+        timeout-minutes: 3
+        run: python3 -m unittest scripts/test_affected.py scripts/test_codeowners.py scripts/test_symlinks.py
+
+  # Lint and the test build start once Guards pass; the test shards start once both are green, so a
+  # format, clippy or guard failure costs no test runner.
+  rust-lint:
+    name: Rust lint
+    needs: [changes, guards]
+    if: needs.changes.outputs.run_rust_lint == 'true'
+    runs-on: kelta-large
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+        timeout-minutes: 5
+      - uses: ./.github/actions/rust-setup
+        timeout-minutes: 10
+        with:
+          sccache-key-id: ${{ secrets.KN_SCCACHE_ACCESS_KEY_ID }}
+          sccache-secret: ${{ secrets.KN_SCCACHE_SECRET_ACCESS_KEY }}
+          sccache-endpoint: ${{ vars.KN_CI_SCCACHE_ENDPOINT }}
+      - name: Format
+        timeout-minutes: 5
+        run: cargo fmt --all --check
+      - name: Clippy (affected packages)
+        timeout-minutes: 30
+        env:
+          PACKAGES: ${{ needs.changes.outputs.rust_packages }}
+        run: |
+          # PACKAGES is a list of `-p <name>` arguments, split on purpose.
+          # shellcheck disable=SC2086
+          cargo clippy --locked --all-targets $PACKAGES -- -D warnings
+      - name: cargo-deny
+        if: needs.changes.outputs.lock_changed == 'true'
+        timeout-minutes: 5
+        run: cargo deny check
+      - name: sccache stats
+        if: always() && env.RUSTC_WRAPPER == 'sccache'
+        timeout-minutes: 1
+        run: sccache --show-stats | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: ./.github/actions/pass-marker
+        timeout-minutes: 2
+        with:
+          key: ${{ needs.changes.outputs.key_rust_lint }}
+
+  # Compile once, test many: one nextest archive of every package a shard tests, built here and
+  # run by each shard with no compile step (trybuild's compile-fail cases still compile their
+  # case). Doc tests are not in the archive; Rust doc tests builds them beside.
+  rust-build:
+    name: Rust build
+    needs: [changes, guards]
+    if: needs.changes.outputs.rust_tests == 'true'
+    runs-on: kelta-large
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v7
+        timeout-minutes: 5
+      - uses: ./.github/actions/rust-setup
+        timeout-minutes: 10
+        with:
+          tools: cargo-nextest
+          sccache-key-id: ${{ secrets.KN_SCCACHE_ACCESS_KEY_ID }}
+          sccache-secret: ${{ secrets.KN_SCCACHE_SECRET_ACCESS_KEY }}
+          sccache-endpoint: ${{ vars.KN_CI_SCCACHE_ENDPOINT }}
+      - name: Test archive
+        timeout-minutes: 40
+        env:
+          PACKAGES: ${{ needs.changes.outputs.rust_test_packages }}
+        run: |
+          set -euo pipefail
+          # PACKAGES is a list of `-p <name>` arguments, split on purpose.
+          # shellcheck disable=SC2086
+          cargo nextest archive --locked $PACKAGES --archive-file "$RUNNER_TEMP/nextest.tar.zst"
+          du -h "$RUNNER_TEMP/nextest.tar.zst" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        timeout-minutes: 10
+        with:
+          name: nextest-archive
+          path: ${{ runner.temp }}/nextest.tar.zst
+          retention-days: 1
+          # zstd already.
+          compression-level: 0
+          if-no-files-found: error
+      - name: sccache stats
+        if: always() && env.RUSTC_WRAPPER == 'sccache'
+        timeout-minutes: 1
+        run: sccache --show-stats | tee -a "$GITHUB_STEP_SUMMARY"
+
+  rust-doc:
+    name: Rust doc tests
+    needs: [changes, guards]
+    if: needs.changes.outputs.rust_tests == 'true'
+    runs-on: kelta-large
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+        timeout-minutes: 5
+      - uses: ./.github/actions/rust-setup
+        timeout-minutes: 10
+        with:
+          tools: cargo-nextest
+          sccache-key-id: ${{ secrets.KN_SCCACHE_ACCESS_KEY_ID }}
+          sccache-secret: ${{ secrets.KN_SCCACHE_SECRET_ACCESS_KEY }}
+          sccache-endpoint: ${{ vars.KN_CI_SCCACHE_ENDPOINT }}
+      - name: Doc tests
+        timeout-minutes: 30
+        env:
+          PACKAGES: ${{ needs.changes.outputs.rust_test_packages }}
+        run: |
+          # PACKAGES is a list of `-p <name>` arguments, split on purpose.
+          # shellcheck disable=SC2086
+          cargo test --doc --locked $PACKAGES
+      - name: sccache stats
+        if: always() && env.RUSTC_WRAPPER == 'sccache'
+        timeout-minutes: 1
+        run: sccache --show-stats | tee -a "$GITHUB_STEP_SUMMARY"
+
+  rust-tests:
+    name: Rust tests (${{ matrix.name }})
+    needs: [changes, rust-build, rust-lint]
+    if: >-
+      !cancelled() && needs.rust-build.result == 'success'
+      && (needs.rust-lint.result == 'success' || needs.rust-lint.result == 'skipped')
+    # kn-core's fixtures (NATS JetStream, the template database) time out on a medium runner.
+    runs-on: kelta-large
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.changes.outputs.rust_matrix) }}
+    steps:
+      - uses: actions/checkout@v7
+        timeout-minutes: 5
+      - uses: ./.github/actions/rust-setup
+        timeout-minutes: 10
+        with:
+          tools: cargo-nextest
+          sccache-key-id: ${{ secrets.KN_SCCACHE_ACCESS_KEY_ID }}
+          sccache-secret: ${{ secrets.KN_SCCACHE_SECRET_ACCESS_KEY }}
+          sccache-endpoint: ${{ vars.KN_CI_SCCACHE_ENDPOINT }}
+      - uses: actions/download-artifact@v7
+        timeout-minutes: 10
+        with:
+          name: nextest-archive
+          path: ${{ runner.temp }}
+      # trybuild's compile-fail cases run cargo offline: the sources must be on the runner.
+      - name: Dependency sources (trybuild)
+        if: matrix.fetch_sources
+        timeout-minutes: 10
+        run: cargo fetch --locked
+      # Extracted into the checkout, so target/ sits where the build put it: env!() paths the
+      # build compiled in (CARGO_BIN_EXE_*, CARGO_MANIFEST_DIR) hold on every runner.
+      - name: Fast tests
+        if: matrix.fast_profile != ''
+        timeout-minutes: 30
+        env:
+          CI: "true"
+          FILTER: ${{ matrix.filter }}
+          PROFILE: ${{ matrix.fast_profile }}
+        run: |
+          cargo nextest run --archive-file "$RUNNER_TEMP/nextest.tar.zst" --workspace-remap . \
+            --extract-to . --extract-overwrite --no-tests=pass --profile "$PROFILE" -E "$FILTER"
+      - id: services
+        uses: ./.github/actions/test-services
+        timeout-minutes: 5
+        with:
+          postgres: ${{ matrix.postgres }}
+          nats: ${{ matrix.nats }}
+      - name: Tests
+        timeout-minutes: 45
+        env:
+          CI: "true"
+          FILTER: ${{ matrix.filter }}
+          PARTITION: ${{ matrix.partition }}
+        run: |
+          set -euo pipefail
+          args=(--archive-file "$RUNNER_TEMP/nextest.tar.zst" --workspace-remap . --extract-to . --extract-overwrite
+                --profile ci --no-tests=pass --no-fail-fast -E "$FILTER")
+          [ -z "$PARTITION" ] || args+=(--partition "$PARTITION")
+          cargo nextest run "${args[@]}"
+      - uses: ./.github/actions/test-services-stop
+        if: always()
+        timeout-minutes: 2
+        with:
+          postgres-id: ${{ steps.services.outputs.postgres-id }}
+          nats-id: ${{ steps.services.outputs.nats-id }}
+      - uses: ./.github/actions/pass-marker
+        timeout-minutes: 2
+        with:
+          key: ${{ matrix.key }}
+
+  sdk-semver:
+    name: SDK semver
+    needs: changes
+    if: needs.changes.outputs.sdk == 'true'
+    runs-on: kelta-large
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        timeout-minutes: 5
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/rust-setup
+        timeout-minutes: 10
+        with:
+          tools: cargo-semver-checks
+      - name: Against the last SDK release
+        timeout-minutes: 25
+        run: |
+          set -euo pipefail
+          # sdk-rust/v* from the first SDK release out of the monorepo (D9); before it, the
+          # imported kn-sdk-rust/v* tags, whose tree is a workspace of its own under kn-sdk-rust/.
+          tag=$(git tag --list 'sdk-rust/v*' --sort=-v:refname | head -1)
+          root=.
+          if [ -z "$tag" ]; then
+            tag=$(git tag --list 'kn-sdk-rust/v*' --sort=-v:refname | head -1)
+            root=kn-sdk-rust
+          fi
+          [ -n "$tag" ] || { echo "No SDK release yet."; exit 0; }
+          base=$(mktemp -d)
+          git worktree add -q --detach "$base" "$tag"
+          mapfile -t crates < <(for d in kn-sdk-rust/crates/*/; do
+            [ -f "$d/Cargo.toml" ] && [ -f "$base/$root/${d#kn-sdk-rust/}Cargo.toml" ] \
+              && sed -n 's/^name = "\(.*\)"/\1/p' "$d/Cargo.toml" | head -1
+          done)
+          args=()
+          for c in "${crates[@]}"; do args+=(--package "$c"); done
+          # cargo-semver-checks finds each package by walking the tree; the spikes are not
+          # workspace members but reuse SDK crate names (kn-db, kn-outbox).
+          rm -rf spikes
+          echo "Comparing ${crates[*]} with $tag"
+          cargo semver-checks check-release --baseline-root "$base/$root" "${args[@]}"
+
+  typescript:
+    name: TypeScript
+    needs: [changes, guards]
+    if: needs.changes.outputs.run_typescript == 'true'
+    runs-on: kelta-medium
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+        timeout-minutes: 5
+      - uses: actions/setup-node@v7
+        timeout-minutes: 5
+        with:
+          node-version-file: .node-version
+      - name: Enable pnpm (packageManager)
+        timeout-minutes: 3
+        run: corepack enable && pnpm --version
+      - name: Install
+        timeout-minutes: 10
+        run: pnpm install --frozen-lockfile
+      - name: Biome (lint and format)
+        timeout-minutes: 5
+        run: pnpm exec biome ci .
+      - name: Typecheck
+        timeout-minutes: 10
+        env:
+          FILTERS: ${{ needs.changes.outputs.pnpm_filters }}
+        run: |
+          # FILTERS is a list of `--filter` arguments, split on purpose.
+          # shellcheck disable=SC2086
+          pnpm -r $FILTERS --if-present run typecheck
+      - name: Tests
+        timeout-minutes: 20
+        env:
+          CI: "true"
+          FILTERS: ${{ needs.changes.outputs.pnpm_filters }}
+        run: |
+          # FILTERS is a list of `--filter` arguments, split on purpose.
+          # shellcheck disable=SC2086
+          pnpm -r $FILTERS --if-present run test
+      - name: Build
+        timeout-minutes: 15
+        env:
+          FILTERS: ${{ needs.changes.outputs.pnpm_filters }}
+        run: |
+          # FILTERS is a list of `--filter` arguments, split on purpose.
+          # shellcheck disable=SC2086
+          pnpm -r $FILTERS --if-present run build
+      - name: Pages link by route name (spec p1/11, Router)
+        timeout-minutes: 2
+        run: |
+          set -euo pipefail
+          pattern="(navigate\\([[:space:]]*|(^|[^[:alnum:]_])(to|href)=\\{?[[:space:]]*)[\"'\`]/"
+          if grep -rnE --include='*.ts' --include='*.tsx' --exclude='*.test.ts' --exclude='*.test.tsx' \
+               --exclude='*.spec.ts' --exclude='*.spec.tsx' -- "$pattern" kn-shell/src kn-shell/mfe/setup/src; then
+            echo "::error::A path literal in page code. Link by route name (spec p1/11, Router → Links)."
+            exit 1
+          fi
+      - name: Audit runtime dependencies
+        if: needs.changes.outputs.lock_changed == 'true'
+        timeout-minutes: 5
+        run: pnpm audit --prod --audit-level high
+      - uses: ./.github/actions/pass-marker
+        timeout-minutes: 2
+        with:
+          key: ${{ needs.changes.outputs.key_typescript }}
+
+  protocol:
+    name: protocol
+    needs: changes
+    if: needs.changes.outputs.protocol == 'true'
+    runs-on: kelta-small
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        timeout-minutes: 5
+      - uses: actions/setup-node@v7
+        timeout-minutes: 5
+        with:
+          node-version-file: .node-version
+      # validate.mjs compares each changed module with main's (spec p4/01 C21).
+      - name: Fetch main
+        timeout-minutes: 2
+        run: git fetch --no-tags --depth=1 origin +refs/heads/main:refs/remotes/origin/main
+      - name: Install
+        timeout-minutes: 10
+        run: corepack enable && pnpm install --frozen-lockfile
+      - name: kn-protocol check
+        timeout-minutes: 10
+        run: pnpm --filter kn-protocol run check
+
+  browser:
+    name: Browser
+    needs: [changes, guards]
+    if: needs.changes.outputs.run_browser == 'true'
+    runs-on: kelta-medium
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        timeout-minutes: 5
+      - id: browser
+        name: Playwright in the pinned image
+        timeout-minutes: 40
+        env:
+          FILTERS: ${{ needs.changes.outputs.browser_filters }}
+        run: |
+          set -euo pipefail
+          id="kn-ci-browser-$(od -An -N6 -tx1 /dev/urandom | tr -d ' \n')"
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+          # The node's Docker cannot see this pod's checkout: the tree is streamed in.
+          docker create --name "$id" -w /work -e CI=true -e FILTERS="$FILTERS" \
+            --entrypoint timeout "$PLAYWRIGHT_IMAGE" -s INT -k 60 2100 \
+            bash -c 'npm install -g --silent "$(node -p "require(\"./package.json\").packageManager")" && pnpm install --frozen-lockfile && pnpm -r $FILTERS --if-present run test:browser' > /dev/null
+          tar -c --exclude=./.git --transform='s,^\.,work,S' -f - . | docker cp - "$id:/"
+          docker start -a "$id"
+      - name: Remove the browser container
+        if: always() && steps.browser.outputs.id != ''
+        timeout-minutes: 2
+        env:
+          ID: ${{ steps.browser.outputs.id }}
+        run: docker rm -f "$ID" > /dev/null 2>&1 || true
+      - uses: ./.github/actions/pass-marker
+        timeout-minutes: 2
+        with:
+          key: ${{ needs.changes.outputs.key_browser }}
+
+  wasm-guests:
+    name: Wasm guests
+    needs: changes
+    # The guests of the wasm sandbox (spec p4/11): the JavaScript engine kn-core vendors, its own
+    # workspace outside the Cargo graph, and the conformance stubs. Each is built twice, in two
+    # directories, and both builds must give one sha256, the engine's the committed one
+    # (kn-sdk-rust/crates/kn-js-engine/BUILD.md).
+    if: >-
+      needs.changes.outputs.wasm_guests == 'true'
+      || contains(format('{0} ', needs.changes.outputs.rust_packages), '-p kn-extension ')
+      || contains(format('{0} ', needs.changes.outputs.rust_packages), '-p kn-extension-stub ')
+      || contains(format('{0} ', needs.changes.outputs.rust_packages), '-p kn-extension-net ')
+    runs-on: kelta-medium
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        timeout-minutes: 5
+      # No sccache: the guests' bytes are the point.
+      - uses: ./.github/actions/rust-setup
+        timeout-minutes: 10
+        with:
+          tools: cargo-deny
+      - name: Format (the engine's workspace)
+        timeout-minutes: 5
+        run: cargo fmt --all --check --manifest-path kn-sdk-rust/crates/kn-js-engine/Cargo.toml
+      - name: Build the guests
+        timeout-minutes: 25
+        run: kn-sdk-rust/scripts/build-wasm-guests.sh all --out "$RUNNER_TEMP/first"
+      - name: Build them again, in another directory
+        timeout-minutes: 20
+        env:
+          KN_WASM_GUESTS_WORK: ${{ runner.temp }}/second-work
+          # The build tool runs on this machine and is no part of a guest: it is not built twice.
+          KN_WASM_GUESTS_HOST_TARGET: ${{ github.workspace }}/target/wasm-guests-build/host
+        run: kn-sdk-rust/scripts/build-wasm-guests.sh all --out "$RUNNER_TEMP/second"
+      - name: Two builds, one digest, the committed engine
+        timeout-minutes: 2
+        run: |
+          set -euo pipefail
+          for name in kn-extension-stub kn-extension-net kn-js-engine; do
+            first="$(cat "$RUNNER_TEMP/first/$name.wasm.sha256")"
+            second="$(cat "$RUNNER_TEMP/second/$name.wasm.sha256")"
+            echo "$name $first"
+            if [ "$first" != "$second" ]; then
+              echo "::error::$name.wasm is not reproducible: $first, then $second."
+              exit 1
+            fi
+          done
+          committed="$(cat kn-sdk-rust/crates/kn-js-engine/kn-js-engine.wasm.sha256)"
+          built="$(cat "$RUNNER_TEMP/first/kn-js-engine.wasm.sha256")"
+          if [ "$committed" != "$built" ]; then
+            echo "::error::kn-js-engine.wasm is $built, and kn-sdk-rust/crates/kn-js-engine/kn-js-engine.wasm.sha256 says $committed. Commit the new digest, and the vendored copies, with the change that moved it (kn-sdk-rust/crates/kn-js-engine/BUILD.md)."
+            exit 1
+          fi
+      - name: Clippy
+        timeout-minutes: 15
+        run: kn-sdk-rust/scripts/build-wasm-guests.sh clippy
+      - name: Tests
+        timeout-minutes: 15
+        env:
+          KN_WASM_GUESTS: ${{ runner.temp }}/first
+        run: >-
+          cargo test --release --locked -j 8
+          --manifest-path kn-sdk-rust/crates/kn-js-engine/Cargo.toml -p kn-js-engine-host
+          --target-dir target/wasm-guests-build/host
+      # The one policy (deny.toml) over the engine's whole graph: the guest and its build tool. The
+      # stubs are members of the root workspace, which Rust lint checks.
+      - name: cargo-deny
+        timeout-minutes: 5
+        run: cargo deny --manifest-path kn-sdk-rust/crates/kn-js-engine/Cargo.toml --workspace --config deny.toml check
+      - name: Keep the guests
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        timeout-minutes: 3
+        with:
+          name: wasm-guests
+          path: ${{ runner.temp }}/first/
+          if-no-files-found: error
+          retention-days: 14
+
+  formula-wasm:
+    name: Formula WASM
+    needs: changes
+    # @kn/formula ships kn-core's formula engine as WASM (spec ops/monorepo D6): this rebuilds it from
+    # kn-core/crates/core-formula in the same commit, runs the 365 conformance vectors on the built
+    # files (kn-core/scripts/formula-wasm-proof.mjs) and fails unless they equal the committed
+    # kn-sdk-web/packages/formula/wasm/. The rebuilt files are kept as an artifact to commit.
+    if: >-
+      contains(format('{0} ', needs.changes.outputs.rust_packages), '-p core-formula-wasm ')
+      || contains(format('{0} ', needs.changes.outputs.pnpm_filters), '--filter @kn/formula ')
+    runs-on: kelta-medium
+    timeout-minutes: 40
+    env:
+      OUT: ${{ github.workspace }}/target/formula-wasm
+    steps:
+      - uses: actions/checkout@v7
+        timeout-minutes: 5
+      # No sccache: the artifact's bytes are compared.
+      - uses: ./.github/actions/rust-setup
+        timeout-minutes: 10
+        with:
+          tools: wasm-bindgen@0.2.130
+      - uses: actions/setup-node@v7
+        timeout-minutes: 5
+        with:
+          node-version-file: .node-version
+      - name: Build the locked WASM transport
+        timeout-minutes: 20
+        env:
+          # The asset was built when kn-core was a repository of its own: its panic locations name
+          # crates/…, not kn-core/crates/….
+          RUSTFLAGS: --remap-path-prefix=kn-core/crates=crates
+        run: |
+          set -euo pipefail
+          rustup target add wasm32-unknown-unknown
+          cargo build --locked --release -p core-formula-wasm --target wasm32-unknown-unknown
+          rm -rf "$OUT" && mkdir -p "$OUT"
+          wasm-bindgen target/wasm32-unknown-unknown/release/core_formula_wasm.wasm \
+            --target web --out-dir "$OUT" --out-name core_formula_wasm
+          printf '{"type":"module","private":true}\n' > "$OUT/package.json"
+      - name: Verify the built files (365 vectors)
+        timeout-minutes: 5
+        run: node kn-core/scripts/formula-wasm-proof.mjs "$OUT" "$(git rev-parse HEAD)"
+      - name: They are the committed asset
+        timeout-minutes: 2
+        run: |
+          set -euo pipefail
+          committed=kn-sdk-web/packages/formula/wasm
+          bad=0
+          for f in core_formula_wasm.d.ts core_formula_wasm.js core_formula_wasm_bg.wasm core_formula_wasm_bg.wasm.d.ts conformance.json; do
+            cmp -s "$OUT/$f" "$committed/$f" || { echo "::error::$committed/$f differs from the build."; bad=1; }
+          done
+          # sourceCommit names the commit a manifest was built at; everything else must agree.
+          if ! diff <(jq -S 'del(.sourceCommit)' "$OUT/manifest.json") <(jq -S 'del(.sourceCommit)' "$committed/manifest.json"); then
+            echo "::error::$committed/manifest.json differs from the build."; bad=1
+          fi
+          if [ "$bad" = 1 ]; then
+            echo "::error::Commit the rebuilt files: download the artifact formula-wasm-${GITHUB_SHA} into $committed/ (package.json excepted)."
+          fi
+          exit $bad
+      - uses: actions/upload-artifact@v7
+        if: always()
+        timeout-minutes: 3
+        with:
+          name: formula-wasm-${{ github.sha }}
+          path: ${{ env.OUT }}/
+          retention-days: 14
+
+  cli-binaries:
+    name: CLI binaries
+    needs: changes
+    # Spec p5/19 C21: the three targets built with the pinned Bun; linux-x64 runs the binary smoke
+    # natively, linux-arm64 under QEMU in Docker; darwin-arm64 is built only and must carry a valid
+    # ad-hoc code signature (Apple silicon kills an unsigned arm64 binary).
+    if: contains(format('{0} ', needs.changes.outputs.pnpm_filters), '--filter kn-cli ')
+    runs-on: kelta-medium
+    timeout-minutes: 30
+    env:
+      COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
+      # rcodesign 0.29.0 (indygreg/apple-platform-rs, tag apple-codesign/0.29.0), pinned by digest.
+      # Not RCODESIGN_*: rcodesign reads those variables as its own configuration.
+      CODESIGN_TOOL_URL: https://github.com/indygreg/apple-platform-rs/releases/download/apple-codesign%2F0.29.0/apple-codesign-0.29.0-x86_64-unknown-linux-musl.tar.gz
+      CODESIGN_TOOL_SHA256: dbe85cedd8ee4217b64e9a0e4c2aef92ab8bcaaa41f20bde99781ff02e600002
+      # The arm64 runtime and the QEMU registrar, pinned by digest.
+      ARM64_IMAGE: debian:trixie-slim@sha256:a72b4433de1cf7d6bae0c4cee74d0547f58601a643b3375f070c51600d63b6b2
+      BINFMT_IMAGE: tonistiigi/binfmt:qemu-v10.0.4@sha256:8f58e6214f4cc9dc83ce8f5acad1ece508eb6b20e696a8c1e9f274481982c541
+    defaults:
+      run:
+        working-directory: kn-cli
+    steps:
+      - uses: actions/checkout@v7
+        timeout-minutes: 5
+      - uses: actions/setup-node@v7
+        timeout-minutes: 5
+        with:
+          node-version-file: .node-version
+      - name: Install
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          corepack enable
+          pnpm install --frozen-lockfile
+          [ "$(pnpm exec bun --version)" = "$(cat ../.bun-version)" ] || { echo "::error::bun differs from .bun-version"; exit 1; }
+      - name: Build the three targets
+        timeout-minutes: 10
+        run: pnpm run binaries
+      - id: dir
+        name: The release directory
+        timeout-minutes: 1
+        run: echo "dir=dist/cli/releases/$(node -p 'require("./dist/cli/manifest.json").version')" >> "$GITHUB_OUTPUT"
+      - name: linux-x64 smoke
+        timeout-minutes: 3
+        env:
+          DIR: ${{ steps.dir.outputs.dir }}
+        run: sh scripts/smoke.sh "$DIR/kelta-linux-x64" linux-x64
+      - id: arm64
+        name: linux-arm64 smoke under QEMU
+        timeout-minutes: 10
+        env:
+          DIR: ${{ steps.dir.outputs.dir }}
+        run: |
+          set -euo pipefail
+          # The runner shares its node's Docker daemon, which cannot see this checkout: copy the
+          # binary and the smoke into the container.
+          if ! docker run --rm --platform linux/arm64 "$ARM64_IMAGE" true > /dev/null 2>&1; then
+            echo "No arm64 emulation on this node; registering QEMU."
+            docker run --rm --privileged "$BINFMT_IMAGE" --install arm64
+          fi
+          id="kn-ci-arm64-$(od -An -N6 -tx1 /dev/urandom | tr -d ' \n')"
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+          docker create --name "$id" --platform linux/arm64 --network none "$ARM64_IMAGE" \
+            sh /work/smoke.sh /work/kelta linux-arm64 > /dev/null
+          work=$(mktemp -d)
+          cp "$DIR/kelta-linux-arm64" "$work/kelta"
+          cp scripts/smoke.sh "$work/smoke.sh"
+          tar -C "$work" --transform='s,^\.,work,' -cf - . | docker cp - "$id:/"
+          docker start -a "$id"
+      - name: Remove the arm64 container
+        if: always() && steps.arm64.outputs.id != ''
+        timeout-minutes: 2
+        env:
+          ID: ${{ steps.arm64.outputs.id }}
+        run: docker rm -f "$ID" > /dev/null 2>&1 || true
+      - name: darwin-arm64 ad-hoc signature
+        timeout-minutes: 5
+        env:
+          DIR: ${{ steps.dir.outputs.dir }}
+        run: |
+          set -euo pipefail
+          tools=$(mktemp -d)
+          curl -fsSL --proto =https -o "$tools/rcodesign.tar.gz" "$CODESIGN_TOOL_URL"
+          echo "$CODESIGN_TOOL_SHA256  $tools/rcodesign.tar.gz" | sha256sum -c -
+          tar -C "$tools" -xzf "$tools/rcodesign.tar.gz" --strip-components=1
+          sh scripts/check-darwin-signature.sh "$tools/rcodesign" "$DIR/kelta-darwin-arm64"
+
+  stand-in:
+    name: GitHub stand-in
+    needs: changes
+    # Spec p3/15 C17: the stand-in's tests (git ids, the API, the admin API, the CA's name
+    # constraint, the conformance self-test), then its image built and smoke-tested. Images pushes
+    # it from main.
+    if: needs.changes.outputs.stand_in == 'true'
+    runs-on: kelta-medium
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        timeout-minutes: 5
+      - uses: actions/setup-node@v7
+        timeout-minutes: 5
+        with:
+          node-version-file: .node-version
+      - name: node --test
+        timeout-minutes: 5
+        working-directory: github-stand-in
+        run: node --test 'test/*.test.mjs'
+      - id: smoke
+        name: Build and smoke-test the image
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          tag="kn-ci-stand-in-$(od -An -N6 -tx1 /dev/urandom | tr -d ' \n')"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          github-stand-in/smoke.sh "$tag" --pull
+      - name: Remove the image
+        if: always() && steps.smoke.outputs.tag != ''
+        timeout-minutes: 2
+        env:
+          TAG: ${{ steps.smoke.outputs.tag }}
+        run: docker rmi -f "$TAG" > /dev/null 2>&1 || true
+
+  clock:
+    name: Clock provider
+    needs: changes
+    # Spec p2/18 (clock source contract): the image is built and the ABI proved on a fresh cluster
+    # with the role init script. Images pushes it from main.
+    if: needs.changes.outputs.clock == 'true'
+    runs-on: kelta-medium
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        timeout-minutes: 5
+      - id: smoke
+        name: Build and prove the ABI
+        timeout-minutes: 12
+        run: |
+          set -euo pipefail
+          tag="kn-ci-clock-$(od -An -N6 -tx1 /dev/urandom | tr -d ' \n')"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          clock-provider/smoke.sh "$tag" --pull
+      - name: Remove the image
+        if: always() && steps.smoke.outputs.tag != ''
+        timeout-minutes: 2
+        env:
+          TAG: ${{ steps.smoke.outputs.tag }}
+        run: docker rmi -f "$TAG" > /dev/null 2>&1 || true
+
+  acceptance:
+    name: acceptance
+    needs: changes
+    if: needs.changes.outputs.acceptance == 'true'
+    uses: ./.github/workflows/acceptance.yml
+
+  images:
+    name: Image (${{ matrix.image }})
+    needs: [changes, guards, rust-lint, rust-tests, typescript, stand-in, clock]
+    # Main proves every Dockerfile (D8); pull requests build none. A dispatch on main does too.
+    if: >-
+      always() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+      && needs.changes.outputs.images != '[]'
+      && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
+    runs-on: kelta-medium
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.changes.outputs.images_matrix) }}
+    steps:
+      - uses: actions/checkout@v7
+        timeout-minutes: 5
+      - id: build
+        name: Build
+        timeout-minutes: 50
+        env:
+          DOCKERFILE: ${{ matrix.dockerfile }}
+          CONTEXT: ${{ matrix.context || '.' }}
+          SOURCE: ${{ github.server_url }}/${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          local_tag="kn-ci-image-$(od -An -N6 -tx1 /dev/urandom | tr -d ' \n')"
+          echo "tag=$local_tag" >> "$GITHUB_OUTPUT"
+          start=$(date +%s)
+          DOCKER_BUILDKIT=1 docker build --pull \
+            --label "org.opencontainers.image.source=$SOURCE" \
+            --label "org.opencontainers.image.revision=$SHA" \
+            -f "$DOCKERFILE" -t "$local_tag" "$CONTEXT"
+          echo "Built ${{ matrix.image }} in $(( $(date +%s) - start ))s." | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Push :${{ env.IMAGE_TAG_PREFIX }}<commit>
+        timeout-minutes: 10
+        env:
+          LOCAL: ${{ steps.build.outputs.tag }}
+          IMAGE: ghcr.io/${{ github.repository_owner }}/${{ matrix.image }}
+          TAG: ${{ env.IMAGE_TAG_PREFIX }}${{ github.sha }}
+          ACTOR: ${{ github.actor }}
+          TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
+          trap 'docker logout ghcr.io > /dev/null 2>&1 || true' EXIT
+          docker tag "$LOCAL" "$IMAGE:$TAG"
+          if ! docker push "$IMAGE:$TAG"; then
+            docker rmi "$IMAGE:$TAG" > /dev/null 2>&1 || true
+            if [ -n "$IMAGE_TAG_PREFIX" ]; then
+              # The rehearsal: the package grants this repository no Write yet (a package setting).
+              echo "::warning::$IMAGE: push refused; built only. Grant this repository Write in the package's Manage Actions access."
+              exit 0
+            fi
+            exit 1
+          fi
+          digest=$(docker inspect -f '{{range .RepoDigests}}{{println .}}{{end}}' "$LOCAL" | grep -m 1 "^$IMAGE@" || true)
+          docker rmi "$IMAGE:$TAG" > /dev/null
+          echo "Pushed $IMAGE:$TAG (${digest:-digest unknown})." | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Remove the local image
+        if: always() && steps.build.outputs.tag != ''
+        timeout-minutes: 2
+        env:
+          LOCAL: ${{ steps.build.outputs.tag }}
+        run: docker rmi -f "$LOCAL" > /dev/null 2>&1 || true
+
+  retag:
+    name: Re-tag unchanged images
+    needs: [changes, images]
+    if: >-
+      always() && github.ref == 'refs/heads/main' && github.event_name == 'push'
+      && needs.changes.outputs.everything != 'true' && needs.images.result != 'failure'
+    runs-on: kelta-small
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Previous :<commit> gets this commit's tag too (D8)
+        timeout-minutes: 10
+        env:
+          KEPT: ${{ needs.changes.outputs.images_kept }}
+          OWNER: ${{ github.repository_owner }}
+          BEFORE: ${{ github.event.before }}
+          SHA: ${{ github.sha }}
+          ACTOR: ${{ github.actor }}
+          TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
+          trap 'docker logout ghcr.io > /dev/null 2>&1 || true' EXIT
+          for image in $(printf '%s' "$KEPT" | jq -r 'keys[]'); do
+            ref="ghcr.io/$OWNER/$image"
+            reason=$(printf '%s' "$KEPT" | jq -r --arg i "$image" '.[$i]')
+            if docker buildx imagetools create -t "$ref:$IMAGE_TAG_PREFIX$SHA" "$ref:$IMAGE_TAG_PREFIX$BEFORE"; then
+              echo "$image: $reason; :$IMAGE_TAG_PREFIX$BEFORE re-tagged." | tee -a "$GITHUB_STEP_SUMMARY"
+            elif [ -n "$IMAGE_TAG_PREFIX" ]; then
+              echo "::warning::$image: no :$IMAGE_TAG_PREFIX$BEFORE to re-tag (rehearsal)."
+            else
+              echo "::error::$image: :$BEFORE is missing, so this commit has no complete image set."
+              exit 1
+            fi
+          done
+
+  quality-gate:
+    name: Quality Gate
+    needs:
+      - changes
+      - guards
+      - rust-lint
+      - rust-build
+      - rust-doc
+      - rust-tests
+      - sdk-semver
+      - typescript
+      - protocol
+      - browser
+      - wasm-guests
+      - formula-wasm
+      - cli-binaries
+      - stand-in
+      - clock
+      - acceptance
+      - images
+      - retag
+    if: always()
+    runs-on: kelta-small
+    timeout-minutes: 5
+    steps:
+      - name: Every job that ran passed
+        timeout-minutes: 2
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$NEEDS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          failed=$(printf '%s' "$NEEDS" | jq -r '[to_entries[] | select(.value.result != "success" and .value.result != "skipped") | .key] | join(", ")')
+          if [ -n "$failed" ]; then
+            echo "::error::Quality Gate failed: ${failed}"
+            exit 1
+          fi
+          echo "Quality Gate passed."
