@@ -1,24 +1,26 @@
-# kn-dev/distribution.yaml — one releasable Kelta Next platform (ROADMAP → Repos; spec p1/12).
-# Written by `scripts/distribution.py pin`; checked by `scripts/distribution.py check` in CI;
-# read by the stacks through `scripts/distribution.py env`. Never edit a digest by hand.
+# kn-dev/distribution.yaml — one releasable Kelta Next platform: one kn-dev commit plus its image
+# digests (spec ops/monorepo D8). Written by `scripts/distribution.py pin`; checked by
+# `scripts/distribution.py check`; read by the stacks through `scripts/distribution.py env`.
+# Never edit a digest by hand.
 
-schema: 1
-phase: 4
-name: phase-4
-services:                    # deployables: tag, commit, image by digest
-  kn:             { repo: kelta-io/kn-dev, commit: f0371f481a37d86299258c2f815c81d58da03244, path: kn, image: ghcr.io/kelta-io/kn@sha256:6be1f13a2ba6694feb0d8d79cde806746c22b3c81ddcf08ed2c64cc6d20cfaf3 }
-  kn-billing:     { repo: kelta-io/kn-billing, tag: v0.2.1, commit: 793d06066a2d7163031b015aebb66716ca8ad196, image: ghcr.io/kelta-io/kn-billing@sha256:ae3e0101e0d425bf3d75a770f315b30f9653671d2a64885cd5b8d2359c1b7211 }
-  kn-conformance: { repo: kelta-io/kn-sdk-rust, tag: v0.37.3, commit: a02d8e2b1d1694a80cef44df6debabe88eb3db28, image: ghcr.io/kelta-io/kn-conformance@sha256:ee973e1e3eaedf695d09970be41610813933bcd2b416b3921a4783e8b465b815 }
-  kn-core:        { repo: kelta-io/kn-core, tag: v0.56.3, commit: 1f8d0843c95e981ac79dd5284d86f3a046f8e566, image: ghcr.io/kelta-io/kn-core@sha256:57fa0c0e13c0f38a8038870cfced4f7353d84e20d7867f75a7ab9b46d3cdc76c }
-  kn-edge:        { repo: kelta-io/kn-edge, tag: v0.9.3, commit: 28e86a17044720f65d40718898c4c31c903ae891, image: ghcr.io/kelta-io/kn-edge@sha256:4f05afa8c388d59903b546601c78f21f43031845cef06f3a95d6c7faf1fb5aa2 }
-  kn-identity:    { repo: kelta-io/kn-identity, tag: v0.8.4, commit: 091070b5894267613b41020eb042b7cd3688ecd7, image: ghcr.io/kelta-io/kn-identity@sha256:7bc489d23ea81c1fce9d6f83b083749223a0653e8063d212dd2a0fab016aa880 }
-  kn-module-stub: { repo: kelta-io/kn-sdk-rust, tag: v0.37.3, commit: a02d8e2b1d1694a80cef44df6debabe88eb3db28, image: ghcr.io/kelta-io/kn-module-stub@sha256:8b67cfb33ee3f3cc6cf544291a602ad4c0db006620c62e684a4b078d23dc7d55 }
-  kn-notify:      { repo: kelta-io/kn-notify, tag: v2.0.5, commit: 8806cdceaac8f84e24228d520aa1ef3f99bc4a4a, image: ghcr.io/kelta-io/kn-notify@sha256:6373adedfd041ef97f923373388920429b649fafee5dce2b105dd9564146dca6 }
-  kn-shell:       { repo: kelta-io/kn-shell, tag: v0.12.3, commit: de589e8152bf8dcdebc8ea61e4569ae815640252, image: ghcr.io/kelta-io/kn-shell@sha256:2ecd9f3a27b9b6fc22616f3b1edb11f915ce9562a732837ff42c3b3bba72a254 }
-libraries:                   # every kelta-io git dependency of a service, discovered by `pin`
-  kn-sdk-rust: { repo: kelta-io/kn-sdk-rust, tag: v0.37.3, commit: a02d8e2b1d1694a80cef44df6debabe88eb3db28 }
-  kn-sdk-web:  { repo: kelta-io/kn-sdk-web, tag: v0.11.2, commit: 07c59cbbeca07c1cd04519c39c41a2ecab177349 }
-  pingora:     { repo: kelta-io/pingora, tag: 0.9.0-kn.4, commit: 4d4b4943eb51b1ec0f19ad93c280b8f22c83b9cf }
+schema: 2
+phase: 5
+name: phase-5
+platform: { commit: 6c9c7a9daa4e909497d25d065281aab116a5b64b }
+images:                      # ghcr.io/kelta-io/<name>:<platform.commit>, by digest
+  kn:                 { digest: sha256:c2956de016beb5953cc3370015611ad2aabba96ce5c9a09a96257a74d537b9b9, builtFrom: 6c9c7a9daa4e909497d25d065281aab116a5b64b }
+  kn-cli:             { digest: sha256:fe4a49e6c6d2234997239ed33c3da6fb7e0ebdfda627b1472704c33bc03df2bd, builtFrom: 6c9c7a9daa4e909497d25d065281aab116a5b64b, files: { darwin-arm64: { sha256: b00807ae49e548c49d2c65f55f12e1f9961af9eb20fd87299c2b85794f8c1edb, size: 89242466 }, linux-arm64: { sha256: 80ff1c1a4ecbf1e3a4e931cd0b557e1c952778a60e5fe0b5322646352b69ee58, size: 109300728 }, linux-x64: { sha256: 14170b9d2a099fe6d07af8705f0e0a2fe7ee6129291f44b69e2eef1c23c6dd44, size: 109213872 } } }
+  kn-conformance:     { digest: sha256:aa7cdaa8f777a9c9292f323a5624729b7aa0bd40bc32c4addee24ee8635e02b5, builtFrom: 6c9c7a9daa4e909497d25d065281aab116a5b64b }
+  kn-core:            { digest: sha256:ad9f90f062dc09f6a7f7766e30eded29965c1b469f81a1a2e96bcd35c94bc0ea, builtFrom: 6c9c7a9daa4e909497d25d065281aab116a5b64b }
+  kn-edge:            { digest: sha256:16ef2bb68b6d134124d0b40d7fd1ca1e288e88fc48f5ec560f5a1d6751889221, builtFrom: 6c9c7a9daa4e909497d25d065281aab116a5b64b }
+  kn-github-stand-in: { digest: sha256:6e3084553897dbf96a1cfca07788e3844cc27f8db5711020891b2e148e50d4c0, builtFrom: 6c9c7a9daa4e909497d25d065281aab116a5b64b }
+  kn-identity:        { digest: sha256:0ff3010e3f1362ff7d8e0a55fb17bd7949ada23caa20074ed76fc90f74f1ead5, builtFrom: 6c9c7a9daa4e909497d25d065281aab116a5b64b }
+  kn-module-stub:     { digest: sha256:76d1a8fa8fca6563b805793f9cd15dcb36fb0f86e9d00f75589969f54b0567c4, builtFrom: 6c9c7a9daa4e909497d25d065281aab116a5b64b }
+  kn-notify:          { digest: sha256:781e80a16cb9a942180cd4bf019fb3f8ed96c97fe37bd3b0f59ec09fdf168c47, builtFrom: 6c9c7a9daa4e909497d25d065281aab116a5b64b }
+  kn-postgres-clock:  { digest: sha256:529765ad7b5b944c1b7273f66e0eaae479dd83664c55ee459e4b305319c2612e, builtFrom: 6c9c7a9daa4e909497d25d065281aab116a5b64b }
+  kn-shell:           { digest: sha256:86135ebaf619a7857f1bcc780ad0b5a7fb6824a592ec92848645c07d642f0fb0, builtFrom: 6c9c7a9daa4e909497d25d065281aab116a5b64b }
+modules:                     # out-of-tree modules: tag, commit, image by digest
+  kn-billing: { repo: kelta-io/kn-billing, tag: v0.2.1, commit: 793d06066a2d7163031b015aebb66716ca8ad196, digest: sha256:ae3e0101e0d425bf3d75a770f315b30f9653671d2a64885cd5b8d2359c1b7211 }
 infrastructure:              # third-party images of the stacks
   github-stand-in:          ghcr.io/kelta-io/kn-github-stand-in:b9cf0365b99b7f87f5252f8ea9a53eb7d6d1bc6c@sha256:df5ee38841180811fbe0a7d01f1f0fa25403181739f4fa10cd2982cd4460fc48
   kn-notify-conformance-db: postgres:15@sha256:baa22e6286bf832cb147b8bb5aa9d8bc999846d69c21d11bf63f58fbeed1fa48
@@ -29,4 +31,3 @@ infrastructure:              # third-party images of the stacks
   stripe-mock:              stripe/stripe-mock@sha256:aeb96b83e87a893d2ac005e363ac01ffa6e59a5ad85b49c155dfc9129de02e78
 gate:                        # what the gate runs the platform with
   playwright: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f
-  nodeSdk:    { runId: 43661850842, artifactId: 14140546645 }
