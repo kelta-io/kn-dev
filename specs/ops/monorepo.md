@@ -529,7 +529,7 @@ covers this.
     {"type": "pull_request", "parameters": {
       "required_approving_review_count": 0,
       "require_code_owner_review": true,
-      "require_last_push_approval": true,
+      "require_last_push_approval": false,
       "dismiss_stale_reviews_on_push": true,
       "required_review_thread_resolution": false,
       "allowed_merge_methods": ["squash", "merge"] }},
@@ -541,7 +541,9 @@ covers this.
 What this does:
 
 - **A PR that changes a CODEOWNERS path** cannot merge until a code owner, `@cklinker`, approves it.
-- **`require_last_push_approval`** means a push after his approval needs a new approval.
+- **`dismiss_stale_reviews_on_push`** means a push after his approval needs a new approval.
+  `require_last_push_approval` stays off: GitHub applies it to every PR, even with no required
+  review, so every agent PR would wait for Craig (T14, kn-dev #601).
 - **A PR that touches no owned path** needs no review. With `required_approving_review_count: 0`,
   code owner review applies only when owned files change.
 - **`bypass_actors` is empty,** so no admin, App or token can skip the rule. That includes Craig as
@@ -717,7 +719,7 @@ weaker proof.
 | T11 | Every image `:<cut-over commit>` exists, each `.source` label is kn-dev, and each `.revision` is an ancestor with no input change | `distribution.py check` on the new-form `distribution.yaml` |
 | T12 | **The gate passes** on the cut-over distribution, both topologies (Q5) | `gate.yml` |
 | T13 | Staging rolls to the cut-over distribution and `config-staging.yml`'s drift check is clean | homelab-argo, `config-staging.yml` |
-| T14 | Ruleset: the App's scratch PR on `kn-identity/` gets the label `security`, has its auto-merge turned off, stays blocked with green checks, then merges after Craig's approval. A `specs/`-only scratch PR auto-merges with no review. | §M step 3, recorded in the PR |
+| T14 | Ruleset: the App's scratch PR on `kn-identity/` gets the label `security`, has its auto-merge turned off, stays blocked with green checks, then merges after Craig's approval. A `specs/`-only scratch PR auto-merges with no review. | §M step 3: passed 2026-11-16. #600 (security path) was labelled, its auto-merge turned off, and it merged after approval; the label job needed `contents: write`. #601 (`specs/` only) was blocked by `require_last_push_approval` until that rule went off. |
 | T15 | CODEOWNERS equals the generated file, the errors API is empty, and every path matches a file | `Guards` job |
 | T16 | The SDK mirror export builds and tests standalone, and kn-billing's CI is green on the first mirror tag | `SDK mirror` job; kn-billing PR |
 | T17 | The listed secrets and deploy keys are gone (`gh secret list`, `gh api …/keys`) | §M step 9 checklist |
