@@ -1,0 +1,331 @@
+name: sdk-release
+
+# The module SDK's release (spec ops/monorepo D9): external module authors keep a versioned SDK.
+# Dispatch it on main twice per release, with the same `sdk` and `version`:
+#   1. While main's SDK is at another version, it opens the PR that bumps it
+#      (scripts/sdk_version.py bump) and stops.
+#   2. Once that PR is merged, it releases main:
+#      rust: cargo semver-checks against the last `sdk-rust/v*` tag, the mirror export with its
+#            tests (scripts/monorepo/export.sh, D13), kn-dev tag `sdk-rust/v<version>`, the mirror
+#            commit and tag `v<version>` on kelta-io/kn-sdk-rust, and `:<version>` on the
+#            kn-conformance and kn-module-stub images of the commit (ci.yml's Images job built
+#            them as `:<commit>`).
+#      web:  the mirror export with its tests, kn-dev tag `sdk-web/v<version>`, the mirror commit
+#            and tag `v<version>` on kelta-io/kn-sdk-web (`workspace:` ranges are exact versions).
+# The mirror is pushed only from kelta-io/kn-dev; any other repository (the rehearsal) exports and
+# tests, tags nothing on a mirror, and prefixes its image tags with `rehearsal-`.
+#
+# Secrets: KN_SDK_MIRROR_TOKEN, a fine-grained token with contents: write on kelta-io/kn-sdk-rust
+# and kelta-io/kn-sdk-web only (the job's own token cannot push to another repository).
+
+on:
+  workflow_dispatch:
+    inputs:
+      sdk:
+        description: Which SDK
+        type: choice
+        options: [rust, web]
+        required: true
+      version:
+        description: The new version, X.Y.Z (no leading v)
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sdk-release-${{ inputs.sdk }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  SQLX_OFFLINE: "true"
+  # Test services, pinned by digest, as ci.yml (the mirror export runs the SDK's tests).
+  POSTGRES_IMAGE: ${{ vars.KN_CI_DOCKERHUB_MIRROR || 'docker.io' }}/library/postgres:15@sha256:baa22e6286bf832cb147b8bb5aa9d8bc999846d69c21d11bf63f58fbeed1fa48
+  PGBOUNCER_IMAGE: ${{ vars.KN_CI_DOCKERHUB_MIRROR || 'docker.io' }}/edoburu/pgbouncer@sha256:8638aa563607256d3c7440437534195f1066a92b68015d89ae9d6b935b444a6d
+  NATS_IMAGE: ${{ vars.KN_CI_DOCKERHUB_MIRROR || 'docker.io' }}/library/nats:2.11.9-alpine@sha256:777787bbb4c7c4083ec2213b0b8b14151617610a3e0d85776bd995cd46599c73
+  # crane 0.20.6 (google/go-containerregistry release asset), by checksum.
+  CRANE_VERSION: v0.20.6
+  CRANE_SHA256: c1d593d01551f2c9a3df5ca0a0be4385a839bd9b86d4a76e18d7b17d16559127
+  IMAGE_TAG_PREFIX: ${{ github.repository == 'kelta-io/kn-dev' && '' || 'rehearsal-' }}
+  SDK_AREA: ${{ inputs.sdk }}
+  MIRROR: ${{ github.repository == 'kelta-io/kn-dev' && format('kelta-io/kn-sdk-{0}', inputs.sdk) || '' }}
+
+jobs:
+  plan:
+    name: Bump or release
+    runs-on: kelta-small
+    timeout-minutes: 10
+    outputs:
+      step: ${{ steps.plan.outputs.step }}
+    steps:
+      - name: Main only
+        timeout-minutes: 1
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF" == refs/heads/main ]] || { echo "::error::sdk-release runs on main only"; exit 1; }
+          [[ "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] \
+            || { echo "::error::version must be X.Y.Z"; exit 1; }
+      - uses: actions/checkout@v7
+        timeout-minutes: 5
+        with:
+          fetch-depth: 0
+      # scripts/*.py read TOML with tomllib (Python 3.11+); the runner image's python3 is older.
+      - uses: actions/setup-python@v6
+        timeout-minutes: 3
+        with:
+          python-version: "3.12"
+      - id: plan
+        name: Is main at the version
+        timeout-minutes: 2
+        env:
+          SDK: ${{ inputs.sdk }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          ! git rev-parse -q --verify "refs/tags/sdk-$SDK/v$VERSION" > /dev/null \
+            || { echo "::error::sdk-$SDK/v$VERSION is already released"; exit 1; }
+          current=$(python3 scripts/sdk_version.py current "$SDK")
+          if [ "$current" = "$VERSION" ]; then step=release; else step=bump; fi
+          echo "step=$step" >> "$GITHUB_OUTPUT"
+          echo "SDK $SDK: main is at $current; this run will $step $VERSION." | tee -a "$GITHUB_STEP_SUMMARY"
+
+  bump:
+    name: Open the version PR
+    needs: plan
+    if: needs.plan.outputs.step == 'bump'
+    runs-on: kelta-small
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v7
+        timeout-minutes: 5
+      - uses: actions/setup-python@v6
+        timeout-minutes: 3
+        with:
+          python-version: "3.12"
+      - name: Bump and open the PR
+        timeout-minutes: 5
+        env:
+          SDK: ${{ inputs.sdk }}
+          VERSION: ${{ inputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          branch="chore/sdk-$SDK-v$VERSION"
+          git checkout -q -b "$branch"
+          python3 scripts/sdk_version.py bump "$SDK" "$VERSION"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -q -am "chore(release): sdk-$SDK v$VERSION"
+          git push origin "$branch"
+          gh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$branch" \
+            --title "chore(release): sdk-$SDK v$VERSION" \
+            --body "Bumps the $SDK SDK to $VERSION (spec ops/monorepo D9). After it merges, dispatch sdk-release again with the same inputs to tag and mirror it."
+
+  rust:
+    name: Release the Rust SDK
+    needs: plan
+    if: needs.plan.outputs.step == 'release' && inputs.sdk == 'rust'
+    runs-on: kelta-medium
+    timeout-minutes: 90
+    permissions:
+      contents: write
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+        timeout-minutes: 5
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v6
+        timeout-minutes: 3
+        with:
+          python-version: "3.12"
+      - uses: ./.github/actions/rust-setup
+        timeout-minutes: 10
+        with:
+          tools: cargo-semver-checks
+      - name: semver-checks against the last SDK release
+        timeout-minutes: 30
+        run: |
+          set -euo pipefail
+          # As ci.yml's `SDK semver`: sdk-rust/v* once released from the monorepo, before that the
+          # imported kn-sdk-rust/v* tags, whose tree is a workspace of its own under kn-sdk-rust/.
+          tag=$(git tag --list 'sdk-rust/v*' --sort=-v:refname | head -1)
+          root=.
+          if [ -z "$tag" ]; then
+            tag=$(git tag --list 'kn-sdk-rust/v*' --sort=-v:refname | head -1)
+            root=kn-sdk-rust
+          fi
+          [ -n "$tag" ] || { echo "No SDK release yet."; exit 0; }
+          base=$(mktemp -d)
+          git worktree add -q --detach "$base" "$tag"
+          mapfile -t crates < <(for d in kn-sdk-rust/crates/*/; do
+            [ -f "$d/Cargo.toml" ] && [ -f "$base/$root/${d#kn-sdk-rust/}Cargo.toml" ] \
+              && sed -n 's/^name = "\(.*\)"/\1/p' "$d/Cargo.toml" | head -1
+          done)
+          args=()
+          for c in "${crates[@]}"; do args+=(--package "$c"); done
+          echo "Comparing ${crates[*]} with $tag"
+          cargo semver-checks check-release --baseline-root "$base/$root" "${args[@]}"
+          git worktree remove --force "$base"
+      - id: services
+        uses: ./.github/actions/test-services
+        timeout-minutes: 5
+        with:
+          postgres: "true"
+          nats: "true"
+      - id: export
+        name: Export and test the mirror tree
+        timeout-minutes: 40
+        env:
+          VERSION: ${{ inputs.version }}
+          TOKEN: ${{ secrets.KN_SDK_MIRROR_TOKEN }}
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/mirror"
+          if [ -n "$MIRROR" ]; then
+            [ -n "$TOKEN" ] || { echo "::error::KN_SDK_MIRROR_TOKEN is not set"; exit 1; }
+            git -c "http.extraheader=AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)" \
+              clone -q "https://github.com/$MIRROR" "$out"
+            ! git -C "$out" rev-parse -q --verify "refs/tags/v$VERSION" > /dev/null \
+              || { echo "::error::$MIRROR already has v$VERSION"; exit 1; }
+            git -C "$out" config user.name "github-actions[bot]"
+            git -C "$out" config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          fi
+          CARGO_TARGET_DIR="$RUNNER_TEMP/target" scripts/monorepo/export.sh "kn-sdk-${SDK_AREA}" "$out"
+          echo "out=$out" >> "$GITHUB_OUTPUT"
+      - uses: ./.github/actions/test-services-stop
+        if: always()
+        timeout-minutes: 2
+        with:
+          postgres-id: ${{ steps.services.outputs.postgres-id }}
+          nats-id: ${{ steps.services.outputs.nats-id }}
+      - name: Tag sdk-rust/v<version> and push the mirror
+        timeout-minutes: 5
+        env:
+          VERSION: ${{ inputs.version }}
+          OUT: ${{ steps.export.outputs.out }}
+          TOKEN: ${{ secrets.KN_SDK_MIRROR_TOKEN }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "sdk-${SDK_AREA}/v$VERSION" -m "Kelta Next ${SDK_AREA} SDK v$VERSION" HEAD
+          git push origin "refs/tags/sdk-${SDK_AREA}/v$VERSION"
+          if [ -z "$MIRROR" ]; then
+            echo "::notice::not kelta-io/kn-dev: the mirror tree was exported and tested, nothing pushed"
+            exit 0
+          fi
+          git -C "$OUT" tag -a "v$VERSION" -m "kn-sdk-${SDK_AREA} v$VERSION (kn-dev $(git rev-parse HEAD))"
+          git -C "$OUT" -c "http.extraheader=AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)" \
+            push origin HEAD "refs/tags/v$VERSION"
+          echo "$MIRROR v$VERSION: $(git -C "$OUT" rev-parse HEAD)" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: crane
+        timeout-minutes: 3
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/crane"
+          mkdir -p "$dir"
+          curl --proto '=https' --tlsv1.2 -sSfL --retry 3 --max-time 120 -o "$dir/crane.tar.gz" \
+            "https://github.com/google/go-containerregistry/releases/download/${CRANE_VERSION}/go-containerregistry_Linux_x86_64.tar.gz"
+          echo "${CRANE_SHA256}  $dir/crane.tar.gz" | sha256sum -c -
+          tar -xzf "$dir/crane.tar.gz" -C "$dir" crane
+          echo "$dir" >> "$GITHUB_PATH"
+      - name: kn-conformance and kn-module-stub :<version>
+        timeout-minutes: 5
+        env:
+          VERSION: ${{ inputs.version }}
+          OWNER: ${{ github.repository_owner }}
+          ACTOR: ${{ github.actor }}
+          TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$TOKEN" | crane auth login ghcr.io -u "$ACTOR" --password-stdin
+          trap 'crane auth logout ghcr.io > /dev/null 2>&1 || true' EXIT
+          for image in kn-conformance kn-module-stub; do
+            ref="ghcr.io/$OWNER/$image"
+            digest=$(crane digest "$ref:$IMAGE_TAG_PREFIX$GITHUB_SHA")
+            crane tag "$ref@$digest" "$IMAGE_TAG_PREFIX$VERSION"
+            echo "$image@$digest :$IMAGE_TAG_PREFIX$VERSION" | tee -a "$GITHUB_STEP_SUMMARY"
+          done
+
+  web:
+    name: Release the web SDK
+    needs: plan
+    if: needs.plan.outputs.step == 'release' && inputs.sdk == 'web'
+    runs-on: kelta-medium
+    timeout-minutes: 45
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        timeout-minutes: 5
+      - uses: actions/setup-python@v6
+        timeout-minutes: 3
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v7
+        timeout-minutes: 5
+        with:
+          node-version-file: .node-version
+      - name: Enable pnpm (packageManager)
+        timeout-minutes: 3
+        run: corepack enable && pnpm --version
+      # sdk-web-release-check.yml's check, here before the tag: a tag the job's token pushes
+      # triggers no workflow, so that workflow's `push: tags` never sees this release.
+      - name: Install frozen dependencies
+        timeout-minutes: 10
+        run: pnpm install --frozen-lockfile
+      - name: Release check (p4/08 C23)
+        timeout-minutes: 10
+        working-directory: kn-sdk-web
+        env:
+          VERSION: ${{ inputs.version }}
+        run: node scripts/release-check.mjs "sdk-web/v$VERSION"
+      - id: export
+        name: Export and test the mirror tree
+        timeout-minutes: 30
+        env:
+          VERSION: ${{ inputs.version }}
+          TOKEN: ${{ secrets.KN_SDK_MIRROR_TOKEN }}
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/mirror"
+          if [ -n "$MIRROR" ]; then
+            [ -n "$TOKEN" ] || { echo "::error::KN_SDK_MIRROR_TOKEN is not set"; exit 1; }
+            git -c "http.extraheader=AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)" \
+              clone -q "https://github.com/$MIRROR" "$out"
+            ! git -C "$out" rev-parse -q --verify "refs/tags/v$VERSION" > /dev/null \
+              || { echo "::error::$MIRROR already has v$VERSION"; exit 1; }
+            git -C "$out" config user.name "github-actions[bot]"
+            git -C "$out" config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          fi
+          CARGO_TARGET_DIR="$RUNNER_TEMP/target" scripts/monorepo/export.sh "kn-sdk-${SDK_AREA}" "$out"
+          echo "out=$out" >> "$GITHUB_OUTPUT"
+      - name: Tag sdk-web/v<version> and push the mirror
+        timeout-minutes: 5
+        env:
+          VERSION: ${{ inputs.version }}
+          OUT: ${{ steps.export.outputs.out }}
+          TOKEN: ${{ secrets.KN_SDK_MIRROR_TOKEN }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "sdk-${SDK_AREA}/v$VERSION" -m "Kelta Next ${SDK_AREA} SDK v$VERSION" HEAD
+          git push origin "refs/tags/sdk-${SDK_AREA}/v$VERSION"
+          if [ -z "$MIRROR" ]; then
+            echo "::notice::not kelta-io/kn-dev: the mirror tree was exported and tested, nothing pushed"
+            exit 0
+          fi
+          git -C "$OUT" tag -a "v$VERSION" -m "kn-sdk-${SDK_AREA} v$VERSION (kn-dev $(git rev-parse HEAD))"
+          git -C "$OUT" -c "http.extraheader=AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)" \
+            push origin HEAD "refs/tags/v$VERSION"
+          echo "$MIRROR v$VERSION: $(git -C "$OUT" rev-parse HEAD)" | tee -a "$GITHUB_STEP_SUMMARY"

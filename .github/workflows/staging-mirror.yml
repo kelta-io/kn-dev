@@ -1,6 +1,6 @@
 name: staging-mirror
 
-# Copies every service image that distribution.yaml pins into the staging registry, by digest
+# Copies every image and module that distribution.yaml pins into the staging registry, by digest
 # (spec ops/homelab-staging → Images). The GHCR packages are private and the staging cluster has
 # no GHCR credential; this job's own token reads them (packages: read), and a push-only robot
 # writes them to the staging registry. `crane copy` keeps each manifest byte for byte, so the
@@ -30,6 +30,9 @@ concurrency:
   cancel-in-progress: false
 
 env:
+  # uv 0.13.1 (astral-sh/uv release asset), by checksum: Python 3.12 and PyYAML.
+  UV_VERSION: 0.13.1
+  UV_SHA256: eadd9d27c134ab5ac1ffd4473b97a741407f3ea238288f03121fc4deddf90220
   # crane 0.20.6 (google/go-containerregistry release asset), by checksum.
   CRANE_VERSION: v0.20.6
   CRANE_SHA256: c1d593d01551f2c9a3df5ca0a0be4385a839bd9b86d4a76e18d7b17d16559127
@@ -69,30 +72,41 @@ jobs:
             || { echo "::error::KN_STAGING_REGISTRY, _USERNAME and _PASSWORD must be set"; exit 1; }
           printf '%s' "$GHCR_TOKEN" | crane auth login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           printf '%s' "$REGISTRY_PASSWORD" | crane auth login "$REGISTRY" -u "$REGISTRY_USERNAME" --password-stdin
+      - name: Python 3.12 and the requirements
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          dir=$(mktemp -d)
+          curl --proto '=https' --tlsv1.2 -sSfL --retry 3 --max-time 120 -o "$dir/uv.tar.gz" \
+            "https://github.com/astral-sh/uv/releases/download/${UV_VERSION}/uv-x86_64-unknown-linux-gnu.tar.gz"
+          echo "${UV_SHA256}  $dir/uv.tar.gz" | sha256sum -c -
+          tar -xzf "$dir/uv.tar.gz" -C "$dir" --strip-components 1
+          "$dir/uv" venv --python 3.12 "$RUNNER_TEMP/venv"
+          VIRTUAL_ENV="$RUNNER_TEMP/venv" "$dir/uv" pip install --require-hashes -r scripts/requirements-distribution.txt
+          echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
       - name: Copy the pinned images
         timeout-minutes: 20
         env:
           REGISTRY: ${{ secrets.KN_STAGING_REGISTRY }}
         run: |
           set -euo pipefail
-          # One line per service of distribution.yaml: "<name> <tag or commit> <image@digest>".
-          awk '
-            /^services:/ { in_services = 1; next }
-            /^[a-z]/     { in_services = 0 }
-            in_services && match($0, /image: ghcr\.io\/kelta-io\/[a-z0-9-]+@sha256:[0-9a-f]+/) {
-              image = substr($0, RSTART + 7, RLENGTH - 7)
-              name = image; sub(/^ghcr\.io\/kelta-io\//, "", name); sub(/@.*/, "", name)
-              ref = ""
-              if (match($0, /tag: [^ ,}]+/)) ref = substr($0, RSTART + 5, RLENGTH - 5)
-              else if (match($0, /commit: [0-9a-f]+/)) ref = substr($0, RSTART + 8, RLENGTH - 8)
-              print name, ref, image
-            }' distribution.yaml > "$RUNNER_TEMP/images"
+          # One line per pinned image: name, the tag it is copied under (the platform commit for an
+          # image of kn-dev, the module's commit for a module), image@digest.
+          python - > "$RUNNER_TEMP/images" <<'PYTHON'
+          import yaml
+          data = yaml.safe_load(open("distribution.yaml"))
+          assert "platform" in data, "distribution.yaml is the history form: run distribution.py pin"
+          for name, entry in data["images"].items():
+              print(name, data["platform"]["commit"], f"ghcr.io/kelta-io/{name}@{entry['digest']}")
+          for name, entry in data["modules"].items():
+              print(name, entry["commit"], f"ghcr.io/kelta-io/{name}@{entry['digest']}")
+          PYTHON
           count=$(wc -l < "$RUNNER_TEMP/images")
-          [ "$count" -ge 1 ] || { echo "::error::no service image found in distribution.yaml"; exit 1; }
+          [ "$count" -ge 1 ] || { echo "::error::no image found in distribution.yaml"; exit 1; }
           {
             echo "### Images copied to the staging registry"
             echo
-            echo "| Service | Ref | Digest |"
+            echo "| Image | Ref | Digest |"
             echo "|---|---|---|"
           } >> "$GITHUB_STEP_SUMMARY"
           while read -r name ref image; do

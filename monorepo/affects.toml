@@ -20,7 +20,7 @@ paths = [
 [nothing]
 paths = [
   "**/*.md", "specs/**", "docs/**", "**/docs/**", "reports/**", "inventory/**", "ROADMAP.md",
-  "**/.claude/**", "CLAUDE.md", "spikes/**", "gate0/**", "candidates/**", "samples/**",
+  "**/.claude/**", "CLAUDE.md", "spikes/**", "gate0/**", "samples/**",
   "**/LICENSE", "**/.gitignore", ".github/CODEOWNERS", ".github/security-paths.yaml",
 ]
 

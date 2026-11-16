@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2016 # the '$…' in single quotes are the runner container's shell's
-# The phase gate runner (spec p1/12 and p2/39): runs the selected list of this checkout's
+# The phase gate runner (spec p1/12, ops/monorepo D7.7): runs the selected list of this checkout's
 # acceptance/ suites (acceptance/gate/p<n>.yaml) against distribution.yaml's platform on one
 # topology, from a fresh stack, and judges the run. The suites are this kn-dev commit's (spec
-# ops/acceptance-in-kn-dev); no other repository is read.
+# ops/acceptance-in-kn-dev); the images are its distribution.yaml's: from phase 5 the images of one
+# kn-dev commit, platform.commit, which must be this checkout's HEAD or an ancestor of it.
 #
 #   scripts/gate.sh preflight                 distribution.yaml checks; the gate tooling's tests
 #                                             and the gate list's validation
@@ -62,7 +63,6 @@ GATE_DIR="$ACC/gate"
 RUN_LIST="acceptance/gate/p${PHASE}.yaml"
 LIST="$ROOT/$RUN_LIST"
 RUN_CLI="acceptance/gate/verdict.mjs"
-MILESTONE="${KN_GATE_MILESTONE:-}"
 # How long the host waits beyond a step's own limit inside the runner container.
 GRACE=60
 # Where the runner container finds this checkout's stack files.
@@ -82,39 +82,16 @@ if [[ "$PHASE" != 1 ]]; then
   OUT="${KN_GATE_OUT:-$ROOT/out/p$PHASE}"
 fi
 
-# Explicit separate namespace; unset mode still requires the complete p<n>.yaml.
-if [[ -n "$MILESTONE" ]]; then
-  [[ "$MILESTONE" == implemented-platform-cohort ]] || die "unknown milestone" 2
-  [[ "$PHASE" == 2 && "$LOCAL" == 0 ]] || die "milestone needs phase2 and verified digest images" 2
-  [[ "${GITHUB_RUN_ATTEMPT:-1}" == 1 ]] || die "milestone forbids rerunning a failed workflow attempt" 2
-  RUN_LIST="acceptance/milestones/$MILESTONE.yaml"
-  LIST="$ROOT/$RUN_LIST"
-  RUN_CLI="acceptance/gate/milestone.mjs"
-  PREFIX="${KN_GATE_PROJECT_PREFIX:-kn-milestone}-$MILESTONE"
-  OUT="${KN_GATE_OUT:-$ROOT/out/milestones/$MILESTONE}"
-fi
-
 dist() { "$PY" "$ROOT/scripts/distribution.py" --file "$DIST" "$@"; }
 phase_matches() {
   local selected
   selected="$(dist get phase)" || die "cannot read distribution phase" 2
   [[ "$selected" == "$PHASE" ]] || die "distribution phase $selected differs from gate phase $PHASE" 2
-  if [[ -n "$MILESTONE" ]]; then
-    selected="$(dist get mode)" || die "milestone requires a source-candidate distribution" 2
-    [[ "$selected" == source-candidate ]] || die "milestone requires a source-candidate distribution" 2
-    local candidate
-    candidate="$("$PY" - "$ROOT" "$DIST" <<'EOF'
-import pathlib, sys
-root = pathlib.Path(sys.argv[1]).resolve()
-p = pathlib.Path(sys.argv[2])
-if not p.is_absolute(): p = root / p
-assert '..' not in p.parts and not p.is_symlink() and p.is_file() and p.suffix == '.yaml'
-assert p.resolve().parent == root / 'candidates'
-print(p.relative_to(root))
-EOF
-)" || die "milestone candidate must be owned by this checkout" 2
-    git -C "$ROOT" ls-files --error-unmatch -- "$candidate" >/dev/null 2>&1 || die "milestone candidate must be tracked" 2
-    git -C "$ROOT" diff --quiet HEAD -- "$candidate" || die "milestone candidate differs from the recorded commit" 2
+  # D7.7: the tests are this checkout's; a current-form platform is this commit or an earlier one.
+  local commit
+  if commit="$(dist get platform.commit 2>/dev/null)"; then
+    git -C "$ROOT" merge-base --is-ancestor "$commit" HEAD 2>/dev/null \
+      || die "platform.commit $commit is not this checkout's HEAD or an ancestor of it" 2
   fi
 }
 
@@ -122,27 +99,11 @@ EOF
 
 # Checks this checkout has the gate list and reads its limits.
 acceptance() {
-  if [[ ! -f "$LIST" ]]; then
-    if [[ -n "$MILESTONE" ]]; then die "checked milestone selection is missing" 2; fi
-    die "$GATE_DIR has no p${PHASE}.yaml" 2
-  fi
-  if [[ -n "$MILESTONE" ]]; then
-    [[ ! -L "$LIST" ]] || die "milestone manifest must not be a symlink" 2
-    git -C "$ROOT" ls-files --error-unmatch -- "$RUN_LIST" >/dev/null 2>&1 || die "milestone manifest must be tracked" 2
-    git -C "$ROOT" ls-files --error-unmatch -- "acceptance/milestones/$MILESTONE.cases.json" >/dev/null 2>&1 || die "milestone discovery must be tracked" 2
-    git -C "$ROOT" diff --quiet HEAD -- acceptance scripts/gate.sh || die "milestone acceptance inputs differ from the recorded commit" 2
-    local untracked
-    untracked="$(git -C "$ROOT" ls-files --others --exclude-standard -- acceptance)" || die "cannot verify milestone test source cleanliness" 2
-    [[ -z "$untracked" ]] || die "untracked acceptance inputs cannot enter a milestone run" 2
-  fi
-  "$PY" - "$LIST" "$PHASE" "$MILESTONE" <<'EOF' || die "gate list phase/environment does not match KN_GATE_PHASE" 2
+  [[ -f "$LIST" ]] || die "$GATE_DIR has no p${PHASE}.yaml" 2
+  "$PY" - "$LIST" "$PHASE" <<'EOF' || die "gate list phase/environment does not match KN_GATE_PHASE" 2
 import sys, yaml
 with open(sys.argv[1]) as f:
     doc = yaml.safe_load(f)
-if sys.argv[3]:
-    assert set(doc) == {"milestone", "selection"}
-    assert doc["milestone"]["name"] == sys.argv[3]
-    doc = doc["selection"]
 phase = int(sys.argv[2])
 assert doc["phase"] == phase
 assert doc.get("env", {}).get("KN_PHASE") == str(phase)
@@ -159,11 +120,10 @@ load_limits() {
   while read -r key value; do
     [[ "$value" =~ ^[0-9]+$ ]] || die "the gate list's timeout for $key is not a number of seconds: $value" 2
     LIMITS[$key]="$value"
-  done < <("$PY" - "$LIST" "$MILESTONE" <<'EOF'
+  done < <("$PY" - "$LIST" <<'EOF'
 import sys, yaml
 with open(sys.argv[1]) as f:
     doc = yaml.safe_load(f)
-    if sys.argv[2]: doc = doc["selection"]
     for key, value in doc["timeouts"].items():
         print(key, value)
 EOF
@@ -186,9 +146,9 @@ export_images() {
   selected_images="$(dist env)" || die "cannot export pinned platform images" 2
   [[ -n "$selected_images" ]] || die "distribution exports no platform images" 2
   while IFS= read -r line; do
-    if [[ "$line" =~ ^export\ (KN(_[A-Z0-9]+)*_IMAGE)=([a-z0-9][a-z0-9._/:@-]*@sha256:[0-9a-f]{64})$ ]]; then
+    if [[ "$line" =~ ^export\ ([A-Z][A-Z0-9_]*_IMAGE)=([a-z0-9][a-z0-9._/:@-]*@sha256:[0-9a-f]{64})$ ]]; then
       name="${BASH_REMATCH[1]}"
-      image="${BASH_REMATCH[3]}"
+      image="${BASH_REMATCH[2]}"
     else
       die "distribution exports an invalid platform image" 2
     fi
@@ -232,9 +192,8 @@ acceptance_tree() {
   local index tree tools
   index="$(mktemp)"
   cp "$(git -C "$ROOT" rev-parse --git-path index)" "$index" 2>/dev/null || true
-  local tool_inputs=(scripts/requirements-distribution.txt scripts/distribution.py scripts/candidate_distribution.py
-    scripts/candidate_sources.py scripts/candidate_node.py scripts/node_sdk_probe.py scripts/node_sdk_bundle.py
-    schemas/distribution.schema.json)
+  local tool_inputs=(scripts/requirements-distribution.txt scripts/distribution.py scripts/oci_verify.py
+    scripts/node_sdk_probe.py scripts/node_sdk_bundle.py schemas/distribution.schema.json)
   GIT_INDEX_FILE="$index" git -C "$ROOT" add -A acceptance "${tool_inputs[@]}" >/dev/null 2>&1 || { rm -f "$index"; return 1; }
   tree="$(GIT_INDEX_FILE="$index" git -C "$ROOT" write-tree --prefix=acceptance/)" || { rm -f "$index"; return 1; }
   tools="$(GIT_INDEX_FILE="$index" git -C "$ROOT" ls-files --stage -- "${tool_inputs[@]}")" || { rm -f "$index"; return 1; }
@@ -390,13 +349,6 @@ cmd_run() {
   [[ "$LOCAL" != 1 || -z "${GITHUB_ACTIONS:-}" ]] || die "KN_GATE_LOCAL_IMAGES is for runs off CI" 2
   acceptance
   phase_matches
-  if [[ -n "$MILESTONE" ]]; then
-    "$PY" - "$LIST" "$run" <<'EOF' || die "run index exceeds the frozen milestone contract" 2
-import sys, yaml
-with open(sys.argv[1]) as source: doc = yaml.safe_load(source)
-assert 1 <= int(sys.argv[2]) <= doc['milestone']['runsPerTopology'] <= 2
-EOF
-  fi
   export_images
   KN_GATE_POSTGRES_INIT="$(cat "$ROOT/compose/postgres/10-kelta-next.sh")"
   KN_GATE_EDGE_SIGNING_KEY="$(cat "$ROOT/compose/kn/edge-assertion-signing-key.test-only.pem")"
@@ -444,14 +396,11 @@ EOF
   json_meta "$topology" "$run" > "$stage/meta.json"
   cp "$stage/meta.json" "$dir/meta.json"
 
-  # Prepare only when the reviewed named milestone, or the official Phase 2+ list, actually
-  # selects the installed probe. The host retains all authenticated authority; runner receives no
-  # Actions/deploy credentials.
-  local node_sdk=0 selected_plan
-  if [[ -n "$MILESTONE" ]]; then
-    selected_plan="$(node "$ROOT/$RUN_CLI" plan --list "$LIST" --topology "$topology")" || return 1
-    node_sdk="$(jq -er 'if any(.[]; .id == "kn-sdk-node" and .dir == "acceptance/sdk-node" and .kind == "probes") then 1 else 0 end' <<<"$selected_plan")" || return 1
-  elif ((PHASE >= 2)); then
+  # Prepare only when the Phase 2+ list selects the installed probe: the host builds the SDK's Node
+  # package from this checkout (scripts/node_sdk_bundle.py, spec ops/monorepo D9); the runner
+  # receives the private bundle only.
+  local node_sdk=0
+  if ((PHASE >= 2)); then
     node_sdk="$("$PY" -c 'import sys, yaml; print(int(any(s.get("id") == "kn-sdk-node" and s.get("dir") == "acceptance/sdk-node" and "probes" in s for s in yaml.safe_load(open(sys.argv[1])).get("suites", []))))' "$LIST")" || return 1
   fi
   if ((node_sdk)); then
@@ -514,7 +463,7 @@ EOF
     timeout -k 30 "$(limit up)" docker exec -i "$RUNNER" sh -c 'cat > /run/kn-gate/selected-distribution.yaml' <"$DIST"
   fi
   if ((PHASE >= 2)); then
-    # The config and export suites run the candidate kn binary (KN_CONFIG_BIN): the pinned kn
+    # The config and export suites run the pinned kn binary (KN_CONFIG_BIN): the pinned kn
     # image's own static binary, copied through a stopped container, never built here.
     local kn_box
     kn_box="$(timeout -k 30 "$(limit up)" docker create "$KN_IMAGE")" || die "cannot create a container of KN_IMAGE"
@@ -687,7 +636,7 @@ run_suites() {
         seconds="${script##* }"
         script="${script% *}"
         say "run $id $script (${seconds}s)"
-        if [[ ( -n "$MILESTONE" || "$PHASE" -ge 2 ) && "$id" == kn-sdk-node && "$dir" == acceptance/sdk-node ]]; then
+        if [[ "$PHASE" -ge 2 && "$id" == kn-sdk-node && "$dir" == acceptance/sdk-node ]]; then
           env+=(-e KN_NODE_SDK_PREPARED=/run/kn-gate/sdk-node -e KN_NODE_SDK_DISTRIBUTION=/run/kn-gate/selected-distribution.yaml)
         fi
         in_runner "$seconds" -w "/work/$dir" "${env[@]}" -e "KN_GATE_SECRETS=$SECRETS" -- bash -c \

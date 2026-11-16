@@ -1,0 +1,104 @@
+name: sdk-mirror-check
+
+# The `SDK mirror` check (spec ops/monorepo D13, T16): each SDK's mirror tree, exported by
+# scripts/monorepo/export.sh, builds and passes its tests standalone, with no path outside it.
+# ci.yml calls it when the SDK is affected:
+#
+#   sdk-mirror:
+#     name: SDK mirror
+#     needs: changes
+#     if: needs.changes.outputs.sdk == 'true'
+#     uses: ./.github/workflows/sdk-mirror-check.yml
+#     with:
+#       rust: true
+#       web: ${{ needs.changes.outputs.pnpm == 'true' }}
+#
+# and lists `sdk-mirror` in Quality Gate's `needs`. Nothing is pushed: sdk-release.yml publishes.
+
+on:
+  workflow_call:
+    inputs:
+      rust:
+        description: export and test kn-sdk-rust
+        type: boolean
+        default: true
+      web:
+        description: export and test kn-sdk-web
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+  SQLX_OFFLINE: "true"
+  # Test services, pinned by digest, as ci.yml.
+  POSTGRES_IMAGE: ${{ vars.KN_CI_DOCKERHUB_MIRROR || 'docker.io' }}/library/postgres:15@sha256:baa22e6286bf832cb147b8bb5aa9d8bc999846d69c21d11bf63f58fbeed1fa48
+  PGBOUNCER_IMAGE: ${{ vars.KN_CI_DOCKERHUB_MIRROR || 'docker.io' }}/edoburu/pgbouncer@sha256:8638aa563607256d3c7440437534195f1066a92b68015d89ae9d6b935b444a6d
+  NATS_IMAGE: ${{ vars.KN_CI_DOCKERHUB_MIRROR || 'docker.io' }}/library/nats:2.11.9-alpine@sha256:777787bbb4c7c4083ec2213b0b8b14151617610a3e0d85776bd995cd46599c73
+
+jobs:
+  rust:
+    name: kn-sdk-rust
+    if: inputs.rust
+    runs-on: kelta-medium
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        timeout-minutes: 5
+      # scripts/monorepo/export.py reads TOML with tomllib (Python 3.11+).
+      - uses: actions/setup-python@v6
+        timeout-minutes: 3
+        with:
+          python-version: "3.12"
+      - uses: ./.github/actions/rust-setup
+        timeout-minutes: 10
+        with:
+          tools: cargo-nextest
+      - id: services
+        uses: ./.github/actions/test-services
+        timeout-minutes: 5
+        with:
+          postgres: "true"
+          nats: "true"
+      - name: Export and test
+        timeout-minutes: 40
+        env:
+          CI: "true"
+        run: CARGO_TARGET_DIR="$RUNNER_TEMP/target" scripts/monorepo/export.sh kn-sdk-rust "$RUNNER_TEMP/kn-sdk-rust"
+      - uses: ./.github/actions/test-services-stop
+        if: always()
+        timeout-minutes: 2
+        with:
+          postgres-id: ${{ steps.services.outputs.postgres-id }}
+          nats-id: ${{ steps.services.outputs.nats-id }}
+
+  web:
+    name: kn-sdk-web
+    if: inputs.web
+    runs-on: kelta-medium
+    timeout-minutes: 30
+    steps:
+      # export.sh's baseline is the latest SDK release tag's tree: the history, without old blobs.
+      - uses: actions/checkout@v7
+        timeout-minutes: 10
+        with:
+          fetch-depth: 0
+          filter: blob:none
+      - uses: actions/setup-python@v6
+        timeout-minutes: 3
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v7
+        timeout-minutes: 5
+        with:
+          node-version-file: .node-version
+      - name: Enable pnpm (packageManager)
+        timeout-minutes: 3
+        run: corepack enable && pnpm --version
+      - name: Export and test
+        timeout-minutes: 20
+        run: scripts/monorepo/export.sh kn-sdk-web "$RUNNER_TEMP/kn-sdk-web"

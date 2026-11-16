@@ -280,39 +280,32 @@ PY
 }
 check "gate.yml: report reads every attempt's runs (run-id, job token, actions: read; D7)" workflow_check
 
-# The optional per-repository deploy keys (KN_NOTIFY_DEPLOY_KEY, KN_BILLING_DEPLOY_KEY; spec
-# p4/12 C29): each workflow whose `Private repo access` step feeds `distribution.py check` appends
-# the repo's entry to the key pack only when its secret is set, so an absent secret adds no empty
-# key entry, and KN_DEPLOY_KEYS and KN_GATE_DEPLOY_KEYS are passed as they are.
+# The out-of-tree repositories' read-only deploy keys (KN_BILLING_DEPLOY_KEY, KN_SDK_RUST_DEPLOY_KEY;
+# spec p4/12 C29, ops/monorepo D8): each workflow whose `Private repo access` step feeds
+# `distribution.py check` configures a repository's alias only when its secret is set, so an
+# absent secret adds no empty key file.
 optional_keys_check() {
   "$REAL_PY" - "$ROOT/.github/workflows" <<'PY'
 import sys, yaml
 root = sys.argv[1]
-optional = {"kn-notify": "KN_NOTIFY_DEPLOY_KEY", "kn-billing": "KN_BILLING_DEPLOY_KEY"}
-for name, job in (("gate.yml", "topology"), ("distribution.yml", "distribution"), ("milestone.yml", "topology")):
+keys = {"kn-billing": "KN_BILLING_DEPLOY_KEY", "kn-sdk-rust": "KN_SDK_RUST_DEPLOY_KEY"}
+seen = []
+for name, job in (("gate.yml", "topology"), ("distribution.yml", "distribution")):
     steps = yaml.safe_load(open(f"{root}/{name}"))["jobs"][job]["steps"]
     step = [s for s in steps if s.get("name") == "Private repo access"]
     assert len(step) == 1, (name, len(step))
     env, run = step[0]["env"], step[0]["run"]
-    assert env["KN_GATE_DEPLOY_KEYS"] == "${{ secrets.KN_GATE_DEPLOY_KEYS }}", (name, env["KN_GATE_DEPLOY_KEYS"])
-    pack = env["KN_DEPLOY_KEYS"]
-    assert pack.splitlines()[0].strip() == "${{ secrets.KN_DEPLOY_KEYS }}", (name, pack)
-    for repo, secret in optional.items():
-        by_expression = (
-            "${{ secrets.%s != '' && '%s' || '' }}\n${{ secrets.%s }}" % (secret, repo, secret) in pack
-        )
-        by_shell = (
-            env.get(secret) == "${{ secrets.%s }}" % secret
-            and 'if [[ -n "${%s:-}" ]]; then printf \'%s\\n%%s\\n\' "$%s"; fi' % (secret, repo, secret) in run
-        )
-        assert by_expression or by_shell, f"{name}: {repo} is not appended only when {secret} is set"
-        # The repo's name never enters the pack unconditionally.
-        for line in pack.splitlines():
-            assert line.strip() != repo, f"{name}: an unconditional {repo} entry"
-        assert f"printf '{repo}\\n'" not in run, f"{name}: an unconditional {repo} entry"
+    # Only the out-of-tree repositories: the platform's own code is this checkout (ops/monorepo D8).
+    assert env == {secret: "${{ secrets.%s }}" % secret for secret in keys.values()}, (name, env)
+    for repo, secret in keys.items():
+        assert f"{repo}:{secret}" in run, f"{name}: {repo} has no key alias"
+    # A key that is not set is skipped, never written empty.
+    assert '[ -n "${!var:-}" ] || {' in run and "continue; }" in run, f"{name}: an unset key is not skipped"
+    seen.append(run)
+assert seen[0] == seen[1], "gate.yml and distribution.yml configure the keys differently"
 PY
 }
-check "the optional deploy keys (kn-notify, kn-billing) join the key pack only when set" optional_keys_check
+check "the out-of-tree deploy keys (kn-billing, the kn-sdk-rust mirror) are set up only when set" optional_keys_check
 
 gate run hybrid 1
 check "an unknown topology is a usage error" code_is 2
@@ -329,7 +322,7 @@ check "a phase without a checked list is a usage error" code_is 2
 phase_root="$T/phase-root"
 mkdir -p "$phase_root/scripts" "$phase_root/acceptance/gate"
 cp "$GATE" "$phase_root/scripts/gate.sh"
-cp "$ROOT/scripts/distribution.py" "$phase_root/scripts/"
+cp "$ROOT/scripts/distribution.py" "$ROOT/scripts/oci_verify.py" "$phase_root/scripts/"
 cp "$T/distribution.yaml" "$T/distribution.p1.yaml"
 "$REAL_PY" - "$T/distribution.yaml" <<'PYTHON'
 import sys, yaml
@@ -361,7 +354,7 @@ EXTRA='KN_GATE_PHASE=2' gate preflight
 check "phase two preflight selects its own checked list" code_is 0
 check "  every verdict command names the phase two list" has "validate --list $phase_root/acceptance/gate/p2.yaml"
 mkdir -p "$phase_root/schemas"
-cp "$ROOT/scripts/distribution.py" "$phase_root/scripts/"
+cp "$ROOT/scripts/distribution.py" "$ROOT/scripts/oci_verify.py" "$phase_root/scripts/"
 cp "$ROOT/schemas/distribution.schema.json" "$phase_root/schemas/"
 mkdir -p "$phase_root/compose/postgres" "$phase_root/compose/kn"
 cp "$ROOT/compose/postgres/10-kelta-next.sh" "$phase_root/compose/postgres/"

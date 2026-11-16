@@ -2,107 +2,130 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/kelta-io/kn-dev/blob/main/schemas/distribution.schema.json",
   "title": "distribution.yaml",
-  "description": "One releasable Kelta Next platform (kn-dev spec p1/12 → distribution.yaml): every deployable by digest, the kelta-io libraries they build with, the stacks' third-party images and the gate's test inputs. Written by scripts/distribution.py pin, checked by scripts/distribution.py check.",
+  "description": "One releasable Kelta Next platform. The current form (schema 2; required from phase 5 or with platform.commit) is one kn-dev commit plus its image digests (spec ops/monorepo D8). The multi-repository form (schema 1, phases 1-4) stays readable for history. Written by scripts/distribution.py pin, checked by scripts/distribution.py check.",
   "type": "object",
-  "additionalProperties": false,
-  "required": ["schema", "name", "services", "libraries", "infrastructure", "gate"],
-  "allOf": [{
-    "if": { "required": ["mode"], "properties": { "mode": { "const": "source-candidate" } } },
-    "then": { "required": ["candidate"] },
-    "else": { "properties": {
-      "candidate": false,
-      "libraries": { "additionalProperties": { "required": ["tag"] } }
-    } }
-  }],
-  "properties": {
-    "schema": { "const": 1 },
-    "phase": { "type": "integer", "minimum": 1 },
-    "mode": { "const": "source-candidate" },
-    "candidate": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["platform", "publishers", "nodeSdk"],
-      "properties": {
-        "platform": { "const": "linux/amd64" },
-        "publishers": {
-          "type": "object", "minProperties": 1,
-          "propertyNames": { "$ref": "#/$defs/key" },
-          "additionalProperties": { "$ref": "#/$defs/artifact" }
-        },
-        "nodeSdk": { "$ref": "#/$defs/artifact" }
-      }
-    },
-    "name": { "type": "string", "pattern": "^[a-z0-9][a-z0-9.-]*$" },
-    "services": {
-      "description": "Deployables, by the name their image variable is made from (KN_CORE_IMAGE for kn-core).",
-      "type": "object",
-      "minProperties": 1,
-      "propertyNames": { "$ref": "#/$defs/key" },
-      "additionalProperties": { "$ref": "#/$defs/service" }
-    },
-    "libraries": {
-      "description": "Every kelta-io git dependency of a service, recursively, by repo name; discovered by pin.",
-      "type": "object",
-      "propertyNames": { "$ref": "#/$defs/key" },
-      "additionalProperties": { "$ref": "#/$defs/library" }
-    },
-    "infrastructure": {
-      "description": "Third-party images of the stacks, by compose service name.",
-      "type": "object",
-      "propertyNames": { "$ref": "#/$defs/key" },
-      "additionalProperties": { "$ref": "#/$defs/pinnedImage" }
-    },
-    "gate": {
-      "type": "object",
-      "additionalProperties": false,
-      "description": "The suites the gate runs are this kn-dev commit's acceptance/: nothing to pin.",
-      "required": ["playwright"],
-      "properties": {
-        "playwright": {
-          "description": "The runner image's base: its browser is the gate's browser.",
-          "type": "string",
-          "pattern": "^mcr\\.microsoft\\.com/playwright:v[0-9]+\\.[0-9]+\\.[0-9]+-[a-z]+@sha256:[0-9a-f]{64}$"
-        },
-        "nodeSdk": {
-          "description": "A released distribution from phase 2: kn-sdk-web's private Node candidate publisher artifact for the pinned kn-sdk-web commit, which the installed-package probe runs (spec p3/16 C5). Written by pin --node-artifact; the gate host verifies it as a candidate's.",
-          "$ref": "#/$defs/artifact"
+  "if": {
+    "anyOf": [
+      {
+        "required": [
+          "platform"
+        ]
+      },
+      {
+        "required": [
+          "schema"
+        ],
+        "properties": {
+          "schema": {
+            "const": 2
+          }
+        }
+      },
+      {
+        "required": [
+          "phase"
+        ],
+        "properties": {
+          "phase": {
+            "type": "integer",
+            "minimum": 5
+          }
         }
       }
-    }
+    ]
+  },
+  "then": {
+    "$ref": "#/$defs/current"
+  },
+  "else": {
+    "$ref": "#/$defs/legacy"
   },
   "$defs": {
     "artifact": {
-      "type": "object", "additionalProperties": false,
-      "required": ["runId", "artifactId"],
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "runId",
+        "artifactId"
+      ],
       "properties": {
-        "runId": { "type": "integer", "minimum": 1 },
-        "artifactId": { "type": "integer", "minimum": 1 }
+        "runId": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "artifactId": {
+          "type": "integer",
+          "minimum": 1
+        }
       }
     },
-    "key": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$" },
-    "repo": { "type": "string", "pattern": "^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$" },
-    "sha": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
-    "tag": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._+-]*$" },
-    "pinnedImage": { "type": "string", "pattern": "^[a-z0-9][^@\\s]*@sha256:[0-9a-f]{64}$" },
+    "key": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]*$"
+    },
+    "repo": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$"
+    },
+    "sha": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{40}$"
+    },
+    "tag": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._+-]*$"
+    },
+    "pinnedImage": {
+      "type": "string",
+      "pattern": "^[a-z0-9][^@\\s]*@sha256:[0-9a-f]{64}$"
+    },
     "service": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["repo", "commit", "image"],
+      "required": [
+        "repo",
+        "commit",
+        "image"
+      ],
       "properties": {
-        "repo": { "$ref": "#/$defs/repo" },
-        "tag": { "$ref": "#/$defs/tag", "description": "The release tag; absent for a service released by commit (kn)." },
-        "commit": { "$ref": "#/$defs/sha", "description": "The tag peeled to its commit; the image's :<commit> tag." },
-        "path": { "type": "string", "pattern": "^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$", "description": "The folder the service builds from, when not the repo root (kn: kn)." },
-        "image": { "$ref": "#/$defs/pinnedImage" },
+        "repo": {
+          "$ref": "#/$defs/repo"
+        },
+        "tag": {
+          "$ref": "#/$defs/tag",
+          "description": "The release tag; absent for a service released by commit (kn)."
+        },
+        "commit": {
+          "$ref": "#/$defs/sha",
+          "description": "The tag peeled to its commit; the image's :<commit> tag."
+        },
+        "path": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$",
+          "description": "The folder the service builds from, when not the repo root (kn: kn)."
+        },
+        "image": {
+          "$ref": "#/$defs/pinnedImage"
+        },
         "files": {
           "description": "kn-cli (spec p5/19 C23): each target's binary the image serves, by its SHA-256 and size, as the image's /cli/manifest.json names them; written by pin, proved against the image's manifest, SHA256SUMS and binaries by check.",
           "type": "object",
           "additionalProperties": false,
-          "required": ["darwin-arm64", "linux-arm64", "linux-x64"],
+          "required": [
+            "darwin-arm64",
+            "linux-arm64",
+            "linux-x64"
+          ],
           "properties": {
-            "darwin-arm64": { "$ref": "#/$defs/servedFile" },
-            "linux-arm64": { "$ref": "#/$defs/servedFile" },
-            "linux-x64": { "$ref": "#/$defs/servedFile" }
+            "darwin-arm64": {
+              "$ref": "#/$defs/servedFile"
+            },
+            "linux-arm64": {
+              "$ref": "#/$defs/servedFile"
+            },
+            "linux-x64": {
+              "$ref": "#/$defs/servedFile"
+            }
           }
         }
       }
@@ -110,20 +133,338 @@
     "servedFile": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["sha256", "size"],
+      "required": [
+        "sha256",
+        "size"
+      ],
       "properties": {
-        "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
-        "size": { "type": "integer", "minimum": 1 }
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "size": {
+          "type": "integer",
+          "minimum": 1
+        }
       }
     },
     "library": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["repo", "commit"],
+      "required": [
+        "repo",
+        "commit"
+      ],
       "properties": {
-        "repo": { "$ref": "#/$defs/repo" },
-        "tag": { "$ref": "#/$defs/tag" },
-        "commit": { "$ref": "#/$defs/sha" }
+        "repo": {
+          "$ref": "#/$defs/repo"
+        },
+        "tag": {
+          "$ref": "#/$defs/tag"
+        },
+        "commit": {
+          "$ref": "#/$defs/sha"
+        }
+      }
+    },
+    "legacy": {
+      "description": "The multi-repository form (phases 1-4): history only. reports/p*-gate.json name distributions of this form; distribution.py reads it (env, get, stack-files) and never writes or checks it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema",
+        "name",
+        "services",
+        "libraries",
+        "infrastructure",
+        "gate"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "mode"
+            ],
+            "properties": {
+              "mode": {
+                "const": "source-candidate"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "candidate"
+            ]
+          },
+          "else": {
+            "properties": {
+              "candidate": false,
+              "libraries": {
+                "additionalProperties": {
+                  "required": [
+                    "tag"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      ],
+      "properties": {
+        "schema": {
+          "const": 1
+        },
+        "phase": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4
+        },
+        "mode": {
+          "const": "source-candidate"
+        },
+        "candidate": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "platform",
+            "publishers",
+            "nodeSdk"
+          ],
+          "properties": {
+            "platform": {
+              "const": "linux/amd64"
+            },
+            "publishers": {
+              "type": "object",
+              "minProperties": 1,
+              "propertyNames": {
+                "$ref": "#/$defs/key"
+              },
+              "additionalProperties": {
+                "$ref": "#/$defs/artifact"
+              }
+            },
+            "nodeSdk": {
+              "$ref": "#/$defs/artifact"
+            }
+          }
+        },
+        "name": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9.-]*$"
+        },
+        "services": {
+          "description": "Deployables, by the name their image variable is made from (KN_CORE_IMAGE for kn-core).",
+          "type": "object",
+          "minProperties": 1,
+          "propertyNames": {
+            "$ref": "#/$defs/key"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/service"
+          }
+        },
+        "libraries": {
+          "description": "Every kelta-io git dependency of a service, recursively, by repo name; discovered by pin.",
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/key"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/library"
+          }
+        },
+        "infrastructure": {
+          "description": "Third-party images of the stacks, by compose service name.",
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/key"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/pinnedImage"
+          }
+        },
+        "gate": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "The suites the gate runs are this kn-dev commit's acceptance/: nothing to pin.",
+          "required": [
+            "playwright"
+          ],
+          "properties": {
+            "playwright": {
+              "description": "The runner image's base: its browser is the gate's browser.",
+              "type": "string",
+              "pattern": "^mcr\\.microsoft\\.com/playwright:v[0-9]+\\.[0-9]+\\.[0-9]+-[a-z]+@sha256:[0-9a-f]{64}$"
+            },
+            "nodeSdk": {
+              "description": "A released distribution from phase 2: kn-sdk-web's private Node candidate publisher artifact for the pinned kn-sdk-web commit, which the installed-package probe runs (spec p3/16 C5). Written by pin --node-artifact; the gate host verifies it as a candidate's.",
+              "$ref": "#/$defs/artifact"
+            }
+          }
+        }
+      }
+    },
+    "imageEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "digest",
+        "builtFrom"
+      ],
+      "properties": {
+        "digest": {
+          "$ref": "#/$defs/digest",
+          "description": "ghcr.io/kelta-io/<name>:<platform.commit> resolves to this digest."
+        },
+        "builtFrom": {
+          "$ref": "#/$defs/sha",
+          "description": "The image's org.opencontainers.image.revision label: platform.commit, or an ancestor of it with no input of the image changed in between (an image re-tagged by CI's Images job)."
+        },
+        "files": {
+          "description": "kn-cli (spec p5/19 C23): each target's binary the image serves, by its SHA-256 and size, as the image's /cli/manifest.json names them; written by pin, proved against the image's manifest, SHA256SUMS and binaries by check.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "darwin-arm64",
+            "linux-arm64",
+            "linux-x64"
+          ],
+          "properties": {
+            "darwin-arm64": {
+              "$ref": "#/$defs/servedFile"
+            },
+            "linux-arm64": {
+              "$ref": "#/$defs/servedFile"
+            },
+            "linux-x64": {
+              "$ref": "#/$defs/servedFile"
+            }
+          }
+        }
+      }
+    },
+    "digest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "module": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "repo",
+        "tag",
+        "commit",
+        "digest"
+      ],
+      "properties": {
+        "repo": {
+          "$ref": "#/$defs/repo"
+        },
+        "tag": {
+          "$ref": "#/$defs/tag",
+          "description": "The module's release tag."
+        },
+        "commit": {
+          "$ref": "#/$defs/sha",
+          "description": "The tag peeled to its commit; the image's :<commit> tag."
+        },
+        "digest": {
+          "$ref": "#/$defs/digest",
+          "description": "ghcr.io/kelta-io/<name>:<commit>."
+        }
+      }
+    },
+    "current": {
+      "description": "A platform version: one kn-dev commit plus its image digests (spec ops/monorepo D8).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema",
+        "phase",
+        "name",
+        "platform",
+        "images",
+        "modules",
+        "infrastructure",
+        "gate"
+      ],
+      "properties": {
+        "schema": {
+          "const": 2
+        },
+        "phase": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "name": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9.-]*$"
+        },
+        "platform": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "commit"
+          ],
+          "properties": {
+            "commit": {
+              "$ref": "#/$defs/sha",
+              "description": "The kn-dev main commit: its tree is the platform's source, its :<commit> images the platform's images."
+            },
+            "version": {
+              "type": "string",
+              "pattern": "^[0-9]{4}\\.(1[0-2]|[1-9])\\.[1-9][0-9]*$",
+              "description": "CalVer YYYY.M.N, written only by a platform release (release.yml), tagged platform/v<version>."
+            }
+          }
+        },
+        "images": {
+          "description": "Every image kn-dev's CI pushes (monorepo/affects.toml [images]), by name: ghcr.io/kelta-io/<name>.",
+          "type": "object",
+          "minProperties": 1,
+          "propertyNames": {
+            "$ref": "#/$defs/key"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/imageEntry"
+          }
+        },
+        "modules": {
+          "description": "Out-of-tree modules the stacks run, pinned by tag, peeled commit and digest; each builds against a released kn-sdk-rust mirror tag.",
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/key"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/module"
+          }
+        },
+        "infrastructure": {
+          "description": "Third-party images of the stacks, by compose service name.",
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/key"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/pinnedImage"
+          }
+        },
+        "gate": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "playwright"
+          ],
+          "description": "The suites the gate runs are this kn-dev commit's acceptance/: nothing to pin.",
+          "properties": {
+            "playwright": {
+              "description": "The runner image's base: its browser is the gate's browser.",
+              "type": "string",
+              "pattern": "^mcr\\.microsoft\\.com/playwright:v[0-9]+\\.[0-9]+\\.[0-9]+-[a-z]+@sha256:[0-9a-f]{64}$"
+            }
+          }
+        }
       }
     }
   }
