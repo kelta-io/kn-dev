@@ -1,25 +1,25 @@
-"""Portable provenance-before-execution and clean-consumer boundary tests, never live proof."""
-import copy
-import json
+"""The installed Node probe: the prepared bundle is revalidated before a clean consumer installs it
+and runs the live probe. No package code is executed here."""
 import subprocess
 from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
 
+import node_sdk_bundle as bundle
 import node_sdk_probe as probe
 from distribution import Problem
-import test_candidate_distribution as fixtures
-WEB, D = fixtures.WEB, fixtures.D
+from test_node_sdk_bundle import HEAD, Host, distribution
 
 
 class InstalledNodeProbeTest(unittest.TestCase):
     def setUp(self):
-        fixture = fixtures.CandidateTest('test_full_candidate_construct_check_roundtrip_and_digest_env')
-        fixture.setUp()
-        self.addCleanup(fixture.doCleanups)
-        self.data, self.sources = fixture.data, fixture.sources
-        self.root = fixture.root
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name).resolve()
+        self.data = distribution()
+        self.prepared = self.root / 'prepared'
+        bundle.prepare(self.data, self.prepared, self.root, Host())
         inventory = self.root / 'private-inventory'
         inventory.write_text('controlled fixture')
         inventory.chmod(0o600)
@@ -37,7 +37,6 @@ class InstalledNodeProbeTest(unittest.TestCase):
 
     def execute(self, args, **options):
         self.calls.append((args, options))
-        self.assertTrue(self.sources.ci, 'authoritative CI verification precedes npm or Node')
         self.assertNotIn('GITHUB_TOKEN', options['env'])
         self.assertNotIn('NPM_TOKEN', options['env'])
         self.assertEqual(options['env']['NODE_OPTIONS'], '')
@@ -50,41 +49,30 @@ class InstalledNodeProbeTest(unittest.TestCase):
             self.assertNotEqual(user, shared)
             self.assertTrue(Path(user).is_file() and Path(shared).is_file())
         if args[0] == 'node':
+            self.assertEqual(options['env']['KN_SDK_NODE_COMMIT'], HEAD)
             return b'PASS installed Node SDK real metadata and typed CRUD/query/compound documents\n'
         return b''
 
-    def test_verified_archive_precedes_clean_install_and_live_probe(self):
-        result = probe.run(self.data, self.sources, self.root, self.env, self.execute)
+    def run_probe(self, env=None, execute=None, data=None):
+        return probe.run(data or self.data, self.prepared, self.root, env or self.env, execute or self.execute)
+
+    def test_the_verified_bundle_precedes_clean_install_and_live_probe(self):
+        result = self.run_probe()
         self.assertTrue(result.startswith('PASS installed Node SDK'))
         self.assertEqual(len(self.calls), 2)
         args = self.calls[0][0]
         self.assertIn('--offline', args)
         self.assertIn('--ignore-scripts', args)
         self.assertIn('--omit=optional', args)
-        self.assertEqual(self.sources.ci, [(WEB, D, 'typescript-browser')])
         self.assertFalse(self.calls[0][1]['cwd'].exists(), 'private consumer is removed')
 
-    def test_bad_checksum_dirty_proof_missing_checks_or_wrong_run_never_executes(self):
-        key = ('node', WEB, D, 3, 33)
-        original = copy.deepcopy(self.sources.artifacts[key])
-        for changed in [{'checksum': 'sha256:' + '0' * 64}, {'dirty': True},
-                        {'installedTests': []}, {'runId': 4}, {'commit': 'f' * 40}]:
-            files = copy.deepcopy(original)
-            proof_doc = json.loads(files['node-proof.json'])
-            proof_doc.update(changed)
-            files['node-proof.json'] = json.dumps(proof_doc).encode()
-            self.sources.artifacts[key] = files
-            with self.subTest(changed=changed), self.assertRaises(Problem):
-                probe.run(self.data, self.sources, self.root, self.env, self.execute)
-            self.assertEqual(self.calls, [])
-
-    def test_failed_authoritative_source_or_missing_artifact_never_executes(self):
-        with patch.object(self.sources, 'candidate_ci', side_effect=Problem('not qualified')):
-            with self.assertRaises(Problem):
-                probe.run(self.data, self.sources, self.root, self.env, self.execute)
-        self.sources.artifacts.clear()
+    def test_an_altered_bundle_or_another_platform_never_executes(self):
         with self.assertRaises(Problem):
-            probe.run(self.data, self.sources, self.root, self.env, self.execute)
+            self.run_probe(data=distribution('c' * 40))
+        file = self.prepared / 'sdk-node.tgz'
+        file.write_bytes(file.read_bytes() + b'x')
+        with self.assertRaises(Problem):
+            self.run_probe()
         self.assertEqual(self.calls, [])
 
     def test_missing_real_fixture_and_missing_compiler_fail_closed(self):
@@ -92,31 +80,31 @@ class InstalledNodeProbeTest(unittest.TestCase):
             env = dict(self.env)
             del env[name]
             with self.subTest(name=name), self.assertRaises(Problem):
-                probe.run(self.data, self.sources, self.root, env, self.execute)
+                self.run_probe(env=env)
         (self.root / 'acceptance/metadata-contract/node_modules/typescript/bin/tsc').unlink()
         with self.assertRaises(Problem):
-            probe.run(self.data, self.sources, self.root, self.env, self.execute)
+            self.run_probe()
         self.assertEqual(self.calls, [])
 
     def test_missing_unsafe_or_symlinked_inventory_cannot_execute(self):
         inventory = Path(self.env['KN_GATE_SECRETS'])
         inventory.chmod(0o644)
         with self.assertRaises(Problem):
-            probe.run(self.data, self.sources, self.root, self.env, self.execute)
+            self.run_probe()
         inventory.chmod(0o600)
         link = self.root / 'inventory-link'
         link.symlink_to(inventory)
         env = {**self.env, 'KN_GATE_SECRETS': str(link)}
         with self.assertRaises(Problem):
-            probe.run(self.data, self.sources, self.root, env, self.execute)
+            self.run_probe(env=env)
         inventory.unlink()
         with self.assertRaises(Problem):
-            probe.run(self.data, self.sources, self.root, self.env, self.execute)
+            self.run_probe()
         self.assertEqual(self.calls, [])
 
     def test_unexpected_result_is_never_a_passing_retained_result(self):
         with self.assertRaises(Problem):
-            probe.run(self.data, self.sources, self.root, self.env, lambda *_a, **_k: b'private-reply-canary')
+            self.run_probe(execute=lambda *_a, **_k: b'private-reply-canary')
 
     def test_subprocess_diagnostics_keep_only_a_fixed_stage(self):
         for marker, expected in [(b'STAGE CRUD', 'CRUD'), (b'STAGE private-token-canary', 'import')]:
@@ -127,35 +115,6 @@ class InstalledNodeProbeTest(unittest.TestCase):
             self.assertEqual(raised.exception.stage, expected)
             self.assertNotIn('private-', str(raised.exception))
 
-    def test_released_or_different_sdk_source_cannot_select_an_archive(self):
-        for mutate in (lambda d: d.pop('mode'), lambda d: d['libraries']['kn-sdk-web'].update(repo='other/repo')):
-            data = copy.deepcopy(self.data)
-            mutate(data)
-            with self.assertRaises(Problem):
-                probe.run(data, self.sources, self.root, self.env, self.execute)
-        self.assertEqual(self.calls, [])
-
-    def released(self, phase=3):
-        """The fixture candidate as a released file of `phase`, its artifact in gate.nodeSdk."""
-        data = copy.deepcopy(self.data)
-        node = data.pop('candidate')['nodeSdk']
-        data.pop('mode')
-        data['phase'] = phase
-        for library in data['libraries'].values():
-            library.setdefault('tag', 'v1.0.0')
-        data['gate']['nodeSdk'] = node
-        return data
-
-    def test_a_released_distribution_selects_its_gate_node_sdk(self):
-        # Spec p3/16 C5: a released file from phase 2 names the artifact in gate.nodeSdk.
-        self.assertTrue(probe.run(self.released(), self.sources, self.root, self.env, self.execute).startswith('PASS installed Node SDK'))
-        before = len(self.calls)
-        for phase, mutate in ((1, lambda d: None), (3, lambda d: d['gate'].pop('nodeSdk'))):
-            data = self.released(phase)
-            mutate(data)
-            with self.subTest(phase=phase), self.assertRaises(Problem):
-                probe.run(data, self.sources, self.root, self.env, self.execute)
-        self.assertEqual(len(self.calls), before)
 
 
 if __name__ == '__main__':

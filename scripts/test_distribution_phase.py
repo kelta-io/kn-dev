@@ -1,4 +1,4 @@
-"""Phase-selected actual compose services retain strict legacy and candidate validation."""
+"""Phase-selected compose services, stack files and the history form's phase default."""
 from pathlib import Path
 import contextlib
 import io
@@ -6,7 +6,6 @@ from unittest.mock import patch
 import tempfile
 import unittest
 
-import candidate_distribution as c
 import distribution as d
 
 
@@ -28,12 +27,11 @@ class ComposePhaseTest(unittest.TestCase):
         data = {'services': {'kn': {}}, 'infrastructure': {}}
         self.assertEqual(d.distribution_phase(data), 1)
         self.assertEqual(d.compose_problems(data, self.root), [])
-        self.assertEqual(set(c.service_set(self.root, 1)), {'kn'})
+        self.assertEqual(d.platform_service_names(self.root, 1), ['kn'])
 
-    def test_source_candidate_requires_every_phase_two_service_and_infrastructure(self):
-        data = {'mode': 'source-candidate', 'services': {'kn': {}}, 'infrastructure': {}}
-        self.assertEqual(d.distribution_phase(data), 2)
-        self.assertEqual(set(c.service_set(self.root)), {'kn', 'kn-notify'})
+    def test_phase_two_requires_every_phase_two_image_and_infrastructure(self):
+        data = {'phase': 2, 'services': {'kn': {}}, 'infrastructure': {}}
+        self.assertEqual(d.platform_service_names(self.root, 2), ['kn', 'kn-notify'])
         errors = d.compose_problems(data, self.root)
         self.assertTrue(any('KN_NOTIFY_IMAGE' in error for error in errors))
         self.assertTrue(any('infrastructure.mailpit' in error for error in errors))
@@ -62,10 +60,10 @@ class ComposePhaseTest(unittest.TestCase):
         _, problems = d.compose_infrastructure(self.root, 1)
         self.assertTrue(any('store' in problem for problem in problems))
 
-    def test_later_overlays_do_not_enter_earlier_candidate(self):
+    def test_later_overlays_do_not_enter_an_earlier_phase(self):
         (self.root / 'compose.p3.yaml').write_text('x-kn-phase: 3\nservices:\n  kn-jobs:\n    image: ${KN_JOBS_IMAGE}\n')
-        self.assertNotIn('kn-jobs', c.service_set(self.root, 2))
-        self.assertIn('kn-jobs', c.service_set(self.root, 3))
+        self.assertNotIn('kn-jobs', d.platform_service_names(self.root, 2))
+        self.assertIn('kn-jobs', d.platform_service_names(self.root, 3))
 
     def test_invalid_overlay_phase_fails_closed_even_for_legacy_selection(self):
         for value in ('true', '0', '-1', '"2"', 'null'):
@@ -181,9 +179,8 @@ class ComposePhaseTest(unittest.TestCase):
         self.assertEqual(problems, [])
         self.assertRegex(infra['github-stand-in'], r'^ghcr\.io/kelta-io/kn-github-stand-in:[0-9a-f]{40}@sha256:[0-9a-f]{64}$')
 
-    def test_get_phase_preserves_legacy_default_and_candidate_default(self):
+    def test_get_phase_preserves_the_history_default(self):
         self.assertEqual(d.get({}, 'phase'), 1)
-        self.assertEqual(d.get({'mode': 'source-candidate'}, 'phase'), 2)
         self.assertEqual(d.get({'phase': 3}, 'phase'), 3)
 
     def test_offline_stack_cli_binds_the_distribution_and_requested_phase(self):
