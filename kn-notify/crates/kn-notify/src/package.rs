@@ -1,6 +1,6 @@
 //! kn-notify's own module version (kn-dev spec p4/07 C19, C27): the manifest `kn-module.json` and
-//! the package document `kn-package.json`, vendored byte for byte from kn-protocol
-//! `modules/kn-notify/` (`scripts/vendor-package.sh`; the commit is in `module/SOURCE`).
+//! the package document `kn-package.json`, read in place from kn-protocol `modules/kn-notify/`
+//! through the link `module` (kn-dev spec ops/monorepo D6).
 //!
 //! Its migrate registers this version (`seed-notify-module`), so kn-core carries no copy of it.
 //! The service reads its own content (setting definitions, the flow tool, the credential type,
@@ -71,10 +71,20 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_vendored_version_is_the_crate_version_with_its_action_job_and_port() {
+    /// The manifest's `version` is module data, the registry version a tenant installs, changed only
+    /// in kn-protocol; it is not the crate's build version (kn-dev spec ops/monorepo D6).
+    fn the_manifest_is_a_semver_version_with_its_action_job_and_port() {
         let manifest: serde_json::Value = serde_json::from_slice(MANIFEST).unwrap();
         assert_eq!(manifest["id"], MODULE_ID);
-        assert_eq!(version(), env!("CARGO_PKG_VERSION"));
+        let version = version();
+        let parts: Vec<&str> = version.split('.').collect();
+        assert!(
+            parts.len() == 3
+                && parts
+                    .iter()
+                    .all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit())),
+            "{version}"
+        );
         assert_eq!(manifest["tier"], "platform");
         assert_eq!(manifest["actions"][0]["key"], "email");
         assert_eq!(manifest["actions"][0]["runtime"], "native");
