@@ -1,0 +1,35 @@
+{
+  "name": "kn-cli",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "kelta, the Kelta Next command-line client: sign-in, profiles, the token store, api, and the binaries the platform serves (spec p5/19).",
+  "packageManager": "pnpm@10.34.8",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run --coverage && sh docker/entrypoint.test.sh && sh install.test.sh",
+    "build": "bun scripts/binaries.ts --host --out dist/host && sh scripts/smoke.sh dist/host/releases/*/kelta-*",
+    "binaries": "bun scripts/binaries.ts --out dist/cli",
+    "lint": "biome ci ."
+  },
+  "dependencies": {
+    "@kn/sdk": "git+ssh://git@github.com/kelta-io/kn-sdk-web.git#07c59cbbeca07c1cd04519c39c41a2ecab177349&path:/packages/sdk",
+    "commander": "15.0.0"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.3",
+    "@types/node": "24.19.2",
+    "@vitest/coverage-v8": "5.0.5",
+    "bun": "1.4.4",
+    "typescript": "5.9.3",
+    "vitest": "5.0.5"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "bun"
+    ]
+  }
+}

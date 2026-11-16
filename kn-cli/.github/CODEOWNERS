@@ -1,0 +1,18 @@
+# Security paths need Craig's review and are never auto-merged (kn-dev CLAUDE.md, rule 10;
+# spec p5/19): sign-in and tokens, the credential store, self-update, the HTTP client and the one
+# command that sends a session's token where a person asks; what the image serves and where it
+# sends a person to sign in (the entrypoint, nginx, the installer); the dependency manifests and
+# the lockfile (every runtime dependency runs with the tokens in reach); the binary build; CI.
+/src/auth/             @cklinker
+/src/credentials/      @cklinker
+/src/update/           @cklinker
+/src/http/             @cklinker
+/src/commands/api.ts   @cklinker
+/docker/entrypoint.sh  @cklinker
+/nginx.conf            @cklinker
+/install.sh            @cklinker
+/Dockerfile            @cklinker
+/scripts/              @cklinker
+/package.json          @cklinker
+/pnpm-lock.yaml        @cklinker
+/.github/              @cklinker
