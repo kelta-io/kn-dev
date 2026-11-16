@@ -1,0 +1,67 @@
+# Internal sign-in data (kn-dev spec p5/02 → Sign-in data). Never routed by the edge (it answers
+# 404 for `/internal/**`). Caller: kn-identity only, once per tenant page render and password check.
+openapi: 3.1.0
+info:
+  title: Kelta Next internal sign-in data
+  version: 1.0.0
+  description: |
+    Authenticated with the shared internal secret `KN_INTERNAL_TOKEN` as
+    `Authorization: Bearer <token>`, compared in constant time; a missing or wrong token answers
+    401 with no body. kn-identity bounds the call by `identity.core-call.timeout-ms` (rule 8).
+
+    Core reads the answer in one `TenantTx` of the named tenant and answers it with
+    `Cache-Control: no-store`. kn-identity holds no copy of it (rule 3: nothing to invalidate), so
+    a change of `auth-methods`, `ui-themes`, `ui-messages` or `ui.theme.active` shows at the next
+    render on every replica. Deploy order: core before kn-identity.
+paths:
+  /internal/identity/sign-in/{tenantId}:
+    get:
+      operationId: getInternalSignInData
+      summary: One tenant's sign-in methods, theme and identity copy.
+      parameters:
+        - name: tenantId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: locales
+          in: query
+          required: false
+          description: |
+            At most 8 comma-separated locale tags, in preference order, already normalized by
+            kn-identity (lower-cased, matching the `ui-messages` locale pattern, no `*`, no
+            duplicates). Absent or empty: `en` only. A list core cannot read answers `400`: a
+            kn-identity bug, never reachable from a request's input.
+          schema: { type: string, maxLength: 400 }
+      security:
+        - internalToken: []
+      responses:
+        '200':
+          description: The sign-in data.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/json:
+              schema: { $ref: '../../schemas/internal/sign-in-data.v1.schema.json' }
+        '400':
+          description: A `locales` list core cannot read.
+        '401':
+          description: A missing or wrong internal token.
+        '404':
+          description: |
+            The tenant is not `ACTIVE` (body `{"reason":"tenant-not-active"}`), or no such tenant
+            (same body). A `404` without that body means the route is missing: a core older than
+            spec p5/02, which kn-identity logs as `ERROR` `sign-in-data.route-missing`.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [reason]
+                properties:
+                  reason: { type: string, const: tenant-not-active }
+components:
+  securitySchemes:
+    internalToken:
+      type: http
+      scheme: bearer

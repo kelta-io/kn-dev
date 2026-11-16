@@ -576,6 +576,30 @@ codes:
     detail: "This collection already has the most member quotas allowed"
     since: p4/13
     description: "A `member-quotas` write that would make more active member quotas name one collection than `quotas.member.max-per-collection` allows (kn-dev spec p4/13 C5, C20). `source.pointer` is `/data/attributes/collection`, and `meta.limit` the setting's value. Deactivate or delete a quota of that collection first."
+  - code: AUTH_METHOD_NOT_SERVED
+    status: 400
+    title: Bad Request
+    detail: "No sign-in method serves this value in this release"
+    since: p5/02
+    description: "An `auth-methods` write whose `userTypes` holds a user type no release serves (`source.pointer` `/data/attributes/userTypes/<i>`), or whose `mfa.required` is a rule no release serves (`/data/attributes/mfa/required`), kn-dev spec p5/02 C2. p5/02 serves `INTERNAL` and `never`; later slices widen the set."
+  - code: AUTH_METHOD_PROVIDER_UNEXPECTED
+    status: 400
+    title: Bad Request
+    detail: "This kind of sign-in method names no provider"
+    since: p5/02
+    description: "An `auth-methods` write that sets `provider` on a kind that names none (`password`, `magic-link`), kn-dev spec p5/02 C3. `source.pointer` is `/data/attributes/provider`."
+  - code: AUTH_METHOD_DUPLICATE
+    status: 409
+    title: Conflict
+    detail: "The tenant already has a sign-in method of this kind"
+    since: p5/02
+    description: "An `auth-methods` write that would make a second row of one kind (for a kind without a provider) or of one kind and provider, kn-dev spec p5/02 C3. `meta.existing` is the other row's `name`."
+  - code: AUTH_METHODS_LOCKOUT
+    status: 409
+    title: Conflict
+    detail: "The tenant must keep at least one enabled sign-in method for INTERNAL users"
+    since: p5/02
+    description: "A transaction that writes `auth-methods` (a record write, a config apply, a package load, a reset or provisioning) and would commit with no enabled method whose `userTypes` holds `INTERNAL`, kn-dev spec p5/02 C3. Checked once on the transaction's end state, under the tenant's config fence, so a replace or a swap passes. `meta.userType` is `INTERNAL`. A config plan shows it as `blockedBy` on each `auth-methods` step."
   - code: TIER_IN_USE
     status: 409
     title: Conflict
@@ -1335,6 +1359,9 @@ constraints:
   - code: messageKeyReserved
     since: p2/41
     description: "A tenant-created `ui-messages` key that does not start `tenant.` or `label.`. A tenant may still edit a packaged row and add a locale variant of a packaged key (kn-dev spec p2/41 → Copy). Pointer `/data/attributes/key`."
+  - code: messageAreaReserved
+    since: p5/02
+    description: "A `ui-messages` row with `area` `identity` whose key is not one of kn-identity's packaged `module.kn-identity.*` keys. A locale variant of a packaged key takes the packaged row's area (kn-dev spec p5/02 C9). Pointer `/data/attributes/area`."
   - code: credentialTypeNotAllowed
     since: p3/05
     description: "A credential's `credentialType` names a `credential-types` entry whose `scopes` lack the row's scope: a platform-only type in a tenant's `credentials`, or a tenant-only type in `platform-credentials` (kn-dev spec p3/05 C8). Pointer `/data/attributes/credentialType`."

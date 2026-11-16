@@ -348,6 +348,12 @@
         "blocked": {
           "type": "boolean"
         },
+        "blockedBy": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9_]*$",
+          "maxLength": 64,
+          "description": "Why the step is blocked besides a reset without packaged content (R23): the error code its apply answers. Kn-dev spec p5/02: AUTH_METHODS_LOCKOUT on every auth-methods step of a plan whose end state leaves no enabled INTERNAL sign-in method."
+        },
         "sharedLock": {
           "type": "boolean",
           "description": "The step's DDL touches a shared `public` table (R30)."
