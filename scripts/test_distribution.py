@@ -31,6 +31,9 @@ SELF = "kelta-io/kn-dev"
 IMAGES = ("kn", "kn-core", "kn-shell")
 # kn-dev's main, newest first: e is the platform commit, c an older one, a older still.
 MAIN = [C["e"], C["d"], C["c"], C["b"], C["a"]]
+# The last old-form (schema 1) file, as kn-dev main held it before the Phase 5 pin: the history form
+# that check refuses and env/get/stack-files still read.
+LEGACY_FILE = Path(__file__).resolve().parent / "testdata" / "distribution-phase-4.yaml"
 
 
 def digest_of(name: str, commit: str) -> str:
@@ -213,13 +216,13 @@ class CheckTest(Base):
         self.assertProblem("schema: (top)")
 
     def test_a_phase_5_file_must_be_the_current_form(self) -> None:
-        legacy = d.load_file(d.DEFAULT_FILE)
+        legacy = d.load_file(LEGACY_FILE)
         self.assertEqual(d.schema_problems(legacy), [], "the checked-in history form stays valid")
         legacy["phase"] = 5
         self.assertTrue(any("platform" in p for p in d.schema_problems(legacy)))
 
     def test_the_old_form_is_history_and_not_checked(self) -> None:
-        self.data = d.load_file(d.DEFAULT_FILE)
+        self.data = d.load_file(LEGACY_FILE)
         self.assertProblem("is history")
 
     def test_every_image_of_affects_toml_is_pinned_and_no_other(self) -> None:
@@ -446,7 +449,7 @@ class PartsTest(unittest.TestCase):
         self.assertEqual(len(lines), 4)
 
     def test_env_get_and_stack_files_still_read_the_old_form(self) -> None:
-        legacy = d.load_file(d.DEFAULT_FILE)
+        legacy = d.load_file(LEGACY_FILE)
         self.assertTrue(any(line.startswith("export KN_CORE_IMAGE=ghcr.io/kelta-io/kn-core@sha256:") for line in d.env_lines(legacy)))
         self.assertEqual(d.get(legacy, "phase"), legacy["phase"])
         self.assertFalse(d.is_current(legacy))
