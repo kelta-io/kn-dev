@@ -717,7 +717,7 @@ weaker proof.
 | T11 | Every image `:<cut-over commit>` exists, each `.source` label is kn-dev, and each `.revision` is an ancestor with no input change | `distribution.py check` on the new-form `distribution.yaml` |
 | T12 | **The gate passes** on the cut-over distribution, both topologies (Q5) | `gate.yml` |
 | T13 | Staging rolls to the cut-over distribution and `config-staging.yml`'s drift check is clean | homelab-argo, `config-staging.yml` |
-| T14 | Ruleset: the App's scratch PR on `kn-identity/` stays blocked with green checks and auto-merge on, then merges after Craig's approval. A `specs/`-only scratch PR auto-merges with no review. | §M step 3, recorded in the PR |
+| T14 | Ruleset: the App's scratch PR on `kn-identity/` gets the label `security`, has its auto-merge turned off, stays blocked with green checks, then merges after Craig's approval. A `specs/`-only scratch PR auto-merges with no review. | §M step 3, recorded in the PR |
 | T15 | CODEOWNERS equals the generated file, the errors API is empty, and every path matches a file | `Guards` job |
 | T16 | The SDK mirror export builds and tests standalone, and kn-billing's CI is green on the first mirror tag | `SDK mirror` job; kn-billing PR |
 | T17 | The listed secrets and deploy keys are gone (`gh secret list`, `gh api …/keys`) | §M step 9 checklist |
