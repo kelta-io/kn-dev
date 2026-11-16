@@ -9,9 +9,15 @@
 #
 #   ACCESS_TOKEN=<the access token>
 #   ID_TOKEN=<the ID token of the same sign-in>
+#   REFRESH_TOKEN=<the refresh token>   only when the client has refresh tokens
 #
 # on stdout, one per line, nothing else (progress and errors go to stderr), so
 # `export $(./identity-token.sh | sed 's/^ACCESS_TOKEN=/API_TOKEN=/')` sets one suite variable.
+# A caller that gets a refresh token and does not keep it revokes the grant at the discovery
+# document's `revocation_endpoint` once it is done with the access token (RFC 7009,
+# `token_type_hint=refresh_token`; spec p5/19 C12), so no unused refresh family is left: the
+# seeded CLI client has refresh tokens from Phase 5 (spec p5/19 C11). A client copy with
+# `refreshTokens: false` (../gate/fixtures.sh step 4) gets none.
 # The password reaches curl on stdin, never as an argument. Access tokens last 15 minutes (spec
 # 09a's seeded lifetime): take fresh ones before each run.
 #
@@ -180,4 +186,5 @@ if [[ "${KN_GATE_CAPTURE_FD:-}" == 3 ]]; then
 fi
 
 echo "identity-token: signed $USERNAME in at $ISSUER with $CLIENT_ID" >&2
-jq -r '"ACCESS_TOKEN=\(.access_token)", "ID_TOKEN=\(.id_token)"' "$WORK/tokens"
+jq -r '"ACCESS_TOKEN=\(.access_token)", "ID_TOKEN=\(.id_token)",
+  (.refresh_token | strings | "REFRESH_TOKEN=\(.)")' "$WORK/tokens"

@@ -2,7 +2,8 @@
 
 Covers spec p4/14 C21: with KN_PHASE=4 the script sets `edge.isolated-ui.origin` to
 `module-ui.localhost` on the stack origin's scheme and port, once, keeps it on a rerun, and leaves
-a stack whose core has no such setting alone.
+a stack whose core has no such setting alone. Spec p5/19 C12: a sign-in whose token answer holds a
+refresh token revokes its grant at the discovery document's revocation endpoint before it exits.
 """
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -28,6 +29,9 @@ class Fake:
         self.writes = []
         self.state = None
         self.next_id = 1
+        # The token answer's refresh token (the seeded CLI client from Phase 5), and the revocations.
+        self.refresh = None
+        self.revocations = []
 
     def store(self, key, value):
         if key not in self.values:
@@ -63,6 +67,8 @@ def handler_for(fake):
                 if query['client_id'][0] == 'kelta-cli':
                     fake.state = query['state'][0]
                 return self.reply(302, headers=[('Location', f'/auth/{SLUG}/login')])
+            if url.path == f'/auth/{SLUG}/.well-known/openid-configuration':
+                return self.reply(200, {'revocation_endpoint': f'http://{self.headers["Host"]}/auth/{SLUG}/oauth2/revoke'})
             if url.path == f'/auth/{SLUG}/login':
                 page = (f'<html><title>Sign in</title><form method="post" action="/auth/{SLUG}/login">'
                         '<input type="hidden" name="flow" value="f1">'
@@ -95,7 +101,13 @@ def handler_for(fake):
                 location = f'http://127.0.0.1:53682/{SLUG}/auth/callback?code=c1&state={fake.state}'
                 return self.reply(303, headers=[('Location', location)])
             if url.path == f'/auth/{SLUG}/oauth2/token':
-                return self.reply(200, {'access_token': 'token-1', 'token_type': 'Bearer'})
+                answer = {'access_token': 'token-1', 'token_type': 'Bearer'}
+                if fake.refresh is not None:
+                    answer['refresh_token'] = fake.refresh
+                return self.reply(200, answer)
+            if url.path == f'/auth/{SLUG}/oauth2/revoke':
+                fake.revocations.append((self.headers.get('Content-Type'), parse_qs(raw.decode())))
+                return self.reply(200)
             if url.path == f'/{SLUG}/api/admin/setting-values':
                 attributes = json.loads(raw)['data']['attributes']
                 fake.store(attributes['key'], attributes['value'])
@@ -169,6 +181,20 @@ class StackOrigin(unittest.TestCase):
         log = self.run_script(port, 4)
         self.assertNotIn(ISOLATED, fake.writes)
         self.assertIn('isolated module UI stays off', log)
+
+    def test_a_sign_in_with_a_refresh_token_revokes_its_grant(self):
+        fake, port = self.serve(DEFAULTS)
+        fake.refresh = 'refresh-1'
+        log = self.run_script(port, 1)
+        self.assertEqual(fake.revocations, [('application/x-www-form-urlencoded', {
+            'token': ['refresh-1'], 'token_type_hint': ['refresh_token'], 'client_id': ['kelta-cli']})])
+        self.assertNotIn('not revoked', log)
+        self.assertNotIn('refresh-1', log)
+
+    def test_a_sign_in_without_a_refresh_token_revokes_nothing(self):
+        fake, port = self.serve(DEFAULTS)
+        self.run_script(port, 1)
+        self.assertEqual(fake.revocations, [])
 
 
 if __name__ == '__main__':

@@ -139,6 +139,13 @@ listed by hand), the stacks' third-party images, and the gate's Playwright image
   `schemas/ui/module-surface.json`: kn-protocol's `ui/module-surface.json`; spec p4/08 C12). The `distribution` workflow runs the tool's tests and `check` on
   every PR that touches the file, `kn/Cargo.*`, a compose file, an `acceptance/*/` manifest or
   the tool.
+- **kn-cli's files** (spec p5/19 C23): from Phase 5 the service `kn-cli` also pins `files`, each
+  target's binary (`darwin-arm64`, `linux-arm64`, `linux-x64`) by `{sha256, size}`. `pin` reads them
+  from the image's `/cli/manifest.json` (the first pin needs `--set kn-cli=v<version>`: no manifest
+  or compose build context names its tag); `check` reads the image's linux/amd64 filesystem from
+  the registry (`Sources.image_files`, each layer streamed and hashed) and fails when the
+  manifest's version or commit is not the pin's, or its targets, `SHA256SUMS` or a binary's own
+  digest or size differ from `files`.
 - `eval "$(python3 scripts/distribution.py env)"` exports `KN_IMAGE`, `KN_CORE_IMAGE`,
   `KN_IDENTITY_IMAGE`, `KN_EDGE_IMAGE`, `KN_SHELL_IMAGE` (`<NAME>_IMAGE`, one per service); the
   split and gate stacks read platform images only from these. `distribution.py get <dotted.key>`

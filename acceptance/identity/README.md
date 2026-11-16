@@ -155,7 +155,7 @@ The full list, with defaults, is the header of `support/identity.ts`.
 | Variable | What | Needed by |
 |---|---|---|
 | `OIDC_ISSUER` | the tenant issuer under test, as its tokens carry it: `<KELTA_AUTH_ISSUER_URI>/<slug>` (spec C1) | every case |
-| `OIDC_CLIENT_ID`, `OIDC_REDIRECT_URI` | a public PKCE client and a callback it accepts for the tenant, e.g. the CLI client's `http://127.0.0.1:<any port>/<slug>/auth/callback`; nothing listens there | every case |
+| `OIDC_CLIENT_ID`, `OIDC_REDIRECT_URI` | a public PKCE client without refresh tokens and a callback it accepts for the tenant, e.g. the CLI client's `http://127.0.0.1:<any port>/<slug>/auth/callback`; nothing listens there. From Phase 5 the seeded CLI client has refresh tokens (spec p5/19 C11), so it is a copy of the CLI client with `refreshTokens: false` (C12: the gate's `kn-gate-cli`, or `NO_REFRESH_CLIENT_ID` of `identity-refresh-client.sh`) | every case |
 | `OIDC_USERNAME`, `OIDC_PASSWORD` | an ACTIVE internal user of the tenant with a password, not a platform admin | every case |
 | `AUTH_BASE_URL` | the origin that reaches the issuer's host when it is not the issuer's own (a container name); the Chromium cases skip when it is set | optional |
 | `OIDC_ISSUER_BASE` | `KELTA_AUTH_ISSUER_URI` (default: `OIDC_ISSUER` without its last segment) | the claim links of another tenant |
@@ -187,8 +187,10 @@ with `DIRECT_LOGIN=0` until then.
   it again with `TENANT_SLUG=<new slug>`: it bootstraps that tenant, whose admin is a tenant
   admin and not a platform admin (the bootstrap grants the platform-admin grant only when no
   one holds it), and gives that admin first access the same way. A link is single use: once
-  per account and stack. Sign the accounts in with the code flow (`kelta-cli`) for `API_TOKEN`
-  and `PLATFORM_TOKEN`: the access tokens last 15 minutes, so take fresh ones before each run.
+  per account and stack. Sign the accounts in with the code flow (`OIDC_CLIENT_ID`) for
+  `API_TOKEN` and `PLATFORM_TOKEN`: the access tokens last 15 minutes, so take fresh ones before
+  each run. A sign-in with a client that has refresh tokens (`kelta-cli` from Phase 5) also prints
+  `REFRESH_TOKEN`: revoke it when done (spec p5/19 C12), or sign in with the copy without them.
 - **Users and settings.** Cases make their own users with unique `example.com` emails (RFC 2606)
   and deactivate them at the end; Kelta Next has no user delete. Setting changes are restored in
   `finally`. A locked account stays locked until the lock runs out.
@@ -210,11 +212,15 @@ export COMPOSE="docker compose -p <project> -f <kn-dev>/compose.yaml -f <kn-dev>
 export OIDC_PASSWORD=<a new password, at least 15 characters>
 export $(TENANT_SLUG=<new slug> ../platform/identity-first-access.sh)
 export OIDC_CLIENT_ID=kelta-cli OIDC_REDIRECT_URI=http://127.0.0.1:53682/<slug>/auth/callback
+export OIDC_SPA_CLIENT_ID=kelta-platform OIDC_SPA_REDIRECT_URI=http://localhost:5173/<slug>/auth/callback
+# Phase 5 (spec p5/19 C12): kelta-cli has refresh tokens. As the stack admin (PLATFORM_ISSUER,
+# PLATFORM_USERNAME, PLATFORM_PASSWORD), add the refresh client and a copy of kelta-cli without
+# refresh tokens: sets OIDC_REFRESH_* and OIDC_CLIENT_ID=acc-cli. Before Phase 5, kelta-cli will do.
+export $(NO_REFRESH_CLIENT_ID=acc-cli ../platform/identity-refresh-client.sh)
 export $(../platform/identity-token.sh | sed 's/^ACCESS_TOKEN=/API_TOKEN=/')   # the tenant admin's tokens (ID_TOKEN too)
 export API_BASE_URL=http://localhost:<KN_DEV_HTTP_PORT>/<slug>
 export PLATFORM_BASE_URL=http://localhost:<KN_DEV_HTTP_PORT>/<platform admin's slug> PLATFORM_TOKEN=<platform admin token>
 export TENANT_B_ISSUER=… TENANT_B_USERNAME=… TENANT_B_PASSWORD=… TENANT_B_REDIRECT_URI=…
-export OIDC_SPA_CLIENT_ID=kelta-platform OIDC_SPA_REDIRECT_URI=http://localhost:5173/<slug>/auth/callback
 export CORS_ALLOWED_ORIGIN=http://localhost:5173 DIRECT_LOGIN=0
 export KN_SLICES=01,02,03,04,05,06,07,09a   # what the stack has built; unset at the gate
 export ALLOW_MUTATION=1                     # throwaway stack only
@@ -364,7 +370,11 @@ against `REVOCATION_BOUND_MS`, and each edge check adds a `revocation-ms` annota
   `identity.cors.allowed-origins` lists). Nothing in kn-identity or kn-core knows the client. A
   rerun changes nothing.
 - **The CLI client.** `OIDC_CLIENT_ID` has no refresh tokens and no post-logout rule; the negative
-  cases use it as "another client".
+  cases use it as "another client". From Phase 5 the seeded `kelta-cli` has refresh tokens (spec
+  p5/19 C11), so `OIDC_CLIENT_ID` is a copy of it with `refreshTokens: false` (C12): the gate's
+  `kn-gate-cli` (`../gate/fixtures.sh` step 4), or the copy `identity-refresh-client.sh` makes with
+  `NO_REFRESH_CLIENT_ID`. `refresh.spec.ts › a client without refresh tokens cannot refresh` and
+  `revocation.spec.ts`'s CLI part sign in with it.
 - **Accounts.** Cases sign in as `OIDC_USERNAME` and end only their own grants and sessions.
   Mutating cases make their own users (`claimUser()`), deactivate them at the end, and restore
   every setting they change in `finally`. A bootstrap admin whose password came from

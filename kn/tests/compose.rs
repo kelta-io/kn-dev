@@ -6,7 +6,8 @@
 //! the dev stacks' by its dev password (spec p1/09b Q9, X10). The gate overrides run only
 //! `distribution.yaml`'s images and publish no port. Only the Phase 3 test overlays run the GitHub
 //! stand-in and trust its test-only CA (spec p3/15 C18); the Phase 3 gate overlay closes its port
-//! and hands the CA over by content (spec p3/16 C4). No database needed.
+//! and hands the CA over by content (spec p3/16 C4). Only the Phase 5 overlays run kn-cli, behind
+//! the edge (spec p5/19 C25). No database needed.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, missing_docs)]
 
@@ -287,6 +288,64 @@ fn the_edge_serves_the_shell_on_the_stack_origin() {
     );
     assert_eq!(env(&dev, "kn-shell", ISSUER), env(&dev, "kn", ISSUER));
     assert_eq!(env(&dev, "kn", "KN_SHELL_URL"), "http://kn-shell:8080");
+}
+
+/// Spec p5/19 C25: kn-cli runs only in the Phase 5 overlays, by its pinned image variable, builds
+/// nothing and is not published; the edge of each topology reaches it at KN_CLI_URL, and its
+/// sign-in config names that topology's issuer base.
+#[test]
+fn the_kn_cli_service_is_in_the_phase_5_overlays_only_unpublished_with_kn_cli_url_on_the_edge() {
+    const CLI: &str = "kn-cli";
+    const CLI_URL: &str = "KN_CLI_URL";
+    const SHARED: &str = "compose.p5.yaml";
+    const ALL_IN_ONE: &str = "compose.p5.test.yaml";
+    const SPLIT: &str = "compose.split.p5.yaml";
+
+    for name in compose_files() {
+        let file = load(&name);
+        let defines = file["services"].get(CLI).is_some();
+        let sets_url = !mentions_of(&file, CLI_URL).is_empty() || !settings_of(&file, CLI_URL).is_empty();
+        if name != SHARED && name != SPLIT {
+            assert!(!defines, "{name} defines {CLI}: only the Phase 5 overlays run it");
+        }
+        if name != ALL_IN_ONE && name != SPLIT {
+            assert!(!sets_url, "{name} sets {CLI_URL}: only the Phase 5 overlays do");
+        }
+    }
+
+    for name in [SHARED, ALL_IN_ONE, SPLIT] {
+        assert_eq!(load(name)["x-kn-phase"], serde_json::json!(5), "{name}");
+    }
+
+    let shared = load(SHARED);
+    let cli = &shared["services"][CLI];
+    assert_eq!(
+        image_variable(cli["image"].as_str().unwrap_or_default()),
+        Some("KN_CLI_IMAGE"),
+        "{SHARED}: {CLI} runs the pinned image"
+    );
+    for key in ["build", "ports", "profiles", "volumes"] {
+        assert!(cli.get(key).is_none(), "{SHARED}: {CLI} sets {key}");
+    }
+    assert_eq!(cli["read_only"], serde_json::json!(true), "{SHARED}: {CLI} is read-only");
+    assert_eq!(
+        env(&shared, CLI, ISSUER),
+        env(&load("compose.yaml"), "kn", ISSUER),
+        "{SHARED}: {CLI}'s issuer base is the all-in-one stack's"
+    );
+
+    assert_eq!(env(&load(ALL_IN_ONE), "kn", CLI_URL), "http://kn-cli:8080");
+    let split = load(SPLIT);
+    assert_eq!(env(&split, "kn-edge", CLI_URL), "http://kn-cli:8080");
+    assert!(
+        split["services"][CLI].get("image").is_none() && split["services"][CLI].get("ports").is_none(),
+        "{SPLIT}: {CLI} changes only its issuer base"
+    );
+    assert_eq!(
+        env(&split, CLI, ISSUER),
+        env(&load("compose.split.yaml"), "kn-edge", ISSUER),
+        "{SPLIT}: {CLI}'s issuer base is the split stack's"
+    );
 }
 
 fn command(file: &Value, service: &str) -> Vec<String> {

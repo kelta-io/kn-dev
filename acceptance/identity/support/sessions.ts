@@ -137,7 +137,12 @@ export function cookieOrigin(client: OidcClient): string {
 /** An origin no install lists (RFC 2606 reserved name). */
 export const UNLISTED_ORIGIN = 'https://unlisted-origin.invalid';
 
-/** OIDC_CLIENT_ID: the CLI client on both stacks (no refresh tokens, no post-logout rule). */
+/**
+ * OIDC_CLIENT_ID: a client without refresh tokens and without a post-logout rule. From Phase 5 the
+ * seeded CLI client has refresh tokens (spec p5/19 C11), so on a Phase 5 stack it is a copy of the
+ * CLI client with `refreshTokens: false` (spec p5/19 C12: the gate's fixtures.sh step 4, or
+ * ../platform/identity-refresh-client.sh with NO_REFRESH_CLIENT_ID); before Phase 5, the CLI client.
+ */
 export function cli(): OidcClient {
   return { clientId: env.clientId, redirectUri: env.redirectUri };
 }

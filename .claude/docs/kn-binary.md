@@ -222,7 +222,8 @@ directory's base files and the selected overlay, refuses a symlink or a path out
 and with `--out` writes a private plan file; `apply` repeats its digest and consent, and its optional
 `--environment` must match the plan. `approve` signs a person in with the browser code flow
 (`--issuer`, `--client-id`, default `kelta-cli`) and approves one digest, so a PAT can apply it
-once. Output is counts, actions and keys; `--show-values` adds the changes. Exit `0`, `2` usage,
+once; it keeps no session, so when done it revokes the grant's refresh token at the issuer's
+`revocation_endpoint` (spec p5/19 C12; a failed revocation is a warning). Output is counts, actions and keys; `--show-values` adds the changes. Exit `0`, `2` usage,
 `1` the rest, and `plan --detailed-exitcode` exits `3` on a non-empty plan.
 
 `kn config bundle pack` and `--bundle` (spec p2/36, `kn/src/config_export/bundle.rs`): `pack`

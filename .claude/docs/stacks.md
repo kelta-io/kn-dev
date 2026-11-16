@@ -330,6 +330,22 @@ docker compose -f compose.split.yaml -f compose.split.test.yaml -f compose.p2.ya
   database and recreates it before the kit's run (`kn/tests/compose.rs ›
   the_notify_conformance_replica_shares_no_state_with_the_platform`).
 
+## Phase 5 overlays (`compose.p5.yaml`, `compose.split.p5.yaml`, `compose.p5.test.yaml`)
+
+Spec p5/19 C25: the CLI's files. `compose.p5.yaml` (both topologies) runs `kn-cli` from
+`KN_CLI_IMAGE` (a Phase 5 distribution's pin, or a local `docker build` of kn-cli tagged and
+exported as `KN_CLI_IMAGE`): nothing built, nothing published, read-only with a `/tmp` tmpfs,
+`KELTA_AUTH_ISSUER_URI` the all-in-one issuer base. `compose.split.p5.yaml` gives it the split
+stack's issuer base and sets `KN_CLI_URL=http://kn-cli:8080` on `kn-edge`; `compose.p5.test.yaml`
+sets it on `kn` (all-in-one test and gate stacks). The edge serves `/cli/**` (`cli.files`) from
+it. A kn-edge before p5/19 refuses `KN_CLI_URL`, so only Phase 5 overlays set it
+(`kn/tests/compose.rs › the_kn_cli_service_is_in_the_phase_5_overlays_only_unpublished_with_kn_cli_url_on_the_edge`).
+
+```bash
+docker compose -f compose.yaml -f compose.test.yaml -f compose.p2.yaml -f compose.p3.test.yaml \
+  -f compose.p4.test.yaml -f compose.p5.yaml -f compose.p5.test.yaml up --build --wait
+```
+
 ## Gate stacks (`compose.gate.yaml`, `compose.split.gate.yaml`)
 
 The gate (spec p1/12) runs each topology as dev stack + test override + gate override:

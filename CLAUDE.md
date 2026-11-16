@@ -98,7 +98,10 @@ guide and the code disagree, trust the code and fix this guide in the same PR.
     that use them, `crates/kn-core/src/record_tools.rs` and `record_tools/`;
     `kn-files` presign; kn-shell `src/auth/**`, `src/boot/**`, `src/realtime/**`, `index.html`,
     `docker/entrypoint.sh`, `nginx.conf` and its runtime dependency manifests (`package.json`,
-    `pnpm-lock.yaml`); kn-sdk-web `packages/sdk/src/http/**` and its dependency manifests, spec
+    `pnpm-lock.yaml`); the CLI, spec p5/19: kn-cli `src/auth/**`, `src/credentials/**`,
+    `src/update/**`, `src/http/**`, `src/commands/api.ts`, `docker/entrypoint.sh`, `nginx.conf`,
+    `install.sh`, its binary build (`Dockerfile`, `scripts/`) and dependency manifests, kn-edge's
+    `kn-cli` upstream (`KN_CLI_URL`) and kn-identity's seeded `kelta-cli` client; kn-sdk-web `packages/sdk/src/http/**` and its dependency manifests, spec
     p1/11; module UI, spec p4/08: kn-core `crates/core-api/src/ui_manifest.rs` (the `moduleBundles`
     builder), kn-shell `src/pages/viewBlocks.ts`, `src/router/recordActions.tsx` and
     `src/views/moduleBlocks.tsx` (key-to-ref resolution), kn-sdk-web `packages/mfe-vite/**` and

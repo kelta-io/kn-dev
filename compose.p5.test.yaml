@@ -1,0 +1,12 @@
+# Phase 5 all-in-one additions (spec p5/19 C25), layered after compose.p5.yaml in the all-in-one
+# test and gate stacks: the edge in `kn` routes `/cli/**` (`cli.files`) to kn-cli. A `kn` whose
+# edge predates p5/19 refuses KN_CLI_URL (an unknown KN_* name), so it lives in a Phase 5 overlay;
+# the shared compose.p5.yaml cannot name `kn`, which the split stack does not run.
+#
+#   docker compose -f compose.yaml -f compose.test.yaml -f compose.p2.yaml -f compose.p3.test.yaml \
+#     -f compose.p4.test.yaml -f compose.p5.yaml -f compose.p5.test.yaml up --build --wait
+x-kn-phase: 5
+services:
+  kn:
+    environment:
+      KN_CLI_URL: http://kn-cli:8080

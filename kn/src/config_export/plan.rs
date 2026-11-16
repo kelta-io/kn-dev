@@ -386,8 +386,19 @@ fn approve(args: &ApproveArgs) -> Result<(), ConfigFailure> {
         slug,
         deadline,
     };
-    let token = sign_in.run(&mut |url| eprintln!("Sign in to approve this plan: {url}"))?;
-    let mut attributes = tree_attributes(&files, &args.environment, Some(args.mode.wire()));
+    let session = sign_in.run(&mut |url| eprintln!("Sign in to approve this plan: {url}"))?;
+    let approved = approve_as(args, &files, &session.access_token, deadline);
+    // Spec p5/19 C12: approve keeps no refresh token, so it ends the grant whatever the approval
+    // answered. A failed revocation does not undo a stored approval: it is reported, not fatal.
+    if let Err(error) = session.end() {
+        eprintln!("the sign-in's grant was not revoked: {error}");
+    }
+    approved
+}
+
+/// The approval itself, as the signed-in person.
+fn approve_as(args: &ApproveArgs, files: &[TreeFile], token: &str, deadline: Duration) -> Result<(), ConfigFailure> {
+    let mut attributes = tree_attributes(files, &args.environment, Some(args.mode.wire()));
     attributes.insert("planDigest".to_owned(), json!(args.digest));
     let call = client::Call {
         base: &args.base_url,
@@ -396,7 +407,7 @@ fn approve(args: &ApproveArgs) -> Result<(), ConfigFailure> {
         deadline,
         limit: MAX_RESPONSE_BYTES,
     };
-    let answer = client::post(call, &token, &document("config-approvals", attributes))?;
+    let answer = client::post(call, token, &document("config-approvals", attributes))?;
     let document: Value = serde_json::from_slice(&answer).map_err(|_| invalid("not JSON"))?;
     let expires = document["data"]["attributes"]["expiresAt"]
         .as_str()

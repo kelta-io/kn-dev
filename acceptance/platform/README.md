@@ -611,8 +611,13 @@ compose variables). The `kn/` suites call the API through the edge with real acc
 ID token of the same sign-in (`ID_TOKEN`); nothing in a suite signs a `Kn-Assertion`. The script
 signs one account in with the code flow and PKCE as a native app does (the CLI client by default:
 authorize, the sign-in form, the code, the tokens) and prints `ACCESS_TOKEN=…` and `ID_TOKEN=…`
-on stdout, nothing else, so `sed` renames them for the suite. The password reaches curl on
-stdin. Access tokens last 15 minutes: take fresh ones before each run.
+on stdout, plus `REFRESH_TOKEN=…` when the client has refresh tokens, nothing else, so `sed`
+renames them for the suite. The password reaches curl on stdin. Access tokens last 15 minutes:
+take fresh ones before each run. From Phase 5 the seeded CLI client has refresh tokens (spec p5/19
+C11): sign in with a copy without them (`OIDC_CLIENT_ID` from `identity-refresh-client.sh` with
+`NO_REFRESH_CLIENT_ID`, below), or revoke the grant at the discovery document's
+`revocation_endpoint` once done (RFC 7009, `token=<refresh token>&token_type_hint=refresh_token&client_id=…`;
+spec p5/19 C12), as `../gate/fixtures.sh` does for its platform sign-in.
 
 Environment: `ISSUER`, `USERNAME`, `PASSWORD` (defaults `OIDC_ISSUER`, `OIDC_USERNAME`,
 `OIDC_PASSWORD`), and optional `CLIENT_ID` (default `OIDC_CLIENT_ID`, else `kelta-cli`),
@@ -652,6 +657,13 @@ setting `identity.clients` (spec 09a "Clients"), so the script adds one as an op
    origin plus `/<OIDC_ISSUER's slug>/auth/callback`) on stdout, nothing else. It never prints
    the password or a token.
 
+With `NO_REFRESH_CLIENT_ID` (e.g. `acc-cli`) it also copies the `SIGN_IN_CLIENT_ID` entry (the
+CLI client) under that id with `refreshTokens: false`, waits for it the same way and prints
+`OIDC_CLIENT_ID=<that id>`: from Phase 5 the seeded CLI client has refresh tokens (spec p5/19 C11),
+and the `../identity/` cases that need a client without them read `OIDC_CLIENT_ID` (C12). When its
+own sign-in's token answer holds a refresh token, the script revokes that grant at the discovery
+document's `revocation_endpoint` before it exits (C12), as kn-dev's `scripts/stack-origin.sh` does.
+
 One write is enough: core broadcasts it after the commit, and kn-identity reads the settings
 layers back from core's database (kn-core `v0.19.0`). The script fails when kn-identity has not
 accepted the client within `SETTLE_SECONDS` (default 30).
@@ -661,13 +673,14 @@ Environment: `PLATFORM_ISSUER` and `PLATFORM_USERNAME` (required: the stack admi
 `OIDC_CLIENT_ID`, `OIDC_SPA_CLIENT_ID`, and optional `OIDC_ISSUER` (the suites' tenant; default
 `PLATFORM_ISSUER`), `PLATFORM_BASE_URL` (default: the issuer's origin plus `/<slug>`),
 `SIGN_IN_CLIENT_ID`, `SIGN_IN_REDIRECT_URI`, `TEMPLATE_CLIENT_ID`, `REFRESH_CLIENT_ID`,
-`AUTH_BASE_URL`, `SETTLE_SECONDS` and `HTTP_TIMEOUT`.
+`NO_REFRESH_CLIENT_ID`, `AUTH_BASE_URL`, `SETTLE_SECONDS` and `HTTP_TIMEOUT`.
 
 ```bash
 export OIDC_PASSWORD=<the password given above> OIDC_CLIENT_ID=kelta-cli OIDC_SPA_CLIENT_ID=kelta-platform
 export $(./identity-first-access.sh | sed 's/^OIDC_/PLATFORM_/')  # the stack admin: PLATFORM_ISSUER, PLATFORM_USERNAME
 export $(TENANT_SLUG=<new slug> ./identity-first-access.sh)         # the suites' account: OIDC_ISSUER, OIDC_USERNAME
-export $(./identity-refresh-client.sh)                               # OIDC_REFRESH_CLIENT_ID, OIDC_REFRESH_REDIRECT_URI
+export $(NO_REFRESH_CLIENT_ID=acc-cli ./identity-refresh-client.sh) # OIDC_REFRESH_CLIENT_ID, OIDC_REFRESH_REDIRECT_URI,
+                                                                     # OIDC_CLIENT_ID=acc-cli (Phase 5, spec p5/19 C12)
 ```
 
 **Status (2026-11-01):** run on kn-dev's test stack with kn-identity `v0.2.0`: the client was
