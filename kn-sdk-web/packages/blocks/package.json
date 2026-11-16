@@ -1,6 +1,6 @@
 {
   "name": "@kn/blocks",
-  "version": "0.11.2",
+  "version": "0.12.0",
   "license": "MIT",
   "type": "module",
   "description": "Kelta Next catalog v0 data blocks: RecordList, RecordDetail, RecordForm, FieldValue, FieldControl (spec p1/11).",
