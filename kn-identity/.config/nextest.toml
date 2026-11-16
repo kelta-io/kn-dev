@@ -1,8 +1,0 @@
-# Timing tests measure the code, not the runner: each runs with no other test beside it.
-[[profile.default.overrides]]
-filter = 'package(kn-identity) & test(=it::failure_timing_is_equal)'
-threads-required = "num-test-threads"
-
-[[profile.default.overrides]]
-filter = 'package(kn-identity) & test(=it::failure_rate_is_equal)'
-threads-required = "num-test-threads"

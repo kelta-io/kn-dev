@@ -11,7 +11,7 @@ const FORK: &str = "git+https://github.com/kelta-io/pingora?tag=";
 
 /// `(name, source)` of every `[[package]]` in `Cargo.lock`; the source is empty for a path crate.
 fn locked_packages() -> Vec<(String, String)> {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.lock");
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../Cargo.lock");
     let text = std::fs::read_to_string(&path).unwrap();
     let field = |block: &str, key: &str| {
         block
@@ -45,7 +45,7 @@ fn every_pingora_crate_comes_from_the_fork() {
 /// The Identity cap is gone: the candidate must exercise Pingora's Tokio 1.54+ support.
 #[test]
 fn tokio_is_current() {
-    let lock = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.lock")).unwrap();
+    let lock = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../Cargo.lock")).unwrap();
     let versions: Vec<&str> = lock
         .split("[[package]]")
         .filter(|block| block.lines().any(|line| line == "name = \"tokio\""))

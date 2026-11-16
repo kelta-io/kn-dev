@@ -1,0 +1,5 @@
+[build]
+# CI pods have 8 CPUs and 16 GiB but see the node's 48 cores: 48 parallel rustc and link jobs
+# (cranelift and wasmtime among them) pass the memory limit on a cold build. Eight keep a build
+# inside the pod, and inside worker-01's budget.
+jobs = 8
