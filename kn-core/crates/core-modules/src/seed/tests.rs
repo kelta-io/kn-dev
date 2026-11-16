@@ -6,13 +6,16 @@ use serde_json::json;
 use super::*;
 use crate::sha256_hex;
 
+/// kn-protocol's `modules/`, read in place through the link `kn-core/modules` (kn-dev spec
+/// ops/monorepo D6).
 fn root() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../metadata/modules")
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../modules")
 }
 
-/// C21: `index.json` lists exactly the module directories of `metadata/modules/`, once each, and
-/// each directory holds only the manifest and the package document (what `scripts/vendor-modules.sh`
-/// copies from kn-protocol).
+/// C21: core's `metadata/modules/index.json` lists module ids once each, every one of them a module
+/// of kn-protocol's `modules/index.json` with its manifest and package document there, and
+/// `metadata/modules/` holds nothing else. kn-protocol's index lists every distribution module; a
+/// module that registers its own version (kn-notify, kn-dev spec p4/07 C27) is not in core's.
 #[test]
 fn index_is_the_directory() {
     let index: Value = serde_json::from_slice(index_bytes()).unwrap();
@@ -24,27 +27,33 @@ fn index_is_the_directory() {
         .map(|v| v.as_str().unwrap())
         .collect();
     assert_eq!(listed, super::index());
-    let listed: BTreeSet<&str> = listed.into_iter().collect();
-    let mut dirs = BTreeSet::new();
-    for entry in std::fs::read_dir(root()).unwrap() {
-        let entry = entry.unwrap();
-        if entry.file_type().unwrap().is_dir() {
-            let name = entry.file_name().into_string().unwrap();
-            let files: BTreeSet<String> = std::fs::read_dir(entry.path())
-                .unwrap()
-                .map(|f| f.unwrap().file_name().into_string().unwrap())
-                .collect();
-            assert_eq!(
-                files,
-                BTreeSet::from([MANIFEST_FILE.to_owned(), PACKAGE_FILE.to_owned()]),
-                "metadata/modules/{name}"
-            );
-            dirs.insert(name);
-        } else {
-            assert_eq!(entry.file_name(), "index.json");
+    let unique: BTreeSet<&str> = listed.iter().copied().collect();
+    assert_eq!(
+        unique.len(),
+        listed.len(),
+        "metadata/modules/index.json lists an id twice"
+    );
+    let protocol: Value = serde_json::from_slice(&std::fs::read(root().join("index.json")).unwrap()).unwrap();
+    let published: BTreeSet<&str> = protocol["modules"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_str().unwrap())
+        .collect();
+    for id in &listed {
+        assert!(
+            published.contains(id),
+            "{id} is not in kn-protocol's modules/index.json"
+        );
+        for file in [MANIFEST_FILE, PACKAGE_FILE] {
+            assert!(root().join(id).join(file).is_file(), "kn-protocol/modules/{id}/{file}");
         }
     }
-    assert_eq!(dirs.iter().map(String::as_str).collect::<BTreeSet<_>>(), listed);
+    let own: Vec<String> = std::fs::read_dir(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../metadata/modules"))
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .collect();
+    assert_eq!(own, ["index.json"], "metadata/modules/ holds only core's index");
 }
 
 /// C21, C22: every seeded module passes the seed's checks, its manifest pins its package document's

@@ -768,8 +768,8 @@ Registering a version with a `ui` answers `meta.disclosure` with the same text
 
 **The plan checks** (`contributors::ui`, C14, C15, Annex D). Each install, upgrade and enable plan
 runs U1–U10 against the version's stored UI manifest, the package's `components` items and the
-module surface `schemas/ui/module-surface.json` (kn-protocol's `ui/module-surface.json`, byte for
-byte, through `scripts/vendor-protocol-schemas.sh`). A failure is `MODULE_UI_INVALID` at `/ui` with
+module surface `crates/core-modules/module-surface.json` (a link to kn-protocol's
+`ui/module-surface.json`). A failure is `MODULE_UI_INVALID` at `/ui` with
 `meta.problem` (`EXPOSE_KIND`, `EXPOSE_KEY`, `SHARED_SPECIFIER`, `SHARED_NAME`, `SHARED_RANGE`,
 `DESCRIPTOR_MISSING`, `EXPOSE_MISSING`, `PLACEMENT`, `DESCRIPTOR_CODE`, `BUNDLE_BUDGET`). The
 contributor writes nothing at apply.
@@ -916,9 +916,9 @@ the compiled seed `core_modules::seed::modules()`), and another service's own mi
 module (kn-notify's `seed-notify-module`, after its `provision-notify-stream`, in `kn migrate` and
 `kn-notify migrate`). Core's index (`metadata/modules/index.json`) lists only the modules core
 registers: kn-edge, kn-identity and kn-shell. kn-protocol's `modules/index.json` lists every
-distribution module; `scripts/vendor-modules.sh` copies the files of core's index's ids (each must
-be in kn-protocol's) and refreshes `tests/fixtures/modules/<id>/`, kn-protocol's files of a module
-outside the index that tests read (kn-notify's, through `testing::kn_notify` and `with_kn_notify`).
+distribution module; each id of core's index must be in kn-protocol's, and the build reads its files
+in place through the link `kn-core/modules`, as tests read a module outside the index (kn-notify's,
+through `testing::kn_notify` and `with_kn_notify`).
 
 **Registering** (`kn_core::module_seed`, security path). A seeder builds each module from its two
 files with `core_modules::seed::check(id, manifest_bytes, package_bytes)` (C7's `seed` source, the

@@ -517,9 +517,9 @@ fn upgrade_widens_ui_on_a_new_digest() {
     assert_eq!(consent["sha256"], new);
 }
 
-/// C12: the checks read kn-protocol's `ui/module-surface.json`, vendored byte for byte.
+/// C12: the checks read kn-protocol's `ui/module-surface.json`, in place.
 #[test]
-fn checks_read_the_vendored_surface() {
+fn checks_read_the_protocol_surface() {
     let surface = Surface::platform();
     let document: Value = serde_json::from_str(SURFACE).unwrap();
     let specifiers = document["specifiers"].as_object().unwrap();

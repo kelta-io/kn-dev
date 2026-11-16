@@ -40,7 +40,7 @@ guest-writable collection (`guestWritable` is listed empty).
 | `call.rs` | `Sandbox::run`: one call, and how its end is classified |
 | `cache.rs` | `Cache`: the compiled LRU, single flight, per-tenant compile limits and shares |
 | `js.rs`, `engine/` | The vendored `kn-js-engine.wasm`, its pinned digest, `Sandbox::compile_bundle`, a bundle's call |
-| `wit/` | kn-protocol's WIT and check vectors, vendored (`scripts/vendor-wit.sh`) |
+| `wit/` | a link to kn-protocol's `wit/`: the WIT and check vectors, read in place |
 | `tests/guest/`, `tests/probe.wasm` | The probe guest and its vendored build |
 
 ## The engine
@@ -137,8 +137,8 @@ does for it, and all the fetch does. The rest of a bundle's check is the engine'
 (`Sandbox::compile_bundle`): the plan runs it through `contributors::wasm::BundleCheck`, and
 every process runs it once per digest for the cache.
 
-`check::tests::vectors` runs every kn-protocol vector. After a kn-protocol WIT change:
-`scripts/vendor-wit.sh`.
+`check::tests::vectors` runs every kn-protocol vector, read in place (`wit/` is a link to
+kn-protocol's `wit/`).
 
 ## The probe guest
 

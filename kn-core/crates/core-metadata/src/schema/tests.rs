@@ -362,7 +362,7 @@ async fn validator_agrees_with_schema() {
 
 // ---- Spec p2/10: every collection's schema ------------------------------------------------
 
-/// kn-protocol's `collection-type-schema.v1`, vendored (`scripts/vendor-protocol-schemas.sh`).
+/// kn-protocol's `collection-type-schema.v1`, read in place through `kn-core/schemas`.
 const COLLECTION_TYPE_SCHEMA: &str = include_str!("../../../../schemas/metadata/collection-type-schema.v1.schema.json");
 
 /// The schema `collection-definitions` serves for system collection `collection` (spec p2/10

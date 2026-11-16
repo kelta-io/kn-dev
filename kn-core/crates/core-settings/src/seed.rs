@@ -13,13 +13,11 @@ mod tests {
 
     use crate::definitions::embedded;
 
-    /// A file of kn-notify's package document, kn-protocol's copy in `tests/fixtures/modules/` (kn-notify
+    /// A file of kn-notify's package document, read in place from kn-protocol (`kn-core/modules`; kn-notify
     /// registers its own version, kn-dev spec p4/07 C27).
     fn notify_file(path: &str) -> String {
-        let document: serde_json::Value = serde_json::from_str(include_str!(
-            "../../../tests/fixtures/modules/kn-notify/kn-package.json"
-        ))
-        .unwrap();
+        let document: serde_json::Value =
+            serde_json::from_str(include_str!("../../../modules/kn-notify/kn-package.json")).unwrap();
         document["files"]
             .as_array()
             .unwrap()

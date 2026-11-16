@@ -1,7 +1,6 @@
 //! The kn-protocol schemas kn-core embeds (spec p2/08 → Definition keys added, Publishing): the
-//! schemas a `JSON` field's `schema` may name, and the config type meta-schema. The files under
-//! `schemas/` are copies of kn-protocol's; change kn-protocol first, then copy them
-//! (`scripts/vendor-protocol-schemas.sh`).
+//! schemas a `JSON` field's `schema` may name, and the config type meta-schema. `kn-core/schemas`
+//! is a link to kn-protocol's `schemas/`, so they are read in place (kn-dev spec ops/monorepo D6).
 
 use std::sync::LazyLock;
 

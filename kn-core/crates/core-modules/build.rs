@@ -1,7 +1,8 @@
 //! Embeds the distribution's module seed (spec p4/01 C21): `metadata/modules/index.json` lists the
-//! module ids in apply order, and each `metadata/modules/<id>/` holds `kn-module.json` and
-//! `kn-package.json`. The build writes one `include_bytes!` per file, so adding a distribution
-//! module is a data change.
+//! module ids in apply order, and each module's `kn-module.json` and `kn-package.json` are read in
+//! place from kn-protocol's `modules/<id>/`, through the link `kn-core/modules` (kn-dev spec
+//! ops/monorepo D6). The build writes one `include_bytes!` per file, so adding a distribution module
+//! is a data change.
 
 use std::error::Error;
 use std::fmt::Write as _;
@@ -16,10 +17,9 @@ fn valid_id(id: &str) -> bool {
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
-    let root = PathBuf::from(env::var("CARGO_MANIFEST_DIR")?).join("../../metadata/modules");
-    let root = root.canonicalize()?;
-    println!("cargo:rerun-if-changed={}", root.display());
-    let index_path = root.join("index.json");
+    let area = PathBuf::from(env::var("CARGO_MANIFEST_DIR")?).join("../..");
+    let index_path = area.join("metadata/modules/index.json").canonicalize()?;
+    let modules = area.join("modules").canonicalize()?;
     println!("cargo:rerun-if-changed={}", index_path.display());
     let index: serde_json::Value = serde_json::from_slice(&fs::read(&index_path)?)?;
     let ids = index
@@ -43,11 +43,11 @@ fn main() -> Result<(), Box<dyn Error>> {
         if !valid_id(id) {
             return Err(format!("metadata/modules/index.json: {id:?} is not a module id").into());
         }
-        let manifest = root.join(id).join("kn-module.json");
-        let package = root.join(id).join("kn-package.json");
+        let manifest = modules.join(id).join("kn-module.json");
+        let package = modules.join(id).join("kn-package.json");
         for file in [&manifest, &package] {
             if !file.is_file() {
-                return Err(format!("metadata/modules/{id}: {} is missing", file.display()).into());
+                return Err(format!("kn-protocol/modules/{id}: {} is missing", file.display()).into());
             }
             println!("cargo:rerun-if-changed={}", file.display());
         }

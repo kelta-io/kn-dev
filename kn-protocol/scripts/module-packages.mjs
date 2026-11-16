@@ -9,8 +9,8 @@
 // `package/` as `{path, content}`, sorted by path (byte order), and is serialized as RFC 8785
 // canonical JSON with no final newline. The manifest's `package.sha256` is the SHA-256 of those
 // bytes. `modules/index.json` lists the module ids in apply order; validate.mjs checks it against
-// the directories. kn-core vendors `modules/index.json` and each module's `kn-module.json` and
-// `kn-package.json` byte for byte (`scripts/vendor-modules.sh`).
+// the directories. kn-core, kn-notify and kn-sdk-rust read each module's `kn-module.json` and
+// `kn-package.json` in place through links (kn-dev spec ops/monorepo D6).
 
 import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
