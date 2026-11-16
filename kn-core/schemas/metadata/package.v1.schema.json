@@ -12389,6 +12389,12 @@
           "detailsSchema": {
             "additionalProperties": false,
             "properties": {
+              "authMethod": {
+                "description": "The auth-methods row the sign-in used (spec p5/02 C11); method names the entry point.",
+                "maxLength": 63,
+                "pattern": "^[a-z][a-z0-9-]*$",
+                "type": "string"
+              },
               "forcedChange": {
                 "type": "boolean"
               },
@@ -12472,7 +12478,8 @@
                   "no-credential",
                   "inactive-user",
                   "locked",
-                  "stale-credential"
+                  "stale-credential",
+                  "method-not-offered"
                 ],
                 "type": "string"
               },
