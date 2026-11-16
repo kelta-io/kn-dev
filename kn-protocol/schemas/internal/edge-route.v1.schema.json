@@ -181,7 +181,8 @@
                     "kn-core",
                     "kn-identity",
                     "kn-notify",
-                    "kn-shell"
+                    "kn-shell",
+                    "kn-cli"
                   ],
                   "description": "An upstream name. Its address is a deployment fact, never route data."
                 }
@@ -442,7 +443,8 @@
                     "kn-core",
                     "kn-identity",
                     "kn-notify",
-                    "kn-shell"
+                    "kn-shell",
+                    "kn-cli"
                   ],
                   "description": "An upstream name. Its address is a deployment fact, never route data."
                 }

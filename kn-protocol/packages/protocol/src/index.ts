@@ -395,6 +395,42 @@ export type ShellConfig = {
 };
 
 /**
+ * CLI manifest v1
+ *
+ * The kn-cli release image's `GET /cli/manifest.json` (kn-dev spec p5/19 C22, C23): the build the platform serves, and for each target the path-absolute path of its binary under `/cli/releases/`, its SHA-256 and its size. `kelta update` and `install.sh` read it and check the downloaded binary's digest before installing it (C24, C26); kn-dev's `distribution.py` pins each target's digest from it (C23). The image writes it at build time and serves it with `Cache-Control: no-cache`.
+ *
+ * Source: `schemas/cli/manifest.v1.schema.json`.
+ */
+export type CliManifest = {
+  /** This format's version. */
+  manifestVersion: 1;
+  /** The build's semantic version (SemVer 2.0.0), from the kn-cli tag `v<version>`. */
+  version: string;
+  /** The kn-cli commit the binaries were built from, full and lower-case. */
+  commit: string;
+  /** When the binaries were built (RFC 3339). */
+  builtAt: string;
+  /** Each built target, keyed by its name (C21: `linux-x64`, `linux-arm64`, `darwin-arm64`). */
+  targets: { [key: string]: CliManifestTarget };
+};
+
+/**
+ * CLI config v1
+ *
+ * The kn-cli release image's `GET /cli/config.json` (kn-dev spec p5/19 C2, C22): the deploy-time facts `kelta auth login --base-url <origin>/<slug>` needs before it can sign in. The image writes it at container start from `KELTA_AUTH_ISSUER_URI` and `KN_CLI_CLIENT_ID` (default `kelta-cli`), with the shell's checks (`schemas/ui/shell-config.v1.schema.json`), and refuses to start on a missing or invalid value. The tenant issuer is `{issuerBase}/{slug}`. Served with `Cache-Control: no-cache`.
+ *
+ * Source: `schemas/cli/config.v1.schema.json`.
+ */
+export type CliConfig = {
+  /** The issuer base, as `KELTA_AUTH_ISSUER_URI` (spec p1/09a): absolute, no userinfo, query, fragment or trailing slash; `http` only on a loopback host. */
+  issuerBase: string;
+  /** The OAuth client the CLI signs in as; default `kelta-cli`, kn-identity's seeded public client (C11). */
+  clientId: string;
+  /** The image's version. The CLI ignores it (C2). */
+  version: string;
+};
+
+/**
  * UI manifest v1 (the ui-manifests singleton)
  *
  * The answer of `GET /{slug}/api/ui/manifest` (spec p2/09a → `GET /api/ui/manifest`; spec p2/40 → Non-resource endpoints, S8): a JSON:API document whose primary data is the caller's `ui-manifests` singleton (`id` = the caller's user id). Its to-many relationships `routes` (`ui-routes`) and `setupCategories` (`ui-setup-categories`) are always included; the endpoint admits no query parameter. `routes` holds the tenant's enabled route rows the caller may open (`permissions` empty, or the caller's effective system permissions grant one name of it), ordered by `sortOrder`, then `name`; `setupCategories` only the categories a returned route names, in the same order. `included` follows the relationships' order, routes first. Each included resource is the row as its collection serves it, minus `id` and `enabled` in `attributes`, with `links.self` its record URL. `menus` (`ui-menus`) holds the caller's visible shared menus, ordered by `sortOrder`, then `name`, and to-one `favorites` the caller's personal menu or null (spec p2/22 → Manifest): each `items` is filtered for the caller, sources are expanded and every link's `label` is filled in; `links.self` of `favorites` is its `/api/me/ui-menus` URL. Menus are presentation, not authorization. `slotAssignments` (`ui-slot-assignments`, kn-dev spec p2/34 R18) holds only the active rows that apply to this caller, resolved on the server: for `detail.page` and `form.page` the one winning row per area and collection, for every other slot each row with no profile or the caller's, by `sortOrder`, then `name`. A row whose view the caller may not render is absent and a single slot falls to its next candidate; rows of area `setup` come only to a caller the manifest gives a setup route; another profile's row never appears. `attributes.version` (kn-dev spec p2/33 R25) is a lowercase hex SHA-256 of this caller's canonical document without `version` and `links`: equal documents give equal stamps, and any change of a row the caller receives changes it, so a shell that sees an unchanged stamp does nothing. `routes` also holds a row only when its `area` is open to the caller's type (`INTERNAL`: `setup` and `app`; `PORTAL`: `portal`; `SERVICE`: none) and it passes the setup-code boundary (spec p2/33 R17, R19, R20). `attributes.messagesVersion` and `attributes.safeModeAvailable` (kn-dev spec p2/41) are the hash of the caller's message catalog and whether the caller may enter safe mode. `theme` (`ui-themes`, kn-dev spec p2/23) is to-one: the row the caller's effective `ui.theme.active` names, read in the manifest's transaction, or null. Later slices add relationships (catalog); a client ignores members it does not know. `Cache-Control: no-store`.
@@ -2105,6 +2141,16 @@ export type UiThemeTokensColorMap = {
 
 /** Source: `schemas/ui/ui-theme-logo.v1.schema.json#/$defs/url`. */
 export type UiThemeLogoUrl = string;
+
+/** Source: `schemas/cli/manifest.v1.schema.json#/$defs/target`. */
+export type CliManifestTarget = {
+  /** The binary's path on the platform's origin: `/cli/releases/<version>/kelta-<target>`. Path-absolute under `/cli/releases/`, no dot segment, no percent-encoding (C26). */
+  path: string;
+  /** The binary's SHA-256, lower-case hex. */
+  sha256: string;
+  /** The binary's size in bytes. */
+  size: number;
+};
 
 /**
  * One module route of the manifest's `moduleRoutes` (kn-dev spec p4/12 C34).

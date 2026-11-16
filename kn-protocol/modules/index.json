@@ -4,6 +4,7 @@
     "kn-edge",
     "kn-identity",
     "kn-notify",
-    "kn-shell"
+    "kn-shell",
+    "kn-cli"
   ]
 }
