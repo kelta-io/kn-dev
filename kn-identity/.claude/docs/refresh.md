@@ -16,8 +16,13 @@ refresh, Refresh tokens, Refresh cookie, Storage; R4–R7, R15, C1–C4, C19. Co
 - Each **generation** is one `identity.grant_token` row: `generation` (0 at redemption), the
   access token's `jti` and expiry, the refresh token's SHA-256 and expiry, and `rotated_at` once
   it was spent.
-- Only a client with `refreshTokens` gets refresh tokens (seeded: `kelta-platform`; the CLI has
-  none, R6). The validator caps such a client's `accessTokenTtlSeconds` at 3600.
+- Only a client with `refreshTokens` gets refresh tokens (seeded: `kelta-platform`, through the
+  cookie, and `kelta-cli`, in the token answer's body: kn-dev spec p5/19 C11 replaced R6's "the
+  CLI has none"; its access token stays 900 s, its family follows the tenant's
+  `identity.refresh.idle-timeout-seconds` and `max-age-seconds`, and it has no refresh cookie and
+  no post-logout redirect). The validator caps such a client's `accessTokenTtlSeconds` at 3600.
+  An install whose stored `identity.clients` overrides the seed keeps its CLI entry until an
+  operator sets `refreshTokens` on it.
 - A refresh token is 32 bytes from the OS CSPRNG, base64url (43 characters)
   (`refresh::new_token`). Only its SHA-256 is stored (`refresh::hash_of`); the value and the hash
   are `Secret<…>` without `Serialize` (C2). Each token works exactly once (Q5).

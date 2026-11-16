@@ -934,7 +934,7 @@ pub(crate) mod tests {
         let cli = values.client("kelta-cli").unwrap();
         assert_eq!(spa.access_token_ttl_seconds, 3600);
         assert_eq!(cli.access_token_ttl_seconds, 900);
-        assert!(!cli.refresh_tokens);
+        assert!(cli.refresh_tokens);
         assert_eq!(spa.id_token_claims.len(), 7);
         assert!(cli.id_token_claims.is_empty());
         assert!(clients::problems(&values.clients()).is_empty());
@@ -1014,7 +1014,9 @@ pub(crate) mod tests {
         assert_eq!(relay.poll, Duration::from_millis(100));
     }
 
-    /// R6, C19: the SPA refreshes through the cookie; the CLI gets no refresh token.
+    /// R6, C19: the SPA refreshes through the cookie. kn-dev spec p5/19 C11: the CLI gets refresh
+    /// tokens in the body (no cookie, no post-logout redirect), and its access token stays 900 s;
+    /// its family follows the tenant's `identity.refresh.*` settings like every client's.
     #[test]
     fn seeded_clients_refresh_fields() {
         let values = IdentitySettings::new(Settings::new(
@@ -1026,8 +1028,12 @@ pub(crate) mod tests {
         let cli = values.client("kelta-cli").unwrap();
         assert!(spa.refresh_tokens);
         assert!(spa.refresh_token_cookie);
-        assert!(!cli.refresh_tokens);
+        assert!(cli.refresh_tokens);
         assert!(!cli.refresh_token_cookie);
+        assert_eq!(cli.access_token_ttl_seconds, 900);
+        assert!(cli.post_logout_redirect_rule.is_none());
+        assert!(cli.post_logout_redirect_uris.is_empty());
+        assert!(clients::problems(&values.clients()).is_empty());
     }
 
     #[tokio::test]

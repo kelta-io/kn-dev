@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::store::revoke::{Reason, Revocations, Selector};
-use crate::testing::{BODY_CLIENT, test_clients};
+use crate::testing::{BODY_CLIENT, NO_REFRESH_CLIENT, test_clients};
 
 /// Rule 4 (finding 9): a grant of tenant A is invisible, unspendable and unrevocable in tenant
 /// B's `TenantTx`, and B cannot write a row for A.
@@ -85,7 +85,7 @@ async fn grant_rows_are_tenant_isolated(pool: PgPoolOptions, connect: PgConnectO
 /// it. A grant without refresh tokens ends with its access token.
 #[sqlx::test(migrations = false)]
 async fn expires_at_covers_the_refresh_family(pool: PgPoolOptions, connect: PgConnectOptions) {
-    let s = stack(pool, connect).await;
+    let s = stack_with(pool, connect, vec![(crate::settings::CLIENTS, test_clients())], false).await;
     let ada = s.user_with_password("ada@example.test", PASSWORD).await;
     let (_, mut refresh) = s.tokens(&mut Jar::default(), "ada@example.test").await;
     let grant = s.grant_of(ada.user_id).await;
@@ -108,7 +108,8 @@ async fn expires_at_covers_the_refresh_family(pool: PgPoolOptions, connect: PgCo
     assert!(raised > first, "a rotation raises it");
     assert_eq!(same_family, family);
 
-    let cli = s.seed_grant(&ada, "kelta-cli", None).await;
+    // A client without refresh tokens (the seeded `kelta-cli` has them since spec p5/19 C11).
+    let cli = s.seed_grant(&ada, NO_REFRESH_CLIENT, None).await;
     let (expires, family) = s.grant_times(cli.grant).await;
     let rows = s.token_rows(cli.grant).await;
     assert_eq!(family, None);

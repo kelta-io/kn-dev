@@ -678,9 +678,12 @@ pub(crate) const BODY_CLIENT: &str = "body-spa";
 pub(crate) const OTHER_CLIENT: &str = "other-spa";
 /// A confidential client with refresh tokens (`client_secret_basic` and `client_secret_post`).
 pub(crate) const CONFIDENTIAL_CLIENT: &str = "rp";
+/// A public client without refresh tokens (`refreshTokens: false`), as kn-dev's fixtures copy
+/// `kelta-cli` (spec p5/19 C12): the seeded CLI client has refresh tokens since C11.
+pub(crate) const NO_REFRESH_CLIENT: &str = "no-refresh";
 
-/// `identity.clients`: the seeded clients plus [`BODY_CLIENT`], [`OTHER_CLIENT`] and
-/// [`CONFIDENTIAL_CLIENT`], each valid for 09a's and 09b's client rules.
+/// `identity.clients`: the seeded clients plus [`BODY_CLIENT`], [`OTHER_CLIENT`],
+/// [`CONFIDENTIAL_CLIENT`] and [`NO_REFRESH_CLIENT`], each valid for 09a's and 09b's client rules.
 pub(crate) fn test_clients() -> serde_json::Value {
     let mut clients = crate::settings::tests::values_with(&[]).get::<serde_json::Value>(crate::settings::CLIENTS);
     let public = |id: &str| {
@@ -693,6 +696,9 @@ pub(crate) fn test_clients() -> serde_json::Value {
     let list = clients.as_array_mut().unwrap();
     list.push(public(BODY_CLIENT));
     list.push(public(OTHER_CLIENT));
+    let mut no_refresh = public(NO_REFRESH_CLIENT);
+    no_refresh["refreshTokens"] = serde_json::json!(false);
+    list.push(no_refresh);
     list.push(serde_json::json!({
         "clientId": CONFIDENTIAL_CLIENT, "name": "RP", "type": "confidential",
         "tokenEndpointAuthMethods": ["client_secret_basic", "client_secret_post"],

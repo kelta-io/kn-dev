@@ -595,7 +595,9 @@ mod tests {
     use crate::oidc::claims::tests::client;
     use crate::settings::tests::values_with;
     use crate::settings::{CLIENTS, REFRESH_IDLE, REFRESH_MAX_AGE};
-    use crate::testing::{BODY_CLIENT, ISSUER_BASE, Served, harness, harness_with, lazy_db, test_clients};
+    use crate::testing::{
+        BODY_CLIENT, ISSUER_BASE, NO_REFRESH_CLIENT, Served, harness, harness_with, lazy_db, test_clients,
+    };
 
     const DAY: Duration = Duration::from_secs(86_400);
 
@@ -858,21 +860,15 @@ mod tests {
         served.stop().await;
     }
 
-    /// R5: a client without `refreshTokens` (the seeded CLI) is `400` `unauthorized_client`
-    /// before any token is read: the lazy database is never reached.
+    /// R5: a client without `refreshTokens` is `400` `unauthorized_client` before any token is
+    /// read: the lazy database is never reached.
     #[tokio::test]
     async fn client_without_refresh_tokens_is_unauthorized_client() {
-        let h = harness(lazy_db()).await;
+        let h = harness_with(lazy_db(), vec![(CLIENTS, test_clients())], false).await;
         let tenant = h.tenant("acme").await;
         let served = Served::start(h.state.clone()).await;
-        let (status, headers, answer) = post(
-            &served,
-            &h,
-            tenant,
-            "grant_type=refresh_token&client_id=kelta-cli&refresh_token=some-token",
-            None,
-        )
-        .await;
+        let body = format!("grant_type=refresh_token&client_id={NO_REFRESH_CLIENT}&refresh_token=some-token");
+        let (status, headers, answer) = post(&served, &h, tenant, &body, None).await;
         assert_eq!(status, 400, "{answer}");
         assert_eq!(
             serde_json::from_str::<Value>(&answer).unwrap()["error"],
