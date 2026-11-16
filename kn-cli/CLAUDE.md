@@ -1,0 +1,88 @@
+# kn-cli — agent guide
+
+Shared rules for every `kn-*` repo: [`kn-dev/CLAUDE.md`](https://github.com/kelta-io/kn-dev/blob/main/CLAUDE.md).
+Read it first. This file adds what is specific to this repo. Spec: kn-dev
+`specs/p5/19-kn-cli-foundation.md` (sign-in, profiles, the token store, `api`, the binaries and
+the image). The user-facing guide is [`README.md`](README.md).
+
+**Security paths** (`.github/CODEOWNERS`, rule 10): `src/auth/**` (sign-in, refresh, sign-out),
+`src/credentials/**` (the token store), `src/update/**` (self-update), `src/http/**` (the one
+HTTP client: no redirect, timeouts, redaction), `src/commands/api.ts` (it sends the session's
+token where a person asks), `docker/entrypoint.sh`, `nginx.conf`, `install.sh`, `Dockerfile`,
+`scripts/` (the binaries' build), `package.json`, `pnpm-lock.yaml` and `.github/`. A PR touching
+one names it in its body, needs Craig's review and never gets auto-merge. Everything else
+auto-merges. Adding or bumping a dependency touches a manifest: its own small PR.
+
+## Map
+
+| Path | Owns |
+|---|---|
+| `src/main.ts` | The binary's entry: Node's machine APIs (`platform/node.ts`), Bun's keychain (`platform/bun.ts`), `buildInfo`, `runCli` |
+| `src/cli.ts` | The program: the global options (`--profile`, `--output`, `--verbose`, `--version`), one commander command per `CommandDefinition`, error rendering, the passive update check after a command |
+| `src/command.ts` | `CommandDefinition` (group, name, arguments, options, `dangerous`, `requiresSession`, `run`), `Context`, `render`, `confirm` (`CONFIRMATION_REQUIRED` with no terminal and no `--yes`). Slice 22's command manifest is generated from these definitions |
+| `src/commands/` | `auth.ts` (`login`, `logout`, `status`), `profile.ts` (`list`, `show`, `use`, `rename`, `remove`), `api.ts`, `version.ts`, `update.ts` |
+| `src/errors.ts` | The exit codes, every `CliError` code with its exit, `ApiFailure`, the JSON:API error rendering on stderr |
+| `src/build.ts` | The build's identity (`--define KN_CLI_VERSION/COMMIT/TARGET`), the targets, `releaseVersion` (C28) |
+| `src/runtime.ts` | The ports every module takes: env, io, fetch, keychain, process, clock, random. Tests pass fakes (`src/testing/`) |
+| `src/config/` | `baseUrl.ts` (`<origin>/<slug>` through `@kn/sdk`'s `parseBaseUrl`), `paths.ts` (the config directory), `store.ts` (`config.json`: profiles, no secret), `resolve.ts` (the active profile: `--profile` > `KN_PROFILE` > `KN_BASE_URL`+`KN_API_TOKEN` > default) |
+| `src/credentials/` | `stores.ts` (keychain or file, `auto`'s choice), `safeFs.ts` (0600/0700, owner, no symlink, exclusive temp + rename), `record.ts` (the secret record), `lock.ts` (the per-profile refresh lock, stale takeover) |
+| `src/auth/` | `issuer.ts` (`/cli/config.json`, discovery), `pkce.ts`, `loopback.ts` (the callback listener), `browser.ts`, `oauth.ts` (code exchange, refresh, revocation), `session.ts` (`Connection`: refresh before expiry and after a 401, C17's failure path), `login.ts`, `withToken.ts`, `logout.ts` |
+| `src/http/` | `fetch.ts` (`redirect: 'manual'`, a timeout on every call), `api.ts` (JSON:API requests through the session), `verbose.ts` (`--verbose` with the token redacted) |
+| `src/update/` | `manifest.ts` (the served manifest, its path rule), `selfUpdate.ts` (download, digest, `.new` + rename), `passive.ts` (once a day per origin, 750 ms, silent on failure) |
+| `src/profiles/binding.ts` | Which profile a sign-in writes (`PROFILE_TENANT_MISMATCH`) |
+| `src/testing/` | `fakes.ts` (`fakeRuntime`, `FakePlatform`: config, discovery, token with rotation and reuse detection, revocation, `/api/me`, PATs), `seed.ts` (`browserLogin` through the real loopback listener); not in coverage |
+| `scripts/binaries.ts` | `bun build --compile` per target with the version, commit and target defined; writes `manifest.json`, `SHA256SUMS` and `releases/<version>/kelta-<target>` |
+| `scripts/smoke.sh` | The binary smoke: `version`, `auth status` with no profile, `api` with no session |
+| `scripts/check-darwin-signature.sh` | darwin-arm64's ad-hoc signature: the code directory's flags hold `ADHOC` and its page digests equal those `rcodesign compute-code-hashes` computes (`rcodesign verify` checks only CMS signatures and refuses an ad-hoc one) |
+| `install.sh` | The installer the image serves (C24); `install.test.sh` checks it against a local server |
+| `docker/entrypoint.sh` | Validates `KELTA_AUTH_ISSUER_URI` and `KN_CLI_CLIENT_ID` (kn-shell's checks), writes `/tmp/kn-cli/config.json`, starts nginx; `docker/entrypoint.test.sh` checks it |
+| `nginx.conf` | `/cli/manifest.json`, `config.json`, `SHA256SUMS`, `install.sh` (`no-cache`), `/cli/releases/**` (`immutable`, `application/octet-stream`, never compressed); GET and HEAD only; nothing else |
+| `Dockerfile` | Build every target on Node + the pinned Bun, serve on unprivileged nginx, both pinned by digest; the last step checks, as the runtime user, every file, the digests and the entrypoint |
+
+The edge serves `/cli/**` on the Kelta origin (route `cli.files`, upstream `kn-cli` =
+`KN_CLI_URL`, header profile `static`). This image sets no security header.
+
+## Idioms
+
+- **Ports, not globals.** A module reads the environment, the clock, the network and the
+  keychain only through `Runtime`. A test builds `fakeRuntime()` with a `FakePlatform` handler
+  and drives the program with `cli(rt, argv)`; the loopback listener and the file store are real.
+- **Every failure is a `CliError` code** from `errors.ts` with its exit code. A new code is added
+  there with its exit and a line in the README's table if it is a new exit.
+- **No redirect, a timeout everywhere.** Every request goes through `http/fetch.ts`.
+- **Secrets never reach output.** `--verbose` redacts `Authorization` and hides cookies and the
+  issuer's bodies; `credentials/leaks.test.ts` checks every output and the config file.
+- **The store is decided at sign-in** and recorded on the profile; a profile never moves stores
+  silently.
+
+## Build and test
+
+| Command | Does |
+|---|---|
+| `pnpm install` | Installs, including the pinned Bun (`bun` devDependency = `.bun-version`) |
+| `pnpm run test` | Vitest with coverage on Node, then `docker/entrypoint.test.sh` and `install.test.sh` |
+| `pnpm run typecheck`, `pnpm run lint` | `tsc`, Biome |
+| `pnpm run build` | This machine's binary in `dist/host/` and the smoke |
+| `pnpm run binaries` | Every target in `dist/cli/` (the image's layout) |
+| `GH_TOKEN=$(gh auth token) docker build --secret id=github_token,env=GH_TOKEN -t kn-cli .` | The image |
+
+CI (`.github/workflows/ci.yml`): the org TypeScript template (`ts-ci.yml`: Biome, typecheck,
+tests, build, audit, the image, pushed as `ghcr.io/kelta-io/kn-cli:<version>` on a `v*` tag)
+and the `Binaries` job (C21): the three targets, the smoke on `linux-x64` and on `linux-arm64`
+under QEMU (it registers QEMU on the node when the node has none), and darwin-arm64's signature.
+
+A release: bump `package.json`'s `version`, merge, tag `v<version>` on that commit. A build from
+an untagged commit is `0.0.0-dev+<commit>` and `kelta update` refuses to replace it.
+
+## Run against a local stack
+
+The kn-dev Phase 5 stack runs this image as `kn-cli` (`KN_CLI_IMAGE`, edge `KN_CLI_URL`). Build
+the image, then point the CLI at a tenant:
+
+```bash
+pnpm run build
+dist/host/releases/*/kelta-linux-x64 auth login --base-url http://localhost:8080/<slug>
+```
+
+kn-dev's `acceptance/platform-modules` suite (`cli.spec.ts`) drives the served binary against the
+stack.

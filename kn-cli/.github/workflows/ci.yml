@@ -1,0 +1,123 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    uses: kelta-io/kn-dev/.github/workflows/ts-ci.yml@main
+    # Image pushes ghcr.io/kelta-io/kn-cli on a v* tag (spec p5/19 C22).
+    permissions:
+      contents: read
+      packages: write
+    with:
+      image: true
+    secrets: inherit
+
+  # Spec p5/19 C21: the three targets built with the pinned Bun; linux-x64 runs the binary smoke
+  # natively, linux-arm64 under QEMU in Docker; darwin-arm64 is built only and must carry a valid
+  # ad-hoc code signature (Apple silicon kills an unsigned arm64 binary).
+  binaries:
+    name: Binaries
+    runs-on: kn-runner
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
+      # rcodesign 0.29.0 (indygreg/apple-platform-rs, tag apple-codesign/0.29.0), pinned by digest.
+      # Not RCODESIGN_*: rcodesign reads those variables as its own configuration.
+      CODESIGN_TOOL_URL: https://github.com/indygreg/apple-platform-rs/releases/download/apple-codesign%2F0.29.0/apple-codesign-0.29.0-x86_64-unknown-linux-musl.tar.gz
+      CODESIGN_TOOL_SHA256: dbe85cedd8ee4217b64e9a0e4c2aef92ab8bcaaa41f20bde99781ff02e600002
+      # The arm64 runtime and the QEMU registrar, pinned by digest.
+      ARM64_IMAGE: debian:trixie-slim@sha256:a72b4433de1cf7d6bae0c4cee74d0547f58601a643b3375f070c51600d63b6b2
+      BINFMT_IMAGE: tonistiigi/binfmt:qemu-v10.0.4@sha256:8f58e6214f4cc9dc83ce8f5acad1ece508eb6b20e696a8c1e9f274481982c541
+    steps:
+      - uses: actions/checkout@v7
+      - name: Private dependency access
+        timeout-minutes: 2
+        env:
+          KN_DEPLOY_KEYS: ${{ secrets.KN_DEPLOY_KEYS }}
+        run: |
+          set -euo pipefail
+          [ -n "${KN_DEPLOY_KEYS:-}" ] || { echo "No deploy keys; only public dependencies resolve."; exit 0; }
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          echo 'github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl' >> ~/.ssh/known_hosts
+          printf '%s\n' "$KN_DEPLOY_KEYS" | awk -v dir="$HOME/.ssh" '
+            /^-----BEGIN / { in_key = 1 }
+            !in_key && NF  { repo = $1; file = dir "/deploy-" repo; printf "" > file; next }
+            in_key         { print >> file }
+            /^-----END /   { in_key = 0; close(file) }'
+          for key in ~/.ssh/deploy-*; do
+            repo=${key##*/deploy-}
+            chmod 600 "$key"
+            printf 'Host %s.github.com\n  HostName github.com\n  User git\n  IdentityFile %s\n  IdentitiesOnly yes\n' \
+              "$repo" "$key" >> ~/.ssh/config
+            for form in "https://github.com/kelta-io/${repo}" "ssh://git@github.com/kelta-io/${repo}" "git@github.com:kelta-io/${repo}"; do
+              git config --global --add "url.git@${repo}.github.com:kelta-io/${repo}.insteadOf" "$form"
+            done
+          done
+      - uses: actions/setup-node@v7
+        timeout-minutes: 5
+        with:
+          node-version-file: .node-version
+      - name: Install
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          corepack enable
+          pnpm install --frozen-lockfile
+          [ "$(pnpm exec bun --version)" = "$(cat .bun-version)" ] || { echo "::error::bun differs from .bun-version"; exit 1; }
+      - name: Build the three targets
+        timeout-minutes: 10
+        run: pnpm run binaries
+      - id: dir
+        name: The release directory
+        run: echo "dir=dist/cli/releases/$(node -p 'require("./dist/cli/manifest.json").version')" >> "$GITHUB_OUTPUT"
+      - name: linux-x64 smoke
+        timeout-minutes: 3
+        run: sh scripts/smoke.sh "${{ steps.dir.outputs.dir }}/kelta-linux-x64" linux-x64
+      - id: arm64
+        name: linux-arm64 smoke under QEMU
+        timeout-minutes: 10
+        env:
+          DIR: ${{ steps.dir.outputs.dir }}
+        run: |
+          set -euo pipefail
+          # The runner shares its node's Docker daemon, which cannot see this checkout: copy the
+          # binary and the smoke into the container.
+          if ! docker run --rm --platform linux/arm64 "$ARM64_IMAGE" true > /dev/null 2>&1; then
+            echo "No arm64 emulation on this node; registering QEMU."
+            docker run --rm --privileged "$BINFMT_IMAGE" --install arm64
+          fi
+          id="kn-ci-arm64-$(od -An -N6 -tx1 /dev/urandom | tr -d ' \n')"
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+          docker create --name "$id" --platform linux/arm64 --network none "$ARM64_IMAGE" \
+            sh /work/smoke.sh /work/kelta linux-arm64 > /dev/null
+          work=$(mktemp -d)
+          cp "$DIR/kelta-linux-arm64" "$work/kelta"
+          cp scripts/smoke.sh "$work/smoke.sh"
+          tar -C "$work" --transform='s,^\.,work,' -cf - . | docker cp - "$id:/"
+          docker start -a "$id"
+      - name: Remove the arm64 container
+        if: always() && steps.arm64.outputs.id != ''
+        env:
+          ID: ${{ steps.arm64.outputs.id }}
+        run: docker rm -f "$ID" > /dev/null 2>&1 || true
+      - name: darwin-arm64 ad-hoc signature
+        timeout-minutes: 5
+        env:
+          DIR: ${{ steps.dir.outputs.dir }}
+        run: |
+          set -euo pipefail
+          tools=$(mktemp -d)
+          curl -fsSL --proto =https -o "$tools/rcodesign.tar.gz" "$CODESIGN_TOOL_URL"
+          echo "$CODESIGN_TOOL_SHA256  $tools/rcodesign.tar.gz" | sha256sum -c -
+          tar -C "$tools" -xzf "$tools/rcodesign.tar.gz" --strip-components=1
+          sh scripts/check-darwin-signature.sh "$tools/rcodesign" "$DIR/kelta-darwin-arm64"

@@ -1,0 +1,143 @@
+/**
+ * Errors and exit codes (spec p5/19 R12, C20).
+ *
+ * Exit codes: `0` ok, `1` API or other failure, `2` usage, `3` authentication, `4` not found,
+ * `5` conflict or rate limit. A failure is printed on stderr as one JSON:API error document
+ * (`{"errors":[…]}`) with `--output json` or when stderr is not a terminal, else as
+ * `error: <code>: <detail>`. An API failure carries the server's error objects; a CLI failure is
+ * one object with `code`, `title`, `detail` and `meta.exitCode`.
+ */
+
+export type ExitCode = 0 | 1 | 2 | 3 | 4 | 5;
+
+export const EXIT = {
+  ok: 0,
+  failure: 1,
+  usage: 2,
+  auth: 3,
+  notFound: 4,
+  conflict: 5,
+} as const satisfies Record<string, ExitCode>;
+
+/** Every code the CLI itself raises, with its title and exit code. */
+export const CLI_ERRORS = {
+  INVALID_ARGUMENTS: { title: 'Invalid arguments', exit: EXIT.usage },
+  CONFIRMATION_REQUIRED: { title: 'Confirmation required', exit: EXIT.usage },
+  PROFILE_TENANT_MISMATCH: { title: 'The profile is bound to another tenant', exit: EXIT.usage },
+  NOT_A_RELEASE_BINARY: { title: 'Not a release binary', exit: EXIT.usage },
+  AUTH_REQUIRED: { title: 'Authentication required', exit: EXIT.auth },
+  AUTHORIZATION_DENIED: { title: 'The sign-in was denied', exit: EXIT.auth },
+  INVALID_CALLBACK: { title: 'The sign-in callback carried no code', exit: EXIT.auth },
+  LOGIN_TIMEOUT: { title: 'The sign-in timed out', exit: EXIT.auth },
+  ISSUER_MISMATCH: { title: 'The issuer does not match', exit: EXIT.auth },
+  SESSION_ENDED: { title: 'The session ended', exit: EXIT.auth },
+  SESSION_UNCERTAIN: { title: 'The refresh answer was lost', exit: EXIT.auth },
+  TOKEN_INVALID: { title: 'The token was refused', exit: EXIT.auth },
+  CREDENTIAL_STORE_UNAVAILABLE: { title: 'The keychain is unavailable', exit: EXIT.auth },
+  CREDENTIAL_STORE_UNSAFE: { title: 'The credential store is unsafe', exit: EXIT.auth },
+  PROFILE_NOT_FOUND: { title: 'No such profile', exit: EXIT.notFound },
+  PROFILE_EXISTS: { title: 'The profile exists', exit: EXIT.conflict },
+  PROFILE_BUSY: { title: 'Another command holds the profile', exit: EXIT.failure },
+  CREDENTIAL_STORE_WRITE_FAILED: { title: 'The session could not be stored', exit: EXIT.failure },
+  PAT_NOT_IDENTIFIED: { title: 'The stored token has no known id', exit: EXIT.failure },
+  REVOCATION_FAILED: { title: 'The revocation failed', exit: EXIT.failure },
+  REDIRECT_REFUSED: { title: 'A redirect was refused', exit: EXIT.failure },
+  NETWORK_ERROR: { title: 'The request failed', exit: EXIT.failure },
+  INVALID_RESPONSE: { title: 'The answer is not valid', exit: EXIT.failure },
+  TARGET_NOT_PUBLISHED: { title: 'The release has no binary for this target', exit: EXIT.failure },
+  DIGEST_MISMATCH: { title: 'The download does not match the manifest', exit: EXIT.failure },
+  UPDATE_NOT_WRITABLE: { title: "The binary's directory is not writable", exit: EXIT.failure },
+  INTERNAL_ERROR: { title: 'Internal error', exit: EXIT.failure },
+} as const satisfies Record<string, { title: string; exit: ExitCode }>;
+
+export type CliErrorCode = keyof typeof CLI_ERRORS;
+
+/** One JSON:API error object (spec p1/08 → Error envelope). */
+export interface ErrorObject {
+  status?: string;
+  code?: string;
+  title?: string;
+  detail?: string;
+  source?: Record<string, unknown>;
+  meta?: Record<string, unknown>;
+  [member: string]: unknown;
+}
+
+/** A failure the CLI raises itself. */
+export class CliError extends Error {
+  override readonly name = 'CliError';
+  readonly code: CliErrorCode;
+  readonly detail: string;
+  readonly exitCode: ExitCode;
+
+  constructor(code: CliErrorCode, detail: string) {
+    super(`${code}: ${detail}`);
+    this.code = code;
+    this.detail = detail;
+    this.exitCode = CLI_ERRORS[code].exit;
+  }
+
+  toObject(): ErrorObject {
+    return {
+      code: this.code,
+      title: CLI_ERRORS[this.code].title,
+      detail: this.detail,
+      meta: { exitCode: this.exitCode },
+    };
+  }
+}
+
+/** An API answer outside `2xx`: the server's error objects, unchanged. */
+export class ApiFailure extends Error {
+  override readonly name = 'ApiFailure';
+  readonly status: number;
+  readonly errors: readonly ErrorObject[];
+  readonly exitCode: ExitCode;
+
+  constructor(status: number, errors: readonly ErrorObject[]) {
+    super(`HTTP ${status}`);
+    this.status = status;
+    this.exitCode = exitForStatus(status);
+    // An answer with no JSON:API error objects (a proxy's page) still gets one, with its status.
+    this.errors = errors.length > 0 ? errors : [{ status: String(status), title: `HTTP ${status}` }];
+  }
+}
+
+/** R12: `401` → 3; `404` → 4; `409`, `429` → 5; any other `4xx` or `5xx` → 1. */
+export function exitForStatus(status: number): ExitCode {
+  if (status >= 200 && status < 300) return EXIT.ok;
+  if (status === 401) return EXIT.auth;
+  if (status === 404) return EXIT.notFound;
+  if (status === 409 || status === 429) return EXIT.conflict;
+  return EXIT.failure;
+}
+
+/** The error objects of a JSON:API error document, or none. */
+export function errorObjectsOf(body: unknown): ErrorObject[] {
+  if (typeof body !== 'object' || body === null) return [];
+  const errors = (body as { errors?: unknown }).errors;
+  if (!Array.isArray(errors)) return [];
+  return errors.filter(
+    (item): item is ErrorObject => typeof item === 'object' && item !== null && !Array.isArray(item),
+  );
+}
+
+/** Any thrown value as a CLI failure: its error document and its exit code. */
+export function describeFailure(error: unknown): { errors: readonly ErrorObject[]; exitCode: ExitCode } {
+  if (error instanceof CliError) return { errors: [error.toObject()], exitCode: error.exitCode };
+  if (error instanceof ApiFailure) return { errors: error.errors, exitCode: error.exitCode };
+  const internal = new CliError('INTERNAL_ERROR', error instanceof Error ? error.message : String(error));
+  return { errors: [internal.toObject()], exitCode: internal.exitCode };
+}
+
+/** The stderr text of a failure (C20). */
+export function renderFailure(errors: readonly ErrorObject[], json: boolean): string {
+  if (json) return `${JSON.stringify({ errors })}\n`;
+  return errors
+    .map((item) => {
+      const code = item.code ?? (item.status === undefined ? 'ERROR' : `HTTP_${item.status}`);
+      const detail = item.detail ?? item.title ?? '';
+      return `error: ${code}: ${detail}\n`;
+    })
+    .join('');
+}
