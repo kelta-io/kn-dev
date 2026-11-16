@@ -1,10 +1,10 @@
 # P5.02 — Sign-in methods and tenant sign-in pages (security)
 
-> **Status:** 🟡 Spec reviewed (Craig, 2026-11-14: "i will accept your recommendations"; Q1 and Q2 decided as recommended, §5). Security slice. The reviewer bot reviewed it (kn-dev#569, 22 findings, all accepted and fixed: §9).
+> **Status:** 🔵 Building (2026-11-15: code PRs are open in kn-protocol, kn-core, kn-identity and kn-notify; none
+> is merged, released or pinned yet). Spec reviewed (Craig, 2026-11-14: "i will accept your recommendations"; Q1 and Q2 decided as recommended, §5). Security slice. The reviewer bot reviewed it (kn-dev#569, 22 findings, all accepted and fixed: §9).
 > Its code PRs need Craig's review and never auto-merge (README → Q5).
 > **Repos:** kn-protocol, kn-core, kn-identity, kn-notify (C17 only, Q1), kn-dev ·
-> **Extractor session:** p5/02 extraction, 2026-11-14 · **Implementer session:** separate session
-> required
+> **Extractor session:** p5/02 extraction, 2026-11-14 · **Implementer session:** the p5/02 implementer session, 2026-11-15
 > **Reference:** `kelta-io/kelta` at `2a24658cc26eb65b38fe1402272005c6bada4a5e` — trust the code at
 > that SHA over any doc.
 

@@ -198,7 +198,9 @@ quota, `quota.ui-messages`, default 5,000.
 - **Delivery.** `GET /{slug}/api/ui/messages` is a JSON:API singleton `ui-message-catalogs`, `id` the
   chosen locale, attributes `locale` and `messages`. It takes no query parameter and answers
   `Cache-Control: no-store`. It holds rows of area `app`, plus rows of area `setup` only for a caller
-  with setup access, so a member never receives admin copy. The setup host reads it with the chrome,
+  with setup access, so a member never receives admin copy. Rows of area `identity` (spec p5/02 C9:
+  kn-identity's page copy, written only with `MANAGE_USERS`) never reach this catalog; core sends
+  them only to kn-identity. The setup host reads it with the chrome,
   before the first setup render.
 - **Locale.** The caller's `users.locale`, then its language, then `en`. Core resolves it; the
   browser sends nothing.
