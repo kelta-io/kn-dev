@@ -67,6 +67,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 import time
 import tomllib
@@ -89,6 +90,13 @@ SELF_REPO = f"{OWNER}/kn-dev"
 # the kn-sdk-rust tag every service builds with, so the kit tests the SDK the modules are built on.
 SDK_REPO = f"{OWNER}/kn-sdk-rust"
 SDK_IMAGES = ("kn-conformance", "kn-module-stub")
+# Spec p5/19 C23: the CLI's files. kn-cli's image serves the `kelta` binaries under /cli/, with a
+# manifest naming each target's path, SHA-256 and size and a SHA256SUMS. The service's `files`
+# pin each target's digest and size; `pin` reads them from the image's manifest, `check` compares
+# the manifest, SHA256SUMS and each binary's own digest with them.
+CLI_SERVICE = "kn-cli"
+CLI_ROOT = "usr/share/nginx/html/cli/"
+CLI_TARGETS = ("darwin-arm64", "linux-arm64", "linux-x64")
 GIT_TIMEOUT = 300
 HTTP_TIMEOUT = 30
 # How far back `pin` looks on kn-dev's main for a commit with a `kn:<commit>` image.
@@ -183,7 +191,7 @@ def _scalar(value: Any) -> str:
 
 
 def _flow(entry: dict[str, Any]) -> str:
-    return "{ " + ", ".join(f"{k}: {_scalar(v)}" for k, v in entry.items()) + " }"
+    return "{ " + ", ".join(f"{k}: {_flow(v) if isinstance(v, dict) else _scalar(v)}" for k, v in entry.items()) + " }"
 
 
 def dump(data: dict[str, Any]) -> str:
@@ -479,6 +487,17 @@ class Sources(Protocol):
     def read(self, repo: str, commit: str, path: str) -> str | None: ...
     def history(self, repo: str, branch: str, limit: int) -> list[str]: ...
     def digest(self, name: str, ref: str, repo: str | None = None) -> tuple[str | None, str]: ...
+    def image_files(self, image: str, prefix: str) -> dict[str, ImageFile]: ...
+
+
+@dataclass(frozen=True)
+class ImageFile:
+    """A regular file of an image's linux/amd64 filesystem: its digest, its size and, when it is
+    small, its text."""
+
+    sha256: str
+    size: int
+    text: str | None = None
 
 
 # What `digest` says when the image does not exist.
@@ -695,6 +714,83 @@ class LiveSources:
             if readable:
                 return None, NO_IMAGE
         return None, refused
+
+    # Files of at most this size keep their text (manifest.json, SHA256SUMS).
+    IMAGE_TEXT_LIMIT = 1024 * 1024
+
+    def _registry_get(self, name: str, kind: str, ref: str):
+        """An open response for `<name>/<kind>/<ref>` (a manifest or a blob), with a bearer token
+        on 401; redirects to the blob store are followed without the token."""
+        host, _, path = name.partition("/")
+        url = f"https://{host}/v2/{path}/{kind}/{ref}"
+        headers = {"Accept": MANIFEST_ACCEPT}
+        for _ in range(2):
+            request = urllib.request.Request(url, headers=headers)
+            try:
+                return urllib.request.urlopen(request, timeout=HTTP_TIMEOUT)
+            except urllib.error.HTTPError as e:
+                challenge = e.headers.get("WWW-Authenticate", "")
+                e.close()
+                if e.code != 401 or "Authorization" in headers or not challenge.lower().startswith("bearer"):
+                    raise Problem(f"{name}/{kind}/{ref}: HTTP {e.code}") from None
+                params = dict(re.findall(r'(\w+)="([^"]*)"', challenge))
+                query = urllib.parse.urlencode({k: v for k, v in params.items() if k in ("service", "scope")})
+                token_request = urllib.request.Request(f"{params.get('realm', '')}?{query}")
+                user_token = self._user_token() if host == "ghcr.io" else None
+                if user_token:
+                    basic = base64.b64encode(f"x:{user_token}".encode()).decode()
+                    token_request.add_header("Authorization", f"Basic {basic}")
+                with urllib.request.urlopen(token_request, timeout=HTTP_TIMEOUT) as response:
+                    body = json.load(response)
+                headers["Authorization"] = f"Bearer {body.get('token') or body.get('access_token')}"
+            except urllib.error.URLError as e:
+                raise Problem(f"{host}: {e.reason}") from None
+        raise Problem(f"{name}/{kind}/{ref}: the registry refused the token")
+
+    def image_files(self, image: str, prefix: str) -> dict[str, ImageFile]:
+        """Every regular file under `prefix` in the linux/amd64 filesystem of `image` (by digest),
+        each hashed as it streams from its layer; a later layer replaces or deletes (whiteout) an
+        earlier layer's file."""
+        name, digest = image_name(image), image_digest(image)
+        with self._registry_get(name, "manifests", digest) as response:
+            manifest = json.load(response)
+        if "manifests" in manifest:
+            chosen = [
+                m["digest"] for m in manifest["manifests"]
+                if m.get("platform", {}).get("os") == "linux" and m.get("platform", {}).get("architecture") == "amd64"
+            ]
+            if not chosen:
+                raise Problem(f"{image}: no linux/amd64 image")
+            with self._registry_get(name, "manifests", chosen[0]) as response:
+                manifest = json.load(response)
+        found: dict[str, ImageFile] = {}
+        for layer in manifest.get("layers", []):
+            with self._registry_get(name, "blobs", layer["digest"]) as response:
+                with tarfile.open(fileobj=response, mode="r|*") as tar:
+                    for member in tar:
+                        path = member.name.removeprefix("./")
+                        base = path.rsplit("/", 1)[-1]
+                        if base.startswith(".wh."):
+                            # A whiteout deletes one path of the lower layers; an opaque one
+                            # (`.wh..wh..opq`) everything in its directory.
+                            directory = path[: len(path) - len(base)]
+                            gone = directory if base == ".wh..wh..opq" else directory + base.removeprefix(".wh.")
+                            for key in list(found):
+                                full = prefix + key
+                                if full == gone or full.startswith(gone.rstrip("/") + "/"):
+                                    del found[key]
+                            continue
+                        if not path.startswith(prefix) or not member.isfile():
+                            continue
+                        reader = tar.extractfile(member)
+                        hasher, kept = hashlib.sha256(), bytearray()
+                        while chunk := reader.read(1 << 20):
+                            hasher.update(chunk)
+                            if member.size <= self.IMAGE_TEXT_LIMIT:
+                                kept += chunk
+                        text = kept.decode("utf-8", "replace") if member.size <= self.IMAGE_TEXT_LIMIT else None
+                        found[path.removeprefix(prefix)] = ImageFile(hasher.hexdigest(), member.size, text)
+        return found
 
     def image_provenance(self, image: str, repo: str, commit: str, platform: str) -> dict[str, Any]:
         """Candidate-only immutable platform evidence; never use the released log fallback."""
@@ -927,6 +1023,7 @@ def check(data: dict[str, Any], sources: Sources, root: Path = ROOT, log=print) 
     problems += messages_problems(data, sources)
     problems += surface_problems(data, sources)
     problems += compose_problems(data, root)
+    problems += cli_files_problems(data, sources)
 
     want_version = playwright_image_version(data["gate"]["playwright"])
     for path, version in acceptance_playwright(root).items():
@@ -1179,6 +1276,76 @@ def default_services(root: Path, sources: Sources) -> dict[str, dict[str, Any]]:
     return services
 
 
+def _cli_manifest(service: dict[str, Any], found: dict[str, ImageFile]) -> tuple[dict[str, Any] | None, list[str]]:
+    """kn-cli's served manifest, checked against the service's tag and commit (spec p5/19 C22, C28)."""
+    entry = found.get("manifest.json")
+    if entry is None or entry.text is None:
+        return None, [f"services.{CLI_SERVICE}: the image serves no /cli/manifest.json"]
+    try:
+        manifest = json.loads(entry.text)
+    except json.JSONDecodeError:
+        return None, [f"services.{CLI_SERVICE}: /cli/manifest.json is not JSON"]
+    problems = []
+    tag = (service.get("tag") or "").removeprefix("v")
+    if manifest.get("version") != tag or manifest.get("commit") != service.get("commit"):
+        problems.append(
+            f"services.{CLI_SERVICE}: the image's manifest names {manifest.get('version')} at {manifest.get('commit')}, "
+            f"the file {service.get('tag')} at {service.get('commit')}"
+        )
+    targets = manifest.get("targets") if isinstance(manifest.get("targets"), dict) else {}
+    if sorted(targets) != list(CLI_TARGETS):
+        problems.append(f"services.{CLI_SERVICE}: the manifest's targets are {sorted(targets)}, not {list(CLI_TARGETS)}")
+    return manifest, problems
+
+
+def cli_pin_files(service: dict[str, Any], sources: Sources) -> dict[str, dict[str, Any]]:
+    """`pin`: kn-cli's `files`, each target's SHA-256 and size as the image's manifest names them
+    (spec p5/19 C23). `check` then proves the binaries match."""
+    manifest, problems = _cli_manifest(service, sources.image_files(service["image"], CLI_ROOT))
+    if problems or manifest is None:
+        raise Problem("; ".join(problems))
+    return {
+        target: {"sha256": manifest["targets"][target]["sha256"], "size": manifest["targets"][target]["size"]}
+        for target in CLI_TARGETS
+    }
+
+
+def cli_files_problems(data: dict[str, Any], sources: Sources) -> list[str]:
+    """Spec p5/19 C23: kn-cli's image serves exactly the pinned files: its manifest and its
+    SHA256SUMS name each target's pinned digest (and the manifest its size), and each binary's own
+    digest and size are the pin's."""
+    service = data["services"].get(CLI_SERVICE)
+    if service is None:
+        return []
+    pinned = service.get("files")
+    if not isinstance(pinned, dict) or sorted(pinned) != list(CLI_TARGETS):
+        return [f"services.{CLI_SERVICE}: files pins {sorted(pinned or {})}, not {list(CLI_TARGETS)}: run pin"]
+    found = sources.image_files(service["image"], CLI_ROOT)
+    manifest, problems = _cli_manifest(service, found)
+    if manifest is None:
+        return problems
+    sums_file = found.get("SHA256SUMS")
+    sums: dict[str, str] = {}
+    for line in (sums_file.text if sums_file and sums_file.text else "").splitlines():
+        digest, _, name = line.partition("  ")
+        sums[name] = digest
+    for target in CLI_TARGETS:
+        pin_entry = pinned[target]
+        entry = manifest.get("targets", {}).get(target) or {}
+        name = f"kelta-{target}"
+        if (entry.get("sha256"), entry.get("size")) != (pin_entry["sha256"], pin_entry["size"]):
+            problems.append(f"services.{CLI_SERVICE}: the manifest's {target} is {entry.get('sha256')} ({entry.get('size')} bytes), the pin {pin_entry['sha256']} ({pin_entry['size']})")
+        if sums.get(name) != pin_entry["sha256"]:
+            problems.append(f"services.{CLI_SERVICE}: SHA256SUMS names {name} {sums.get(name) or 'nowhere'}, the pin {pin_entry['sha256']}")
+        path = str(entry.get("path") or "")
+        binary = found.get(path.removeprefix("/cli/")) if path.startswith("/cli/releases/") else None
+        if binary is None:
+            problems.append(f"services.{CLI_SERVICE}: the image serves no file at {path or target}")
+        elif (binary.sha256, binary.size) != (pin_entry["sha256"], pin_entry["size"]):
+            problems.append(f"services.{CLI_SERVICE}: {path} is {binary.sha256} ({binary.size} bytes), the pin {pin_entry['sha256']} ({pin_entry['size']})")
+    return problems
+
+
 def phase_services(root: Path, phase: int, current: dict[str, Any] | None) -> dict[str, dict[str, Any]]:
     """`pin --phase`'s services (spec p3/16 C5): one per platform service the phase's stacks run,
     each the current file's entry when it has one, else `kn` from kn-dev's `kn/` or the kelta-io
@@ -1197,7 +1364,7 @@ def phase_services(root: Path, phase: int, current: dict[str, Any] | None) -> di
     return services
 
 
-SERVICE_KEYS = ("repo", "tag", "commit", "path", "image")
+SERVICE_KEYS = ("repo", "tag", "commit", "path", "image", "files")
 
 
 def pin(
@@ -1270,6 +1437,9 @@ def pin(
             raise Problem(f"{repository}:{commit} ({service['repo']} {tag}): {how}")
         log(f"distribution: {key} {tag} = {commit[:12]}: {repository}@{digest} ({how})")
         service.update(tag=tag, commit=commit, image=f"{repository}@{digest}")
+    if CLI_SERVICE in services:
+        services[CLI_SERVICE]["files"] = cli_pin_files(services[CLI_SERVICE], sources)
+        log(f"distribution: {CLI_SERVICE} files {', '.join(services[CLI_SERVICE]['files'])}")
     services = {k: {f: v[f] for f in SERVICE_KEYS if f in v} for k, v in services.items()}
 
     found = discover(services, sources)

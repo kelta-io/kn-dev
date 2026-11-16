@@ -7111,6 +7111,7 @@
     Browser login → PAT via a loopback PKCE client registered in kelta-auth.
     planned: slice p5/19
     specced: slice p5/19 (spec reviewed by Craig, 2026-11-14): the CLI keeps its OAuth session (no PAT minted), refresh tokens on the seeded kelta-cli client, keychain or 0600 file store with a per-profile refresh lock. specs/p5/19-kn-cli-foundation.md
+    building: slice p5/19 (2026-11-15): kn-cli's sign-in, profiles, token store and `api` with their unit tests; kn-identity#88 (kelta-cli refresh tokens); kn-dev's C12 fixtures. Not built until the PRs merge and cli.spec.ts passes on a Phase 5 stack.
 
 - id: cli.schema-commands
   name: "CLI schema commands: collections, fields, picklists, constraints, validation rules"
@@ -7396,6 +7397,7 @@
     finding: Windows binary never executed in CI; binaries are unsigned; update settings are env-only.
     planned: slice p5/19
     specced: slice p5/19 (spec reviewed by Craig, 2026-11-14): linux-x64, linux-arm64 and darwin-arm64 served by the kn-cli image under /cli/**, each SHA-256 pinned in distribution.yaml; update installs the platform's served build. specs/p5/19-kn-cli-foundation.md
+    building: slice p5/19 (2026-11-15): kn-cli's binaries, image, install.sh and update; kn-protocol#229 (schemas, the kn-cli route package); kn-edge#70 (the static profile); distribution.py's kn-cli files and the Phase 5 compose overlays. The kn-core route and kn-edge's KN_CLI_URL wait on kn-sdk-rust's Service::Cli.
 
 - id: sdk.client
   name: "TypeScript API client and type generator (`@kelta/sdk`)"

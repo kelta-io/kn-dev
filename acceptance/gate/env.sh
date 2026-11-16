@@ -346,7 +346,10 @@ case "$suite" in
   kn-identity | kn-identity-direct-login-off)
     unset AUTH_BASE_URL
     export OIDC_ISSUER="$GATE_A_ISSUER" OIDC_ISSUER_BASE="$GATE_ISSUER_BASE"
-    export OIDC_CLIENT_ID=kelta-cli OIDC_REDIRECT_URI="$GATE_A_REDIRECT_URI"
+    # The CLI client without refresh tokens (fixtures.sh step 4, spec p5/19 C12): the cases that
+    # need such a client read it from OIDC_CLIENT_ID.
+    [[ -n "${GATE_CLI_CLIENT:-}" ]] || die "$file names no GATE_CLI_CLIENT: run fixtures.sh again"
+    export OIDC_CLIENT_ID="$GATE_CLI_CLIENT" OIDC_REDIRECT_URI="$GATE_A_REDIRECT_URI"
     export OIDC_USERNAME="$GATE_A_USERNAME" OIDC_PASSWORD="$GATE_A_PASSWORD" OIDC_LOGIN_NAME="$GATE_A_LOGIN_NAME"
     export API_BASE_URL="$A_BASE"
     export TENANT_B_ISSUER="$GATE_B_ISSUER" TENANT_B_USERNAME="$GATE_B_USERNAME" TENANT_B_PASSWORD="$GATE_B_PASSWORD"

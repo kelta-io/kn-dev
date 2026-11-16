@@ -23,6 +23,10 @@
 #   3. Write the list as the platform value, a `setting-values` resource (spec p2/40 → Settings):
 #      PATCH /api/admin/setting-values/{id} of the stored one, or POST /api/admin/setting-values.
 #      Core checks it (`oidc-clients`) and broadcasts the change.
+#      With NO_REFRESH_CLIENT_ID set, it also copies the SIGN_IN_CLIENT_ID entry (the CLI client)
+#      as NO_REFRESH_CLIENT_ID with `refreshTokens: false`: the ../identity/ cases that need a
+#      client without refresh tokens read it from OIDC_CLIENT_ID (spec p5/19 C12; from Phase 5
+#      the seeded CLI client has refresh tokens, C11).
 #   4. Wait until kn-identity's authorize endpoint accepts the client for the OIDC_ISSUER tenant.
 #      One write is enough: core broadcasts it after the commit, and kn-identity reads the layers
 #      back from core's database (kn-core v0.19.0, spec p1/04 §9 item 14).
@@ -31,6 +35,7 @@
 #
 #   OIDC_REFRESH_CLIENT_ID=<REFRESH_CLIENT_ID>
 #   OIDC_REFRESH_REDIRECT_URI=<the template's callback origin>/<OIDC_ISSUER's slug>/auth/callback
+#   OIDC_CLIENT_ID=<NO_REFRESH_CLIENT_ID>   only when NO_REFRESH_CLIENT_ID is set
 #
 # on stdout, one per line, nothing else (progress and errors go to stderr), so
 # `export $(./identity-refresh-client.sh)` sets them. Its callback origin is the SPA's, which the
@@ -55,6 +60,9 @@
 #                       takes any port). Nothing listens there: the script stops at the redirect.
 #   TEMPLATE_CLIENT_ID  the client to copy (default OIDC_SPA_CLIENT_ID): the platform SPA.
 #   REFRESH_CLIENT_ID   the new client's id (default acc-refresh).
+#   NO_REFRESH_CLIENT_ID
+#                       optional. The id of a copy of SIGN_IN_CLIENT_ID without refresh tokens
+#                       (e.g. acc-cli); unset, no such copy is made.
 #   AUTH_BASE_URL       optional. The origin to reach the issuer's host through when it is not the
 #                       issuer's own (a container name), as in ../identity/.
 #   SETTLE_SECONDS      how long the write may take to reach kn-identity (default 30).
@@ -67,10 +75,12 @@ PLATFORM_PASSWORD="${PLATFORM_PASSWORD:-${OIDC_PASSWORD:-}}"
 SIGN_IN_CLIENT_ID="${SIGN_IN_CLIENT_ID:-${OIDC_CLIENT_ID:-}}"
 TEMPLATE_CLIENT_ID="${TEMPLATE_CLIENT_ID:-${OIDC_SPA_CLIENT_ID:-}}"
 REFRESH_CLIENT_ID="${REFRESH_CLIENT_ID:-acc-refresh}"
+NO_REFRESH_CLIENT_ID="${NO_REFRESH_CLIENT_ID:-}"
 SETTLE_SECONDS="${SETTLE_SECONDS:-30}"
 HTTP_TIMEOUT="${HTTP_TIMEOUT:-30}"
 
 die() { printf 'identity-refresh-client: %s\n' "$1" >&2; exit 1; }
+note() { printf 'identity-refresh-client: %s\n' "$1" >&2; }
 
 [[ -n "${PLATFORM_ISSUER:-}" ]] || die "set PLATFORM_ISSUER: the issuer of the platform admin's tenant"
 [[ -n "${PLATFORM_USERNAME:-}" ]] || die "set PLATFORM_USERNAME: the platform admin's email"
@@ -78,6 +88,8 @@ die() { printf 'identity-refresh-client: %s\n' "$1" >&2; exit 1; }
 [[ -n "$SIGN_IN_CLIENT_ID" ]] || die "set SIGN_IN_CLIENT_ID (or OIDC_CLIENT_ID): the CLI client"
 [[ -n "$TEMPLATE_CLIENT_ID" ]] || die "set TEMPLATE_CLIENT_ID (or OIDC_SPA_CLIENT_ID): the platform SPA client"
 [[ "$REFRESH_CLIENT_ID" =~ ^[A-Za-z0-9._-]{1,64}$ ]] || die "REFRESH_CLIENT_ID '$REFRESH_CLIENT_ID' is not a client id"
+[[ -z "$NO_REFRESH_CLIENT_ID" || "$NO_REFRESH_CLIENT_ID" =~ ^[A-Za-z0-9._-]{1,64}$ ]] \
+  || die "NO_REFRESH_CLIENT_ID '$NO_REFRESH_CLIENT_ID' is not a client id"
 
 issuer_re='^(https?://[^/]+)(/.*)?/([a-z0-9][a-z0-9-]*[a-z0-9])$'
 PLATFORM_ISSUER="${PLATFORM_ISSUER%/}"
@@ -132,6 +144,28 @@ http() {
 
 header() { sed -n "s/^$2: *//Ip" "$1.h" | tr -d '\r' | tail -n 1; }
 
+# end_grant: the sign-in's token answer held a refresh token, which this script does not keep
+# (the seeded CLI client has refresh tokens from Phase 5, spec p5/19 C11). On exit, revoke the
+# grant at the discovery document's revocation_endpoint (RFC 7009), so no unused refresh family
+# outlives the script (spec p5/19 C12). The token reaches curl on stdin. A failure is reported on
+# stderr and never changes the exit status.
+end_grant() {
+  local endpoint answer
+  [[ -s "$WORK/refresh" ]] || return 0
+  answer="$(http "$WORK/discovery" GET "$PLATFORM_ISSUER/.well-known/openid-configuration" -H 'Accept: application/json')" || answer=failed
+  endpoint="$(jq -r '.revocation_endpoint // empty' "$WORK/discovery" 2>/dev/null)" || endpoint=''
+  if [[ "$answer" != 200 || -z "$endpoint" ]]; then
+    note "the sign-in's grant was not revoked: discovery answered $answer with no revocation_endpoint"
+    return 0
+  fi
+  answer="$(CLIENT="$SIGN_IN_CLIENT_ID" jq -rnj --rawfile refresh "$WORK/refresh" \
+      '"token=\($refresh|@uri)&token_type_hint=refresh_token&client_id=\(env.CLIENT|@uri)"' \
+    | http "$WORK/revoked" POST "$endpoint" -H 'Content-Type: application/x-www-form-urlencoded' --data-binary @-)" \
+    || answer=failed
+  [[ "$answer" == 200 ]] || note "the sign-in's grant was not revoked: the revocation endpoint answered $answer"
+}
+trap 'end_grant || true; rm -rf "$WORK"' EXIT
+
 # 1. The code flow. PKCE (RFC 7636 S256): 32 random bytes, base64url.
 b64url() { base64 -w0 | tr '+/' '-_' | tr -d '='; }
 verifier="$(head -c 32 /dev/urandom | b64url)"
@@ -183,6 +217,7 @@ status="$(CODE="$code" REDIRECT="$sign_in_redirect" CLIENT="$SIGN_IN_CLIENT_ID" 
       -H 'Content-Type: application/x-www-form-urlencoded' --data-binary @-)"
 [[ "$status" == 200 ]] || die "the token request answered $status ($(jq -r '.error // empty' "$WORK/tokens" 2>/dev/null))"
 jq -rj '"Authorization: Bearer \(.access_token)\n"' "$WORK/tokens" >"$WORK/auth.h"
+jq -rj '.refresh_token | strings' "$WORK/tokens" >"$WORK/refresh"
 rm -f "$WORK/tokens"
 api=(-H @"$WORK/auth.h" -H 'Accept: application/vnd.api+json')
 
@@ -191,10 +226,15 @@ setting="$api_base/api/admin/settings/identity.clients"
 status="$(http "$WORK/clients" GET "$setting" "${api[@]}")"
 [[ "$status" == 200 ]] || die "GET $setting answered $status ($(jq -c '.errors // empty' "$WORK/clients" 2>/dev/null)): is $PLATFORM_USERNAME a platform admin, and does core know kn-identity's settings?"
 jq -e '.data.attributes.value | type == "array"' "$WORK/clients" >/dev/null || die "identity.clients is not a list"
-TEMPLATE="$TEMPLATE_CLIENT_ID" REFRESH="$REFRESH_CLIENT_ID" jq -c '
+TEMPLATE="$TEMPLATE_CLIENT_ID" REFRESH="$REFRESH_CLIENT_ID" SIGN_IN="$SIGN_IN_CLIENT_ID" NO_REFRESH="$NO_REFRESH_CLIENT_ID" jq -c '
   .data.attributes.value as $clients
   | ($clients | map(select(.clientId == env.TEMPLATE)) | first) as $template
   | if $template == null then error("no client \(env.TEMPLATE) in identity.clients") else . end
+  | ($clients | map(select(.clientId == env.SIGN_IN)) | first) as $sign_in
+  | if env.NO_REFRESH != "" and $sign_in == null then error("no client \(env.SIGN_IN) in identity.clients") else . end
+  | (if env.NO_REFRESH == "" then []
+     else [$sign_in + {clientId: env.NO_REFRESH, name: "Acceptance CLI without refresh tokens", refreshTokens: false}]
+     end) as $no_refresh
   | ($template + {
       clientId: env.REFRESH,
       name: "Acceptance refresh client",
@@ -204,7 +244,7 @@ TEMPLATE="$TEMPLATE_CLIENT_ID" REFRESH="$REFRESH_CLIENT_ID" jq -c '
       postLogoutRedirectRule: "redirect-origin"
     }) as $client
   | {current: $clients,
-     next: ([$clients[] | select(.clientId != env.REFRESH)] + [$client]),
+     next: ([$clients[] | select(.clientId != env.REFRESH and .clientId != env.NO_REFRESH)] + [$client] + $no_refresh),
      callbackOrigin: ($client.redirectUris[0] // "" | capture("^(?<o>https?://[^/]+)").o)}' \
   "$WORK/clients" >"$WORK/plan" 2>"$WORK/plan.err" || die "$(sed 's/^jq: error[^:]*: //' "$WORK/plan.err")"
 callback_origin="$(jq -r '.callbackOrigin // empty' "$WORK/plan")"
@@ -244,5 +284,15 @@ until status="$(http "$WORK/probe" GET "$probe")" && [[ "$status" == 302 ]]; do
 done
 
 echo "identity-refresh-client: $REFRESH_CLIENT_ID signs in at $suites_issuer" >&2
+if [[ -n "$NO_REFRESH_CLIENT_ID" ]]; then
+  probe="$suites_issuer/oauth2/authorize?$(authorize_query "$NO_REFRESH_CLIENT_ID" "http://127.0.0.1:53682/$suites_slug/auth/callback")"
+  deadline=$((SECONDS + SETTLE_SECONDS))
+  until status="$(http "$WORK/probe" GET "$probe")" && [[ "$status" == 302 ]]; do
+    (( SECONDS < deadline )) || die "authorize with $NO_REFRESH_CLIENT_ID still answers $status after ${SETTLE_SECONDS}s: kn-identity has not applied the identity.clients write"
+    sleep 1
+  done
+  echo "identity-refresh-client: $NO_REFRESH_CLIENT_ID signs in at $suites_issuer" >&2
+fi
 echo "OIDC_REFRESH_CLIENT_ID=$REFRESH_CLIENT_ID"
 echo "OIDC_REFRESH_REDIRECT_URI=$refresh_redirect"
+[[ -z "$NO_REFRESH_CLIENT_ID" ]] || echo "OIDC_CLIENT_ID=$NO_REFRESH_CLIENT_ID"

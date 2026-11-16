@@ -37,6 +37,14 @@ live only in homelab-argo (rule 0).
 | S12 | Observability | Every service exports traces and metrics over OTLP/HTTP (`OTEL_EXPORTER_OTLP_ENDPOINT`, kn-telemetry) to the cluster's collector, with `OTEL_SERVICE_NAME` set per service; logs go to stdout, which the node agents already ship. |
 | S13 | Network policy | Ingress to every pod only from the namespace; the edge also from the ingress controller's namespace; the database also from the CNPG operator. Egress stays open (DNS, the API server, the registry, the collector). |
 
+**Phase 5: the CLI (spec p5/19).** The `kn-cli` Deployment runs the pinned kn-cli image
+(unprivileged nginx on 8080, read-only root, `/tmp` emptyDir) with `KELTA_AUTH_ISSUER_URI` and an
+optional `KN_CLI_CLIENT_ID` (default `kelta-cli`); its readiness and liveness are
+`GET /cli/config.json`. The edge gets `KN_CLI_URL` to its Service. The seeded `kelta-cli` client
+now has refresh tokens (C11): an install whose stored `identity.clients` overrides the seed keeps
+its value, so set `refreshTokens: true` on its `kelta-cli` entry (access token 900 s) when the
+Phase 5 pin reaches staging.
+
 ## 3. Deliberate choices
 
 | # | Choice | Why |

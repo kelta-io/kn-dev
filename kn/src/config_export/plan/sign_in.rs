@@ -1,5 +1,8 @@
 //! `kn config approve`'s sign-in (spec p2/31 R46): the code flow with PKCE on a loopback port, with
-//! the CLI client. The access token stays in memory; it is never printed or stored.
+//! the CLI client. The access token stays in memory; it is never printed or stored. The CLI client
+//! has refresh tokens (spec p5/19 C11), which approve does not keep: once it is done, it revokes
+//! the grant at the discovery document's `revocation_endpoint` (RFC 7009, spec p5/19 C12), so no
+//! unused refresh family is left.
 
 use std::io::{BufRead as _, BufReader, Write as _};
 use std::net::{Ipv4Addr, TcpListener, TcpStream};
@@ -33,11 +36,49 @@ pub(super) struct SignIn<'a> {
     pub(super) deadline: Duration,
 }
 
+/// A signed-in grant: the access token, and what ends the grant when the caller is done with it.
+pub(super) struct Session {
+    pub(super) access_token: String,
+    /// The answer's refresh token and the endpoint that revokes it; `None` when the answer held
+    /// no refresh token.
+    refresh: Option<(String, Option<Url>)>,
+    client_id: String,
+    deadline: Duration,
+}
+
+impl Session {
+    /// Revokes the grant (RFC 7009, `token_type_hint=refresh_token`): its refresh token and its
+    /// live access tokens stop working. Nothing to do when the answer held no refresh token.
+    pub(super) fn end(self) -> Result<(), ConfigFailure> {
+        let Some((refresh_token, revocation)) = self.refresh else {
+            return Ok(());
+        };
+        let revocation = revocation.ok_or_else(|| failed("discovery names no revocation endpoint"))?;
+        let form = url::form_urlencoded::Serializer::new(String::new())
+            .append_pair("token", &refresh_token)
+            .append_pair("token_type_hint", "refresh_token")
+            .append_pair("client_id", &self.client_id)
+            .finish();
+        client::issuer(&revocation, Some(form), self.deadline, MAX_ISSUER_RESPONSE_BYTES).map(|_| ())
+    }
+}
+
+/// The issuer's endpoints, from its discovery document.
+struct Endpoints {
+    authorize: Url,
+    token: Url,
+    revocation: Option<Url>,
+}
+
 impl SignIn<'_> {
-    /// Hands `show` the URL for the person's browser and answers the access token.
-    pub(super) fn run(&self, show: &mut dyn FnMut(&Url)) -> Result<String, ConfigFailure> {
+    /// Hands `show` the URL for the person's browser and answers the signed-in grant.
+    pub(super) fn run(&self, show: &mut dyn FnMut(&Url)) -> Result<Session, ConfigFailure> {
         let ends = Instant::now() + self.deadline;
-        let (authorize, token) = self.endpoints()?;
+        let Endpoints {
+            authorize,
+            token,
+            revocation,
+        } = self.endpoints()?;
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).map_err(|_| failed("no loopback port"))?;
         let port = listener.local_addr().map_err(|_| failed("no loopback port"))?.port();
         let redirect = format!("http://127.0.0.1:{port}/{}/auth/callback", self.slug);
@@ -55,14 +96,30 @@ impl SignIn<'_> {
             .finish();
         let answer = client::issuer(&token, Some(form), self.deadline, MAX_ISSUER_RESPONSE_BYTES)?;
         let document: Value = serde_json::from_slice(&answer).map_err(|_| failed("the token answer is not JSON"))?;
-        document["access_token"]
+        let refresh = document["refresh_token"]
             .as_str()
-            .map(str::to_owned)
-            .ok_or_else(|| failed("no access token"))
+            .map(|refresh_token| (refresh_token.to_owned(), revocation));
+        let session = Session {
+            access_token: String::new(),
+            refresh,
+            client_id: self.client_id.to_owned(),
+            deadline: self.deadline,
+        };
+        match document["access_token"].as_str() {
+            Some(access_token) => Ok(Session {
+                access_token: access_token.to_owned(),
+                ..session
+            }),
+            None => {
+                // A grant without an access token is of no use: end it rather than leave it.
+                let _ = session.end();
+                Err(failed("no access token"))
+            }
+        }
     }
 
-    /// The authorize and token endpoints, from the issuer's discovery document.
-    fn endpoints(&self) -> Result<(Url, Url), ConfigFailure> {
+    /// The authorize, token and revocation endpoints, from the issuer's discovery document.
+    fn endpoints(&self) -> Result<Endpoints, ConfigFailure> {
         let joined = format!("{}/.well-known/openid-configuration", self.issuer.trim_end_matches('/'));
         let discovery = Url::parse(&joined).map_err(|_| failed("the issuer is not a URL"))?;
         let answer = client::issuer(&discovery, None, self.deadline, MAX_ISSUER_RESPONSE_BYTES)?;
@@ -73,7 +130,11 @@ impl SignIn<'_> {
                 .and_then(|url| Url::parse(url).ok())
                 .ok_or_else(|| failed("discovery names no endpoint"))
         };
-        Ok((endpoint("authorization_endpoint")?, endpoint("token_endpoint")?))
+        Ok(Endpoints {
+            authorize: endpoint("authorization_endpoint")?,
+            token: endpoint("token_endpoint")?,
+            revocation: endpoint("revocation_endpoint").ok(),
+        })
     }
 }
 
@@ -191,5 +252,131 @@ mod tests {
         assert!(code_of(&at("code=c"), "s").is_none());
         assert!(code_of(&at("error=access_denied&state=s"), "s").unwrap().is_err());
         assert!(target("POST /t HTTP/1.1\r\n").is_none());
+    }
+
+    /// One request the fake issuer answered.
+    struct Seen {
+        method: String,
+        path: String,
+        body: String,
+    }
+
+    /// An issuer on a loopback port: discovery, a token endpoint answering `tokens`, and a
+    /// revocation endpoint. It reports every request it answers.
+    fn fake_issuer(tokens: &'static str) -> (String, std::sync::mpsc::Receiver<Seen>) {
+        use std::io::Read as _;
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let base = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
+        let issuer = format!("{base}/t");
+        let (sender, receiver) = std::sync::mpsc::channel();
+        let discovery = serde_json::json!({
+            "issuer": issuer,
+            "authorization_endpoint": format!("{issuer}/oauth2/authorize"),
+            "token_endpoint": format!("{issuer}/oauth2/token"),
+            "revocation_endpoint": format!("{issuer}/oauth2/revoke"),
+        })
+        .to_string();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let mut stream = stream.unwrap();
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let mut line = String::new();
+                reader.read_line(&mut line).unwrap();
+                let mut parts = line.split(' ');
+                let method = parts.next().unwrap_or_default().to_owned();
+                let path = parts.next().unwrap_or_default().to_owned();
+                let mut length = 0;
+                loop {
+                    let mut header = String::new();
+                    reader.read_line(&mut header).unwrap();
+                    if header.trim().is_empty() {
+                        break;
+                    }
+                    if let Some((name, value)) = header.split_once(':')
+                        && name.eq_ignore_ascii_case("content-length")
+                    {
+                        length = value.trim().parse().unwrap();
+                    }
+                }
+                let mut body = vec![0; length];
+                reader.read_exact(&mut body).unwrap();
+                let answer = match path.as_str() {
+                    "/t/.well-known/openid-configuration" => discovery.as_str(),
+                    "/t/oauth2/token" => tokens,
+                    _ => "",
+                };
+                // Reported before the answer, so the caller sees it once its call returns.
+                let body = String::from_utf8(body).unwrap();
+                let _ = sender.send(Seen { method, path, body });
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{answer}",
+                    answer.len()
+                );
+            }
+        });
+        (issuer, receiver)
+    }
+
+    /// The person's browser: follows the authorize URL's redirect to the loopback port with a
+    /// code and the request's state.
+    fn browser(authorize: &Url) {
+        let pairs: Vec<(String, String)> = authorize.query_pairs().into_owned().collect();
+        let value = |name: &str| pairs.iter().find(|(key, _)| key == name).unwrap().1.clone();
+        let redirect = Url::parse(&value("redirect_uri")).unwrap();
+        let state = value("state");
+        std::thread::spawn(move || {
+            use std::io::Read as _;
+            let mut stream = TcpStream::connect(("127.0.0.1", redirect.port().unwrap())).unwrap();
+            let request = format!(
+                "GET {}?code=c&state={state} HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n",
+                redirect.path()
+            );
+            stream.write_all(request.as_bytes()).unwrap();
+            let _ = stream.read_to_end(&mut Vec::new());
+        });
+    }
+
+    fn sign_in_at(issuer: &str) -> Session {
+        let sign_in = SignIn {
+            issuer,
+            client_id: "kelta-cli",
+            slug: "t",
+            deadline: Duration::from_secs(10),
+        };
+        sign_in.run(&mut browser).unwrap()
+    }
+
+    #[test]
+    fn approve_revokes_the_grant_it_does_not_keep() {
+        let (issuer, seen) = fake_issuer(r#"{"access_token":"at","refresh_token":"rt","token_type":"Bearer"}"#);
+        let session = sign_in_at(&issuer);
+        assert_eq!(session.access_token, "at");
+        session.end().unwrap();
+        let requests: Vec<Seen> = seen.try_iter().collect();
+        let revoke = requests
+            .iter()
+            .find(|seen| seen.path == "/t/oauth2/revoke")
+            .expect("the grant is revoked");
+        assert_eq!(revoke.method, "POST");
+        let form: Vec<(String, String)> = url::form_urlencoded::parse(revoke.body.as_bytes())
+            .into_owned()
+            .collect();
+        assert_eq!(
+            form,
+            [
+                ("token".to_owned(), "rt".to_owned()),
+                ("token_type_hint".to_owned(), "refresh_token".to_owned()),
+                ("client_id".to_owned(), "kelta-cli".to_owned()),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_grant_without_a_refresh_token_needs_no_revocation() {
+        let (issuer, seen) = fake_issuer(r#"{"access_token":"at","token_type":"Bearer"}"#);
+        let session = sign_in_at(&issuer);
+        session.end().unwrap();
+        assert!(seen.try_iter().all(|seen| seen.path != "/t/oauth2/revoke"));
     }
 }

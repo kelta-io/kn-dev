@@ -64,6 +64,8 @@ class FakeSources:
         self.tags: dict[tuple[str, str], str] = {}
         self.images: dict[tuple[str, str], str] = {}
         self.main: dict[str, list[str]] = {}
+        # Image filesystems by image reference: {path: ImageFile}, with the paths as in the image.
+        self.image_trees: dict[str, dict[str, d.ImageFile]] = {}
 
     def peel(self, repo, tag):
         return self.tags.get((repo, tag))
@@ -86,6 +88,10 @@ class FakeSources:
     def digest(self, name, ref, repo=None):
         found = self.images.get((name, ref))
         return (found, "registry") if found else (None, d.NO_IMAGE)
+
+    def image_files(self, image, prefix):
+        tree = self.image_trees.get(image, {})
+        return {path.removeprefix(prefix): f for path, f in tree.items() if path.startswith(prefix)}
 
 
 def world() -> tuple[FakeSources, dict]:
@@ -707,6 +713,93 @@ class PinTest(unittest.TestCase):
             self.assertEqual(d.main(["--file", str(path), "get", "phase"]), 0)
         self.assertEqual(calls, [("phase-1", None, 3, {"runId": 7, "artifactId": 70})])
         self.assertEqual(stdout.getvalue(), "3\n")
+
+
+def sha(text: str) -> str:
+    return d.hashlib.sha256(text.encode()).hexdigest()
+
+
+class CliFilesTest(unittest.TestCase):
+    """Spec p5/19 C23: kn-cli's `files` pin each target's binary; check proves the image serves them."""
+
+    VERSION = "0.1.0"
+    IMAGE = f"ghcr.io/kelta-io/kn-cli@{DIGEST['i']}"
+
+    def setUp(self) -> None:
+        self.sources, self.data = world()
+        self.repo = Repo()
+        self.addCleanup(self.repo.close)
+        self.sources.tags[("kelta-io/kn-cli", f"v{self.VERSION}")] = C["i"]
+        self.sources.images[("ghcr.io/kelta-io/kn-cli", C["i"])] = DIGEST["i"]
+        self.sources.trees[("kelta-io/kn-cli", C["i"])] = {
+            "package.json": '{"dependencies": {"@kn/sdk": "git+ssh://git@github.com/kelta-io/kn-sdk-web.git#v1&path:/packages/sdk"}}'
+        }
+        self.serve({target: f"binary for {target}" for target in d.CLI_TARGETS})
+        self.data["services"]["kn-cli"] = {
+            "repo": "kelta-io/kn-cli", "tag": f"v{self.VERSION}", "commit": C["i"], "image": self.IMAGE,
+            "files": {t: {"sha256": sha(f"binary for {t}"), "size": len(f"binary for {t}")} for t in d.CLI_TARGETS},
+        }
+
+    def serve(self, binaries: dict[str, str], manifest_override: dict[str, str] | None = None, sums_override: dict[str, str] | None = None) -> None:
+        """The image's /cli/ files: one binary per target, its manifest and SHA256SUMS (digests as
+        the binaries', unless overridden)."""
+        root = d.CLI_ROOT
+        tree: dict[str, d.ImageFile] = {}
+        targets = {}
+        sums = []
+        for target, content in binaries.items():
+            path = f"releases/{self.VERSION}/kelta-{target}"
+            tree[root + path] = d.ImageFile(sha(content), len(content))
+            digest = (manifest_override or {}).get(target, sha(content))
+            targets[target] = {"path": f"/cli/{path}", "sha256": digest, "size": len(content)}
+            sums.append(f"{(sums_override or {}).get(target, sha(content))}  kelta-{target}")
+        manifest = json.dumps({"manifestVersion": 1, "version": self.VERSION, "commit": C["i"], "builtAt": "2026-11-15T00:00:00Z", "targets": targets})
+        tree[root + "manifest.json"] = d.ImageFile(sha(manifest), len(manifest), manifest)
+        text = "\n".join(sums) + "\n"
+        tree[root + "SHA256SUMS"] = d.ImageFile(sha(text), len(text), text)
+        self.sources.image_trees[self.IMAGE] = tree
+
+    def problems(self) -> list[str]:
+        return d.check(self.data, self.sources, self.repo.root, log=lambda _: None)
+
+    def test_kn_cli_files_pinned_from_the_manifest(self) -> None:
+        current = copy.deepcopy(self.data)
+        del current["services"]["kn-cli"]["files"]
+        self.sources.main["kelta-io/kn-dev"] = [C["h"]]
+        pinned = d.pin(current, {}, self.sources, self.repo.root, log=lambda _: None)
+        self.assertEqual(pinned["services"]["kn-cli"]["files"], self.data["services"]["kn-cli"]["files"])
+        written = d.yaml.safe_load(d.dump(pinned))
+        self.assertEqual(written["services"]["kn-cli"], pinned["services"]["kn-cli"])
+        self.assertEqual(d.cli_files_problems(written, self.sources), [])
+        self.assertEqual(d.schema_problems(written), [])
+
+    def test_a_consistent_image_passes(self) -> None:
+        self.assertEqual(d.cli_files_problems(self.data, self.sources), [])
+
+    def test_check_fails_on_a_changed_digest(self) -> None:
+        # A rebuilt binary the manifest still names with the pinned digest.
+        binaries = {t: f"binary for {t}" for t in d.CLI_TARGETS}
+        binaries["linux-x64"] = "a rebuilt binary"
+        self.serve(binaries, manifest_override={"linux-x64": sha("binary for linux-x64")}, sums_override={"linux-x64": sha("binary for linux-x64")})
+        found = self.problems()
+        self.assertTrue(any("/cli/releases/0.1.0/kelta-linux-x64 is" in p for p in found), found)
+
+    def test_check_fails_when_the_manifest_or_sha256sums_differ_from_the_pin(self) -> None:
+        self.serve({t: f"binary for {t}" for t in d.CLI_TARGETS}, sums_override={"darwin-arm64": "0" * 64})
+        self.assertTrue(any("SHA256SUMS names kelta-darwin-arm64" in p for p in self.problems()))
+        self.data["services"]["kn-cli"]["files"]["linux-arm64"]["sha256"] = "1" * 64
+        found = self.problems()
+        self.assertTrue(any("the manifest's linux-arm64" in p for p in found), found)
+
+    def test_a_missing_target_or_pin_fails(self) -> None:
+        self.serve({t: f"binary for {t}" for t in d.CLI_TARGETS if t != "darwin-arm64"})
+        self.assertTrue(any("targets are" in p for p in d.cli_files_problems(self.data, self.sources)))
+        del self.data["services"]["kn-cli"]["files"]
+        self.assertTrue(any("run pin" in p for p in d.cli_files_problems(self.data, self.sources)))
+
+    def test_the_manifest_names_the_pinned_tag_and_commit(self) -> None:
+        self.data["services"]["kn-cli"]["tag"] = "v0.2.0"
+        self.assertTrue(any("the image's manifest names 0.1.0" in p for p in d.cli_files_problems(self.data, self.sources)))
 
 
 class PartsTest(unittest.TestCase):

@@ -38,6 +38,7 @@ const FIXTURE_VALUES = (overrides = {}) => ({
   PG_PASSWORD: "pg-password-value",
   TOKEN_CLIENT: "kn-gate-tokens",
   EXPIRING_CLIENT: "kn-gate-expiring",
+  CLI_CLIENT: "kn-gate-cli",
   CONFIDENTIAL_CLIENT: "kn-gate-confidential",
   REFRESH_CLIENT: "kn-gate-refresh",
   REFRESH_REDIRECT_URI: "http://localhost:5173/gate-a/auth/callback",
@@ -249,7 +250,8 @@ describe("env.sh", () => {
     assert.equal(vars.OIDC_USERNAME, "gate-a@example.test");
     assert.equal(vars.OIDC_PASSWORD, "Gate-a-password-00000000000000000");
     assert.equal(vars.OIDC_LOGIN_NAME, "gate-a-admin");
-    assert.equal(vars.OIDC_CLIENT_ID, "kelta-cli");
+    // Spec p5/19 C12: the CLI client's copy without refresh tokens, not the seeded kelta-cli.
+    assert.equal(vars.OIDC_CLIENT_ID, "kn-gate-cli");
     assert.equal(vars.OIDC_SPA_REDIRECT_URI, `${ORIGIN}/gate-a/auth/callback`);
     assert.equal(vars.CORS_ALLOWED_ORIGIN, ORIGIN);
     assert.equal(vars.TENANT_B_REDIRECT_URI, "http://127.0.0.1:53682/gate-b/auth/callback");

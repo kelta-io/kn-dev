@@ -2,7 +2,10 @@
 // claim-link and authorize calls, and test/fixtures/stub-platform/ stands in for the acceptance/platform
 // scripts and kn-dev's stack-origin.sh. kn-dev spec p1/12 R24: the secrets go only to the 0600
 // env file, never to stdout or stderr; the file is written on a tmpfs or not at all. With
-// KN_PHASE=3 (spec p3/15 C18): the git tenant and the GitHub stand-in's egress host.
+// KN_PHASE=3 (spec p3/15 C18): the git tenant and the GitHub stand-in's egress host. Spec p5/19
+// C12: every copy of the CLI client sets `refreshTokens: false`, one copy is the identity suite's
+// client without refresh tokens, and the platform admin's sign-in with the seeded CLI client (which
+// has refresh tokens, C11) revokes its grant once it is done.
 import assert from "node:assert/strict";
 import { execFile, execFileSync } from "node:child_process";
 import { appendFileSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -34,7 +37,7 @@ const SEEDED_CLIENTS = [
 
 /** The stand-in stack: what fixtures.sh calls, with the state a test reads back. */
 function stack(log) {
-  const state = { ready: {}, readyCalls: {}, settings: {}, writes: {}, users: {}, usernames: {}, claimed: {}, clients: new Set(SEEDED_CLIENTS.map((c) => c.clientId)), unauthenticated: 0 };
+  const state = { ready: {}, readyCalls: {}, settings: {}, writes: {}, users: {}, usernames: {}, claimed: {}, clients: new Set(SEEDED_CLIENTS.map((c) => c.clientId)), unauthenticated: 0, revocations: [], cliAfterRevocation: 0 };
   let origin = "";
   let next = 0;
   const server = http.createServer((req, res) => {
@@ -61,6 +64,13 @@ function stack(log) {
       if (req.method === "GET" && (m = /^\/auth\/([a-z0-9-]+)\/oauth2\/authorize$/.exec(p))) {
         return state.clients.has(url.searchParams.get("client_id")) ? send(302, "", "text/plain", { location: "/x" }) : send(400, "unknown client", "text/html");
       }
+      if (req.method === "GET" && (m = /^\/auth\/([a-z0-9-]+)\/\.well-known\/openid-configuration$/.exec(p))) {
+        return send(200, { issuer: `${origin}/auth/${m[1]}`, revocation_endpoint: `${origin}/auth/${m[1]}/oauth2/revoke` }, "application/json");
+      }
+      if (req.method === "POST" && (m = /^\/auth\/([a-z0-9-]+)\/oauth2\/revoke$/.exec(p))) {
+        state.revocations.push({ slug: m[1], type: req.headers["content-type"], form: Object.fromEntries(new URLSearchParams(body)) });
+        return send(200, "", "application/json");
+      }
       if (req.method === "GET" && (m = /^\/auth\/([a-z0-9-]+)\/claim$/.exec(p))) {
         return send(200, `<html><form method="post" action="&#x2f;auth&#x2f;${m[1]}&#x2f;claim"><input type="hidden" name="token" value=""><input type="password" name="newPassword"><input type="password" name="confirmPassword"></form></html>`, "text/html");
       }
@@ -76,6 +86,13 @@ function stack(log) {
       if (!bearer) {
         state.unauthenticated += 1;
         return send(401, { errors: [{ code: "UNAUTHORIZED" }] });
+      }
+      // A kelta-cli access token used after a revocation: its grant was revoked too early.
+      try {
+        const claims = JSON.parse(Buffer.from(req.headers.authorization.slice(7).split(".")[1], "base64url"));
+        if (claims.client_id === "kelta-cli" && state.revocations.length > 0) state.cliAfterRevocation += 1;
+      } catch {
+        // Not one of the stub's tokens.
       }
       if (req.method === "POST" && (m = /^\/auth\/([a-z0-9-]+)\/claim-links$/.exec(p))) {
         const userId = JSON.parse(body).data.attributes.userId;
@@ -264,13 +281,41 @@ describe("fixtures.sh", { skip: skipReason }, () => {
     assert.equal(settings["identity.direct-login.enabled"], true);
     assert.deepEqual(settings["edge.cors.allowed-origin-patterns"], [values.GATE_CORS_ORIGIN]);
     const clients = Object.fromEntries(settings["identity.clients"].map((c) => [c.clientId, c]));
-    assert.deepEqual(Object.keys(clients).sort(), ["kelta-cli", "kelta-platform", "kn-gate-confidential", "kn-gate-expiring", "kn-gate-tokens"]);
+    assert.deepEqual(Object.keys(clients).sort(), ["kelta-cli", "kelta-platform", "kn-gate-cli", "kn-gate-confidential", "kn-gate-expiring", "kn-gate-tokens"]);
     assert.equal(clients["kn-gate-tokens"].accessTokenTtlSeconds, 7200);
     assert.equal(clients["kn-gate-expiring"].accessTokenTtlSeconds, 60);
     assert.equal(clients["kn-gate-tokens"].redirectRule, "loopback-tenant-callback");
     assert.equal(clients["kn-gate-confidential"].type, "confidential");
     assert.equal(values.GATE_TOKEN_CLIENT, "kn-gate-tokens");
     assert.equal(values.GATE_CONFIDENTIAL_CLIENT, "kn-gate-confidential");
+  });
+
+  test("every copy of the CLI client sets refreshTokens, and one is the CLI client without refresh tokens (spec p5/19 C12)", () => {
+    const clients = Object.fromEntries(fake.stack.state.settings["identity.clients"].map((c) => [c.clientId, c]));
+    const seeded = SEEDED_CLIENTS.find((c) => c.clientId === "kelta-cli");
+    for (const id of ["kn-gate-tokens", "kn-gate-expiring", "kn-gate-cli"]) {
+      assert.equal(clients[id].refreshTokens, false, `${id} sets refreshTokens: false`);
+      assert.equal(clients[id].redirectRule, seeded.redirectRule, id);
+      assert.equal(clients[id].apiAccess, true, id);
+    }
+    // The client without refresh tokens is the seeded CLI client otherwise: its 900 s access token.
+    assert.deepEqual(clients["kn-gate-cli"], { ...seeded, clientId: "kn-gate-cli", name: "Gate CLI without refresh tokens", refreshTokens: false });
+    assert.deepEqual(clients["kelta-cli"], seeded);
+    assert.equal(values.GATE_CLI_CLIENT, "kn-gate-cli");
+  });
+
+  test("revokes the platform admin's kelta-cli grant once it is done with its token (spec p5/19 C12)", () => {
+    const { revocations, cliAfterRevocation } = fake.stack.state;
+    assert.equal(revocations.length, 1, JSON.stringify(revocations.map((r) => r.slug)));
+    const [revocation] = revocations;
+    assert.equal(revocation.slug, values.GATE_PLATFORM_SLUG);
+    assert.equal(revocation.type, "application/x-www-form-urlencoded");
+    assert.deepEqual(Object.keys(revocation.form).sort(), ["client_id", "token", "token_type_hint"]);
+    assert.match(revocation.form.token, /^rt-[0-9a-f]{24}$/);
+    assert.equal(revocation.form.token_type_hint, "refresh_token");
+    assert.equal(revocation.form.client_id, "kelta-cli");
+    assert.equal(cliAfterRevocation, 0, "a kelta-cli token was used after its grant was revoked");
+    assert.equal(result.stdout.includes(revocation.form.token) || result.stderr.includes(revocation.form.token), false);
   });
 
   test("keeps the expired tokens and when they are two minutes past expiry", () => {

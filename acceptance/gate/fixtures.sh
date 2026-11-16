@@ -14,9 +14,14 @@
 #   3. tenants A and B, whose admins are tenant admins only (identity-first-access.sh with
 #      TENANT_SLUG)
 #   4. platform settings: direct login on (identity.direct-login.enabled), one edge CORS origin
-#      (edge.cors.allowed-origin-patterns), and three clients in identity.clients: the runner's
+#      (edge.cors.allowed-origin-patterns), and four clients in identity.clients: the runner's
 #      token client (the CLI client with a 2 h access token, so a token minted at a suite's start
-#      outlives the suite), the expiring client (60 s access tokens) and a confidential client
+#      outlives the suite), the expiring client (60 s access tokens), the CLI client without
+#      refresh tokens (the identity suite's OIDC_CLIENT_ID, spec p5/19 C12) and a confidential
+#      client. Each copy of the CLI client sets `refreshTokens: false`: the seeded CLI client has
+#      refresh tokens from Phase 5 (spec p5/19 C11), which kn-identity refuses with a 2 h access
+#      token, and the copies' sign-ins keep no refresh token. The platform admin's sign-in with
+#      the seeded CLI client then revokes its grant, so no unused refresh family is left.
 #   5. expired tokens: the platform admin and tenant A's admin sign in with the expiring client;
 #      ./env.sh holds a suite that reads them until they are two minutes past expiry
 #   6. the body-refresh client (../platform/identity-refresh-client.sh)
@@ -98,6 +103,7 @@ PORTAL_EMAIL=gate-portal@example.test
 LIMITED_EMAIL=gate-limited@example.test
 TOKEN_CLIENT=kn-gate-tokens
 EXPIRING_CLIENT=kn-gate-expiring
+CLI_CLIENT=kn-gate-cli
 CONFIDENTIAL_CLIENT=kn-gate-confidential
 REFRESH_CLIENT=kn-gate-refresh
 CORS_ORIGIN=https://cors.example.test
@@ -177,6 +183,25 @@ token() {
   printf 'Authorization: Bearer %s\n' "$(sed -n 's/^ACCESS_TOKEN=//p' "$WORK/$name.tokens")" >"$WORK/$name.h"
 }
 access_token() { sed -n 's/^ACCESS_TOKEN=//p' "$WORK/$1.tokens"; }
+
+# end_grant <name> <issuer> <client>: when token <name>'s answer held a refresh token, revokes its
+# grant at the issuer's revocation_endpoint (RFC 7009): the fixtures keep no refresh token, so no
+# unused refresh family outlives the run (spec p5/19 C12). The grant's access tokens stop working
+# too: call it once <name> is done. The token reaches curl on stdin.
+end_grant() {
+  local refresh status endpoint
+  refresh="$(sed -n 's/^REFRESH_TOKEN=//p' "$WORK/$1.tokens")"
+  [[ -n "$refresh" ]] || return 0
+  status="$(http "$WORK/discovery" GET "$2/.well-known/openid-configuration" -H 'Accept: application/json')"
+  [[ "$status" == 200 ]] || die "GET $2's discovery document answered $status"
+  endpoint="$(jq -r '.revocation_endpoint // empty' "$WORK/discovery")"
+  [[ -n "$endpoint" ]] || die "$2's discovery document names no revocation_endpoint"
+  status="$(REFRESH="$refresh" CLIENT="$3" jq -rnj \
+      '"token=\(env.REFRESH|@uri)&token_type_hint=refresh_token&client_id=\(env.CLIENT|@uri)"' \
+    | http "$WORK/revoked" POST "$endpoint" -H 'Content-Type: application/x-www-form-urlencoded' --data-binary @-)"
+  [[ "$status" == 200 ]] || die "revoking $1's grant answered $status"
+  rm -f "$WORK/$1.h"
+}
 
 # api <who> <out> <method> <base> <path> [json]: a JSON:API call as <who> (token's name).
 api() {
@@ -438,13 +463,15 @@ fi
 put_setting edge.cors.allowed-origin-patterns "$(jq -cn --arg o "$CORS_ORIGIN" '[$o]')"
 status="$(api platform "$WORK/clients" GET "$PLATFORM_BASE" /api/admin/settings/identity.clients)"
 [[ "$status" == 200 ]] || die "GET identity.clients answered $status $(errors_of "$WORK/clients")"
-clients="$(TOKENS="$TOKEN_CLIENT" EXPIRING="$EXPIRING_CLIENT" CONFIDENTIAL="$CONFIDENTIAL_CLIENT" jq -c '
+clients="$(TOKENS="$TOKEN_CLIENT" EXPIRING="$EXPIRING_CLIENT" CLI="$CLI_CLIENT" CONFIDENTIAL="$CONFIDENTIAL_CLIENT" jq -c '
   .data.attributes.value as $clients
   | ($clients | map(select(.clientId == "kelta-cli")) | first) as $cli
   | if $cli == null then error("identity.clients has no kelta-cli") else . end
-  | [$clients[] | select(.clientId != env.TOKENS and .clientId != env.EXPIRING and .clientId != env.CONFIDENTIAL)]
-    + [$cli + {clientId: env.TOKENS, name: "Gate runner tokens", accessTokenTtlSeconds: 7200},
-       $cli + {clientId: env.EXPIRING, name: "Gate expiring tokens", accessTokenTtlSeconds: 60},
+  | [$clients[] | select(.clientId != env.TOKENS and .clientId != env.EXPIRING and .clientId != env.CLI
+                         and .clientId != env.CONFIDENTIAL)]
+    + [$cli + {clientId: env.TOKENS, name: "Gate runner tokens", accessTokenTtlSeconds: 7200, refreshTokens: false},
+       $cli + {clientId: env.EXPIRING, name: "Gate expiring tokens", accessTokenTtlSeconds: 60, refreshTokens: false},
+       $cli + {clientId: env.CLI, name: "Gate CLI without refresh tokens", refreshTokens: false},
        {clientId: env.CONFIDENTIAL, name: "Gate confidential client", type: "confidential",
         tokenEndpointAuthMethods: ["client_secret_basic"], redirectRule: "exact",
         redirectUris: ["https://client.example.test/callback"], scopes: ["openid"],
@@ -453,6 +480,9 @@ clients="$(TOKENS="$TOKEN_CLIENT" EXPIRING="$EXPIRING_CLIENT" CONFIDENTIAL="$CON
 put_setting identity.clients "$clients"
 wait_authorizes "$A_ISSUER" "$TOKEN_CLIENT" "$A_REDIRECT_URI"
 wait_authorizes "$A_ISSUER" "$EXPIRING_CLIENT" "$A_REDIRECT_URI"
+wait_authorizes "$A_ISSUER" "$CLI_CLIENT" "$A_REDIRECT_URI"
+# The platform admin's token is done: its sign-in with the seeded CLI client ends here.
+end_grant platform "$PLATFORM_ISSUER" kelta-cli
 
 # --- 5. expired tokens -------------------------------------------------------------------------
 
@@ -468,7 +498,7 @@ EXPIRED_USABLE_AT=$((exp_a + 125))
 
 step "the body-refresh client $REFRESH_CLIENT"
 out="$(PLATFORM_ISSUER="$PLATFORM_ISSUER" PLATFORM_USERNAME="$PLATFORM_USERNAME" PLATFORM_PASSWORD="$PLATFORM_PASSWORD" \
-  PLATFORM_BASE_URL="$PLATFORM_BASE" OIDC_ISSUER="$A_ISSUER" SIGN_IN_CLIENT_ID=kelta-cli \
+  PLATFORM_BASE_URL="$PLATFORM_BASE" OIDC_ISSUER="$A_ISSUER" SIGN_IN_CLIENT_ID="$CLI_CLIENT" \
   TEMPLATE_CLIENT_ID=kelta-platform REFRESH_CLIENT_ID="$REFRESH_CLIENT" SETTLE_SECONDS="$SETTLE_SECONDS" \
   "$PLATFORM_DIR/identity-refresh-client.sh" 2>"$WORK/refresh.err")" \
   || die "identity-refresh-client.sh: $(tail -n 1 "$WORK/refresh.err")"
@@ -527,7 +557,7 @@ later=()
   echo "# acceptance/gate/fixtures.sh, $(date -u +%Y-%m-%dT%H:%M:%SZ). Secret: never print, upload or copy it."
   for name in TOPOLOGY ORIGIN ISSUER_BASE COMPOSE NATS_URL CORS_ORIGIN \
     PG_HOST PG_PORT PG_DATABASE PG_USER PG_PASSWORD \
-    TOKEN_CLIENT EXPIRING_CLIENT CONFIDENTIAL_CLIENT REFRESH_CLIENT REFRESH_REDIRECT_URI \
+    TOKEN_CLIENT EXPIRING_CLIENT CLI_CLIENT CONFIDENTIAL_CLIENT REFRESH_CLIENT REFRESH_REDIRECT_URI \
     PLATFORM_SLUG PLATFORM_ISSUER PLATFORM_USERNAME PLATFORM_PASSWORD \
     TENANT_A A_ISSUER A_USERNAME A_PASSWORD A_LOGIN_NAME A_REDIRECT_URI \
     TENANT_B B_ISSUER B_USERNAME B_PASSWORD \

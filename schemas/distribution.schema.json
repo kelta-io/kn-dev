@@ -93,7 +93,27 @@
         "tag": { "$ref": "#/$defs/tag", "description": "The release tag; absent for a service released by commit (kn)." },
         "commit": { "$ref": "#/$defs/sha", "description": "The tag peeled to its commit; the image's :<commit> tag." },
         "path": { "type": "string", "pattern": "^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$", "description": "The folder the service builds from, when not the repo root (kn: kn)." },
-        "image": { "$ref": "#/$defs/pinnedImage" }
+        "image": { "$ref": "#/$defs/pinnedImage" },
+        "files": {
+          "description": "kn-cli (spec p5/19 C23): each target's binary the image serves, by its SHA-256 and size, as the image's /cli/manifest.json names them; written by pin, proved against the image's manifest, SHA256SUMS and binaries by check.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["darwin-arm64", "linux-arm64", "linux-x64"],
+          "properties": {
+            "darwin-arm64": { "$ref": "#/$defs/servedFile" },
+            "linux-arm64": { "$ref": "#/$defs/servedFile" },
+            "linux-x64": { "$ref": "#/$defs/servedFile" }
+          }
+        }
+      }
+    },
+    "servedFile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["sha256", "size"],
+      "properties": {
+        "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "size": { "type": "integer", "minimum": 1 }
       }
     },
     "library": {

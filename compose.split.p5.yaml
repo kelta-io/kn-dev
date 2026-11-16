@@ -1,0 +1,11 @@
+# Phase 5 split additions (spec p5/19 C25), layered after compose.p5.yaml: the edge routes
+# `/cli/**` (`cli.files`) to kn-cli, and kn-cli's sign-in config names the split stack's issuer
+# base. A kn-edge before p5/19 refuses KN_CLI_URL (an unknown KN_* name), so it lives here.
+x-kn-phase: 5
+services:
+  kn-cli:
+    environment:
+      KELTA_AUTH_ISSUER_URI: http://auth.app.localhost:${KN_DEV_HTTP_PORT:-8080}
+  kn-edge:
+    environment:
+      KN_CLI_URL: http://kn-cli:8080

@@ -104,6 +104,28 @@ http() {
 }
 
 header() { sed -n "s/^$2: *//Ip" "$1.h" | tr -d '\r' | tail -n 1; }
+
+# end_grant: the sign-in's token answer held a refresh token, which this script does not keep
+# (the seeded CLI client has refresh tokens from Phase 5, spec p5/19 C11). On exit, revoke the
+# grant at the discovery document's revocation_endpoint (RFC 7009), so no unused refresh family
+# outlives the script (spec p5/19 C12). The token reaches curl on stdin. A failure is reported on
+# stderr and never changes the exit status.
+end_grant() {
+  local endpoint answer
+  [[ -s "$WORK/refresh" ]] || return 0
+  answer="$(http "$WORK/discovery" GET "$ISSUER/.well-known/openid-configuration" -H 'Accept: application/json')" || answer=failed
+  endpoint="$(jq -r '.revocation_endpoint // empty' "$WORK/discovery" 2>/dev/null)" || endpoint=''
+  if [[ "$answer" != 200 || -z "$endpoint" ]]; then
+    say "the sign-in's grant was not revoked: discovery answered $answer with no revocation_endpoint"
+    return 0
+  fi
+  answer="$(CLIENT="$CLI_CLIENT_ID" jq -rnj --rawfile refresh "$WORK/refresh" \
+      '"token=\($refresh|@uri)&token_type_hint=refresh_token&client_id=\(env.CLIENT|@uri)"' \
+    | http "$WORK/revoked" POST "$endpoint" -H 'Content-Type: application/x-www-form-urlencoded' --data-binary @-)" \
+    || answer=failed
+  [[ "$answer" == 200 ]] || say "the sign-in's grant was not revoked: the revocation endpoint answered $answer"
+}
+trap 'end_grant || true; rm -rf "$WORK"' EXIT
 title_of() { sed -n 's/.*<title>\([^<]*\)<\/title>.*/\1/p' "$1" | head -n 1; }
 action_of() { sed -n 's/.*<form method="post" action="\([^"]*\)".*/\1/p' "$1" | head -n 1 | decode_entities; }
 # Every hidden field of a form page, as JSON, as the browser posts them.
@@ -169,6 +191,7 @@ status="$(CODE="$code" REDIRECT="$cli_redirect" CLIENT="$CLI_CLIENT_ID" VERIFIER
       -H 'Content-Type: application/x-www-form-urlencoded' --data-binary @-)"
 [[ "$status" == 200 ]] || die "the token request answered $status ($(jq -r '.error // empty' "$WORK/tokens" 2>/dev/null))"
 jq -rj '"Authorization: Bearer \(.access_token)\n"' "$WORK/tokens" >"$WORK/auth.h"
+jq -rj '.refresh_token | strings' "$WORK/tokens" >"$WORK/refresh"
 rm -f "$WORK/tokens"
 api=(-H @"$WORK/auth.h" -H 'Accept: application/vnd.api+json')
 

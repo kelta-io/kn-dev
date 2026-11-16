@@ -26,8 +26,9 @@ import { credentialText, credentialRequest, generatedPassword, registerGenerated
  *   AUTH_BASE_URL      optional. The origin the tests reach the issuer's host through, when it
  *                      is not the issuer's own (a container name on a compose network). Every
  *                      URL on the issuer's origin is fetched on this origin instead.
- *   OIDC_CLIENT_ID     required. A public PKCE client of the stack: the seeded SPA or CLI client
- *                      (spec §1 Clients).
+ *   OIDC_CLIENT_ID     required. A public PKCE client of the stack without refresh tokens: the
+ *                      CLI client before Phase 5, a copy of it with `refreshTokens: false` from
+ *                      Phase 5 (spec p5/19 C12; sessions.ts `cli()`).
  *   OIDC_REDIRECT_URI  required. A redirect URI that client accepts for the tenant, e.g. the CLI
  *                      client's "http://127.0.0.1:<any port>/<slug>/auth/callback". Nothing
  *                      listens there: the driver stops at the redirect.
