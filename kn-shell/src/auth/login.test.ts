@@ -1,0 +1,151 @@
+import { describe, expect, it } from 'vitest';
+import {
+  CONFIG,
+  discoveryRoute,
+  fakeFetch,
+  ISSUER,
+  json,
+  MemoryStorage,
+  ORIGIN,
+  recordingNavigation,
+  SLUG,
+} from '../testing/fakes.ts';
+import { justLoggedOutKey, loginAttemptsKey, returnToKey, transactionKey } from './keys.ts';
+import { loginErrorMessageKey, loginMode, rememberReturnPath, type SignInDeps, startSignIn } from './login.ts';
+import { readTransaction } from './transaction.ts';
+
+function deps(routes = discoveryRoute(), now = 1_000_000) {
+  const { fetch, calls } = fakeFetch(routes);
+  const navigation = recordingNavigation();
+  const sessionStorage = new MemoryStorage();
+  const value: SignInDeps = {
+    fetch,
+    timeoutMs: () => 30_000,
+    navigation,
+    sessionStorage,
+    origin: ORIGIN,
+    now: () => now,
+  };
+  return { deps: value, calls, navigation, sessionStorage };
+}
+
+describe('the login page and the authorization request', () => {
+  it('an error code shows its fixed message, never error_description', () => {
+    expect(loginErrorMessageKey('access_denied')).toBe('auth.error.access_denied');
+    expect(loginErrorMessageKey('iss_mismatch')).toBe('auth.error.iss_mismatch');
+    const mode = loginMode('?error=access_denied&error_description=%3Cb%3Eevil%3C%2Fb%3E', new MemoryStorage(), SLUG);
+    expect(mode).toEqual({ kind: 'error', messageKey: 'auth.error.access_denied' });
+    expect(JSON.stringify(mode)).not.toContain('evil');
+  });
+
+  it('an unknown code shows the generic message', () => {
+    expect(loginErrorMessageKey('something_new')).toBe('auth.error.generic');
+    expect(loginMode('?error=x', new MemoryStorage(), SLUG)).toEqual({
+      kind: 'error',
+      messageKey: 'auth.error.generic',
+    });
+  });
+
+  it('the login page starts sign-in at once unless signed out', () => {
+    const storage = new MemoryStorage();
+    expect(loginMode('', storage, SLUG)).toEqual({ kind: 'auto' });
+    expect(loginMode('?logged_out=true', storage, SLUG)).toEqual({ kind: 'signed-out' });
+    storage.setItem(justLoggedOutKey(SLUG), 'true');
+    expect(loginMode('', storage, SLUG)).toEqual({ kind: 'signed-out' });
+  });
+
+  it('authorize URL carries the expected parameters', async () => {
+    const { deps: d, navigation } = deps();
+    await expect(startSignIn(CONFIG, SLUG, 'manual', d)).resolves.toEqual({ kind: 'redirected' });
+    const [move, target] = navigation.moves[0] ?? [];
+    expect(move).toBe('assign');
+    const url = new URL(target ?? '');
+    expect(`${url.origin}${url.pathname}`).toBe(`${ISSUER}/oauth2/authorize`);
+    const p = url.searchParams;
+    expect(p.get('response_type')).toBe('code');
+    expect(p.get('client_id')).toBe('kelta-platform');
+    expect(p.get('redirect_uri')).toBe(`${ORIGIN}/${SLUG}/auth/callback`);
+    expect(p.get('scope')).toBe('openid profile email');
+    expect(p.get('state')).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(p.get('nonce')).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(p.get('code_challenge')).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(p.get('code_challenge_method')).toBe('S256');
+    expect(p.has('prompt')).toBe(false);
+  });
+
+  it('prompt=login after sign-out', async () => {
+    const { deps: d, navigation, sessionStorage } = deps();
+    sessionStorage.setItem(justLoggedOutKey(SLUG), 'true');
+    await startSignIn(CONFIG, SLUG, 'manual', d);
+    expect(new URL(navigation.moves[0]?.[1] ?? '').searchParams.get('prompt')).toBe('login');
+  });
+
+  it('the transaction names its slug and issuer', async () => {
+    const { deps: d, navigation, sessionStorage } = deps();
+    rememberReturnPath(sessionStorage, SLUG, `/${SLUG}/app/o/projects?page=2`, ORIGIN);
+    await startSignIn(CONFIG, SLUG, 'manual', d);
+    const transaction = readTransaction(sessionStorage, SLUG);
+    const url = new URL(navigation.moves[0]?.[1] ?? '');
+    expect(transaction).toMatchObject({ slug: SLUG, issuer: ISSUER, returnTo: `/${SLUG}/app/o/projects?page=2` });
+    expect(transaction?.state).toBe(url.searchParams.get('state'));
+    expect(transaction?.nonce).toBe(url.searchParams.get('nonce'));
+    expect(transaction?.verifier).toHaveLength(64);
+    expect(sessionStorage.getItem(returnToKey(SLUG))).toBeNull();
+    expect(sessionStorage.getItem(transactionKey('other-co'))).toBeNull();
+  });
+
+  it('an automatic start counts against the loop guard; a manual one never does', async () => {
+    const { deps: d, sessionStorage } = deps();
+    await startSignIn(CONFIG, SLUG, 'automatic', d);
+    await startSignIn(CONFIG, SLUG, 'automatic', d);
+    await expect(startSignIn(CONFIG, SLUG, 'automatic', d)).resolves.toEqual({ kind: 'refused' });
+    expect(JSON.parse(sessionStorage.getItem(loginAttemptsKey(SLUG)) ?? '[]')).toHaveLength(2);
+    await expect(startSignIn(CONFIG, SLUG, 'manual', d)).resolves.toEqual({ kind: 'redirected' });
+    expect(JSON.parse(sessionStorage.getItem(loginAttemptsKey(SLUG)) ?? '[]')).toHaveLength(2);
+  });
+
+  it('discovery 503 fails without recording a trip', async () => {
+    const {
+      deps: d,
+      sessionStorage,
+      navigation,
+    } = deps({
+      [`${ISSUER}/.well-known/openid-configuration`]: () => json(503, {}, { 'Retry-After': '1' }),
+    });
+    const result = await startSignIn(CONFIG, SLUG, 'automatic', d);
+    expect(result.kind).toBe('failed');
+    expect(result.kind === 'failed' && result.error.failure).toBe('busy');
+    expect(sessionStorage.getItem(loginAttemptsKey(SLUG))).toBeNull();
+    expect(navigation.moves).toEqual([]);
+  });
+
+  it('discovery of an unknown workspace is tenant-not-found', async () => {
+    const { deps: d } = deps({
+      [`${ISSUER}/.well-known/openid-configuration`]: () =>
+        json(404, { errors: [{ status: '404', code: 'TENANT_NOT_FOUND' }] }),
+    });
+    const result = await startSignIn(CONFIG, SLUG, 'manual', d);
+    expect(result.kind === 'failed' && result.error.failure).toBe('tenant-not-found');
+  });
+
+  it('discovery of another issuer is refused', async () => {
+    const { deps: d, navigation } = deps({
+      [`${ISSUER}/.well-known/openid-configuration`]: () =>
+        json(200, {
+          issuer: 'https://auth.example.com/other-co',
+          authorization_endpoint: 'https://auth.example.com/x',
+        }),
+    });
+    const result = await startSignIn(CONFIG, SLUG, 'manual', d);
+    expect(result.kind).toBe('failed');
+    expect(navigation.moves).toEqual([]);
+  });
+
+  it('discovery carries no credentials and has a timeout', async () => {
+    const { deps: d, calls } = deps();
+    await startSignIn(CONFIG, SLUG, 'manual', d);
+    expect(calls[0]?.url).toBe(`${ISSUER}/.well-known/openid-configuration`);
+    expect(calls[0]?.credentials).toBe('omit');
+    expect(calls[0]?.headers.has('Authorization')).toBe(false);
+  });
+});

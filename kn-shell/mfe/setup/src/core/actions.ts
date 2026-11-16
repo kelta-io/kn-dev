@@ -1,0 +1,108 @@
+// The users' record actions `core.users.sign-in-link` (spec p1/11 → Page components; finding 19)
+// and `core.users.api-tokens` (spec p2/01 → Shell), exposed by the setup bundle (spec p2/09a). It carries the bundle's messages: the shell registers
+// them when it loads the action, before the record page shows its label.
+import type { RecordAction } from '@kn/shell-api';
+import type { Messages } from '@kn/ui';
+import { CollectionDeleteDialog } from '../blocks/pages/collections/actions.tsx';
+import { DeadLetterDiscardDialog, DeadLetterReplayDialog } from '../blocks/pages/modules/deadLetters.tsx';
+import { ProfileCopyAction, ProfileEditAction } from '../blocks/pages/profiles/actions.tsx';
+import { SETUP_MESSAGES } from '../i18n.ts';
+import { CredentialTestRecordDialog } from './credentialTest.tsx';
+import { SignInLinkDialog } from './signInLink.tsx';
+import { UserApiTokensDialog } from './userApiTokens.tsx';
+import { UserInvitationDialog, UserPasswordResetDialog } from './userDelivery.tsx';
+
+export const signInLinkAction: RecordAction & { readonly messages: Messages } = {
+  key: 'core.users.sign-in-link',
+  labelKey: 'core.signInLink.action',
+  visible: ({ permissions }) => permissions.systemPermissions.MANAGE_USERS === true,
+  Dialog: SignInLinkDialog,
+  messages: SETUP_MESSAGES,
+};
+
+export const userApiTokensAction: RecordAction & { readonly messages: Messages } = {
+  key: 'core.users.api-tokens',
+  labelKey: 'core.apiTokens.action',
+  visible: ({ permissions }) => permissions.systemPermissions.MANAGE_USERS === true,
+  Dialog: UserApiTokensDialog,
+  messages: SETUP_MESSAGES,
+};
+
+/** Backend eligibility and OIDC enforcement remain authoritative. */
+export const userInvitationAction: RecordAction & { readonly messages: Messages } = {
+  key: 'core.users.invite',
+  labelKey: 'core.userDelivery.inviteAction',
+  visible: ({ permissions }) => permissions.systemPermissions.MANAGE_USERS === true,
+  Dialog: UserInvitationDialog,
+  messages: SETUP_MESSAGES,
+};
+export const userPasswordResetAction: RecordAction & { readonly messages: Messages } = {
+  key: 'core.users.reset-password',
+  labelKey: 'core.userDelivery.resetAction',
+  visible: ({ permissions }) => permissions.systemPermissions.MANAGE_USERS === true,
+  Dialog: UserPasswordResetDialog,
+  messages: SETUP_MESSAGES,
+};
+
+// The setup screens' record actions (spec p2/41), placed by `actions` on `kn.record-detail`. The
+// server stays the authority; `visible` only hides what the caller's grants refuse.
+
+/** `core.collections.delete`: the confirmed delete of a collection, forced after a cascade warning. */
+export const collectionDeleteAction: RecordAction & { readonly messages: Messages } = {
+  key: 'core.collections.delete',
+  labelKey: 'core.collection.delete',
+  visible: ({ permissions }) => permissions.systemPermissions.CUSTOMIZE_APPLICATION === true,
+  Dialog: CollectionDeleteDialog,
+  messages: SETUP_MESSAGES,
+};
+
+/** `core.profiles.edit`: a profile's name and description; a built-in profile is not edited. */
+export const profileEditAction: RecordAction & { readonly messages: Messages } = {
+  key: 'core.profiles.edit',
+  labelKey: 'core.profiles.editAction',
+  visible: ({ permissions, record }) =>
+    permissions.systemPermissions.MANAGE_USERS === true && record.attributes.isSystem !== true,
+  Dialog: ProfileEditAction,
+  messages: SETUP_MESSAGES,
+};
+
+/** `core.profiles.copy`: a new profile with this one's grants, then its record route. */
+export const profileCopyAction: RecordAction & { readonly messages: Messages } = {
+  key: 'core.profiles.copy',
+  labelKey: 'core.profiles.copy',
+  visible: ({ permissions }) => permissions.systemPermissions.MANAGE_USERS === true,
+  Dialog: ProfileCopyAction,
+  messages: SETUP_MESSAGES,
+};
+
+/**
+ * `core.credentials.test` (kn-dev spec p3/05 C15, C21): a confirmed test of the credential's stored
+ * secret, showing its status and code. Testing needs `MANAGE_CREDENTIALS`; a PAT may test.
+ */
+export const credentialTestAction: RecordAction & { readonly messages: Messages } = {
+  key: 'core.credentials.test',
+  labelKey: 'core.credentialTest.action',
+  visible: ({ permissions }) => permissions.systemPermissions.MANAGE_CREDENTIALS === true,
+  Dialog: CredentialTestRecordDialog,
+  messages: SETUP_MESSAGES,
+};
+
+/**
+ * `core.modules.dead-letter-replay` and `core.modules.dead-letter-discard` (kn-dev spec p4/09 C16):
+ * a module's dead letter delivered again, or deleted, after a confirm. Both need `MANAGE_MODULES`.
+ */
+export const deadLetterReplayAction: RecordAction & { readonly messages: Messages } = {
+  key: 'core.modules.dead-letter-replay',
+  labelKey: 'setup.modules.deadLetter.replay',
+  visible: ({ permissions }) => permissions.systemPermissions.MANAGE_MODULES === true,
+  Dialog: DeadLetterReplayDialog,
+  messages: SETUP_MESSAGES,
+};
+
+export const deadLetterDiscardAction: RecordAction & { readonly messages: Messages } = {
+  key: 'core.modules.dead-letter-discard',
+  labelKey: 'setup.modules.deadLetter.discard',
+  visible: ({ permissions }) => permissions.systemPermissions.MANAGE_MODULES === true,
+  Dialog: DeadLetterDiscardDialog,
+  messages: SETUP_MESSAGES,
+};

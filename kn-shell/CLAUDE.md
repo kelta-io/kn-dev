@@ -1,0 +1,347 @@
+# kn-shell — agent guide
+
+Shared rules for every `kn-*` repo: [`kn-dev/CLAUDE.md`](https://github.com/kelta-io/kn-dev/blob/main/CLAUDE.md).
+Read it first. This file adds what is specific to this repo. Specs: kn-dev
+`specs/p1/11-catalog-shell.md` (the shell, its serving, boot and sign-in) and
+`specs/p2/09a-setup-mfe.md` (the setup bundle, the loader, the import map). The bundles in
+depth: [`.claude/docs/bundles.md`](.claude/docs/bundles.md).
+
+**Security paths** (`.github/CODEOWNERS`, rule 10): `src/auth/**` (tokens, sign-in, sign-out,
+the issuer client), `src/boot/**` (the boot state machine, the Trusted Types policy),
+`src/realtime/**` (the realtime socket, which carries the access token: spec p2/02), `index.html`, `docker/entrypoint.sh`, `nginx.conf`, `package.json`, `pnpm-lock.yaml`,
+every workspace package's `package.json` (`mfe/*/`), the module paths of kn-dev spec p4/08
+(`src/pages/viewBlocks.ts`, `src/router/recordActions.tsx`, `src/views/moduleBlocks.tsx`:
+key-to-ref resolution) and `.github/`. `@kn/mfe-vite`, which decides what a bundle loads, is
+kn-sdk-web's now (a security path there): bumping its pin touches `package.json`. A PR touching one says so at the top of its body.
+Until the Phase 2 gate passes it auto-merges once green (kn-dev rule 10, Phase 2 exception);
+after that it needs Craig's review, never gets auto-merge, and is re-checked ~10 minutes after
+creation. Everything else auto-merges. Adding or bumping a dependency touches a manifest: its own small PR.
+
+## Map
+
+| Path | Owns |
+|---|---|
+| `index.html` | The page: one module script, the static stylesheet, the start-up notice. The build adds the one inline script, the import map, before the module script; no other inline script or style |
+| `src/main.tsx` | The entry module: imports `boot/policy.ts` first, applies the cached theme mode and the workspace's stored theme (`theme/firstPaint.ts`) as its first statement, then mounts `App` with `browserDeps()` |
+| `src/app/` | `App.tsx` (the `I18nProvider` with every message, `Toaster`, the boot announcer, one view per `BootState`, removes `#kn-start-notice`); `Workspace.tsx` (Ready: `useSignedInSession`, the `@kn/sdk` client on the `ApiSession`, one `QueryClient` per workspace, the `ShellValue`, the data router with basename `/{slug}`); `deps.ts` (the browser's ports); `queryClient.ts` (no retry: the client retries) |
+| `src/boot/` | `trustedTypes.ts` (the `default` policy and its list of known style strings, equal to kn-sdk-web's `harness/trustedTypes.ts`); `machine.ts` (`runBoot`, the `BootState` of steps 1–7) and `useBoot.ts`; `config.ts` (`/ui/shell/config.json`, the secure-context check); `tenant.ts` (`parseLocation`, `isSlug`, `shellPaths`: the only fixed shell paths); `workspace.ts` (the anonymous tenant view); `loads.ts` (the signed-in loads: `GET /api/me?include=permissions`, the caller's `principals` resource with its `principal-permissions` from `included`; `/api/me/settings`, `links.next` followed; `/api/ui/manifest`, with its to-one `theme`, kn-dev spec p2/23, and its `moduleRoutes` attribute, kn-dev spec p4/12 C34: `moduleRoutesOf` keeps only well-formed entries); `ports.ts` (the API client port boot takes instead of `@kn/sdk`); `safeMode.ts` (kn-dev spec p2/41 → Safe mode: `?safe-mode=1`, the entry `POST`, `kelta_safe_mode` = `<slug>:<user id>` in `sessionStorage`, `uiPaths` for the safe re-reads); `chunk.ts` (`lazyWithReload`); `bundles.ts` (the bundle loader: manifest pinned by hash, shared ranges, files preloaded with SRI, one reload then `BundleUnavailableError`; and the module loader of kn-dev spec p4/08 C9: `readModuleRef` (L1–L5 on the manifest's included `ui-module-bundles`, a refused ref logged once by check name), `createModuleLoader` (refs replaced at each manifest re-read, a module's manifest fetched by its SRI on first need, L5 and L6 against the ref, shared ranges against the module surface, the export checked as a frozen `ModuleComponent`; no reload of its own)), `moduleSurface.ts` (the vendored `catalog/module-surface.json`) and `bundleMap.ts` (`virtual:kn-bundle-map`); `messages.ts` |
+| `src/auth/` | oauth4webapi sign-in (`login.ts`, `useLoginPage.ts`) and callback (`callback.ts`), token storage (`storage.ts`, `kelta_auth_tokens:<slug>`), refresh (`refresh.ts`, Web Lock `kelta-auth-token-refresh:<slug>`, `refreshTokenCookie`), the `ApiSession` port (`session.ts`), the loop guard (`loopGuard.ts`), the return-path rule (`returnPath.ts`), sign-out (`logout.ts`, POST form), cross-tab sign-out (`watch.ts`), both started at Ready by `useSignedInSession.ts`, the access token's change feed for the realtime socket (`tokenChanges.ts`: this tab's refresh timer and other tabs' `storage` events; no token in it), the issuer client (`issuerClient.ts`); every storage key in `keys.ts`; `messages.ts` |
+| `src/realtime/` | The realtime socket (spec p2/02 → Shell, S1–S6; a security path: it handles the access token). `client.ts`: `RealtimeClient`, one socket per tab to `/{slug}/ws/realtime` offering `kn.realtime.v1` and `kn.bearer.<token>` (the token read from the `ApiSession` when a socket opens: never in the URL, logged or kept); the held collections, full-jitter backoff 1 s → 30 s, `1012` at once with 0–5 s jitter, resubscribe and resync on each `subscribed` after a reconnect, `resync`, `4001` (refresh, then reconnect; a second in a row backs off), make-before-break on `tokenChanges`, `FORBIDDEN`/`NOT_FOUND`/`SUBSCRIPTION_LIMIT` drop the collection. `provider.tsx`: `RealtimeProvider` (in `Workspace`, off without `API_ACCESS`), the reference-counted `Registry`, `useRealtimeCollection(name)` and the `Invalidator` (the collection's list keys and the record's key, `refetchType: 'active'`, coalesced per collection within 100 ms; a gap or `resync` invalidates the whole collection). The invalidator also hands each flushed window to the collection's frame listeners (`useCollectionFrames`: the changes, or `stale` after a gap or `resync`; listening holds the collection), which the menu counts and the record page's approval events use (kn-dev spec p3/12). `RealtimeRegistryProvider` is the registry's contexts, for a test that drives `Registry.dispatch`. Holders: the record list and detail pages, `useCollections` (`collections`). Messages are `@kn/sdk`'s vendored `RealtimeClientMessage` / `RealtimeServerMessage` |
+| `src/workspaces/` | Remembered workspaces (`recent.ts`, `kelta_recent_tenants`, no token), the slug check (`slugCheck.ts`, `useWorkspaceGo.ts`: only a found workspace loads) and the parts the chooser and the switcher share (`parts.tsx`). Not a security path: it stores no credential |
+| `src/router/` | The route tree from `/api/ui/manifest` (`build.tsx`: a route per enabled row under its chrome's layout, a bundle's chrome or page through the loader, permission gate (a route the caller may not open is not-found), shell paths first, `*` not-found); `table.ts` (name and params to path: pages never spell one); `targets.ts` and `params.ts` (a row's `target`, `$route` bindings); `registry.ts` (`PAGE_REGISTRY`: component key to lazy chunk); `navigation.ts` (`href`/`navigate` by name); `effects.ts` (title, focus to `h1`, announcement; a query-only replace on the same path, such as a list's sort, filter, page or mode, is not a navigation: no focus move, no announcement); `ShellRoot.tsx` (blocks provider, record actions, `RouteError`); `manifest.ts` and `rebuild.ts` (the running shell's re-read and route swap, below); `shellActions.ts` (`SHELL_RECORD_ACTIONS`: the shell's own record actions, `core.approvals.*`, a literal table `scripts/catalog.mjs` reads for S1) |
+| `src/approvals/` | The approval record actions and the record page's approval events (kn-dev spec p3/12 C2, C4; below): `kinds.ts` (the five kinds, their copy keys, `visible` from `meta.approval`), `writes.ts` (each write's document, each refusal's message), `actions.tsx` (`approvalAction`: the `RecordAction`; the dialog is a lazy chunk), `ApprovalDialog.tsx`, `events.tsx` (`ApprovalEvents`) |
+| `src/views/` | `adapters.ts`: `VIEW_ADAPTERS`, the view runtime's adapters every `ViewRuntime` the shell mounts takes (`flow`, kn-dev spec p3/12 C13) |
+| `src/palette/` | The command palette (kn-dev spec p2/22): `CommandPalette.tsx` (Ctrl/Cmd+K and the header button, in both chromes; the combobox and listbox pattern) and `results.ts` (the manifest's routes, the active menu's links and favorites, grouped by source; slice 32 adds record results) |
+| `src/chrome/` | `safeMode.tsx` (`safe-mode-banner`, `open-safe-mode`; kn-dev spec p2/41), `SetupFallbackFrame.tsx` (the setup host's fallback frame), `setupOutlet.tsx` (`SetupOutlet`: the setup chrome's `main` and overlay rows, counted by the host; the manifest's `managedByGit` (kn-dev spec p2/37 R18) adds `managed-by-git-banner`, and under `block` the page sits in a disabled fieldset: presentation, the server's hook refuses the writes), `menus.ts` and `MenuItems.tsx` (kn-dev spec p2/22: a region's items, the area filter, the last resort, the one renderer), `AppChrome.tsx` (`chrome: app`: mark, workspace, the active `app` menu, the switcher (a choice writes the user's own `ui.nav.menu`; a user value naming no visible menu is removed), the palette, user menu), `UserMenu.tsx` (Setup when the table has `core.setup`; API tokens when it has `core.account.tokens` and `pat.self-service-enabled`, or self-service is off and the caller still holds a token; the row-driven radio groups `shell.theme-mode` (`theme-mode-<mode>`) and `shell.density` (`density-<value>`), each written to `/api/me/setting-values`), `WorkspaceSwitcher.tsx`, `parts.tsx` (skip links, `Brand` (shared with the setup chrome: the theme's logo for the resolved mode, `brand-logo`, `alt` the workspace name; with no logo or on a load error the product mark, `brand-mark`), `main`, `BareChromeFrame`), `MenuCount.tsx` (a link's count badge, kn-dev spec p3/12 C10: below) |
+| `src/slots/` | Slot assignments (kn-dev spec p2/34): `slots.tsx` holds the static `SLOT_COMPONENTS` table, `SlotItem` (one row in its own error boundary), `useRouteSlots` (the rows of a route that asks, by area and collection) and `ChromeSlots` (`shell.header`, `shell.overlay`; bundles reach it through `@kn/shell-api`) |
+| `src/pages/` | `SetupHost.tsx` (kn-dev spec p2/41: the setup host, a lazy chunk reached through `@kn/shell-api`'s `SetupHost`; the copy catalog, the chrome view `core.chrome.setup` behind a setup `ViewGate`, the fallback frame), `viewReads.ts` (a render read, or safe mode's `/api/ui/safe/views/{name}`), `viewBlocks.ts` (the setup blocks and record actions a tree names, through the loader); the shell's pages: `Chooser.tsx`, `LoginPage.tsx`, `AppHome.tsx`, `AccessDenied.tsx`, `blocks.tsx` (`kn.record-*` route pages), `status.tsx` (loading, errors, not-found, unknown component, `BundleUnavailable`) |
+| `mfe/setup/` | The setup bundle (`@kn/mfe-setup`, built to `dist/ui/setup/`): `exposes.json` (key → kind `chrome`, `action` or `block`, entry, export; never `page`, B10: a setup screen is a view of blocks; a block's catalog entry gets `bundle: setup`, and `ViewPage` loads the blocks a setup view's tree names, through the loader, only on a setup row), `messages/en.json` (every `shell.setup.*`, `core.*` and `setup.modules.*` message: a flat map, sorted keys, two-space indent, a final newline, plurals as `{one, other}`; `src/i18n.ts` exports it as `SETUP_MESSAGES`), `src/SetupChrome.tsx` (the `setup` chrome: a host around `@kn/shell-api`'s `SetupHost`, hub visits; no layout of its own), `src/chrome/` (the chrome view's blocks `kn.setup-frame`, `kn.brand`, `kn.setup-breadcrumb`, `kn.command-palette`, `kn.shell-slot`, `kn.user-menu`, `kn.setup-menu`, `kn.outlet`; kn-dev spec p2/41), `shortcuts.ts` (pinned and recent entries), `api.ts` (the system resource types the blocks' own API calls name: the one file B12 lets name one), `parts.tsx`, `core/` (`FieldDialog` (shared formula metadata editor and explicit sample values; prospective wizard checks wait for a saved collection), `FormulaSamples.tsx`, `fields.ts` (catalog storage-based formula input schema), `ValidationRules.tsx`, `profiles/grants.ts` (each grant tab's Save as record writes: spec p2/04), `signInLink.tsx` (`core.users.sign-in-link`: minted only on the admin's Create click, R17), `userApiTokens.tsx` (`core.users.api-tokens` and the `kn.user-tokens` block: a user's personal access tokens, kn-dev spec p2/01; the block takes `expiryChoices` as a prop), `userDelivery.tsx`, `credentialTest.tsx` and `credentials.ts` (the vault, kn-dev spec p3/05: a test shows only its closed status and code; a credential type's schemas become field controls, its secret members p2/21's write-only control), `actions.ts` (every record action: `core.users.*`, `core.collections.delete`, `core.profiles.edit`, `core.profiles.copy`, `core.credentials.test`)), `blocks/config/CredentialEditor.tsx` (`kn.credential-editor`: one tenant or platform credential by `resource` and `id`, from the type's schemas; the page's one `h1` is the create title or the credential's label, the form's title an `h2`; a blank secret keeps the stored one, Clear sends `secret: null`; Test and Delete) and `blocks/config/PlatformCredentials.tsx` (`kn.platform-credentials`: the platform list, embedding the editor's `CredentialForm`), `blocks/config/ConfigGit.tsx` and `configGit.ts` (`kn.config-git`, kn-dev spec p3/15 C15: the six local `config.git.*` settings saved as tenant values, the credential first, picked from the credentials of its definition's `x-kn-ref` `credentialTypes`; Save to git after a confirm showing the repository, base branch and save branch, one `POST /api/config-git-pushes`; the push list polled every `PUSH_POLL_MS` while a row is live; the drift job's latest run for `MANAGE_WORKFLOWS` readers only, linked through the `scheduledJobRoute` prop), `testing.tsx` (`renderSetup`: the shell harness with the bundle's source; `renderBlock`: one block as a view node; `renderScreen`: a seeded setup view's blocks as a route's page, so a test sees navigation) |
+| `mfe/setup/src/blocks/` | The setup bundle's view blocks (`block` exposes, one lazy chunk). **A setup screen is a view of blocks** (kn-dev spec p2/41): kn-core seeds each setup route as a `view` target over blocks, so a tenant rearranges a setup screen as data. The view builder of spec p2/35 under `builder/` (`recordPage.ts`: a record page (`kn.record-detail`) or record form (`kn.record-form`, spec p2/34 R11) read from its definition as kn-core's `is_record_page` reads it, its fields in the palette (`kn.record-field`, or `kn.record-control` for the fields a form can hold) and on the canvas, a record to preview, and Assign after publish, which writes the collection's general `detail.page` or `form.page` row of `ui-slot-assignments` after the view, R16; `formFromDetail` is "start from the detail page": sections and fields become a form's sections and controls, and every field the form must supply is added; `RecordPageStart.tsx` is `kn.record-page-start`, the collection page's "Record page" and "Record form" steps by `slot`: the assigned view, else the collection's own `tenant.record-page.<collection>` or `tenant.record-form.<collection>`, else a new page from `@kn/blocks`' `defaultRecordView` or a new form from the detail page (its assigned view, else the generated one); the builder's "Start from the detail page" redoes that on a form as one undoable edit; `store.ts` holds the draft outside React, so a selection repaints two nodes; `model.ts` is the tree; A `$message` prop's text is edited in place in the inspector (kn-dev spec p2/41 → Copy): a save writes each edited `ui-messages` row of the author's locale (`PATCH` the row, or `POST` a locale variant) first, then the view's `PATCH`; a refused copy write shows at its field and stops the save); `config/` and `routes/` (spec p2/19, p2/33); `pages/`, the blocks the setup pages became (spec p2/41): `hub/` (`kn.setup-stats`, `kn.setup-directory`), `wizard/` (`kn.wizard` holds the draft in block context and the host's draft port, `kn.wizard-step`, `kn.collection-basics`, `kn.collection-review`, and the submit action `core.collections.create`), `collections/` (`kn.collection-header`, `kn.field-list-editor` in record or draft mode, `core.collections.delete`), `profiles/` (`kn.grant-matrix` by `scope`, or in the wizard's draft; `kn.profile-header`; `core.profiles.edit`, `core.profiles.copy`), `components/` (`kn.component-spec` by `section`, `kn.dependants-list` from the config graph), `resources/` (`kn.collection-cards`), `search/` (`kn.search-settings`: kn-dev spec p2/32 → §9.7), `recovery/` (`kn.admin-changes`: the admin set's changed package rows, each diffed against `…/packaged` and reset through `config-item-resets`), `themes/` (`kn.theme-editor`: spec p2/23's editor over `ui-themes` and `ui.theme.active`), `packages/` (`kn.packages`, kn-dev spec p2/36 R23, R24: a picked bundle read by `@kn/sdk`'s `readBundle`, planned with destructive steps and kept changes apart, applied only from a fresh unblocked plan with the destructive tick; export packs a sealed bundle with no seeds; history from `config-applies`; `model.ts` holds the rules). `modules/` (kn-dev spec p4/09: the modules pages, placed by kn-core's seeded views `core.modules*` and `core.module-registry*`; `model.ts` narrows the server's answers and holds version order, `version.ts` is the one read of a version's opt-in `manifest` and `package`): `kn.module-versions` (a store's versions by `scope`, grouped by module, newest first; fetch or register by URL with each refusal at its field; Install, Upgrade or the installed badge from the tenant's installs; Delete, Withdraw and Restore after a confirm, none on a distribution version), `kn.module-plan` (one `POST /api/tenant-module-plans` per input, every section as the server stated it, never a reworded disclosure; the consent dialog names the module as text, its checkbox starts unchecked and resets with the plan, one apply per confirm with the plan's digest; `PLAN_STALE` plans again and shows the notice), `kn.module-header` (status, last error, Disable, Enable or Retry, Check health, Upgrade to a higher version, Uninstall; `useInstall` is the page's shared install read, polled every `SETTLE_POLL_MS` for at most `SETTLE_POLL_LIMIT_MS` while a notice is undelivered), `kn.module-contents` (one `section` of what the version declares; a route's public URL `/{slug}/modules/{moduleId}{path}` as text; ports among the tenant's installs, at most `PORT_INSTALL_LIMIT`), `kn.module-settings` (the package's `module-settings.json` through `JsonSchemaForm`; Save sends the whole object), `kn.module-resources` (one config-items read per packaged type, `filter[provenance]=module:<id>`, with `ownership`), and `deadLetters.tsx` (the record actions `core.modules.dead-letter-replay` and `-discard`, in `core/actions.ts`; both return to the route two segments up). None holds a token (`tokens.test.tsx`), and every control for a write is hidden without `MANAGE_MODULES` (`MANAGE_TENANTS` on the platform scope) while the server decides. Their copy is the `setup.modules.*` keys of `messages/en.json`; `pages/confirm.tsx` takes a block's own `testIds` and `renderError`. `flows/` (kn-dev spec p3/13): its own entry `flows/index.ts`, so the canvas libraries load only with it; `kn.flow-designer` (a new flow by `mode: new`, else the editor: Design, Settings, JSON, Runs and History tabs over one draft with undo and redo, coalesced per field; the draft kept in `sessionStorage` per user and flow, a leave guard, Save as one `PATCH` of the changed attributes and the layout with `If-Match`, a `409` opening the conflict dialog; Test runs a test run only on a saved, clean flow), `kn.flow-run` (one run polled until final, its steps on the pinned version's read-only canvas, cancel and the two retries) and `kn.job-runs` (a scheduled job's runs and Run now). The pure rules are `document.ts` (the definition: machines, paths, rename, delete with its predecessors, copy and paste), `layout.ts` (positions and the dagre layout), `parameters.ts` (a tool's parameters as values or paths), `paths.ts` (the JSONPath suggestions), `problems.ts` (a refusal's errors on their states) and `draft.ts` (the undo history), each with its tests; `test/fixtures/flow-corpus.v1.json` is kn-protocol's corpus, read by `document.test.ts`. `mfe/setup/src/esm/with-selector.ts` replaces the CommonJS `use-sync-external-store/shim/with-selector` (zustand's, under `@xyflow/react`) in the setup build, through an alias in `mfe/setup/vite.config.ts`: its `require` of React would throw in the browser (B13). A block takes route names, collection names and choices from props (`pages/props.ts`), never from a constant (B12). Every privileged confirmation goes through `pages/confirm.tsx`, which names its target as the server returned it (R19). `define.ts` joins a block's code to its contract in the generated `compiled.json` (`pnpm run catalog`), since runtime code never reads a descriptor. |
+| `src/views/moduleBlocks.tsx` | Module keys in views (kn-dev spec p4/08 C10, a security path): resolution order (the compiled table and registry, then first-party bundles, then a module ref or an isolated ref whose `moduleId` is the key's first segment, kn-dev spec p4/14 C10), a module block's entry from its ref's contract with a component that loads on first render, the per-node `view-node-<id>-module-unavailable` status with Retry (re-read the manifest; same ref, `location.reload()` once), no Retry for a key no ref exposes; `ModuleViewBlocks` gives every `ViewRuntime` the registry and the record-actions provider the module actions its props name |
+| `src/boot/isolated/` | Isolated module UI (kn-dev spec p4/14, a security path under `src/boot/**`): `refs.ts` (the manifest's `isolatedModules`, IL1–IL6, `partitionRefs`, the 32-frame cap), `IsolatedBlock.tsx` (the attribution line and the sandboxed `<iframe>`, Retry as a new element, the ref leaving), `bridge.ts` (the `ui-bridge.v1` host side: handshake, one port per frame, each frame message's checks and limits), `calls.ts` (module route calls through `@kn/sdk`'s `moduleRoute`); `.claude/docs/bundles.md` → Isolated module UI |
+| `src/router/recordActions.tsx` | `WithRecordActions`: a page's record actions, plus the module actions among `moduleKeys`, loaded through the module loader; a first-party action wins, a failed one is left out (a security path) |
+| `@kn/shell-api`, `@kn/mfe-vite` | kn-sdk-web's packages (kn-dev spec p4/08 C19), git dependencies pinned like the other `@kn/*`. `@kn/shell-api`'s root is the module surface (`registerComponent`, workspace, permissions, route table, navigation, collections); first-party members (messages, issuer, chrome parts, `SetupHost`, `ShellApiProvider`) are `@kn/shell-api/setup`. `@kn/mfe-vite`: `knMfe`, `knShellHost` (facades, the import map, `Kn-Script-Hashes`, `virtual:kn-bundle-map`) and the shared list |
+| `scripts/module-scope.mjs` | The import map's module scope (C11): after `knShellHost`, one module facade entry per `catalog/module-surface.json` specifier (`shared-module-<name>`, exactly the surface's names) and the refusal stub `shared-module-refused` (throws on evaluation); `"scopes": {"/ui/modules/": …}` maps each surface specifier to its module facade and every other top-level one to the stub; rewrites the `Kn-Script-Hashes` include for the whole map and records the facades in the build info |
+| `catalog/module-surface.json` | kn-protocol's `ui/module-surface.json`, byte for byte (kn-dev `distribution.py check` compares it with kn-core's copy). Copy it unchanged from kn-protocol and update the hash in `check-bundles.test.mjs` (`MODULE_SURFACE_SOURCE`), which fails on any other bytes; `biome.json` keeps the formatter off it |
+| `src/account/` | `ChangePassword.tsx` (`shell.change-password`, through the issuer client), `ApiTokens.tsx` (`shell.api-tokens`: the caller's personal access tokens through `/api/me/tokens`, kn-dev spec p2/01; a minted token lives only in the page's state; its messages, `API_TOKEN_MESSAGES`, sit in the lazy chunk and join the catalog when it renders) |
+| `src/search/` | Record search (kn-dev spec p2/32 → §9.10): `search.ts` (`useRecordSearch` over `@kn/sdk`'s `search`, `useDebounced` (300 ms), `groupHits` by collection in rank order, `hitRoute` through `navigation.recordRoute`, `SEARCH_ROUTE` = `core.app.search`); `SearchResults.tsx` (`shell.search-results`: the `q` query parameter, `SearchBox`, one region per collection named by its display name, an alert on failure, never "no results"). `src/palette/CommandPalette.tsx` adds one record group per collection after the manifest's groups, mounted only while the dialog is open, an "All results" link to `core.app.search` and an error line on failure. The client holds no copy of the minimum query length |
+| `src/home/` | `recent.ts`: recent records per workspace, `{collection, id}` only, 404/403 entries dropped |
+| `src/shell/` | `context.tsx` (`ShellValue`, `useShell`, `hasSystemPermission`), `shellApi.tsx` (`@kn/shell-api`'s value), `collections.ts` (the shell's collection lists, read by their unique `name` with `@kn/sdk`'s `fetchAllByKey`: each collection once while others are defined or deleted), `permissions.ts` (boot's permissions in `@kn/sdk`'s shape) |
+| `src/theme/` | Themes and user settings (kn-dev spec p2/23 → Shell). `apply.ts` (`toTheme`: the manifest's `ui-themes` row checked whole, complete `#rrggbb` maps or no theme; `applyTheme`/`applyThemeFor`: the resolved mode's map through CSSOM, never a style element; `storeTheme`/`readStoredTheme`: `kelta_theme:<slug>`, cleared by sign-out), `mode.ts` (`data-theme` on `<html>`; effective mode = `ui.theme.mode`, else the theme's `defaultMode`, else system; `kelta_theme_mode` is only a warm cache, rewritten after boot, never pushed up), `density.ts` (`data-density` on `<html>`: `ui.density`, else the theme's, else `compact`), `settings.ts` (`writeOwnSetting`: `POST /api/me/setting-values`, on `409 CONFLICT` `PATCH` its `meta.id`; `removeOwnSetting`: `GET ?filter[key]=`, then `DELETE` a value the predicate calls stale), `firstPaint.ts` (the entry module's first statement: cached mode plus the URL workspace's stored theme), `provider.tsx` (`ThemeProvider` in `Workspace` and the test harness, `useTheme`: applies on every change of mode, theme, density or `prefers-color-scheme`; a choice applies at once and is written, a failed write is silent) |
+| `src/i18n/` | `messages.ts`: the shell's English messages, `MESSAGES` (ui, blocks, auth, boot, shell) and `createMessageCatalog` (bundles `add` theirs; the setup host's data catalog `replace`s, kn-dev spec p2/41), `messageResolver` (a view's `$message`); `messages.test.ts` checks every key the code uses has one (the approval copy, `APPROVAL_COPY_KEYS`, is kn-core's data: allowed by name); `catalog.ts` (`readMessageCatalog`: a `ui-message-catalogs` document's messages, for boot's app copy and the setup host) |
+| `src/testing/` | Test fakes (storage, fetch, ID tokens, navigation; `realtime.ts`: a scripted socket and a manual clock) and `shell.tsx` (`renderShell` on the seed routes with a fake API, `renderWithShell`); excluded from coverage |
+| `test/fixtures/` | Copies of kn-core's seed `ui-routes`, `ui-setup-categories`, `ui-menus` rows and the chrome view `core.chrome.setup`, and kn-protocol's `component-contract-vectors.json` (`check-catalog.test.mjs`); `README.md` says how to refresh them |
+| `src/static.css` | First paint in the system theme; reveals the start-up notice after 15 s |
+| `src/styles.css` | Tailwind, `@kn/ui`'s theme tokens and `@kn/blocks`' sources |
+| `docker/entrypoint.sh` | Validates `KELTA_AUTH_ISSUER_URI` and `KN_SHELL_CLIENT_ID`, writes `/tmp/kn-shell/config.json`, starts nginx; `docker/entrypoint.test.sh` checks it |
+| `scripts/check-bundles.mjs` | The build checks B1–B6, B8, B9 (B9: no chunk holds a descriptor, kn-dev spec p2/09 S3; B7 is Biome's `noRestrictedImports`), B13 (bundle code reads no `process.env` and holds no bundler `require` shim: the browser has neither, kn-dev spec p3/13 D26), the end-user JavaScript budget, and kn-dev spec p4/08's: B4 (the one module scope, every top-level and surface specifier mapped to a module facade or the stub), B15 (each module facade exports exactly the surface's names) and B16 (the module facades' budget, outside B5); `check-bundles.test.mjs` gives each a failing fixture |
+| `src/descriptors/`, `mfe/setup/src/descriptors/` | The component descriptors (kn-protocol `component.v1`, kn-dev spec p2/09) of the shell's own pages (`shell.*`) and of the setup bundle's blocks and record actions (`kn.*`, `core.*`): a new block or record action key gets its descriptor in the same PR (S1). `authorPermission` (kn-dev spec p2/41 R16) is what an author must hold to place the entry, and `x-kn-writes` marks a prop whose literal value names what the block writes; `mfe/setup/src/descriptors/types.ts` spells both until @kn/sdk's generated types do. No runtime code imports them (Biome `noRestrictedImports`, B9) |
+| `catalog/components.json` | The component catalog of this build, generated by `pnpm run catalog` (`scripts/catalog.mjs`) from `@kn/ui/catalog.json`, `@kn/blocks/catalog.json` and the two descriptor directories: core's `components` record file, sorted by key, canonical pretty form. Committed; kn-protocol copies it at each tag that changes it and kn-core installs the copy (`distribution.py check` compares the pinned pair). `pnpm run build` runs `catalog.mjs --check` first: S1 (every registry key and exposed page or action has a descriptor with the right placement, no orphan, no key in two sources), S2 (fresh, component.v1's rules) and S4 (every seeded component route names a `route` entry); `check-catalog.test.mjs` gives each a failing fixture |
+| `nginx.conf` | `/ui/shell/assets/` and `/ui/setup/assets/` immutable (missing: 404), `/ui/setup/ui-manifest.json`, `/ui/shell/config.json` and every page `no-cache`, nothing else under `/ui/`; pages send the build's `Kn-Script-Hashes` include |
+| `Dockerfile` | The image: build on Node, serve on unprivileged nginx, both pinned by digest. The build stage lays out `/etc/kn-shell` with its modes (no `COPY --chmod` into a directory the base image lacks); the last step checks, as the runtime user, that every added path is readable, so a bad image fails its build, not its start |
+
+The edge serves the shell on the Kelta origin (routes `shell.root`, `shell.assets`,
+`shell.setup`, `shell.pages`; upstream `kn-shell` = `KN_SHELL_URL`) and sets the security
+headers (the `shell` profile: CSP with Trusted Types, `script-src 'self' {scriptHashes}`). This
+image sets none of them; it sends only `Kn-Script-Hashes`, which the edge reads and strips.
+
+## Idioms
+
+- Shared UI refresh (`kn-dev/specs/ops/ui-refresh.md`): setup's desktop sidebar reads the same permitted route/category metadata as the hub. Shared tokens and primitives own colors, controls and tables. To preview sibling SDK edits before release, build with `KN_SHELL_LOCAL_SDK=/absolute/path/to/kn-sdk-web pnpm run build`; the default still uses pinned dependencies.
+
+- `kn.record-list` rows may set `title`, `defaultSort` and `fixedFilters` (kn-dev spec p2/11 → Pages). `src/router/params.ts` refuses a list with any malformed `fixedFilters` entry, and the page shows `misconfigured-page`: a skipped fixed filter would show more records than the row asks for. A `defaultSort` the list cannot use sends no sort. Without `title` the `h1` stays the collection's name; the row's own `title` is not used, since generic rows such as `core.app.records` have one.
+
+- Nothing hardcoded (rule 1): pages come from `/api/ui-routes` and menus from the manifest's `ui-menus` rows; pages
+  link by route name, never by path (`route-literal-dirs` in CI refuses a `/…` literal passed to
+  `navigate()`, `to=` or `href=` in page code).
+- Strings are message keys (C15); colors come from tokens. Biome refuses a hex color or raw
+  JSX text in `src/**/*.tsx` (tests excepted).
+- The split (B7, Biome): `src/**` never imports `mfe/**`; bundle code imports only
+  `@kn/shell-api`, the shared packages and its own files. A bundle's tests may use the shell's
+  harness in `src/testing/`. A shared specifier a bundle needs goes on the shared list in
+  kn-sdk-web's `@kn/mfe-vite` (`packages/mfe-vite/src/shared.ts` there), never into the bundle.
+  A first-party bundle imports first-party shell members from `@kn/shell-api/setup`.
+  The setup bundle also imports `@xyflow/react` and `@dagrejs/dagre`, the flow designer's canvas
+  and layout (kn-dev spec p3/13 D1); only `blocks/flows/` uses them, so they load with its chunk.
+- No `eval`, no `new Function`, no `innerHTML`, no inline script or style element, no request to
+  a third-party origin. A new library HTML sink goes on the Trusted Types list here and in
+  kn-sdk-web in the same release.
+- The API is JSON:API 1.1 (kn-dev spec p2/40), through `@kn/sdk`: a reference field is a
+  relationship (read with `fieldValue`, write with `recordWrite` + `resourceBody`), paging is
+  `meta.page`, a destructive change is confirmed with `confirmDestructive`, a `fields` record's
+  type is `fieldType`. `src/testing/shell.tsx`'s fake API answers the same way
+  (`application/vnd.api+json`, `jsonapi.version`, `list`'s `meta.page` and `/{slug}/api/…`
+  links): `@kn/sdk` refuses a success in another type and a link without the slug.
+- Tokens: the access and ID tokens in `localStorage` per workspace (spec Q11); the refresh
+  token only in the issuer's HttpOnly cookie. Nothing else that is a credential is stored.
+
+## Commands
+
+`/verify` runs everything. Node 24 (`.node-version`), pnpm 10 (`packageManager`).
+
+```bash
+pnpm install
+pnpm run test            # Vitest (jsdom) with coverage, check-bundles.test.mjs, docker/entrypoint.test.sh
+pnpm run typecheck
+pnpm exec biome check --write .
+pnpm dev                 # builds the setup bundle once, then Vite on :5173; API to the dev stack's edge (KN_SHELL_DEV_EDGE)
+pnpm run build           # dist/ui/{shell,setup}/ and dist/nginx/, the checks, .gz files
+GH_TOKEN=$(gh auth token) docker build --secret id=github_token,env=GH_TOKEN -t kn-shell .
+```
+
+## Enterprise density
+
+The shared UI defaults to a compact enterprise workbench: 13px working text, 32px controls/data rows, 28px secondary actions, full-width work areas and restrained corners. CSS dimension tokens in @kn/ui own density; coarse-pointer devices receive larger controls. Preserve labels, visible focus, keyboard access and metadata-driven navigation. See kn-dev/specs/ops/ui-refresh.md.
+
+## Phase 2 SDK entries
+
+All four shared SDK subdirectory packages (ui, blocks, sdk and formula) use exact source
+`66c0c812d1340e8af2d2c97344103503ab353faa` (kn-sdk-web PR #60 and #61: `kn.record-list` 1.4.0 with saved
+views and list modes, and its parts `kn.filter-builder`, `kn.column-chooser` and
+`kn.list-mode-picker`, kn-dev spec p2/28; PR #62: `@kn/sdk`'s bundle reader and packer, kn-dev spec p2/36), including the formula peer, shared FormulaEditor and
+computed-value display/readonly/diagnostics. Its shipped WASM is verified against Core
+`36e6a72b2c2933542c0752cceaf589193c197de2`. Each candidate needs a new clean installed Node
+archive for this exact SDK source; an older archive cannot qualify the current cohort.
+The current69-component repair cohort is separate from the unfinished71-component
+invitation/reset cohort.
+The frozen lock's importer, package and nested peer identities all use the same SDK commit.
+
+The main-only manual `source-candidate.yml` caller pins the shared publisher workflow and
+selects TypeScript CI plus frozen pnpm evidence. It builds both shell and setup through the
+normal Dockerfile and retains source/lock/OCI evidence under a unique candidate transport tag.
+It passes only the existing read-only SDK deploy-key pack and uses this repository's package
+token. Hosted candidate publication, final source alignment and the full Phase 2 gate remain
+separate milestones; no Git tag, release or version image alias is created.
+
+Import client/types/helpers from `@kn/sdk`; context/hooks and `recordKeys` from `@kn/sdk/react`.
+`useCollectionDefinition` replaces `useCollectionSchema`. Both SDK entries have host facades;
+the setup MFE takes the React entry from the import map so its context matches the host.
+All four SDK package dependencies use one exact source commit until a tested release cohort
+replaces these pins. The hold on tags and releases ended 2026-11-06 (kn-dev `CLAUDE.md` →
+Phase 2 delivery and releases): a release bumps `package.json`'s `version` in its own PR, then
+tags that PR's merge commit `v<version>` (a lightweight tag, as `v0.6.1`).
+The opt-in sibling SDK preview aliases both entries explicitly.
+
+React record hooks take structured `CollectionQuery` inputs and preserve generated record/write
+types. Setup stats use structured filters/paging; record variants retain separate cache entries.
+
+
+## Formula field setup (Phase 2 slice16)
+
+The field dialog uses the shared `FormulaEditor` for catalog renderer `formula`. New wizard
+fields edit only a prospective definition; they cannot mint hidden collections or call the
+collection-bound check endpoint before save. Existing collection fields pass the real collection
+and field IDs. Existing return types stay immutable. Computed metadata sends required:false,
+the whole typed formula definition, and no computed output. The wizard sends all source and
+formula definitions together for the server's prospective graph validation.
+
+Preview samples are explicit JSON, never fetched business records. Numeric field samples must
+be quoted decimal strings to avoid JavaScript rounding. Opaque JSON/array numbers must also round-trip exactly; source-token checks reject silent
+rounding, overflow and underflow before a sample reaches the API. Invalid or stale source samples retain
+the draft and disable checks/preview. Computed sample keys are refused. Browser field types
+come from catalog storage semantics and multiplicity, independent of display renderer/formatter.
+Backend checks and save-time validation remain authoritative. Source-preview verification is
+separate from frozen dependency, deployed acceptance and final source-candidate gate evidence.
+
+P2/17 setup user delivery actions (`core.users.invite`, `core.users.reset-password`) use explicit
+issuer commands and confirmation, never a mount effect or automatic retry. Reset explains
+session revocation and unchanged personal access tokens. Only a valid202 pending receipt is
+shown as queued; it never proves delivery. Arbitrary service error details and attributes are
+not displayed. The original manual sign-in-link action remains separate. Core's catalog/routes
+and Identity runtime must be integrated before deployed acceptance can establish this slice.
+
+## Record pages and slots (Phase 2 slice 34)
+
+Boot reads the manifest's `slotAssignments` (`src/boot/loads.ts`) into `ShellValue.slotAssignments`:
+rows core already resolved for this caller. A record route with `target.params.slots: true`
+(`src/pages/blocks.tsx`) gives its blocks route names and slot items through `RecordPageProvider`,
+and renders a `detail.page` or `form.page` view through `AssignedView`; a view that answers
+`not-found` falls back to the default page. Only rows of the route's area apply. A slot row names
+a view or a `SLOT_COMPONENTS` key: anything else shows `slot-unknown`, and each item fails alone
+(`slot-failed`). Views stay in `shell.view`'s lazy chunk. An open shell picks up an assignment
+change through the manifest watcher (below).
+
+## Runtime routes (Phase 2 slice 33)
+
+Routes are rows the shell re-reads while it runs. `src/router/manifest.ts` is the watcher, one per
+`Workspace`: it re-reads `GET /api/ui/manifest` on `manifest.changed`, on a reconnect or `resync`,
+when the tab becomes visible, every `ui.manifest.recheck-seconds` while the socket is down or the
+setup host is mounted, and once before not-found (`UnmatchedPage` in `src/router/build.tsx`). Reads
+are single-flight; an unchanged `version` does nothing; a changed one also re-reads `/api/me`, since
+`RowPage` checks permissions. A failed read keeps the table and retries by `backoffDelay`; a 401 is
+the API client's and is not retried.
+
+The `manifest` sink of `RealtimeClient` keeps the socket open with nothing subscribed, since members
+cannot subscribe to `ui-routes` and the frame reaches every socket. `client.ts` reads the frame
+before `typed()`, so `@kn/sdk` needs no new message type.
+
+`Workspace` creates the router once. `swapRoutes` (`src/router/rebuild.ts`) hands it the new tree
+with the private `_internalSetRoutes` and replaces the current URL: same element at the same place
+stays mounted, a renamed path moves the URL by row name, and a lost row falls to `*`. Location state
+marks that replace, so `useRouteEffects` neither moves focus nor announces, and `UnmatchedPage` skips
+its re-read. `rebuild.test.tsx › rebuild_keeps_mounted_page` guards the private API on upgrades.
+
+`external` targets (`isSafeExternalUrl` repeats core's rule) replace the entry when opened by path;
+links open the URL directly, in a new tab with `noopener` when `newTab`. The setup bundle's
+`kn.route-form` writes `ui-routes` through the record API and `kn.setup-tabs` gives a setup view
+tabs, one slot each (`mfe/setup/src/blocks/routes/`).
+
+## Declarative views (Phase 2 slice 29)
+
+`shell.view` (`src/pages/ViewPage.tsx`, a lazy chunk) renders a view through `@kn/blocks/view-runtime`
+behind its gate. A row reaches it two ways: `/app/views/:view` (`component` target, `name` bound to
+the path) or a `view` target, which `pageTarget` in `src/router/build.tsx` turns into the same page
+with `name` from `ref` and its literal `params`. Route permissions are checked first (`RowPage`);
+the render read is the view's own check, so the two intersect.
+
+- `src/realtime/viewFrames.ts` checks the view-watch frames. `RealtimeClient.watchView` runs each
+  watch on one socket, under a fresh id; every outcome but the ack retires it. A token change
+  retires every watch, and the old socket takes no new one.
+- `src/realtime/viewGate.ts` alone decides what may paint. App view: ack, then a fresh render read
+  in the same generation; any closing event unmounts first and re-admits under a new id. Setup
+  route: may paint on the read alone, re-admits every `ui.manifest.recheck-seconds` (default 60,
+  ceiling 300). `refresh` re-reads with the tree in place. While the admission is uncertain the
+  painted tree stays, for at most `READMIT_BOUND_MS` (10 s, kn-dev spec p2/41 D10): after a
+  `resync` (a replica's reload, which may hide a missed access change), after `view.unavailable`
+  (the view is watched again after a backoff from `READMIT_BACKOFF_MS`, 500 ms, doubling, each wait
+  jittered over its upper half; a read already running or waiting decides, none starts early), and
+  after a render read or tick that answers `503`, a timeout or a network failure (`classifyError`
+  `busy`: read again after the same backoff; no tick runs meanwhile). Only a 200 ends the bound; an equal
+  hash changes nothing. A 404 or `view.denied` unmounts at once, any other failure (a `500`, a bad
+  document) closes at once, and no 200 by the bound closes. `access` and `denied` unmount at once
+  (R28). A first read that fails shows `view-error`: there is no tree to keep. A setup route whose
+  render says `app` waits for an ack like any app view.
+- `/app/views/:view` refuses a render of area `setup` and shows not-found.
+- `ViewHost`'s key is the tenant, principal, route, its parameters and the view, so any change of
+  those is a new host: drafts (setup views only) live in it, survive a close, and end with it. A
+  denial clears them. One workspace mount is one sign-in session: a new sign-in loads the page.
+- Safe mode (kn-dev spec p2/41) reads `/api/ui/safe/views/{name}` with no watch, re-admitting at
+  each tick. `not-found` and `view-error` carry `open-safe-mode` when the manifest says
+  `safeModeAvailable`. Every view gets the catalog's `$message` resolver (`ShellValue.messageText`).
+- `invoke` adapters are `src/views/adapters.ts`'s `VIEW_ADAPTERS` (only `flow`, kn-dev spec p3/12 C13), passed
+  by `ViewPage` and `SetupHost`; an adapter not there fails closed. `bundle: setup` blocks
+  need the registry extended with the bundle's components; nothing registers them yet.
+
+## Approvals in the app (Phase 3 slice 12)
+
+The four SDK packages pin kn-sdk-web `98957023032ac15b0c6bfac3b1a22fcc7ee3349b` (PR #71:
+`kn.record-list` 1.5.0, `kn.record-detail` 1.4.0, `approvalState`, `$user` filters, the flow
+adapter). Spec `kn-dev/specs/p3/12-approvals-ui.md`.
+
+- **Record actions** (C2): `core.approvals.submit`, `approve`, `reject`, `recall`, `cancel` are the
+  shell's own (`SHELL_RECORD_ACTIONS`, the default `recordActions` of `ShellRoot`), placement
+  `record-action`, no bundle (`src/descriptors/approvals.ts`). Each shows from the record's
+  `meta.approval` alone. The dialog (`approval-dialog`, a lazy chunk) has `approval-comment` (at most
+  `approvals.comment-max-length` when the settings carry it, else 2000) and `approval-confirm`;
+  recall and cancel ask in an alert dialog. Submit is `POST /api/approval-requests` (relationship
+  `record`, no `process`); approve and reject `PATCH /api/approval-assignments/{id}` (`status`,
+  `comment`); recall and cancel `PATCH /api/approval-requests/{id}` (`status`, `completionComment`).
+  A blank comment is not sent. Success reloads the record and the approval lists, then a toast. A
+  refusal shows in `approval-error` with the comment kept: `APPROVAL_NOT_APPLICABLE`,
+  `APPROVER_UNAVAILABLE` (`errors[0].meta.step`), `APPROVAL_PENDING` / `APPROVAL_NOT_PENDING`
+  (reloads the record) and `APPROVAL_OUTCOME_REFUSED` have their own copy, anything else the generic
+  error.
+- **Copy is data** (kn-core's `ui-messages`, area `app`): `core.approvals.<kind>`,
+  `core.approvals.done.<kind>`, `core.approvals.recallQuestion`, `cancelQuestion`, `comment` and
+  `error.*`. Boot's step 6 reads the app catalog (`GET /api/ui/messages`, or safe mode's) beside the
+  manifest; a failed read is not fatal, and `Workspace` replaces the catalog once per mount. The
+  setup host still re-reads it on its own.
+- **Approval events** (C4, `ApprovalEvents` in the record page): while the record carries
+  `meta.approval`, a frame naming the pending request or assignment reloads it at once; with
+  nothing pending, a `CREATED` request (or a `resync`) reloads through the refetch bound.
+- **Menu counts** (C10): a link's `count` (`{collection, filters}`, 1–3 `eq` filters, `{"$user":
+  "id"}` for the signed-in user) shows `nav-count-<key>` from `GET /api/{collection}/_aggregate`:
+  "99+" above 99, nothing at 0; `403` and `404` hide it quietly, a `401` is the client's session
+  handling, another failure logs once. No user, no request. `MenuCountSlots` (in `ShellRoot`) lets
+  at most `ui.menus.max-counts` badges show, menus in document order, then item order.
+- **The refetch bound** (`src/shell/refetch.ts`, `RefetchThrottle`): at most one read per
+  `ui.realtime.min-refetch-ms`, none while hidden (one on becoming visible), a random delay after a
+  `resync`, window focus through the same bound, never a timer of its own.
+- `BlocksProvider` takes `userId` and the tab's realtime registry (also in `recordActions.tsx`);
+  `params.ts` accepts `{"$user": "id"}` in `fixedFilters` and parses `rowParams`, which
+  `RecordListPage` forwards.
+- The end-user budget (B5) rose to 919,753 plus 4% (`scripts/check-bundles.mjs`); kn-dev
+  `acceptance/ui/support/setup-mfe.ts` must hold the same number.
+
+## Module UI (Phase 4 slice 08)
+
+Spec `kn-dev/specs/p4/08-module-ui.md`. Every `@kn/*` package pins kn-sdk-web
+`3a7471cc121ce9985eb42c37ea823f58b366350e` (PR #75 moved `@kn/shell-api` and `@kn/mfe-vite`
+there; #76 ships `@kn/mfe-vite`'s JavaScript for a git install; #78 adds the `ViewBlocks` part).
+
+- **Refs** (C9): the manifest's `moduleBundles` (included `ui-module-bundles`) become the module
+  loader's refs at boot and at each re-read (`Workspace`'s watcher `apply`); a changed or departed
+  ref remounts its nodes, an unchanged one keeps them. Nothing of a module is fetched until a node
+  or a record page needs one of its keys.
+- **Views** (C10): `src/views/moduleBlocks.tsx` (above); `ViewPage`, setup rows and the setup
+  host's chrome view all mount `ViewRuntime` through `ModuleViewBlocks`. A first-party bundle's
+  view (the view builder's preview) does too, through `@kn/shell-api/setup`'s `ViewBlocks`, a
+  lazy chrome part the shell provides (`src/shell/shellApi.tsx`): the bundle never imports shell
+  code.
+- **Record actions** (C10): `ModuleRecordActions` (`src/router/recordActions.tsx`) adds the module
+  actions any string of its `source` names; every record detail route page (`pages/blocks.tsx`),
+  every view route's record block (`ViewRouteSlots`), every slot component and every bundled or
+  component row (`router/build.tsx`) wraps itself in it, and views get theirs through
+  `ModuleViewBlocks`.
+- **Scope** (C11): `scripts/module-scope.mjs` (above). The module facades re-export the same
+  chunks as the first-party facades, so shell, bundles and modules run on one React.
+- **Budgets**: B5 (the end-user graph) is unchanged; B16, the module facades and the stub with
+  the chunks only they reach, is 24,372 bytes measured plus 4% = 25,347
+  (`MODULE_FACADE_JS_BUDGET`).
+- **Component spec** (C16): `kn.component-spec` 1.1.0 adds the part `component-source`: the
+  config item's `module:<id>` provenance and that module's installed version from
+  `GET /api/tenant-modules?filter[moduleId]=`, or "Kelta" (`core.components.source`,
+  `core.components.sourceCore`).
+
+## Isolated module UI (Phase 4 slice 14)
+
+Spec `kn-dev/specs/p4/14-isolated-module-ui.md`. It needs kn-sdk-web v0.10.0 or later (`@kn/sdk`'s
+`moduleRoute`, `@kn/shell-api/isolated`, the vendored `ui-bridge.v1` and its vectors); the pin is
+under Module route buttons, below.
+
+- A tenant version's UI (the manifest's `isolatedModules`) renders only in a sandboxed frame on the
+  isolated origin, behind the bridge: `.claude/docs/bundles.md` → Isolated module UI.
+- The host side reuses `BRIDGE_LIMITS`, `BRIDGE_PROTOCOL` and the method, header and code lists of
+  `@kn/shell-api/isolated`; it never redefines them.
+- Copy: `shell.module.isolatedSource` is in both `src/i18n/messages.ts` (the shell renders it in
+  app views) and `mfe/setup/messages/en.json` (kn-core seeds it); `messages.test.ts` allows that one
+  shared key and checks the texts are equal. `setup.viewBuilder.isolatedBinding` is the setup
+  bundle's.
+
+## Module route buttons (Phase 4 slice 12)
+
+Spec `kn-dev/specs/p4/12-billing.md` C20, C34. Every `@kn/*` package pins kn-sdk-web v0.11.2
+(`07c59cbbeca07c1cd04519c39c41a2ecab177349`). v0.11.1 added the catalog block
+`kn.module-route-button` (`@kn/blocks` `ModuleRouteButton`; `catalog/components.json` has its
+entry).
+
+- `src/boot/loads.ts` reads the manifest's `moduleRoutes` attribute (the module routes the caller
+  may call) with `moduleRoutesOf`: a module id, a route key, a path, methods and an optional
+  `answer` of kind `redirect` with 1–8 lower-case DNS hosts. A malformed entry, or one with an
+  answer kind the shell does not know, is dropped, so its button does not show. A document
+  without the member is no routes (safe mode's package manifest has none).
+- The list is `ShellValue.moduleRoutes`, re-read with every manifest change, and `ShellRoot`
+  passes it to `BlocksProvider`. The block does the rest: the call through the client's
+  `moduleRoute`, and the host check before it leaves the shell.
+- The shell gives no `BlocksNavigation.openUrl`: the block assigns `window.location`.
+

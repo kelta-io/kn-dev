@@ -1,0 +1,57 @@
+// The system resource types the setup blocks' own API calls name (JSON:API `type`s and record
+// paths of kn-core's embedded collections). They are protocol, like a path, never a choice a view
+// makes: which collection a block shows, which route a link opens and which choices it offers are
+// props. B12 (`scripts/check-bundles.mjs`) refuses a seeded route or routed collection name as a
+// literal anywhere else in `mfe/setup/src`.
+export const COLLECTIONS = 'collections';
+export const PROFILES = 'profiles';
+export const COMPONENTS = 'components';
+// A module's installs (kn-dev spec p4/03 C1): the catalog page names a module component's version.
+export const TENANT_MODULES = 'tenant-modules';
+export const THEMES = 'ui-themes';
+export const SLOT_ASSIGNMENTS = 'ui-slot-assignments';
+export const VIEWS = 'ui-views';
+// The vault's resources (kn-dev spec p3/05 C11, C15).
+export const CREDENTIALS = 'credentials';
+export const CREDENTIAL_TYPES = 'credential-types';
+export const CREDENTIAL_TESTS = 'credential-tests';
+export const PLATFORM_CREDENTIALS = 'platform-credentials';
+export const PLATFORM_CREDENTIAL_TESTS = 'platform-credential-tests';
+// The git connector's resources (kn-dev spec p3/15 C3, C9, C15): the saves, and the drift job's
+// scheduled job and its runs. `config-git-drift` is the scheduled job core seeds in every tenant.
+export const CONFIG_GIT_PUSHES = 'config-git-pushes';
+export const SCHEDULED_JOBS = 'scheduled-jobs';
+export const JOB_RUNS = 'job-runs';
+export const CONFIG_GIT_DRIFT_JOB = 'config-git-drift';
+// The flow designer's resources (kn-dev spec p3/13 C8, C10, C15–C18): flows, their catalogs, runs
+// and steps, the users a flow may run as, and the job type a flow's schedule runs.
+export const FLOWS = 'flows';
+export const FLOW_TOOLS = 'flow-tools';
+export const TRIGGER_TYPES = 'trigger-types';
+export const FLOW_RUNS = 'flow-runs';
+export const FLOW_RUN_STEPS = 'flow-run-steps';
+export const USERS = 'users';
+export const FLOW_RUN_JOB_TYPE = 'flow.run';
+// The modules pages' resources (kn-dev spec p4/09; specs p4/01, p4/03, p4/04, p4/05): the two
+// version stores, a tenant's installs, the plan and apply routes, the health check, the dead-letter
+// replay, and the config item list a package's rows are read through.
+export const MODULE_VERSIONS = 'module-versions';
+export const MODULE_VERSIONS_PATH: `/api/${string}` = '/api/module-versions';
+export const REGISTRY_VERSIONS_PATH: `/api/${string}` = '/api/admin/module-versions';
+export const TENANT_MODULES_PATH: `/api/${string}` = '/api/tenant-modules';
+export const TENANT_MODULE_PLANS = 'tenant-module-plans';
+export const TENANT_MODULE_PLANS_PATH: `/api/${string}` = '/api/tenant-module-plans';
+export const TENANT_MODULE_APPLIES = 'tenant-module-applies';
+export const TENANT_MODULE_APPLIES_PATH: `/api/${string}` = '/api/tenant-module-applies';
+export const TENANT_MODULE_HEALTH_CHECKS = 'tenant-module-health-checks';
+export const TENANT_MODULE_HEALTH_CHECKS_PATH: `/api/${string}` = '/api/tenant-module-health-checks';
+export const TENANT_MODULE_DEAD_LETTERS = 'tenant-module-dead-letters';
+export const TENANT_MODULE_DEAD_LETTERS_PATH: `/api/${string}` = '/api/tenant-module-dead-letters';
+export const TENANT_MODULE_DEAD_LETTER_REPLAYS = 'tenant-module-dead-letter-replays';
+export const TENANT_MODULE_DEAD_LETTER_REPLAYS_PATH: `/api/${string}` = '/api/tenant-module-dead-letter-replays';
+/** The config items of one type (kn-dev spec p2/19): a package's rows by `filter[provenance]`. */
+export const configItemsPath = (type: string): `/api/${string}` =>
+  `/api/admin/config/types/${encodeURIComponent(type)}/items`;
+/** The files of a module version's package the pages read (specs p4/04, p4/06). */
+export const MODULE_ROUTES_FILE = 'module-routes.json';
+export const MODULE_SETTINGS_FILE = 'module-settings.json';

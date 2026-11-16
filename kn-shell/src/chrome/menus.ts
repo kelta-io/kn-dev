@@ -1,0 +1,44 @@
+// The rules of a region's items (spec p2/22 → Regions): the area filter, what counts as usable,
+// and the last resort that keeps the chrome working when no row is.
+import type { UiMenuItems } from '@kn/sdk';
+import type { MenuArea, MenuRegion } from '@kn/shell-api/setup';
+
+const SIGN_OUT = 'shell.sign-out';
+const LAST_RESORT: Readonly<Record<MenuRegion, UiMenuItems>> = {
+  app: [{ key: 'home', route: 'core.app.home' }],
+  setup: [{ key: 'setup', route: 'core.setup' }],
+  user: [{ key: 'sign-out', action: SIGN_OUT }],
+};
+
+/** The items shown in this area; a group with nothing left goes too. */
+export function inArea(items: UiMenuItems, area: MenuArea): UiMenuItems {
+  return items.flatMap((item) => {
+    if (item.areas !== undefined && !item.areas.includes(area)) {
+      return [];
+    }
+    if (item.children === undefined) {
+      return [item];
+    }
+    const children = inArea(item.children, area);
+    return children.length === 0 ? [] : [{ ...item, children }];
+  });
+}
+
+/** A database update can bypass the lockout guard, so the chrome never trusts a row (p2/22). */
+function usable(region: MenuRegion, items: UiMenuItems): boolean {
+  return region === 'user' ? items.some((item) => item.action === SIGN_OUT) : items.length > 0;
+}
+
+/** The row's items for the area, or the region's one last-resort item the caller may use. */
+export function regionItems(
+  region: MenuRegion,
+  items: UiMenuItems | undefined,
+  area: MenuArea,
+  has: (route: string) => boolean,
+): UiMenuItems {
+  const shown = inArea(items ?? [], area);
+  if (usable(region, shown)) {
+    return shown;
+  }
+  return LAST_RESORT[region].filter((item) => item.route === undefined || has(item.route));
+}

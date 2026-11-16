@@ -1,0 +1,44 @@
+// Every browser-storage key the shell's sign-in uses (spec p1/11 → Sign-in, Boot). One place,
+// so sign-out clears exactly these.
+
+/** `localStorage`: the workspace's session. */
+export const sessionKey = (slug: string): string => `kelta_auth_tokens:${slug}`;
+/** `localStorage`: the workspace's last theme, painted before mount (kn-dev spec p2/23), cleared by sign-out. */
+export const themeKey = (slug: string): string => `kelta_theme:${slug}`;
+/** `localStorage`: the recent records of the workspace, cleared by sign-out. */
+export const recentRecordsKey = (slug: string): string => `kelta:recent-records:${slug}`;
+/** `sessionStorage`: the sign-in transaction of this tab. */
+export const transactionKey = (slug: string): string => `kelta_auth_transaction:${slug}`;
+/** `sessionStorage`: the path boot asked to return to after sign-in. */
+export const returnToKey = (slug: string): string => `kelta_auth_return_to:${slug}`;
+/** `sessionStorage`: the loop guard's automatic trips. */
+export const loginAttemptsKey = (slug: string): string => `kelta_auth_login_attempts:${slug}`;
+/** `sessionStorage`: set by sign-out, cleared by a successful sign-in. */
+export const justLoggedOutKey = (slug: string): string => `kelta_auth_just_logged_out:${slug}`;
+/** `sessionStorage`: the `state` whose code this tab already exchanged. */
+export const CALLBACK_PROCESSED_KEY = 'kelta_auth_callback_processed';
+
+/** Reads a storage key; a storage that throws (disabled, quota) reads as empty. */
+export function readKey(storage: Storage, key: string): string | null {
+  try {
+    return storage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+export function writeKey(storage: Storage, key: string, value: string): void {
+  try {
+    storage.setItem(key, value);
+  } catch {
+    // A storage that refuses writes leaves the tab signed out; nothing else to do.
+  }
+}
+
+export function removeKey(storage: Storage, key: string): void {
+  try {
+    storage.removeItem(key);
+  } catch {
+    // Nothing stored, nothing to remove.
+  }
+}

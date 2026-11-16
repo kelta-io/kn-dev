@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <title>Kelta</title>
+    <link rel="icon" type="image/svg+xml" href="/src/assets/mark.svg" />
+    <!-- Static: paints the first frame in the system theme and reveals the start-up notice
+         after 15 s unless the app removed it (spec p1/11, Serving → Start-up notice). -->
+    <link rel="stylesheet" href="/src/static.css" />
+    <!-- The only scripts: the import map the build writes just before this module (allowed by
+         its hash, sent as Kn-Script-Hashes; spec p2/09a), and a hashed module under
+         /ui/shell/assets/ (script-src 'self'). -->
+    <script type="module" src="/src/main.tsx"></script>
+  </head>
+  <body>
+    <p id="kn-start-notice" class="kn-start-notice">Kelta could not start. Reload the page.</p>
+    <div id="root"></div>
+  </body>
+</html>
