@@ -142,7 +142,10 @@ guide and the code disagree, trust the code and fix this guide in the same PR.
     `writableBy: module` clamp in `crates/core-authz/` and the route claim's `ui` and `settings`
     members (already under `crates/kn-core/src/module_routes*` and kn-sdk-rust `crates/kn-jose/`)):
     CODEOWNERS +
-    required human review, never auto-merge,
+    required human review, never auto-merge. kn-dev's own security paths are listed in
+    `.github/security-paths.yaml`; `scripts/codeowners.py` generates `.github/CODEOWNERS` from it,
+    and `security-paths.yml` labels a PR that touches one `security` and turns its auto-merge off
+    (spec ops/monorepo D11),
     although other kn-dev PRs are. Auto-merge has appeared on security PRs unasked before:
     check the PR ~10 minutes after creating it.
     **Exception (Craig, 2026-11-01): pin-only bumps.** A PR whose only change is the `tag` of

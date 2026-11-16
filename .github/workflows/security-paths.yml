@@ -1,0 +1,104 @@
+# Security paths (CLAUDE.md rule 10; spec ops/monorepo D11): the one list is
+# .github/security-paths.yaml, and .github/CODEOWNERS is generated from it.
+#
+# - `check`: CODEOWNERS equals the generated file, every listed path matches a file, and GitHub
+#   reports no CODEOWNERS error (T15).
+# - `label`: a pull request that touches a listed path gets the label `security`, and its
+#   auto-merge is turned off on open, on every push and whenever someone turns it on. This is the
+#   fallback of D11 while the ruleset does not require code owner review; with that rule on it
+#   stays as a visible marker. It runs from the pull request's own head, so it is a guard rail,
+#   not enforcement: the ruleset is the enforcement.
+name: security-paths
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, ready_for_review, auto_merge_enabled]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: CODEOWNERS
+    runs-on: kelta-small
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        timeout-minutes: 2
+      - name: Generated from security-paths.yaml, every path matches a file
+        timeout-minutes: 2
+        run: python3 scripts/codeowners.py --check
+      - name: Generator tests
+        timeout-minutes: 2
+        run: python3 -m unittest scripts/test_codeowners.py
+      - name: GitHub reports no CODEOWNERS error
+        timeout-minutes: 2
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REF: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          errors=$(gh api "repos/${GITHUB_REPOSITORY}/codeowners/errors?ref=$REF" --jq '.errors')
+          if [ "$errors" != "[]" ]; then
+            echo "::error::CODEOWNERS errors: $errors"
+            exit 1
+          fi
+          echo "No CODEOWNERS error."
+
+  label:
+    name: Label and hold
+    # Same-repository pull requests only: a fork's token cannot write, and agents never fork.
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: kelta-small
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write
+      issues: write
+    steps:
+      - uses: actions/checkout@v7
+        timeout-minutes: 2
+      - id: touched
+        name: Which listed paths the pull request touches
+        timeout-minutes: 2
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          gh api --paginate "repos/${GITHUB_REPOSITORY}/pulls/$PR/files" --jq '.[] | .filename, (.previous_filename // empty)' \
+            | sort -u > "$RUNNER_TEMP/files"
+          python3 - "$RUNNER_TEMP/files" <<'PY' > "$RUNNER_TEMP/hits"
+          import sys
+          sys.path.insert(0, "scripts")
+          import codeowners
+          owners, entries = codeowners.parse(codeowners.SOURCE.read_text())
+          files = open(sys.argv[1]).read().split()
+          paths = [p for p, _ in codeowners.ALWAYS] + [e["path"] for e in entries]
+          for p in paths:
+              if any(codeowners.matches(p, [f]) for f in files):
+                  print(p)
+          PY
+          if [ -s "$RUNNER_TEMP/hits" ]; then
+            echo "security=true" >> "$GITHUB_OUTPUT"
+            { echo "Security paths touched:"; sed 's/^/- /' "$RUNNER_TEMP/hits"; } | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            echo "security=false" >> "$GITHUB_OUTPUT"
+            echo "No security path touched."
+          fi
+      - name: Label `security` and turn auto-merge off
+        if: steps.touched.outputs.security == 'true'
+        timeout-minutes: 2
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          gh label create security --color B60205 \
+            --description "Touches a path in .github/security-paths.yaml: needs the code owner's approval" \
+            --repo "$GITHUB_REPOSITORY" 2>/dev/null || true
+          gh pr edit "$PR" --repo "$GITHUB_REPOSITORY" --add-label security
+          if [ "$(gh pr view "$PR" --repo "$GITHUB_REPOSITORY" --json autoMergeRequest --jq '.autoMergeRequest != null')" = true ]; then
+            gh pr merge "$PR" --repo "$GITHUB_REPOSITORY" --disable-auto
+            echo "::warning::Auto-merge turned off: this pull request touches a security path and merges only after the code owner approves."
+          fi
