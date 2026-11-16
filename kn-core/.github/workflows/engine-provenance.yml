@@ -26,7 +26,7 @@ concurrency:
 jobs:
   engine-provenance:
     name: Engine provenance
-    runs-on: kn-rust-runner
+    runs-on: kelta-large
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7

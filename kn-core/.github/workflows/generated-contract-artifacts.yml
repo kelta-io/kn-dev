@@ -19,7 +19,7 @@ env:
 
 jobs:
   artifacts:
-    runs-on: kn-runner
+    runs-on: kelta-medium
     timeout-minutes: 45
     steps:
       - name: Validate source identity
