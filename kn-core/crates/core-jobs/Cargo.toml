@@ -29,16 +29,18 @@ opentelemetry.workspace = true
 reqwest.workspace = true
 serde_json.workspace = true
 sqlx.workspace = true
+sqlx.features = ["macros", "migrate", "postgres", "runtime-tokio", "uuid"]
 thiserror.workspace = true
-tokio = { workspace = true, features = ["sync", "time"] }
+tokio = { workspace = true, features = ["sync", "time", "macros", "rt"] }
 tokio-util.workspace = true
 tracing.workspace = true
 url.workspace = true
 uuid.workspace = true
+uuid.features = ["v5", "v7"]
 
 [dev-dependencies]
 core-metadata = { workspace = true, features = ["testing"] }
 kn-db = { workspace = true, features = ["testing"] }
 kn-jobs = { workspace = true, features = ["testing"] }
 kn-settings = { workspace = true, features = ["testing"] }
-tokio = { workspace = true, features = ["io-util", "macros", "net", "rt", "test-util"] }
+tokio = { workspace = true, features = ["io-util", "macros", "net", "rt", "test-util", "time"] }

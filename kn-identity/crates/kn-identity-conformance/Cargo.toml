@@ -16,6 +16,7 @@ aws-lc-rs.workspace = true
 base64.workspace = true
 bytes.workspace = true
 clap.workspace = true
+clap.features = ["derive", "error-context", "help", "std", "usage"]
 http.workspace = true
 http-body-util = "0.1"
 hyper = { version = "1", default-features = false, features = ["http1", "server"] }
@@ -31,19 +32,24 @@ kn-service = { workspace = true, features = ["testing"] }
 kn-telemetry.workspace = true
 reqwest.workspace = true
 serde_json.workspace = true
+serde_json.features = ["raw_value"]
 sqlx.workspace = true
+sqlx.features = ["macros", "migrate", "postgres", "runtime-tokio", "uuid"]
 thiserror.workspace = true
 tokio.workspace = true
+tokio.features = ["macros", "net", "rt-multi-thread", "sync", "time"]
 # The test edge's TLS (rustls with aws-lc-rs, already in the build graph through reqwest).
 tokio-rustls = { version = "0.26", default-features = false, features = ["aws_lc_rs", "tls12"] }
 tracing.workspace = true
 url.workspace = true
 uuid.workspace = true
+uuid.features = ["serde", "v4", "v7"]
 
 [dev-dependencies]
 axum.workspace = true
+axum.features = ["http1", "json", "matched-path", "query", "tokio"]
 core-tenancy.workspace = true
 kn-db = { workspace = true, features = ["testing"] }
-tokio = { workspace = true, features = ["io-util", "test-util"] }
+tokio = { workspace = true, features = ["io-util", "test-util", "macros", "net", "rt-multi-thread", "sync", "time"] }
 # The edge test's client connection.
 hyper = { version = "1", default-features = false, features = ["client", "http1"] }

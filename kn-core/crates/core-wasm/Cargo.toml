@@ -17,9 +17,10 @@ futures.workspace = true
 getrandom.workspace = true
 sha2.workspace = true
 thiserror.workspace = true
-tokio = { workspace = true, features = ["rt-multi-thread", "sync"] }
+tokio = { workspace = true, features = ["rt-multi-thread", "sync", "macros", "rt", "time"] }
 tracing.workspace = true
 uuid.workspace = true
+uuid.features = ["v5", "v7"]
 serde_json.workspace = true
 # The sandbox. No default features: no on-disk code cache, no parallel compilation, no threads,
 # GC, stack switching or component-model async (spec p4/11 → The sandbox). `call-hook` counts
@@ -45,6 +46,6 @@ wit-parser = { version = "0.261.0", default-features = false, features = ["std",
 
 [dev-dependencies]
 serde = { workspace = true }
-tokio = { workspace = true, features = ["rt-multi-thread", "sync", "test-util"] }
+tokio = { workspace = true, features = ["rt-multi-thread", "sync", "test-util", "macros", "rt", "time"] }
 wat = "1.261.0"
 wit-component = { version = "0.261.0", default-features = false }

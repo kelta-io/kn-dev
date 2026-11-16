@@ -18,12 +18,14 @@ testing = []
 arc-swap.workspace = true
 aws-lc-rs.workspace = true
 axum.workspace = true
+axum.features = ["http1", "json", "tokio"]
 base64.workspace = true
 bytes.workspace = true
 cedar-policy.workspace = true
 futures.workspace = true
 http.workspace = true
 jiff.workspace = true
+jiff.features = ["serde"]
 kn-audit.workspace = true
 kn-config.workspace = true
 kn-db.workspace = true
@@ -41,17 +43,23 @@ serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
+tokio.features = ["macros", "net", "rt-multi-thread", "sync", "time"]
 tokio-util.workspace = true
+tokio-util.features = ["rt"]
 tracing.workspace = true
 tracing-subscriber.workspace = true
+tracing-subscriber.features = ["env-filter", "fmt", "std"]
 url.workspace = true
 uuid.workspace = true
+uuid.features = ["serde", "v4", "v7"]
 
 [dev-dependencies]
 async-nats.workspace = true
+async-nats.features = ["crypto", "jetstream", "kv", "nkeys", "nuid", "ring", "server_2_10", "server_2_11"]
 kn-nats = { workspace = true, features = ["testing"] }
 kn-service = { workspace = true, features = ["testing"] }
 kn-settings = { workspace = true, features = ["testing"] }
 opentelemetry_sdk.workspace = true
+opentelemetry_sdk.features = ["metrics", "testing"]
 regex.workspace = true
-tokio = { workspace = true, features = ["test-util"] }
+tokio = { workspace = true, features = ["test-util", "macros", "net", "rt-multi-thread", "sync", "time"] }

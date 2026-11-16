@@ -4,9 +4,9 @@ description = "Kelta Next tenant email templates, durable SMTP delivery and emai
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-license.workspace = true
 repository.workspace = true
 publish.workspace = true
+license = "MIT"
 
 [lints]
 workspace = true
@@ -19,18 +19,24 @@ serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 uuid.workspace = true
+uuid.features = ["v7", "serde"]
 reqwest.workspace = true
+reqwest.features = ["rustls", "stream"]
 futures.workspace = true
 tokio.workspace = true
+tokio.features = ["time", "rt-multi-thread", "macros", "net", "io-util"]
 url.workspace = true
 lettre.workspace = true
+lettre.features = ["builder", "smtp-transport", "tokio1-rustls-tls"]
 kn-db.workspace = true
 kn-nats.workspace = true
 kn-outbox.workspace = true
 kn-settings.workspace = true
 async-nats.workspace = true
+async-nats.features = ["crypto", "jetstream", "kv", "nkeys", "nuid", "ring", "server_2_10", "server_2_11"]
 kn-service.workspace = true
 tokio-util.workspace = true
+tokio-util.features = ["rt"]
 opentelemetry.workspace = true
 core-api.workspace = true
 core-settings.workspace = true
@@ -38,9 +44,12 @@ core-catalogs.workspace = true
 core-metadata.workspace = true
 kn-jsonapi.workspace = true
 axum.workspace = true
+axum.features = ["default"]
 jiff.workspace = true
+jiff.features = ["serde"]
 kn-routes.workspace = true
 sqlx.workspace = true
+sqlx.features = ["runtime-tokio", "postgres", "uuid", "migrate", "macros"]
 kn-core.workspace = true
 core-modules.workspace = true
 kn-jose.workspace = true
@@ -49,7 +58,9 @@ bytes.workspace = true
 kn-telemetry.workspace = true
 
 clap.workspace = true
+clap.features = ["derive", "default"]
 rustls.workspace = true
+rustls.features = ["std"]
 rustls-pki-types.workspace = true
 
 # One startup warning (kn-dev spec p4/15 C6).
@@ -63,6 +74,7 @@ kn-settings = { workspace = true, features = ["testing"] }
 kn-service = { workspace = true, features = ["testing"] }
 insta.workspace = true
 tokio-rustls.workspace = true
+tokio-rustls.features = ["ring", "tls12"]
 base64.workspace = true
 sha2 = "0.10"
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "std"] }
