@@ -16,7 +16,7 @@ jobs:
   validate:
     name: Validate schemas and examples
     # Self-hosted only: kn-* repos never run on GitHub-hosted runners.
-    runs-on: kn-runner
+    runs-on: kelta-small
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7

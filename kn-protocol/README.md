@@ -161,7 +161,7 @@ vectors, the API prefix list (sorted, each segment
 once, none a kn-core static segment), the canonical serialization vectors, and the config type
 schemas against their meta-schema (`scripts/validate.mjs`), checks that `packages/protocol/src/index.ts`
 matches the contracts, runs the JSON:API lint and checks that `generated/jsonapi-operations.json`
-is current (`npm run generate` rewrites both), and runs the lint's tests; CI runs it on `kn-runner`.
+is current (`npm run generate` rewrites both), and runs the lint's tests; CI runs it on `kelta-small`.
 
 Planned:
 
