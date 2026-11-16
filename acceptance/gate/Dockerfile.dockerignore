@@ -13,9 +13,7 @@
 scripts/*
 !scripts/requirements-distribution.txt
 !scripts/distribution.py
-!scripts/candidate_distribution.py
-!scripts/candidate_sources.py
-!scripts/candidate_node.py
+!scripts/oci_verify.py
 !scripts/node_sdk_probe.py
 !scripts/node_sdk_bundle.py
 !schemas

@@ -156,8 +156,7 @@ export function loadList(file, root = REPO_ROOT) {
     throw new InputError(`${file} is not YAML: ${error.message}`);
   }
   const problems = listProblems(list, root);
-  // gate.yml's plan job budgets each run from it (spec p3/16 C6). A milestone's selection shares
-  // this schema and never runs in gate.yml, so the schema leaves `run` optional.
+  // gate.yml's plan job budgets each run from it (spec p3/16 C6): required in a gate list.
   if (problems.length === 0 && list.timeouts.run === undefined) problems.push("/timeouts must have required property 'run'");
   if (problems.length > 0) throw new InputError(`${file} is not a valid gate list:\n  ${problems.join("\n  ")}`);
   return {

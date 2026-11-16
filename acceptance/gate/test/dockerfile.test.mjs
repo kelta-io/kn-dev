@@ -73,7 +73,7 @@ describe("the runner Dockerfile", () => {
 test('installed Node transport uses locked runner tooling, never a baked application archive', () => {
   assert.match(code, /python3 -m venv \/opt\/kn-gate-python/);
   assert.match(code, /--require-hashes -r scripts\/requirements-distribution.txt/);
-  for (const module of ['distribution.py', 'candidate_distribution.py', 'candidate_sources.py', 'candidate_node.py', 'node_sdk_probe.py', 'node_sdk_bundle.py']) assert(code.includes(module));
+  for (const module of ['distribution.py', 'oci_verify.py', 'node_sdk_probe.py', 'node_sdk_bundle.py']) assert(code.includes(module));
   assert(!/^COPY.*sdk-node\.tgz/m.test(code));
   const host=readFileSync(path.join(REPO_ROOT,'scripts/gate.sh'),'utf8');
   assert(host.includes('tool_inputs='));

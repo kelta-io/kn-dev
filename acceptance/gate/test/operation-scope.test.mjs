@@ -10,8 +10,7 @@ import {
   projectOperations,
   validateOperationScope,
 } from "../../support/operation-owners.mjs";
-import { milestonePlan } from "../lib/milestone.mjs";
-import { REPO_ROOT, GATE_DIR, loadList, listProblems } from "../lib/list.mjs";
+import { REPO_ROOT, GATE_DIR } from "../lib/list.mjs";
 const full = JSON.parse(
   readFileSync(
     path.join(REPO_ROOT, "acceptance/api/conformance/operations.json"),
@@ -80,35 +79,6 @@ test("scope rejects arbitrary subsets, relabelled manifest/table hashes and extr
       /invalid milestone operation scope/,
     );
   }
-});
-test("milestone plan derives scope plus retained owner evidence and never trusts authored override", () => {
-  const list = structuredClone(loadList(path.join(GATE_DIR, "p1.yaml")).list);
-  list.phase = 2;
-  list.env = { KN_PHASE: "2", CI: "1" };
-  list.suites = list.suites.filter((s) => s.id === "kn-api");
-  const plan = milestonePlan(
-    { list, root: REPO_ROOT, sha256: "a".repeat(64) },
-    "split",
-  );
-  const scope = JSON.parse(plan[0].env.KN_GATE_OPERATION_SCOPE);
-  assert.equal(scope.manifestSha256, "a".repeat(64));
-  assert.deepEqual(scope.slices, COHORT_SLICES);
-  assert.equal(plan[0].operationProjection.omitted.length, outside.length);
-  assert.equal(
-    plan[0].operationProjection.selected.length,
-    full.length - outside.length,
-  );
-  list.env.KN_GATE_OPERATION_SCOPE = "{}";
-  assert.ok(
-    listProblems(list).some((p) =>
-      p.includes("operation scope cannot be authored"),
-    ),
-  );
-  assert.throws(
-    () =>
-      milestonePlan({ list, root: REPO_ROOT, sha256: "a".repeat(64) }, "split"),
-    /cannot be authored/,
-  );
 });
 test("official CLI refuses an ambient milestone operation scope before evaluating a list", () => {
   const result = spawnSync(

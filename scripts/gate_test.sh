@@ -329,7 +329,7 @@ check "a phase without a checked list is a usage error" code_is 2
 phase_root="$T/phase-root"
 mkdir -p "$phase_root/scripts" "$phase_root/acceptance/gate"
 cp "$GATE" "$phase_root/scripts/gate.sh"
-cp "$ROOT/scripts/distribution.py" "$phase_root/scripts/"
+cp "$ROOT/scripts/distribution.py" "$ROOT/scripts/oci_verify.py" "$phase_root/scripts/"
 cp "$T/distribution.yaml" "$T/distribution.p1.yaml"
 "$REAL_PY" - "$T/distribution.yaml" <<'PYTHON'
 import sys, yaml
@@ -361,7 +361,7 @@ EXTRA='KN_GATE_PHASE=2' gate preflight
 check "phase two preflight selects its own checked list" code_is 0
 check "  every verdict command names the phase two list" has "validate --list $phase_root/acceptance/gate/p2.yaml"
 mkdir -p "$phase_root/schemas"
-cp "$ROOT/scripts/distribution.py" "$phase_root/scripts/"
+cp "$ROOT/scripts/distribution.py" "$ROOT/scripts/oci_verify.py" "$phase_root/scripts/"
 cp "$ROOT/schemas/distribution.schema.json" "$phase_root/schemas/"
 mkdir -p "$phase_root/compose/postgres" "$phase_root/compose/kn"
 cp "$ROOT/compose/postgres/10-kelta-next.sh" "$phase_root/compose/postgres/"

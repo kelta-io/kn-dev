@@ -1,4 +1,4 @@
-// Official gate execution completion. Pure evaluation remains reusable by milestone tooling;
+// Official gate execution completion. Pure evaluation stays reusable;
 // official consumers require this seal for phase 2+ and for every new sealed-format P1 run.
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';

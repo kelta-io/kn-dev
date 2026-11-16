@@ -30,7 +30,7 @@ COPY scripts/requirements-distribution.txt scripts/requirements-distribution.txt
 RUN python3 -m venv /opt/kn-gate-python \
   && /opt/kn-gate-python/bin/pip install --disable-pip-version-check --only-binary=:all: \
        --require-hashes -r scripts/requirements-distribution.txt
-COPY scripts/distribution.py scripts/candidate_distribution.py scripts/candidate_sources.py scripts/candidate_node.py scripts/node_sdk_probe.py scripts/node_sdk_bundle.py scripts/
+COPY scripts/distribution.py scripts/oci_verify.py scripts/node_sdk_probe.py scripts/node_sdk_bundle.py scripts/
 COPY schemas/distribution.schema.json schemas/distribution.schema.json
 # Every suite's dependencies first, so a test change does not reinstall them. The list is every
 # Playwright suite of every acceptance/gate/p*.yaml (test/dockerfile.test.mjs checks it).
