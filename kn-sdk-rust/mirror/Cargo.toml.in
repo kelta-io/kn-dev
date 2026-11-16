@@ -1,0 +1,44 @@
+# The kn-sdk-rust mirror's workspace (kn-dev spec ops/monorepo D13), written by kn-dev's
+# scripts/monorepo/export.sh from kn-sdk-rust/mirror/Cargo.toml.in. Edit it in kn-dev, never here.
+
+[workspace]
+resolver = "3"
+# The conformance stubs are guests of the wasm sandbox (kn-dev spec p4/11): members here, so
+# their digests depend on no checkout path, and built with the profile `wasm-guest`.
+members = ["crates/*", "crates/kn-extension/stub", "crates/kn-extension/stub-net"]
+# The JavaScript engine is a workspace of its own, with its own lock file.
+exclude = ["crates/kn-js-engine"]
+
+[workspace.package]
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.99"
+repository = "https://github.com/kelta-io/kn-sdk-rust"
+publish = false
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+unreachable_pub = "warn"
+
+[workspace.lints.clippy]
+unwrap_used = "warn"
+expect_used = "warn"
+dbg_macro = "warn"
+print_stdout = "warn"
+
+[workspace.lints.clippy.all]
+level = "warn"
+priority = -1
+
+# The subset of kn-dev's root [workspace.dependencies] that the SDK crates use.
+[workspace.dependencies]
+@WORKSPACE_DEPENDENCIES@
+
+[profile.wasm-guest]
+inherits = "release"
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = "debuginfo"
+panic = "abort"
